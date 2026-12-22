@@ -186,6 +186,8 @@ Configure owner access before you start Serve. Until the settings take effect, t
    Use your home port if it differs. If the answer has another code, such as `validation`, keep the route closed and check the settings.
 6. Run `tailscale serve --bg http://127.0.0.1:8767` with your home port. Check the origin with `tailscale serve status`.
 
+If you give the Mac a new name in Tailscale later, open the Regular Staff app on that Mac and choose Use the new name. On a Linux home, change `trusted_ingress_canonical_origin` in step 3, then do steps 4 to 6 again. Your other devices then need the new address. A second machine that runs Workers must be installed again.
+
 Open the HTTPS address on a different device signed in to the allowed login. See [authority](../../docs/authority.md) for what the login decides.
 
 ### 5. Updates

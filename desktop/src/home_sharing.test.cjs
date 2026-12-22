@@ -29,7 +29,7 @@ const electron = {
       if (!home) throw new Error('net::ERR_CONNECTION_REFUSED');
       // Tailscale itself answers for a home that is down.
       if (typeof home === 'number') return new Response('', { status: home });
-      return open(`${home}${pathname}`, { ...init, headers: { ...init.headers, 'tailscale-user-login': LOGIN } });
+      return open(`${home}${pathname}`, { ...init, headers: { ...init.headers, 'tailscale-user-login': LOGIN, 'x-name': origin } });
     },
   },
   netLog: {}, powerMonitor: { on() {} }, Notification: class {},
@@ -68,9 +68,9 @@ const { shareHome } = built('home_sharing.js');
 const { macSharingSteps } = built('home_sharing_mac.js');
 const { offersServer, storeServerAddress, serverAddress } = built('server_address.js');
 const { forgetLastSession } = built('last_session.js');
-const { switchServer, saidRemovedAt, moveToSharedAddress, compareServer, liveServerAddress, serverLost } = built('server_change.js');
+const { renamedHome, switchServer, saidRemovedAt, moveToSharedAddress, compareServer, liveServerAddress, serverLost } = built('server_change.js');
 const { findTailscaleHomes } = built('tailscale_homes.js');
-const { forward, handleAppScheme } = built('app_scheme.js');
+const { forward, handleAppScheme, isForTheAppAlone } = built('app_scheme.js');
 
 const status = {
   BackendState: 'Running',
@@ -81,7 +81,10 @@ const status = {
 };
 const tailscale = (state) => { writeFileSync(toolState, JSON.stringify({ status, serve: 'null', ...state })); writeFileSync(toolCalls, ''); };
 const served = () => readFileSync(toolCalls, 'utf8').split('\n').filter((line) => line.startsWith('serve --bg')).length;
-const entry = (proxy) => ({ TCP: { 443: { HTTPS: true } }, Web: { 'mira-air.tail3f9c2.ts.net:443': { Handlers: { '/': { Proxy: proxy } } } } });
+const entry = (proxy, name = 'mira-air') => ({ TCP: { 443: { HTTPS: true } }, Web: { [`${name}.tail3f9c2.ts.net:443`]: { Handlers: { '/': { Proxy: proxy } } } } });
+/** This Mac after a new name in Tailscale. The entry of the old name stays. */
+const RENAMED = 'https://mira-studio.tail3f9c2.ts.net';
+const studio = { ...status, Self: { DNSName: 'mira-studio.tail3f9c2.ts.net.', UserID: 7 }, CertDomains: ['mira-studio.tail3f9c2.ts.net'] };
 const stored = (name) => (existsSync(join(folder, name)) ? JSON.parse(readFileSync(join(folder, name), 'utf8')) : null);
 
 const servers = [];
@@ -95,6 +98,8 @@ async function home({ id, trusts = null, onSettings } = {}) {
     const refuse = (code, message) => answer(400, { error: { code, message } });
     if (request.headers['x-panels-client'] && JSON.parse(request.headers['x-panels-client']).device_id === state.removed)
       return answer(410, { error: { code: 'device_removed', message: 'Removed.' } });
+    // A shared home answers only to its own name.
+    if (state.trusts && request.headers['x-name'] && request.headers['x-name'] !== state.trusts.origin) return answer(403, { error: { code: 'agent_forbidden', message: 'This home does not answer to the name.' } });
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
     if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
     if (request.url === '/api/server-link') await state.held;
@@ -102,6 +107,14 @@ async function home({ id, trusts = null, onSettings } = {}) {
     if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, state: 'active' }) : answer(404, {});
     const owner = !state.trusts || request.headers['tailscale-user-login'] === state.trusts.login;
     if (request.url === '/api/machines/home-address' && request.method === 'GET') return answer(200, { home_address: state.trusts?.origin ?? null });
+    // It reads the same Tailscale as the app, and needs no owner.
+    if (request.url === '/api/machines/home-address/renamed' && state.trusts) {
+      if (state.refusesName) return refuse('validation', 'Regular Staff could not read this Mac’s name in Tailscale.');
+      const { status: mac } = JSON.parse(readFileSync(toolState, 'utf8'));
+      if (mac.User[7].LoginName !== state.trusts.login) return answer(400, { error: { code: 'validation', message: 'Another account.', detail: { trusted_login: state.trusts.login } } });
+      state.trusts = { ...state.trusts, origin: JSON.parse(text).origin };
+      return answer(200, { restarting: true });
+    }
     if (!owner) return refuse('agent_forbidden', 'Only the owner can do this');
     if (request.url === '/api/machines/join-command') return refuse('validation', 'A join command requires a machine name');
     if (request.url !== '/api/machines/home-address') return answer(404, {});
@@ -146,6 +159,8 @@ test("sharing never replaces the person's own Tailscale entry, and stops when it
   for (const state of [
     { serve: JSON.stringify(entry(other)), warning: 'Warning: client version differs from the server' },
     { serve: JSON.stringify({ Foreground: { session1: entry(other) } }) },
+    // An entry under another name of this Mac, which is not the home's old one.
+    { serve: JSON.stringify(entry(other, 'mira-old')) },
     { serve: '', serveCode: 1, warning: 'failed to connect to local Tailscale service' },
     { serve: '{}', serveCode: 1 },
     { serve: 'not JSON' },
@@ -467,18 +482,111 @@ test('trying again keeps the way back into a home that restarts late', async () 
   assert.deepEqual(await share(mac.address, false), { kind: 'shared', address: SHARED });
 });
 
-test('sharing does not continue under another account or Mac name, and says which one must come back', async () => {
+test('sharing does not continue under another account, and asks before it uses a new Mac name', async () => {
   const mac = await home({ id: 'home', trusts: { login: LOGIN, origin: SHARED } });
   writeFileSync(join(folder, 'home_sharing.json'), JSON.stringify({ login: LOGIN, origin: SHARED, home: mac.address, purpose: 'iphone' }));
-  const renamed = 'mira-air-2.tail3f9c2.ts.net';
-  for (const [changed, problem] of [
-    [{ User: { 7: { LoginName: 'work@example.com' } } }, `Sharing started with the Tailscale account ${LOGIN}. Sign in to Tailscale with that account, then try again.`],
-    [{ Self: { DNSName: `${renamed}.`, UserID: 7 }, CertDomains: [renamed] }, 'Sharing started when this Mac was mira-air.tail3f9c2.ts.net in Tailscale. Give this Mac that name again, then try again.'],
-  ]) {
-    tailscale({ status: { ...status, ...changed } });
-    assert.deepEqual(await share(mac.address, false), { kind: 'problem', changed: true, problem });
-    assert.equal(served(), 0);
-  }
+  const work = { ...status, User: { 7: { LoginName: 'work@example.com' } } };
+  const account = { kind: 'problem', changed: true, problem: `Sharing started with the Tailscale account ${LOGIN}. Sign in to Tailscale with that account, then try again.` };
+  tailscale({ status: work });
+  assert.deepEqual(await share(mac.address, false), account);
+  // A new plan has the account of now. The home knows which one it trusts, and the next try uses it.
+  rmSync(join(folder, 'home_sharing.json'));
+  tailnet.clear();
+  assert.equal((await switchServer(mac.address, host, true)).ok, true);
+  assert.deepEqual(await share(mac.address, false), account);
+  assert.equal(stored('home_sharing.json').login, LOGIN);
+  assert.equal(served(), 0);
+  // No old entry exists yet, so the kept plan says that this Mac shares the home.
+  tailscale({ status: studio });
+  const rename = { home: mac.address, from: SHARED, to: RENAMED };
+  assert.deepEqual(await share(mac.address, true), { kind: 'renamed', changed: true, rename });
+  assert.equal(served(), 0);
+  assert.equal(mac.state.trusts.origin, SHARED);
+  tailnet.clear();
+  assert.deepEqual((await switchServer(mac.address, host)).rename, rename);
   tailscale({});
   assert.deepEqual(await share(mac.address, false), { kind: 'shared', address: SHARED });
+});
+
+test('a renamed Mac keeps its home and its drafts, and only proof of the same home keeps them', async () => {
+  const shared = async (id) => {
+    const mac = await home({ id, trusts: { login: LOGIN, origin: SHARED } });
+    tailnet.set(SHARED, mac.address);
+    assert.equal((await switchServer(SHARED, host)).ok, true);
+    cleared.length = 0;
+    return mac;
+  };
+  /** Tailscale has the new name, so the old address is dead. */
+  const rename = (mac, state = {}) => {
+    tailscale({ status: studio, serve: JSON.stringify(entry(mac.address)), ...state });
+    tailnet.clear();
+    tailnet.set(RENAMED, mac.address);
+    serverLost();
+  };
+  const continueSharing = (address) => shareHome(macSharingSteps(address, 'rename', (origin) => moveToSharedAddress(origin, host)), false);
+
+  const mac = await shared('home');
+  assert.equal(await renamedHome(), null, 'the name did not change');
+  // Without a clear answer from Tailscale the app asks nothing.
+  for (const state of [
+    { status: { ...studio, BackendState: 'Stopped' } },
+    { status: { ...studio, Self: { UserID: 7 } } },
+    { serve: '', serveCode: 1 },
+    { serve: JSON.stringify(entry('http://127.0.0.1:1')) },
+  ]) {
+    rename(mac, state);
+    assert.equal(await renamedHome(), null, JSON.stringify(state));
+    assert.equal((await switchServer(mac.address, host)).rename, undefined, JSON.stringify(state));
+  }
+  rename(mac);
+  const question = { home: mac.address, from: SHARED, to: RENAMED };
+  assert.deepEqual(await renamedHome(), question);
+  assert.deepEqual((await switchServer(mac.address, host)).rename, question, 'the same question for "this Mac" in setup');
+  assert.equal(serverAddress(), SHARED, 'the person has not agreed yet');
+  assert.equal(mac.state.trusts.origin, SHARED);
+
+  assert.equal(isForTheAppAlone('/api/machines/%68ome-address/renamed'), true, 'no artifact asks through the app');
+
+  // The home refuses the new name. The old name always works again.
+  mac.state.refusesName = true;
+  assert.equal((await switchServer(mac.address, host, true)).ok, true);
+  const refused = await continueSharing(mac.address);
+  assert.match(refused.problem, /could not read this Mac’s name in Tailscale\. Try again\. If that does not help, give this Mac its old name, mira-air, again in Tailscale/);
+  assert.equal(served(), 0);
+  tailscale({ serve: JSON.stringify(entry(mac.address)) });
+  tailnet.set(SHARED, mac.address);
+  assert.deepEqual(await continueSharing(mac.address), { kind: 'shared', address: SHARED });
+
+  mac.state.refusesName = false;
+  rename(mac);
+  assert.equal((await switchServer(mac.address, host, true)).ok, true);
+  assert.deepEqual(await continueSharing(mac.address), { kind: 'shared', address: RENAMED });
+  assert.equal(serverAddress(), RENAMED);
+  assert.deepEqual(mac.state.trusts, { login: LOGIN, origin: RENAMED });
+  assert.equal(served(), 1);
+  assert.equal(stored('home_sharing.json'), null);
+  assert.equal(await compareServer(host), 'same');
+  assert.equal(cleared.length, 0, 'the repair keeps the drafts');
+
+  // Another Mac finds the renamed home. It keeps them only when the same home answers there.
+  for (const [id, clears] of [['far home', 0], ['new home', 1]]) {
+    const far = await shared('far home');
+    far.state.id = id;
+    far.state.trusts.origin = RENAMED;
+    tailscale({ status: { ...status, Self: { DNSName: 'mira-desk.tail3f9c2.ts.net.', UserID: 7 } } });
+    tailnet.clear();
+    tailnet.set(RENAMED, far.address);
+    serverLost();
+    assert.equal(await renamedHome(), null);
+    assert.equal((await switchServer(RENAMED, host)).ok, true);
+    assert.equal(cleared.length, clears, id);
+  }
+
+  // Another home answers on the renamed Mac itself, so the drafts are not its own.
+  const own = await shared('home');
+  own.state.id = 'new home';
+  rename(own);
+  assert.equal(await renamedHome(), null);
+  assert.equal((await switchServer(own.address, host, true)).ok, true);
+  assert.equal(cleared.length, 1);
 });

@@ -3,11 +3,11 @@
 // main process supplies the window and its other parts.
 import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home_api';
 import type { SharingPlan } from './home_sharing';
-import { forgetHomeSharing, rememberHomeSharing, sharingFromThisMac } from './home_sharing_mac';
+import { forgetHomeSharing, rememberHomeSharing, renameOfThisMac, sharingFromThisMac } from './home_sharing_mac';
 import { lastSessionIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, noteLastSessionServer, storeNextServer } from './last_session';
 import { forgetDesktopIdentity } from './client_identity';
 import { checkServerAddress, isLoopbackAddress, serverAddress } from './server_address';
-import type { ServerAddressResult } from './bridge';
+import type { HomeRename, ServerAddressResult } from './bridge';
 
 export interface ServerChangeHost {
   /** Whether sharing a home on this Mac runs now. */
@@ -53,8 +53,11 @@ async function changeSession(address: string, id: string | null, host: ServerCha
   }
 }
 
-/** `plan`: what the home needs to answer again, when the app on this Mac can finish its sharing. */
-type AddressThatSaves = { ok: true; address: string } | { ok: false; problem: string; plan?: SharingPlan };
+/**
+ * `plan`: what the home needs to answer again, when the app on this Mac can finish its sharing.
+ * `rename`: the plan has this Mac's new name, which the person must accept.
+ */
+type AddressThatSaves = { ok: true; address: string } | { ok: false; problem: string; plan?: SharingPlan; rename?: HomeRename };
 
 /**
  * The address where this Mac can save. A home that trusts only Tailscale knows no owner on this
@@ -65,6 +68,11 @@ async function addressThatSaves(address: string): Promise<AddressThatSaves> {
   if (!isLoopbackAddress(address) || await ownerAnswer(address) !== 'refused') return { ok: true, address };
   const shared = await sharedAddress(address).catch(() => null);
   if (shared && await ownerAnswer(shared) === 'owner' && await sameServerAt(address, shared)) return { ok: true, address: shared };
+  const renamed = shared ? await renameOfThisMac(shared, address) : null;
+  if (renamed) {
+    const { login, origin, ...rename } = renamed;
+    return { ok: false, plan: { login, origin }, rename, problem: `This Mac is now ${new URL(origin).host} in Tailscale. Connect to Regular Staff on this Mac to use the new name.` };
+  }
   const plan = shared ? await sharingFromThisMac() : null;
   if (plan?.origin === shared)
     return { ok: false, plan, problem: 'This Regular Staff works only through Tailscale, but it does not answer there. Continue sharing to use it.' };
@@ -104,7 +112,7 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     const found = await addressThatSaves(answered.address);
     const plan = found.ok ? undefined : found.plan;
     if (!found.ok && !(plan && continueSharing))
-      return { ok: false, problem: found.problem, ...(plan && { canContinueSharing: true }) };
+      return { ok: false, problem: found.problem, ...(plan && { canContinueSharing: true }), ...(!found.ok && found.rename && { rename: found.rename }) };
     const address = found.ok ? found.address : answered.address;
     const before = losses;
     const identity = await serverIdentity(address);
@@ -115,7 +123,7 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     if (!await changeSession(address, identity.kind === 'known' ? identity.id : null, host))
       return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
     // The plan first: without it, the app opens the screens at an address where nothing can be saved.
-    if (plan) rememberHomeSharing({ ...plan, home: address, purpose: 'computer' });
+    if (plan) rememberHomeSharing({ ...plan, home: address, purpose: !found.ok && found.rename ? 'rename' : 'computer' });
     storeNextServer(address, previousId);
     if (!plan) forgetHomeSharing();
     if (losses === before) compared = address;
@@ -135,6 +143,23 @@ export async function moveToSharedAddress(origin: string, host: ServerChangeHost
 /** The address whose server was compared with the last session, since it last failed to answer. */
 let compared: string | null = null;
 let comparing: Promise<Comparison> | null = null;
+
+/**
+ * This Mac's new name in Tailscale, when the held address has the old one. Only the home of the
+ * last session counts: it still answers on this Mac, with the same identity.
+ */
+export async function renamedHome(): Promise<HomeRename | null> {
+  const from = serverAddress();
+  if (!from || isLoopbackAddress(from) || compared === from) return null;
+  const renamed = await renameOfThisMac(from);
+  if (!renamed) return null;
+  const { home, to } = renamed;
+  const shared = await sharedAddress(home).catch(() => null);
+  if (shared !== from && shared !== to) return null;
+  const identity = await serverIdentity(home);
+  return identity.kind === 'known' && identity.id === lastSessionIdentity() ? { home, from, to } : null;
+}
+
 /** How often the server was lost. A comparison from before the last time says nothing. */
 let losses = 0;
 

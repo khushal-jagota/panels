@@ -130,7 +130,7 @@ function refuseWritesFromOtherSites(): void {
 export function isForTheAppAlone(pathname: string): boolean {
   let path: string;
   try { path = decodeURIComponent(pathname); } catch { return true; }
-  return /^\/api\/machines\/home-address\/*$/i.test(path.replace(/\/{2,}/g, '/'));
+  return /^\/api\/machines\/home-address(\/|$)/i.test(path.replace(/\/{2,}/g, '/'));
 }
 
 function screensFile(pathname: string): string | null {
