@@ -12,7 +12,6 @@
   import type { ManagerDeletionPreview } from "../../../server/managers/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
-  import { MANAGER_RETIREMENT_LIMIT_MS } from "../lib/requestLimit/config";
   import { leaveDeletedManager, leaveDeletedTicket } from "../lib/settings/returnPlace";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
@@ -68,7 +67,7 @@
           `/api/managers?detail=full&id=${encodeURIComponent(managerId)}`, { cache: "no-store", transport: "http" }),
         fetchJson<ManagersResponse>("/api/managers?detail=full", { cache: "no-store", transport: "http" }),
         action === "delete" ? fetchJson<ManagerDeletionPreview>(
-          `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http", limitMs: MANAGER_RETIREMENT_LIMIT_MS }) : null
+          `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http" }) : null
       ]);
       const allTickets = Object.values(own.ticket_needs).reduce((sum, value) => sum + value, 0);
       const ownDone = own.ticket_needs.done ?? 0;
@@ -96,7 +95,7 @@
   async function submit(): Promise<void> {
     if (!facts || pending !== null) return;
     const path = `/api/managers/${encodeURIComponent(managerId)}`;
-    const options = { transport: "http" as const, limitMs: MANAGER_RETIREMENT_LIMIT_MS };
+    const options = { transport: "http" as const };
     message = null;
     pending = action === "archive" ? "Stopping Manager…" : removesTickets ? "Stopping Workers and deleting…" : "Deleting Manager…";
     try {

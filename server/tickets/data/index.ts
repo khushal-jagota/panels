@@ -1,3 +1,4 @@
+import { revoke_agents } from '../../executor/data/agent_revocation.ts';
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
 import { isAbove, requireAbove, supervisor } from '../../core/authority/service.ts';
 import { proposalTarget } from '../../core/authority/logic.ts';
@@ -1210,7 +1211,8 @@ export function delete_ticket_records(
   const t = tx.get<{
     title: string;
     manager_id: string | null;
-  }>('SELECT title,manager_id FROM tickets WHERE id=?', [id]);
+    conversation_id: string | null;
+  }>('SELECT title,manager_id,conversation_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   require_sources_handed_off(tx, id);
   if (!o.even_while_running && step_attempts.read_open_attempt(tx, id)?.state === 'active')
@@ -1237,6 +1239,8 @@ export function delete_ticket_records(
     if (r.blocking_ticket_id === id) blocks.touch_blocked_ticket(tx, r.blocked_ticket_id, o.now);
   }
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
+  // A Worker that did not stop yet can do nothing more in Panels.
+  revoke_agents(tx, { kind: 'ticket', id, conversation_id: t.conversation_id }, o.now);
   tx.run('DELETE FROM tickets WHERE id=?', [id]);
   forget_notification_subject(tx, 'ticket', id);
   return {

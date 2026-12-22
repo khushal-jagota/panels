@@ -19,6 +19,11 @@ import {
 } from '../notifications/attention.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { hand_over_sources } from '../measure_sources/responsibility.ts';
+import { revoke_agents } from '../executor/data/agent_revocation.ts';
+import {
+  begin_recipient_lifecycle,
+  finish_recipient_lifecycle,
+} from '../message_delivery/data/lifecycles.ts';
 import { drop_notices_to_manager } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { new_manager_default_avatar } from './avatars.ts';
@@ -392,6 +397,7 @@ export function archive_manager_rows(
   return_outside_reviews(tx, id, { principal, now });
   pause_schedules(tx, id, 'archived');
   drop_notices_to_manager(tx, id);
+  end_manager_agent(tx, id, now);
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
   return { manager: read_manager(tx, id).item, moved_ticket_ids };
 }
@@ -414,12 +420,31 @@ export function restore_manager(
   resume_schedules(tx, id, options.now, 'archived');
   return read_manager(tx, id).item;
 }
+/**
+ * A Manager process that did not stop yet can do nothing more in Panels. A reset or a move that
+ * still waits for its stop finds a newer lifecycle and writes nothing.
+ */
+function end_manager_agent(tx: TransactionSql, id: string, now: number): void {
+  const manager = { kind: 'manager' as const, id };
+  revoke_agents(tx, { ...manager, conversation_id: manager_conversation_id(tx, id) }, now);
+  finish_recipient_lifecycle(tx, manager, begin_recipient_lifecycle(tx, manager));
+}
+export function manager_conversation_id(sql: ReadSql, id: string): string | null {
+  return (
+    sql.get<{ conversation_id: string | null }>(
+      'SELECT conversation_id FROM agents WHERE agent_key=?',
+      [manager_agent_key(id)],
+    )?.conversation_id ?? null
+  );
+}
 export function delete_manager_rows(
   tx: TransactionSql,
   id: string,
+  now: number,
 ): { manager_id: string; title: string } {
   const item = require_manager_can_delete(tx, id);
   remove_schedules(tx, id);
+  end_manager_agent(tx, id, now);
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
   drop_notices_to_manager(tx, id);

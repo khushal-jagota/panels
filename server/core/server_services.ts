@@ -1,4 +1,7 @@
-import { settle_quarantined_manager_files } from '../files/lifecycle.ts';
+import {
+  remove_folders_of_deleted_managers,
+  settle_quarantined_manager_files,
+} from '../files/lifecycle.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
@@ -630,7 +633,10 @@ export class ServerServices {
       normal_starting = Promise.resolve().then(async () => {
         if (this.lifetime.isClosing()) return;
         // Before a conversation can set up a new home folder for a Manager.
-        context.database.read((sql) => settle_quarantined_manager_files(sql, this.config.db_path));
+        context.database.read((sql) => {
+          settle_quarantined_manager_files(sql, this.config.db_path);
+          remove_folders_of_deleted_managers(sql, this.config.db_path);
+        });
         const executor_ready = begin_startup_phase('executor');
         await this.executor.value?.start();
         executor_ready();

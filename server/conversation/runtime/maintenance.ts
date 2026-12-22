@@ -1,3 +1,4 @@
+import { conversation_waits_for_deletion } from '../../message_delivery/data/lifecycles.ts';
 import { begin_cleanup_cancellation, settle_cleanup_cancellation } from './cancellations.ts';
 /** Local compaction, idle cleanup, and live-session task loss. Restart recovery stays separate. */
 import { randomUUID } from 'node:crypto';
@@ -367,12 +368,13 @@ export class AgentNotices {
     const host = this.#host;
     while (this.#pending.size) {
       for (const [identity, { state, text, sender_label }] of [...this.#pending]) {
-        if (state.being_killed || host.shutting_down) {
+        if (state.being_killed || state.restart_retired || host.shutting_down) {
           this.#pending.delete(identity);
           host.start_admission.finish_unbound(identity);
           continue;
         }
         const conversation_id = state.record.conversation_id;
+        if (conversation_waits_for_deletion(conversation_id)) continue;
         const request = await host.automatic_start_request(identity, conversation_id);
         if (!host.start_admission.try_start(request)) continue;
         this.#pending.delete(identity);

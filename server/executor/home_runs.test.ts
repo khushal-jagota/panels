@@ -12,6 +12,7 @@ import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { explicit_start } from '../conversation/start_admission/index.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
+import { delete_ticket } from '../tickets/deletion.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
 import type {
   BackendChildFactory,
@@ -28,6 +29,13 @@ import type { WireValue } from './contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+
+const limits = vi.hoisted(() => ({ wait: 10 }));
+vi.mock('../runtime/configuration.ts', () => ({
+  get FORCED_STOP_WAIT_SECONDS() {
+    return limits.wait;
+  },
+}));
 
 function observe(real: Database) {
   const reads = vi.fn(),
@@ -986,6 +994,8 @@ afterEach(async () => {
 
 // Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
 // confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
+// The same machine then does not stop the next Worker. Only the real mailbox, presence and runs
+// together show that a delete takes its rights, repeats its stop and still accepts a late proof.
 test('restart-worker completes for a running Mac Ticket through the real admitted_runs path', async () => {
   const database = restart_ticket_database();
   database.write((tx) =>
@@ -1018,18 +1028,18 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
   };
   let polling = true;
   let after = 0;
+  const held_stops: WireValue<'ChildCommand'>[] = [];
   const run_poll_loop = async () => {
     while (polling) {
       const reply = await mailbox.poll(identity, after, COMMAND_POLL_HOLD_SECONDS);
       if (!reply.commands.length) continue;
       const outcomes: WireValue<'CommandOutcomeReport'>['outcomes'] = [];
-      const stops: WireValue<'ChildCommand'>[] = [];
       for (const envelope of reply.commands) {
         after = Number(envelope.command_sequence);
         const command = envelope.child_command;
         if (command == null) continue;
         if (command.operation === 'stop') {
-          stops.push(command);
+          held_stops.push(command);
           continue;
         }
         const result =
@@ -1054,25 +1064,26 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
         });
       }
       if (outcomes.length) await mailbox.record_results(identity, { outcomes });
-      // The Mac proves a stop with a child_stopped item, not a command result.
-      for (const stop of stops) {
-        const outcome = {
-          command_id: stop.command_id,
-          child: stop.child,
-          disposition: 'succeeded',
-          result: {},
-        } as WireValue<'CommandOutcome'>;
-        await runs.validate_stop(outcome);
-        await runs.accept_stop_receipt(outcome, {
-          disposition: 'accepted',
-          result: { recorded: true, stop_command_id: stop.command_id, stopped_child: stop.child },
-        } as unknown as WireValue<'AcceptanceReceipt'>);
-      }
     }
+  };
+  // The Mac proves a stop with a child_stopped item, not a command result.
+  const prove_stop = async (stop: WireValue<'ChildCommand'>) => {
+    const outcome = {
+      command_id: stop.command_id,
+      child: stop.child,
+      disposition: 'succeeded',
+      result: {},
+    } as WireValue<'CommandOutcome'>;
+    await runs.validate_stop(outcome);
+    await runs.accept_stop_receipt(outcome, {
+      disposition: 'accepted',
+      result: { recorded: true, stop_command_id: stop.command_id, stopped_child: stop.child },
+    } as unknown as WireValue<'AcceptanceReceipt'>);
   };
   let poll_loop: Promise<void> = Promise.resolve();
   close_restart_fixture = async () => {
     polling = false;
+    limits.wait = 10;
     const options = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([
       runs.stop(options),
@@ -1083,19 +1094,22 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     ]);
     await Promise.all([runs.settled(), presence.settled(), mailbox.settled(), f.core.settled()]);
   };
-  await presence.accept_lease({
-    identity,
-    process_id: 4242,
-    mac_wall_clock_ms: Date.now(),
-    queue_depth: 0,
-    oldest_item_age_ms: null,
-    waiting_conversations: [],
-    waiting_conversations_truncated: false,
-    working_turns: [],
-    admission_stopped: false,
-    cleanup_uncertainties: [],
-    driver_kinds: ['codex', 'claude'],
-  });
+  presence.leased = () => runs.stop_revoked_agents();
+  const lease = () =>
+    presence.accept_lease({
+      identity,
+      process_id: 4242,
+      mac_wall_clock_ms: Date.now(),
+      queue_depth: 0,
+      oldest_item_age_ms: null,
+      waiting_conversations: [],
+      waiting_conversations_truncated: false,
+      working_turns: [],
+      admission_stopped: false,
+      cleanup_uncertainties: [],
+      driver_kinds: ['codex', 'claude'],
+    });
+  await lease();
   poll_loop = run_poll_loop();
   const check_restart = async () => {
     const ticket = create(f.database, { now: 100 });
@@ -1117,9 +1131,16 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     const first_conversation_id = read(f.database, ticket.id).conversation_id!;
     expect(first_conversation_id).toBeTruthy();
     expect(await f.core.is_running(first_conversation_id)).toBe(true);
-    const restarted = await restart_worker(f.core, f.database, OWNER, ticket.id, {
-      now: () => 101,
-    });
+    // Without the proof of the stop, a restart waits and starts no second Worker.
+    const restarting = restart_worker(f.core, f.database, OWNER, ticket.id, { now: () => 101 });
+    await vi.waitFor(() => expect(held_stops).toHaveLength(1));
+    await lease();
+    expect(
+      (await explicit_start(() => start_ready_worker_step(ticket.id, step_options))).started,
+    ).toBe(false);
+    expect(read(f.database, ticket.id).conversation_id).toBe(first_conversation_id);
+    await prove_stop(held_stops[0]!);
+    const restarted = await restarting;
     expect(restarted).toMatchObject({
       ticket_id: ticket.id,
       killed_conversation_id: first_conversation_id,
@@ -1137,6 +1158,78 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     expect(restarted.conversation_id).toBeNull();
     expect(await f.core.is_running(first_conversation_id)).toBe(false);
     expect(await f.core.is_running(next_conversation_id!)).toBe(true);
+
+    // A delete does not need the proof. The agent that is left has no rights from then on.
+    limits.wait = 0.2;
+    const gone = vi.fn();
+    runs.revoked_agent_gone = gone;
+    await delete_ticket(
+      { database: f.database, conversations: f.core, principal: OWNER, id: ticket.id },
+      true,
+      null,
+      () => 102,
+    );
+    await vi.waitFor(() => expect(held_stops).toHaveLength(2));
+    const { child } = held_stops[1]!;
+    expect(child.conversation_id).toBe(next_conversation_id);
+    expect(() => runs.authority(child)).toThrow('child has no VPS assignment');
+    const assignment = () =>
+      f.database.read((sql) =>
+        sql.get<{ revoked_at_ms: number | null; closed_at_ms: number | null }>(
+          'SELECT revoked_at_ms,closed_at_ms FROM executor_child_assignments WHERE child_id=?',
+          [child.child_id],
+        ),
+      );
+    expect(assignment()).toEqual({ revoked_at_ms: 102_000, closed_at_ms: null });
+
+    // One stop is open at a time. After a failure, a lease repeats it, but not in the same minute.
+    const stops = () =>
+      f.database.read((sql) =>
+        sql
+          .all<{ state: string }>(
+            "SELECT state FROM executor_commands WHERE child_id=? AND operation='stop' ORDER BY command_sequence",
+            [child.child_id],
+          )
+          .map((row) => row.state),
+      );
+    const lease_adds_no_stop = async () => {
+      const before = stops();
+      await lease();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(stops()).toEqual(before);
+    };
+    await lease_adds_no_stop();
+    await mailbox.record_results(identity, {
+      outcomes: [
+        {
+          command_id: held_stops[1]!.command_id,
+          child_outcome: {
+            command_id: held_stops[1]!.command_id,
+            child,
+            disposition: 'uncertain',
+            result: { reason: 'The process did not end.' },
+          } as WireValue<'CommandOutcome'>,
+          model_list: null,
+        },
+      ],
+    });
+    await lease_adds_no_stop();
+    f.database.write((tx) =>
+      tx.run(
+        'UPDATE executor_commands SET finished_at_ms=finished_at_ms-60000 WHERE command_id=?',
+        [held_stops[1]!.command_id],
+      ),
+    );
+    await lease();
+    await vi.waitFor(() => expect(held_stops).toHaveLength(3));
+    expect(held_stops[2]!.child).toEqual(child);
+
+    // The proof of its stop still counts, also now. Then nothing is left to stop.
+    expect(gone).not.toHaveBeenCalled();
+    await prove_stop(held_stops[2]!);
+    await vi.waitFor(() => expect(assignment()!.closed_at_ms).not.toBeNull());
+    expect(gone).toHaveBeenCalled();
+    await lease_adds_no_stop();
   };
   // Only teardown ends the poll loop. Report a Mac failure while the Worker waits for its reply.
   await Promise.race([check_restart(), poll_loop]);

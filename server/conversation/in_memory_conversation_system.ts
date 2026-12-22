@@ -24,7 +24,6 @@ import type {
   PromptDeliveryRefusalReason,
   PromptQueueReason,
   ResolvedConversationStart,
-  StoppedWorker,
 } from './contracts.ts';
 import type { DriverRegistry } from '../drivers/core/registry.ts';
 import type { UserInputAnswer, UserInputQuestion } from './events.ts';
@@ -513,9 +512,15 @@ export class InMemoryConversationSystem implements ConversationSystem {
     await this.kill(conversation_id);
     await finish(null);
   }
-  async stop_worker(conversation_id: string): Promise<StoppedWorker> {
-    await this.kill(conversation_id);
-    return { check_still_stopped() {}, retire_conversation() {} };
+  async force_stop(conversation_id: string): Promise<boolean> {
+    const state = this._conversations.get(conversation_id);
+    if (state && state.running_turn !== null) this._end_running_turn(state, 'interrupted');
+    return true;
+  }
+  close_after_stop(conversation_id: string): void {
+    const state = this._conversations.get(conversation_id);
+    for (const held of state?.held_prompts.splice(0) ?? [])
+      this._observe_message(state!, 'prompt_discarded', held);
   }
   /** The in-memory system keeps no recipient delivery journal. */
   async is_running(conversation_id: string): Promise<boolean> {

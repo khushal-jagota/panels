@@ -433,14 +433,16 @@ export interface ConversationSystem {
     origin?: CancellationOrigin,
   ): Promise<void>;
   /**
-   * Stop a Worker and prove that it stopped, but leave its Ticket the conversation. The caller
-   * keeps new work out until it decides what happens to the Ticket.
+   * End the agent's process at once, without a wait for its turn to end. True means that the
+   * process is gone. The answer can take as long as the machine is away, so the caller decides
+   * how long it waits. Messages that wait stay, and the caller keeps new work out.
    */
-  stop_worker(
-    conversation_id: string,
-    ticket_id: string,
-    origin?: CancellationOrigin,
-  ): Promise<StoppedWorker>;
+  force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean>;
+  /**
+   * The delete or the archive is saved. Discard the messages that wait, before any other work of
+   * this conversation. After a delete it also takes nothing more.
+   */
+  close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
   /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
@@ -449,12 +451,6 @@ export interface ConversationSystem {
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }
 
-export interface StoppedWorker {
-  /** Refuses when a process of this Worker started or changed after the stop. */
-  readonly check_still_stopped: (sql: TransactionSql) => void;
-  /** The Ticket is gone, so this conversation takes nothing more. */
-  readonly retire_conversation: () => void;
-}
 export interface ConversationSignal {
   working: boolean;
   message_for_owner: boolean;

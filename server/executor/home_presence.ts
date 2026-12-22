@@ -77,6 +77,7 @@ export class MachinePresenceService {
   server_move_notice: () => ServerMoveNotice | null = () => null;
   incarnation_replaced: IncarnationReplaced | null = null;
   returned: (() => void) | null = null;
+  leased: (() => void) | null = null;
   private loaded_record: PresenceRecord | null = null;
   private record_loaded = false;
   private flushed_contact_ms: number | null = null;
@@ -245,6 +246,7 @@ export class MachinePresenceService {
       }
     }
     if (!this.closed && returned && this.returned !== null) this.returned();
+    if (!this.closed) this.leased?.();
     const server_move = this.closed ? null : this.server_move_notice();
     let reply: WireValue<'LeaseReply'> = {
       agent_started_turns: true,

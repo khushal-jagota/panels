@@ -4,7 +4,8 @@
  * the Manager row's avatar: it appears only after the avatar read and takes no
  * room without one, and it is lit with its page open but not with one of its Tickets open. The
  * hover card carries a Manager's headline status on its title line, a Ticket's carries none,
- * and the status opens the Manager's page.
+ * and the status opens the Manager's page. Prove last that Delete sends the agreement of its
+ * dialog. No cheaper test opens that dialog.
  *
  * A row's link behaviour (a modifier click opens a new tab), its contextmenu event, and the
  * avatar's opacity, room and hover card are the browser's own, so jsdom tests cannot
@@ -183,6 +184,17 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await shoot('row-menu-ticket');
       await rowMenu.locator('[data-page-action="backlog"]').click();
       await expect.poll(async () => (await api.get(server, `/api/tickets?detail=full&id=${ticket.id}`)).is_backlogged).toBe(true);
+      // Delete sends the agreement of its dialog, so the server can refuse when the Tickets changed.
+      const { confirmation } = await api.get(server, `/api/managers/${item.id}/deletion`);
+      await head.click({ button: 'right' });
+      await rowMenu.locator('[data-page-action="delete"]').click();
+      const dialog = page.locator('dialog[data-manager-retirement="delete"]');
+      await dialog.getByRole('radio', { name: 'Delete it too' }).check();
+      const [asked] = await Promise.all([
+        page.waitForRequest((request) => request.method() === 'DELETE'),
+        dialog.getByRole('button', { name: 'Delete Manager and 1 Ticket' }).click(),
+      ]);
+      expect(new URL(asked.url()).searchParams.get('confirmation')).toBe(confirmation);
     }
   });
 }

@@ -529,7 +529,7 @@ test('machine code on the home account reaches executor routes, and only those, 
       conversation_id: 'preview-conversation',
     };
     database.write((tx) =>
-      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL)', [
+      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL,NULL)', [
         identity.executor_incarnation,
         child_reference.child_id,
         child_reference.conversation_id,

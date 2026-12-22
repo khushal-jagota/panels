@@ -1,8 +1,22 @@
+import Fastify from 'fastify';
 import { afterEach, expect, test, vi } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
+import { registerArea } from '../core/authority/register.ts';
 import { TestClock } from '../core/clock.ts';
-import { CHIEF, OWNER, PlannerError, type Principal } from '../core/contracts.ts';
+import { loadConfig } from '../core/config.ts';
+import { installCompatibility } from '../core/http/compatibility.ts';
+import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 import {
@@ -11,8 +25,22 @@ import {
   read_manager,
   restore_manager,
 } from '../managers/data.ts';
+import { routes } from '../managers/routes.ts';
 import { archive_manager, delete_manager, run_manager_retirement } from '../managers/service.ts';
 import { quarantine_manager_files, settle_quarantined_manager_files } from '../files/lifecycle.ts';
+import {
+  BackgroundTaskEnded,
+  BackgroundTaskStarted,
+  TurnEnded,
+  type BackendEventValue,
+  type TurnToken,
+} from '../conversation/backends/contracts.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import { scripted_instance_controls } from '../drivers/testing/registry.ts';
+import { run_due } from '../schedules/clock.ts';
+import { save as save_schedule, schedule } from '../schedules/data.ts';
+import { busy_workspace_tickets } from '../ticket_workspaces/data.ts';
+import { restart_worker } from '../tickets/worker_restart.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
 import { is_blocked } from '../tickets/data/blocks.ts';
 import { load_ticket_for_write } from '../tickets/data/index.ts';
@@ -23,18 +51,10 @@ import { configured_worker_type_registry } from '../worker_types/configuration.t
 import { setup } from './conversation_core_fixture.ts';
 import { advance, create, edit, now, propose, read, worker } from './ticket_fixture.ts';
 
-const limits = vi.hoisted(() => ({ together: 32, workers: 200, manager: 60 }));
-vi.mock('../tickets/deletion_configuration.ts', () => ({
-  get WORKERS_STOPPED_TOGETHER() {
-    return limits.together;
-  },
-  get WORKERS_STOP_LIMIT_SECONDS() {
-    return limits.workers;
-  },
-}));
-vi.mock('../managers/configuration.ts', () => ({
-  get MANAGER_STOP_LIMIT_SECONDS() {
-    return limits.manager;
+const limits = vi.hoisted(() => ({ wait: 10 }));
+vi.mock('../runtime/configuration.ts', () => ({
+  get FORCED_STOP_WAIT_SECONDS() {
+    return limits.wait;
   },
 }));
 
@@ -43,7 +63,7 @@ const time = () => now + 5;
 let running: ReturnType<typeof setup> | undefined;
 afterEach(async () => {
   vi.restoreAllMocks();
-  Object.assign(limits, { together: 32, workers: 200, manager: 60 });
+  limits.wait = 10;
   await running?.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   running = undefined;
 });
@@ -118,7 +138,7 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     blocked_by_ticket_ids: [blocker],
   }).id;
   const moves_in = ticket('Moves in', orchard);
-  const workers = [];
+  const workers: string[] = [];
   for (const id of [busy, damaged, waits]) workers.push((await say(worker(id))).conversation_id!);
   damage(damaged);
   // Old data: this Manager reviews a Ticket of another holder, now and at a later Stage.
@@ -142,7 +162,22 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
   await f.core.interrupt(workers[2]!);
   expect(preview().confirmation).toBe(agreed.confirmation);
   const extra = ticket('Extra').id;
-  await expect(remove(agreed.confirmation)).rejects.toMatchObject({
+  // The route must hand the agreement on. A delete without one removes what it finds.
+  const app = Fastify();
+  installCompatibility(app);
+  const services = {
+    database: db,
+    clock,
+    config: loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
+    conversationSystem: f.core,
+  };
+  registerArea(app, { prefix: '/api', routes }, services);
+  const refused = await app.inject({
+    method: 'DELETE',
+    url: `/api/managers/${garden}?delete_tickets=true&confirmation=${agreed.confirmation}`,
+  });
+  await app.close();
+  expect(refused.json().error).toMatchObject({
     code: 'revision_conflict',
     message:
       "The Manager's Tickets changed, so nothing was deleted. Check the new numbers and try again.",
@@ -162,10 +197,36 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
   }).id;
   expect(preview().confirmation).not.toBe(agreed.confirmation);
 
-  // Hold the first stop, and change things in that time.
-  const stop = f.core.stop_worker.bind(f.core);
+  // Two schedules fire while the Workers stop. A restart waits for a machine that is away.
+  const holder: Principal = { kind: 'manager', id: garden };
+  const rule = { once: '2026-07-04', zone: 'UTC', times: ['12:01'] };
+  const due = db.write((tx) => {
+    save_schedule(tx, holder, 'Look', { ...rule, note: 'Look at the beds.' }, now, false);
+    const planned = { title: 'Planned', worker_type: 'coding' };
+    return save_schedule(tx, holder, 'Plan', { ...rule, ticket: planned }, now, false).next_at!;
+  });
+  let machine_is_back = () => {};
+  vi.spyOn(f.core, 'kill_for_restart').mockImplementationOnce(async (_id, _ticket, finish) => {
+    await new Promise<void>((resolve) => (machine_is_back = resolve));
+    await finish(null);
+  });
+  const restart = expect(
+    restart_worker(f.core, db, OWNER, waits, { now: time }),
+  ).rejects.toMatchObject({ code: 'not_found' });
+  await vi.waitFor(() => expect(f.core.kill_for_restart).toHaveBeenCalled());
+  await say(worker(busy), 'And then this.', 'queue');
+
+  // Change things during the stops. The first Worker hangs, so its stop has no answer.
+  const stop = f.core.force_stop.bind(f.core);
+  const hangs = f.core.conversations.get(workers[0]!)!;
+  await f.core.take_local_backend_event(
+    hangs,
+    hangs.running_turn!.token,
+    new BackgroundTaskStarted({ task_id: 'dig', task_description: 'Dig' }),
+  );
   let late = '';
   let freed = false;
+  let answer_late_stop = () => {};
   const answers: Record<string, string> = {};
   const ask = (name: string, question: () => Promise<unknown>) =>
     question().then(
@@ -173,11 +234,13 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
       (error: Error) => (answers[name] = error.message),
     );
   const asked: Promise<unknown>[] = [];
-  const stops = vi.spyOn(f.core, 'stop_worker').mockImplementation(async (...args) => {
+  const stops = vi.spyOn(f.core, 'force_stop').mockImplementation(async (id, origin) => {
     if (late === '') {
       late = ticket('Late').id;
       edit(db, moves_in, { manager_id: garden });
       edit(db, read(db, leaves), { manager_id: orchard });
+      for (const name of ['Look', 'Plan'])
+        db.write((tx) => run_due(tx, schedule(tx, holder, name).id, due));
       // The routes ask these under the same lock.
       asked.push(
         ask('restore', () =>
@@ -195,20 +258,23 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     freed ||= !db.read((sql) => is_blocked(sql, waits));
     expect(existsSync(folder)).toBe(true);
     expect(ids(db, 'ticket_workspace_deletions')).toEqual([extra]);
-    return stop(...args);
+    if (id === workers[0]) await new Promise<void>((resolve) => (answer_late_stop = resolve));
+    return stop(id, origin);
   });
+  limits.wait = 1;
   const result = await remove(preview().confirmation);
   await Promise.all(asked);
 
   expect(freed).toBe(false);
-  expect(stops.mock.calls.map(([, id]) => id).sort()).toEqual([busy, damaged, waits].sort());
-  for (const id of workers) expect(await f.core.is_running(id)).toBe(false);
+  expect(stops.mock.calls.map(([id]) => id).sort()).toEqual([...workers].sort());
+  expect(await f.core.is_running(workers[1]!)).toBe(false);
   expect(result.deleted_ticket_ids.sort()).toEqual([busy, damaged, blocker, waits].sort());
-  expect(result.moved_ticket_ids.sort()).toEqual([late, moves_in.id].sort());
-  expect(ids(db, 'tickets')).toEqual(
-    [late, moves_in.id, leaves, outside, reviewed.id, other_block].sort(),
-  );
-  for (const id of [late, moves_in.id]) expect(read(db, id).manager_kind).toBe('chief');
+  const planned = result.moved_ticket_ids.find((id) => read(db, id).title === 'Planned')!;
+  expect(result.moved_ticket_ids.sort()).toEqual([late, moves_in.id, planned].sort());
+  const remain = [late, moves_in.id, planned, leaves, outside, reviewed.id, other_block].sort();
+  expect(ids(db, 'tickets')).toEqual(remain);
+  expect(db.read((sql) => sql.all('SELECT * FROM manager_schedules'))).toEqual([]);
+  for (const id of [late, moves_in.id, planned]) expect(read(db, id).manager_kind).toBe('chief');
   expect(read(db, leaves).manager_id).toBe(orchard);
   // Its review went to its own supervisor, and it still loads.
   expect(db.read((sql) => load_ticket_for_write(sql, reviewed.id))).toMatchObject({
@@ -222,6 +288,42 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
     preview: 'manager not found',
     'second delete': 'manager not found',
   });
+  expect(stops).toHaveBeenCalledTimes(workers.length);
+
+  // The Worker that hangs says more, and its stop comes late. Nothing starts and nothing is back.
+  const nothing_is_back = async (core: typeof f.core) => {
+    expect(ids(db, 'tickets')).toEqual(remain);
+    expect(ids(db, 'managers')).toEqual([orchard]);
+    expect(existsSync(folder)).toBe(false);
+    for (const id of workers) {
+      expect(await core.is_running(id)).toBe(false);
+      expect(await core.held_prompts(id)).toEqual([]);
+      await expect(
+        core.send(id, text_message_content('Go on.'), {
+          sender_label: 'Owner',
+          sender_message_id: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ code: expect.stringMatching(/not_found|retry_later/) });
+    }
+  };
+  const { token } = hangs.running_turn!;
+  await f.core.take_local_backend_event(hangs, token, new TurnEnded({ ending: 'completed' }));
+  const task_ended = new BackgroundTaskEnded({ task_id: 'dig', task_status: 'completed' });
+  await f.core.take_local_backend_event(hangs, null, task_ended);
+  answer_late_stop();
+  machine_is_back();
+  await restart;
+  await vi.waitFor(async () => expect(hangs.child).toBeNull());
+  await f.core.wait_until_quiescent();
+  await nothing_is_back(f.core);
+  // The machine removes the folder of a deleted Ticket only when nothing of it runs.
+  expect(db.read((sql) => busy_workspace_tickets(sql)).has(busy)).toBe(false);
+
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  running = setup({ restart_of: db });
+  await running.core.tell_agents_of_background_tasks_lost_at_restart();
+  await running.core.wait_until_quiescent();
+  await nothing_is_back(running.core);
 }, 20_000);
 
 // Distinct risk: a delete that cannot finish loses work, or leaves its Tickets or its Manager
@@ -262,77 +364,8 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
     await mover.drain();
   };
 
-  const stop = f.core.stop_worker.bind(f.core);
-  vi.spyOn(f.core, 'stop_worker').mockImplementation(async (conversation_id, id, origin) => {
-    if (id === beds) return stop(conversation_id, id, origin);
-    await vi.waitFor(async () =>
-      expect(await f.core.is_running(read(db, beds).conversation_id!)).toBe(false),
-    );
-    // No Ticket on the list starts work now, and a server that ends here stores no closed Ticket.
-    await poll();
-    expect(read(db, paths).conversation_id).toBeNull();
-    expect(
-      db.read((sql) =>
-        sql.all("SELECT * FROM recipient_lifecycles WHERE recipient_kind='ticket' AND retiring=1"),
-      ),
-    ).toEqual([]);
-    throw new Error('the stop was not confirmed');
-  });
-  await expect(remove()).rejects.toMatchObject({
-    code: 'retry_later',
-    message:
-      'Nothing was deleted, because Regular Staff cannot confirm that the Worker on Ticket "Seeds" stopped. 1 other Worker stopped. Try again, or restart it.',
-    detail: { ticket_id: seeds },
-    // Not a failed expectation of the stop above.
-    cause: expect.objectContaining({ message: 'the stop was not confirmed' }),
-  });
-  nothing_gone();
-  await poll();
-  expect(read(db, paths).conversation_id).not.toBeNull();
-  expect((await say(worker(beds), 'Go on.')).conversation_id).toBe(read(db, beds).conversation_id);
-
-  // A machine that is away never answers. The delete gives up in time, and a late answer deletes
-  // nothing. A message that waited for a Worker still reaches it.
-  await say(worker(seeds));
-  const [away, next] = [beds, seeds, paths].sort().map((id) => read(db, id));
-  await say(worker(next!.id), 'And then this.', 'queue');
-  let answer = () => {};
-  vi.mocked(f.core.stop_worker).mockImplementation(async (...args) => {
-    await new Promise<void>((resolve) => (answer = resolve));
-    return stop(...args);
-  });
-  Object.assign(limits, { together: 1, workers: 1 });
-  const gave_up = expect(remove()).rejects.toMatchObject({
-    code: 'retry_later',
-    message: `Nothing was deleted, because Regular Staff cannot confirm that the Worker on Ticket "${away!.title}" stopped. Try again.`,
-  });
-  await vi.waitFor(() =>
-    expect(f.core.stop_worker).toHaveBeenCalledWith(
-      away!.conversation_id,
-      away!.id,
-      expect.anything(),
-    ),
-  );
-  await f.core.interrupt(next!.conversation_id!);
-  expect(await f.core.is_running(next!.conversation_id!)).toBe(false);
-  await gave_up;
-  await vi.waitFor(async () => expect(await f.core.is_running(next!.conversation_id!)).toBe(true));
-  // Every Worker without an answer counts, not only the one that has its name in the text.
-  const first_answer = answer;
-  Object.assign(limits, { together: 32, workers: 0.3 });
-  await expect(remove()).rejects.toMatchObject({
-    message: expect.stringContaining(
-      `Worker on Ticket "${away!.title}" and 2 more Workers stopped. Try again.`,
-    ),
-  });
-  limits.workers = 200;
-  first_answer();
-  await vi.waitFor(async () => expect(await f.core.is_running(away!.conversation_id!)).toBe(false));
-  nothing_gone();
-  await say(worker(away!.id), 'Go on again.');
-
-  // The Manager itself does not stop. A review that arrives then waits, and it hears it later.
-  vi.mocked(f.core.stop_worker).mockImplementation(stop);
+  // The last write fails after every stop. A message, a review and a task that end in that time
+  // reach their agents, and the Workers go on.
   const reviewed = edit(db, create(db, { title: 'Reviewed', manager_id: garden }), {
     ceiling: 'needs_what_changes',
     ceiling_holder: holder,
@@ -342,40 +375,87 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
     db.read((sql) =>
       sql.get("SELECT state FROM needs WHERE kind='review_notice' AND recipient_id=?", [garden]),
     );
-  vi.spyOn(f.core, 'kill').mockImplementationOnce(async () => {
+  const builds = f.core.conversations.get(read(db, seeds).conversation_id!)!;
+  scripted_instance_controls(
+    f.core.options.backend_registry,
+    builds.record.backend_key,
+  ).capabilities.turns.wakesOnBackgroundCompletion = false;
+  const event = (turn: TurnToken | null, value: BackendEventValue) =>
+    f.core.take_local_backend_event(builds, turn, value);
+  await event(builds.running_turn!.token, new TurnEnded({ ending: 'completed' }));
+  await event(null, new BackgroundTaskStarted({ task_id: 'build', task_description: 'Build' }));
+  await say(worker(beds), 'And then this.', 'queue');
+  const digs = read(db, beds).conversation_id!;
+  const stop = f.core.force_stop.bind(f.core);
+  vi.spyOn(f.core, 'force_stop').mockImplementation(async (id, origin) => {
+    if (id !== builds.record.conversation_id) return stop(id, origin);
+    await vi.waitFor(async () => expect(await f.core.is_running(digs)).toBe(false));
+    await event(null, new BackgroundTaskEnded({ task_id: 'build', task_status: 'completed' }));
     propose(db, reviewed, 'Plan.');
+    // No Ticket on the list starts work now, and a server that ends here stores nothing closed.
     await poll();
-    throw new PlannerError('retry_later', 'the stop was not confirmed');
+    expect(read(db, paths).conversation_id).toBeNull();
+    expect(
+      db.read((sql) => sql.all('SELECT * FROM recipient_lifecycles WHERE retiring=1')),
+    ).toEqual([]);
+    return stop(id, origin);
   });
-  await expect(remove()).rejects.toMatchObject({
-    message: expect.stringMatching(
-      /^Nothing was deleted, because Regular Staff cannot confirm that the Manager stopped\. \d Workers stopped\. Try again, or restart them\.$/,
-    ),
-    cause: expect.objectContaining({ message: 'the stop was not confirmed' }),
-  });
-  nothing_gone();
-  let late_stop = () => {};
-  vi.mocked(f.core.kill).mockImplementationOnce(
-    () => new Promise<void>((resolve) => (late_stop = resolve)),
-  );
-  limits.manager = 0.5;
-  await expect(remove()).rejects.toMatchObject({
-    message: expect.stringContaining('cannot confirm that the Manager stopped'),
-  });
-  limits.manager = 60;
-  late_stop();
+  const managers = dirname(folder);
+  renameSync(managers, `${managers}-real`);
+  symlinkSync(`${managers}-real`, managers);
+  await expect(remove()).rejects.toThrow('root is a symlink');
+  rmSync(managers);
+  renameSync(`${managers}-real`, managers);
   nothing_gone();
   expect(review_notice()).toEqual({ state: 'open' });
+  const heard = (id: string) =>
+    db.read((sql) =>
+      sql
+        .all<{ payload: string }>(
+          "SELECT payload FROM conversation_events WHERE conversation_id=? AND kind='prompt'",
+          [id],
+        )
+        .map((row) => row.payload)
+        .join(),
+    );
+  await vi.waitFor(async () => {
+    expect(heard(digs)).toContain('And then this.');
+    expect(heard(builds.record.conversation_id)).toContain('Build');
+  }, 5_000);
+  await vi.waitFor(async () => {
+    await poll();
+    expect(read(db, paths).conversation_id).not.toBeNull();
+  }, 5_000);
+  expect((await say(worker(beds), 'Go on.')).conversation_id).toBe(digs);
+
+  // An archive does not wait for a Manager that hangs, and a restore opens the same chat again.
+  const chat = (await say(holder, 'Hello again.')).conversation_id!;
+  vi.mocked(f.core.force_stop).mockImplementationOnce(() => new Promise(() => {}));
+  limits.wait = 0.3;
   const { moved_ticket_ids } = await archive_manager(f.core, db, garden, {
     tickets_to: { kind: 'chief', id: 'chief' },
     principal: OWNER,
     now: time,
   });
+  limits.wait = 10;
   expect(moved_ticket_ids).toContain(reviewed.id);
   expect(read(db, reviewed.id).ceiling_holder).toEqual(CHIEF);
+  await expect(say(holder, 'Are you there?')).rejects.toThrow('archived');
+  db.write((tx) => {
+    restore_manager(tx, garden, { principal: OWNER, now: time() });
+    // An old chat can still name its Manager by a replaced id. That Manager is not deleted.
+    tx.run('INSERT INTO manager_id_replacements(legacy_id,manager_id) VALUES(?,?)', [
+      'si_garden',
+      garden,
+    ]);
+    tx.run(
+      'UPDATE conversations SET identity_environment_variables=replace(identity_environment_variables,?,?) WHERE conversation_id=?',
+      [garden, 'si_garden', chat],
+    );
+  });
+  expect((await say(holder, 'Welcome back.')).conversation_id).toBe(chat);
 
-  // The same delete then finishes, also with a done Ticket and an archived Manager.
-  db.write((tx) => restore_manager(tx, garden, { principal: OWNER, now: time() }));
+  // The same delete then finishes, also with a done Ticket.
   const done = advance(db, create(db, { title: 'Done', manager_id: garden })).id;
 
   // A crash cuts the delete short after the move of the files. Startup reads the Manager row: the

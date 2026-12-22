@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, lstatSync } fro
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ReadSql } from '../core/database/contracts.ts';
+import { deleted_managers_without_process } from '../executor/data/agent_revocation.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
 import { filesRoot, symlink } from './logic/paths.ts';
 export interface QuarantinedFiles {
@@ -65,4 +66,17 @@ export function settle_quarantined_manager_files(sql: ReadSql, db: string): void
         console.error('Could not put the files of a Manager back', name, error);
       }
   }
+}
+
+/**
+ * A Manager process that outlived its delete can write its folder again. The folder goes when that
+ * process is gone. Only a deleted Manager that left a process behind is named here.
+ */
+export function remove_folders_of_deleted_managers(sql: ReadSql, db: string): void {
+  for (const id of deleted_managers_without_process(sql))
+    try {
+      purge_quarantined_files(quarantine_manager_files(db, id));
+    } catch (error) {
+      console.error('Could not remove the folder of a deleted Manager', id, error);
+    }
 }

@@ -21,7 +21,7 @@ import {
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
 } from '../home_presence_store.ts';
-import { open_child_assignment, current_agent_owner } from './child_custody.ts';
+import { acting_child_owner, current_agent_owner } from './child_custody.ts';
 import {
   read_agent_message,
   replay_agent_message,
@@ -340,7 +340,7 @@ export class InboxStore {
     const ask = envelope.payload.ask;
     const child = is_json_object(direct) ? direct : is_json_object(ask) ? ask.child : null;
     const reference = decode_value(child, 'ChildReference');
-    const assignment = open_child_assignment(sql, reference);
+    const assignment = acting_child_owner(sql, reference);
     if (assignment === null && ['backend_event', 'cli_write'].includes(envelope.kind))
       throw new PlannerError('agent_forbidden', 'child has no VPS assignment', {});
     for (const manifest of envelope.file_dependencies)

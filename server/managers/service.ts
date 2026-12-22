@@ -1,36 +1,26 @@
-import { PlannerError, type Principal } from '../core/contracts.ts';
-import { observe_promise } from '../core/promise_observer.ts';
-import { MANAGER_STOP_LIMIT_SECONDS } from './configuration.ts';
-import {
-  begin_recipient_lifecycle,
-  finish_recipient_lifecycle,
-} from '../message_delivery/data/lifecycles.ts';
-import { release_admission_leases } from '../runtime/admission_locks.ts';
+import { hand_over_sources } from '../measure_sources/responsibility.ts';
+import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
+import type { AgentToStop } from '../message_delivery/data/lifecycles.ts';
 import { with_admission_lease } from '../runtime/admission_locks.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
-import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import {
-  conversation_link_lock,
-  run_recipient_lifecycle,
-  read_agent_conversation,
-} from '../runtime/conversation_start.ts';
+import type { Database, TransactionSql } from '../core/database/contracts.ts';
+import { conversation_link_lock } from '../runtime/conversation_start.ts';
+import { with_agents_stopped } from '../runtime/forced_stop.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { read_deletion_subject } from '../tickets/data/index.ts';
 import {
   archive_manager_rows,
   delete_manager_rows,
   hand_over_manager_work,
+  manager_conversation_id,
   manager_ticket_ids,
   preview_manager_deletion,
-  read_manager,
   require_manager_can_archive,
   require_manager_can_delete,
   return_outside_reviews,
 } from './data.ts';
 import type { Manager, ManagerTicketFate, TicketHolder } from './contracts.ts';
 import { CHIEF_HOLDER } from './contracts.ts';
-import {
-  with_manager_tickets_stopped,
-  type StoppedManagerTickets,
-} from '../tickets/manager_tickets_deletion.ts';
 import type { QuarantinedFiles } from '../files/lifecycle.ts';
 import {
   quarantine_manager_files,
@@ -72,104 +62,37 @@ export function run_manager_retirement<T>(id: string, operation: () => Promise<T
   return conversation_link_lock(`retirement:manager:${id}`).run_lifecycle(operation);
 }
 
-/**
- * Stop the Manager for good or until a restore. Its fence stays up while the stop is not
- * confirmed, and an explicit retry proves it. After a confirmed stop, a refused write lifts the
- * fence, so the Manager stays usable. A stop that takes too long is a stop that is not confirmed.
- */
-async function retire_manager<T>(
-  system: ConversationSystem,
-  database: Database,
-  id: string,
-  steps: {
-    check: (sql: ReadSql) => Manager;
-    reason: 'manager_archived' | 'manager_deleted';
-    principal?: Principal;
-    /** The agent keeps its link to the stopped conversation, so a restore continues it. */
-    keep_conversation: boolean;
-    commit: (tx: TransactionSql) => T;
-    /** Runs in the same step as the commit, before any other work can. */
-    committed?: () => void;
-    /** Names a stop that failed in the words of the caller. */
-    not_stopped?: (cause: unknown) => PlannerError;
-  },
-): Promise<T> {
-  const not_stopped = (cause?: unknown) =>
-    steps.not_stopped?.(cause) ??
-    new PlannerError(
-      'retry_later',
-      'Regular Staff cannot confirm that the Manager stopped. Check the Manager before you try again.',
-      { manager_id: id },
-    );
-  const deadline = performance.now() + MANAGER_STOP_LIMIT_SECONDS * 1000;
-  const retirement = manager_lifecycle_lock(id).run(() =>
-    run_recipient_lifecycle(`agent:manager_${id}`, async () => {
-      database.read(steps.check);
-      const target = { kind: 'manager' as const, id };
-      const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));
-      release_admission_leases();
-      let stopped: string | null = null;
-      for (;;) {
-        const agent_key = database.read((sql) => read_manager(sql, id).item.manager_agent_key);
-        const current = read_agent_conversation(database, agent_key);
-        if (current !== null && current !== stopped) {
-          try {
-            await system.kill(current, { reason: steps.reason, principal: steps.principal });
-          } catch (error) {
-            throw steps.not_stopped?.(error) ?? error;
-          }
-          stopped = current;
-        }
-        try {
-          const outcome = database.write((tx) => {
-            // A late proof archives and deletes nothing: the caller already heard that it failed.
-            if (performance.now() >= deadline) throw not_stopped();
-            steps.check(tx);
-            const linked =
-              tx.get<{ conversation_id: string | null }>(
-                'SELECT conversation_id FROM agents WHERE agent_key=?',
-                [agent_key],
-              )?.conversation_id ?? null;
-            if (linked !== null && linked !== stopped) return null;
-            if (linked !== null && !steps.keep_conversation)
-              tx.run('UPDATE agents SET conversation_id=NULL WHERE agent_key=?', [agent_key]);
-            const value = steps.commit(tx);
-            finish_recipient_lifecycle(tx, target, generation);
-            return { value };
-          });
-          if (outcome) {
-            steps.committed?.();
-            return outcome.value;
-          }
-        } catch (error) {
-          database.write((tx) => finish_recipient_lifecycle(tx, target, generation));
-          throw error;
-        }
-      }
-    }),
-  );
-  // Look a little after the deadline, so a write that was in time is never reported as a failure.
-  const observed = await observe_promise(retirement, deadline - performance.now() + 100);
-  if (observed.completed) return observed.value;
-  throw not_stopped();
-}
-
+/** Both take `run_manager_retirement` and no other lock, so a reset or a move cannot hold them. */
 export function archive_manager(
   system: ConversationSystem,
   database: Database,
   id: string,
   options: { tickets_to: TicketHolder | null; principal: Principal; now: () => number },
 ): Promise<{ manager: Manager; moved_ticket_ids: string[] }> {
-  const { tickets_to, principal } = options;
-  return run_manager_retirement(id, () =>
-    retire_manager(system, database, id, {
-      check: (sql) => require_manager_can_archive(sql, id, principal, tickets_to),
-      reason: 'manager_archived',
-      principal,
-      keep_conversation: true,
-      commit: (tx) => archive_manager_rows(tx, id, { tickets_to, principal, now: options.now() }),
-    }),
-  );
+  const { tickets_to, principal, now } = options;
+  return run_manager_retirement(id, async () => {
+    const conversation_id = database.read((sql) => {
+      require_manager_can_archive(sql, id, principal, tickets_to);
+      return manager_conversation_id(sql, id);
+    });
+    return with_agents_stopped(
+      system,
+      {
+        agents: [{ kind: 'manager', id, conversation_id }],
+        origin: { reason: 'manager_archived', principal },
+        for_good: false,
+      },
+      () =>
+        database.write((tx) => {
+          require_manager_can_archive(tx, id, principal, tickets_to);
+          return {
+            // The agent keeps its link to the stopped conversation, so a restore continues it.
+            conversation_ids: [manager_conversation_id(tx, id)],
+            value: archive_manager_rows(tx, id, { tickets_to, principal, now: now() }),
+          };
+        }),
+    );
+  });
 }
 
 export function delete_manager(
@@ -190,45 +113,15 @@ export function delete_manager(
   deleted_ticket_ids: string[];
 }> {
   const { principal, now, tickets = null } = options;
-  const holder = tickets?.kind === 'move' ? tickets.to : CHIEF_HOLDER;
-  async function delete_with(own_tickets: StoppedManagerTickets | null) {
-    let quarantined: QuarantinedFiles | null = null;
-    let outcome;
-    try {
-      outcome = await retire_manager(system, database, id, {
-        check: (sql) => require_manager_can_delete(sql, id, tickets),
-        reason: 'manager_deleted',
-        principal,
-        keep_conversation: false,
-        not_stopped: own_tickets?.manager_not_stopped,
-        commit(tx) {
-          const deleted_ticket_ids = own_tickets?.delete_rows(tx, now()) ?? [];
-          let moved_ticket_ids: string[] = [];
-          // A Ticket that arrived after the agreement was not agreed to. It moves to The Boss.
-          if (tickets !== null)
-            moved_ticket_ids = hand_over_manager_work(tx, id, 'all', {
-              to: holder,
-              principal,
-              now: now(),
-            });
-          return_outside_reviews(tx, id, { principal, now: now() });
-          const deleted = delete_manager_rows(tx, id);
-          quarantined = quarantine_manager_files(db_path, id);
-          return { ...deleted, moved_ticket_ids, deleted_ticket_ids };
-        },
-        committed: own_tickets?.committed,
-      });
-    } catch (error) {
-      restore_quarantined_files(quarantined);
-      throw error;
-    }
-    purge_quarantined_files(quarantined);
-    return outcome;
-  }
   return run_manager_retirement(id, async () => {
-    const agreed = database.read((sql) => {
+    const agents = database.read((sql): AgentToStop[] => {
       require_manager_can_delete(sql, id, tickets);
-      if (tickets?.kind !== 'delete') return null;
+      const manager = {
+        kind: 'manager' as const,
+        id,
+        conversation_id: manager_conversation_id(sql, id),
+      };
+      if (tickets?.kind !== 'delete') return [manager];
       const { confirmation } = preview_manager_deletion(sql, id);
       if (tickets.confirmation != null && tickets.confirmation !== confirmation)
         throw new PlannerError(
@@ -236,12 +129,57 @@ export function delete_manager(
           "The Manager's Tickets changed, so nothing was deleted. Check the new numbers and try again.",
           { manager_id: id },
         );
-      return manager_ticket_ids(sql, id);
+      return [
+        manager,
+        ...manager_ticket_ids(sql, id).map((ticket_id) => ({
+          kind: 'ticket' as const,
+          id: ticket_id,
+          conversation_id: read_deletion_subject(sql, ticket_id).conversation_id,
+        })),
+      ];
     });
-    if (agreed === null) return delete_with(null);
-    return with_manager_tickets_stopped(
-      { database, conversations: system, principal, manager_id: id, ticket_ids: agreed },
-      delete_with,
-    );
+    const agreed = agents.flatMap((agent) => (agent.kind === 'ticket' ? [agent.id] : []));
+    let quarantined: QuarantinedFiles | null = null;
+
+    /** All of the agreed Tickets go with the Manager, or nothing goes. */
+    function remove(tx: TransactionSql) {
+      const o = { principal, now: now() };
+      require_manager_can_delete(tx, id, tickets);
+      const conversation_ids = [manager_conversation_id(tx, id)];
+      const deleted_ticket_ids: string[] = [];
+      for (const ticket_id of agreed) {
+        // A Ticket that moved to another holder stays with it.
+        if (!tx.get('SELECT 1 FROM tickets WHERE id=? AND manager_id=?', [ticket_id, id])) continue;
+        conversation_ids.push(read_deletion_subject(tx, ticket_id).conversation_id);
+        hand_over_sources(tx, { kind: 'ticket', id: ticket_id }, CHIEF, o.now);
+        apply(tx, 'delete', ticket_id, { ...o, even_while_running: true });
+        deleted_ticket_ids.push(ticket_id);
+      }
+      // A Ticket that arrived after the agreement was not agreed to. It moves to The Boss.
+      const moved_ticket_ids =
+        tickets === null
+          ? []
+          : hand_over_manager_work(tx, id, 'all', {
+              ...o,
+              to: tickets.kind === 'move' ? tickets.to : CHIEF_HOLDER,
+            });
+      return_outside_reviews(tx, id, o);
+      const deleted = delete_manager_rows(tx, id, o.now);
+      quarantined = quarantine_manager_files(db_path, id);
+      return { value: { ...deleted, moved_ticket_ids, deleted_ticket_ids }, conversation_ids };
+    }
+    let outcome;
+    try {
+      outcome = await with_agents_stopped(
+        system,
+        { agents, origin: { reason: 'manager_deleted', principal }, for_good: true },
+        () => database.write(remove),
+      );
+    } catch (error) {
+      restore_quarantined_files(quarantined);
+      throw error;
+    }
+    purge_quarantined_files(quarantined);
+    return outcome;
   });
 }

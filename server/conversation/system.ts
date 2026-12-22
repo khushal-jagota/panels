@@ -1,7 +1,9 @@
 import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
 import { read_held_prompts } from './record/held_prompts.ts';
+import { conversation_owner_is_gone } from '../agent_identity/data.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { conversation_has_no_owner } from '../message_delivery/data/lifecycles.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { AutomaticStartAdmission } from './start_admission/index.ts';
@@ -20,7 +22,6 @@ import type {
   RecordMessageToAgentOptions,
   RecordMessageToOwnerOptions,
   SendOptions,
-  StoppedWorker,
 } from './contracts.ts';
 import { ModelChangedEventPayload } from './events.ts';
 import type { MessageContent } from './message_content.ts';
@@ -266,7 +267,19 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   /** Why this conversation cannot run now: a save refusal, then the machine policy. */
   execution_refusal(conversation_id: string): PlannerError | null {
-    return this.save_refusal(conversation_id) ?? this.options.execution_refusal(conversation_id);
+    return (
+      this.save_refusal(conversation_id) ??
+      this.owner_refusal(conversation_id) ??
+      this.options.execution_refusal(conversation_id)
+    );
+  }
+  /** Read from the saved rows, so no turn starts for a deleted owner after a restart either. */
+  private owner_refusal(conversation_id: string): PlannerError | null {
+    return this.options.store.start_admission_database.read((sql) =>
+      conversation_owner_is_gone(sql, conversation_id),
+    )
+      ? conversation_has_no_owner()
+      : null;
   }
   /**
    * Why this conversation cannot take a message at all. An absent machine is not one: a
@@ -274,8 +287,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
    * join again is one.
    */
   admission_refusal(conversation_id: string): PlannerError | null {
-    const saving = this.save_refusal(conversation_id);
-    if (saving !== null) return saving;
+    const refusal = this.save_refusal(conversation_id) ?? this.owner_refusal(conversation_id);
+    if (refusal !== null) return refusal;
     const machine = this.options.execution_refusal(conversation_id);
     return machine?.code === MACHINE_UNAVAILABLE ? machine : null;
   }
@@ -622,32 +635,22 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     this.deferred_start_conversations.delete(conversation_id);
     await own_settlement(state, controls.kill(this, state, origin, { ticket_id, finish }));
   }
-  async stop_worker(
-    conversation_id: string,
-    ticket_id: string,
-    origin: CancellationOrigin = { reason: 'ticket_deleted' },
-  ): Promise<StoppedWorker> {
+  async force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
-    if (!state) return { check_still_stopped() {}, retire_conversation() {} };
-    await this.ensure_local_custody(state);
+    return state === null || own_settlement(state, controls.force_stop(this, state, origin));
+  }
+  close_after_stop(conversation_id: string, { for_good }: { for_good: boolean }): void {
+    const state = this.conversation_state(conversation_id);
+    if (state === null) return;
+    if (for_good) state.restart_retired = true;
     this.deferred_start_conversations.delete(conversation_id);
-    let check: ((sql: TransactionSql) => void) | null = null;
-    await own_settlement(
+    void own_settlement(
       state,
-      controls.kill(this, state, origin, {
-        ticket_id,
-        keeps_conversation: true,
-        async finish(check_cleanup) {
-          check = check_cleanup;
-        },
-      }),
-    );
-    return {
-      check_still_stopped: (sql) => check?.(sql),
-      retire_conversation() {
-        state.restart_retired = true;
-      },
-    };
+      state.lock.run(() => controls.discard_all(this, state)),
+    ).catch((error) => {
+      if (!this.shutting_down)
+        console.error('Could not discard the waiting messages', conversation_id, error);
+    });
   }
   configure_worker_cleanup_recheck(
     callback: (source: ChildReference, ticket_id: string) => Promise<CleanupResult>,

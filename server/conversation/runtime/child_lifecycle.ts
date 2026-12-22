@@ -281,8 +281,6 @@ function same_retained_run(left: RetainedRun, right: RetainedRun): boolean {
 export interface ProvenStop {
   readonly ticket_id: string;
   readonly finish: Parameters<ConversationSystem['kill_for_restart']>[2];
-  /** The Ticket keeps this conversation after the stop. */
-  readonly keeps_conversation?: boolean;
 }
 
 export async function confirm_killed_source(
@@ -419,7 +417,7 @@ export async function confirm_killed_source(
         if (!linked) state.restart_retired = true;
         throw error;
       }
-      if (!restart.keeps_conversation) state.restart_retired = true;
+      state.restart_retired = true;
     }
   });
 }

@@ -38,6 +38,7 @@ import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { InboxStore } from './data/inbox.ts';
+import { revoke_agents } from './data/agent_revocation.ts';
 import { MachineInbox } from './home_inbox.ts';
 import { AgentWrites, agent_request_context, agent_response_json } from './home_agent_writes.ts';
 import type { FileStaging } from './home_files.ts';
@@ -303,7 +304,8 @@ test('a slow relayed write retains its receipt through retries and shutdown', as
 
 // Risk: a Manager is reset while its machine is away. When the machine returns, the writes that
 // the old child held reach every route as that Manager. A local agent's token is revoked at the
-// reset; the relayed child must lose its authority the same way.
+// reset; the relayed child must lose its authority the same way. A Worker whose Ticket was deleted
+// before its process ended loses it too, and its late items must not hold the queue of its machine.
 test("a reset Manager's old child can no longer act for it", async () => {
   const { database, writes, envelope, send } = world({ kind: 'manager', id: 'm_one' });
   const seen: unknown[] = [];
@@ -326,6 +328,49 @@ test("a reset Manager's old child can no longer act for it", async () => {
     await expect(
       send(envelope(2, 'ticket.create', { body: { title: 'From the old child' } })),
     ).rejects.toMatchObject({ code: 'agent_forbidden' });
+    expect(seen).toEqual([]);
+
+    const deleted = world({ kind: 'ticket', id: '' });
+    deleted.database.write((tx) =>
+      revoke_agents(
+        tx,
+        { kind: 'ticket', id: deleted.owner.id, conversation_id: deleted.child.conversation_id },
+        1,
+      ),
+    );
+    deleted.writes.app = app;
+    const { store, clock, runs } = deleted.writes;
+    const inbox = new MachineInbox(store, clock, runs);
+    const event = (sequence: number, method: string, args: JsonObject): QueuedEnvelope => ({
+      ...deleted.envelope(sequence, '', {}),
+      kind: 'backend_event',
+      payload: { child: deleted.child, turn: null, method, arguments: args },
+    });
+    const late = [
+      event(1, 'agent_turn_started', { reason: 'Task done' }),
+      event(2, 'backend_stream_ended', {}),
+      deleted.envelope(3, 'cli.request', { method: 'POST', path: '/api/probe', body: {} }),
+      deleted.envelope(4, 'ticket.propose', { body: { value: 'Late.' } }),
+      deleted.envelope(5, 'message.send', {
+        body: { target: { kind: 'owner', id: 'owner' }, message: 'Late.' },
+      }),
+    ];
+    // The machine sends plain events together and each request alone.
+    for (const envelopes of [late.slice(0, 2), ...late.slice(2).map((item) => [item])]) {
+      const reply = await inbox.accept_batch(
+        deleted.child.conversation_id,
+        {
+          sender_id: 'sender',
+          items: envelopes.map((envelope) => ({ envelope, sender_refusal: null })),
+        },
+        identity,
+      );
+      expect(reply.stop).toBeNull();
+      expect(reply.receipts.map((receipt) => receipt.disposition)).toEqual(
+        envelopes.map(() => 'refused'),
+      );
+    }
+    await inbox.stop({ deadline: performance.now() / 1000 + 10 });
     expect(seen).toEqual([]);
   } finally {
     await app.close();
