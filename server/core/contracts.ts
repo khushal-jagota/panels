@@ -39,6 +39,7 @@ export class PlannerError extends Error {
           already_running: 409,
           gateway_offline: 503,
           update_in_progress: 503,
+          package_list_unavailable: 503,
           skill_save_incomplete: 500,
           conversation_save_failed: 503,
           executor_version_refused: 409,

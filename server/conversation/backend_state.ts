@@ -378,6 +378,15 @@ function stored_catalog(
   const snapshot = JSON.parse(row.snapshot_json) as BackendSnapshot;
   return snapshot;
 }
+/** The tool is installed on the machine, and nothing says that its account is signed out. */
+export function backend_is_ready(
+  sql: ReadSql,
+  machine: string,
+  backend: BackendInstanceId,
+): boolean {
+  const card = stored_catalog(sql, machine, backend);
+  return card !== null && card.installed && card.identity?.status !== 'unauthenticated';
+}
 export function model_ids(model: BackendModel): string[] {
   return model.resolved_model_id && model.resolved_model_id !== model.model_id
     ? [model.model_id, model.resolved_model_id]

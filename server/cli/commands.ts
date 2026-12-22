@@ -657,6 +657,30 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group('package', 'Find, add and write packages. A package is a ready Manager.', 'supervisor');
+  command('package list', 'List the packages that this Panels can add.', [json_output()]);
+  command('package show', 'Read everything in one package.', [
+    argument('package_id', '<PACKAGE_ID>', text),
+    json_output(),
+  ]);
+  command(
+    'package add',
+    'Add the Manager of a package and its types of Ticket. User and The Boss only.',
+    [
+      argument('package_id', '<PACKAGE_ID>', text),
+      option('project', '--project <TEXT>', text, {
+        description: 'Project name. Default: the oldest project.',
+      }),
+      json_output(),
+    ],
+  );
+  command('package guide', 'Print how a Manager turns itself into a package.', [json_output()]);
+  command(
+    'package draft',
+    'Save your own package as a draft, from a folder. The User publishes it.',
+    [argument('folder', '<FOLDER>', readable_path('directory', true)), json_output()],
+  );
+
   group('schedule', 'Manage schedules for the current Manager or The Boss.', 'supervisor');
   const scheduleName = () => argument('name', '<NAME>', text);
   command('schedule list', 'List schedules and their last and next runs.', [json_output()]);

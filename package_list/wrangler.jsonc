@@ -1,0 +1,16 @@
+{
+  "name": "regularstaff-packages",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "packages.regularstaff.com", "custom_domain": true }],
+  // Each day, a few minutes after midnight UTC, forget_senders runs.
+  "triggers": { "crons": ["5 0 * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "regularstaff-packages",
+      // Written at the first setup. See README.md.
+      "database_id": "SET_AT_FIRST_SETUP",
+    },
+  ],
+}

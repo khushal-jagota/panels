@@ -35,6 +35,24 @@ A Manager acts through the same routes as everyone else. It has no private API. 
 
 The Manager can edit its own page directly. A captured document revision protects an edit from replacing newer content. Its plain goal field states its purpose. Artifacts hold supporting files. Neither replaces a page document.
 
+## Packages
+
+A package is a ready Manager for one kind of work: its name, look, goal and instructions, the questions that it asks a new person, and its [types of Ticket](worker-types.md). It is text only. It never holds chats, logs, Tickets, keys or the shared skills.
+
+**Add** saves the types through the same path as Settings, creates the Manager, and writes its instructions in its home. The Manager speaks first: it says how it works and asks its questions. After that it is an ordinary Manager, and no updates arrive. If a type name is taken, the person keeps their own type and the new one gets another name, also in the instructions that mention it. A model is only a suggestion. If this home cannot run it, the default model for Managers takes its place. A part that this version does not know stops Add with its name, and nothing changes.
+
+**Make** starts when the User tells a Manager to turn itself into a package. `panels package guide` tells it how: write the lessons again for a stranger, and do not copy files. The draft stays in this home. Only the User can publish it, and only the exact draft that they read.
+
+```
+ official packages (in the release) ──────────┐
+                                              ▼
+ author's Manager ─► draft ─► User publishes ─► list service ─► Settings and website
+                                              ▲
+                 the same key replaces it ────┘
+```
+
+The packages of other people come from one list service, at `packages.regularstaff.com`. An author needs no account. The service limits size and number, and it does not check content, so nobody vouches for these packages. The official packages also ship inside each release, so a new home can add them when the service is away. Only that shipped list gives the official mark. The key that lets a home replace its package is in the database, so [backups](backups.md) and server moves carry it. A delete of the Manager removes the key, and the published package stays in the list.
+
 ## Schedules
 
 A Manager or The Boss can schedule a note to itself or a new [Ticket](tickets.md). Each controls its own schedules through the API or [command line](cli.md). No review applies to the schedule. The User can see schedules for active Managers and The Boss in Settings.
@@ -122,6 +140,7 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 
 - `server/managers/`: the record, settlement, archive and deletion (`service.ts`), launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
 - `server/pages/`: page charts, readings, and headlines.
+- `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.
 - `server/worker_settings/`: Chief's own settings.

@@ -92,6 +92,10 @@ Explicit owner requests still apply.
 
 The owner sees your own page, the Manager page. It shows your header, your recap, your Tickets, and a page document that you keep. Read the document with `panels page show --manager "$PLAN_MANAGER_ID"` and replace it with `panels page edit --manager "$PLAN_MANAGER_ID"`. Read `panels page schema` for its shape before you edit. Any chart on it can bind to a measure or a dataset that updates itself. A measure source that you own feeds it: see `panels measure-source schema`. Do not paste numbers into a chart. Keep this page a dashboard for the owner. The router file in your home also names this page.
 
+## Turn yourself into a package
+
+When the User says "Turn yourself into a package", run `panels package guide` and follow it. A package is a clean copy of your way of work that other people can add to their Panels. You write the draft. Only the User publishes it.
+
 ## Retired calendar machinery
 
 Your stored Item identity and supervisor conversation remain stable. Workers stay nested

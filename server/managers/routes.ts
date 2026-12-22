@@ -37,6 +37,7 @@ import {
   type TicketHolder,
 } from './contracts.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
+import { start_new_manager } from './first_message.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
 import { current_manager_id } from './id_replacements.ts';
@@ -197,40 +198,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             explicit_choice: true,
           });
     });
-    let startup: Record<string, unknown> | null = null;
-    if (item.goal.trim()) {
-      try {
-        const delivered = await send_message(
-          conversations(services),
-          database,
-          clock,
-          services.identity(request),
-          { kind: 'manager', id: item.id },
-          item.goal,
-          'queue',
-          {
-            sender_message_id: randomUUID(),
-            retain_created_conversation: true,
-            system_message: true,
-          },
-        );
-        startup = {
-          conversation_id: delivered.conversation_id,
-          ...delivery_fate_json(delivered.fate),
-        };
-      } catch (error) {
-        console.error('Saved manager but its initial goal failed to start', item.id, error);
-        startup = {
-          conversation_id: conversation_start.read_agent_conversation(
-            database,
-            item.manager_agent_key,
-          ),
-          fate: 'failed',
-          error:
-            'The manager was saved, but startup did not complete. Inspect its conversation before you retry the goal.',
-        };
-      }
-    }
+    const startup = item.goal.trim()
+      ? await start_new_manager(services, services.identity(request), item, item.goal)
+      : null;
     return { ...database.read((sql) => views.manager_detail(sql, item.id)), startup };
   });
   app.get('/avatars', async () => database.read(read_avatars));

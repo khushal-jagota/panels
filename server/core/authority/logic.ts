@@ -129,6 +129,7 @@ export function commandTarget(
     if (
       read ||
       route.endsWith('/page') ||
+      route.endsWith('/package') ||
       (method === 'PATCH' &&
         !action &&
         Object.keys(body).every((k) => k === 'goal' || k === 'recap'))

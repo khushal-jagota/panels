@@ -80,6 +80,8 @@ export interface Config {
   trusted_ingress_provider: string | null;
   trusted_ingress_allowed_login: string | null;
   trusted_ingress_canonical_origin: string | null;
+  /** Where the packages of other people are listed. Empty means no list. */
+  package_list_url: string;
   voice_transcription_base_url: string;
   voice_transcription_model: string;
   voice_transcription_api_key: string | null;
@@ -393,6 +395,11 @@ export function loadConfig(
     trusted_ingress_provider: provider,
     trusted_ingress_allowed_login: login,
     trusted_ingress_canonical_origin: origin,
+    package_list_url: text(
+      'package_list_url',
+      'PLAN_PACKAGE_LIST_URL',
+      test_mode ? '' : 'https://packages.regularstaff.com',
+    ),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',
       'PLAN_VOICE_TRANSCRIPTION_BASE_URL',
