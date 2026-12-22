@@ -6,7 +6,6 @@ struct TicketPresentation {
     /// The live navigation view's Ticket, which carries the server's group. The Ticket read does not.
     var live: NavigationTicket? = nil
     var currentStage: TicketWorkerType.Stage? { manifest.stages.first { $0.id == ticket.stage } }
-    var terminal: Bool { currentStage?.isTerminal == true }
     var currentField: String? { currentStage?.gatingField }
     var display: ViewTicketValue.StageDisplay? { live?.stage == ticket.stage ? live?.stageDisplay : nil }
 
@@ -22,7 +21,30 @@ struct TicketPresentation {
     }
 }
 
+enum TicketActionState {
+    case unknown, open, done
+
+    var showsChanges: Bool { self != .done }
+    var enabled: Bool { self != .unknown }
+
+    func reason(_ loss: ServerConnectionLoss?, server: String) -> String? {
+        guard self == .unknown else { return nil }
+        switch loss {
+        case .offline: return "You’re offline."
+        case .tailscaleOff: return "Tailscale is off."
+        case .homeUnreachable: return "Can’t reach \(server)."
+        case nil: return nil
+        }
+    }
+}
+
 extension TicketDetail {
+    func actionState(manifest: TicketWorkerType?, liveTerminal: Bool?) -> TicketActionState {
+        guard let terminal = (workflow ?? manifest)?.stages.first(where: { $0.id == stage })?.isTerminal
+            ?? liveTerminal else { return .unknown }
+        return terminal ? .done : .open
+    }
+
     /// Panels runs a command at this stage, and no Worker needs to exist.
     var isCommandStage: Bool { workflow?.stages.first { $0.id == stage }?.ownershipMode == "command" }
     /// A send back needs the Worker's conversation, or the next run of the command, which takes the note.

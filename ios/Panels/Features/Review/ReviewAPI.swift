@@ -18,9 +18,13 @@ struct ReviewWorkerManifest: Decodable, Sendable {
         ceilingRange = workflow.ceilingRange ?? []
     }
 
+    func isTerminal(_ stage: Stage) -> Bool {
+        stage.isTerminal ?? (stage.id == stages.last?.id)
+    }
+
     func isFinalApproval(at stage: String) -> Bool {
         guard let next = advance[stage] else { return false }
-        return stages.first { $0.id == next }?.isTerminal ?? (next == "done")
+        return stages.first { $0.id == next }.map(isTerminal) ?? false
     }
 
     /// The approvals that a home without review plans takes with no Reviewer named: the last one,
@@ -43,7 +47,7 @@ struct ReviewWorkerManifest: Decodable, Sendable {
         if isFinalApproval(at: ticket.stage) { return true }
         if ticket.stageReviewers == nil { return approvalOff(ticket) == nil }
         guard isCurrent, let plan = ticket.stageReviewers else { return false }
-        let unfinished = stages.drop { $0.id != ticket.stage }.filter { !($0.isTerminal ?? ($0.id == "done")) }
+        let unfinished = stages.drop { $0.id != ticket.stage }.filter { !isTerminal($0) }
         return !unfinished.isEmpty && Set(plan.keys) == Set(unfinished.map(\.id))
             && plan.allSatisfy { $0.key == ticket.stage || $0.value == nil }
     }

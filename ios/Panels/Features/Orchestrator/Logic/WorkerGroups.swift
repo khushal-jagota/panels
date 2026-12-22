@@ -100,9 +100,10 @@ enum TicketRowMark: String {
         case "errored": return .errored
         default: break
         }
-        let working = ticket.stage != "done" && ticket.conversationSignal?.working == true
+        let done = WorkerGroup.classify(ticket) == .done
+        let working = !done && ticket.conversationSignal?.working == true
         if ticket.awaitingAgentApproval && !working { return .agentReview }
-        guard ticket.stage != "done", !TicketMachine.activityUnknown(ticket.locale, health: health) else { return nil }
+        guard !done, !TicketMachine.activityUnknown(ticket.locale, health: health) else { return nil }
         if working { return .working }
         switch ticket.agentState {
         case runningCommandState: return .runningCommand

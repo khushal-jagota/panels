@@ -86,9 +86,7 @@ struct ReviewView: View {
         let detail = resource.value?.detail
         return Group {
             if let detail {
-                let terminal = detail.workflow?.stages.first { $0.id == detail.stage }?.isTerminal
-                    ?? store.presentation?.ticketsById[id]?.terminal ?? false
-                TicketActionsSheet(ticket: detail, canChange: !terminal, client: store.client,
+                TicketActionsSheet(ticket: detail, manifest: nil, client: store.client,
                     onDeleted: {
                         actionItem = nil
                         Task { await store.reviewQueueResource.refreshNow() }

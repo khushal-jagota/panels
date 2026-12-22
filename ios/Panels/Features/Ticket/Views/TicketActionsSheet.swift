@@ -3,7 +3,7 @@ import SwiftUI
 /// The rare Ticket actions.
 struct TicketActionsSheet: View {
     let ticket: TicketDetail
-    let canChange: Bool
+    let manifest: TicketWorkerType?
     let client: APIClient
     let onDeleted: () -> Void
     let refresh: () async -> Void
@@ -21,19 +21,25 @@ struct TicketActionsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        SheetForm(title: "Ticket", action: action) {
+        let state = ticket.actionState(manifest: manifest, liveTerminal: store.presentation?.ticketsById[ticket.id]?.terminal)
+        return SheetForm(title: "Ticket", action: action) {
             Section {
-                if canChange {
+                if state.showsChanges {
                     row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
+                        .disabled(!state.enabled)
                 }
-                ForEach(PageAction.ticket(canChange: canChange, backlogged: ticket.isBacklogged).flatMap { $0 }) { item in
+                ForEach(PageAction.ticket(canChange: state.showsChanges, backlogged: ticket.isBacklogged).flatMap { $0 }) { item in
                     if item == .backlog || item == .resume {
                         row(item.title, systemImage: item.systemImage, id: "backlog", work: setBacklog)
                     } else { pageAction(item) }
                 }
+                .disabled(!state.enabled)
                 Button { copyLink() } label: { Label(PageAction.copyLink.title, systemImage: PageAction.copyLink.systemImage) }
                     .foregroundStyle(.primary).accessibilityIdentifier("ticket-action-copy-link")
             } footer: {
+                if let reason = state.reason(store.serverConnection.loss, server: ServerConnectionBanner.serverName(store.baseURL)) {
+                    Text(reason)
+                }
                 if let cleanup { Text(cleanup).textSelection(.enabled).foregroundStyle(cleanupFailed ? PanelsTheme.error : PanelsTheme.muted).accessibilityIdentifier("ticket-cleanup-result") }
             }
             Section {
@@ -48,6 +54,7 @@ struct TicketActionsSheet: View {
                 }
                 .tint(PanelsTheme.error)
                 .foregroundStyle(PanelsTheme.error)
+                .disabled(!state.enabled)
                 .accessibilityIdentifier("ticket-action-delete")
             }
         }

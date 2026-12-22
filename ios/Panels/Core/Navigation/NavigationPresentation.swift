@@ -33,7 +33,7 @@ struct NavigationTicket: Sendable {
     let group: String?
     let isBacklogged: Bool
     let blocked: Bool
-    let terminal: Bool
+    let terminal: Bool?
     let createdAt: Double
     let activityAt: Double
     let conversationId: String?
@@ -122,14 +122,14 @@ struct NavigationPresentation: Sendable {
             let project = projectId.flatMap { projects[$0] }
             if row.integrityError != nil {
                 return NavigationTicket(machineId: row.machineId, locale: row.locale, id: id, title: row.title, workerType: row.workerType, stage: row.stage, ticketStatus: "errored",
-                    group: row.group, isBacklogged: row.isBacklogged, blocked: false, terminal: false, createdAt: row.createdAt, activityAt: row.updatedAt,
+                    group: row.group, isBacklogged: row.isBacklogged, blocked: false, terminal: nil, createdAt: row.createdAt, activityAt: row.updatedAt,
                     conversationId: row.conversationId, signal: NavigationSignal(facts), awaitingReply: facts?.messageForOwner,
                     awaitingAnswer: facts?.awaitingAnswer, awaitingApproval: row.awaitingApproval ?? false, awaitingAgentApproval: row.awaitingAgentApproval ?? false,
                     assigned: row.assigned ?? false, agentState: row.agentState, gatingField: nil, recap: row.recap, recapPreview: row.recapPreview,
                     manager: manager, managerId: parent, managerTitle: parentRow?.title, projectId: row.projectId, project: project)
             }
             return NavigationTicket(machineId: row.machineId, locale: row.locale, id: id, title: row.title, workerType: row.workerType, stage: row.stage, ticketStatus: row.ticketStatus,
-                group: row.group, isBacklogged: row.isBacklogged, blocked: row.blocked ?? false, terminal: row.terminal ?? false, createdAt: row.createdAt,
+                group: row.group, isBacklogged: row.isBacklogged, blocked: row.blocked ?? false, terminal: row.terminal, createdAt: row.createdAt,
                 activityAt: row.updatedAt, conversationId: row.conversationId, signal: NavigationSignal(facts),
                 awaitingReply: facts?.messageForOwner, awaitingAnswer: facts?.awaitingAnswer,
                 awaitingApproval: row.awaitingApproval ?? false, awaitingAgentApproval: row.awaitingAgentApproval ?? false, assigned: row.assigned ?? false,

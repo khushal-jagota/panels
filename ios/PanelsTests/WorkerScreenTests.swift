@@ -118,7 +118,7 @@ final class WorkerScreenTests: XCTestCase {
         row.agentState = "a_state_from_a_newer_home"
         XCTAssertNil(mark())
         row.agentState = "running_command"
-        row.stage = "done"
+        row.group = "done"
         XCTAssertNil(mark())
     }
 

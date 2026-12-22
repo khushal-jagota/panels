@@ -735,6 +735,17 @@ import XCTest
         OfflineProtocol.state.reset(ticket: try Data(contentsOf: url))
     }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
+    // A message or question can open actions before the phone knows the Ticket's stage.
+    func testUnknownTicketShowsActionsUntilTheStageArrives() throws {
+        let ticket = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
+        let unknown = ticket.actionState(manifest: nil, liveTerminal: nil)
+        XCTAssertTrue(unknown.showsChanges)
+        XCTAssertFalse(unknown.enabled)
+        XCTAssertEqual(unknown.reason(.offline, server: "Home"), "You’re offline.")
+        XCTAssertTrue(ticket.actionState(manifest: nil, liveTerminal: false).enabled)
+        XCTAssertFalse(ticket.actionState(manifest: nil, liveTerminal: true).showsChanges)
+    }
+
     // Risk: a custom workflow can go directly from final approval to Done.
     func testFinalApprovalWithoutConsequencesShowsDone() throws {
         let manifest = TicketWorkerType(workerType: nil, label: "Custom", stages: [
@@ -753,7 +764,7 @@ import XCTest
         let completed = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: payload))
         let presentation = TicketPresentation(ticket: completed, manifest: manifest)
         XCTAssertNil(presentation.currentField)
-        XCTAssertTrue(presentation.terminal)
+        XCTAssertFalse(completed.actionState(manifest: manifest, liveTerminal: false).showsChanges)
         XCTAssertTrue(presentation.isComplete("wireframe"))
     }
 
