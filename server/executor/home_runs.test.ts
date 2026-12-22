@@ -17,6 +17,7 @@ import { PromptDispatchDecision } from '../conversation/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { executor_remote_recovery } from '../lifecycle/production.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
@@ -2468,7 +2469,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     tx.run("UPDATE tickets SET conversation_id='core' WHERE id=?", [ticket.id]),
   );
   /** The mover starts the next step while the turn runs, so its message joins as a steer. */
-  const steer_opener = async (text: string) => {
+  const steer_opener = async (text: string, decided = false) => {
     ticket = start_step(f.database, ticket.id)!;
     const { opener_message_id } = f.database.read((sql) =>
       sql.get<{ opener_message_id: string }>(
@@ -2478,8 +2479,11 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     )!;
     f.database.write((tx) =>
       tx.run(
-        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=? WHERE attempt_id=?",
-        [JSON.stringify([{ operation_id: text, text }]), ticket.step_attempt!.attempt_id],
+        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=COALESCE(?,decision_notes) WHERE attempt_id=?",
+        [
+          decided ? null : JSON.stringify([{ operation_id: text, text }]),
+          ticket.step_attempt!.attempt_id,
+        ],
       ),
     );
     await send(text, 'steer', opener_message_id);
@@ -2614,9 +2618,87 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     expect(await waiting()).toEqual([]);
     expect(f.prompts).toHaveLength(4);
 
+    // The same Stop leaves a decision's note without a message. The step brings it again.
+    const file = (body: string, read_note?: number | null) => {
+      try {
+        f.database.write((tx) =>
+          apply(tx, 'propose', ticket.id, {
+            body,
+            principal: { kind: 'ticket', id: ticket.id },
+            now: 100,
+            read_note,
+          }),
+        );
+        return 'filed';
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    const complete_turn = () =>
+      f.core.take_backend_event(
+        f.state.running_turn!.token,
+        new TurnEnded({ ending: 'completed' }),
+      );
+    const png = {
+      piece: 'image',
+      data: 'iVBORw0KGgo=',
+      media_type: 'image/png',
+      file_name: 'a.png',
+    };
+    let turns = 4;
+    for (const attachments of [[], [png]]) {
+      void send(`work ${turns}`, 'queue');
+      await start_next(++turns);
+      expect(file('Landed.', null)).toBe('filed');
+      const { proposal_id } = read(f.database, ticket.id);
+      const command = { decision: 'send_back', field: 'consequences', proposal_id, attachments };
+      f.database.write((tx) =>
+        apply(tx, 'decide', ticket.id, `d${turns}`, { ...command, message: 'Redo.' }, OWNER, 100),
+      );
+      await steer_opener(`redo ${turns}`, true);
+      const cancels = f.cancels.length;
+      await f.core.interrupt('core');
+      await vi.waitFor(() => expect(f.cancels).toHaveLength(cancels + 1));
+      await answer_cancel({});
+      await vi.waitFor(() => expect(rows()).toContain(`prompt_uncertain:redo ${turns}`));
+      const stopped = ticket.step_attempt!.attempt_id;
+      void send(`go on ${turns}`, 'queue');
+      await start_next(++turns);
+      const refusal = file('Again.', attachments.length ? Number(proposal_id) : undefined);
+      expect(refusal).toMatch(
+        /^Not filed[^]*Redo\.[^]*nd your turn\. The message[^]* starts the next one\.$/,
+      );
+      await complete_turn();
+      const again = read(f.database, ticket.id).step_attempt!;
+      expect(again).toMatchObject({ state: 'queued' });
+      expect(again.attempt_id).not.toBe(stopped);
+      const brought = steer_opener(`redo again ${turns}`, true);
+      await start_next(++turns);
+      await brought;
+      expect(note_received()).toBe(true);
+      expect(file('Again.')).toBe('filed');
+      f.database.write((tx) =>
+        apply(
+          tx,
+          'decide',
+          ticket.id,
+          `clear${turns}`,
+          {
+            ...command,
+            proposal_id: read(f.database, ticket.id).proposal_id,
+            attachments: [],
+            message: null,
+          },
+          OWNER,
+          100,
+        ),
+      );
+      await complete_turn();
+    }
+
     // The machine goes away, so nobody can ask. The resumed step carries the note again.
     void send('go on', 'queue');
-    await start_next(5);
+    await start_next(++turns);
     await steer_opener('cut off, with note three');
     await f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
     const resumed = read(f.database, ticket.id).step_attempt!;

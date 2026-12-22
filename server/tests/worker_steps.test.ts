@@ -525,7 +525,7 @@ test('an uncertain send-back blocks a refile and retries once in a fresh convers
   expect(db.read((sql) => step_attempts.unresolved_notes(sql, ticket.id))).toHaveLength(1);
   expect((await start_ready_worker_step(ticket.id, options)).started).toBe(false);
   expect(() => propose(db, read(db, ticket.id), 'Receipt is uncertain.')).toThrow(
-    'Not filed. The User sent back the What Changes proposal #',
+    `Ask your supervisor for panels ticket restart-worker ${ticket.id}. It brings the note again.`,
   );
   // An agent that names the note had it. The write is undone, because the restart is next.
   expect(() =>
@@ -578,8 +578,18 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
     delivery: 'unknown',
     message: command.message,
   });
-  expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
-    'Not filed. The User sent back the What Changes proposal #',
+  // No attempt holds the note, so only a restart brings its picture. The number alone does not.
+  expect(() =>
+    db.write((tx) =>
+      apply(tx, 'propose', ticket.id, {
+        body: 'Too early.',
+        principal: { kind: 'ticket', id: ticket.id },
+        now,
+        read_note: proposed.proposal_id,
+      }),
+    ),
+  ).toThrow(
+    `The note has 1 file. Its message did not arrive. Ask your supervisor for panels ticket restart-worker ${ticket.id}. It brings the note again.`,
   );
   // The running turn holds the opener, which has no note to give.
   expect((await start_ready_worker_step(ticket.id, files)).delivery_fate).toBe('queued');

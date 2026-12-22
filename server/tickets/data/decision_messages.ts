@@ -110,11 +110,12 @@ function decision_sentence(decision: Decision): string {
 
 /** Why a proposal was not filed. It holds every unread note, so the agent can read them here. */
 export function not_filed_text(options: {
+  ticket_id: string;
   wrong_stage: string | null;
-  unread: readonly (Decision & { delivery: string })[];
+  unread: readonly (Decision & { delivery: string; comes_after_turn: boolean })[];
   names_notes: boolean;
 }): string {
-  const { wrong_stage, unread, names_notes } = options;
+  const { ticket_id, wrong_stage, unread, names_notes } = options;
   const start = `Not filed. ${wrong_stage ?? ''}`.trimEnd();
   const last = unread.at(-1);
   if (last === undefined) return start;
@@ -125,16 +126,18 @@ export function not_filed_text(options: {
       ? `${start} ${decision_sentence(last)}, and this proposal does not name it. Read the note:${quote(last)}`
       : `${start} This proposal does not name the last of these notes. Read them:\n` +
         unread.map((decision) => `${decision_sentence(decision)}:${quote(decision)}`).join('\n');
-  const missing_files = unread
-    .filter((decision) => decision.delivery !== 'delivered')
-    .reduce((count, decision) => count + decision.attachment_count, 0);
-  if (missing_files > 0)
+  const missing = unread.filter((decision) => decision.delivery !== 'delivered');
+  const files = missing.reduce((count, decision) => count + decision.attachment_count, 0);
+  if (names_notes && files === 0)
+    return `${notes}\nChange your work if the note asks for it. Then file again with --read-note ${last.proposal_id}.`;
+  if (missing.some((decision) => !decision.comes_after_turn))
     return (
-      `${notes}\nThe note has ${files_text(missing_files)}, which ${missing_files === 1 ? 'comes' : 'come'} in a message from Panels. ` +
-      `If it does not come, end your turn. The message then starts the next one.`
+      `${notes}\n${files > 0 ? `The note has ${files_text(files)}. ` : ''}Its message did not arrive. ` +
+      `Ask your supervisor for panels ticket restart-worker ${ticket_id}. It brings the note again.`
     );
-  return names_notes
-    ? `${notes}\nChange your work if the note asks for it. Then file again with --read-note ${last.proposal_id}.`
+  return files > 0
+    ? `${notes}\nThe note has ${files_text(files)}, which ${files === 1 ? 'comes' : 'come'} in a message from Panels. ` +
+        'If it does not come, end your turn. The message then starts the next one.'
     : `${notes}\nEnd your turn. The message with this note then starts the next one.`;
 }
 

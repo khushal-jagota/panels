@@ -167,8 +167,8 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
-  // The turn that the attempt's opener joined completed, so the agent read the notes in it.
-  notes_read: intent(step_attempts.notes_read, ([attempt_id, now], sql) => ({
+  // A turn completed while the attempt held unread notes.
+  notes_after_turn: intent(step_attempts.settle_notes_after_turn, ([attempt_id, now], sql) => ({
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),

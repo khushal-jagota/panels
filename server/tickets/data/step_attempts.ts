@@ -243,6 +243,8 @@ export function unread_decisions(sql: ReadSql, ticket: Ticket) {
   const unread = decisions_to_bring(sql, ticket).map((decision) => ({
     ...decision,
     delivery: opener_delivery(sql, row!),
+    // Only a restart opens an errored step again. Any other step brings its note after a turn.
+    comes_after_turn: row!.state !== 'errored',
   }));
   const latest = current_decision(sql, ticket);
   if (
@@ -251,7 +253,7 @@ export function unread_decisions(sql: ReadSql, ticket: Ticket) {
     latest.delivery !== 'read' &&
     !unread.some((decision) => decision.operation_id === latest.operation_id)
   )
-    unread.push({ ...latest, delivery: latest.delivery });
+    unread.push({ ...latest, delivery: latest.delivery, comes_after_turn: false });
   return unread;
 }
 
@@ -273,12 +275,7 @@ export function has_unread_notes(sql: ReadSql, attempt_id: number): boolean {
 }
 
 /** The agent read the opener, so its notes do not travel again. */
-export function notes_read(
-  tx: TransactionSql,
-  attempt_id: number,
-  /** The change list of `apply()` carries the time. The writer itself reads none. */
-  _now: number,
-): void {
+function notes_read(tx: TransactionSql, attempt_id: number): void {
   if (!has_unread_notes(tx, attempt_id)) return;
   tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
     JSON.stringify(notes_of(tx, attempt_id).map((note) => ({ ...note, received: true }))),
@@ -286,13 +283,27 @@ export function notes_read(
   ]);
 }
 
+/**
+ * A turn completed while the attempt held unread notes. The agent read an opener that a turn took.
+ * An opener that a Stop left without proof, or that was dropped, does not come again by itself, so
+ * the step opens again with its notes.
+ */
+export function settle_notes_after_turn(tx: TransactionSql, attempt_id: number, now: number): void {
+  const row = attempt_row(tx, attempt_id);
+  if (row === undefined || !has_unread_notes(tx, attempt_id)) return;
+  const delivery = opener_delivery(tx, row);
+  if (delivery === 'delivered') notes_read(tx, attempt_id);
+  else if (['uncertain', 'refused', 'discarded'].includes(delivery))
+    open_next_attempt(tx, row.ticket_id, now);
+}
+
 /** A proposal counts only after its agent read every note, so none of them travels again. */
-export function all_notes_read(tx: TransactionSql, ticket_id: string, now: number): void {
+export function all_notes_read(tx: TransactionSql, ticket_id: string): void {
   for (const { attempt_id } of tx.all<{ attempt_id: number }>(
     "SELECT attempt_id FROM ticket_step_attempts WHERE ticket_id=? AND decision_notes!='[]'",
     [ticket_id],
   ))
-    notes_read(tx, Number(attempt_id), now);
+    notes_read(tx, Number(attempt_id));
 }
 
 /** A decision's note goes on the attempt it opened, the Ticket's open attempt. */
@@ -472,7 +483,7 @@ export function settle_opener(
   const any = attempt_row(tx, attempt_id);
   if (any === undefined) return;
   if (outcome.kind === 'delivered' && any.opener_dispatch === 'dispatch_started')
-    notes_read(tx, attempt_id, now);
+    notes_read(tx, attempt_id);
   const row = holds(tx, attempt_id, 'active');
   if (row === null || (row.turn_number !== null && row.opener_dispatch === null)) return;
   // The conversation holds the opener behind a turn. It is still the step's to drop or send again.

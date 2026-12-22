@@ -9,7 +9,8 @@
  * turn that started ahead of the opener, such as a person's message, leaves the attempt alone.
  * The opener's own turn, the live turn that takes it as a steer, and any later turn follow it.
  *
- * A completed turn proves that the agent read the opener that it took as a steer.
+ * A completed turn proves that the agent read the opener that a turn took. If a Stop left no such
+ * proof, the step opens again after that turn.
  *
  * A compaction of the working context during the attempt's turn is `conversation_compacted`.
  *
@@ -52,21 +53,6 @@ function opener_reached(
       `SELECT 1 FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND kind='prompt' AND json_extract(payload,'$.sender_message_id')=?`,
       [conversation_id, attempt.opener_message_id],
     ) !== undefined
-  );
-}
-
-/** An interrupt that returns the opener unread writes a later outcome, so only the last counts. */
-function opener_was_taken(
-  tx: TransactionSql,
-  conversation_id: string,
-  attempt: OpenAttempt,
-): boolean {
-  return (
-    attempt.opener_message_id !== null &&
-    tx.get<{ kind: string }>(
-      `SELECT kind FROM conversation_events WHERE conversation_id=? AND ${PROMPT_OUTCOMES} AND json_extract(payload,'$.sender_message_id')=? ORDER BY sequence DESC LIMIT 1`,
-      [conversation_id, attempt.opener_message_id],
-    )?.kind === 'prompt'
   );
 }
 
@@ -153,11 +139,7 @@ export function report_ticket_turns(
       return;
     }
     case 'completed':
-      if (
-        has_unread_notes(tx, attempt_id) &&
-        opener_was_taken(tx, transition.conversation_id, attempt)
-      )
-        apply(tx, 'notes_read', attempt_id, now);
+      if (has_unread_notes(tx, attempt_id)) apply(tx, 'notes_after_turn', attempt_id, now);
       if (follows) apply(tx, 'attempt_waiting', attempt_id, turn.turn_number, now);
       return;
     case 'failed':

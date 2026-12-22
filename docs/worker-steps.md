@@ -55,7 +55,7 @@ Regular Staff saves the decision and opens a step in one write. Review returns o
 - Its message joined a turn, and a turn completed after that. An interrupted turn does not count.
 - The proposal names it: `panels ticket propose --read-note NUMBER`, with the number of the decided proposal.
 
-If not, the server does not file the proposal. The refusal shows the full note and how to name it. A note with files that did not arrive cannot be named yet. The attempt marks a read note, and each unread note travels with the next attempt, for example after a crash. An agent can thus get a note twice. A command stage passes the note of an approval on, so two notes can wait. The last number then names both.
+If not, the server does not file the proposal. The refusal shows the full note and one way out that works: name the note, end the turn, or ask for a Worker restart. A note with files that did not arrive cannot be named yet. A Stop can leave a message without proof that the agent read it. When a later turn completes, the step opens again and brings that note and its files. An errored step waits for a restart. The attempt marks a read note, and each unread note travels with the next attempt, for example after a crash. An agent can thus get a note twice. A command stage passes the note of an approval on, so two notes can wait. The last number then names both.
 
 A CLI from before `--read-note` sends no such field. For it, a delivered note counts, because nothing starts the step again if that agent ends its turn.
 

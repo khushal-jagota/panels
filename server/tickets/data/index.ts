@@ -645,6 +645,7 @@ export function file_current_proposal(
     throw new PlannerError(
       'validation',
       decision_messages.not_filed_text({
+        ticket_id: id,
         wrong_stage: wrong_stage
           ? `The Ticket is at Stage ${t.stage}, not ${o.expected_stage}.`
           : null,
@@ -656,7 +657,7 @@ export function file_current_proposal(
         ...(unread.length ? { proposal_id: unread.at(-1)!.proposal_id } : {}),
       },
     );
-  if (!command_stage) step_attempts.all_notes_read(tx, id, o.now);
+  if (!command_stage) step_attempts.all_notes_read(tx, id);
   // The Ticket keeps the plain text of the parts, so every reader of a proposal finds it there.
   const structure = stage_structure(t.workflow, t.stage);
   const filed =
