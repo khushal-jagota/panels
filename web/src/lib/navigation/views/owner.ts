@@ -1,3 +1,4 @@
+import { utf8ByteLength } from "../../encoding";
 import { VIEW_PROJECTION_VERSION } from "../contracts";
 import type {ViewRequest,ViewSnapshot,ViewFrame,ViewWindowRequest,ViewOwner,CurrentAuthority} from '../contracts';
 import type {NavigationPublication} from '../publication';
@@ -260,7 +261,7 @@ export function createScopedNavigationOwner(options:{transport?:ViewTransport;re
     if(priorityWindow)base.windows.sort(priority);
     if(JSON.stringify({...base,scope_generation:0})===JSON.stringify({...request,scope_generation:0}))return;
     const next={...base,scope_generation:request.scope_generation+1};
-    if(new TextEncoder().encode(JSON.stringify(next)).byteLength>128*1024)throw new Error('Navigation view request is too large');
+    if(utf8ByteLength(JSON.stringify(next))>128*1024)throw new Error('Navigation view request is too large');
     request=next;
     if(started&&!demandScheduled){demandScheduled=true;queueMicrotask(()=>{demandScheduled=false;if(!disposed)void replaceScope().catch(()=>undefined);});}
   }
