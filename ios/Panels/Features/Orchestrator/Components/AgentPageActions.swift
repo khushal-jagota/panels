@@ -69,7 +69,7 @@ struct AgentActionsSheet: View {
 
     private func askRow(_ item: PageAction, _ action: ManagerRetirement) -> some View {
         Button {
-            retirement = ManagerRetirementModel(action, managerID: target.id, client: store.client) { [store] in store.managerLeft(target.id, $0) }
+            retirement = ManagerRetirementModel(action, managerID: target.id, client: store.client, finish: { [store] in store.managerLeft(target.id, $0) })
             askHeight = nil; asks = true
         } label: { Label(item.title, systemImage: item.systemImage) }
             .foregroundStyle(item.destructive ? PanelsTheme.error : Color.primary).accessibilityIdentifier("agent-action-\(item.id)")
