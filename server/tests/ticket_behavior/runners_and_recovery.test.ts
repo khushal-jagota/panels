@@ -3,12 +3,13 @@ import { expect, test } from 'vitest';
 import { open_world, type World } from './driver.ts';
 
 /** A Ticket under a Manager whose Worker is running its first step. */
-async function working_ticket(world: World) {
+async function working_ticket(world: World, model?: string) {
   const manager = await world.create_manager();
   const ticket = await world.create({
     supervisor: { manager },
     ceiling: 'needs_what_changes',
     holder: { manager },
+    model,
   });
   await world.settle();
   expect(world.take().filter((delivery) => delivery.to !== `manager:${manager}`)).toMatchObject([
@@ -17,10 +18,20 @@ async function working_ticket(world: World) {
   return { manager, ticket };
 }
 
-test('a failed turn errors the Ticket and alerts its Manager', async () => {
+test('a step goes on when its tool drops the model, and a turn that fails for good errors it', async () => {
   const world = await open_world();
-  const { manager, ticket } = await working_ticket(world);
-  await world.end_turn(ticket, 'failed');
+  const { manager, ticket } = await working_ticket(world, 'south-2-3');
+  const working = { ticket_status: 'agent_owned', needs: 'working', agent_state: 'working' };
+  await world.refuse_model(ticket, ['south-2-3', 'south-2-9']);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject(working);
+  // Only the Worker hears of it. Nothing told its Manager or the owner's devices of an error.
+  expect(world.take()).toMatchObject([
+    { to: `ticket:${ticket}`, text: expect.stringContaining('You now run on') },
+  ]);
+  expect(world.attention(ticket)).toEqual({ on: [], raised: {} });
+  // The step follows the new turn, so the same answer without a newer model ends it.
+  await world.refuse_model(ticket, ['south-2-3', 'south-2-9']);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({ needs: 'errored', agent_state: 'errored' });
   const [notice, ...rest] = world.take();

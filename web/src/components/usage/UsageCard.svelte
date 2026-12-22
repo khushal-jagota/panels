@@ -96,7 +96,7 @@
   .usage-card-key { display:flex; margin-left:auto; margin-right:var(--space-2); }
   .usage-card { display:flex; flex-direction:column; min-height:0; padding-bottom:var(--space-1); }
   .usage-card-refresh { display:grid; place-items:center; width:24px; height:24px; margin-right:-4px; padding:0; border:0; border-radius:6px; background:none; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease); }
-  .usage-card-refresh:hover:not(:disabled) { background:var(--surface-hover); color:var(--tone-strong); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .usage-card-refresh:hover:not(:disabled) { background:var(--surface-hover); color:var(--tone-strong); } }
   .usage-card-refresh:disabled { cursor:default; color:var(--tone-strong); }
   .usage-card-refresh:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   .usage-card-account { padding:2px var(--rail-pad) var(--space-2); }

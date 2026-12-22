@@ -39,7 +39,11 @@ function decision_of(sql: ReadSql, ticket: Ticket, operation_id: string) {
   };
 }
 
-export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTicket {
+export function workspace_ticket(
+  sql: ReadSql,
+  ticket_id: string,
+  reader: Principal,
+): WorkspaceTicket {
   const broken = broken_ticket(sql, ticket_id);
   if (broken) return broken as unknown as WorkspaceTicket;
   const ticket = data.read_ticket(sql, ticket_id),
@@ -72,7 +76,7 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
     record_sha256: data.ticket_record_sha256(sql, ticket_id),
     blocked: summary.blocked,
     blocker_summary: blocker_summary_json(summary),
-    ...reviewChoices(ticket),
+    ...reviewChoices(ticket, reader),
     employee_configuration_editable: data.employee_configuration_editable(ticket),
     unresolved_decision_feedback: step_attempts
       .unresolved_notes(sql, ticket_id)

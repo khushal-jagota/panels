@@ -22,6 +22,7 @@
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import { createConversationDismissal } from "../lib/conversation/dismissal";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import { initialTicketConversationState } from "../lib/conversation/ticketConversationState";
   import {
     type DeliveredMessage,
@@ -153,7 +154,7 @@
    * opens full, and every other Ticket opens at rest. The person moves it from there and
    * the conversation writes back here when they do.
    */
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   /** Seed the conversation once from the status at the start of this Ticket visit.
    *
    * A live status change is not a new visit. After the seed, only the person's expand,
@@ -165,7 +166,7 @@
     const ownership = canonicalTicket && 'stage_ownership' in canonicalTicket.value ? canonicalTicket.value.stage_ownership : undefined;
     if (ownership === undefined || seededConversationStateFromStatus) return;
     seededConversationStateFromStatus = true;
-    conversationState = requestedConversationId ? "opened" : initialTicketConversationState(ownership);
+    conversationState = returningConversationState() ?? (requestedConversationId ? "opened" : initialTicketConversationState(ownership));
   });
 
   const dismissal = createConversationDismissal(() => { conversationState = "rest"; });
@@ -317,7 +318,7 @@
         />
       </div>
     {:else if masthead}
-      <div class="ticket-page" use:conversationDock use:dismissOutsideConversation>
+      <div class="ticket-page" data-page-body-waiting={body.waiting} use:conversationDock use:dismissOutsideConversation>
       <div class="ticket-reading">
       <main class="ticket-doc" data-page-scroll>
         <header bind:this={mastheadElement} class="ticket-head" data-ticket-masthead-id={masthead.id} data-ticket-locale={masthead.locale}>
@@ -391,7 +392,7 @@
               {@const current = name === section.record.value.gating_field}
               {#snippet reviewer()}
                 <StageReviewer stage={lc.gatedStage[name]} stageLabel={lc.fieldLabel[name]} {detail}
-                  pending={current && !!detail.pending_proposal} save={updateScope} />
+                  pending={current && !!detail.pending_proposal} save={current && detail.pending_proposal ? saveScope : updateScope} />
               {/snippet}
               {#snippet work()}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
@@ -402,7 +403,7 @@
                 proposalCard={current && pageProposal ? {
                   ticketId: stableId, conversationId: detail.conversation_id, proposal: pageProposal, lifecycle: lc,
                   stage: detail.stage, ceiling: detail.ceiling, holder: detail.ceiling_holder, manager: ticketManager,
-                  canReturn: Boolean(detail.conversation_id), briefDetail: detail, onScope: updateScope,
+                  canReturn: Boolean(detail.conversation_id), briefDetail: detail,
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
                 {reviewer} live={current && sectionFacts ? {...sectionFacts, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:detail.is_backlogged, blocked:detail.blocked, conversation_id:detail.conversation_id, machine_id:detail.machine_id, locale:detail.locale} : undefined}
@@ -435,7 +436,6 @@
             <WorkerProposalCard conversationId={section.detail.conversation_id} composerOnly briefDetail={section.detail} ticketId={stableId} proposal={pageProposal} lifecycle={section.lifecycle} stage={section.detail.stage}
               ceiling={section.detail.ceiling} holder={section.detail.ceiling_holder} manager={ticketManager} canReturn={Boolean(section.detail.conversation_id)}
               onAccept={async () => { if (routeMounted) artifact.close(); }}
-              onScope={updateScope}
               onReturn={async () => { if (routeMounted) artifact.close(); }} />
           {/key}
         {/if}

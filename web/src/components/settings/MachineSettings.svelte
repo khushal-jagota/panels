@@ -23,9 +23,9 @@
   /* Machines: one row per machine with its mark, name and status, an inline edit form, and
      the Add a machine sheet that makes a join command. */
   const machines = createQuery(() => queries.machines());
-  const remoteMachines = $derived(machines.data?.machines.filter(machine => !machine.is_home) ?? []);
-  const healthQueries = createQueries(() => ({queries: remoteMachines.map(machine => queries.executorHealth(machine.machine_id))}));
-  const executorHealth = $derived(new Map(remoteMachines.map((machine, index) => [machine.machine_id, healthQueries[index]?.data])));
+  const knownMachines = $derived(machines.data?.machines ?? []);
+  const healthQueries = createQueries(() => ({queries: knownMachines.map(machine => queries.executorHealth(machine.machine_id))}));
+  const executorHealth = $derived(new Map(knownMachines.map((machine, index) => [machine.machine_id, healthQueries[index]?.data])));
   // The latest move of the server, shown on its target machine's row.
   const serverMove = createQuery(() => queries.serverMove());
   const workMoves = createQuery(() => queries.workMoves());
@@ -195,7 +195,7 @@
                 <div class="machine-detail machine-move" class:machine-move--failed={move.phase === "failed"} role="status"
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
               {/if}
-              {#if !machine.is_home}<div class="machine-detail"><MachineStatus machineId={machine.machine_id} health={executorHealth.get(machine.machine_id)} /></div>{/if}
+              {#if !machine.is_home || executorHealth.get(machine.machine_id)?.cleanup_uncertainties?.length}<div class="machine-detail"><MachineStatus machineId={machine.machine_id} health={executorHealth.get(machine.machine_id)} /></div>{/if}
             {/if}
           {/snippet}
         </SettingsRow>

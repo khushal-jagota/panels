@@ -5,7 +5,7 @@
  * derives its needs by hand, as `apply()` does after each write.
  */
 import { expect, test, vi } from 'vitest';
-import { ConversationStartRequest } from '../conversation/contracts.ts';
+import { ConversationStartRequest, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { AutomaticStartAdmission } from '../conversation/start_admission/index.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -30,6 +30,9 @@ import {
   propose,
   read,
 } from '../tests/ticket_fixture.ts';
+import type { NoticeRecipient } from './contracts.ts';
+import type { BackendInstanceId } from '../drivers/core/identity.ts';
+import { write_model_enablement } from '../conversation/backend_state.ts';
 import * as needs from './data.ts';
 import { save as save_schedule, schedule } from '../schedules/data.ts';
 import { run_due } from '../schedules/clock.ts';
@@ -77,11 +80,19 @@ test('a queued review that returns to the same holder names the latest mover', (
     create(db, { stage_review_questions: { needs_what_changes: [question] } }),
     'Review this.',
   );
-  edit(db, ticket, { ceiling_holder: chief }, OWNER, now);
+  const review_note = 'Do the totals add up?\n\nIs the date format right?';
+  expect(() => edit(db, ticket, { ceiling_holder: chief, review_note }, chief, now)).toThrow(
+    'Only the User',
+  );
+  expect(() => edit(db, ticket, { review_note }, OWNER, now)).toThrow('goes with a move');
+  edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
   const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
   expect(stale.message).toContain('The User moved the review of Test ticket to you.');
-  expect(stale.message).toContain('  Review questions\n  1. ' + question);
+  expect(stale.message).toContain(
+    `  Review questions\n  1. ${question}\n  2. Do the totals add up? (from the User)\n  3. Is the date format right? (from the User)`,
+  );
 
+  // The next move ends the note. The stage's own question stays.
   edit(db, ticket, { ceiling_holder: OWNER }, OWNER, now);
   edit(db, ticket, { ceiling_holder: chief }, chief, now);
 
@@ -95,10 +106,18 @@ test('a queued review that returns to the same holder names the latest mover', (
   );
   expect(current.message).not.toContain('The User moved the review');
   expect(current.message.split(question)).toHaveLength(2);
+  expect(current.message).not.toContain('from the User');
 
   // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
   edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
   expect(db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))).toBeNull();
+
+  // An approval ends the review, so the Ticket does not keep its note.
+  const noted = edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
+  expect(JSON.stringify(noted.workflow)).toContain('Do the totals add up?');
+  expect(JSON.stringify(accept(db, noted, 'what_changes').workflow)).not.toContain(
+    'Do the totals add up?',
+  );
 });
 
 test('automatic work for new Tickets only offers their notices', () => {
@@ -227,6 +246,129 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(
     starts.limit,
   );
+});
+
+// Risk: on 22 December one notice that could not be sent was tried 59,000 times in two hours.
+test('a recipient that fails waits longer each time and hears soon after the cause is gone', async () => {
+  const db = fixture();
+  const clock = new TestClock(new Date(now * 1000).toISOString());
+  const system = new InMemoryConversationSystem();
+  const starts = new AutomaticStartAdmission({ clock: () => clock.nowUnix() });
+  Object.assign(system, { start_admission: starts });
+  const send = vi.spyOn(system, 'send');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const claim = vi.spyOn(needs, 'claim_notice_submission');
+  const chief = { kind: 'chief' as const, id: 'chief' };
+  const [failing, healthy, reset] = ['Failing', 'Healthy', 'Reset'].map((title) => {
+    const id = manager(db, title);
+    db.write((tx) =>
+      tx.run('INSERT INTO agents(agent_key,machine_id) VALUES (?,?)', [
+        manager_agent_key(id),
+        HOME_MACHINE_ID,
+      ]),
+    );
+    return { kind: 'manager' as const, id };
+  });
+  const notice = (sender: NoticeRecipient, summary: string) =>
+    db.write((tx) =>
+      needs.write_delivery_failure_notice(tx, {
+        submission_id: summary,
+        sender,
+        summary,
+        now: clock.nowUnix(),
+      }),
+    );
+  // The Chief fails before its conversation is known, and the Manager at the start check.
+  const enable = (enabled: boolean) =>
+    db.write((tx) => {
+      for (const row of tx.all<{ backend: BackendInstanceId; model: string }>(
+        'SELECT employee_backend AS backend,employee_launch_model AS model FROM chief_settings ' +
+          'UNION SELECT manager_backend,manager_model FROM managers WHERE id=?',
+        [failing!.id],
+      ))
+        write_model_enablement(tx, row.backend, row.model, enabled);
+    });
+  db.write((tx) =>
+    tx.run("UPDATE managers SET manager_model='other-model' WHERE id=?", [healthy!.id]),
+  );
+  enable(false);
+  notice(chief, 'For the Chief');
+  notice(failing!, 'For the failing Manager');
+  const loop = new Mover({
+    database: db,
+    clock,
+    conversation_system: system,
+    assert_database_owned() {},
+    workspace_context: { db_path: fixture_path(db), workspace_root: null },
+  });
+  const later = (seconds: number) =>
+    clock.set(new Date((clock.nowUnix() + seconds) * 1000).toISOString());
+  /** Let the real loop run this many seconds later. It takes this many notices, then rests. */
+  const takes = async (count: number, seconds: number, wake = () => loop.wake()) => {
+    later(seconds);
+    claim.mockClear();
+    wake();
+    await vi.waitFor(() => expect(claim.mock.calls.length).toBeGreaterThanOrEqual(count));
+    await loop.settled();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(claim).toHaveBeenCalledTimes(count);
+  };
+  try {
+    await takes(2, 0, () => loop.start(60));
+    await takes(0, 4);
+    // Others are not held up, and a new notice for a failing recipient joins the wait.
+    notice(healthy!, 'For the healthy Manager');
+    notice(chief, 'Second for the Chief');
+    await takes(1, 0);
+    expect(send).toHaveBeenCalledTimes(1);
+    await takes(2, 1);
+    await takes(0, 9);
+    await takes(2, 1);
+    // Three tries each, and one line for each error.
+    expect(logged).toHaveBeenCalledTimes(2);
+    // A new model choice ends the wait. No notice was lost.
+    enable(true);
+    await vi.waitFor(() => {
+      later(1);
+      loop.wake();
+      const sent = send.mock.calls.map(([, content]) => message_content_text(content)).join();
+      for (const text of ['- For the Chief', '- Second for the Chief', '- For the failing Manager'])
+        expect(sent.split(text)).toHaveLength(2);
+    });
+    expect(clock.nowUnix()).toBeLessThan(now + 35);
+    await loop.settled();
+
+    // A new conversation that is refused is let go slowly, after the ledger settled the refusal.
+    // The mover runs meanwhile, and that conversation must not look like a change that helps.
+    send.mockImplementation(async (_id, _content, options) => {
+      db.write((tx) =>
+        needs.settle_submission(tx, options.sender_message_id!, 'refused', clock.nowUnix()),
+      );
+      loop.wake();
+      return new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' });
+    });
+    vi.spyOn(system, 'kill').mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 20)),
+    );
+    notice(reset!, 'For the reset Manager');
+    await takes(1, 1);
+    await takes(0, 4);
+    await takes(1, 1);
+    await takes(0, 9);
+
+    // With no free start place, the notice stays due and the mover does not spin.
+    vi.spyOn(starts, 'try_start').mockReturnValue(false);
+    notice(healthy!, 'Later');
+    vi.spyOn(system, 'is_running').mockResolvedValue(false);
+    await takes(1, 0);
+    expect(db.read((sql) => needs.notice_recipients(sql, { now: clock.nowUnix() }))).toEqual([
+      healthy,
+    ]);
+  } finally {
+    logged.mockRestore();
+    claim.mockRestore();
+    await loop.stop({ deadline: performance.now() / 1000 + 1 });
+  }
 });
 
 /** A send back needs the Worker's conversation. */

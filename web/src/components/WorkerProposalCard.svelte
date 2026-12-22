@@ -16,6 +16,7 @@
   import Button from "./Button.svelte";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
+  import StageReviewer from "./StageReviewer.svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import ErrorLine from "./ErrorLine.svelte";
@@ -24,6 +25,7 @@
   import DraftComposer from "./conversation/DraftComposer.svelte";
   import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from "../lib/conversation/pendingFiles";
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
+  import ApproveWord from "./ApproveWord.svelte";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, decisionRefusals, DecisionRefusedError, recallDecisionAttachments, recallReviewDecision, recoverReviewDecision, submitReviewDecision } from "../lib/review/decision";
   import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
@@ -39,7 +41,8 @@
     proposal: PendingTicketProposal; lifecycle: Lifecycle; stage: string; ceiling: string; holder: Principal;
     manager: { id: string; title: string } | null;
     onAccept: () => Promise<unknown>;
-    onScope: (body: Record<string,unknown>) => Promise<void>;
+    /** Moves the review. Only the card that shows its own header needs it. */
+    onScope?: (body: Record<string,unknown>) => Promise<unknown>;
     onReturn: () => Promise<unknown>;
     canReturn?: boolean;
     disabled?: boolean;
@@ -63,7 +66,7 @@
      *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
   } = $props();
-  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
+  let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
   let mounted = true;
   onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
   let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
@@ -147,8 +150,8 @@
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
   let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
-  async function completeScope(change: { ceiling?: string; holder: Principal | null; approval?: boolean }): Promise<void> {
-    if (!change.holder || disabled || busy || resolved || pendingDecision || (change.approval && (holdDecisions || attachmentReadBusy))) return;
+  async function sendApproval(change: { ceiling?: string; holder: Principal | null }): Promise<void> {
+    if (!change.holder || disabled || busy || resolved || pendingDecision || holdDecisions || attachmentReadBusy) return;
     // Capture the exact proposal displayed for this gesture before awaiting any write.
     const proposalId = proposal.proposal_id;
     const key = decisionKey;
@@ -159,26 +162,22 @@
     error = null; decisionFailures.delete(key);
     try {
       if (!await reachPanelsFor(key)) return;
-      if (change.approval && (change.ceiling || finalApproval)) {
-        await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
-          proposal: { proposal_id: proposalId },
-          message: text,
-          attachments,
-          finalApproval,
-          expectedReviewers: originalPlan,
-          nextCeiling: change.ceiling,
-          nextHolder: change.holder
-        }));
-        submittedNote.clearSubmitted(text);
-        // Run onAccept before checking mounted/decisionKey: the refresh that
-        // submitReviewDecision starts can clear pending_proposal and unmount this bar first.
-        await onAccept();
-        if (!mounted || decisionKey !== key) return;
-        clearAttachments();
-        resolved = true;
-      } else {
-        await onScope({ ...(change.ceiling === undefined ? {} : { ceiling:change.ceiling }), ceiling_holder:change.holder });
-      }
+      await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
+        proposal: { proposal_id: proposalId },
+        message: text,
+        attachments,
+        finalApproval,
+        expectedReviewers: originalPlan,
+        nextCeiling: change.ceiling,
+        nextHolder: change.holder
+      }));
+      submittedNote.clearSubmitted(text);
+      // Run onAccept before checking mounted/decisionKey: the refresh that
+      // submitReviewDecision starts can clear pending_proposal and unmount this bar first.
+      await onAccept();
+      if (!mounted || decisionKey !== key) return;
+      clearAttachments();
+      resolved = true;
     } catch (err) { if (!(err instanceof DecisionRefusedError)) decisionFailures.set(key, err); }
     finally { done(); }
   }
@@ -223,7 +222,7 @@
   function approve(button: HTMLElement): void {
     if (approvesDirectly) {
       originalPlan=plan;
-      void completeScope({ approval:true, holder, ...(finalApproval ? {} : { ceiling:"done" }) });
+      void sendApproval({ holder, ...(finalApproval ? {} : { ceiling:"done" }) });
     } else openApproval(button);
   }
   // The stage picker gives focus back to where the owner was: the note when they approved from
@@ -238,17 +237,10 @@
   export const stepHeader = { picker, get inert() { return disabled || busy || resolved; } };
 </script>
 
-{#snippet approver()}
-  <div class="approver">
-    <span class="approver-label">Reviewer</span>
-    <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
-  </div>
-{/snippet}
-
 {#snippet picker()}
   <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
     reviewers={plan} approvalCeiling={nextCeiling} bind:controller={scopePicker}
-    holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void completeScope(change)} />
+    holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void sendApproval(change)} />
 {/snippet}
 
 {#snippet notices()}
@@ -284,19 +276,16 @@
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
       <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
         onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => approve(event.currentTarget as HTMLElement)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>Approve</Button>
+        onclick={(event) => approve(event.currentTarget as HTMLElement)}><ApproveWord ends={finalApproval}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg></ApproveWord></Button>
     </div>
   </div>
 {/snippet}
 
 <section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
   {#if !composerOnly && !step}
-  <div class="proposal-line">
+  <div class="proposal-line" data-proposal-header>
     <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
-    <!-- What this is, then who approves it, as one pair (owner): 'Design · Reviewer User ⌄', the
-         reviewer a select with a chevron (the word inside 'For User to approve' read badly). -->
-    <span class="proposal-line-sep" aria-hidden="true">·</span>
-    {@render approver()}
+    {#if briefDetail && onScope}<StageReviewer {stage} stageLabel={fieldLabelFor(lifecycle, proposal.field)} detail={briefDetail} pending save={onScope} />{/if}
   </div>
   {/if}
   {#if step}
@@ -317,13 +306,9 @@
   /* Standing in for the conversation composer: the note and decisions sit bare, like it does. */
   .worker-proposal.composer-only { padding:0; background:none; border:0; border-radius:0; }
   .worker-proposal.composer-only > .revision { margin-top:0; }
-  .proposal-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
-  h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
-  /* The header: the stage, a dot, then its approver, one pair at the left. */
-  .proposal-line-sep { padding-inline:var(--space-2); color:var(--tone-tertiary); }
-  .approver { display:inline-flex; align-items:baseline; gap:2px; }
-  .approver-label { color:var(--tone-tertiary); }
-  .approver .reviewer { padding:0 var(--space-1) 0 6px; }
+  /* The header of a Ticket page's step: the stage at the left, its Reviewer key at the right. */
+  .proposal-line { display:flex; align-items:stretch; justify-content:space-between; gap:var(--space-2); min-height:var(--button-main-height); margin:calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0; }
+  h2 { align-self:center; margin:0; font:var(--cv-weight-label) var(--cv-type-ui)/var(--cv-leading-ui) var(--cv-font); letter-spacing:0; color:var(--cv-narration-ink); }
   /* The proposal's first paragraph leads at the section-head size, at 500 so the page title stays the one peak; the rest
      is body text, all in the primary tone. It fills the card's inner width, edge to edge with the note and
      the decisions below it (owner's choice), rather than stopping at the prose measure. */
@@ -331,12 +316,6 @@
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .worker-proposal:not(.in-step) .proposal-prose :global(.markdown > p:first-child), .worker-proposal:not(.in-step) .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
-  /* The approver is a select: the reviewer's name in the primary tone with a chevron, no fill
-     until pointed at, on a 28px target. */
-  .reviewer { display:inline-flex; align-items:center; gap:var(--space-1); height:28px; font:inherit; font-weight:var(--weight-needs-you); line-height:1; padding:0 var(--space-2); border:0; background:transparent; color:var(--tone-primary); border-radius:var(--radius-md); cursor:pointer; }
-  .reviewer:hover, .reviewer[aria-expanded="true"] { background:var(--wash-hover); color:var(--tone-strong); }
-  .reviewer-chevron { width:12px; height:12px; flex:none; fill:none; stroke:var(--tone-tertiary); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
-  .reviewer:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   .revision { margin-top:var(--space-5); min-width:0; }
   /* Send back asked for a note that is not there: the note's edge takes the accent until it is written. */
