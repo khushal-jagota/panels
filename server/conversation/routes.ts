@@ -185,23 +185,14 @@ async function state_json(
   const is_running = (await runtime.core?.is_running(conversation_id)) ?? false;
   const held_prompts = (await runtime.core?.held_prompts(conversation_id)) ?? [];
   const permissions = await runtime.core?.pending_permission_ask_ids(conversation_id);
-  const permission_events = permissions?.size
-    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-    : [];
-  const permission = permission_events.find(
-    (event) =>
-      event.payload instanceof PermissionAskedEventPayload &&
-      permissions?.has(event.payload.ask_id),
-  )?.payload;
+  const permission = permissions?.size
+    ? runtime.record.store.newest_question(conversation_id, 'permission_asked', permissions)
+        ?.payload
+    : undefined;
   const inputs = await runtime.core?.pending_user_input_request_ids(conversation_id);
-  const input_events = inputs?.size
-    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-    : [];
-  const input = input_events.find(
-    (event) =>
-      event.payload instanceof UserInputRequestedEventPayload &&
-      inputs?.has(event.payload.request_id),
-  )?.payload;
+  const input = inputs?.size
+    ? runtime.record.store.newest_question(conversation_id, 'user_input_requested', inputs)?.payload
+    : undefined;
   return {
     conversation_id: record.conversation_id,
     machine_id: runtime.record.database.read(
