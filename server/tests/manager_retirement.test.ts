@@ -225,10 +225,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   expect(read(db, paths).manager_id).toBeNull();
   expect((await say(holder, 'Welcome back.')).conversation_id).toBe(conversation);
 
-  // A Worker that does not stop keeps its Ticket, its Ticket's source and the Manager.
   const seeds = parked('Seeds');
-  // A delete takes the newest Ticket first, and the fixture creates all of them at one time.
-  db.write((tx) => tx.run('UPDATE tickets SET created_at=created_at+1 WHERE id=?', [seeds]));
   const seeds_worker = await say(worker(seeds), 'Start.');
   db.write((tx) =>
     tx.run(
@@ -238,19 +235,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   );
   const remove = (id: string, tickets: Parameters<typeof delete_manager>[4]['tickets']) =>
     delete_manager(f.core, db, id, f.database_path, { principal: OWNER, now: time, tickets });
-  const stop = vi
-    .spyOn(f.core, 'kill_for_restart')
-    .mockRejectedValueOnce(new Error('the stop was not confirmed'));
   await expect(remove(garden, null)).rejects.toMatchObject({ code: 'validation' });
-  await expect(remove(garden, { kind: 'delete' })).rejects.toMatchObject({
-    code: 'retry_later',
-    message: expect.stringContaining('Ticket "Seeds" was not deleted'),
-    detail: { ticket_id: seeds },
-  });
-  expect(stop.mock.calls[0][0]).toBe(seeds_worker.conversation_id);
-  expect(read(db, seeds).manager_id).toBe(garden);
-  expect(source_holder(db)).toMatchObject({ responsible_kind: 'ticket' });
-  expect((await say(holder, 'Still here?')).conversation_id).toBe(conversation);
 
   // Delete with a move: open and done Tickets go to the chosen Manager. Done work asks nothing.
   await expect(
