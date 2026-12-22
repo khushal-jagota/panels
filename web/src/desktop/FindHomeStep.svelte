@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import OfficeLine from "../components/office/OfficeLine.svelte";
   import OfficeStep from "../components/office/OfficeStep.svelte";
   import { goBack } from "../components/office/stepBack";
@@ -19,17 +19,21 @@
    * Show it after the Tailscale step. It looks again every few seconds until it finds a home.
    * `onaddress` opens the address form, the way on when nothing is found.
    */
-  let { connecting = $bindable(false), onaddress, onback, oncancel }: {
+  let { connecting = $bindable(false), found, onpass, onaddress, onback, oncancel }: {
     connecting?: boolean;
-    onaddress: () => void;
+    /** Homes that setup already found. The step then shows them, and does not look. */
+    found?: TailscaleHome[];
+    /** "It is not mine". Without it, that button goes back. */
+    onpass?: () => void;
+    onaddress?: () => void;
     onback: () => void;
     oncancel?: () => void;
   } = $props();
 
   const LOOK_AGAIN_MS = 3000;
-  let search = $state<TailscaleHomeSearch | null>(null);
+  let search = $state<TailscaleHomeSearch | null>(untrack(() => found) ? { kind: "searched", account: "", homes: untrack(() => found)! } : null);
   // The chosen home's address. Svelte wraps state objects, so homes compare by address.
-  let chosen = $state<string | null>(null);
+  let chosen = $state<string | null>(untrack(() => found)?.[0]?.address ?? null);
   let problem = $state("");
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -66,7 +70,7 @@
     (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
   }
 
-  onMount(() => { void look(); });
+  onMount(() => { if (!found) void look(); });
   onDestroy(() => { stopped = true; clearTimeout(timer); });
 </script>
 
@@ -98,7 +102,7 @@
     {#snippet buttons()}
       <button type="button" class="button button--primary" disabled={connecting} onclick={() => void connect()}>{connecting ? "Connecting…" : "Connect"}</button>
       {#if oncancel}<button type="button" class="button button--secondary" disabled={connecting} onclick={oncancel}>Cancel</button>{/if}
-      <button type="button" class="office-link" disabled={connecting} onclick={() => goBack(onback)}>{homes.length === 1 ? "It is not mine" : "None is mine"}</button>
+      <button type="button" class="office-link" disabled={connecting} onclick={() => onpass ? onpass() : goBack(onback)}>{homes.length === 1 ? "It is not mine" : "None is mine"}</button>
     {/snippet}
   </OfficeStep>
 {:else if search?.kind === "searched"}

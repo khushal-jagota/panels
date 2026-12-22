@@ -1,9 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
-  import { copyToClipboard } from "../lib/clipboard";
-  import { COPIED_MARK_MS } from "../lib/copiedMark";
   import { desktopBridge } from "./bridge";
-  import MarkdownBlock from "../components/MarkdownBlock.svelte";
   import Office from "../components/office/Office.svelte";
   import OfficeCards from "../components/office/OfficeCards.svelte";
   import OfficeLine from "../components/office/OfficeLine.svelte";
@@ -11,9 +8,9 @@
   import { goBack } from "../components/office/stepBack";
   import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
   import FindHomeStep from "./FindHomeStep.svelte";
+  import ServerSetupStep from "./ServerSetupStep.svelte";
   import ShareHomeStep from "./ShareHomeStep.svelte";
   import type { HomeSharingStart, ThisMacSetupView } from "../../../desktop/src/bridge";
-  import installation from "../../../ops/mac-home/installation.md?raw";
 
   type Step = "where" | "this-mac" | "tailscale" | "server" | "join-tailscale" | "find" | "address" | "share-tailscale" | "share";
   let step = $state<Step>("where");
@@ -35,6 +32,8 @@
   /** What setting up this Mac shows over the step that asked. A new try keeps it until there is news. */
   let thisMac = $state<{ page: "progress" | "found" | "stopped"; view: ThisMacSetupView } | null>(null);
   let settingUp = $state(false);
+  let serverBusy = $state(false);
+  let serverRuns = $state(false);
   let stopWatching: (() => void) | undefined;
   const QUIET_MS = 15_000;
   let quiet = $state(false);
@@ -46,23 +45,13 @@
   let canContinueSharing = $state(false);
   let input = $state<HTMLInputElement>();
 
-  let copied = $state(false);
-  let copyProblem = $state("");
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
-  let guideOpen = $state(false);
-  let guideHost = $state<HTMLDivElement>();
-  let guideObserver: MutationObserver | undefined;
-  const command = installation.match(/<!-- panels-desktop-install-command -->\s*```sh\s*\n([\s\S]*?)\n```/)?.[1].trim() ?? "";
-  // The guide ships offline. Supporting pages open from the official public product repository.
-  const guide = installation.replace(/\]\((\.\.[^)]*)\)/g, (_, relative: string) =>
-    `](${new URL(relative, "https://github.com/khushal-jagota/panels/blob/main/ops/mac-home/installation.md").href})`);
-
   onMount(async () => {
     stopWatching = desktopBridge().onThisMacSetup?.(view => { follow(view); });
-    const [address, view, share] = await Promise.all([
+    const [address, view, share, server] = await Promise.all([
       desktopBridge().storedServerAddress(),
       desktopBridge().thisMacSetup!(),
       desktopBridge().homeSharingStart!(),
+      desktopBridge().serverSetup!(),
     ]);
     stored = address;
     sharing = share;
@@ -70,9 +59,10 @@
     else if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
     else if (view.phase === "running") { settingUp = true; showProgress(view); void run(); }
+    else if (server.phase !== "idle") step = "server";
     starting = false;
   });
-  onDestroy(() => { clearTimeout(copyTimer); clearTimeout(quietTimer); guideObserver?.disconnect(); stopWatching?.(); });
+  onDestroy(() => { clearTimeout(quietTimer); stopWatching?.(); });
 
   function cancel(): void { void desktopBridge().returnToServer(); }
   function toWhere(): void {
@@ -177,38 +167,9 @@
   function leaveAddress(): void { problem = ""; canContinueSharing = false; step = "find"; }
 
   function keyboard(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || !canCancel || busy || settingUp || finding) return;
+    if (event.key !== "Escape" || !canCancel || busy || settingUp || serverBusy || finding) return;
     event.preventDefault();
     cancel();
-  }
-  async function copy(): Promise<void> {
-    copyProblem = "";
-    if (!await copyToClipboard(command)) {
-      copyProblem = "The command could not be copied. Select it and copy it.";
-      return;
-    }
-    copied = true;
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => copied = false, COPIED_MARK_MS);
-  }
-  async function openGuideAtStepFour(): Promise<void> {
-    guideOpen = true;
-    await tick();
-    guideObserver?.disconnect();
-    const scroll = (): boolean => {
-      const heading = Array.from(guideHost?.querySelectorAll<HTMLElement>("h2, h3") ?? [])
-        .find(node => node.textContent?.includes("4. Reach the home from a different device"));
-      if (!heading) return false;
-      heading.scrollIntoView({ block: "start" });
-      heading.classList.remove("flash");
-      void heading.offsetWidth;
-      heading.classList.add("flash");
-      return true;
-    };
-    if (!scroll() && guideHost) {
-      guideObserver = new MutationObserver(() => { if (scroll()) guideObserver?.disconnect(); });
-      guideObserver.observe(guideHost, { subtree: true, childList: true });
-    }
   }
 </script>
 
@@ -222,7 +183,7 @@
 {/snippet}
 
 <main data-desktop-setup>
-  <Office lightDown={settingUp && thisMac?.page === "progress"}>
+  <Office lightDown={serverRuns || settingUp && thisMac?.page === "progress"}>
     {#if starting}<!-- Nothing yet. -->
     {:else if thisMac?.page === "progress"}
       {@const view = thisMac.view}
@@ -283,18 +244,7 @@
     {:else if step === "find"}
       <FindHomeStep bind:connecting={finding} onaddress={() => void enterAddress()} onback={toWhere} oncancel={canCancel ? cancel : undefined} />
     {:else if step === "server"}
-      <!-- "Show server setup in Mac app" replaces this step. -->
-      <OfficeStep name="server" title="Put Regular Staff on your server." lead="Run this command on your server." onback={toWhere}>
-        <div class="command"><span>{command}</span><button type="button" class="button button--ghost copy" onclick={copy}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" /><path d="M3 10.5V4a1 1 0 011-1h6.5" /></svg>{copied ? "Copied" : "Copy"}</button></div>
-        {@render problemText(copyProblem)}
-        <p class="hint">Then set up trusted access through Tailscale. Follow <button type="button" class="inline-link" onclick={openGuideAtStepFour}>step 4 of the guide</button>.</p>
-        <button type="button" class="office-link" aria-expanded={guideOpen} aria-controls="guide" onclick={() => guideOpen = !guideOpen}>Installation guide</button>
-        <div id="guide" class="guide" hidden={!guideOpen} bind:this={guideHost}><MarkdownBlock text={guide} /></div>
-        {#snippet buttons()}
-          <button type="button" class="button button--primary" onclick={() => step = "find"}>Find it</button>
-          {@render cancelButton()}
-        {/snippet}
-      </OfficeStep>
+      <ServerSetupStep bind:busy={serverBusy} bind:lightDown={serverRuns} onback={toWhere} oncancel={canCancel ? cancel : undefined} />
     {:else if step === "address"}
       <OfficeStep name="address" title="Connect to your Regular Staff." onback={busy ? undefined : leaveAddress}>
         <form id="address-form" onsubmit={event => { event.preventDefault(); void connect(address); }}>
@@ -321,13 +271,4 @@
   input::placeholder { color: var(--office-card-secondary); }
   input:focus { outline: 2px solid var(--focus-ring); }
   #problem { margin-top: var(--space-3); }
-  .hint { font-size: var(--type-small); color: var(--tone-secondary); margin: var(--space-3) 0 0; }
-  .command { position: relative; background: var(--surface-recessed); box-shadow: var(--setup-inset-shadow); border-radius: var(--radius-md); padding: var(--space-3) var(--setup-command-pad) var(--space-3) var(--space-4); font-family: var(--font-mono); font-size: var(--type-small); color: var(--tone-primary); line-height: 1.6; overflow-wrap: anywhere; }
-  .copy { position: absolute; top: var(--setup-copy-inset); right: var(--setup-copy-inset); }
-  .inline-link { font: inherit; color: inherit; text-decoration: underline; background: none; border: 0; padding: 0; cursor: pointer; }
-  .guide { margin-top: var(--space-2); background: var(--surface-recessed); box-shadow: var(--setup-inset-shadow); border-radius: var(--radius-md); padding: var(--space-4) var(--space-5); max-height: var(--setup-guide-height); overflow: auto; }
-  .guide[hidden] { display: none; }
-  .guide :global(.flash) { animation: flash var(--setup-flash-duration) var(--motion-ease); border-radius: var(--radius-sm); }
-  @keyframes flash { 0%, 40% { background: var(--accent-surface); } 100% { background: transparent; } }
-  @media (prefers-reduced-motion: reduce) { .guide :global(.flash) { animation: none; } }
 </style>
