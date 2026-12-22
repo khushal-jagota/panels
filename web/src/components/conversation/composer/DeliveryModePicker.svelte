@@ -13,7 +13,6 @@
     onChoose
   }: {
     value: PromptDeliveryMode;
-    /** What the running turn can do with a message; Steer only when it can take one. */
     modes?: readonly PromptDeliveryMode[];
     disabled?: boolean;
     onChoose: (mode: PromptDeliveryMode) => void;
@@ -66,8 +65,6 @@
   .delivery-mode-host { display: contents; }
   .delivery-mode-face { white-space: nowrap; }
   .delivery-mode-name { white-space: nowrap; }
-  /* The chip is one of the composer's run chips (app.css). Its menu opens from its own chip,
-     right edges aligned, as wide as its longest label (its rows: ListboxPicker). */
   :global(.chat-box .chat-submit [data-conversation-send-mode] > .listbox-picker-panel.compact) {
     width: max-content;
     min-width: 0;

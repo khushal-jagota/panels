@@ -1,6 +1,3 @@
-/* The expanded view for an embedded picture or video: one item at a time, opened by a
- * press on the media and closed back to it. The viewer mounts itself on the first open,
- * so every host that draws a preview gets it without wiring one in. */
 import { mount } from "svelte";
 import MediaViewer from "../components/MediaViewer.svelte";
 

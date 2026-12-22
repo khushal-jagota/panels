@@ -1,6 +1,5 @@
 import type { WorkerTypeRecord } from './types';
 
-/** The editable portion shared by a preset and a Ticket's own workflow. */
 export type WorkflowRecord = Pick<WorkerTypeRecord, 'stages' | 'fields' | 'guidance'> & { label?: string };
 
 export function copyWorkflow(value: WorkflowRecord): WorkflowRecord {

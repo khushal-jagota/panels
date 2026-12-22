@@ -74,9 +74,7 @@ export function managerArtifactStripItems(
     return {
       key,
       path: artifact.opens || key,
-      // The name carries the folder; the extension is already said by the kind beside it.
       label: dot > 0 ? artifact.name.slice(0, dot) : artifact.name,
-      // A folder with no index opens nothing, so it says how much is inside instead.
       kind: artifact.opens ? extensionOf(artifact.opens) : String(children.length),
       href: managed ? previewHashHref(managed) : null,
       target: managed,
@@ -133,8 +131,6 @@ export function ticketArtifactStripItems(
   );
 }
 
-/** Canonical managed artifacts remain discoverable even without a Markdown link.
- * Historical links to other managed files remain alongside them. */
 export function ticketPageArtifactItems(
   ticketId: string,
   artifacts: ManagerArtifact[] | undefined,

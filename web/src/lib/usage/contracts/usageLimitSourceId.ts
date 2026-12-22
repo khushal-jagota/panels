@@ -1,6 +1,5 @@
 /** Mechanical type projection of T3 75e4ceb9. See T3-LICENSE. */
 
-// usageLimitSourceId.ts:8
 export type UsageLimitSourceId = string & { readonly __brand: "UsageLimitSourceId" };
 
 export const UsageLimitSourceId = {

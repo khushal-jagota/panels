@@ -16,17 +16,12 @@
     askCommitReady = false,
     onRetry
   }: {
-    /** While an ask is the composer: no mode chip and no Stop here. v11 (3): the composer
-     *  draws the one round Stop after the answer well; the send sits inside the well and sends
-     *  what is written (an own answer, or a message that waits for the turn). */
     asking?: boolean;
-    /** A several-answer question with something chosen and nothing written: send goes on. */
     askCommitReady?: boolean;
     onRetry?: () => Promise<void>;
     view: ComposerRunControlsView;
     intents: ComposerRunControlIntents;
     snapshots: readonly import("../../../lib/conversation/wire").BackendSnapshot[];
-    /** The microphone, drawn before the turn and send actions. */
     beforeSubmit?: import("svelte").Snippet;
   } = $props();
 </script>
@@ -49,13 +44,6 @@
   onChooseModel={intents.chooseModel}
 />
 
-<!-- What is on the right is what there is to do. How the message will be delivered is a
-     standing choice rather than an action, so it leads the group, and it is only there while
-     a turn runs: with nothing running a message starts the next turn whatever it says. The
-     row always ends in one 36px round: Send, quiet until there is something to send; while
-     a turn works, Stop, with Send beside it once there is a draft. While an ask is the
-     composer, the send slot keeps the round send (v10: no confirm pill), and the turn is
-     stopped from the ask footer's "Stop turn": there is still exactly one way to stop. -->
 <div class="chat-submit">
   {#if view.showDeliveryMode && !asking}
     <DeliveryModePicker

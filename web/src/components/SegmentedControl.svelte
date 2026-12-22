@@ -1,9 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /* THE segmented control (Direction v2, Outcome 5): 28px segments, radius 8, no track; the
-   * selected segment carries the 12% selected fill. The look lives in app.css, "Buttons"
-   * (.segmented). The older .seg/.opt names stay for screens that still scope them. */
   type Option = { value: string | null; label: string };
 
   let {

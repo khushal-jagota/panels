@@ -5,7 +5,6 @@ export function squarePortrait({ managers, chief }: AvatarsResponse, draw: numbe
   return active.length ? active[Math.floor(draw * active.length)].avatar : chief.avatar;
 }
 
-/** Measure the painted silhouette once at rest. The transparent margins vary by character. */
 export function fitPortrait(canvas: HTMLCanvasElement) {
   const edge = canvas.width;
   const pixels = canvas.getContext("2d")!.getImageData(0, 0, edge, edge).data;
@@ -23,8 +22,7 @@ export function fitPortrait(canvas: HTMLCanvasElement) {
   canvas.style.top = `${50 - (top + bottom) * scale / 2}%`;
 }
 
-/** Keep the print in the margins of the centered column, clear of the actual text and dock.
- * Measure relative to the final page so the deck's entrance does not shift the square. */
+/** Measure relative to the final page so the deck's entrance does not shift the square. */
 export function placeSquare(square: HTMLElement, page: HTMLElement, spot: number, full: number) {
   const layer = square.parentElement!;
   const hero = page.querySelector<HTMLElement>(".review-final-hero")!;
