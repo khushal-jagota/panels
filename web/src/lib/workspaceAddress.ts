@@ -7,11 +7,14 @@ import {
 
 export type WorkspaceView = "tickets" | "managers";
 
+export type ManagerPage = "conversation" | "package";
+
 export type WorkspaceSelection =
   | { kind: "none" }
   | { kind: "chief" }
   | { kind: "ticket"; id: string; openedFromManagerId?: string }
-  | { kind: "manager"; id: string };
+  /** The page is the conversation, opened, or the package that the Manager drafts. */
+  | { kind: "manager"; id: string; page?: ManagerPage };
 
 export type WorkspaceAddress = {
   selection: WorkspaceSelection;
@@ -75,6 +78,8 @@ export function parseWorkspaceAddress(hash: string): WorkspaceAddress | null {
   const selection = parseSelection(segments);
   if (selection === null) return null;
   const params = new URLSearchParams(query);
+  const page = params.get("page");
+  if (selection.kind === "manager" && (page === "conversation" || page === "package")) selection.page = page;
   const asked = params.get("view");
   const view = asked === "items" ? "managers" : asked === "tickets" || asked === "managers" ? asked : null;
   let openFile: ViewerTarget | null = null;
@@ -94,6 +99,7 @@ export function workspaceAddress(
 ): string {
   const path = selectionPath(selection);
   const parts: string[] = [];
+  if (selection.kind === "manager" && selection.page) parts.push(`page=${selection.page}`);
   if (selectedConversationId) parts.push(`conversation=${encodeURIComponent(selectedConversationId)}`);
   if (view && view !== impliedWorkspaceView(selection)) parts.push(`view=${view}`);
   if (openFile && (selection.kind === "ticket" || selection.kind === "chief")) parts.push(previewQuery(openFile));

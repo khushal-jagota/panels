@@ -1,0 +1,46 @@
+<script lang="ts">
+  import { createQuery } from "@tanstack/svelte-query";
+  import { adding } from "../../lib/packages/adding.svelte";
+  import { packageLook } from "../../lib/packages/look";
+  import { queries } from "../../lib/queryCatalogue";
+  import { settingsHref } from "../../lib/settings/address";
+  import { stagePackageColour } from "../../lib/stage/frame.svelte";
+  import AddPackage from "../packages/AddPackage.svelte";
+  import PackageContent from "../packages/PackageContent.svelte";
+  import PackageHead from "../packages/PackageHead.svelte";
+  import PackageList from "../packages/PackageList.svelte";
+  import SettingsPage from "./SettingsPage.svelte";
+  import SettingsRead from "./SettingsRead.svelte";
+
+  /* Packages: the list, and the page of one package. */
+  let { detail }: { detail: string | null } = $props();
+
+  const list = createQuery(() => ({ ...queries.packages(), enabled: detail !== null }));
+  const one = createQuery(() => ({ ...queries.package(detail ?? ""), enabled: detail !== null }));
+  // The card already has the picture, the name and the line, so the page starts with them.
+  const entry = $derived(detail === null ? undefined : one.data ? { ...one.data.package, ...one.data } : list.data?.packages.find(({ id }) => id === detail));
+  const colour = $derived(entry ? packageLook(entry).colour : null);
+  $effect(() => {
+    stagePackageColour.current = colour;
+    return () => { stagePackageColour.current = null; };
+  });
+</script>
+
+{#if detail === null}
+  <SettingsPage title="Packages"><PackageList /></SettingsPage>
+{:else}
+  {#snippet head()}
+    {#if entry}
+      <PackageHead id={entry.id} {entry} official={entry.official} added={entry.added_manager_id !== null} error={adding.get(entry.id)?.error}>
+        {#snippet action()}<AddPackage {entry} onPage />{/snippet}
+      </PackageHead>
+    {/if}
+  {/snippet}
+  <div data-package={detail}>
+    <SettingsPage title={entry?.title ?? "Package"} parent={{ label: "Packages", href: settingsHref("packages") }} {head}>
+      <SettingsRead error={one.error} hasData={one.data !== undefined} onRetry={() => one.refetch()} loadingText="Loading the package…" failure="Could not read this package." first={!entry}>
+        {#if one.data}<PackageContent source={one.data.package} />{/if}
+      </SettingsRead>
+    </SettingsPage>
+  </div>
+{/if}

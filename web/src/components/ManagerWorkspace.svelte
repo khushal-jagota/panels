@@ -34,8 +34,10 @@
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import ArtifactsBand from "./ArtifactsBand.svelte";
+  import PackageDraft from "./packages/PackageDraft.svelte";
   import PageCardRow from "./pageKit/PageCardRow.svelte";
   import type { ManagerWorkspaceContent } from "../lib/types";
+  import { workspaceAddress, type ManagerPage } from "../lib/workspaceAddress";
   import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
   export type ManagerWorkspaceResource = {
@@ -47,10 +49,12 @@
   let {
     itemId,
     requestedConversationId = null,
+    page,
     workspaceResource = null
   }: {
     itemId: string;
     requestedConversationId?: string | null;
+    page?: ManagerPage;
     workspaceResource?: ManagerWorkspaceResource | null;
   } = $props();
 
@@ -96,6 +100,10 @@
   $effect(()=>navigation.owner.setDemand('manager',{selected:historyOwner,selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('manager',undefined));
   let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
+  // The address says what stands on the page, and the person can still open or close the conversation.
+  $effect(() => {
+    if (page) conversationState = page === "conversation" ? "opened" : "rest";
+  });
   let requestedConversationApplied: string | null | undefined;
   $effect(() => {
     if (!workspace.data || requestedConversationApplied === requestedConversationId) return;
@@ -152,6 +160,9 @@
     >
       {#if rawPublicItem}
           {@const head = rawPublicItem}
+          {#if page === "package"}
+            <PackageDraft managerId={itemId} place={[head.project ?? "No project", { label: head.title, href: workspaceAddress({ kind: "manager", id: itemId, page: "conversation" }) }]} />
+          {:else}
           <div bind:this={headerElement}>
           <HolderPageHeader owner={{kind:"manager",id:head.id}} name={head.title} place={head.project ?? "No project"} stateFact={archivedAt !== null ? "Archived" : head.settled ? "Settled" : null}
             machineId={whole ? workspace.data?.machine_id : undefined} settled={head.settled ?? false} archived={archivedAt !== null} recapArrives={bodyComesLate}
@@ -159,9 +170,10 @@
             {#snippet title()}{linkLabels(head.title)}{/snippet}
           </HolderPageHeader>
           </div>
+          {/if}
       {/if}
-      {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading manager…" />{/if}
-      {#if whole && workspace.data}
+      {#if body.placeholder && page !== "package"}<PageBodyPlaceholder loadingText="Loading manager…" />{/if}
+      {#if whole && workspace.data && page !== "package"}
         {@const item = workspace.data}
           <div class:page-arrives={bodyComesLate}>
 

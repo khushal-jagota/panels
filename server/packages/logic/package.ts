@@ -70,7 +70,7 @@ function list(value: unknown, place: string): unknown[] {
 
 function worker_type(raw: unknown): PackageWorkerType {
   const label = is_record(raw) && typeof raw.label === 'string' ? raw.label : 'without a label';
-  const place = `the type of Ticket "${label}"`;
+  const place = `the Worker type "${label}"`;
   if (is_record(raw) && Array.isArray(raw.stages))
     for (const part of raw.stages.flatMap((stage) => (is_record(stage) ? Object.keys(stage) : [])))
       if (!STAGE_PARTS.includes(part)) unknown_part(part, place);

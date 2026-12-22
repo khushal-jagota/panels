@@ -204,6 +204,17 @@ export const queries = {
       ["worker-types", "one", workerType],
       `/api/worker-types/${encodeURIComponent(workerType)}/manifest`
     ),
+  // The list of other people comes from the internet, so it does not follow each change here.
+  packages: () => ({
+    ...jsonQuery<import("../../../server/packages/contracts").PackageListResponse>(["packages", "list"], "/api/packages"),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnMount: "always" as const, retry: false
+  }),
+  package: (id: string) => ({
+    ...jsonQuery<import("../../../server/packages/contracts").PackageResponse>(["packages", "one", id], `/api/packages/${encodeURIComponent(id)}`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnMount: "always" as const, retry: false
+  }),
+  managerPackage: (managerId: string) =>
+    versionedJsonQuery<import("../../../server/packages/contracts").ManagerPackageResponse>(["manager", managerId, "package"], `/api/managers/${encodeURIComponent(managerId)}/package`),
   workers: () => jsonQuery<WorkersResponse>(["workers"], "/api/workers"),
   worker: (workerType: string) =>
     jsonQuery<WorkerManagementDetail>(

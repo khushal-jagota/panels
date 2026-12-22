@@ -47,6 +47,11 @@ export function save_draft(tx: TransactionSql, manager_id: string, draft: Packag
     [manager_id, JSON.stringify(draft)],
   );
 }
+export const chat_has_package_card = (sql: ReadSql, conversation_id: string): boolean =>
+  sql.get(
+    "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='package_drafted' LIMIT 1",
+    [conversation_id],
+  ) !== undefined;
 export function read_manager_package(sql: ReadSql, manager_id: string): ManagerPackageResponse {
   read_manager(sql, manager_id);
   const row = package_row(sql, manager_id);

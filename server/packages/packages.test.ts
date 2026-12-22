@@ -139,7 +139,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const refused = async (change: object) =>
       (await call('PUT', own, { ...text, ...change }, manager)).body.error.message;
     expect(await refused({ ticket_types: [{ line: 'A', definition: newer }] })).toContain(
-      'cannot use the part "design" of a package, in the type of Ticket "Trip"',
+      'cannot use the part "design" of a package, in the Worker type "Trip"',
     );
     const command = {
       text: 'touch x',
@@ -154,7 +154,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
       ),
     };
     expect(await refused({ ticket_types: [{ line: 'A', definition: runs }] })).toContain(
-      'cannot use the part "command" of a package, in the type of Ticket "Trip"',
+      'cannot use the part "command" of a package, in the Worker type "Trip"',
     );
     expect(await refused({ line: 'a\u0001b' })).toContain('without control characters');
     expect(await refused({ schedule: {} })).toContain('cannot use the part "schedule"');
