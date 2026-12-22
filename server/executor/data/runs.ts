@@ -156,6 +156,15 @@ export class ExecutorStore {
       );
     });
   }
+  has_open_run(conversation_id: string): boolean {
+    return this.database.read(
+      (sql) =>
+        sql.get(
+          "SELECT 1 FROM machine_runs WHERE conversation_id=? AND machine_id=? AND stop_state<>'closed'",
+          [conversation_id, this.machine_id],
+        ) !== undefined,
+    );
+  }
   has_closed_child_assignment(child: ChildReference): boolean {
     return this.database.read((sql) => {
       require_incarnation_owner(sql, child.executor_incarnation, this.machine_id);

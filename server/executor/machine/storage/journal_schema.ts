@@ -1,7 +1,7 @@
 export { COMMAND_JOURNAL_FORMAT_VERSION } from '../../wire.generated.ts';
 export const JOURNAL_NAME = 'commands.sqlite3';
 export const JOURNAL_REFUSAL =
-  'unsupported command journal format; preserve the spool for compatible Panels';
+  'unsupported command journal format; preserve the spool for compatible Regular Staff';
 export const JOURNAL_SCHEMA = [
   `CREATE TABLE commands (
     command_id TEXT PRIMARY KEY,

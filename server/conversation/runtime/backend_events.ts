@@ -488,7 +488,7 @@ export async function take_backend_event_with_receipt(
           host.agent_notices.enqueue(
             state,
             'background-timeout',
-            `Your background command "${ended_task_description}" timed out. Panels stopped it after six hours without reported progress. Check its output before you retry.`,
+            `Your background command "${ended_task_description}" timed out. Regular Staff stopped it after six hours without reported progress. Check its output before you retry.`,
           );
         } else if (notice) {
           drain = state.phase === 'idle';

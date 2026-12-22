@@ -50,7 +50,7 @@ export const messages_step: SchemaStepBody = {
     // Home refuses this old format, and nothing reads its rows. A drop loses them.
     if (data!.all('SELECT 1 FROM agent_message_files LIMIT 1').length)
       throw new Error(
-        'This home still holds files of old agent messages. Panels cannot move them.',
+        'This home still holds files of old agent messages. Regular Staff cannot move them.',
       );
     data!.text_function('agent_message_digest', agent_digest);
     tx.run(`CREATE TABLE messages (

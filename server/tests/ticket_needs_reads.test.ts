@@ -300,6 +300,7 @@ test('the live list orders by need, pages after need filtering, and counts what 
     add_awkward_tickets(f);
     const read = (scope: string) => f.get(`/tickets?detail=summary&limit=100&scope=${scope}`);
     const every: Placed[] = (await read('all')).tickets;
+    expect(every.slice(0, 2)).toMatchObject([{ needs: 'owner_approval' }, { needs: 'errored' }]);
     expect(every).toHaveLength(24);
     for (const [holder, holds] of holders(f.held)) {
       const all = every.filter(holds);

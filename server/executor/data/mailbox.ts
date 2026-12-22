@@ -809,6 +809,28 @@ export function read_fetch_rows(
   );
   return { replaced, candidates, presence };
 }
+/** The machine sent no lease while this poll was held, so its answer can reach nobody. */
+function held_poll_is_dead(
+  presence: FetchPresence | null,
+  now: number,
+  arrived_at: number,
+): boolean {
+  if (now - arrived_at <= HELD_POLL_EVIDENCE_MS) return false;
+  const last = presence?.last_lease_at_ms;
+  return last == null || now - last > HELD_POLL_EVIDENCE_MS;
+}
+/** The answer of a poll that has no command to give or settle. Null when it has one. */
+export function idle_fetch(
+  rows: FetchRows,
+  now: number,
+  arrived_at: number,
+): MailboxFetchResult | null {
+  if (rows.replaced.length || rows.candidates.length) return null;
+  return {
+    reply: held_poll_is_dead(rows.presence, now, arrived_at) ? null : { commands: [] },
+    settled: [],
+  };
+}
 /** Never call this while a transaction is open. Errors stay deferred until source visitation. */
 export async function prepare_fetch(
   rows: FetchRows,
@@ -953,8 +975,7 @@ export function fetch(
   }
   if (stale) {
     prepared_value(prepared.presence_parse);
-    const last = rows.presence?.last_lease_at_ms;
-    if (last == null || now - last > HELD_POLL_EVIDENCE_MS) {
+    if (held_poll_is_dead(rows.presence, now, arrived_at)) {
       close_setups_of_settled_starts(tx, settled, now);
       return { reply: null, settled };
     }

@@ -358,7 +358,7 @@ export function admit_bound_delivery(
   return [
     new MessageText({
       text:
-        '[Panels deployment interruption context]\n' +
+        '[Regular Staff deployment interruption context]\n' +
         details.join('\n') +
         '\nThe previous work did not resume automatically. Inspect current work before repeating any external action. Do not replay unknown prompts or permission answers.',
     }),

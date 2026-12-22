@@ -1,4 +1,5 @@
 /** Risks: spontaneous work must enter the same controls and accounting as prompted work. */
+import type { QueuedEnvelope } from '../executor/wire.generated.ts';
 import { expect, test } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import {
@@ -191,7 +192,7 @@ test('background history survives task removal and completion wakes only a drive
     await expect
       .poll(async () => (await child.inspect()).delivered_text.at(-1))
       .toContain(
-        '"run sweep" timed out. Panels stopped it after six hours without reported progress.',
+        '"run sweep" timed out. Regular Staff stopped it after six hours without reported progress.',
       );
     expect(f.store.conversation_ids_with_live_background_tasks().has('core')).toBe(false);
     expect(
@@ -449,7 +450,7 @@ test('output that a machine gave up on leaves a notice, and a lost turn end ends
       file_dependencies: [],
     });
     let machine = identity;
-    const give_up = async (envelope: ReturnType<typeof item>) =>
+    const give_up = async (envelope: QueuedEnvelope) =>
       (
         await inbox.accept_batch(
           'core',
@@ -473,6 +474,21 @@ test('output that a machine gave up on leaves a notice, and a lost turn end ends
     expect(await give_up(lost)).toBe('refused');
     expect(await give_up(lost)).toBe('refused');
     expect(shown()).toEqual(['agent_message', 'system_notice']);
+    // Risk: a command that came too late runs, or the chat says that output is missing.
+    const late = {
+      ...item(4, '', {}),
+      kind: 'cli_write' as const,
+      payload: {
+        child: reference,
+        turn,
+        operation: 'cli.request',
+        arguments: { method: 'POST', path: '/api/probe', body: {} },
+      },
+    };
+    expect(await give_up(late)).toBe('refused');
+    expect(JSON.stringify(f.store.read_events_after('core', 0).at(-1))).toContain(
+      'A panels command of this agent did not run',
+    );
     expect(state.phase).toBe('running');
     // The machine code restarts, so this turn's agent is gone. A queued message must not go to it.
     state.retained_child_reference = reference;
@@ -490,8 +506,8 @@ test('output that a machine gave up on leaves a notice, and a lost turn end ends
         "UPDATE machine_presence SET executor_incarnation='restarted' WHERE executor_incarnation='native'",
       );
     });
-    expect(await give_up(item(4, 'turn_ended', { ending: 'completed' }))).toBe('refused');
-    expect(shown()).toEqual(['agent_message', 'system_notice', 'turn_ended']);
+    expect(await give_up(item(5, 'turn_ended', { ending: 'completed' }))).toBe('refused');
+    expect(shown()).toEqual(['agent_message', 'system_notice', 'system_notice', 'turn_ended']);
     expect(f.store.read_events_after('core', 0).at(-1)!.payload).toMatchObject({
       ending: 'failed',
       error_summary: expect.stringContaining('did not arrive'),

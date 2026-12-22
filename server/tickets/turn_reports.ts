@@ -170,7 +170,7 @@ export function report_ticket_turns(
           turn.turn_number,
           turn.status === 'interrupted'
             ? 'the Worker stopped before the turn ended'
-            : 'Panels restarted while the turn ran',
+            : 'Regular Staff restarted while the turn ran',
           now,
         );
         if (resume_attempt_id !== undefined)

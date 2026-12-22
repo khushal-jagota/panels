@@ -11,6 +11,7 @@ import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { AgentGateway } from './machine/ipc/gateway.ts';
 import { GatewayOutbox } from './machine/ipc/outbox.ts';
 import { OutboxStore } from './machine/storage/outbox.ts';
+import { stored_payload } from './machine/storage/delivery.ts';
 import { decode_json, encode_bounded } from './protocol.ts';
 import type { MachineRunningChild } from './machine/runner/contracts.ts';
 import type { GatewayOptions } from './machine/ipc/contracts.ts';
@@ -164,8 +165,15 @@ test('an agent request runs its route once as the child and keeps that one recei
       },
     });
 
+    // Risk: the home judges a newer command as a Ticket change, and its refusal says nothing
+    // that the agent can use.
+    expect(await send(made.envelope(4, 'newer.command', { method: 'POST' }))).toMatchObject({
+      disposition: 'refused',
+      result: { error: { code: 'validation', message: expect.stringContaining('Update Home') } },
+    });
+
     // The home loses the answer after it reserved the position: nothing runs the route again.
-    const lost = envelope(4, probe);
+    const lost = envelope(5, probe);
     writes.app = {
       inject: () => Promise.reject(new Error('home stopped')),
     } as unknown as FastifyInstance;
@@ -192,7 +200,7 @@ test('an agent request runs its route once as the child and keeps that one recei
       route_started = resolve;
     });
     answer = { status: 200, body: { continued: true } };
-    const continuation = send(envelope(5, probe));
+    const continuation = send(envelope(6, probe));
     await started;
     let settled = false;
     const settlement = scope.settled().then(() => {
@@ -214,7 +222,7 @@ test('an agent request runs its route once as the child and keeps that one recei
         child.child_id,
       ]),
     );
-    await expect(send(envelope(6, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
+    await expect(send(envelope(7, probe))).rejects.toMatchObject({ code: 'agent_forbidden' });
     expect(seen).toHaveLength(4);
   } finally {
     await app.close();
@@ -429,9 +437,11 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       throw error;
     },
   );
+  const relayed_at: (number | undefined)[] = [];
   class ConnectedOutbox extends GatewayOutbox {
     override async add(...args: Parameters<GatewayOutbox['add']>) {
       const envelope = await super.add(...args);
+      relayed_at.push(stored_payload(store.lookup(envelope.submission_id)!).relayed_at_ms);
       const receipt = await made.send(
         decode_json(encode_bounded(envelope, 'QueuedEnvelope'), 'QueuedEnvelope'),
       );
@@ -463,7 +473,6 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     presence: {} as GatewayOptions['presence'],
     client: {
       async read(request) {
-        if (request.path === '/api/executor/capabilities') return { cli_request: true };
         expect(request.path).toBe('/api/schedules');
         return agent_response_json(200, JSON.stringify(rows), {
           'content-type': 'application/json',
@@ -496,6 +505,8 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       }),
     ).toEqual({ ok: true });
     expect(seen).toEqual([JSON.parse(source)]);
+    // The age limit of a relayed command counts from this saved time.
+    expect(relayed_at).toEqual([expect.any(Number)]);
     const list = (...flags: string[]) =>
       run_schedule_command({
         ...invocation,
