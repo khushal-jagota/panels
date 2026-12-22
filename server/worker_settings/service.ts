@@ -222,6 +222,8 @@ export function save_worker_type_definition(
   skill: Record<string, unknown> | null,
   options: { now: number; database_parent: string },
   edited_from: WorkerTypeDefinition | null = null,
+  /** What must be saved together with the Worker type, or not at all. */
+  with_save: (tx: TransactionSql) => void = () => {},
 ): WorkerTypeDefinition {
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
@@ -268,6 +270,7 @@ export function save_worker_type_definition(
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
       write_definition(tx, keep_stage_designs(tx, definition), options.now);
+      with_save(tx);
       return { definition: read_definition(tx, definition.worker_type), text };
     });
     database.read(load_worker_runtime_definitions);
