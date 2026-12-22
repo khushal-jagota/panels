@@ -14,7 +14,7 @@ it("tells a page swipe from a scroll, and ends it as the fingers lift", () => {
       travel: (px) => { seen.travel = px; },
       lift: (speed) => { seen.goes = swipeGoes(seen.travel / 1000, speed); },
     });
-    for (const [deltaX, deltaY, momentum = false, pause = 8] of steps) gesture.wheel({ deltaX, deltaY, momentum, time: time += pause });
+    for (const [deltaX, deltaY, momentum = false, pause = 8] of steps) gesture.wheel({ deltaX, deltaY, momentum, time: time += pause, wheelSteps: deltaX !== 0 && deltaX % 40 === 0 });
     if (thenLift) gesture.lifted(time += 400);
     return seen;
   }
@@ -35,6 +35,10 @@ it("tells a page swipe from a scroll, and ends it as the fingers lift", () => {
   expect(scroll([...times(20, [-30, 0] as [number, number]), [-9, 0, true], ...times(3, [-30, 0] as [number, number])], { back: false, forward: true })).toMatchObject({ begun: [], asked: 2 });
   // A swipe that lands while the last page still changes waits for it, and is not lost.
   expect(scroll([...times(14, [-25, 0] as [number, number]), [-30, 0, true]], undefined, false, 5)).toMatchObject({ begun: [-1], goes: true });
+  // Fast fingers can move exactly as far as whole mouse wheel steps, and lose none of it.
+  expect(scroll([[-6, 0], ...times(4, [-40, 0] as [number, number]), [-30, 0, true]])).toMatchObject({ begun: [-1], travel: 120, goes: true });
+  // A mouse wheel turned sideways never starts a swipe.
+  expect(scroll(times(20, [-40, 0]))).toMatchObject({ begun: [], asked: 0 });
   // What runs on after a scroll never starts a swipe.
   expect(scroll(times(20, [-30, 0, true]))).toMatchObject({ begun: [], asked: 0 });
 });
