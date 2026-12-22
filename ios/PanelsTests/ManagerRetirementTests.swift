@@ -70,6 +70,12 @@ import os
         await model.submit()
         XCTAssertEqual(model.phase, .finished(.init(deleted: true)))
 
+        // A delete that still runs ends while the new question waits for its numbers.
+        home.state.withLock { $0 = ManagerHome.State(); $0.goesDuringPreview = true }
+        model = self.model(.delete)
+        await model.open()
+        XCTAssertEqual(model.phase, .gone)
+
         // The error arrives, and then the connection drops before the read.
         home.state.withLock { $0 = ManagerHome.State(); $0.answer = .refusedThenOffline }
         model = self.model(.delete)
@@ -142,6 +148,8 @@ private final class ManagerHome: Sendable {
     }
     struct State {
         var exists = true, archived = false, offline = false
+        /// A delete from elsewhere ends while the preview waits for it.
+        var goesDuringPreview = false
         var open = 2, done = 1
         var code = "code-1"
         var answer = Answer.works
@@ -151,7 +159,7 @@ private final class ManagerHome: Sendable {
     var writes: [String] { state.withLock { $0.writes } }
 
     func answer(_ method: String, _ url: URL, body: Data?) throws -> (Int, Any) {
-        try state.withLock { state in
+        try state.withLockUnchecked { state in
             if state.offline { throw URLError(.notConnectedToInternet) }
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
             let query = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
@@ -166,18 +174,19 @@ private final class ManagerHome: Sendable {
                 }
                 guard state.exists else { return error(404, "not_found", "manager not found") }
                 if url.path == "/api/managers/garden/deletion" {
-                    return (200, ["title": "Garden beds", "open": state.open, "done": state.done, "blocks": [["id": "b", "title": "Paint"]], "confirmation": state.code])
+                    if state.goesDuringPreview { state.exists = false; return error(404, "not_found", "manager not found") }
+                    return (200, ["title": "Garden beds", "open": state.open, "done": state.done, "blocks": [["id": "b", "title": "Paint"]], "confirmation": state.code] as [String: Any])
                 }
                 guard query["id"] == "garden", query["detail"] == "full" else { throw URLError(.badURL) }
-                return (200, ["id": "garden", "title": "Garden beds", "archived_at": state.archived ? 1.0 : NSNull(),
-                              "ticket_needs": ["working": state.open, "done": state.done]])
+                return (200, ["id": "garden", "title": "Garden beds", "archived_at": state.archived ? 1.0 as Any : NSNull(),
+                              "ticket_needs": ["working": state.open, "done": state.done]] as [String: Any])
             }
             let target = url.path + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
             state.writes.append([method, target, body.map { String(decoding: $0, as: UTF8.self) }].compactMap { $0 }.joined(separator: " "))
             if let code = query["confirmation"], code != state.code { return error(409, "revision_conflict", Self.changed) }
             func commit() { if method == "DELETE" { state.exists = false } else { state.archived = url.path.hasSuffix("/archive") } }
             switch state.answer {
-            case .works: commit(); return (200, method == "DELETE" ? ["ok": true, "deleted_ticket_ids": ["t1"]] : ["id": "garden"])
+            case .works: commit(); return (200, method == "DELETE" ? ["ok": true, "deleted_ticket_ids": ["t1"]] as [String: Any] : ["id": "garden"] as [String: Any])
             case .refused: return error(400, "validation", Self.no)
             case .refusedButDone: commit(); return error(500, "internal", Self.no)
             case .refusedThenOffline: state.offline = true; return error(400, "validation", Self.no)

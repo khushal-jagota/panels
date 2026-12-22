@@ -430,12 +430,15 @@ import SwiftUI
     /// Ends an archive or a delete that this phone asked for.
     func managerLeft(_ id: String, _ outcome: ManagerRetirementModel.Outcome) {
         if outcome.deleted { deletedManager = DeletedManager(id: id, ticketIDs: outcome.ticketIDs) }
-        else { resources.invalidate([ManagerResources.detail(id).key]) }
         resources.invalidate([ManagerResources.archived.key])
-        Task { await refresh() }
+        Task {
+            // An archived Manager has no live row when its page opens from Settings.
+            if !outcome.deleted { await resources.handle(ManagerResources.detail(id)).refresh() }
+            await refresh()
+        }
     }
 
-    /// Nil when the Manager is back in the sidebar and its page knows it.
+    /// Nil when the server restored the Manager. The live view can bring its row a moment later.
     func restoreManager(_ id: String) async -> String? {
         if let failure = await client.restoreManager(id) { return failure }
         await resources.handle(ManagerResources.detail(id)).refresh()

@@ -134,9 +134,7 @@ extension APIClient {
         struct Block: Decodable { let title: String }
         struct Preview: Decodable { let title: String; let open: Int; let done: Int; let blocks: [Block]; let confirmation: String }
         do {
-            let own: OwnManager
-            do { own = try await ownManager(id) }
-            catch let refusal as ManagerRefusal where refusal.code == "not_found" { return .gone }
+            let own = try await ownManager(id)
             async let list: List = managerAnswer(Self.managerList, query: [.init(name: "detail", value: "full")])
             // A delete shows only what its confirmation covers, all from one read.
             var preview: Preview?
@@ -148,8 +146,10 @@ extension APIClient {
                 open: preview?.open ?? own.ticketNeeds.values.reduce(0, +) - done, done: preview?.done ?? done,
                 others: others.map { .init(id: $0.id, title: $0.title) },
                 blocks: preview?.blocks.map(\.title) ?? [], confirmation: preview?.confirmation))
-        } catch let refusal as ManagerRefusal { return .refused(refusal.message) }
-        catch { return .noAnswer }
+        } catch let refusal as ManagerRefusal {
+            // The preview waits for a delete that runs, and then finds no Manager.
+            return refusal.code == "not_found" ? .gone : .refused(refusal.message)
+        } catch { return .noAnswer }
     }
 
     func archiveManager(_ id: String, ticketsTo holder: String) async throws {
@@ -179,8 +179,8 @@ extension APIClient {
         } catch let refusal as ManagerRefusal { failure = refusal.message }
         catch { failure = ManagerRetirementWords.lostConnection }
         switch await readManager(id) {
-        case .exists(archived: false), .gone: return nil
-        case .exists, .refused, .noAnswer: return failure
+        case .exists(archived: false): return nil
+        case .exists, .gone, .refused, .noAnswer: return failure
         }
     }
 

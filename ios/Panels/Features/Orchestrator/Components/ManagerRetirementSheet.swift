@@ -7,7 +7,7 @@ struct ManagerRetirementSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(_ action: ManagerRetirement, managerID: String, store: AppStore) {
-        _model = State(initialValue: .init(action, managerID: managerID, client: store.client) { store.managerLeft(managerID, $0) })
+        _model = State(initialValue: .init(action, managerID: managerID, client: store.client, finish: { store.managerLeft(managerID, $0) }))
     }
 
     var body: some View {
