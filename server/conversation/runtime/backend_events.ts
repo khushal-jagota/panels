@@ -78,7 +78,6 @@ export async function take_backend_event_with_receipt(
   options: {
     in_commit?: RecordCommitParticipant<JsonObject>;
     retry_later_at?: number;
-    signal?: AbortSignal;
     refused_prompt_child?: ChildReference;
   } = {},
 ): Promise<AcceptedRecordEvent<JsonObject>> {
@@ -125,7 +124,7 @@ export async function take_backend_event_with_receipt(
     event instanceof BackgroundTaskEnded ||
     event instanceof BackendStreamEnded;
   try {
-    if (host.shutting_down || options.signal?.aborted) return accepted;
+    if (host.shutting_down) return accepted;
     if (event instanceof AgentTurnStarted) {
       const current_child =
         token === null &&

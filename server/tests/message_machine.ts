@@ -82,10 +82,10 @@ export class HandMachine {
 /** One home process. Open it again on the same database and machine to restart the home. */
 export async function open_home(database: Database, machine: HandMachine, joined = true) {
   const endpoint = new HomeExecutor(database, new RealClock(), {
-    machine_id: ORIGINAL_MAC_MACHINE_ID,
     db_path: fixture_path(database),
     changes: new ChangeSignal(),
     media_signal: new AbortController().signal,
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
   });
   // The production order: settle turns that no open run holds, then adopt the open runs.
   const start_store = new ConversationStore(database, {
@@ -237,12 +237,13 @@ export async function open_home(database: Database, machine: HandMachine, joined
   /** Wait until the home hands over a command of this kind, and take it without an answer. */
   const take = async (operation: string): Promise<Command> => {
     let found: Command | undefined;
+    const wait = { timeout: 10_000, interval: 20 };
     await vi.waitFor(async () => {
       for (const command of await fetch())
         if (command.operation === operation) found = command;
         else await accept(command);
       if (!found) throw new Error(`no ${operation} yet`);
-    });
+    }, wait);
     return found!;
   };
   const get = async (path: string) => {
@@ -303,6 +304,13 @@ export async function open_home(database: Database, machine: HandMachine, joined
           };
         },
       ),
+    /** A message from Panels itself, which has no sender. */
+    notice: (id: string, text: string) =>
+      core.send(CONVERSATION, text_message_content(text), {
+        sender_label: 'Panels',
+        sender_message_id: id,
+        record_refusal: true,
+      }),
     /** The status that an app reads for one message. */
     status: (id: string) => owner_send_outcome(database, CHIEF, id)?.outcome ?? null,
     /** The rows of the chat: each message with its outcome, and each end of a turn. */

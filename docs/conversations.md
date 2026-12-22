@@ -182,7 +182,7 @@ Each message has one row in the `messages` table, with its words, its place in t
 | delivered, refused, discarded | The answer is final. | Nothing. |
 | uncertain | It possibly arrived. | Only a later proof changes it. Regular Staff never sends it again by itself. |
 
-A message is `sending` with one attempt at a time. A message that waits again gets a new attempt, so a late command of the old one cannot deliver it or settle it. The chat history is the transcript: the row that it gets for a message also settles that message, in one write.
+A message is `sending` with one attempt at a time. A message that waits again gets a new attempt, so a late command of the old one cannot deliver it or settle it. If the process of a machine ends before it took a prompt, the message waits again. No refusal shows. The chat history is the transcript: the row that it gets for a message also settles that message, in one write.
 
 Seven days after a message is settled, its row drops the words, if the chat history has the same words. The rest of the row stays, so a repeated send gets its first answer. Rows of messages from Regular Staff itself go completely.
 
@@ -211,6 +211,8 @@ Regular Staff saves who requested a turn cancellation and why before it acts. Th
 Review finishes the card when home accepts its message. The send button keeps the plain arrow throughout the send. Delivery can come much later when the agent is busy. A refusal after acceptance appears in the conversation with Try again and Edit when available. Try again repeats the choice the message was first sent with, which Regular Staff saves with the refusal. A refusal without a saved choice uses Steer. On iPhone, the local outbox saves the message and clears its draft before delivery, even offline.
 
 Every send returns a fate. An accepted message's ID also names its later outcome, which home reads from stored rows alone: pending, delivered, refused, discarded, or uncertain. A sender without an ID still waits for the delivery fate. The fate is about delivery, not about whether the model agreed or obeyed. A proven failure before a native send is a refusal. A failure after a possible native send retains uncertainty and never authorizes a replay. An owner message refused before acceptance stores its cause and the sentence that explains it: `recipient_unavailable` for a deleted recipient, `machine_unavailable` for a machine that can never join, `refused_before_acceptance` for a lifecycle fence or an invalid choice, or `conversation_save_failed`. A home that stops before it accepts a message keeps no row, so a repeat of that send is a new send.
+
+If an automatic notice from Regular Staff is refused again for the same reason and with the same words as the last refusal in that conversation, the conversation keeps the first refusal and adds no new one. A message from a person or an agent always gets its own refusal.
 
 | Fate | Meaning |
 | --- | --- |
@@ -315,7 +317,7 @@ Machine code saves exact supervision before native launch and keeps physical pro
 
 Unresolved historical ownership keeps a conversation fenced. Missing cleanup evidence alone does not prove that a child stopped. Restart accepts a successful exact stop even without a start record.
 
-A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and recovers the same way, in a fresh agent. A message the old process never fetched goes to the fresh agent instead, and nothing is interrupted. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
+A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and recovers the same way, in a fresh agent. A message the old process never fetched waits in the queue and goes to the fresh agent, and nothing is interrupted. A turn that the User stopped is not continued. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
 
 ## Worker processes
 

@@ -1,3 +1,4 @@
+import type { MessageContent } from '../message_content.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { AdmissionDatabase, StartRequest } from '../start_admission/contracts.ts';
 /** The durable record boundary used by the conversation core. */
@@ -9,7 +10,6 @@ import type {
   ConversationAccess,
   NativeMessageAdmission,
   NativeMessageOperation,
-  PromptDeliveryMode,
   WorkspacePathPolicy,
   PromptDispatchDecision,
   DeploymentRecoveryReference,
@@ -17,6 +17,7 @@ import type {
 import { BackendSpawnFailed } from '../backends/contracts.ts';
 import type { TurnToken } from '../backends/contracts.ts';
 import type {
+  PromptDeliveryRefusedEventPayload,
   AutomaticCompactionResult,
   ConversationEventKind,
   ConversationEventPayload,
@@ -25,7 +26,6 @@ import type {
   ModelChangedEventPayload,
   PromptDiscardedEventPayload,
 } from '../events.ts';
-import type { MessageContent } from '../message_content.ts';
 import { bind_conversation_origin } from '../logic/conversation_start_resolution.ts';
 import type { RecordingSettlementOptions } from './settlement.ts';
 import type { LifecycleFact, LifecycleTransition } from './lifecycle.ts';
@@ -113,19 +113,8 @@ export interface OpenRunTurn {
   readonly executor_process_current: boolean;
   /** An unresolved native prompt must remain intent after a home restart. */
   readonly prompt_admission_pending?: boolean;
-}
-export interface UndeliveredTurnPrompt {
-  readonly turn_number: number;
-  readonly content: MessageContent;
-  readonly sender_content: MessageContent;
-  readonly sender_label: string;
-  readonly sender_message_count: number;
-  readonly mode: PromptDeliveryMode;
-  /** The change as the executor wire names it. `selection_change_from_wire` reads it. */
-  readonly model_change: string | null;
-  readonly reasoning_effort_change: string | null;
-  readonly reasoning_effort_is_set: boolean;
-  readonly automatic_compaction: boolean;
+  /** The machine process ended before it took the prompt, so this turn never started. */
+  readonly prompt_never_taken?: boolean;
 }
 /** Mutable runtime value reconstructed by the retained-turn pure rule. */
 export interface RunningTurn {
@@ -339,6 +328,10 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_id: string,
   ): StoredConversationEvent | null;
+  repeats_last_refusal(
+    conversation_id: string,
+    refusal: PromptDeliveryRefusedEventPayload,
+  ): boolean;
   withdrew_for_edit(conversation_id: string, edit_request: string): boolean;
   answer_operation_outcome(
     conversation_id: string,

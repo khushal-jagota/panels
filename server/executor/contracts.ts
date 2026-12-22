@@ -144,12 +144,3 @@ export interface MailboxRecordResult {
   reply: WireValue<'CommandOutcomeReply'>;
   settled: MailboxSettlements;
 }
-
-export type PromptWrittenAgain = readonly [
-  WireValue<'ChildReference'>,
-  MailboxCounter,
-  WireValue<'WritePrompt'>,
-  boolean,
-  boolean,
-];
-export type LateSteerAfterRestart = readonly [string, MailboxCounter, string, boolean | null];

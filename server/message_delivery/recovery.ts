@@ -1,4 +1,5 @@
 /** What home does with a message that it accepted before a restart, or whose answer came late. */
+import { steer_never_arrived } from '../executor/data/mailbox.ts';
 import { decode_json } from '../executor/protocol.ts';
 import type { WireValue } from '../executor/contracts.ts';
 import {
@@ -11,7 +12,7 @@ import {
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
 import type { Message } from '../conversation/runtime/contracts.ts';
-import { late_steer_owns_message } from '../conversation/runtime/controls.ts';
+import { settle_cancelled_steers } from '../conversation/runtime/interrupted_steers.ts';
 import { prompt_row, refused_row, uncertain_row } from '../conversation/runtime/messages.ts';
 import { resume_accepted } from '../conversation/runtime/send.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
@@ -52,12 +53,12 @@ function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessa
   const outcomes = commands.map((command) => ({
     command,
     outcome: JSON.parse(command.outcome_json ?? '{}').child_outcome as
-      { disposition: string; result: { kind?: string } } | undefined,
+      WireValue<'CommandOutcome'> | undefined,
   }));
   const accepted = outcomes.find(
     ({ outcome }) =>
       outcome?.disposition === 'succeeded' &&
-      ['prompt_accepted', 'steer_accepted'].includes(outcome.result.kind ?? ''),
+      ['prompt_accepted', 'steer_accepted'].includes(String(outcome.result.kind)),
   );
   if (accepted) {
     const { child_command } = decode_json(accepted.command.command_json, 'MailboxCommand');
@@ -69,11 +70,7 @@ function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessa
           : PromptDeliveryMode.steer,
     };
   }
-  return outcomes.every(
-    ({ outcome }) =>
-      outcome?.disposition === 'refused' ||
-      (outcome?.disposition === 'succeeded' && outcome.result.kind === 'steer_refused'),
-  )
+  return outcomes.every(({ outcome }) => steer_never_arrived(outcome ?? null))
     ? { kind: 'never_arrived', steer: commands.every(({ operation }) => operation === 'steer') }
     : { kind: 'unknown' };
 }
@@ -148,8 +145,7 @@ async function recover(host: SqliteProcessConversationSystem, row: OpenMessage):
   try {
     database.read((sql) => require_message_target(sql, row.message_order));
     if (proof === null) return await resume_accepted(host, state, message);
-    // The agent refused this steer, so it waits. The observer of a late steer queues its own.
-    if (late_steer_owns_message(state, message.sender_message_id)) return;
+    // The agent refused this steer, so it waits.
     await state.lock.run(() =>
       host.hold_prompt(state, { ...message, queue_reason: PromptQueueReason.steer_refused }),
     );
@@ -193,9 +189,36 @@ function recipient_lock(row: OpenMessage) {
           : `conversation:${row.conversation_id}`,
   );
 }
+/**
+ * An agent answers a Stop with the steers that it did not read, and home returns them. A home that
+ * stopped between the two returns them here. A returned steer has a new attempt, so it is not
+ * found again.
+ */
+async function return_steers_of_saved_answers(host: SqliteProcessConversationSystem) {
+  const answers = host.options.store.start_admission_database.read((sql) =>
+    sql.all<{ command_json: string; outcome_json: string }>(
+      `SELECT DISTINCT c.command_json,c.outcome_json FROM messages m
+        JOIN message_commands l ON l.message_order=m.message_order AND l.attempt_id=m.attempt_id
+        JOIN executor_commands s ON s.command_id=l.command_id AND s.operation='steer'
+        JOIN executor_commands c ON c.conversation_id=s.conversation_id AND c.turn_number=s.turn_number
+          AND c.operation='cancel_running_turn' AND c.state='finished'
+        JOIN json_each(c.outcome_json,'$.child_outcome.result.unread_steers') u ON u.value=s.command_id
+        WHERE m.state='delivered'`,
+    ),
+  );
+  for (const { command_json, outcome_json } of answers)
+    await settle_cancelled_steers(
+      host,
+      decode_json(command_json, 'MailboxCommand').child_command!,
+      decode_json(outcome_json, 'CommandResult').child_outcome!,
+    );
+}
 export function resume_recipient_deliveries(host: SqliteProcessConversationSystem): void {
   const database = host.options.store.start_admission_database;
   database.write(drop_settled_words);
+  void own_recipient_delivery(host, () => return_steers_of_saved_answers(host)).catch((error) =>
+    console.error('Unread messages of an interrupt were not returned', error),
+  );
   const rows = database.read((sql) =>
     sql.all<OpenMessage>(
       "SELECT * FROM messages WHERE state IN ('waiting','sending','uncertain') ORDER BY message_order",

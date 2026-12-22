@@ -14,11 +14,7 @@ import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { admitCommand, unidentifiedCommandRefusal } from '../core/authority/intake.ts';
 import type { ExecutorIdentity } from '../execution_identity.ts';
-import type {
-  ConversationSystem,
-  NativeMessageOperation,
-  PromptDeliveryMode,
-} from '../conversation/contracts.ts';
+import type { ConversationSystem, NativeMessageOperation } from '../conversation/contracts.ts';
 import { scoped_message_attachments } from '../message_delivery/message_attachments.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -37,7 +33,6 @@ import {
   principal as message_principal,
   message_text,
   message_delivery_mode,
-  result_json,
 } from '../message_delivery/routes.ts';
 import { acceptance_wait_fields } from '../message_delivery/status.ts';
 import { ENTRIES } from '../membership/collections.ts';
@@ -699,9 +694,4 @@ export class AgentWrites {
     this.store.write_position(tx, envelope, receipt);
     return receipt;
   }
-}
-/** A message's receipt follows its delivery fate. */
-function delivery_disposition(result: Json): WireValue<'AcceptanceReceipt'>['disposition'] {
-  if (Object.hasOwn(result, 'error')) return 'refused';
-  return result.fate === 'uncertain' ? 'uncertain' : 'accepted';
 }

@@ -3,6 +3,7 @@ import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
   accept_message,
   decode_message,
+  drop_undelivered_notes,
   message_row,
   queue_message,
   settle_message_without_row,
@@ -17,6 +18,8 @@ import {
   HeldPromptsChangedFrame,
   MessageToAgentEventPayload,
   MessageToOwnerEventPayload,
+  type PromptDeliveryRefusedEventPayload,
+  type TurnEndedEventPayload,
 } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type {
@@ -42,7 +45,7 @@ import { require_message_content } from '../message_content.ts';
 import type { Message } from './contracts.ts';
 import * as controls from './controls.ts';
 import { refused_row, uncertain_row, same_message, outcome_fate } from './messages.ts';
-import { ConversationRecord } from '../record/contracts.ts';
+import { ConversationRecord, type AppendOptions } from '../record/contracts.ts';
 import { read_next_run_choice } from '../record/data/run_choice.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { randomUUID } from 'node:crypto';
@@ -91,21 +94,46 @@ export async function record_send_refusal(
   reason: R,
   detail?: string,
 ): Promise<void> {
-  await state.lock.run(async () => {
-    const rows = await host.persist(state, () =>
-      host.options.store.append_events(
-        state.record.conversation_id,
-        [refused_row(message, message.requested_mode ?? DEFAULT_DELIVERY_MODE, reason, detail)],
-        {
-          recording_receipt: message.recording_receipt,
-          owner_read_through_sequence: message.acknowledge_owner_on_failure
-            ? message.owner_read_through_sequence
-            : null,
-        },
-      ),
+  await state.lock.run(() =>
+    write_refusal(
+      host,
+      state,
+      refused_row(message, message.requested_mode ?? DEFAULT_DELIVERY_MODE, reason, detail),
+      {
+        recording_receipt: message.recording_receipt,
+        owner_read_through_sequence: message.acknowledge_owner_on_failure
+          ? message.owner_read_through_sequence
+          : null,
+      },
+    ),
+  );
+}
+/** Panels tries a refused notice again. The chat shows an equal refusal of it one time. */
+export async function write_refusal(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  refusal: PromptDeliveryRefusedEventPayload,
+  options: AppendOptions,
+  ending: TurnEndedEventPayload | null = null,
+): Promise<void> {
+  const { conversation_id } = state.record;
+  const { store } = host.options;
+  const known = refusal.sender === null && store.repeats_last_refusal(conversation_id, refusal);
+  const rows = await host.persist(state, () =>
+    store.append_events(
+      conversation_id,
+      known ? [] : ending === null ? [refusal] : [refusal, ending],
+      options,
+    ),
+  );
+  host.note_written(state, rows);
+  if (known)
+    settle_message_without_row(
+      store.start_admission_database,
+      conversation_id,
+      refusal.sender_message_id,
+      new PromptDeliveryRefused({ refusal_reason: refusal.refusal_reason }),
     );
-    host.note_written(state, rows);
-  });
 }
 
 async function send_owned(
@@ -318,7 +346,7 @@ async function deliver_accepted(
     if (
       message.record_refusal &&
       fate instanceof PromptDeliveryRefused &&
-      host.options.store.sender_message_outcome(conversation_id, message_id) === null
+      database.read((sql) => message_row(sql, conversation_id, message_id))?.state !== 'refused'
     )
       await record_send_refusal(host, state, message, fate.refusal_reason);
     const boundary = message.owner_read_through_sequence;
@@ -401,7 +429,7 @@ export async function queue(
       state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length > 0 ||
-      state.late_steers.size > 0
+      state.waits_for_steer
     )
       return host.hold_prompt(state, message);
     if (!admit_messages(host, state, [message])) {
@@ -428,9 +456,14 @@ export function hold_prompt(
   message: Message,
 ): PromptDeliveryQueued {
   host.options.store.start_admission_database.write(
-    (tx) => queue_message(tx, state.record.conversation_id, message),
+    // Each prompt derives its own note, so a note never waits.
+    (tx) =>
+      message.dispatch_memory_note
+        ? drop_undelivered_notes(tx)
+        : queue_message(tx, state.record.conversation_id, message),
     { changeSignal: 'silent' },
   );
+  if (message.dispatch_memory_note) return queued_fate(state, message);
   host.start_admission.queue(message.sender_message_id);
   // The line must know a decision before it asks, because only a few conversations ask at once.
   if (brings_user_decision(message))
@@ -475,7 +508,7 @@ export function mark_eligible_held(
   if (
     !['idle', 'draining'].includes(state.phase) ||
     state.dispatch_blocked ||
-    state.late_steers.size
+    state.waits_for_steer
   ) {
     deprioritize_held(host, state);
     return;
@@ -572,7 +605,7 @@ export async function drain_held_prompts(
       state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length === 0 ||
-      state.late_steers.size > 0
+      state.waits_for_steer
     )
       return false;
     set_phase(state, 'draining');

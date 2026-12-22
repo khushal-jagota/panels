@@ -1,6 +1,6 @@
 import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
-import { read_queue } from '../message_delivery/data/messages.ts';
+import { conversation_awaits_steer_answer, read_queue } from '../message_delivery/data/messages.ts';
 import { conversation_owner_is_gone } from '../agent_identity/data.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { conversation_has_no_owner } from '../message_delivery/data/lifecycles.ts';
@@ -31,7 +31,6 @@ import type {
   StoredConversationEvent,
   RecordCommitParticipant,
   AcceptedRecordEvent,
-  UndeliveredTurnPrompt,
 } from './record/contracts.ts';
 import type { LifecycleFact } from './record/lifecycle.ts';
 import type {
@@ -160,11 +159,13 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     return state;
   }
   new_state(record: ConversationRecord): ConversationState {
-    return new ConversationState(record, () =>
-      this.options.store.start_admission_database.read((sql) =>
-        read_queue(sql, record.conversation_id),
-      ),
-    );
+    const { start_admission_database: database } = this.options.store;
+    const { conversation_id } = record;
+    return new ConversationState(record, {
+      queue: () => database.read((sql) => read_queue(sql, conversation_id)),
+      awaits_steer_answer: () =>
+        database.read((sql) => conversation_awaits_steer_answer(sql, conversation_id)),
+    });
   }
   runtime_turn(conversation_id: string): RunningTurn | null {
     return queries.runtime_turn(this, conversation_id);
@@ -467,34 +468,15 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   retire_replaced_remote_child(
     reference: ChildReference,
-    options: { replaced_by: string; undelivered_prompt?: UndeliveredTurnPrompt | null },
+    options: { replaced_by: string },
   ): Promise<void> {
-    return remote.retire_replaced_remote_child(
-      this,
-      reference,
-      options.replaced_by,
-      options.undelivered_prompt,
-    );
-  }
-  resume_undelivered_prompt(
-    reference: ChildReference,
-    prompt: UndeliveredTurnPrompt,
-    options: { start_needed: boolean },
-  ): Promise<void> {
-    return remote.resume_undelivered_prompt(this, reference, prompt, options.start_needed);
+    return remote.retire_replaced_remote_child(this, reference, options.replaced_by);
   }
   stop_interrupted_remote_child(reference: ChildReference, child: BackendChild): Promise<void> {
     return remote.stop_interrupted_remote_child(this, reference, child);
   }
   emit_answer(turn: TurnToken, emit: () => Promise<unknown>): Promise<void> {
     return answers.emit_answer(this, turn, emit);
-  }
-  await_late_steer(
-    conversation_id: string,
-    sequence: number,
-    not_delivered: Promise<boolean>,
-  ): Promise<void> {
-    return controls.await_late_steer(this, conversation_id, sequence, not_delivered);
   }
   begin_attempt(
     state: ConversationState,
@@ -776,7 +758,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
         state.reserved_turn ||
         state.sends_running.size ||
         state.steer_settlements.size ||
-        state.late_steers.size
+        state.waits_for_steer
       )
         return true;
     }

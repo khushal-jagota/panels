@@ -31,11 +31,11 @@ export function await_unread_steers(
   if (state.being_killed) return;
   const task = observe_promise(answered.promise, CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000).then(
     () => {
-      if (!state.late_steers.delete(task) || host.shutting_down) return;
+      if (!state.unread_answers.delete(task) || host.shutting_down) return;
       host.schedule_drain(state);
     },
   );
-  state.late_steers.add(task);
+  state.unread_answers.add(task);
 }
 
 export function release_unread_steers(state: ConversationState, command_id: string): void {

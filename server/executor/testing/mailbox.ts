@@ -663,9 +663,6 @@ async function execute(action: Action): Promise<unknown> {
     case 'inspect':
       return {
         open: mailbox.open_command_ids_of(action.child),
-        withdrawn: mailbox.prompt_withdrawn_at_replacement(action.child, action.turn),
-        rewritten: mailbox.prompts_written_again(),
-        late: mailbox.late_steers_left_by_a_restart(),
         start: mailbox.start_of(action.child),
         input: mailbox.command_for_input(action.key),
         row: mailbox.command_row(action.key),
