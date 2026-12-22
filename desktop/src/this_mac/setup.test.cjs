@@ -164,3 +164,23 @@ test('setup refuses a download that a redirect takes off HTTPS', async (t) => {
   assert.equal((await mac.setup.start()).problem, 'The release download redirect must use HTTPS.');
   assert.equal(mac.installed(), null);
 });
+
+test('a panels command that is already there stays, and setup says so', async (t) => {
+  const mac = fixture(t);
+  const home = process.env.HOME;
+  process.env.HOME = join(mac.root, '..', 'account');
+  t.after(() => { process.env.HOME = home; });
+  assert.equal((await mac.setup.start()).kept_command_note, null);
+  const command = join(process.env.HOME, '.local/bin/panels');
+  mkdirSync(join(command, '..'), { recursive: true });
+  writeFileSync(command, "the person's own command");
+  for (const refusal of ['', 'Port 45678 is busy or unavailable.']) {
+    mac.refuse(refusal);
+    const view = await mac.setup.start();
+    assert.equal(view.phase, refusal ? 'failed' : 'done');
+    assert.equal(view.kept_command_note,
+      `This Mac already has a panels command, and it stays. This home's own command is ${join(mac.root, 'app/bin/panels')}.`);
+    assert.equal(mac.installed().skip_command_link, true);
+    assert.equal(readFileSync(command, 'utf8'), "the person's own command");
+  }
+});
