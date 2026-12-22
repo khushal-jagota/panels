@@ -15,6 +15,7 @@ import {
   session,
   shell,
   ShareMenu,
+  systemPreferences,
   type IpcMainInvokeEvent,
   type WebContents,
   type MenuItemConstructorOptions,
@@ -33,7 +34,7 @@ import {
   selectScreenPresentation,
   registerAppScheme,
 } from './app_scheme';
-import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
+import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, SCROLL_END_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen, storeNextServer } from './last_session';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
@@ -139,6 +140,7 @@ function createWindow(resume?: () => void): BrowserWindow {
   sendLinksToTheBrowser(window);
   observeScreenStart(window, screens, app.getPath('logs'));
   sendWindowState(window);
+  sendScrollEnds(window.webContents);
   window.on('closed', () => {
     if (mainWindow === window) {
       mainWindow = null;
@@ -162,6 +164,13 @@ function sendWindowState(window: BrowserWindow): void {
   window.on('enter-full-screen', send);
   window.on('leave-full-screen', send);
   window.webContents.on('dom-ready', send);
+}
+
+/** The page sees a scroll's movement, but not fingers that rest and then lift. */
+function sendScrollEnds(contents: WebContents): void {
+  contents.on('input-event', (_event, input) => {
+    if (input.type === 'gestureScrollEnd') contents.send(SCROLL_END_CHANNEL);
+  });
 }
 
 function openWindow(url: string, resume?: () => void): BrowserWindow {
@@ -571,6 +580,8 @@ function answerBridgeCalls(): void {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the server address.');
     return serverAddress();
   });
+  ipcMain.handle(bridgeChannel('swipeBetweenPages'), (event) =>
+    fromAppOrAddressPage(event) && process.platform === 'darwin' && systemPreferences.isSwipeTrackingFromScrollEventsEnabled());
   ipcMain.handle(bridgeChannel('liveConnection'), (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can open a live connection.');
     const address = serverAddress();

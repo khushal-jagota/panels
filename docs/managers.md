@@ -86,11 +86,21 @@ Only the owner and the Chief can archive, restore or delete a Manager. The Manag
 
 **Archive ends a Manager and keeps its record.** The Manager stops, also in the middle of a turn. It leaves the sidebar for Settings › Archived. Its chat, page, files and done Tickets stay readable. Its open and backlogged Tickets go to the Chief or to a Manager that the caller names, and their Workers keep going. An archived Manager is also settled, so every rule for settled Managers covers it. In addition, it takes no message, no notice and no new Ticket.
 
-**Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder.
+**Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder. If the old agent still runs, new messages wait until its process is gone. So one chat never has two agents.
 
-**Delete removes the Manager, its schedules, its page and its files.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets. A delete of the Tickets stops each Worker in turn, before the Manager goes. If a Worker does not stop, the Manager and the remaining Tickets stay, and the error names the Ticket. Tickets that are already deleted do not come back. Before a delete with Tickets, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start.
+**Delete removes the Manager, its schedules, its page and its files.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets.
 
-Reviews that the Manager held on its Tickets move to the new holder with them. Its measure sources go to the same holder, or to the Chief when the Tickets are deleted. If the stop itself cannot be confirmed, the Manager takes no message until the same action succeeds.
+A delete of the Tickets has three steps:
+
+1. **Agree.** The dialog reads its numbers and a code for them together, and sends the code back. If the Tickets changed since then, the server deletes nothing and the dialog shows the new numbers. The command line has no dialog, so its list is fixed when the command arrives.
+2. **Stop.** Panels ends all Workers on the list and the Manager by force, at the same time. It waits 10 seconds at most for all of them together. Until the delete ends, none of them takes a message or starts work.
+3. **Delete.** One write removes the Tickets and the Manager, also when an agent did not stop yet. If the write fails, nothing is deleted. The Tickets then take work again at once, also after a server restart, and their waiting messages stay.
+
+**An agent that did not stop loses its rights.** The same write marks it, so Panels refuses its commands, proposals, messages and late results. While its machine is connected, Panels repeats the stop each minute until the process is gone. A machine that was away gets the stop when it returns. The mark is stored, so all of this survives a server restart. A machine removes the folder of a deleted Ticket only when its process is gone. The folder of a deleted Manager goes at once, and again at that time if the old process wrote it. An archive and the delete of one Ticket work the same way.
+
+A Ticket that arrives during the delete goes to the Chief. A Ticket that moved away stays with its new Manager. A damaged Ticket can be deleted with its Manager or alone. Before the delete, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start. Another archive, restore, delete or preview of the same Manager waits for the first to end.
+
+Reviews that the Manager held on its Tickets move to the new holder with them. A Ticket elsewhere that names the Manager as its Reviewer goes to its own supervisor, also on archive. The Manager's measure sources go to the new holder, or to the Chief when the Tickets are deleted. If a crash cuts a delete short, startup puts the files of a Manager that remains back, and removes those of a deleted one.
 
 ## Launch setup
 

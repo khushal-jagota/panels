@@ -21,7 +21,6 @@
   let original: EmployeeConfigurationSnapshot;
   const editor = createEmployeeConfigurationEditor(() => saved, async (next) => {
     saved = await onSave(next, original);
-    original = saved;
     return saved;
   });
   const failure = "Could not save. Regular Staff did not change the model.";
@@ -40,17 +39,18 @@
       <SkeletonRegion shape="inline" loading={editor.loading} loadingText="Loading models…" />
       <UnifiedModelPicker
         view={editor.picker}
+        triggerView={editor.savedPicker}
         snapshots={editor.backends}
         models={editor.snapshot?.available_models ?? []}
         backendEffortOptions={editor.snapshot?.reasoning_effort_options ?? []}
         chevron="drawn"
         below
         disabled={editor.saving}
-        keepOpenWhenDisabled
         attributes={{ "data-launch-defaults-picker": "" }}
         onOpen={() => { original = saved; }}
         onRetry={() => editor.loadBackends()}
-        onChooseBackend={editor.chooseBackend}
+        onClose={editor.stopBrowsing}
+        onChooseBackend={editor.browseBackend}
         onChooseModel={editor.chooseModel}
       />
     </div>
