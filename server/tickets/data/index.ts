@@ -19,6 +19,7 @@ import {
   type RunChoice,
 } from '../../conversation/logic/run_choice.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
+import { add_review_questions, with_review_note } from '../logic/review_questions.ts';
 import { validate_workflow } from '../logic/rules/workflow.ts';
 import {
   workflow_from_preset,
@@ -39,6 +40,7 @@ import * as review from '../logic/rules/review.ts';
 import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
 import * as decisions from '../logic/rules/decisions.ts';
+import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination, ticket_locale } from '../../machines/data.ts';
@@ -253,6 +255,19 @@ export function read_ticket_by_conversation_id(sql: ReadSql, id: string): Ticket
     });
   return read_ticket(sql, rows[0]!.id);
 }
+/** An archived Manager supervises nothing new. */
+function require_manager_takes_tickets(sql: ReadSql, manager_id: string): void {
+  const archived = sql.get<{ title: string }>(
+    'SELECT title FROM managers WHERE id=? AND archived_at IS NOT NULL',
+    [manager_id],
+  );
+  if (archived)
+    throw new PlannerError(
+      'validation',
+      `Manager "${archived.title}" is archived. Restore it before you give it a Ticket.`,
+      { manager_id },
+    );
+}
 function placement(
   sql: ReadSql,
   p: string | null,
@@ -269,6 +284,8 @@ function placement(
   }
   if (p !== null && !sql.get('SELECT 1 FROM projects WHERE id=?', [p]))
     throw new PlannerError('validation', 'invalid project_id', { project_id: p });
+  if (new Set(blockers).size !== blockers.length)
+    throw new PlannerError('ticket_block_invalid', 'Each blocking Ticket must appear only once.');
   for (const b of blockers)
     if (!sql.get('SELECT 1 FROM tickets WHERE id=?', [b]))
       throw new PlannerError(
@@ -284,6 +301,10 @@ export interface CreationOptions {
   title_max_chars: number;
   worker_type: string | null;
   workflow?: TicketWorkflowDefinition | null;
+  /** Trusted preset copy from the schedule, never a request field. */
+  saved_preset?: TicketWorkflowDefinition;
+  /** A schedule can reuse a saved launch choice. Never accepted from the request body. */
+  saved_model?: boolean;
   brief?: string | null;
   starting_branch?: string | null;
   project_id?: string | null;
@@ -297,6 +318,7 @@ export interface CreationOptions {
   employee_launch_reasoning_effort?: string | null;
   model_source_is_historical?: boolean;
   blocked_by_ticket_ids?: string[] | null;
+  stage_review_questions?: Record<string, string[]>;
   stage_reviewers?: StageReviewers;
   stated_ceiling?: string | null;
   stated_holder?: Principal | null;
@@ -371,7 +393,7 @@ export function resolve_ticket_draft_context(
     backend,
     launch_configuration.employee_launch_model!,
     machine_id,
-    o.employee_launch_model ? 'pick' : 'saved',
+    o.employee_launch_model && !o.saved_model ? 'pick' : 'saved',
   );
   let p = o.project_id ?? null;
   const m = o.manager_id ?? null;
@@ -381,16 +403,11 @@ export function resolve_ticket_draft_context(
         project_id: string;
       }>('SELECT project_id FROM managers WHERE id=?', [m])?.project_id ?? null;
   placement(sql, p, m, o.blocked_by_ticket_ids ?? []);
+  if (m !== null) require_manager_takes_tickets(sql, m);
   return { locale, machine_id, launch_configuration, project_id: p };
 }
-export function resolve_ticket_creation_context(
-  sql: ReadSql,
-  o: CreationOptions,
-): ResolvedTicketCreationContext {
-  admission.validate_title(o.title, o.title_max_chars);
-  return resolve_ticket_draft_context(sql, o);
-}
-export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
+/** Validate and resolve without inserting a Ticket. Creation rechecks these rules at run time. */
+export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions) {
   const m = o.manager_id ?? null,
     kind = o.manager_kind || (m ? 'manager' : 'chief');
   if (!['chief', 'manager'].includes(kind) || (kind === 'manager') !== (m !== null))
@@ -398,18 +415,22 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   admission.validate_title(o.title, o.title_max_chars);
   admission.validate_deadline(o.deadline ?? null);
   let workflow = o.workflow;
+  let preset: TicketWorkflowDefinition | undefined;
   if (!workflow) {
     if (o.worker_type === null)
       throw new PlannerError('validation', 'a Ticket requires a preset or custom workflow');
-    workflow = workflow_from_preset(configured_worker_type_registry().require(o.worker_type));
+    preset =
+      o.saved_preset ??
+      workflow_from_preset(configured_worker_type_registry().require(o.worker_type));
+    workflow = preset;
   } else if (workflow.specialist_skill !== null)
     throw new PlannerError('validation', 'a custom workflow cannot select a specialist skill');
+  if (o.stage_review_questions) workflow = add_review_questions(workflow, o.stage_review_questions);
   validate_workflow(workflow, 'new');
   if (o.stated_ceiling != null) admission.validate_creation_ceiling(o.stated_ceiling);
   const id = newId('t'),
-    context = resolve_ticket_creation_context(tx, o),
+    context = resolve_ticket_draft_context(tx, o),
     initial = workflow.stages[0]!.id;
-  let stage = initial;
   let plan: StageReviewers;
   if (o.stage_reviewers) {
     if (o.principal.kind === 'ticket')
@@ -436,6 +457,13 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const { ceiling, ceiling_holder } = review_plan(workflow, initial, plan);
   admission.validate_creation_ceiling(ceiling);
   for (const p of Object.values(plan)) if (p) review_holder(tx, p, id, kind, m);
+  if (o.starting_branch != null) normalizeDefaultBranch(o.starting_branch);
+  return { id, m, kind, workflow, preset, context, initial, plan, ceiling, ceiling_holder };
+}
+export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
+  const { id, m, kind, workflow, context, initial, plan, ceiling, ceiling_holder } =
+    resolve_ticket_creation_context(tx, o);
+  let stage = initial;
   const values: Record<string, string> = {},
     approvals: Record<string, TicketFieldApproval> = {};
   let proposal: PendingTicketProposal | null = null;
@@ -521,8 +549,10 @@ export function _apply_decision(
           { blocking_ticket_id: t.id, blocked_ticket_id: b.blocked_ticket_id },
         );
   const stored = _ticket_row(tx, t.id);
+  const review_ended =
+    d.stage !== t.stage || !equal(d.stage_reviewers[t.stage], t.stage_reviewers[t.stage]);
   tx.run(
-    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,done_at=CASE WHEN stage<>? THEN ? ELSE done_at END,stage=?,stage_reviewers=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
+    'UPDATE tickets SET title=?,field_values=?,field_approvals=?,pending_proposal=?,proposal_id=proposal_id+?,done_at=CASE WHEN stage<>? THEN ? ELSE done_at END,stage=?,stage_reviewers=?,workflow_json=?,ceiling=?,ceiling_holder=?,updated_at=?,recap_stage_changed=? WHERE id=?',
     [
       o.title ?? t.title,
       codec.replace_declared_values(stored.field_values, d.field_values, field_ids(t)),
@@ -533,6 +563,8 @@ export function _apply_decision(
       d.stage === 'done' ? now : null,
       d.stage,
       JSON.stringify(d.stage_reviewers),
+      // An approval ends the review. A send-back by the User also takes it.
+      review_ended ? workflow_after_review(t) : stored.workflow_json,
       d.ceiling,
       principal_to_json(d.ceiling_holder),
       now,
@@ -563,13 +595,18 @@ export function file_current_proposal(
     body: string;
     principal: Principal;
     now: number;
-    /** Refuse the proposal when the Ticket is not at this Stage. */
+    /** Refuse the proposal when the Ticket is not at this Stage. Takes the Stage or its field. */
     expected_stage?: string | null;
   },
 ): Ticket {
   requireAbove(tx, o.principal, proposalTarget(id));
   const t = load_ticket_for_write(tx, id);
-  if (o.expected_stage != null && o.expected_stage !== t.stage)
+  if (
+    o.expected_stage != null &&
+    o.expected_stage !== t.stage &&
+    (o.expected_stage !== gating_field(t.workflow, t.stage) ||
+      t.workflow.stages.some((stage) => stage.id === o.expected_stage))
+  )
     throw new PlannerError(
       'validation',
       `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,
@@ -766,6 +803,10 @@ export function set_ticket_backlog(
     ]);
   return load_ticket_for_write(tx, id);
 }
+/** A note belongs to one Reviewer's review, so a move or the end of the review replaces it. */
+function workflow_after_review(t: Ticket, note = ''): string {
+  return workflow_to_json(with_review_note(t.workflow, t.stage, note));
+}
 function write_ticket_edit(
   tx: TransactionSql,
   t: Ticket,
@@ -774,6 +815,8 @@ function write_ticket_edit(
   { manager_kind, manager_id }: Pick<Ticket, 'manager_kind' | 'manager_id'>,
   edit: TicketEdit = {},
 ): Ticket {
+  if (manager_id !== null && manager_id !== t.manager_id)
+    require_manager_takes_tickets(tx, manager_id);
   if (manager_kind !== t.manager_kind) changes.manager_kind = manager_kind;
   if (manager_id !== t.manager_id) changes.manager_id = manager_id;
 
@@ -785,6 +828,16 @@ function write_ticket_edit(
       (Object.hasOwn(edit.stage_reviewers ?? {}, stage) || !equal(p, t.stage_reviewers[stage]))
     )
       review_holder(tx, p, t.id, manager_kind, manager_id);
+  const review_moved = !equal(plan.stage_reviewers[t.stage], t.stage_reviewers[t.stage]);
+  if (
+    edit.review_note &&
+    !(t.pending_proposal && review_moved && plan.stage_reviewers[t.stage]?.kind !== 'owner')
+  )
+    throw new PlannerError(
+      'validation',
+      'A review note goes with a move of a waiting review to The Boss or a Manager.',
+    );
+  if (review_moved) changes.workflow_json = workflow_after_review(t, edit.review_note);
   if (!equal(plan.stage_reviewers, t.stage_reviewers)) {
     changes.stage_reviewers = JSON.stringify(plan.stage_reviewers);
     changes.ceiling = plan.ceiling;
@@ -815,6 +868,8 @@ export function edit_ticket(
 ): Ticket {
   const t = load_ticket_for_write(tx, id),
     e = o.edit;
+  if (e.review_note && o.principal.kind !== 'owner')
+    throw new PlannerError('agent_forbidden', 'Only the User can write a review note.');
   const title = e.title ?? t.title,
     deadline = 'deadline' in e ? e.deadline! : t.deadline;
   let manager_id = 'manager_id' in e ? e.manager_id! : t.manager_id,
@@ -1283,6 +1338,32 @@ function ticket_published(
   id: string,
 ): { published_branch: string | null; published_revision: string | null } {
   return sql.get('SELECT published_branch,published_revision FROM tickets WHERE id=?', [id])!;
+}
+/**
+ * Give Tickets of one Manager to another holder, because their Manager goes. A review that the
+ * old Manager held goes to the new holder. The User's reviews stay with the User.
+ */
+export function hand_over_tickets(
+  tx: TransactionSql,
+  ticket_ids: readonly string[],
+  o: { to: { kind: 'chief' | 'manager'; id: string }; now: number; principal: Principal },
+): void {
+  const manager_id = o.to.kind === 'manager' ? o.to.id : null;
+  if (manager_id !== null) require_manager_takes_tickets(tx, manager_id);
+  for (const id of ticket_ids) {
+    const t = load_ticket_for_write(tx, id);
+    const stage_reviewers: StageReviewers = {};
+    for (const [stage, p] of Object.entries(t.stage_reviewers))
+      if (p?.kind === 'manager' && p.id === t.manager_id) stage_reviewers[stage] = o.to;
+    write_ticket_edit(
+      tx,
+      t,
+      o.now,
+      { project_id: manager_id === null ? t.project_id : null },
+      { manager_kind: o.to.kind, manager_id },
+      Object.keys(stage_reviewers).length ? { stage_reviewers } : {},
+    );
+  }
 }
 /** A Manager's project decides its Tickets' project, so their reads change with it. */
 export function touch_manager_tickets(tx: TransactionSql, manager_id: string, now: number): void {

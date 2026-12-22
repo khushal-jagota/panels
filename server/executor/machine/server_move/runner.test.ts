@@ -270,7 +270,22 @@ test('a committed move carries exactly the complete list and switches with the o
   expect(existsSync(move.work)).toBe(false);
 });
 
-test('a package that differs from its digest fails closed before any pause or install', async () => {
+test('an installed server stops the move before any download and stays untouched; a package that differs from its digest fails closed before any pause or install', async () => {
+  const occupied = fixture();
+  await mkdir(occupied.install_root, { recursive: true });
+  await writeFile(join(occupied.install_root, 'marker'), 'another server');
+  occupied.runner.start();
+  await settle(occupied.runner);
+  occupied.runner.notice({ move_id: MOVE });
+  await settle(occupied.runner);
+  expect(occupied.reports).toEqual([
+    { state: 'failed', reason: `A server is already installed at ${occupied.install_root}.` },
+  ]);
+  expect(occupied.requests.filter((key) => /\/(package|files|pause)$/.test(key))).toEqual([]);
+  expect(occupied.installs).toEqual([]);
+  expect(readFileSync(join(occupied.install_root, 'marker'), 'utf8')).toBe('another server');
+  expect(existsSync(occupied.work)).toBe(false);
+
   const move = fixture({ package_bytes: Buffer.from('sealed server packagE') });
   move.runner.start();
   await settle(move.runner);

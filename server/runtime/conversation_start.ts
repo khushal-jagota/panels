@@ -582,47 +582,6 @@ export function read_agent_conversations(
   );
 }
 
-/** Find durable transcripts by their original Manager identity, in creation order. */
-export function read_manager_conversation_history(
-  database: Database,
-  manager_id: string,
-): { conversation_id: string; created_at: number }[] {
-  return database.read((sql) => {
-    const rows = sql.all<{
-      conversation_id: string;
-      identity_environment_variables: string;
-      created_at: number;
-    }>(`SELECT conversation_id, identity_environment_variables, created_at
-        FROM conversations
-        ORDER BY created_at, conversation_id`);
-    const history: { conversation_id: string; created_at: number }[] = [];
-    for (const row of rows) {
-      let identity: unknown;
-      try {
-        identity = JSON.parse(row.identity_environment_variables);
-      } catch {
-        continue;
-      }
-      if (!Array.isArray(identity)) continue;
-      const values = new Map(
-        identity
-          .filter((pair): pair is [unknown, unknown] => Array.isArray(pair) && pair.length === 2)
-          .map(
-            ([key, value]) =>
-              [
-                typeof key === 'string' ? key : JSON.stringify(key),
-                typeof value === 'string' ? value : JSON.stringify(value),
-              ] as const,
-          ),
-      );
-      if (values.get('PLAN_ACTOR') !== 'manager' || values.get('PLAN_MANAGER_ID') !== manager_id)
-        continue;
-      history.push({ conversation_id: row.conversation_id, created_at: row.created_at });
-    }
-    return history;
-  });
-}
-
 export async function start_agent_conversation(
   system: ConversationSystem,
   database: Database,

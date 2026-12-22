@@ -37,7 +37,7 @@
     externalTrigger?: boolean;
     document?: boolean;
     /** `returnFocus` is where focus goes when the panel closes: an element, or null for the page. */
-    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; openReviewer: (anchor?: HTMLElement) => void; readonly expanded: boolean; readonly controls: string | undefined };
+    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; readonly expanded: boolean; readonly controls: string | undefined };
     holderLabel?: ((holder: Principal | null) => string) | null;
     lifecycle?: Lifecycle | null;
     ceiling?: string | null;
@@ -57,17 +57,13 @@
   let requestedApproval = false;
   let intent = $state<PendingCeilingIntent>("scope");
   let approvalAnchor = $state<HTMLElement | null>(null);
-  let requestedPart: "ceiling" | "holder" | null = null;
-  function openAt(part: "ceiling" | "holder", approval: boolean, anchor?: HTMLElement, returnFocus?: HTMLElement | null): void {
-    picker.close(false);
-    approvalAnchor = anchor ?? null;
-    requestedApproval = approval;
-    requestedPart = part;
-    picker.open(returnFocus === undefined ? undefined : { returnFocus });
-  }
   controller = {
-    openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => openAt("ceiling",true,anchor,returnFocus),
-    openReviewer: (anchor?: HTMLElement) => openAt("holder",false,anchor),
+    openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => {
+      picker.close(false);
+      approvalAnchor = anchor ?? null;
+      requestedApproval = true;
+      picker.open(returnFocus === undefined ? undefined : { returnFocus });
+    },
     get expanded() { return picker?.expanded ?? false; },
     get controls() { return picker?.controls; }
   };
@@ -99,15 +95,14 @@
 
   // Drafts start and end with the panel, so a dismissal discards them.
   function reset(): void {
-    if (requestedPart === null) approvalAnchor = null;
+    if (!requestedApproval) approvalAnchor = null;
     intent = requestedApproval ? "approve" : "scope";
     requestedApproval = false;
     draftCeiling = intent === "approve" && approvalCeiling ? approvalCeiling : preferredCeiling();
     draftHolder = intent==="approve" && draftCeiling ? reviewers?.[draftCeiling] ?? null : null;
     ceilingTouched = false;
     holderTouched = false;
-    showing = requestedPart ?? (stageLocked ? "holder" : "ceiling");
-    requestedPart = null;
+    showing = stageLocked ? "holder" : "ceiling";
   }
 
   const reviewerOnly = $derived(stageLocked || (pendingStage !== null && intent === "scope"));
@@ -151,7 +146,7 @@
     if (showing === "ceiling") {
       draftCeiling = value;
       ceilingTouched = true;
-      if (holderTouched || (intent==="approve" && value==="done")) return commit();
+      if (holderTouched) return commit();
       if(intent==="approve") draftHolder=reviewers?.[value] ?? null;
       return show("holder");
     }
@@ -212,7 +207,7 @@
       <PickerRailRow
         on={showing === "holder"}
         label="Reviewer"
-        detail={intent==="approve" && draftCeiling==="done" ? "None" : linkLabels(draftHolderName)}
+        detail={linkLabels(draftHolderName)}
         attributes={{
           "data-ceiling-part": "holder",
           "aria-pressed": showing === "holder" ? "true" : "false"

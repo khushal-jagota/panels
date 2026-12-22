@@ -1,10 +1,33 @@
 import { app } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { readJson, writeJson } from './stored_json';
+import { execFileSync } from 'node:child_process';
+import { hostname } from 'node:os';
+import { readJson, removeJson, writeJson } from './stored_json';
 import { DESKTOP_BRIDGE_VERSION } from './bridge_version';
 import type { DesktopClientIdentity } from './bridge';
 
 let deviceId: string | null = null;
+let macName: string | null = null;
+
+/** What the Devices list calls this Mac: its name in System Settings, General, About. */
+function computerName(): string {
+  if (macName !== null) return macName;
+  let name = '';
+  try {
+    if (process.platform === 'darwin')
+      name = execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2_000 }).trim();
+  } catch {
+    // Fall back to the host name below.
+  }
+  macName = Array.from(name || hostname().replace(/\.local$/, '') || 'Mac').slice(0, 80).join('').trim();
+  return macName;
+}
+
+/** After Remove: the next identity is a new installation. */
+export function forgetDesktopIdentity(): void {
+  removeJson('client-identity.json');
+  deviceId = null;
+}
 
 /** This installation's identity: the one value behind every request and socket. */
 export function desktopIdentity(): DesktopClientIdentity {
@@ -16,8 +39,11 @@ export function desktopIdentity(): DesktopClientIdentity {
   return {
     kind: 'desktop',
     device_id: deviceId,
+    // The server stores the identity with its fields in this order.
     version: app.getVersion(),
+    name: computerName(),
     bridge_version: DESKTOP_BRIDGE_VERSION,
+    failure_records_version: 1,
   };
 }
 

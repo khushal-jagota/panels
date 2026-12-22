@@ -1,27 +1,18 @@
-/** The Backends page's side of a sign-in: entering, watching, submitting, cancelling, leaving.
+/** One machine's sign-in inside the open sheet: starting, watching, submitting, cancelling, leaving.
  *
  * This is deliberately not in the component. All of it is ordering, and ordering in markup
- * is ordering nothing can test: a page that forgets to resume a pending sign-in, or leaves
- * a timer running after the screen is gone, or lets a slow read overwrite a fresh result,
- * looks exactly like a page that works.
+ * is ordering nothing can test: a sheet that leaves a timer running after it is gone, or lets
+ * a slow read overwrite a fresh result, looks exactly like one that works.
  *
- * Three rules it keeps.
+ * Two rules it keeps.
  *
- * **Entering a page finds what is already there.** Nothing about a sign-in is persisted,
- * so a reconnecting page cannot reconstruct one — it has to ask. If a sign-in is pending
- * the page shows the same URL and code and resumes watching it. If the server has none,
- * the page shows nothing, because nothing is what there is.
- *
- * **Leaving stops everything the page is doing, and nothing the server is doing.** Closing
- * the screen must never cancel a sign-in: the whole point of a device code is finishing it
- * somewhere else. So `leave` clears timers and touches no server state — but clearing the
- * one armed timer is not enough on its own, because a read already in flight will come
- * back and arm another. `leave` marks the page inactive, and every asynchronous
- * continuation checks that before it announces anything or schedules anything. Entering
- * again makes it active again and reconnects normally.
+ * **Leaving stops everything the session does.** Clearing the one armed timer is not enough on
+ * its own, because a read already in flight will come back and arm another. `leave` marks the
+ * session left, and every asynchronous continuation checks that before it announces anything
+ * or schedules anything. What becomes of the sign-in on the server is the sheet's to say.
  *
  * **A stale continuation can never overwrite a fresh result.** Reads are in flight while a
- * person presses things. Every one remembers which generation of this page's state it
+ * person presses things. Every one remembers which generation of this session's state it
  * began under, and one whose generation has moved on is dropped. Without that, a slow poll
  * answering after a cancel puts the cancelled sign-in back on screen.
  */
@@ -45,13 +36,11 @@ export type SignInPorts = {
     sessionId: string,
     returnUrl: string
   ): Promise<{ sign_in: BackendSignIn }>;
-  /** Re-read the backend cards, because a settled sign-in changes what identity says. */
-  reloadCards(): Promise<void>;
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
 };
 
-/** What the page draws from. */
+/** What the sheet draws from. */
 export type SignInPageState = {
   signIn: BackendSignIn | null;
   busy: boolean;
@@ -68,7 +57,7 @@ function sentenceFor(problem: unknown): string {
 /**
  * The state a pending sign-in becomes when the server no longer has it.
  *
- * This is the restart case. The page was watching something pending, the server came back
+ * This is the restart case. The sheet was watching something pending, the server came back
  * without it, and the honest thing to say is that it ended — not to keep showing a code
  * nobody will honour, and not to claim it failed.
  */
@@ -89,8 +78,7 @@ export class BackendSignInSession {
   private timer: unknown = null;
   /** Bumped by anything that establishes a newer truth than a continuation in flight. */
   private generation = 0;
-  /** False until the page enters, and again the moment it leaves. */
-  private active = false;
+  private left = false;
 
   constructor(ports: SignInPorts, announce: (state: SignInPageState) => void) {
     this.ports = ports;
@@ -101,28 +89,8 @@ export class BackendSignInSession {
     return this.state;
   }
 
-  /** Page entry and reconnect: find the sign-in already in force, and watch it. */
-  async enter(backendKey: ConversationBackendKey): Promise<void> {
-    this.active = true;
-    this.generation += 1;
-    const began = this.generation;
-    let answer: { sign_in: BackendSignIn | null };
-    try {
-      answer = await this.ports.read(backendKey);
-    } catch {
-      // A reading that did not arrive is not news. The page shows what it had.
-      return;
-    }
-    if (!this.isCurrent(began)) return;
-    this.put({ signIn: answer.sign_in });
-    if (signInIsPending(answer.sign_in)) this.watch(backendKey);
-  }
-
   async start(backendKey: ConversationBackendKey): Promise<void> {
     if (this.state.busy) return;
-    // A press is proof the page is live, so an action makes it active the way entering
-    // does. Depending on `enter` having run first would make these silently do nothing.
-    this.active = true;
     this.generation += 1;
     this.stopWatching();
     this.put({ busy: true, error: null });
@@ -143,7 +111,6 @@ export class BackendSignInSession {
   async cancel(backendKey: ConversationBackendKey): Promise<void> {
     const pending = this.state.signIn;
     if (pending === null || this.state.busy) return;
-    this.active = true;
     this.generation += 1;
     this.stopWatching();
     this.put({ busy: true, error: null });
@@ -155,25 +122,32 @@ export class BackendSignInSession {
       this.put({ signIn: answer.sign_in, busy: false });
     } catch (problem) {
       if (!this.isCurrent(began)) return;
-      // A refused cancel means this session is not the one in force, so what the server
-      // has is the answer rather than what this page was holding.
+      // A refused cancel means this sign-in is not the one in force, so what the server
+      // has is the answer rather than what the sheet was holding.
       this.generation += 1;
       this.put({ busy: false, error: sentenceFor(problem) });
-      await this.enter(backendKey);
+      await this.readAgain(backendKey);
     }
-    if (!this.active) return;
-    await this.ports.reloadCards();
+  }
+
+  /** Shows the sign-in the server has, and watches it. A reading that did not arrive is not
+   *  news: the sheet shows what it had, and goes on asking if that is still pending. */
+  private async readAgain(backendKey: ConversationBackendKey): Promise<void> {
+    const began = this.generation;
+    const answer = await this.ports.read(backendKey).catch(() => null);
+    if (!this.isCurrent(began)) return;
+    if (answer !== null) this.put({ signIn: answer.sign_in });
+    this.watch(backendKey);
   }
 
   /** Hand the waiting sign-in the address the browser ended on.
    *
-   * It goes to the session this page holds, which the server checks is the one in force.
-   * A refusal keeps what the page shows, says why, and goes on watching.
+   * It goes to the sign-in the sheet shows, which the server checks is the one in force.
+   * A refusal keeps what the sheet shows, says why, and goes on watching.
    */
   async submitReturnUrl(backendKey: ConversationBackendKey, returnUrl: string): Promise<void> {
     const waiting = this.state.signIn;
     if (waiting === null || waiting.state !== "awaiting_return_url" || this.state.busy) return;
-    this.active = true;
     this.generation += 1;
     this.stopWatching();
     this.put({ busy: true, error: null });
@@ -183,41 +157,34 @@ export class BackendSignInSession {
       if (!this.isCurrent(began)) return;
       this.generation += 1;
       this.put({ signIn: answer.sign_in, busy: false });
-      if (signInIsPending(answer.sign_in)) {
-        this.watch(backendKey);
-        return;
-      }
     } catch (problem) {
       if (!this.isCurrent(began)) return;
       this.generation += 1;
       this.put({ busy: false, error: sentenceFor(problem) });
-      this.watch(backendKey);
-      return;
     }
-    if (!this.active) return;
-    await this.ports.reloadCards();
+    this.watch(backendKey);
   }
 
-  /** The screen is gone. Stop everything this page is doing, and only this page's.
+  /** The sheet is done with this session. Stop everything it does.
    *
-   * Marking the page inactive is the part that matters. Clearing the armed timer alone
-   * would leave a read already in flight free to come back and arm another, so a departed
-   * page would keep polling for as long as the process lived.
+   * Marking it left is the part that matters. Clearing the armed timer alone would leave a
+   * read already in flight free to come back and arm another, so it would keep polling for as
+   * long as the process lived.
    */
   leave(): void {
-    this.active = false;
+    this.left = true;
     this.generation += 1;
     this.stopWatching();
   }
 
   /** Whether a continuation that began at this generation may still act. */
   private isCurrent(began: number): boolean {
-    return this.active && began === this.generation;
+    return !this.left && began === this.generation;
   }
 
   private watch(backendKey: ConversationBackendKey): void {
     this.stopWatching();
-    if (!this.active) return;
+    if (this.left) return;
     if (!signInIsPending(this.state.signIn)) return;
     const began = this.generation;
     this.timer = this.ports.setTimer(() => {
@@ -238,17 +205,12 @@ export class BackendSignInSession {
     }
     if (!this.isCurrent(began)) return;
     if (answer.sign_in === null) {
-      // The server has no sign-in where this page was watching one. That is a restart.
+      // The server has no sign-in where the sheet was watching one. That is a restart.
       this.put({ signIn: watched === null ? null : endedAfterItVanished(watched) });
-      await this.ports.reloadCards();
       return;
     }
     this.put({ signIn: answer.sign_in });
-    if (signInIsPending(answer.sign_in)) {
-      this.watch(backendKey);
-      return;
-    }
-    await this.ports.reloadCards();
+    this.watch(backendKey);
   }
 
   private stopWatching(): void {

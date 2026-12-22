@@ -31,7 +31,9 @@ const bridge: PanelsBridge = {
     ipcRenderer.on(RESUME_CHANNEL, receive);
     return () => { ipcRenderer.removeListener(RESUME_CHANNEL, receive); };
   },
+  checkDeviceRemoved: () => call('checkDeviceRemoved'),
   useServerAddress: (address) => call('useServerAddress', address),
+  shareLink: (link) => call('shareLink', link),
 };
 
 contextBridge.exposeInMainWorld('panels', bridge);

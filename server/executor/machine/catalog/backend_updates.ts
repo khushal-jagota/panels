@@ -1,0 +1,118 @@
+import { randomUUID } from 'node:crypto';
+import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
+import type { BackendUpdateResult } from '../../../conversation/snapshot/contracts.ts';
+import type { BackendLaunchGuard } from '../runner/backend_launch_guard.ts';
+
+interface Job {
+  readonly id: string;
+  readonly cancel: AbortController;
+  readonly queued: PromiseWithResolvers<void>;
+  workers?: () => number;
+  result?: BackendUpdateResult;
+}
+const cancelled: BackendUpdateResult = {
+  outcome: 'cancelled',
+  detail: 'Update cancelled. No files changed.',
+  output_tail: '',
+};
+
+/** The executor owns the work after admission. Neither an HTTP timeout nor
+ * leaving Settings cancels it. Only a queued job can accept a cancellation. */
+export class BackendUpdates {
+  private readonly jobs = new Map<string, Job>();
+  private readonly tasks = new Set<Promise<BackendUpdateResult>>();
+  private readonly guard: BackendLaunchGuard;
+  private readonly changed?: (key: BackendInstanceId, signal: AbortSignal) => Promise<void>;
+  constructor(
+    guard: BackendLaunchGuard,
+    changed?: (key: BackendInstanceId, signal: AbortSignal) => Promise<void>,
+  ) {
+    this.guard = guard;
+    this.changed = changed;
+  }
+  status(key: string, id?: string): BackendUpdateResult | undefined {
+    const job = this.jobs.get(key);
+    if (!job || (id && job.id !== id)) return;
+    if (job.result) return id ? job.result : undefined;
+    const workers = job.workers?.() ?? 0;
+    return {
+      outcome: 'queued',
+      update_id: job.id,
+      workers,
+      output_tail: '',
+      detail: workers
+        ? `Update waiting for ${workers} Worker${workers === 1 ? '' : 's'}`
+        : 'Updating…',
+    };
+  }
+  cancel(key: string, id: string) {
+    const job = this.jobs.get(key);
+    if (!job || job.id !== id || !job.workers || job.result) return false;
+    job.cancel.abort();
+    return true;
+  }
+  async start(
+    key: BackendInstanceId,
+    signal: AbortSignal,
+    update: (signal: AbortSignal) => Promise<BackendUpdateResult>,
+  ): Promise<BackendUpdateResult> {
+    const active = this.status(key);
+    if (active) return active;
+    const job: Job = {
+      id: randomUUID(),
+      cancel: new AbortController(),
+      queued: Promise.withResolvers<void>(),
+    };
+    this.jobs.set(key, job);
+    let queued = false;
+    const task = (async () => {
+      let result: BackendUpdateResult;
+      try {
+        result = await update(AbortSignal.any([signal, job.cancel.signal]));
+      } catch {
+        result = job.cancel.signal.aborted
+          ? cancelled
+          : {
+              outcome: 'failed',
+              detail: 'The machine could not complete the update.',
+              output_tail: '',
+            };
+      }
+      job.result = result;
+      if (queued && !signal.aborted && !job.cancel.signal.aborted)
+        await this.changed?.(key, signal).catch(() =>
+          console.warn('Could not report a backend update.'),
+        );
+      return result;
+    })();
+    this.tasks.add(task);
+    void task.then(() => this.tasks.delete(task));
+    return Promise.race([
+      task,
+      job.queued.promise.then(() => {
+        queued = true;
+        return this.status(key, job.id)!;
+      }),
+    ]);
+  }
+  async write_when_idle<T>(key: string, signal: AbortSignal, write: () => Promise<T>) {
+    const job = this.jobs.get(key);
+    return this.guard.write_when_idle(
+      key,
+      signal,
+      () => {
+        if (job) delete job.workers;
+        return write();
+      },
+      (workers) => {
+        if (job && !job.result) {
+          job.workers = workers;
+          job.queued.resolve();
+        }
+      },
+    );
+  }
+  async settled() {
+    await Promise.allSettled([...this.tasks]);
+  }
+}

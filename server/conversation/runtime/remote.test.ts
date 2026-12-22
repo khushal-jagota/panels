@@ -11,6 +11,8 @@ import { PlannerError } from '../../core/contracts.ts';
 import { as_object } from '../../executor/protocol.ts';
 import {
   AgentMessageDelta,
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
   ModelThinkingHappened,
   ToolCallProgress,
   BackendPermissionAsk,
@@ -572,6 +574,14 @@ test('a retained remote child takes prompts and steers without a live instance h
     ).toBeInstanceOf(PromptDeliveryInjected);
     const calls = (await child.inspect()).calls.map((call) => call.command);
     expect(calls.filter((command) => command === 'write_prompt')).toHaveLength(2);
+    // A missing local driver cannot prevent the remote task receipt.
+    const task_id = 'remote-task';
+    await child.emit(new BackgroundTaskStarted({ task_id, task_description: 'Check' }), null);
+    await child.emit(new BackgroundTaskEnded({ task_id, task_status: 'completed' }), null);
+    await child.flush_events();
+    await f.core.wait_until_quiescent();
+    expect(f.store.read_events_after('core', 0).at(-1)?.kind).toBe('background_task_ended');
+    expect(state.held_prompts).toEqual([]);
     expect(calls.at(-1)).toBe('steer');
   } finally {
     vi.restoreAllMocks();

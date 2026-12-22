@@ -10,7 +10,7 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let baseline = ProcessInfo.processInfo.environment["PANELS_LATEST_BASELINE"] == "1"
         let app = XCUIApplication()
-        app.launchArguments = ["--conversation-smoke", "--conversation-stub", base]
+        app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--connection-test-hooks"]
         app.launch()
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 8))
@@ -151,6 +151,34 @@ final class ConversationLatestTests: XCTestCase {
         if !baseline { XCTAssertTrue(landedWithKeyboard, "Latest failed with the keyboard open") }
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "latest-keyboard-landing"; capture.lifetime = .keepAlways; add(capture)
+
+        // The offline banner arrives with the keyboard up: the draft, the keyboard and Latest stay usable.
+        ConnectionHook.networkOff.post()
+        let banner = app.otherElements["connection-banner.offline"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 8))
+        try await Task.sleep(for: .seconds(1)) // The banner's entrance lands.
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "The banner dismissed the keyboard")
+        XCTAssertEqual(input.value as? String, "Keep my draft")
+        XCTAssertTrue(input.isHittable, "The banner pushed the composer away")
+        // With the banner and the keyboard, little thread shows, so drag a fixed distance in it.
+        let below = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width / 2, dy: banner.frame.maxY + 20))
+        below.press(forDuration: 0.1, thenDragTo: below.withOffset(CGVector(dx: 0, dy: 220)),
+                    withVelocity: XCUIGestureVelocity(rawValue: 300), thenHoldForDuration: 0.1)
+        XCTAssertTrue(latest.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(latest.frame.minY, banner.frame.maxY, "Latest hides under the banner")
+        XCTAssertLessThan(latest.frame.maxY, composer.frame.minY, "Latest overlaps the composer under the banner")
+        let bannerShot = XCTAttachment(screenshot: app.screenshot())
+        bannerShot.name = "latest-keyboard-offline-banner"; bannerShot.lifetime = .keepAlways; add(bannerShot)
+        latest.tap()
+        let landedUnderBanner = latest.waitForNonExistence(timeout: 2)
+        if !baseline {
+            XCTAssertTrue(landedUnderBanner, "Latest failed under the banner")
+            try await assertLastLineVisible(app, above: composer, phase: "keyboard-banner")
+        }
+        ConnectionHook.networkOn.post()
+        XCTAssertTrue(app.readableText("Back online.").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "Back online. dismissed the keyboard")
+        XCTAssertEqual(input.value as? String, "Keep my draft")
         try await proof(base, "stop")
     }
 

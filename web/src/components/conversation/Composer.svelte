@@ -20,7 +20,7 @@
   import ComposerSend from "./composer/ComposerSend.svelte";
   import type { ComposerAttachment } from "./composer/attachments";
   import { createComposerTextareaMeasurement } from "./composer/textareaMeasurement";
-  import type { PendingVideo } from "../../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment } from "../../lib/conversation/attachmentUploads/contracts";
   import { formatVoiceTime, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
   import { isDesktopWindow } from "../../lib/stage/frame.svelte";
 
@@ -90,14 +90,14 @@
     sentText?: string | null;
     sentAttachmentNames?: readonly string[];
     attachments: readonly ComposerAttachment[];
-    attachmentProgress: (video: PendingVideo) => string;
+    attachmentProgress: (upload: PendingAttachment) => string;
     /** Files are refused for now, while the words stay usable. */
     attachmentsDisabled?: boolean;
     /** This place takes no files at all, so the + is not drawn. */
     addHidden?: boolean;
     onFiles: (files: File[]) => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
-    onRetryAttachment: (video: PendingVideo) => void;
+    onRetryAttachment: (upload: PendingAttachment) => void;
     /** Voice: the microphone, and while a take runs, its line, Cancel and Stop. */
     voice?: {
       state: VoiceCaptureState;
@@ -289,9 +289,18 @@
 
   /** The box morphs between its shapes (one line, two rows, an ask) rather than jumping: its
    *  height, the words and every control are read before the change and eased from there to
-   *  where they land, over one duration. */
+   *  where they land, over one duration.
+   *
+   *  The box's height is layout, which waits for a busy page, and a transform is not. So nothing
+   *  counts on the two keeping time: `data-moving` lays everything out from the edge it belongs
+   *  to, and only the way left between two layouts is a transform. Growing words hang from the
+   *  top edge, over a controls' row that stands on the bottom one. When something arrives above
+   *  the words (a file, an ask) or an ask leaves, everything stands on the bottom edge.
+   *  A box held at an earlier height can have room to spare under its controls. Its edges stay
+   *  where they are, so everything in it moves in the layout it rests in: one line on the
+   *  middle of the box, two rows from its top edge. */
   let movingShape = "";
-  let morphFrom: number | null = null;
+  let morphFrom: DOMRect | null = null;
   let moversFrom = new Map<Element, DOMRect>();
   function movers(frame: HTMLElement): HTMLElement[] {
     const foot = frame.querySelector<HTMLElement>(":scope > .chat-foot");
@@ -306,7 +315,7 @@
     compact; asking; askKey;
     untrack(() => {
       const frame = box?.isConnected ? box : null;
-      morphFrom = frame?.getBoundingClientRect().height ?? null;
+      morphFrom = frame?.getBoundingClientRect() ?? null;
       moversFrom = new Map(frame === null ? [] : movers(frame).map((element) => [element, element.getBoundingClientRect()]));
     });
   });
@@ -314,6 +323,7 @@
     compact; asking; askKey;
     untrack(() => {
       const askArrived = asking && !askedBefore;
+      const standing = asking !== askedBefore || (!asking && !compact && attachments.length > 0);
       askedBefore = asking;
       const frame = box;
       const from = morphFrom;
@@ -322,25 +332,33 @@
       moversFrom = new Map();
       resizeWritingArea();
       if (frame === null || from === null || !frame.isConnected) return;
-      if (asking && !animateAsk) return;
+      if (asking && !animateAsk) { delete frame.dataset.moving; return; }
       if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
       // The box and everything in it move on the move timing, from where each one is now,
       // so a change halfway turns around.
       frame.style.overflow = "clip";
+      delete frame.dataset.moving;
       for (const element of [frame, ...movers(frame)]) hold(element);
-      const to = frame.getBoundingClientRect().height;
-      const plays = [move(frame, { height: to }, "move", { from: { height: from } }).finished];
-      for (const element of movers(frame)) {
+      const heldTall = held !== null && frame.getBoundingClientRect().height <= held.box + 0.5;
+      if (!heldTall) frame.dataset.moving = standing ? "bottom" : "top";
+      // Read where everything lands before the box goes back to its old height.
+      const to = frame.getBoundingClientRect();
+      const landing = movers(frame).map((element) => ({ element, after: element.getBoundingClientRect() }));
+      const plays = [move(frame, { height: to.height }, "move", { from: { height: from.height } }).finished];
+      for (const { element, after } of landing) {
         const before = rects.get(element);
         if (before === undefined) continue;
-        const after = element.getBoundingClientRect();
-        const x = before.left - after.left;
-        const y = before.top - after.top;
+        // An empty field has no words to carry: its placeholder comes where it belongs.
+        const carried = element !== input || displayedText !== "";
+        const line = (rect: DOMRect) => heldTall && compact ? (rect.top + rect.bottom) / 2
+          : heldTall || (element === input && !compact && !standing) ? rect.top : rect.bottom;
+        const x = carried ? before.left - after.left : 0;
+        const y = carried ? before.top - line(from) - (after.top - line(to)) : 0;
         if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5 || isMoving(element)) plays.push(move(element, { x: 0, y: 0 }, "move", { from: { x, y } }).finished);
       }
       const shape = askKey + String(compact) + String(asking);
       movingShape = shape;
-      void Promise.all(plays).then(() => { if (movingShape === shape) frame.style.removeProperty("overflow"); });
+      void Promise.all(plays).then(() => { if (movingShape === shape) { frame.style.removeProperty("overflow"); delete frame.dataset.moving; } });
       if (askArrived && animateAsk) { const ask = frame.querySelector<HTMLElement>(".chat-ask"); if (ask) move(ask, { opacity: 1 }, "state", { from: { opacity: 0 } }); }
     });
   });
@@ -442,7 +460,7 @@
     </div>
   {/if}
   {#if sentText !== null && sentAttachmentNames.length}<div class="sending-attachments" aria-label="Attachments being sent">{#each sentAttachmentNames as name}<span>{name}</span>{/each}</div>{/if}
-  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} videoProgress={attachmentProgress}
+  <ComposerAttachments {attachments} inputDisabled={disabled || attachmentsDisabled} uploadProgress={attachmentProgress}
     onChooseAgain={() => fileInput?.click()}
     onRetry={onRetryAttachment}
     onRemove={onRemoveAttachment}
@@ -820,6 +838,21 @@
   :global(.chat-ask-send.on .chat-ask-send-round) { background: var(--cv-send-fill); color: var(--cv-send-ink); }
   :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
   :global(.chat-ask-send-round svg) { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* --- between two shapes ---------------------------------------------------------------------- */
+  /* While the box's height moves, what is in it stands on its own edge (see the move above).
+     Controls lie over growing words until there is a row for each, so they cover them. */
+  .chat-box[data-moving="top"]:not(.is-compact) > :is(.chat-ta, .chat-voice-line) { margin-block-end: calc(var(--cv-s1) + 32px); }
+  .chat-box[data-moving="top"]:not(.is-compact) > .chat-foot { position: absolute; inset: auto var(--cv-s1) var(--cv-s1); width: auto; }
+  .chat-box[data-moving="top"].has-ask:not(.is-compact) > :is(.chat-ta, .chat-voice-line) { margin-block-end: calc(var(--cv-s2) + 32px); }
+  .chat-box[data-moving="top"].has-ask:not(.is-compact) > .chat-foot { inset: auto var(--cv-s2) var(--cv-s2); }
+  .chat-box[data-moving="top"]:not(.is-compact) > .chat-foot > :global(:is(.chat-add, .chat-submit, .chat-voice-x, .chat-voice-go, [data-conversation-model-picker])) { background: var(--cv-surface); box-shadow: 0 0 0 var(--cv-s1) var(--cv-surface); }
+  .chat-box[data-moving].is-compact:not(.has-ask) { align-items: flex-end; }
+  .chat-box[data-moving].is-compact:not(.has-ask) > .chat-ta { margin-block: var(--cv-s1); }
+  .chat-box[data-moving="top"].is-compact.has-ask { align-content: space-between; }
+  /* The catalog opens over the box, and the box clips while it moves. */
+  .chat-box[data-moving] :global(.chat-menu) { visibility: hidden; }
+  .chat-box[data-moving="bottom"] { align-content: flex-end; justify-content: flex-end; }
 
   /* --- popovers -------------------------------------------------------------------------------- */
   /* The add menu and the model and delivery pickers float in the top layer from their own

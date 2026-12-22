@@ -4,6 +4,8 @@ import {
   isSafeConversationFileName
 } from "./conversation/pendingFiles";
 import type { AppPreview } from "./appPreview";
+import { byteSizeText } from "./byteSize";
+import { isTicketId } from "./ticketId";
 
 export type ViewerTarget = ManagedFileTarget | AppPreview;
 
@@ -84,7 +86,6 @@ const CONVERSATION_KIND_BY_EXTENSION = new Map<string, FilePreviewKind>([
   ["jsonl", "text"]
 ]);
 const KINDS_RENDERED_FROM_URL = new Set<FilePreviewKind>(["image", "video", "audio"]);
-const TICKET_ID_RE = /^t_[a-z0-9]+$/;
 const RESIDUAL_UNSAFE_RE = /%(?:25|2e|2f|5c)/i;
 const MAX_MARKDOWN_EMBED_DEPTH = 2;
 
@@ -153,7 +154,7 @@ export function boundedConversationTextPreview(text: string): string {
   const visible = new TextDecoder().decode(
     encoded.subarray(0, MAX_CONVERSATION_TEXT_PREVIEW_BYTES)
   );
-  return `${visible}\n\n[Preview truncated after 256 KiB. Download the file to read the rest.]`;
+  return `${visible}\n\n[Preview truncated after ${byteSizeText(MAX_CONVERSATION_TEXT_PREVIEW_BYTES)}. Download the file to read the rest.]`;
 }
 
 /** A durable Conversation file URL or the exact data URL of an outgoing file. */
@@ -211,7 +212,7 @@ export function ticketFileTarget(
   ticketId: string,
   path: string
 ): Extract<FilePreviewTarget, { kind: "ticket-file" }> | null {
-  if (!TICKET_ID_RE.test(ticketId) || !safeManagedPath(path)) return null;
+  if (!isTicketId(ticketId) || !safeManagedPath(path)) return null;
   return { kind: "ticket-file", ticketId, path };
 }
 

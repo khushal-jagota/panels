@@ -34,9 +34,11 @@ Setup uses the host's time zone for attention and daily measures. To choose a di
 ```
 
 The command uses the official public releases. Anyone can download them without a GitHub login.
-It selects a publication from the trusted release workflow on `main`.
+It selects the latest server release by publication time and checks that it came from the trusted release workflow on `main`.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port.
+Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
+If the path exceeds that limit, choose a shorter `--root`.
 It starts only the new server and machine code.
 It checks the exact release health and an accepted machine connection before it reports its address.
 It refuses an existing `~/.local/bin/panels`, then writes a small command there that runs the installed app.
@@ -74,6 +76,44 @@ They restore the previously loaded auxiliary jobs after exact release health pas
 An update also supplies maintenance and watchdog jobs to older two-job homes, with the same login persistence choice.
 Foreign login links cause an error and remain unchanged.
 An auxiliary restart failure after accepted health does not restore the previous database.
+
+## Put Regular Staff on a Linux server
+
+A rented Linux x86_64 server with systemd can hold the home. One script does the install and
+step 4 below for you. Run it as root, or with sudo:
+
+```sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+```
+
+The server must run a Linux distribution that the release supports, today Debian 13 or
+Ubuntu 24.04. The script makes a `panels` user with lingering and installs the home as that
+user. It installs Tailscale with Tailscale's own script and runs
+`tailscale up`. Open the sign-in address that it prints, and sign in as the owner.
+The Tailscale login that adds the server becomes the allowed login. The server's Tailscale
+name becomes the origin. The script writes the three trusted ingress settings, restarts the
+home, checks that it refuses a loopback caller, and runs `tailscale serve`. If your tailnet has no HTTPS
+certificates yet, it prints an address to turn them on and waits. Add `-s -- --time-zone ZONE`
+after `sh` to choose the home's time zone.
+
+The script looks at the server before its first change. It changes nothing if a home is already
+there, also under another user, if port 8767 is in use, if Tailscale Serve already shares
+something at the same address, or if the server is too small. It needs 9 GB of free disk and
+2 GB of memory. If a setup did not finish, run the command again. It continues also after a lost
+connection or a stop during the install. A note in `/var/lib/regular-staff-setup` names the home
+that the setup made and its settings.
+
+In some cases the note does not fit the home. The script then says that a home is already there,
+and changes nothing. This happens if you changed the settings, installed the home again or turned
+Serve on yourself. It also happens if the server restarted, or the script was killed, between the
+install of the home and the note. Then finish by hand with "Reach the home from a different device" below.
+
+The desktop app does the same with the server's address and password, or with the Mac's own
+SSH key. It runs this script as a system job, shows each step, and signs out. It never saves
+the password. It remembers the server's host key at the first connection, and sends no password
+if the key changed. The server must join the same Tailscale account as the Mac.
+
+Make the first project with the Chief, because a terminal on the server is not the owner.
 
 ## After the install
 
@@ -126,15 +166,15 @@ Configure owner access before you start Serve. Until the settings take effect, t
 
    Set the allowed login to the exact Tailscale login for the owner.
 4. Restart the home. On Linux, run `systemctl --user restart com.panels.home.service` with your home service name. On Mac, use the stop and start steps below.
-5. Check that the owner-only endpoint below returns HTTP 403 on loopback. The empty request cannot create a machine.
+5. Check that the owner-only endpoint below answers `agent_forbidden` on loopback. The empty request cannot create a machine.
 
    ```sh
-   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
+   curl --silent --show-error \
      --header 'Content-Type: application/json' --data '{}' \
      http://127.0.0.1:8767/api/machines/join-command
    ```
 
-   Use your home port if it differs. If the result differs from 403, keep the route closed and check the settings.
+   Use your home port if it differs. If the answer has another code, such as `validation`, keep the route closed and check the settings.
 6. Run `tailscale serve --bg http://127.0.0.1:8767` with your home port. Check the origin with `tailscale serve status`.
 
 Open the HTTPS address on a different device signed in to the allowed login. See [authority](../../docs/authority.md) for what the login decides.

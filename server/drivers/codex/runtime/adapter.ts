@@ -260,7 +260,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   }
   async start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null; before_thread?: () => Promise<void> },
+    options: Parameters<B.BackendChild['start']>[1],
   ): Promise<void> {
     if (resolved_start.workspace_path_policy === WorkspacePathPolicy.executor_default)
       throw new B.BackendSpawnFailed('executor workspace requires native resolution');
@@ -308,7 +308,11 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         cwd: resolved_start.workspace_folder,
         model: resolved_start.model || undefined,
         ...CODEX_PERMISSION_DEFAULTS,
-        developerInstructions: resolved_start.role_materials?.role_text,
+        developerInstructions: options.notice
+          ? [resolved_start.role_materials?.role_text, options.notice.text]
+              .filter(Boolean)
+              .join('\n\n')
+          : resolved_start.role_materials?.role_text,
         // Codex pins the request effort when the thread starts or resumes. An effort sent only
         // with a turn reaches the model as a later note and leaves the pinned default in force.
         config: {
@@ -358,6 +362,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         );
       await this.publish_catalog();
       this.coordinator.start();
+      options.notice?.delivered();
     } catch (error) {
       await this.coordinator.close();
       await this.client.stop();

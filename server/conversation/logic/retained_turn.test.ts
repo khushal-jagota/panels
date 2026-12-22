@@ -114,6 +114,17 @@ it('the adopted turn comes back with its open asks', () => {
   );
   expect(running!.pending_user_input_questions).toEqual(new Map([['2:user_input:q', questions]]));
   expect(running!.user_input_provider_ids).toEqual(new Map([['2:user_input:q', 'q']]));
+  // An answer with an unknown fate leaves its question open. An answer that was saved closed it.
+  expect(running!.answering_request_ids).toEqual(new Set(['2:permission:b']));
+  const saved = {
+    ...fact(K.attempt, 'answer-1', 2, O.permission_answer, S.accepted),
+    provider_identity: 'b',
+  };
+  expect(
+    adopted_running_turn(TOKEN, [TURN, ANSWERING, saved], new Map(), {
+      executor_process_current: true,
+    })!.answering_request_ids,
+  ).toEqual(new Set());
   expect(running!.callbacks_revoked).toBe(false);
 });
 it('a turn nobody can answer takes no new asks', () => {

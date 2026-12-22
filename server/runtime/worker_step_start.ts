@@ -27,7 +27,7 @@ import {
 } from '../conversation/contracts.ts';
 import { text_message_content, type MessagePiece } from '../conversation/message_content.ts';
 import { MAX_CONVERSATION_IMAGE_BYTES } from '../conversation/file_validation.ts';
-import type { CheckedVideoUpload } from '../conversation/video_uploads/contracts.ts';
+import type { CheckedAttachmentUpload } from '../conversation/attachment_uploads/contracts.ts';
 import { decision_attachment_admission } from './decision_attachment_admission.ts';
 import {
   conversation_message_content,
@@ -35,7 +35,7 @@ import {
   type SentPiece,
 } from '../conversation/http.ts';
 import type { ConversationMessageFiles } from '../conversation/message_files.ts';
-import type { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import * as tickets_data from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
@@ -87,7 +87,7 @@ export interface WorkerStepStartOptions {
   /** Keeps the pictures and files that travel with a decision. */
   message_files?: ConversationMessageFiles;
   /** The existing upload owner pins and adopts files from accepted decisions. */
-  upload_service?: VideoUploadService;
+  upload_service?: AttachmentUploadService;
 }
 /**
  * What the opener's decision notes record about their decisions, for its prompt row. The record
@@ -140,6 +140,12 @@ function opener_outcome(fate: PromptDeliveryFate): step_attempts.StepOpenerOutco
   if (fate instanceof PromptDeliveryStarted || fate instanceof PromptDeliveryInjected)
     return { kind: 'delivered' };
   return { kind: 'accepted' };
+}
+/** The last failure logged for each Ticket. The same one is not logged again until a start. */
+const logged_failures = new Map<string, string>();
+function log_failure(ticket_id: string, failure: string, ...line: unknown[]): void {
+  if (logged_failures.get(ticket_id) !== failure) console.error(...line);
+  logged_failures.set(ticket_id, failure);
 }
 export async function start_ready_worker_step(
   ticket_id: string,
@@ -243,16 +249,14 @@ async function _admitted_start_ready_worker_step(
         dispatch_admitted = starts.transfer(automatic_identity, request);
         automatic_identity = sender_message_id;
       }
-      const opener_not_sent = () =>
-        database.write((sql) => apply(sql, 'opener_not_sent', attempt_id, options.now()));
       if (!dispatch_admitted) {
-        opener_not_sent();
+        database.write((sql) => apply(sql, 'opener_not_sent', attempt_id, options.now()));
         return new WorkerStepStartResult({ started: false });
       }
       let fate: PromptDeliveryFate;
       let admitted = false;
       const feedback_identity_prefix = `${sender_message_id}|decision|`;
-      const upload_checks: CheckedVideoUpload[] = [];
+      const upload_checks: CheckedAttachmentUpload[] = [];
       const inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
       try {
         // The attempt's decision notes go first, each with the pictures and files its decide
@@ -303,7 +307,7 @@ async function _admitted_start_ready_worker_step(
               attachments.push(
                 ...(await conversation_message_content(options.message_files, sending_into, sent, {
                   sender_message_id: feedback_identity_prefix + row.decision_id,
-                  video_admission: decision_attachment_admission(
+                  attachment_admission: decision_attachment_admission(
                     options.upload_service,
                     ticket_id,
                     row.decision_id,
@@ -356,13 +360,20 @@ async function _admitted_start_ready_worker_step(
         for (const checked of upload_checks) options.upload_service!.finish(checked, 'uncertain');
         if (error instanceof ConversationStartAborted || is_shutdown_business_cancellation(error))
           throw error;
-        console.error(
+        log_failure(
+          ticket_id,
+          String(error),
           `worker step could not be started (ticket=${ticket_id} conversation=${conversation_id})`,
           error,
         );
         // Once admitted, the recipient ledger owns the opener and settles its outcome, which
         // reaches the step owner from there. Before admission, nothing was sent.
-        if (!admitted) opener_not_sent();
+        if (!admitted)
+          database.write((sql) =>
+            needs.settle_opener_or_wait(sql, ticket_id, options.now(), () =>
+              apply(sql, 'opener_not_sent', attempt_id, options.now()),
+            ),
+          );
         return new WorkerStepStartResult({ started: false });
       }
       if (starts && automatic_identity !== null) {
@@ -371,7 +382,9 @@ async function _admitted_start_ready_worker_step(
         else if (fate instanceof PromptDeliveryUncertain) starts.uncertain(automatic_identity);
       }
       if (fate instanceof PromptDeliveryRefused)
-        console.error(
+        log_failure(
+          ticket_id,
+          fate.refusal_reason,
           `worker step send was refused (ticket=${ticket_id} conversation=${conversation_id} reason=${fate.refusal_reason})`,
         );
       if (fate instanceof PromptDeliveryUncertain)
@@ -379,9 +392,13 @@ async function _admitted_start_ready_worker_step(
           `worker step delivery was uncertain (ticket=${ticket_id} conversation=${conversation_id})`,
         );
       database.write((sql) =>
-        apply(sql, 'opener_outcome', attempt_id, opener_outcome(fate), options.now()),
+        needs.settle_opener_or_wait(sql, ticket_id, options.now(), () =>
+          apply(sql, 'opener_outcome', attempt_id, opener_outcome(fate), options.now()),
+        ),
       );
-      return WorkerStepStartResult.from_delivery_fate(fate);
+      const result = WorkerStepStartResult.from_delivery_fate(fate);
+      if (result.started) logged_failures.delete(ticket_id);
+      return result;
     }, options.signal);
   } finally {
     if (starts && automatic_identity !== null && !automatic_sent)

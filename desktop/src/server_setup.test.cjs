@@ -1,0 +1,704 @@
+// The server's side of a setup is an SSH server and the lines of scripts/panels_server_setup.sh.
+// The SSH server here is the one that ssh2 includes. The script never runs in this file: a stub
+// answers in its place. The workflow "First server and machine installation" runs the real one.
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const { generateKeyPairSync, createHash } = require('node:crypto');
+const { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const net = require('node:net');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { after, test } = require('node:test');
+const { Server, utils } = require('ssh2');
+
+const build = process.env.PANELS_DESKTOP_TEST_BUILD;
+const { readSetupLine, safeTailscalePage } = require(join(build, 'server_setup_lines.js'));
+const { SERVER_SETUP_SENTENCES } = require(join(build, 'server_setup_results.js'));
+const { setUpServer } = require(join(build, 'server_setup.js'));
+const script = readFileSync(join(__dirname, '../../scripts/panels_server_setup.sh'), 'utf8');
+
+const PASSWORD = 'fictional-password';
+const ORIGIN = 'https://server.fictional.ts.net';
+const folder = mkdtempSync(join(tmpdir(), 'panels-server-setup-'));
+after(() => rmSync(folder, { recursive: true, force: true }));
+
+const hostKey = () =>
+  generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+    publicKeyEncoding: { type: 'pkcs1', format: 'pem' },
+  }).privateKey;
+const publicPart = (key) => utils.parseKey(key).getPublicSSH();
+const fingerprint = (key) =>
+  `SHA256:${createHash('sha256').update(publicPart(key)).digest('base64').replace(/=+$/, '')}`;
+const [firstKey, secondKey, thirdKey] = [hostKey(), hostKey(), hostKey()];
+
+// Stands in for this Mac's Tailscale: one person, whose other device is the server.
+const tailscale = join(folder, 'tailscale');
+writeFileSync(tailscale, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify({
+  BackendState: 'Running',
+  Self: { DNSName: 'mac.fictional.ts.net.', UserID: 1 },
+  Peer: {
+    a: { DNSName: 'server.fictional.ts.net.', UserID: 1 },
+    b: { DNSName: 'shared.other.ts.net.', UserID: 2 },
+  },
+  User: { 1: { LoginName: 'pat@example.com' } },
+  CurrentTailnet: { MagicDNSSuffix: 'fictional.ts.net' },
+})}\nEOF\n`);
+chmodSync(tailscale, 0o700);
+
+/** One SSH server on a free port. `authenticate` and `setup` say how it behaves. */
+async function server(t, { key = firstKey, authenticate, setup, uid = 0, stopped = '' }) {
+  const seen = { names: [], passwords: 0, commands: [], inputs: [] };
+  const sockets = new Set();
+  const make = (hostKeyNow) =>
+    new Server({ hostKeys: [hostKeyNow].flat() }, (client) => {
+      sockets.add(client._sock);
+      client.on('error', () => {});
+      client.on('authentication', (attempt) => {
+        if (attempt.method === 'none') seen.names.push(attempt.username);
+        if (attempt.method === 'password') seen.passwords += 1;
+        authenticate(attempt, client, seen);
+      });
+      client.on('session', (accept) =>
+        accept().on('exec', (acceptExec, _reject, { command }) => {
+          const channel = acceptExec();
+          const at = seen.commands.push(command) - 1;
+          seen.inputs[at] = '';
+          channel.on('data', (data) => (seen.inputs[at] += data));
+          channel.on('error', () => {});
+          const finish = (code) => { channel.exit(code); channel.end(); };
+          if (command.includes('mktemp')) {
+            channel.write(`welcome\nregular-staff-upload ${uid} /tmp/f\n`);
+            finish(0);
+          } else if (command === 'id -u') {
+            channel.write(`${uid}\n`);
+            finish(0);
+          } else if (command.includes('systemctl stop')) {
+            channel.once('end', () => { channel.write(stopped); finish(0); });
+          }
+          else setup?.(channel, finish, client);
+        }),
+      );
+    });
+  let listening = make(key);
+  await new Promise((done) => listening.listen(0, '127.0.0.1', done));
+  const { port } = listening.address();
+  const shut = () => new Promise((done) => {
+    for (const socket of sockets) socket.destroy();
+    listening.close(done);
+  });
+  t.after(shut);
+  return {
+    port,
+    seen,
+    async changeKey(next) {
+      await shut();
+      listening = make(next);
+      await new Promise((done) => listening.listen(port, '127.0.0.1', done));
+    },
+  };
+}
+
+let lists = 0;
+const freshFile = () => join(folder, `servers-${(lists += 1)}.json`);
+async function setUp(port, more = {}, signal) {
+  const events = [];
+  const request = Object.defineProperties({
+    host: '127.0.0.1', port, password: PASSWORD, script: 'echo never run', tailscaleCommand: [tailscale],
+    serversFile: freshFile(), knownHostsFile: join(folder, 'absent'),
+  }, Object.getOwnPropertyDescriptors(more));
+  const result = await setUpServer(request, (event) => { events.push(event); more.onEvent?.(event); }, signal);
+  // Every result has a sentence, and no result, event or file carries the password.
+  assert.ok(result.sentence);
+  assert.ok(!JSON.stringify([result, events]).includes(PASSWORD));
+  if (existsSync(request.serversFile)) assert.ok(!readFileSync(request.serversFile, 'utf8').includes(PASSWORD));
+  return { result, events, request };
+}
+const keepEnvironment = () => {
+  const before = { HOME: process.env.HOME, SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK };
+  return () => {
+    for (const [name, value] of Object.entries(before))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  };
+};
+const takesPassword = (attempt) =>
+  attempt.method === 'password' && attempt.password === PASSWORD ? attempt.accept() : attempt.reject(['password']);
+const succeeds = (channel, finish) => { channel.write(`regular-staff-setup done ${ORIGIN}\n`); finish(0); };
+
+test('the app understands every line and every refusal of the setup script', () => {
+  const steps = [...script.matchAll(/^.*\breport step (\S+)$/gm)].map((match) => match[1]);
+  const addresses = [...script.matchAll(/^\s*wait_for_address (\S+) /gm)].map((match) => match[1]);
+  assert.deepEqual(steps, ['checking', 'installing', 'tailscale', 'serve']);
+  assert.deepEqual([...new Set(addresses)], ['sign-in', 'https']);
+  assert.match(script, /report open "\$1" "\$address"/);
+  assert.match(script, /echo "open \$1 \$address"/);
+  assert.match(script, /(report|leave_result) done "\$origin"/);
+  assert.match(script, /report home "\$\{account#ok \}"/);
+  for (const step of steps)
+    assert.deepEqual(readSetupLine(`regular-staff-setup step ${step}`), { kind: 'step', step });
+  for (const purpose of addresses)
+    assert.deepEqual(readSetupLine(`regular-staff-setup open ${purpose} https://login.example/a/1`), {
+      kind: 'open', purpose, address: 'https://login.example/a/1',
+    });
+  for (const kind of ['home', 'done'])
+    assert.deepEqual(readSetupLine(`regular-staff-setup ${kind} ${ORIGIN}`), { kind, origin: ORIGIN });
+  assert.deepEqual(readSetupLine('Make the panels user.'), { kind: 'output', line: 'Make the panels user.' });
+  const refusals = [...script.matchAll(/(?:\bfail|leave_result refused) ([a-z][a-z-]+) "/g)].map((match) => match[1]);
+  assert.ok(refusals.length > 20);
+  for (const name of refusals) {
+    assert.ok(Object.hasOwn(SERVER_SETUP_SENTENCES, name), name);
+    assert.deepEqual(readSetupLine(`regular-staff-setup refused ${name} In words.`), {
+      kind: 'refused', name, sentence: 'In words.',
+    });
+  }
+});
+
+test('a first server is remembered before the password goes out, and split lines arrive whole', async (t) => {
+  const serversFile = freshFile();
+  let savedInTime;
+  const { port, seen } = await server(t, {
+    uid: 1000,
+    authenticate: (attempt) => {
+      if (attempt.method === 'password') savedInTime = existsSync(serversFile);
+      takesPassword(attempt);
+    },
+    setup: (channel, finish) => {
+      const bytes = Buffer.from(
+        'Größe ✓\nregular-staff-setup open sign-in https://login.tailscale.com/a/1\nregular-staff-setup done ' + ORIGIN,
+      );
+      const next = (at) => {
+        if (at >= bytes.length) return finish(0);
+        channel.write(bytes.subarray(at, at + 5));
+        setImmediate(next, at + 5);
+      };
+      // Like sudo, go on only after the password.
+      channel.once('data', () => next(0));
+    },
+  });
+  const { result, events } = await setUp(port, { serversFile, timeZone: 'Europe/Berlin' });
+  assert.equal(result.name, 'done');
+  assert.equal(result.origin, ORIGIN);
+  assert.equal(savedInTime, true);
+  assert.deepEqual(events.filter((event) => event.kind !== 'step'), [
+    { kind: 'output', line: 'Größe ✓' },
+    { kind: 'open', purpose: 'sign-in', address: 'https://login.tailscale.com/a/1' },
+  ]);
+  // The password goes to sudo on stdin. No command carries it.
+  assert.ok(!seen.commands.join('\n').includes(PASSWORD));
+  assert.equal(seen.inputs.at(-1), `${PASSWORD}\n`);
+  assert.match(seen.commands[1], /sudo -S -p '' sh '\/tmp\/f' --detach '--owner-login' 'pat@example.com' '--tailnet' 'fictional.ts.net' '--time-zone' 'Europe\/Berlin'/);
+});
+
+test('a changed key never gets the password until the person accepts exactly that key', async (t) => {
+  const { port, seen, changeKey } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  const serversFile = freshFile();
+  assert.equal((await setUp(port, { serversFile })).result.name, 'done');
+
+  await changeKey(secondKey);
+  seen.names.length = seen.passwords = 0;
+  const { result } = await setUp(port, { serversFile });
+  assert.equal(result.name, 'changed-key');
+  assert.deepEqual(result.key, { address: `[127.0.0.1]:${port}`, fingerprint: fingerprint(secondKey) });
+
+  // A third key between the question and the answer, and an answer about another address.
+  await changeKey(thirdKey);
+  const third = (await setUp(port, { serversFile, acceptedKey: result.key })).result;
+  assert.equal(third.name, 'changed-key');
+  assert.equal(third.key.fingerprint, fingerprint(thirdKey));
+  const elsewhere = { ...third.key, address: 'other.example' };
+  assert.equal((await setUp(port, { serversFile, acceptedKey: elsewhere })).result.name, 'changed-key');
+  assert.deepEqual(seen.names, []);
+  assert.equal(seen.passwords, 0);
+
+  assert.equal((await setUp(port, { serversFile, acceptedKey: third.key })).result.name, 'done');
+  assert.equal((await setUp(port, { serversFile })).result.name, 'done');
+});
+
+test("the Mac's known_hosts decides about a server that the app does not know, and stays unchanged", async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  const known = (key, marker = '') =>
+    `# a comment\n${marker}[127.0.0.1]:${port} ssh-rsa ${publicPart(key).toString('base64')} pat@mac\n`;
+  const knownHostsFile = join(folder, 'known_hosts');
+  const attempt = async (text, more) => {
+    writeFileSync(knownHostsFile, text);
+    const { result } = await setUp(port, { knownHostsFile, ...more });
+    assert.equal(readFileSync(knownHostsFile, 'utf8'), text);
+    return result;
+  };
+  const changed = await attempt(known(secondKey));
+  assert.equal(changed.name, 'changed-key');
+  assert.equal((await attempt(known(firstKey, '@revoked '))).name, 'changed-key');
+  assert.equal(seen.passwords, 0);
+  assert.equal((await attempt(known(firstKey))).name, 'done');
+  // The accepted key wins over the old line, also on the next try.
+  const serversFile = freshFile();
+  assert.equal((await attempt(known(secondKey), { serversFile, acceptedKey: changed.key })).name, 'done');
+  assert.equal((await attempt(known(secondKey), { serversFile })).name, 'done');
+});
+
+test('a list of keys that cannot be read or saved stops the setup without the password', async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  const damaged = freshFile();
+  writeFileSync(damaged, '{');
+  assert.equal((await setUp(port, { serversFile: damaged })).result.name, 'stopped');
+  assert.equal((await setUp(port, { serversFile: join(tailscale, 'keys.json') })).result.name, 'stopped');
+  assert.equal(seen.passwords, 0);
+});
+
+test('a wrong password goes out once for each name, and then has its own result', async (t) => {
+  const { port, seen } = await server(t, {
+    authenticate: (attempt) => attempt.reject(['publickey', 'password', 'keyboard-interactive']),
+  });
+  assert.equal((await setUp(port)).result.name, 'wrong-password');
+  assert.deepEqual(seen.names, ['root', 'ubuntu', 'debian']);
+  assert.equal(seen.passwords, 3);
+});
+
+test('the second name can sign in, and a server that then blocks this Mac means a wrong password', async (t) => {
+  const second = await server(t, {
+    authenticate: (attempt) => (attempt.username === 'ubuntu' ? takesPassword(attempt) : attempt.reject(['password'])),
+    setup: succeeds,
+  });
+  assert.equal((await setUp(second.port)).result.name, 'done');
+  assert.deepEqual(second.seen.names, ['root', 'ubuntu']);
+  const blocks = await server(t, {
+    authenticate: (attempt, client) =>
+      attempt.username === 'root' ? attempt.reject(['password']) : client._sock.destroy(),
+  });
+  assert.equal((await setUp(blocks.port)).result.name, 'wrong-password');
+});
+
+test('a server without password sign-in ends at the first name', async (t) => {
+  const { port, seen } = await server(t, { authenticate: (attempt) => attempt.reject(['publickey']) });
+  assert.equal((await setUp(port)).result.name, 'no-password-sign-in');
+  assert.deepEqual(seen.names, ['root']);
+});
+
+test('only one hidden password prompt gets an answer', async (t) => {
+  const ask = async (rounds) => {
+    const answers = [];
+    const { port } = await server(t, {
+      authenticate: (attempt) => {
+        if (attempt.method !== 'keyboard-interactive') return attempt.reject(['keyboard-interactive']);
+        const next = (round) =>
+          round === rounds.length
+            ? attempt.accept()
+            : attempt.prompt(rounds[round], (given) => { answers.push(...given); next(round + 1); });
+        next(0);
+      },
+      setup: succeeds,
+    });
+    return { name: (await setUp(port)).result.name, answers };
+  };
+  const hidden = (prompt) => ({ prompt, echo: false });
+  assert.deepEqual(await ask([[hidden('Password: ')]]), { name: 'done', answers: [PASSWORD] });
+  for (const prompts of [
+    [{ prompt: 'Password: ', echo: true }],
+    [hidden('Verification code: ')],
+    [hidden('One-time password (OATH) for `root\': ')],
+    [hidden('Password: '), hidden('Token: ')],
+  ])
+    assert.deepEqual(await ask([prompts]), { name: 'no-password-sign-in', answers: [] });
+  assert.deepEqual(await ask([[hidden('Password: ')], [hidden('Verification code: ')]]), {
+    name: 'no-password-sign-in', answers: [PASSWORD],
+  });
+  assert.deepEqual(await ask([[hidden('Password: ')], [hidden('New password: ')]]), {
+    name: 'password-expired', answers: [PASSWORD],
+  });
+});
+
+test('a second factor and a password that must change have their own results', async (t) => {
+  const partial = await server(t, {
+    authenticate: (attempt) =>
+      attempt.method === 'password' ? attempt.reject(['keyboard-interactive'], true) : attempt.reject(['password']),
+  });
+  assert.equal((await setUp(partial.port)).result.name, 'no-password-sign-in');
+  const expired = await server(t, {
+    authenticate: (attempt) =>
+      attempt.method === 'password' ? attempt.requestChange('Change it', () => {}) : attempt.reject(['password']),
+  });
+  assert.equal((await setUp(expired.port)).result.name, 'password-expired');
+});
+
+test('sign-in ends when the server closes early, reports two errors, or never answers', async (t) => {
+  const closes = await server(t, { authenticate: (_attempt, client) => client._sock.end() });
+  assert.equal((await setUp(closes.port)).result.name, 'connection-lost');
+  // Before this test's fix, the second error had no listener and ended the process.
+  const twice = await server(t, {
+    authenticate: (_attempt, client) => {
+      client._protocol.disconnect(2);
+      setTimeout(() => client._sock.resetAndDestroy(), 5);
+    },
+  });
+  assert.equal((await setUp(twice.port)).result.name, 'connection-lost');
+  await new Promise((done) => setTimeout(done, 50));
+  assert.equal((await setUp(1)).result.name, 'unreachable');
+});
+
+test('sign-in ends when a server accepts the connection and then stays silent', async (t) => {
+  const silent = net.createServer((socket) => { t.after(() => socket.destroy()); arrived(); });
+  let arrived;
+  const connected = new Promise((done) => (arrived = done));
+  await new Promise((done) => silent.listen(0, '127.0.0.1', done));
+  t.after(() => silent.close());
+  // The real limit is 30 seconds, so the clock moves instead of the test.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ended = setUp(silent.address().port);
+  await connected;
+  t.mock.timers.tick(30_000);
+  assert.equal((await ended).result.name, 'unreachable');
+});
+
+test('a lost connection, a refusal and a failure of sudo are different results', async (t) => {
+  const outcome = async (setup, uid) => {
+    const { port } = await server(t, { authenticate: takesPassword, setup, uid });
+    return (await setUp(port)).result;
+  };
+  assert.equal((await outcome((_channel, _finish, client) => client._sock.destroy())).name, 'connection-lost');
+  const old = 'This server runs Ubuntu 22.04. Regular Staff needs Debian 13 or Ubuntu 24.04.';
+  const unsupported = await outcome((channel, finish) => {
+    channel.write(`regular-staff-setup refused unsupported ${old}\n`);
+    finish(1);
+  });
+  assert.deepEqual([unsupported.name, unsupported.sentence], ['unsupported', old]);
+  const sudo = await outcome((channel, finish) => {
+    channel.stderr.write('ubuntu is not in the sudoers file.\n');
+    finish(1);
+  }, 1000);
+  assert.equal(sudo.name, 'not-an-administrator');
+  const home = (origin) => outcome((channel, finish) => {
+    channel.write(`regular-staff-setup home ${origin}\nregular-staff-setup refused home-exists There.\n`);
+    finish(1);
+  });
+  assert.equal((await home(ORIGIN)).origin, ORIGIN);
+  const foreign = await home('https://evil.example');
+  assert.deepEqual([foreign.name, foreign.origin], ['home-exists', undefined]);
+});
+
+test('an unsafe address never reaches the screen and stops the work on the server', async (t) => {
+  for (const address of [
+    'http://login.tailscale.com/a/1', 'https://evil.example/a/1', 'https://login.tailscale.com@evil.example/',
+    'https://login.tailscale.com.evil.example/', 'https://login.tailscale.com:8443/', 'javascript:alert(1)', 'nonsense',
+  ])
+    assert.equal(safeTailscalePage(address), undefined, address);
+  assert.equal(safeTailscalePage('https://login.tailscale.com/a/1'), 'https://login.tailscale.com/a/1');
+  assert.equal(safeTailscalePage('https://login.tailscale.com/a/1', 'https://head.example'), undefined);
+  assert.equal(safeTailscalePage('https://head.example/register/1', 'https://head.example'), 'https://head.example/register/1');
+
+  const { port, seen } = await server(t, {
+    authenticate: takesPassword,
+    setup: (channel) => channel.write('regular-staff-setup open sign-in https://evil.example/a/1\n'),
+  });
+  const { result, events } = await setUp(port);
+  assert.equal(result.name, 'unsafe-address');
+  assert.ok(!events.some((event) => event.kind === 'open'));
+  assert.match(seen.commands.at(-1), /systemctl stop/);
+});
+
+test('cancel ends each step, and also stops the work on the server', async (t) => {
+  const cancelAt = async (authenticate, setup) => {
+    const cancel = new AbortController();
+    const { port, seen } = await server(t, {
+      authenticate: (attempt) => authenticate(attempt, cancel),
+      setup: (channel) => setup(channel, cancel),
+    });
+    return { name: (await setUp(port, {}, cancel.signal)).result.name, seen };
+  };
+  assert.equal((await setUp(1, {}, AbortSignal.abort())).result.name, 'canceled');
+  const signingIn = await cancelAt((_attempt, cancel) => cancel.abort());
+  assert.equal(signingIn.name, 'canceled');
+  assert.deepEqual(signingIn.seen.commands, []);
+  const running = await cancelAt(takesPassword, (channel, cancel) => {
+    channel.write('regular-staff-setup step installing\n');
+    setTimeout(() => cancel.abort(), 20);
+  });
+  assert.equal(running.name, 'canceled');
+  assert.match(running.seen.commands.at(-1), /start\.lock[^]*systemctl stop --no-block regular-staff-setup\.service/);
+});
+
+test('a cancel that cannot reach the server says that the work may go on', async (t) => {
+  const cancel = new AbortController();
+  const { port } = await server(t, {
+    authenticate: takesPassword,
+    setup: (_channel, _finish, client) => { cancel.abort(); client._sock.destroy(); },
+  });
+  assert.equal((await setUp(port, {}, cancel.signal)).result.name, 'still-running');
+});
+
+test('no password goes out while this Mac has no Tailscale', async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  assert.equal((await setUp(port, { tailscaleCommand: ['/bin/false'] })).result.name, 'no-tailscale');
+  assert.deepEqual(seen.names, []);
+});
+
+test("without a password, the Mac's own key signs in, or has its own refusal", async (t) => {
+  t.after(keepEnvironment());
+  delete process.env.SSH_AUTH_SOCK;
+  process.env.HOME = folder;
+  mkdirSync(join(folder, '.ssh'), { recursive: true });
+  writeFileSync(join(folder, '.ssh/id_rsa'), secondKey, { mode: 0o600 });
+  let accepted = publicPart(secondKey);
+  const { port, seen } = await server(t, {
+    authenticate: (attempt) =>
+      attempt.method === 'publickey' && attempt.username === 'ubuntu' && attempt.key.data.equals(accepted)
+        ? attempt.accept()
+        : attempt.reject(['publickey']),
+    setup: succeeds,
+  });
+  assert.equal((await setUp(port, { password: undefined })).result.name, 'done');
+  assert.deepEqual(seen.names, ['root', 'ubuntu']);
+  accepted = publicPart(thirdKey);
+  assert.equal((await setUp(port, { password: undefined })).result.name, 'key-refused');
+});
+
+/** A request that cancels while its script goes to the server. */
+const cancelsInUpload = (more = {}) => {
+  const cancel = new AbortController();
+  return [{ ...more, get script() { cancel.abort(); return 'echo never run'; } }, cancel.signal];
+};
+
+test('a cancel during the upload stops the job that an earlier try left behind, and no other job', async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, uid: 1000 });
+  const [more, signal] = cancelsInUpload({ timeZone: "Europe/O'Brien" });
+  assert.equal((await setUp(port, more, signal)).result.name, 'canceled');
+  const stop = seen.commands.at(-1);
+  assert.match(stop, /systemctl stop --no-block/);
+  // The job belongs to this request only if it has the same options.
+  assert.match(stop, /options/);
+  for (const option of ['--owner-login', 'pat@example.com', '--tailnet', 'fictional.ts.net', '--time-zone'])
+    assert.ok(stop.includes(option), option);
+  assert.equal(seen.inputs.at(-1), `${PASSWORD}\n`);
+});
+
+test('a cancel before the sign-in says that the work may go on after a lost connection', async (t) => {
+  let setup = (_channel, _finish, client) => client._sock.destroy();
+  const { port } = await server(t, { authenticate: takesPassword, setup: (...all) => setup(...all) });
+  const serversFile = freshFile();
+  const cancelEarly = async () => (await setUp(port, { serversFile }, AbortSignal.abort())).result.name;
+  assert.equal(await cancelEarly(), 'canceled');
+  assert.equal((await setUp(port, { serversFile })).result.name, 'connection-lost');
+  assert.equal(await cancelEarly(), 'still-running');
+  setup = succeeds;
+  assert.equal((await setUp(port, { serversFile })).result.name, 'done');
+  assert.equal(await cancelEarly(), 'canceled');
+  // No job works longer than its own limit, so an old memory of one says nothing.
+  setup = (_channel, _finish, client) => client._sock.destroy();
+  assert.equal((await setUp(port, { serversFile })).result.name, 'connection-lost');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 3 * 60 * 60_000 });
+  assert.equal(await cancelEarly(), 'canceled');
+});
+
+test('a cancel does not deny an earlier job of this Mac that still works with other options', async (t) => {
+  const { port } = await server(t, {
+    authenticate: takesPassword, stopped: 'other\n', setup: (_channel, _finish, client) => client._sock.destroy(),
+  });
+  const serversFile = freshFile();
+  const cancel = async () => (await setUp(port, ...cancelsInUpload({ serversFile }))).result.name;
+  assert.equal(await cancel(), 'canceled', "somebody else's job");
+  assert.equal((await setUp(port, { serversFile, timeZone: 'Europe/Paris' })).result.name, 'connection-lost');
+  assert.equal(await cancel(), 'still-running');
+  assert.equal(await cancel(), 'still-running');
+});
+
+test('the stop reports a home that became ready, and never one that is gone', async (t) => {
+  // The stop itself runs here, in a folder of its own and with a stand-in for each system command.
+  const { port, seen } = await server(t, { authenticate: takesPassword });
+  await setUp(port, ...cancelsInUpload());
+  const place = mkdtempSync(join(folder, 'stop-'));
+  const [run, bin, home] = ['run', 'bin', 'home'].map((name) => join(place, name));
+  for (const path of [run, bin, join(home, '.local/share/panels-home')]) mkdirSync(path, { recursive: true });
+  const stand = (name, text) => writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o700 });
+  stand('flock', 'exit 0');
+  stand('sleep', 'exit 0');
+  stand('getent', `echo "panels:x:1:1::${home}:/bin/sh"`);
+  stand('systemctl', `case "$1" in show) cat ${place}/state ;; stop) . ${place}/on-stop ;; esac`);
+  const command = seen.commands.at(-1).replace('/run/regular-staff-setup', run);
+  assert.ok(command.includes(`cd ${run} `) && !command.includes('/run/regular-staff-setup'));
+  const options = ['--owner-login', 'pat@example.com', '--tailnet', 'fictional.ts.net'].join('\n');
+  const done = `regular-staff-setup done ${ORIGIN}\n`;
+  const stop = ({ state, onStop = 'exit 9', result = '', saved = options }) => {
+    writeFileSync(join(place, 'state'), `${state}\n`);
+    writeFileSync(join(place, 'on-stop'), `${onStop}\n`);
+    writeFileSync(join(run, 'options'), `${saved}\n`);
+    writeFileSync(join(run, 'result'), result);
+    const { status, stdout } = spawnSync('/bin/sh', ['-c', command], {
+      encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin` },
+    });
+    return [status, stdout];
+  };
+  const ends = `echo inactive >${place}/state; printf '${done.trim()}\\n' >${run}/result`;
+  assert.deepEqual(stop({ state: 'active', onStop: ends }), [0, done], 'it reported a ready home at its end');
+  assert.deepEqual(stop({ state: 'active', onStop: `${ends}; exit 5` }), [0, done], 'it ended just before the stop');
+  assert.equal(stop({ state: 'active', onStop: 'exit 1' })[0], 1, 'the stop failed');
+  assert.deepEqual(stop({ state: 'active', saved: 'another' }), [0, 'other\n']);
+  assert.deepEqual(stop({ state: 'inactive', saved: 'another', result: done }), [0, ''], 'the other job ended');
+  assert.deepEqual(stop({ state: 'inactive', result: done }), [0, done]);
+  rmSync(join(home, '.local'), { recursive: true });
+  assert.deepEqual(stop({ state: 'inactive', result: done }), [0, ''], 'the home is gone');
+});
+
+test('a key file that cannot be read has a result, also when the server refuses the connection', async (t) => {
+  t.after(keepEnvironment());
+  process.env.HOME = mkdtempSync(join(folder, 'home-'));
+  mkdirSync(join(process.env.HOME, '.ssh/id_rsa'), { recursive: true });
+  assert.equal((await setUp(1, { password: undefined })).result.name, 'stopped');
+  // An error that nobody listens for ends the process in this time.
+  await new Promise((done) => setTimeout(done, 100));
+});
+
+test('a server that ignores the end of a connection does not keep it open', async (t) => {
+  const { port } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  // Between the two, a relay that hears the end of the app's side and never ends its own.
+  let ended;
+  const appEnded = new Promise((done) => (ended = done));
+  const relay = net.createServer({ allowHalfOpen: true }, (socket) => {
+    const onward = net.connect(port, '127.0.0.1');
+    onward.on('error', () => {});
+    onward.on('data', (data) => socket.write(data));
+    socket.on('data', (data) => onward.write(data));
+    socket.on('end', () => ended(socket));
+    t.after(() => { socket.destroy(); onward.destroy(); });
+  });
+  await new Promise((done) => relay.listen(0, '127.0.0.1', done));
+  t.after(() => relay.close());
+  assert.equal((await setUp(relay.address().port)).result.name, 'done');
+  const socket = await appEnded;
+  await new Promise((done) => setTimeout(done, 2_500));
+  // Only a closed socket answers a write with a reset.
+  const reset = new Promise((done) => { socket.once('error', () => done(true)); setTimeout(done, 1_000, false); });
+  socket.write('x');
+  setTimeout(() => socket.destroyed || socket.write('x'), 100);
+  assert.equal(await reset, true);
+});
+
+test('a damaged connection ends the run, also if the server never closes it', async (t) => {
+  const { port } = await server(t, {
+    authenticate: takesPassword,
+    setup: (_channel, _finish, client) => {
+      client._sock.on('end', () => {});
+      client._sock.allowHalfOpen = true;
+      client._sock.write(Buffer.alloc(64, 1)); // Not a packet of this connection.
+    },
+  });
+  const limit = new Promise((done) => setTimeout(done, 5_000, 'never ended').unref());
+  const name = await Promise.race([setUp(port).then(({ result }) => result.name), limit]);
+  assert.equal(name, 'connection-lost');
+});
+
+test('an accepted key refuses every other key, also for a server that nobody knows', async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  const acceptedKey = { address: `[127.0.0.1]:${port}`, fingerprint: fingerprint(secondKey) };
+  const { result } = await setUp(port, { acceptedKey });
+  assert.equal(result.name, 'changed-key');
+  assert.equal(result.key.fingerprint, fingerprint(firstKey));
+  assert.equal(seen.passwords, 0);
+});
+
+test('an indented line of known_hosts counts like any other', async (t) => {
+  const { port, seen } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  const knownHostsFile = join(folder, 'known_hosts_indented');
+  for (const [start, key] of [['  ', secondKey], ['\t@revoked ', firstKey]]) {
+    writeFileSync(knownHostsFile, `${start}[127.0.0.1]:${port} ssh-rsa ${publicPart(key).toString('base64')}\n`);
+    assert.equal((await setUp(port, { knownHostsFile })).result.name, 'changed-key');
+  }
+  assert.equal(seen.passwords, 0);
+});
+
+test('the server is asked first for the type of key that this Mac knows', async (t) => {
+  // Without a preference, ssh2 takes the elliptic key of this server.
+  const elliptic = generateKeyPairSync('ec', {
+    namedCurve: 'P-256',
+    privateKeyEncoding: { type: 'sec1', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  }).privateKey;
+  const { port } = await server(t, { key: [elliptic, firstKey], authenticate: takesPassword, setup: succeeds });
+  const wanted = { address: `[127.0.0.1]:${port}`, fingerprint: 'SHA256:none' };
+  assert.equal((await setUp(port, { acceptedKey: wanted })).result.key.fingerprint, fingerprint(elliptic));
+  const knownHostsFile = join(folder, 'known_hosts_rsa');
+  writeFileSync(knownHostsFile, `[127.0.0.1]:${port} ssh-rsa ${publicPart(firstKey).toString('base64')}\n`);
+  assert.equal((await setUp(port, { knownHostsFile })).result.name, 'done');
+});
+
+test('a finished home that this Mac cannot see yet is ready, and a cancel does not deny it', async (t) => {
+  const late = 'https://late.fictional.ts.net';
+  const cancel = new AbortController();
+  const waits = await server(t, {
+    authenticate: takesPassword,
+    setup: (channel, finish) => {
+      channel.write(`regular-staff-setup done ${late}\n`);
+      finish(0);
+      setTimeout(() => cancel.abort(), 300);
+    },
+  });
+  const { result } = await setUp(waits.port, {}, cancel.signal);
+  assert.equal(result.name, 'not-visible-yet');
+  assert.match(result.sentence, /ready/);
+  // The job finished before the cancel reached it.
+  const finished = await server(t, { authenticate: takesPassword, stopped: `regular-staff-setup done ${ORIGIN}\n` });
+  const [more, signal] = cancelsInUpload();
+  assert.equal((await setUp(finished.port, more, signal)).result.name, 'done');
+  const foreign = await server(t, {
+    authenticate: takesPassword,
+    setup: (channel, finish) => { channel.write('regular-staff-setup done https://evil.example\n'); finish(0); },
+  });
+  assert.equal((await setUp(foreign.port)).result.name, 'unsafe-address');
+});
+
+test('no sentence sends a person of the app to a command', () => {
+  const said = [...Object.values(SERVER_SETUP_SENTENCES), ...script.matchAll(/\bfail [a-z][a-z-]+ "(.*)"/g)].map(String);
+  assert.ok(said.length > 40);
+  for (const sentence of said) assert.doesNotMatch(sentence, /this command/i);
+});
+
+test('endless output reaches the screen and the result only in part', async (t) => {
+  const { port } = await server(t, {
+    authenticate: takesPassword,
+    setup: (channel, finish) => {
+      channel.write('a'.repeat(300_000) + '\nregular-staff-setup step serve\n');
+      channel.stderr.write('b'.repeat(300_000));
+      setTimeout(finish, 200, 1);
+    },
+  });
+  const { result, events } = await setUp(port);
+  assert.equal(result.name, 'stopped');
+  assert.ok(result.detail.length <= 4_096);
+  const lines = events.filter((event) => event.kind === 'output').map((event) => event.line);
+  assert.ok(lines.length >= 2 && lines.every((line) => line.length <= 4_096));
+  assert.ok(events.some((event) => event.step === 'serve'));
+});
+
+test('a server that stops counting keys at one name still lets the next name try', async (t) => {
+  t.after(keepEnvironment());
+  delete process.env.SSH_AUTH_SOCK;
+  process.env.HOME = folder;
+  mkdirSync(join(folder, '.ssh'), { recursive: true });
+  writeFileSync(join(folder, '.ssh/id_rsa'), secondKey, { mode: 0o600 });
+  // OpenSSH says "Too many authentication failures" with this reason, and closes.
+  const { port, seen } = await server(t, {
+    authenticate: (attempt, client) => {
+      if (attempt.method !== 'publickey') return attempt.reject(['publickey']);
+      if (attempt.username === 'ubuntu') return attempt.accept();
+      client._protocol.disconnect(2);
+      client._sock.end();
+    },
+    setup: succeeds,
+  });
+  assert.equal((await setUp(port, { password: undefined })).result.name, 'done');
+  assert.deepEqual(seen.names, ['root', 'ubuntu']);
+  // Before the server's key, the same number says nothing about a sign-in.
+  let connections = 0;
+  const early = net.createServer((socket) => {
+    connections += 1;
+    socket.on('error', () => {});
+    const body = Buffer.concat([Buffer.from([1, 0, 0, 0, 2]), Buffer.alloc(8)]);
+    const packet = Buffer.concat([Buffer.alloc(4), Buffer.from([6]), body, Buffer.alloc(6)]);
+    packet.writeUInt32BE(packet.length - 4);
+    socket.end(Buffer.concat([Buffer.from('SSH-2.0-early\r\n'), packet]));
+  });
+  await new Promise((done) => early.listen(0, '127.0.0.1', done));
+  t.after(() => early.close());
+  assert.equal((await setUp(early.address().port, { password: undefined })).result.name, 'unreachable');
+  assert.equal(connections, 1);
+});

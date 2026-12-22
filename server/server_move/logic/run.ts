@@ -150,11 +150,17 @@ export function transition(
   attempt: ServerMoveAttempt,
   phase: ServerMovePhase,
   now_ms: number,
-  changes: Partial<Pick<ServerMoveAttempt, 'package' | 'paused_at_ms' | 'failure'>> = {},
+  changes: Partial<Pick<ServerMoveAttempt, 'package' | 'failure'>> = {},
 ): ServerMoveAttempt {
   if (!NEXT[attempt.phase].includes(phase))
     throw new Error(`A server move cannot go from ${attempt.phase} to ${phase}.`);
   return { ...attempt, ...changes, phase, updated_at_ms: now_ms };
+}
+
+/** The pause limit counts from here. The phase stays copying until the copy is complete. */
+export function pause_begun(attempt: ServerMoveAttempt, now_ms: number): ServerMoveAttempt {
+  if (attempt.phase !== 'copying') throw new Error(`A ${attempt.phase} server move cannot pause.`);
+  return { ...attempt, paused_at_ms: now_ms, updated_at_ms: now_ms };
 }
 
 export function view_of(attempt: ServerMoveAttempt): ServerMoveView {
@@ -202,7 +208,7 @@ export function instruction_applies(
 
 export function pause_expired(attempt: ServerMoveAttempt, now_ms: number): boolean {
   return (
-    attempt.phase === 'paused' &&
+    SERVER_MOVE_FAILABLE_PHASES.has(attempt.phase) &&
     attempt.paused_at_ms !== null &&
     now_ms - attempt.paused_at_ms >= SERVER_MOVE_PAUSE_LIMIT_SECONDS * 1000
   );

@@ -1,3 +1,5 @@
+import { BackgroundTaskStarted, BackgroundTaskEnded } from '../conversation/backends/contracts.ts';
+import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { model_name } from '../conversation/logic/model_name.ts';
 /** A phone resend of a first message, whose response was lost, to each conversation owner. */
 import { once } from 'node:events';
@@ -116,7 +118,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       });
     server = await start();
     const call = async (
-      method: 'GET' | 'POST',
+      method: 'GET' | 'POST' | 'DELETE',
       route: string,
       body?: string,
       iosBuild?: number,
@@ -394,11 +396,65 @@ test('a repeated first message reaches each owner once and the repeat is answere
     }
     // Native builds use these same routes without a sender ID. Reuse the three linked owners
     // and the same private host so the compatibility check exercises actual HTTP and queue output.
+    const held_notices = (id: string) =>
+      database.read((sql) =>
+        sql.all<{ held_prompt_id: string; text: string; dispatching: number }>(
+          "SELECT held_prompt_id, json_extract(payload,'$.text') AS text, dispatching FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position",
+          [id],
+        ),
+      );
+    const phone_queue = (id: string) => {
+      const lookup = '/conversation/conversations/' + id;
+      const path = (held: string) => lookup + '/held-prompts/' + held;
+      return {
+        read: () => call('GET', lookup, undefined, MINIMUM_SUPPORTED_BUILD),
+        steer: async (held: string) =>
+          (await call('POST', path(held) + '/promote', '{"mode":"steer"}', MINIMUM_SUPPORTED_BUILD))
+            .body,
+        remove: async (held: string) =>
+          (await call('DELETE', path(held), undefined, MINIMUM_SUPPORTED_BUILD)).body,
+      };
+    };
     for (const owner of owners) {
       const conversation_id = owner.link()!;
+      // A phone renders a control for every held prompt. Only the User copy can have one.
+      const phone = phone_queue(conversation_id);
+      let text = 'reply without a sender ID';
+      if (owner.kind === 'ticket') {
+        scripted_instance_controls(
+          registry.registry,
+          'codex',
+        ).capabilities.turns.wakesOnBackgroundCompletion = false;
+        const child = registry.child(conversation_id);
+        for (const task_id of ['agent:a', 'agent:b', 'command:1', 'command:2']) {
+          const task_description = task_id.startsWith('agent:') ? 'Check' : 'run ' + task_id;
+          await child.emit(new BackgroundTaskStarted({ task_id, task_description }), null);
+          await child.emit(new BackgroundTaskEnded({ task_id, task_status: 'completed' }), null);
+        }
+        await child.emit(
+          new BackgroundTaskEnded({ task_id: 'command:2', task_status: 'completed' }),
+          null,
+        );
+        await child.flush_events();
+        await vi.waitFor(() =>
+          expect(
+            database.read((sql) =>
+              sql.all(
+                "SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='background_task_ended'",
+                [conversation_id],
+              ),
+            ),
+          ).toHaveLength(4),
+        );
+        const notices = held_notices(conversation_id);
+        expect(notices).toHaveLength(1);
+        text = notices[0].text;
+        expect(await phone.steer(notices[0].held_prompt_id)).toEqual({ promoted: false });
+        expect(await phone.remove(notices[0].held_prompt_id)).toEqual({ discarded: false });
+      }
       const body = JSON.stringify({
         conversation_id,
-        content: [{ piece: 'text', text: 'reply without a sender ID' }],
+        content: [{ piece: 'text', text }],
         sender_label: 'You',
         mode: 'queue',
       });
@@ -413,11 +469,66 @@ test('a repeated first message reaches each owner once and the repeat is answere
         status: 200,
         body: { conversation_id, fate: 'queued', queue_position: 1 },
       });
-      const lookup = '/conversation/conversations/' + conversation_id;
-      expect(await call('GET', lookup, undefined, MINIMUM_SUPPORTED_BUILD)).toMatchObject({
+      const view = await phone.read();
+      expect(view).toMatchObject({
         status: 200,
-        body: { conversation_id, held_prompts: [{ sender_label: 'owner' }] },
+        body: {
+          conversation_id,
+          held_prompts: [{ sender_label: 'owner', text }],
+          pending_messages: [],
+        },
       });
+      if (owner.kind === 'ticket') {
+        expect(await phone.steer(view.body.held_prompts[0].held_prompt_id)).toMatchObject({
+          promoted: true,
+          fate: 'injected',
+        });
+        await call('POST', send, body, MINIMUM_SUPPORTED_BUILD);
+        const again = (await phone.read()).body.held_prompts[0];
+        expect(await phone.remove(again.held_prompt_id)).toEqual({ discarded: true });
+        const child = registry.child(conversation_id);
+        const late = { task_id: 'command:late', task_description: 'Late result' };
+        await child.emit(new BackgroundTaskStarted(late), null);
+        const before = (await child.inspect()).delivered_text.length;
+        await child.configure('write_prompt', { barrier: 'task-notice' });
+        await child.finish();
+        await child.wait_for_barrier('task-notice');
+        try {
+          // A completion before the native receipt must create a separate durable notice.
+          await child.emit(
+            new BackgroundTaskEnded({ task_id: late.task_id, task_status: 'completed' }),
+            null,
+          );
+          await child.flush_events();
+          await vi.waitFor(() =>
+            expect(held_notices(conversation_id)).toMatchObject([
+              { dispatching: 1, text },
+              { dispatching: 0, text: expect.stringContaining(late.task_description) },
+            ]),
+          );
+          const dispatch = await phone.read();
+          expect(dispatch.body).toMatchObject({ held_prompts: [], pending_messages: [] });
+          const prompt = (await child.inspect()).delivered_text.at(-1)!;
+          expect(prompt).toContain(text);
+          expect(prompt).not.toContain(late.task_description);
+          expect(prompt.match(/Check \(agent:[ab]\)|run command:[12]/g)).toEqual([
+            'Check (agent:a)',
+            'Check (agent:b)',
+            'run command:1',
+            'run command:2',
+          ]);
+        } finally {
+          await child.release('task-notice');
+        }
+        await child.finish();
+        await vi.waitFor(() => expect(held_notices(conversation_id)).toEqual([]), {
+          timeout: 5000,
+        });
+        const prompts = (await child.inspect()).delivered_text.slice(before);
+        expect(prompts).toHaveLength(2);
+        expect(prompts[1].match(/Late result/g)).toEqual(['Late result']);
+        expect(prompts[1]).not.toMatch(/Check \(agent:|run command:/);
+      }
     }
     for (const reconnect of [false, true]) {
       const frames = live_frames(

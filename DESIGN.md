@@ -143,6 +143,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
   title, 32 px in the settled list, 20 px in a page's top line. It rests a little dim and lights
   with its name. The sidebar avatar uses Rest or Lit in its shadows and keeps its felt highlights. Its gaze follows the pointer across the whole card, even when the list scrolls. Each header and Ticket keeps its own highlight and preview.
   Managers only uses the large illustrated card for every Manager and Chief. The same portrait and name move as the card changes size.
+  A speech bubble beside the portrait shows two lines for an unread message or three dots for work.
+  Unread messages take priority. The dots stay still with reduced motion. Idle cards have no bubble.
   The iPhone keeps the rich scene colors at all times.
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
@@ -200,6 +202,11 @@ starts at speed and slows to a stop on its target.
   sidebar holds. Its body comes in one piece when its reads are in, with a short fade if they
   came after the page drew. A wait under a second shows no placeholder. A placeholder that does
   show stays at least 400 ms, so it never flashes.
+- **A file on its way shows one ring.** A picture, a video, a sound, a page or a document has a
+  shape that nobody knows yet, so it has no skeleton. After the same second, a small ring turns in
+  the middle of its place, or around the play button (`FileWait.svelte`). The file replaces it as
+  soon as it can be read, and the ring never holds it back. If the file fails, or gives no answer in
+  30 seconds, the same place says so and offers Try again.
 - **The pulse is not a move.** Review's pulse keeps its own beat (`--pulse-*`). Loops, such as a
   spinner, keep theirs (`--motion-loop-*`).
 - **Reduced motion** puts every move at its end at once. Review keeps its short fade.

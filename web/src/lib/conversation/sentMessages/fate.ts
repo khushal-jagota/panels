@@ -9,7 +9,7 @@
  */
 import { messageContentOf, type HeldPrompt, type OwnerSendBody, type OwnerSendOutcome,
   type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason } from "../wire";
-import type { PendingAttachment } from "../videoUploads/contracts";
+import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { ConversationLens } from "../lens";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import { fateSentence, type RunSelection } from "../composer";

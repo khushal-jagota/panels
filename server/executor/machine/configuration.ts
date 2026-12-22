@@ -38,7 +38,8 @@ export const HTTP_CONNECT_TIMEOUT_SECONDS = 10;
 export const HTTP_CLOSE_TIMEOUT_SECONDS = 5;
 export const MAX_OUTBOX_SENDERS = 4;
 export const MAX_ARTIFACT_UPLOADS = 2;
-export const OUTBOX_ITEM_DELIVERY_SECONDS = CLI_RESULT_TIMEOUT_SECONDS;
+// Contact with the home that one bad item can use before later items pass it.
+export const OUTBOX_ITEM_DELIVERY_SECONDS = 420;
 export const OUTBOX_RETRY_INITIAL_SECONDS = 1;
 export const OUTBOX_RETRY_MAX_SECONDS = 60;
 export const CONNECTION_FAILURE_LOG_INTERVAL_SECONDS = 60;
@@ -61,7 +62,6 @@ export const MAX_COMMAND_OUTCOMES_PER_REPORT = 32;
 export const MAX_COMMAND_OUTCOME_REPORT_BYTES = 4 * 1024 * 1024;
 export const COMMAND_OUTCOME_TIMEOUT_SECONDS = 10;
 export const STEER_DELIVERY_LIMIT_SECONDS = 10;
-export const MODEL_LIST_LIMIT_SECONDS = 35;
 export const MAX_ITEM_BATCH_ITEMS = 32;
 export const MAX_ITEM_BATCH_BYTES = 4 * 1024 * 1024;
 export const ITEM_BATCH_TIMEOUT_SECONDS = 30;

@@ -97,7 +97,7 @@ test('a rejected participant rolls the whole append back and retry commits once'
         tx.get<{ latest_sequence: number }>('SELECT latest_sequence FROM conversations')
           ?.latest_sequence,
       ).toBe(1);
-      expect(candidate.facts).toHaveLength(1);
+      expect(tx.all('SELECT 1 FROM conversation_lifecycle_facts')).toHaveLength(1);
       tx.run('INSERT INTO conversation_background_tasks VALUES (?,?,?)', [
         'atomic',
         'participant',

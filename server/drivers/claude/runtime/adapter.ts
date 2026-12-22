@@ -179,7 +179,7 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
   }
   async start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: Parameters<B.BackendChild['start']>[1],
   ): Promise<void> {
     if (this.client !== null || this.reader !== null)
       throw new B.BackendSpawnFailed('the previous Claude child still owns cleanup handles');
@@ -190,7 +190,9 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
     this.resolved_start = resolved_start;
     const cursor = options.vendor_session_cursor;
     const minted = cursor === null ? randomUUID() : null;
-    const client = this.client_factory(this.options(resolved_start, cursor, minted));
+    const client = this.client_factory(
+      this.options(resolved_start, cursor, minted, options.notice?.text),
+    );
     this.wire_broken = true;
     this.client = client;
     try {
@@ -243,11 +245,13 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       this.available_command_names = new Set(catalog.map((entry) => entry.display_text.slice(1)));
       await this.sink.report(null, new B.ComposerCatalogReported({ composer_catalog: catalog }));
     }
+    options.notice?.delivered();
   }
   private options(
     start: ResolvedConversationStart,
     resume: string | null,
     sessionId: string | null,
+    notice?: string,
   ): ClaudeSdkOptions {
     const environment = Object.fromEntries([
       ...(this.launch.environment_overrides ?? []),
@@ -264,7 +268,11 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       custody_sink: this.sink,
       cwd: start.workspace_folder,
       pathToClaudeCodeExecutable: this.launch.claude_executable,
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      systemPrompt: {
+        type: 'preset',
+        preset: 'claude_code',
+        ...(notice ? { append: notice } : {}),
+      },
       ...(start.model ? { model: start.model } : {}),
       ...(start.reasoning_effort === null
         ? {}

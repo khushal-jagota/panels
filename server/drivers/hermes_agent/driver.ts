@@ -25,10 +25,25 @@ export const hermes_agent_driver: AgentDriver<null> = {
       identity_arguments: null,
       login_command: 'hermes setup',
       registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      homebrew_packages: ['hermes-agent'],
+      native_path_marker: [
+        '/.hermes/hermes-agent/.hermes/bin/hermes',
+        '/.hermes/hermes-agent/venv/bin/hermes',
+        '/.hermes/hermes-agent/.venv/bin/hermes',
+        '/.local/bin/hermes',
+      ],
+      native_update_command: ['hermes', 'update', '--yes', '--no-gateway-restart'],
       manual_only_detail: 'Update Hermes Agent on the machine that runs it.',
     },
+    // Nous Portal is Hermes' own sign-in.
+    sign_in: {
+      kind: 'command',
+      arguments: ['auth', 'add', 'nous', '--type', 'oauth', '--no-browser'],
+      link: /https:\/\/portal\.nousresearch\.com\/\S*user_code=\S+/,
+      code: /enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    // No logout command. auth.json holds every provider, so this signs all of them out.
+    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

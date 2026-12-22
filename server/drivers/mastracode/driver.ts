@@ -28,11 +28,23 @@ export const mastracode_driver: AgentDriver<null> = {
         'Install MastraCode and put `mastracode` on PATH or set PLAN_MASTRACODE_EXECUTABLE.',
       identity_arguments: null,
       login_command: null,
-      registry_package_name: null,
+      registry_package_name: 'mastracode',
       native_path_marker: null,
       native_update_command: null,
       manual_only_detail: 'Update MastraCode on the machine that runs it.',
     },
+    sign_in: {
+      kind: 'command',
+      arguments: ['login'],
+      answers: [
+        { prompt: /(\d+)\. ChatGPT Plus\/Pro[\s\S]*?Choose an option/, send: '$1' },
+        { prompt: /(\d+)\. Device code[\s\S]*?:/, send: '$1' },
+      ],
+      link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
+      code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    // No logout command or ACP logout. auth.json holds every provider it signed in.
+    sign_out: { kind: 'remove_files', paths: ['auth.json'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

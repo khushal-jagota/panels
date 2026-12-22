@@ -1,0 +1,23 @@
+/** The composer's draft files for the tab. A file still in a draft is not a sent message:
+ *  sent messages and their files belong to the sent-message ledger (../sentMessages/). */
+import { hydrateAttachmentFile } from "./updateHandoff";
+import { readConversationSessionValue } from "../managerPersistence";
+/** Saved drafts already use this name, so it stays. */
+const PREFIX = "panels:composer-local-sends:video:";
+
+export function rememberDraftUploads(key: string, uploads: readonly import("./contracts").PendingAttachment[]): boolean {
+  try {
+    const value = uploads.map(({file: _file, previewUrl: _previewUrl, localVideoUrl: _localVideoUrl, ...upload}) => upload);
+    if (!value.length) window.sessionStorage.removeItem(PREFIX + key);
+    else window.sessionStorage.setItem(PREFIX + key, JSON.stringify(value));
+    return true;
+  } catch { return false; }
+}
+export function recallDraftUploads(key: string): import("./contracts").PendingAttachment[] {
+  try {
+    const value = JSON.parse(readConversationSessionValue(PREFIX, key) ?? "[]");
+    if (!Array.isArray(value)) return [];
+    return value.filter(upload => upload && typeof upload.fileName === "string" && typeof upload.destination?.id === "string")
+      .map(upload => hydrateAttachmentFile({...upload, phase: upload.phase === "ready" ? "validating" : "interrupted", error: "Select the file again, then press Send."}));
+  } catch { return []; }
+}

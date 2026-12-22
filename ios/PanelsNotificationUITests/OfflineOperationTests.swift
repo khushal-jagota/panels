@@ -246,7 +246,7 @@ final class OfflineOperationTests: XCTestCase {
     }
     /// No cover screen and no outbox status note, anywhere on screen.
     @MainActor private func assertQuiet(_ app: XCUIApplication, _ moment: String) {
-        XCTAssertFalse(app.buttons["server-unreachable.retry"].exists, "The server cover appeared: \(moment)")
+        XCTAssertFalse(app.otherElements["connection-banner.unreachable"].exists, "The can’t-reach banner appeared: \(moment)")
         let notes = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@ OR value IN %@", Self.removedNotes, Self.removedNotes))
         XCTAssertEqual(notes.count, 0, "A removed status note appeared (\(moment)): \(notes.allElementsBoundByIndex.map(\.readableContent))")
         for prefix in Self.removedReadNotes {

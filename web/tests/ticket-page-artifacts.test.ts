@@ -9,16 +9,16 @@ it("lists unlinked managed artifacts, folds folders and deduplicates linked targ
     {name:"site",opens:"artifacts/site/index.html",modified_at:1,children:[]},
     {name:"notes",opens:null,modified_at:1,children:[{name:"unlinked.md",opens:"artifacts/notes/unlinked.md",modified_at:1,children:[]}]}
   ];
-  const items = ticketPageArtifactItems("t_owner",entries,["plan"],{plan:
-    "[site](/files/tickets/t_owner/artifacts/site/index.html) [note](/files/tickets/t_owner/artifacts/notes/unlinked.md) [other](/files/tickets/t_other/artifacts/result.html) [item](/files/managers/si_parent/artifacts/brief.md)"},null);
+  const items = ticketPageArtifactItems("t_staff000",entries,["plan"],{plan:
+    "[site](/files/tickets/t_staff000/artifacts/site/index.html) [note](/files/tickets/t_staff000/artifacts/notes/unlinked.md) [other](/files/tickets/t_guest000/artifacts/result.html) [item](/files/managers/si_parent/artifacts/brief.md)"},null);
   expect(items.map((item)=>item.label)).toEqual(["site","notes","result","brief"]);
-  expect(items[0].target).toEqual({kind:"ticket-file",ticketId:"t_owner",path:"artifacts/site/index.html"});
-  expect(items[1].children[0].target).toEqual({kind:"ticket-file",ticketId:"t_owner",path:"artifacts/notes/unlinked.md"});
+  expect(items[0].target).toEqual({kind:"ticket-file",ticketId:"t_staff000",path:"artifacts/site/index.html"});
+  expect(items[1].children[0].target).toEqual({kind:"ticket-file",ticketId:"t_staff000",path:"artifacts/notes/unlinked.md"});
   expect(items.at(-1)?.target?.kind).toBe("manager-file");
 });
 
 it("keeps legacy linked managed artifacts when optional canonical listing is absent", () => {
-  const items = ticketPageArtifactItems("t_owner",undefined,["plan"],{plan:"[old](/files/tickets/t_owner/old.md)"},null);
+  const items = ticketPageArtifactItems("t_staff000",undefined,["plan"],{plan:"[old](/files/tickets/t_staff000/old.md)"},null);
   expect(items).toHaveLength(1);
   expect(items[0].path).toBe("old.md");
 });
@@ -35,18 +35,18 @@ it("decodes retained Manager file addresses and emits the same canonical target"
 
 
 it("resolves Markdown links and chat previews on the same Panels server", () => {
-  const base = "/files/tickets/t_owner/artifacts/notes/consequences.md";
+  const base = "/files/tickets/t_staff000/artifacts/notes/consequences.md";
   for (const [href, path, kind] of [
     ["implementation-evidence.md", "artifacts/notes/implementation-evidence.md", "markdown"],
     ["merge-result.json", "artifacts/notes/merge-result.json", "download"],
     ["../field%20guide.md", "artifacts/field guide.md", "markdown"]
   ]) {
     const target = targetFromHref(resolveMarkdownHref(href, base));
-    expect(target).toEqual({kind:"ticket-file",ticketId:"t_owner",path});
+    expect(target).toEqual({kind:"ticket-file",ticketId:"t_staff000",path});
     expect(resolvePreview(target).kind).toBe(kind);
   }
-  expect(resolveMarkdownHref("note.md", "/files/tickets/t_other/artifacts/source.md"))
-    .toContain("/files/tickets/t_other/artifacts/note.md");
+  expect(resolveMarkdownHref("note.md", "/files/tickets/t_guest000/artifacts/source.md"))
+    .toContain("/files/tickets/t_guest000/artifacts/note.md");
 
   vi.stubGlobal("window", { location: new URL("panels://app/") });
   try {
@@ -66,8 +66,8 @@ it("resolves Markdown links and chat previews on the same Panels server", () => 
 });
 
 it("keeps existing links and anchors unchanged without a relative document destination", () => {
-  const base = "/files/tickets/t_owner/artifacts/source.md";
-  for (const href of ["#detail", "/files/tickets/t_other/note.md", "https://example.test/note.md", "//example.test/note.md", "mailto:a@example.test"]) {
+  const base = "/files/tickets/t_staff000/artifacts/source.md";
+  for (const href of ["#detail", "/files/tickets/t_guest000/note.md", "https://example.test/note.md", "//example.test/note.md", "mailto:a@example.test"]) {
     expect(resolveMarkdownHref(href, base)).toBe(href);
   }
   expect(resolveMarkdownHref("note.md")).toBe("note.md");

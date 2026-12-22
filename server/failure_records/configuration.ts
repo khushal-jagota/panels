@@ -1,0 +1,8 @@
+export const FAILURE_QUEUE_LIMIT = 200;
+export const FAILURE_REASON_LIMIT = 200;
+export const FAILURE_GROUP_MS = 60_000;
+export const FAILURE_SEND_MS = 1000;
+export const FAILURE_RETRY_MS = 30_000;
+export const FAILURE_TIMEOUT_SECONDS = 10;
+export const MAX_CLIENT_EVENT_BYTES = 16 * 1024;
+export const MAX_CLIENT_EVENTS_PER_BATCH = 50;

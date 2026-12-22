@@ -29,6 +29,7 @@ import {
 import type {
   BackendChild,
   BackendChildFactory,
+  SessionNotice,
   CancellationResult,
   PendingCancellation,
   BackendEventSink,
@@ -62,7 +63,7 @@ import { AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS } from './configuration.ts';
 import { acp_child_environment } from './environment.ts';
 import { AcpEvents } from './events.ts';
 import type { AcpTurn } from './events.ts';
-import type { AcpFlavor, AcpLaunch } from './flavor.ts';
+import { signed_out_text, type AcpFlavor, type AcpLaunch } from './flavor.ts';
 import { AcpMessages } from './messages.ts';
 import {
   AcpSessionConfiguration,
@@ -97,6 +98,7 @@ export class AcpBackendChild implements BackendChild {
   private configuration: AcpSessionConfiguration | null = null;
   private stopped = false;
   private ready = false;
+  private unprompted_notice?: SessionNotice;
   process_session_identity?: string;
   // The reporter clears events.turn before its final writes. Keep the receipt through Stop.
   private last_prompt: PromptReceipt | null = null;
@@ -123,7 +125,7 @@ export class AcpBackendChild implements BackendChild {
   }
   async start(
     resolved_start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: Parameters<BackendChild['start']>[1],
   ): Promise<void> {
     if (resolved_start.workspace_path_policy === WorkspacePathPolicy.executor_default)
       throw new BackendSpawnFailed('executor workspace requires native resolution');
@@ -184,15 +186,21 @@ export class AcpBackendChild implements BackendChild {
         throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
       }
       this.require_running();
+      const notice = options.notice;
+      const session = {
+        cwd: resolved_start.workspace_folder,
+        mcpServers: [],
+        ...(notice && initialized.agentCapabilities?.sessionCapabilities?.systemPrompt
+          ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: notice.text }] } }
+          : {}),
+      };
       const binding = new Deferred<void>();
       try {
         let response: NewSessionResponse | LoadSessionResponse;
         try {
           response = await client.request(
             cursor === null ? 'session/new' : 'session/load',
-            cursor === null
-              ? { cwd: resolved_start.workspace_folder, mcpServers: [] }
-              : { cwd: resolved_start.workspace_folder, sessionId: cursor, mcpServers: [] },
+            cursor === null ? session : { ...session, sessionId: cursor },
             { after_response: () => binding.promise },
           );
         } catch (error) {
@@ -233,6 +241,8 @@ export class AcpBackendChild implements BackendChild {
           )
           .digest('hex');
       }
+      if (session.systemPrompt) notice?.delivered();
+      else this.unprompted_notice = notice;
       this.ready = true;
     } catch (error) {
       try {
@@ -245,7 +255,7 @@ export class AcpBackendChild implements BackendChild {
   }
   /** The signed-out text, or the agent's own with its standard error tail. */
   private start_failure_text(error: unknown): string {
-    const signed_out = this.flavor.requires_sign_in?.(error);
+    const signed_out = signed_out_text(this.flavor, error);
     if (signed_out) return signed_out;
     const why = acp_error_text(error);
     const tail = this.launcher.standard_error_tail()?.trim();
@@ -285,6 +295,15 @@ export class AcpBackendChild implements BackendChild {
     // A sweep that ran while the Ticket rule refused timers freed the slot. Take it again.
     if (this.events.native_timers_can_fire)
       await this.sink.report(null, new NativeTimersReported({ timers_can_fire: true }));
+    // Older ACP agents accept neither session instructions nor steers. If
+    // they wake first, use the admitted turn for the notice, never a new turn.
+    if (this.unprompted_notice) {
+      const notice = this.unprompted_notice;
+      await this.write_prompt_to_wire(token, [{ type: 'text', text: notice.text }]);
+      this.unprompted_notice = undefined;
+      notice.delivered();
+      return;
+    }
     const outcome = new Deferred<PromptResponse>();
     const failed = () => outcome.reject(signal.reason);
     signal.addEventListener('abort', failed, { once: true });
@@ -419,6 +438,7 @@ export class AcpBackendChild implements BackendChild {
       throw new PromptWriteRefused(error.message, { cause: error });
     }
     await this.write_prompt_to_wire(token, prompt);
+    if (!options.automatic_compaction && !native_command) this.unprompted_notice = undefined;
     return new BackendPromptAccepted({
       composed_content_delivered: !(options.automatic_compaction || native_command),
     });

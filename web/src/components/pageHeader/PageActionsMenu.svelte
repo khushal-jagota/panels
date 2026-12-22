@@ -12,8 +12,11 @@
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { stageConversation } from "../../lib/stage/frame.svelte";
 
-  let { groups, menuState = $bindable(false), at = undefined, onclose = undefined }: {
+  let { groups, menuState = $bindable(false), at = undefined, onclose = undefined, label = undefined }: {
     groups: PageMenuEntry[][];
+    /** Names a row's own menu, such as one backend's sign-in actions. A row menu does not
+     *  lead with the open conversation's options, which belong to the page. */
+    label?: string;
     menuState?: boolean | MenuPoint;
     /** Where a right-click menu opens, or null while it is closed. */
     at?: { x: number; y: number } | null;
@@ -33,7 +36,7 @@
   let draft = $state("");
   /** The row that asks its confirm question, waiting for a second press. */
   let armed = $state<string | null>(null);
-  const shown = $derived((pointMenu ? groups : [stageConversation.options, ...groups]).filter(group => group.length > 0));
+  const shown = $derived((pointMenu || label !== undefined ? groups : [stageConversation.options, ...groups]).filter(group => group.length > 0));
   const id = $props.id();
 
   function close(focusTrigger = false): void {
@@ -102,7 +105,7 @@
 {#if !pointMenu}
 <span class="page-actions" bind:this={anchor}
   {@attach contextMenu(".board-workspace-right, [data-review-item-type]", (point) => { menuState = point; })}>
-  <Button variant="ghost" class="page-actions-trigger" aria-label="Page actions" title="Page actions"
+  <Button variant="ghost" class="page-actions-trigger" aria-label={label ?? "Page actions"} title={label ?? "Page actions"}
     aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} data-page-actions
     onclick={() => open ? close() : (menuState = true)}>
     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="12.5" cy="8" r="1.25" /></svg>
@@ -110,7 +113,7 @@
 </span>
 {/if}
 {#if open}
-  <div {id} class="page-actions-menu" role="menu" aria-label={pointMenu ? "Actions" : "Page actions"} tabindex="-1" popover="manual"
+  <div {id} class="page-actions-menu" role="menu" aria-label={pointMenu ? "Actions" : label ?? "Page actions"} tabindex="-1" popover="manual"
     bind:this={menu} onkeydown={key} data-page-actions-menu data-row-menu={pointMenu || undefined}
     {@attach floatingPanel(point ?? anchor, point ? "bottom-start" : "bottom-end", () => (items()[0] ?? menu)?.focus({ preventScroll: true }))}>
     {#each shown as group, index (index)}

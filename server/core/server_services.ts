@@ -41,11 +41,12 @@ import { createUsageRoutes } from '../conversation/usage/routes.ts';
 import { UsageAccountResources } from '../conversation/backend_usage/resource_versions.ts';
 import type { RecordedUsageService } from '../conversation/usage/contracts.ts';
 import { run_automatic_recovery } from '../conversation/deploy_interruptions/coordinator.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
-import { createVideoUploadRoutes } from '../conversation/video_uploads/routes.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
-import { CLEANUP_INTERVAL_SECONDS } from '../conversation/video_uploads/configuration.ts';
+import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
+import { capture_conversation_attention } from '../notifications/attention.ts';
 import type { EnvironmentRuntime } from '../environments/contracts.ts';
 import { HttpRequestScope } from './http/lifetime.ts';
 import {
@@ -128,8 +129,8 @@ export class ServerServices {
     (value, stop) => value.shutdown(stop),
     (value) => value.settled(),
   );
-  readonly video = this.resources.service<VideoUploadService>(
-    'video transfers',
+  readonly uploads = this.resources.service<AttachmentUploadService>(
+    'attachment transfers',
     (value, stop) => value.drain(stop),
     (value) => value.settled(),
   );
@@ -143,9 +144,9 @@ export class ServerServices {
   dispatcher: ReturnType<typeof acquireLock> = null;
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
-  video_cleanup_timer: ReturnType<typeof setInterval> | undefined;
+  attachment_cleanup_timer: ReturnType<typeof setInterval> | undefined;
   executor_link: ExecutorLinkListener | undefined;
-  video_cleanup_work: Promise<unknown> | undefined;
+  attachment_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
   private stop_facts_rebuild: (() => void) | undefined;
@@ -231,6 +232,8 @@ export class ServerServices {
     const publication = new SignalPublicationCoordinator({
       database,
       require_runtime_ownership: this.requireOwnership,
+      published: (tx, conversation_id, attention) =>
+        capture_conversation_attention(tx, conversation_id, clock.nowUnix(), attention),
     });
     this.publication = publication;
     areas.bindPublication(publication);
@@ -275,16 +278,7 @@ export class ServerServices {
       open_runs,
     );
     this.assert_startup_open();
-    areas.initialize(
-      database,
-      config,
-      clock,
-      () => {
-        if (dispatcher_admitted(config, this.dispatcher !== null))
-          reconcile_background_attention({ database });
-      },
-      open_runs,
-    );
+    areas.initialize(database, config, clock, open_runs);
     const context: ConversationCompositionContext = {
       ...before_record,
       record: areas.getRuntime(),
@@ -309,10 +303,10 @@ export class ServerServices {
         })
       : undefined;
     this.credentials.own(credentials);
-    const uploads = new VideoUploadService(database, config.db_path, {
+    const uploads = new AttachmentUploadService(database, config.db_path, {
       signal: media_lifetime.signal,
     });
-    this.video.own(uploads);
+    this.uploads.own(uploads);
     const conversation_http = core
       ? { core, record: context.record, writes: conversationWrites }
       : null;
@@ -339,13 +333,14 @@ export class ServerServices {
     if (core)
       areas.bindRuntimeFacts(async (conversation_id) => ({
         running: await core.is_running(conversation_id),
-        permissions: [...(await core.pending_permission_ask_ids(conversation_id))],
-        inputs: [...(await core.pending_user_input_request_ids(conversation_id))],
       }));
     publication.bind_runtime((conversation_id) => core?.runtime_turn(conversation_id) ?? null);
     options.beforePublication?.(database);
     this.assert_startup_open();
     publication.initialize();
+    // The alerts read what this server just published, not what the last one left.
+    if (dispatcher_admitted(config, this.dispatcher !== null))
+      reconcile_background_attention({ database });
     areas.attachNavigation();
     const testContext: TestCompositionContext = {
       ...context,
@@ -476,8 +471,13 @@ export class ServerServices {
           }),
         },
         {
+          prefix: '/api/conversation/attachment-uploads',
+          routes: createAttachmentUploadRoutes(uploads, conversation_http),
+        },
+        {
+          // iPhone builds that are installed now upload videos to this address.
           prefix: '/api/conversation/video-uploads',
-          routes: createVideoUploadRoutes(uploads, conversation_http),
+          routes: createAttachmentUploadRoutes(uploads, conversation_http),
         },
         {
           prefix: '/api/conversation',
@@ -540,20 +540,20 @@ export class ServerServices {
     if (!core) return;
     uploads.recover_and_cleanup();
     this.assert_startup_open();
-    this.video_cleanup_timer = setInterval(() => {
-      if (this.lifetime.isClosing() || this.video_cleanup_work !== undefined) return;
-      this.video_cleanup_work = core.write_admission.lease('save', async (admitted) => {
+    this.attachment_cleanup_timer = setInterval(() => {
+      if (this.lifetime.isClosing() || this.attachment_cleanup_work !== undefined) return;
+      this.attachment_cleanup_work = core.write_admission.lease('save', async (admitted) => {
         if (admitted) uploads.recover_and_cleanup();
       });
-      void this.video_cleanup_work
+      void this.attachment_cleanup_work
         .catch((error) => {
-          console.error('Video upload cleanup failed', error);
+          console.error('Attachment upload cleanup failed', error);
         })
         .finally(() => {
-          this.video_cleanup_work = undefined;
+          this.attachment_cleanup_work = undefined;
         });
     }, CLEANUP_INTERVAL_SECONDS * 1000);
-    this.video_cleanup_timer.unref();
+    this.attachment_cleanup_timer.unref();
     const recovery = Promise.resolve().then(async () => {
       await core.write_admission.lease('send', async (admitted) => {
         if (!admitted) return;

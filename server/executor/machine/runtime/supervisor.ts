@@ -1,3 +1,4 @@
+import { Transform } from 'node:stream';
 /** An installed service starts its selected runtime and owns its lease trial. */
 import { randomUUID } from 'node:crypto';
 import { constants as os_constants, homedir } from 'node:os';
@@ -74,8 +75,30 @@ async function prune_runtimes(
     await files.prune_runtimes(releases, keep);
   } catch (error) {
     files.assert_healthy();
-    console.warn('Old executor runtimes were not removed:', failure_detail(error));
+    console.warn(
+      new Date().toISOString(),
+      'Old executor runtimes were not removed:',
+      failure_detail(error),
+    );
   }
+}
+// A pipe chunk can split a line (or a UTF-8 character) or carry several lines.
+export function timestamp_lines() {
+  let start = true;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      let from = 0;
+      while (from < chunk.length) {
+        if (start) this.push(new Date().toISOString() + ' ');
+        const newline = chunk.indexOf(10, from);
+        start = newline >= 0;
+        const end = start ? newline + 1 : chunk.length;
+        this.push(chunk.subarray(from, end));
+        from = end;
+      }
+      done();
+    },
+  });
 }
 export async function supervise(
   args: string[],
@@ -156,8 +179,8 @@ export async function supervise(
       { cwd: directory, env: environment },
     );
     const owned = new OwnedProcess(child);
-    child.stdout.pipe(process.stdout, { end: false });
-    child.stderr.pipe(process.stderr, { end: false });
+    child.stdout.pipe(timestamp_lines()).pipe(process.stdout, { end: false });
+    child.stderr.pipe(timestamp_lines()).pipe(process.stderr, { end: false });
     try {
       await new Promise<void>((resolve, reject) => {
         child.once('spawn', resolve);
@@ -220,6 +243,7 @@ export async function supervise(
         files.assert_healthy();
         if (options.signal.aborted) throw error;
         console.warn(
+          new Date().toISOString(),
           `Mac runtime launch failed request=${pending.request_id}:`,
           failure_detail(error),
         );
@@ -262,6 +286,7 @@ export async function supervise(
       }
       if (read_failure !== null)
         console.warn(
+          new Date().toISOString(),
           `Mac runtime ready marker was unreadable request=${pending.request_id}:`,
           failure_detail(read_failure),
         );

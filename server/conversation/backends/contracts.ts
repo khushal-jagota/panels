@@ -444,6 +444,11 @@ export type CancellationResult = 'published' | 'unconfirmed' | 'publication_fail
 export interface PendingCancellation {
   readonly completion: Promise<CancellationResult>;
 }
+/** Machine-local context for a new or resumed session, including unprompted turns. */
+export interface SessionNotice {
+  readonly text: string;
+  delivered(): void;
+}
 export interface BackendChild {
   /** For a start without a model, the session's choice followed by any equivalent aliases. */
   readonly default_model_ids?: readonly string[];
@@ -475,6 +480,7 @@ export interface BackendChild {
     resolved_start: ResolvedConversationStart,
     options: {
       vendor_session_cursor: string | null;
+      notice?: SessionNotice;
       /** Opted-in drivers must wait before opening a thread or inspecting the checkout. */
       before_thread?: () => Promise<void>;
       require_session_load?: boolean;

@@ -23,6 +23,12 @@ const NONE: SkipList = Object.freeze({});
 const ABANDONED_MS = 30 * 24 * 60 * 60 * 1000;
 const RETRY_MS = [2_000, 5_000, 15_000, 60_000] as const;
 
+/** A 4xx answer, except 408 and 429, which ask for another attempt. */
+function isRefusal(error: unknown): boolean {
+  const status = error instanceof PlannerFetchError ? error.status : undefined;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 // A tab can write before it hears about another tab's skip. Give each target its own key.
 function storagePrefix(scope: string): string {
   return UNSENT_PREFIX + encodeURIComponent(scope) + ':';
@@ -180,9 +186,11 @@ class ReviewSkipStore {
           this.#accepted(scope, sent);
         },
         (error: unknown) => {
-          // A server refusal says these skips can never be saved, so drop them.
-          if (error instanceof PlannerFetchError && error.code !== 'timeout' && error.code !== 'network')
+          // Only a clear refusal says these skips can never be saved, so drop them.
+          if (isRefusal(error)) {
+            this.#retries.delete(scope);
             return this.#accepted(scope, sent);
+          }
           const attempt = (this.#retries.get(scope)?.attempt ?? -1) + 1;
           this.#retries.set(scope, {
             attempt,

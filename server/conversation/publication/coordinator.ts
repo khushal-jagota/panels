@@ -11,6 +11,7 @@ import {
 } from '../contracts.ts';
 import type {
   ConversationAttention,
+  SignalDurableFacts,
   SignalAttachment,
   SignalAvailability,
   SignalInvalidation,
@@ -22,13 +23,11 @@ import type {
 import type { SaveAttempt } from '../runtime/contracts.ts';
 import { save_attempt } from '../runtime/save_attempt.ts';
 import type { RuntimeMutation } from '../runtime/contracts.ts';
+import { readAllDurableFacts } from './durable.ts';
 import { read_durable_facts } from './reader.ts';
 import * as persistence from './persistence.ts';
+import { open_questions, type PendingTurn } from './questions.ts';
 
-interface PendingTurn {
-  readonly pending_permission_ask_ids: ReadonlySet<string>;
-  readonly pending_user_input_questions: ReadonlyMap<string, unknown>;
-}
 /** Conversations holding a key request the owner has not answered. It waits on the owner, so
  *  it counts as awaiting an answer, though the agent keeps working. It is a stored row,
  *  not live turn state, so it holds across restarts and after the turn that asked ended. */
@@ -39,14 +38,14 @@ export function pendingCredentialConversations(sql: ReadSql, ids: Set<string>): 
       undefined
   )
     return new Set();
-  const sorted = [...ids].sort();
   return new Set(
     sql
       .all<{ conversation_id: string }>(
-        'SELECT DISTINCT conversation_id FROM credential_requests WHERE conversation_id IN (' +
-          sorted.map(() => '?').join(',') +
-          ") AND json_extract(body,'$.state')='pending'",
-        sorted,
+        // One parameter: server start names every conversation, past SQLite's parameter limit.
+        'SELECT DISTINCT conversation_id FROM credential_requests ' +
+          'WHERE conversation_id IN (SELECT value FROM json_each(?)) ' +
+          "AND json_extract(body,'$.state')='pending'",
+        [JSON.stringify([...ids])],
       )
       .map((row) => row.conversation_id),
   );
@@ -78,9 +77,16 @@ function sync<T>(work: () => T): T {
   return result;
 }
 
+type PublishedAttention = (
+  tx: TransactionSql,
+  conversation_id: string,
+  attention: ConversationAttention,
+) => void;
+
 export class SignalPublicationCoordinator implements SignalPublicationSource {
   private readonly database: Database;
   private readonly require_ownership: () => void;
+  private readonly published: PublishedAttention;
   private readonly delivery_session_id = identity();
   private scope = '';
   private epoch = '';
@@ -96,7 +102,13 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
   private attempt: { id: string; mutations: readonly RuntimeMutation[] } | null = null;
   private readonly watchers = new Set<() => void>();
 
-  constructor(options: { database: Database; require_runtime_ownership: () => void }) {
+  constructor(options: {
+    database: Database;
+    require_runtime_ownership: () => void;
+    /** Hears each changed attention inside the source transaction. The alerts use it. */
+    published?: PublishedAttention;
+  }) {
+    this.published = options.published ?? (() => {});
     this.database = options.database;
     this.require_ownership = options.require_runtime_ownership;
   }
@@ -137,14 +149,19 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
     return { generation: this.generation, state: this.state, reason: this.reason };
   }
 
-  private attention(tx: TransactionSql, id: string): ConversationAttention | null {
-    const durable = read_durable_facts(tx, id);
+  /** Server start passes every conversation's stored facts at once. Other callers read one. */
+  private attention(
+    tx: TransactionSql,
+    id: string,
+    batch?: { durable: SignalDurableFacts; pending_keys: ReadonlySet<string> },
+  ): ConversationAttention | null {
+    const durable = batch?.durable ?? read_durable_facts(tx, id);
     if (!durable) return null;
+    const pending_keys = batch?.pending_keys ?? pendingCredentialConversations(tx, new Set([id]));
     if (!this.turn) throw new Error('Signal runtime is not bound');
     const turn = this.turn(id);
-    const open_ask =
-      turn !== null &&
-      (turn.pending_permission_ask_ids.size > 0 || turn.pending_user_input_questions.size > 0);
+    const questions = open_questions(tx, id, turn);
+    const open_ask = questions.length > 0;
     const activity = conversation_activity({
       turn_running: turn !== null,
       open_ask,
@@ -158,7 +175,8 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         working: activity_holds_work(activity),
         message_for_owner: durable.message_for_owner,
       },
-      awaiting_answer: conversation_awaiting_answer(tx, id, open_ask),
+      awaiting_answer: open_ask || pending_keys.has(id),
+      open_questions: questions,
       last_turn_failed: durable.last_turn_failed,
     };
   }
@@ -178,19 +196,21 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         tx.run('DELETE FROM signal_publication_values');
         tx.run('DELETE FROM signal_publication_dirty');
         tx.run('DELETE FROM signal_publication_associations');
-        for (const row of tx.all<{ conversation_id: string }>(
-          'SELECT conversation_id FROM conversations ORDER BY conversation_id',
-        )) {
-          const attention = this.attention(tx, row.conversation_id);
-          if (!attention) throw new Error('complete Signal initialization omitted a conversation');
+        const facts = readAllDurableFacts(tx);
+        const pending_keys = pendingCredentialConversations(
+          tx,
+          new Set(facts.map((row) => row.conversation_id)),
+        );
+        for (const { conversation_id, durable } of facts) {
+          const attention = this.attention(tx, conversation_id, { durable, pending_keys })!;
           const value = new ConversationSignalPublicationV1({
-            conversation_id: row.conversation_id,
+            conversation_id,
             runtime_epoch: epoch,
             conversation_revision: 0,
             attention,
           });
           tx.run('INSERT INTO signal_publication_values VALUES(?,0,?)', [
-            row.conversation_id,
+            conversation_id,
             persistence.encode(value),
           ]);
         }
@@ -269,6 +289,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision,value=excluded.value`,
         [id, revision, body],
       );
+      if (attention !== null) sync(() => this.published(tx, id, attention));
     }
     const associations = persistence.associations(tx);
     const cursor = { ...base, sequence: base.sequence + 1 };
