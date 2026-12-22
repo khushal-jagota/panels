@@ -94,6 +94,10 @@ describe("signInOutcome", () => {
 
     expect(outcome).toContain("still holds the credential");
     expect(outcome).not.toContain("Signed in");
+    // With no detail from the backend, plain words name it.
+    expect(signInOutcome(signIn({ state: "unconfirmed" }), "Scripted Agent")).toBe(
+      "Scripted Agent reported a sign-in and Regular Staff could not confirm a usable credential."
+    );
   });
 
   it("reports an ended sign-in with the reason it was given", () => {

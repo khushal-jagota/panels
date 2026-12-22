@@ -3,7 +3,6 @@
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
-  import BackendGuidedSignIn from "../conversation/BackendGuidedSignIn.svelte";
   import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
   import type { SheetAction, SheetPorts } from "../../lib/conversation/backendSignInSheet";
   import SettingsPage from "./SettingsPage.svelte";
@@ -13,7 +12,7 @@
   import { backendStatus } from "../../lib/settings/statusText";
   import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
-  import { backendCanBeSignedIn, backendNeedsGuidedSignIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
+  import { backendCanBeSignedIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { backendLabel } from "../../lib/drivers/presentation";
@@ -270,10 +269,6 @@
               <details class="backend-after backend-output"><summary>Update output</summary><pre class="backend-codebox">{result.output_tail}</pre></details>
             {:else if result && !failed}
               <p class="backend-after backend-result" role="status">{result.detail}</p>
-            {/if}
-            {#if snapshot && backendNeedsGuidedSignIn(snapshot)}
-              <BackendGuidedSignIn label={backend.label} {machineName} command={snapshot.identity?.login_command ?? ""}
-                checking={refreshing} onCheck={() => void refresh()} />
             {/if}
           {/snippet}
         </SettingsRow>

@@ -17,6 +17,7 @@ import {
   signOutBackend,
   startBackendSignIn,
   submitBackendSignInReturnUrl,
+  ConversationWireError,
   type BackendSignIn,
   type ConversationBackendKey
 } from "./wire";
@@ -85,6 +86,36 @@ function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
   return turn;
 }
 
+/** How long to wait before each new try at a cancel that was lost, or at a read after a start
+ *  that failed here. Together they outlast the 60 s an agent has to show its sign-in link. */
+const TRY_AGAIN_MS = [2_000, 10_000, 20_000, 30_000];
+
+/** The clock ends every new try as well, because a locked phone or a sleeping laptop holds the
+ *  timers. The person can sign in on another device in that time, and that one is not ours. */
+const TRY_AGAIN_LIMIT_MS = 70_000;
+/** A start that was held in this way itself is lost long after the machine finished with it: the
+ *  home waits 60 s for the machine, and the agent has 60 s for its link. */
+const START_CAN_RUN_MS = 130_000;
+
+/** What this page left on a machine for an agent, for `tryAgain` to cancel. A start that answers
+ *  ends it: the sheet that asked for the start shows that sign-in, which must not be cancelled. */
+type LeftBehind = {
+  /** Sign-ins to cancel, each with the time after which it is let go. */
+  sessions: Map<string, number>;
+  /** A start that got no answer can still begin a sign-in, other than the one seen before it. */
+  search: { before: string | null; until: number } | null;
+};
+const leftBehind = new Map<string, LeftBehind>();
+
+/** The sign-ins that this page is known to have started, by session id. */
+const startedHere = new Set<string>();
+
+/** Whether the server refused, so the machine did not take the request on. A home that got no
+ *  answer from the machine (504), or a request with no answer at all, says nothing about it. */
+function isRefusal(problem: unknown): boolean {
+  return problem instanceof ConversationWireError && problem.status !== 0 && problem.status !== 504;
+}
+
 export class BackendSignInSheet {
   private readonly backendKey: ConversationBackendKey;
   private readonly label: string;
@@ -95,6 +126,7 @@ export class BackendSignInSheet {
   private session: BackendSignInSession | null = null;
   private left = false;
   private pageGone = false;
+  private pageClosed = false;
 
   constructor(
     backendKey: ConversationBackendKey,
@@ -153,10 +185,72 @@ export class BackendSignInSheet {
     if (step && this.action === "switch") void this.reload(step.machineId);
   }
 
-  /** Cancels a sign-in after the sheet left, so nobody reads the answer. The server ends a
-   *  sign-in by itself in time if the cancel does not arrive. */
+  /** The page itself goes away: a reload, a closed tab or a closed window. There is no later
+   *  moment, so this sends the cancel at once and never again. It ends only a sign-in that this
+   *  page started: another device can still show one that this page joined. */
+  pageCloses(): void {
+    if (this.pageClosed) return;
+    this.pageClosed = true;
+    const step = this.state.current === null ? undefined : this.state.steps[this.state.current];
+    const signIn = this.state.signIn.signIn;
+    if (step && signIn !== null && signInIsPending(signIn) && startedHere.has(signIn.session_id))
+      void this.ports.machine(step.machineId).cancel(this.backendKey, signIn.session_id).catch(() => {});
+  }
+
+  /** Cancels a sign-in that no sheet shows, and tries again when the cancel is lost. The server
+   *  ends a sign-in by itself in time if no cancel arrives. Runs in turn. */
   private async cancelUnseen(machineId: string, sessionId: string): Promise<void> {
-    await this.ports.machine(machineId).cancel(this.backendKey, sessionId).catch(() => {});
+    const until = Date.now() + TRY_AGAIN_LIMIT_MS;
+    if (await this.cancelAnswered(machineId, sessionId)) return;
+    const { sessions, search } = this.leftOn(machineId);
+    this.tryAgain(machineId, { sessions: sessions.set(sessionId, until), search });
+  }
+
+  private cancelAnswered(machineId: string, sessionId: string): Promise<boolean> {
+    return this.ports.machine(machineId).cancel(this.backendKey, sessionId).then(
+      () => true,
+      // A sign-in that is no longer in force needs no cancel. An unavailable machine does.
+      problem => problem instanceof ConversationWireError && problem.status >= 400 && problem.status < 500
+    );
+  }
+
+  private leftOn(machineId: string): LeftBehind {
+    return leftBehind.get(this.turnKey(machineId)) ?? { sessions: new Map(), search: null };
+  }
+
+  /** Goes on, in turn and after each wait, until nothing is left behind or a start answers. */
+  private tryAgain(machineId: string, left: LeftBehind): void {
+    const key = this.turnKey(machineId);
+    leftBehind.set(key, left);
+    const wait = (index: number): void => {
+      if (index === TRY_AGAIN_MS.length) return void leftBehind.delete(key);
+      this.ports.setTimer(() => void inTurn(key, async () => {
+        if (leftBehind.get(key) !== left) return;
+        await this.cancelLeft(machineId, left);
+        if (left.search === null && left.sessions.size === 0) leftBehind.delete(key);
+        else wait(index + 1);
+      }), TRY_AGAIN_MS[index]!);
+    };
+    wait(0);
+  }
+
+  private async cancelLeft(machineId: string, left: LeftBehind): Promise<void> {
+    if (left.search !== null && Date.now() <= left.search.until) {
+      const answer = await this.ports.machine(machineId).read(this.backendKey).catch(() => null);
+      this.noteFound(left, answer?.sign_in ?? null);
+    }
+    if (left.search !== null && Date.now() > left.search.until) left.search = null;
+    for (const [sessionId, until] of [...left.sessions])
+      if (Date.now() > until || await this.cancelAnswered(machineId, sessionId)) left.sessions.delete(sessionId);
+  }
+
+  /** A sign-in that was not there before a lost start is the one that it began. */
+  private noteFound(left: LeftBehind, found: BackendSignIn | null): void {
+    if (left.search === null || found === null) return;
+    const { before, until } = left.search;
+    if (found.session_id === before || Date.now() > until) return;
+    left.search = null;
+    if (signInIsPending(found)) left.sessions.set(found.session_id, until);
   }
 
   private turnKey(machineId: string): string {
@@ -173,11 +267,28 @@ export class BackendSignInSheet {
   private async startOn(machineId: string): Promise<{ sign_in: BackendSignIn }> {
     const machine = this.ports.machine(machineId);
     const before = await machine.read(this.backendKey).catch(() => null);
+    const left = this.leftOn(machineId);
+    this.noteFound(left, before?.sign_in ?? null);
+    for (const [sessionId, until] of left.sessions) if (Date.now() > until) left.sessions.delete(sessionId);
     if (this.left) throw new Error("The sheet left before the sign-in started.");
-    const answer = await machine.start(this.backendKey);
+    const sent = Date.now();
+    let answer: { sign_in: BackendSignIn };
+    try {
+      answer = await machine.start(this.backendKey);
+    } catch (problem) {
+      if (before !== null && !isRefusal(problem)) {
+        const until = Math.min(Date.now() + TRY_AGAIN_LIMIT_MS, sent + START_CAN_RUN_MS);
+        // What an earlier lost start or cancel left stays on the list, with this start's time.
+        const sessions = new Map([...left.sessions.keys()].map(sessionId => [sessionId, until]));
+        this.tryAgain(machineId, { sessions, search: { before: before.sign_in?.session_id ?? null, until } });
+      }
+      throw problem;
+    }
     const { session_id: sessionId } = answer.sign_in;
-    if (this.left && signInIsPending(answer.sign_in) && before !== null && before.sign_in?.session_id !== sessionId)
-      await this.cancelUnseen(machineId, sessionId);
+    const isOurs = left.sessions.has(sessionId) || before !== null && before.sign_in?.session_id !== sessionId;
+    if (isOurs) startedHere.add(sessionId);
+    if (!this.left) leftBehind.delete(this.turnKey(machineId));
+    else if (isOurs && signInIsPending(answer.sign_in)) await this.cancelUnseen(machineId, sessionId);
     return answer;
   }
 
@@ -215,8 +326,6 @@ export class BackendSignInSheet {
       const session = new BackendSignInSession({
         ...this.ports.machine(machineId),
         start: () => inTurn(this.turnKey(machineId), () => this.startOn(machineId)),
-        // The sheet re-reads the machine's cards itself once the step settles.
-        reloadCards: async () => {},
         setTimer: (run, ms) => this.ports.setTimer(run, ms),
         clearTimer: handle => this.ports.clearTimer(handle)
       }, next => {
