@@ -3,11 +3,11 @@
 // main process supplies the window and its other parts.
 import { followMove, movedServer, ownerAnswer, sameServerAt, serverIdentity, sharedAddress, type ServerIdentity } from './home_api';
 import type { SharingPlan } from './home_sharing';
-import { forgetHomeSharing, rememberHomeSharing, sharingFromThisMac } from './home_sharing_mac';
+import { forgetHomeSharing, homeOfOldName, howToReachShared, isAnotherDevice, rememberHomeSharing, renameOfThisMac, sharingFromThisMac } from './home_sharing_mac';
 import { lastSessionIdentity, lastSessionMove, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, noteLastSessionServer, storeNextServer } from './last_session';
 import { forgetDesktopIdentity } from './client_identity';
 import { checkServerAddress, isLoopbackAddress, serverAddress, type CheckedAddress } from './server_address';
-import type { ServerAddressResult } from './bridge';
+import type { HomeRename, ServerAddressResult } from './bridge';
 
 export interface ServerChangeHost {
   /** Whether sharing a home on this Mac runs now. */
@@ -55,8 +55,11 @@ async function changeSession(address: string, id: string | null, host: ServerCha
   }
 }
 
-/** `plan`: what the home needs to answer again, when the app on this Mac can finish its sharing. */
-type AddressThatSaves = { ok: true; address: string } | { ok: false; problem: string; plan?: SharingPlan };
+/**
+ * `plan`: what the home needs to answer again, when the app on this Mac can finish its sharing.
+ * `rename`: the plan has this Mac's new name, which the person must accept.
+ */
+type AddressThatSaves = { ok: true; address: string } | { ok: false; problem: string; plan?: SharingPlan; rename?: HomeRename };
 
 /**
  * The address where this Mac can save. A home that trusts only Tailscale knows no owner on this
@@ -67,10 +70,16 @@ async function addressThatSaves(address: string): Promise<AddressThatSaves> {
   if (!isLoopbackAddress(address) || await ownerAnswer(address) !== 'refused') return { ok: true, address };
   const shared = await sharedAddress(address).catch(() => null);
   if (shared && await ownerAnswer(shared) === 'owner' && await sameServerAt(address, shared)) return { ok: true, address: shared };
+  const renamed = shared ? await renameOfThisMac(shared, address) : null;
+  if (renamed) {
+    const { login, origin, ...rename } = renamed;
+    return { ok: false, plan: { login, origin }, rename, problem: `This Mac is now ${new URL(origin).host} in Tailscale. Connect to Regular Staff on this Mac to use the new name.` };
+  }
   const plan = shared ? await sharingFromThisMac() : null;
   if (plan?.origin === shared)
     return { ok: false, plan, problem: 'This Regular Staff works only through Tailscale, but it does not answer there. Continue sharing to use it.' };
-  return { ok: false, problem: 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.' };
+  return { ok: false, problem: shared ? await howToReachShared(shared)
+    : 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.' };
 }
 
 /** The address that last refused this Mac as removed. The next try there is the person's answer to it. */
@@ -109,7 +118,7 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     const found = await addressThatSaves(answered.address);
     const plan = found.ok ? undefined : found.plan;
     if (!found.ok && !(plan && continueSharing))
-      return { ok: false, problem: found.problem, ...(plan && { canContinueSharing: true }) };
+      return { ok: false, problem: found.problem, ...(plan && { canContinueSharing: true }), ...(!found.ok && found.rename && { rename: found.rename }) };
     const address = found.ok ? found.address : answered.address;
     const before = losses;
     const identity = await serverIdentity(address);
@@ -122,7 +131,7 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     if (!await changeSession(address, identity.kind === 'known' ? identity.id : null, host))
       return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
     // The plan first: without it, the app opens the screens at an address where nothing can be saved.
-    if (plan) rememberHomeSharing({ ...plan, home: address, purpose: 'computer' });
+    if (plan) rememberHomeSharing({ ...plan, home: address, purpose: !found.ok && found.rename ? 'rename' : 'computer' });
     storeNextServer(address, previousId, sameServer);
     if (!plan) forgetHomeSharing();
     if (losses === before) compared = address;
@@ -167,6 +176,27 @@ async function goToMovedServer(from: string, moved: Extract<ServerIdentity, { ki
 /** The address whose server was compared with the last session, since it last failed to answer. */
 let compared: string | null = null;
 let comparing: Promise<Comparison> | null = null;
+
+/**
+ * This Mac's new name in Tailscale, when the held address has the old one. Only the home of the
+ * last session counts: it still answers on this Mac, with the same identity.
+ */
+export async function renamedHome(): Promise<HomeRename | null> {
+  const from = serverAddress();
+  if (!from || isLoopbackAddress(from) || compared === from) return null;
+  const { home, served } = await homeOfOldName(from);
+  const renamed = await renameOfThisMac(from, home);
+  if (!renamed) return null;
+  const { to } = renamed;
+  const shared = await sharedAddress(home).catch(() => null);
+  if (shared !== from && shared !== to) return null;
+  const identity = await serverIdentity(home);
+  if (identity.kind !== 'known' || identity.id !== lastSessionIdentity()) return null;
+  // Without the entry, a loopback address can be a tunnel to the home of a device that is away.
+  if (!served && await isAnotherDevice(from) && (await serverIdentity(from)).kind === 'away') return null;
+  return { home, from, to };
+}
+
 /** How often the server was lost. A comparison from before the last time says nothing. */
 let losses = 0;
 
@@ -217,6 +247,8 @@ async function compare(address: string, host: ServerChangeHost): Promise<Compari
   const before = losses;
   const deleted = deletedSessions;
   const identity = await serverIdentity(address);
+  // Another machine can take this Mac's old name. Then the session's own home is still on this Mac.
+  const renamed = identity.kind === 'known' && !lastSessionIsFor(address, identity.id) && await renamedHome() !== null;
   // During a change no request goes out, and the change itself decides whose the session is.
   if (identity.kind === 'away' || serverAddress() !== address || changingServer()) return 'away';
   // An answer from before a loss can be another server's. A session deleted since then stays deleted.
@@ -235,6 +267,7 @@ async function compare(address: string, host: ServerChangeHost): Promise<Compari
     compared = address;
     return 'same';
   }
+  if (renamed) return 'away';
   // Without a session that names another server, nothing says that the sharing plan is not this home's.
   const another = lastSessionNamesServer();
   const reopen = host.screensOpen();

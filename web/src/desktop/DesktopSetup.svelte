@@ -64,7 +64,8 @@
       desktopBridge().thisMacSetup?.() ?? null,
       desktopBridge().homeSharingStart?.() ?? null,
     ]);
-    if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
+    if (sharing?.rename) step = "share";
+    else if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
     else if (thisMac?.phase === "running") { place = "local"; have = "no"; step = "install"; }
     starting = false;
@@ -164,7 +165,10 @@
         problem = "Enter the Tailscale HTTPS address, such as machine.tailnet.ts.net.";
       } else {
         const result = await desktopBridge().useServerAddress(address, continueSharing);
-        if (!result.ok) {
+        if (!result.ok && result.rename) {
+          sharing = { purpose: "rename", resuming: false, rename: result.rename };
+          void show("share");
+        } else if (!result.ok) {
           problem = result.problem;
           canContinueSharing = result.canContinueSharing === true;
           if (result.movedTo) {
@@ -254,7 +258,7 @@
           {:else if step === "share-tailscale"}
             <TailscaleStep purpose="share" onready={() => void show("share")} />
           {:else if step === "share" && sharing}
-            <ShareHomeStep purpose={sharing.purpose} resuming={sharing.resuming} bind:action={shareAction} />
+            <ShareHomeStep purpose={sharing.purpose} resuming={sharing.resuming} rename={sharing.rename} bind:action={shareAction} />
           {:else if step === "find"}
             <FindHomeStep bind:action={findAction} onseparate={() => void show("where", true)} onaddress={enterAddress} />
           {:else if step === "have"}
@@ -318,6 +322,7 @@
     {#if canCancel}<button type="button" class="button button--ghost button--main" disabled={busy || settingUp || findAction?.busy} onclick={() => desktopBridge().returnToServer()}>Cancel</button>{/if}
     <span class="spacer"></span>
     {#if step === "share"}
+      {#if shareAction?.leaves}<button type="button" class="button button--secondary button--main" onclick={() => void show("where")}>Use another server</button>{/if}
       {#if shareAction && !shareAction.busy}<button type="button" class="button button--primary button--main" onclick={shareAction.run}>{shareAction.label}</button>{/if}
     {:else if step !== "where" && step !== "share-tailscale"}<button type="button" class="button button--secondary button--main" disabled={busy || settingUp || findAction?.busy} onclick={back}>Back</button>{/if}
     {#if step === "find"}

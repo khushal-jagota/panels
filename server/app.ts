@@ -1,4 +1,5 @@
 import type { AttachmentUploadService } from './conversation/attachment_uploads/service.ts';
+import { install_home_name } from './machines/home_name.ts';
 import { initialize_server_location, read_server_location } from './server_link/data.ts';
 import { install_server_link } from './server_link/http.ts';
 import { install_slow_task_logging } from './core/slow_tasks.ts';
@@ -138,6 +139,7 @@ export async function createApp(config: Config, services: AppServices): Promise<
     services.waitingScreensRoot,
     trial,
   );
+  install_home_name(app, config);
   if (exposure?.executorTransport !== false) {
     app.register(
       create_executor_routes({

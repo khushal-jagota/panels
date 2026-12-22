@@ -39,7 +39,7 @@ import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, SCROLL_END_CHANNEL,
 import { SETUP_STOP_LIMIT_MS, ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { movedServer, ownerAnswer, sharedAddress } from './home_api';
-import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, saidRemovedAt, serverLost, switchServer, type ServerChangeHost } from './server_change';
+import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, renamedHome, saidRemovedAt, serverLost, switchServer, type ServerChangeHost } from './server_change';
 import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
@@ -102,6 +102,8 @@ let screenInterval: ReturnType<typeof setInterval> | undefined;
 // Set while setup shows its sharing steps for the home on this Mac, and kept for one run.
 let sharingPurpose: HomeSharingPurpose | null = null;
 let sharingRun: Promise<HomeSharingResult> | null = null;
+/** Setup asked about this Mac's new name. It opens by itself only once, so Cancel can show the last session. */
+let renameAsked = false;
 
 /** Setting up this Mac, or sharing its home. A restart or another page would stop it part way. */
 function setupRunning(): boolean {
@@ -445,6 +447,8 @@ async function openingPage(screen: () => string): Promise<string> {
     sharingPurpose = pending.purpose;
     return ADDRESS_PAGE_URL;
   }
+  // The home has this Mac's old name, so no screen can reach it. Setup asks about the new one.
+  if (!renameAsked && await renamedHome()) return ADDRESS_PAGE_URL;
   return screen();
 }
 
@@ -676,20 +680,25 @@ function answerBridgeCalls(): void {
     void event.sender.loadURL(ADDRESS_PAGE_URL);
     return true;
   });
-  ipcMain.handle(bridgeChannel('homeSharingStart'), (event) => {
+  ipcMain.handle(bridgeChannel('homeSharingStart'), async (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can read the sharing purpose.');
-    return sharingPurpose ? { purpose: sharingPurpose, resuming: pendingHomeSharing() !== null } : null;
+    if (sharingPurpose) return { purpose: sharingPurpose, resuming: pendingHomeSharing() !== null };
+    const rename = await renamedHome();
+    renameAsked ||= rename !== null;
+    return rename ? { purpose: 'rename', resuming: false, rename } : null;
   });
   ipcMain.handle(bridgeChannel('shareThisHome'), async (event, asked: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can share the home.');
     if (!sharingPurpose) throw new Error('Open sharing from Add iPhone or Add a machine.');
     if (updateRun.current()) throw new Error('Finish the update before sharing.');
     if (changingServer()) throw new Error('Wait for the change of server to finish.');
-    sharingRun ??= shareHomeOnThisMac(sharingPurpose, asked === true)
+    const purpose = sharingPurpose;
+    sharingRun ??= shareHomeOnThisMac(purpose, asked === true)
       .finally(() => { sharingRun = null; Menu.setApplicationMenu(applicationMenu()); });
     Menu.setApplicationMenu(applicationMenu());
     const result = await sharingRun;
-    if (result.kind === 'shared' && !event.sender.isDestroyed()) await openScreensWindow(lastScreenUrl, true);
+    // After a new name, setup first says what the other devices need.
+    if (result.kind === 'shared' && purpose !== 'rename' && !event.sender.isDestroyed()) await openScreensWindow(lastScreenUrl, true);
     return result;
   });
   ipcMain.handle(bridgeChannel('storedServerAddress'), (event) => {
