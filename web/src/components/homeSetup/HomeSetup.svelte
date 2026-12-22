@@ -27,7 +27,7 @@
   const bridge = desktopBridge();
   // The Mac app says hello on its own setup page, before there is a home.
   const saysHello = untrack(() => !bridge && !joinedMachine && unfinishedStep === "agents");
-  let step = $state<"hello" | HomeSetupStep>(saysHello ? "hello" : untrack(() => unfinishedStep) ?? "agents");
+  let step = $state<"hello" | HomeSetupStep>(saysHello ? "hello" : untrack(() => joinedMachine ? null : unfinishedStep) ?? "agents");
   const light = helloLight(() => saysHello);
   // The drawn Boss sits there until his look is another one.
   const avatars = createQuery(() => queries.avatars());
@@ -48,7 +48,11 @@
   }
 
   async function agentsChosen(): Promise<void> {
-    if (joinedMachine) { step = "model"; onjoined(); return; }
+    if (joinedMachine) {
+      if (unfinishedStep) step = "model";
+      onjoined();
+      return;
+    }
     // The app shows its question only right after a press, so this comes before the save.
     const asked = bridge?.offerThisMac?.();
     await save("model");
