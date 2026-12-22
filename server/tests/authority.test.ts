@@ -474,6 +474,9 @@ test('the desktop app origin may write and stream; other origins stay refused', 
       const unnamed = await app.inject({ url: '/api/read', headers: { host: 'panels.example' } });
       if (!hosted)
         expect(unnamed.json().error.message).toContain('set home_name to panels.example');
+      const nameless = await app.inject({ url: '/api/read', headers: { host: ':' } });
+      expect(nameless.statusCode).toBe(403);
+      expect(nameless.json().error.message).not.toContain('home_name');
       // A home without Tailscale answers to one more name when its owner sets it.
       config.home_name = hosted ? null : 'Panels.example';
       for (const [origin, status] of [

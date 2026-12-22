@@ -83,13 +83,16 @@ export function trusted_ingress_login(
     refuse('duplicate security header is not allowed');
   const host = raw.get('host')?.[0] ?? '';
   const name = host_name(host);
-  if (!is_own_name(config, name))
+  if (!is_own_name(config, name)) {
+    if (name === null) refuse('This request does not give a name that the home can read.');
     refuse(
       `This home does not answer to the name ${name}. ` +
         (config.trusted_ingress_provider
-          ? 'Use its Tailscale address.'
-          : `To allow it, set home_name to ${name} in the config.yaml of the home, then restart the home.`),
+          ? 'Use its Tailscale address. If that changed, set trusted_ingress_canonical_origin'
+          : `To allow it, set home_name to ${name}`) +
+        ' in the config.yaml of the home, then restart the home.',
     );
+  }
   const origin = raw.get('origin')?.[0]?.trim();
   // A home without trusted ingress has no configured address, so the page must match the Host.
   const own_origins = config.trusted_ingress_provider
