@@ -904,7 +904,6 @@ def main() -> int:
             "value": {
                 "first_unread_owner_message_at": unread_at,
                 "owner_read_through_sequence": read,
-                "error_acknowledged_through_sequence": 0,
                 "attention": {
                     "current": {
                         "signal": {"working": False, "message_for_owner": unread},

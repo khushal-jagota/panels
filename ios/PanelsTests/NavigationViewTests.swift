@@ -367,7 +367,7 @@ final class NavigationViewTests: XCTestCase {
                               latestOwnerMessage: Int? = nil, pendingAsk: [String: Any]? = nil, activity: String? = nil) -> [String: Any] {
         var current: [String: Any] = ["signal": ["working": true, "message_for_owner": message], "awaiting_answer": awaiting, "last_turn_failed": failure]
         if let activity { current["activity"] = activity }
-        var value: [String: Any] = ["first_unread_owner_message_at": message ? unreadAt as Any : NSNull(), "owner_read_through_sequence": read, "error_acknowledged_through_sequence": 0,
+        var value: [String: Any] = ["first_unread_owner_message_at": message ? unreadAt as Any : NSNull(), "owner_read_through_sequence": read,
             "latest_ask_at": askAt as Any? ?? NSNull(),
             "attention": ["current": current,
                           "durable": ["message_for_owner": message, "last_turn_failed": failure]]]

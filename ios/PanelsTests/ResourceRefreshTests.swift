@@ -913,7 +913,7 @@ private struct RefreshFixture {
             ["kind": "chief", "id": "chief", "value": ["label": "Chief", "conversation_id": NSNull()]],
             ["kind": "manager", "id": "m", "value": ["title": "M", "created_at": 1, "updated_at": 1, "settled": false, "conversation_id": NSNull(), "recap": "", "recap_preview": "", "project_id": "p"]],
             ticket("A", updated: 1, conversation: "cA"), ticket("B", updated: ticketBUpdated, conversation: "cB"),
-            ["kind": "conversation", "id": "cA", "value": ["first_unread_owner_message_at": NSNull(), "owner_read_through_sequence": 0, "error_acknowledged_through_sequence": 0, "attention": attention]],
+            ["kind": "conversation", "id": "cA", "value": ["first_unread_owner_message_at": NSNull(), "owner_read_through_sequence": 0, "attention": attention]],
         ]
     }
     static func records(working: Bool, ticketBUpdated: Double) throws -> [ViewRecord] {
