@@ -131,24 +131,17 @@ describe("entering the page", () => {
     expect(bench.armedTimers()).toBe(1);
   });
 
-  it("shows nothing and watches nothing when the server has no sign-in", async () => {
-    const bench = new Bench();
-    bench.readings = [{ sign_in: null }];
+  it("shows nothing and watches nothing when the server has no sign-in or does not answer", async () => {
+    for (const [answer, reading] of [["no sign-in", { sign_in: null }], ["no answer", new Error("network") as never]] as const) {
+      const bench = new Bench();
+      bench.readings = [reading];
 
-    await bench.session.enter("codex");
+      await bench.session.enter("codex");
 
-    expect(bench.session.current().signIn).toBeNull();
-    expect(bench.armedTimers()).toBe(0);
-  });
-
-  it("keeps what it had when the reading does not arrive", async () => {
-    const bench = new Bench();
-    bench.readings = [new Error("network") as never];
-
-    await bench.session.enter("codex");
-
-    expect(bench.session.current().signIn).toBeNull();
-    expect(bench.armedTimers()).toBe(0);
+      expect(bench.reads, answer).toBe(1);
+      expect(bench.session.current().signIn, answer).toBeNull();
+      expect(bench.armedTimers(), answer).toBe(0);
+    }
   });
 });
 
@@ -245,7 +238,7 @@ describe("a stale read cannot overwrite a fresh result", () => {
     expect(bench.armedTimers()).toBe(0);
   });
 
-  it("drops an entry reading that answers after a start has landed", async () => {
+  it("watches the sign-in it just started, and drops an entry reading that answers after it", async () => {
     const bench = new Bench();
     const slow = deferred<{ sign_in: BackendSignIn | null }>();
     bench.readings = [slow];
@@ -253,27 +246,20 @@ describe("a stale read cannot overwrite a fresh result", () => {
 
     const entering = bench.session.enter("codex");
     await bench.session.start("codex");
+    expect(bench.starts).toBe(1);
     expect(bench.session.current().signIn?.user_code).toBe("NEW-CODE");
+    expect(bench.session.current().busy).toBe(false);
+    expect(bench.armedTimers()).toBe(1);
 
     slow.settle({ sign_in: null });
     await entering;
 
     expect(bench.session.current().signIn?.session_id).toBe("s2");
+    expect(bench.armedTimers()).toBe(1);
   });
 });
 
 describe("starting and cancelling", () => {
-  it("watches the sign-in it just started", async () => {
-    const bench = new Bench();
-    bench.readings = [{ sign_in: signIn() }];
-
-    await bench.session.start("codex");
-
-    expect(bench.starts).toBe(1);
-    expect(bench.session.current().signIn?.user_code).toBe("ABCD-1234");
-    expect(bench.session.current().busy).toBe(false);
-    expect(bench.armedTimers()).toBe(1);
-  });
 
   it("reports a refused start and stays out of the way", async () => {
     const bench = new Bench();
