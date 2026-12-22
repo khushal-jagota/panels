@@ -27,7 +27,7 @@ final class NavigationViewTests: XCTestCase {
             ["ceiling_holder": manager, "proposal_id": 2, "proposal_created_at": 6], ["ceiling_holder": manager, "proposal_id": 2, "gating_field": "consequences"],
             ["ticket_status": "agent_owned", "proposal_field": NSNull(), "proposal_created_at": NSNull()],
             ["is_backlogged": true], ["ticket_status": "blocked", "blocked": true]
-        ] {
+        ] as [[String: Any]] {
             let left = try read(change)
             XCTAssertNil(left.moved, "\(change)"); XCTAssertFalse(left.owner, "\(change)")
         }

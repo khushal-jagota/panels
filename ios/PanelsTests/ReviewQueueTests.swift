@@ -256,7 +256,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         // The queue can drop the card before the live view says why. The card stays for that
         // answer: a notice when it moved, the next card when it was decided or blocked.
-        for (moved, shown) in [([proposal.id: "Wren"], proposal.id), ([:], chiefMessage.id)] {
+        for (moved, shown) in [([proposal.id: "Wren"], proposal.id), ([:], chiefMessage.id)] as [([String: String], String)] {
             var early = ReviewQueue()
             early.startPass(.new, in: [proposal, chiefMessage]); reconcile(&early, [proposal, chiefMessage])
             reconcile(&early, [chiefMessage], unsettled: true)
