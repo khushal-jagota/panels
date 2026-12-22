@@ -16,6 +16,9 @@ import UserNotifications
     private var registeredDevice: NativePushRegistration?
     private var registeredServer: URL?
     private var registering = false
+    /// A stop finished while a registration was on its way. The home can handle the two in
+    /// either order, so one more registration follows.
+    private var registerAgain = false
     /// A home that this iPhone left and that did not answer, for one message to the person.
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
@@ -133,14 +136,12 @@ import UserNotifications
                 stopping.remove(registration.home)
                 if Self.same(registration.home, self.client?.baseURL) {
                     // The person came back to this home meanwhile. Register again after the stop.
-                    registeredServer = nil
-                    await registerTokenIfPossible()
+                    await registerAfterStop()
                 } else if stopped {
                     registrations.removeAll { $0.home == registration.home }
                     // Both addresses can be the same home, which then forgot this iPhone's only
                     // token. Register again after the stop.
-                    registeredServer = nil
-                    await registerTokenIfPossible()
+                    await registerAfterStop()
                 } else if !registration.told, permissionAllowsDelivery, registrations.contains(registration) {
                     var next = registration
                     next.told = true
@@ -149,6 +150,12 @@ import UserNotifications
                 }
             }
         }
+    }
+
+    private func registerAfterStop() async {
+        registeredServer = nil
+        registerAgain = registering
+        await registerTokenIfPossible()
     }
 
     func toldAboutLeftHome() { leftHomeStillNotifies = nil }
@@ -222,17 +229,32 @@ import UserNotifications
     /// After Remove: the home already dropped this phone's token. The phone forgets it too,
     /// stops asking Apple for one, and clears what it showed.
     func forget() {
+        forgetHomes()
+#if canImport(UIKit)
+        UIApplication.shared.unregisterForRemoteNotifications()
+#endif
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+    }
+
+    /// Nothing about a home stays on this phone. Each other home that has the token gets one
+    /// request to stop, from memory, and the erase does not wait for it.
+    func forgetHomes() {
+        let others = registrations.filter { !Self.same($0.home, client?.baseURL) }
+        let session = client?.session ?? .shared
+        for registration in others {
+            Task {
+                _ = await NativePushAPI.stop(registration, session: session)
+                // The person can use this home again by now, also at another address.
+                await registerAfterStop()
+            }
+        }
         deviceToken = nil; registeredDevice = nil; registeredServer = nil; registrationVersion = nil
         defaults.removeObject(forKey: Self.registrationsKey); leftHomeStillNotifies = nil
         client = nil; pendingOpen = nil; routingError = nil
         reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0
         liveActivityTokens = LiveActivityTokens()
         registrationMessage = "Server delivery is not connected yet."
-#if canImport(UIKit)
-        UIApplication.shared.unregisterForRemoteNotifications()
-#endif
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 
     func registrationFailed(_ error: Error) {
@@ -241,7 +263,8 @@ import UserNotifications
             : "Server delivery is not connected yet."
     }
 
-    func receivedTap(_ open: NotificationOpen?) {
+    func receivedTap(_ open: NotificationOpen?, notificationID: String? = nil) {
+        guard notificationID != NotificationActions.homeBack else { return }
         guard let open else {
             routingError = "This notification has no supported Regular Staff destination. Open Review or the Sidebar to find the item."
             return
@@ -309,7 +332,8 @@ import UserNotifications
             registrationMessage = "Server delivery is not connected yet."
             return
         }
-        guard let deviceToken, let client, !registering,
+        // A home that removed this iPhone gets nothing, and no new ID is made for it.
+        guard let deviceToken, let client, !registering, !DeviceRemoval.isRemoved(from: client.baseURL),
               permissionAllowsDelivery else { return }
         guard ["development", "production"].contains(environment), let bundleID = bundleIdentifier() else {
             registrationMessage = "Push configuration is incomplete."
@@ -318,6 +342,7 @@ import UserNotifications
         let device = NativePushRegistration(deviceToken: deviceToken, bundleId: bundleID, environment: environment)
         guard device != registeredDevice || client.baseURL != registeredServer || registrationVersion == nil else { return }
         registering = true
+        registerAgain = false
         registrationMessage = "Connecting this device…"
         guard let id = try? NativeClientIdentity.deviceID() else {
             registering = false
@@ -339,7 +364,7 @@ import UserNotifications
             reports = ReviewActivityReports()
             reports.append(liveActivityTokens, observedGeneration: observedGeneration)
             registeredDevice = device
-            registeredServer = client.baseURL
+            registeredServer = registerAgain ? nil : client.baseURL
             registrationMessage = "This device is registered for notifications."
             registering = false
             await reportLiveActivityIfPossible()
@@ -349,7 +374,8 @@ import UserNotifications
         }
         // A token or server may change while registration is in flight. Refresh
         // that new pair, but leave failures to the explicit retry/next foreground.
-        if self.deviceToken != device.deviceToken || self.client?.baseURL != client.baseURL {
+        // A stop that finished meanwhile gets a registration after it.
+        if registerAgain || self.deviceToken != device.deviceToken || self.client?.baseURL != client.baseURL {
             await registerTokenIfPossible()
             await stopIfLeft(registration)
         }
@@ -403,7 +429,7 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         let reply = text == nil ? nil : NotificationRouting.reply(userInfo)
         let notificationID = response.notification.request.identifier
         Task { @MainActor in
-            if isDefaultTap { NotificationController.shared.receivedTap(open) }
+            if isDefaultTap { NotificationController.shared.receivedTap(open, notificationID: notificationID) }
             if let text { await NotificationController.shared.receivedReply(reply, text: text, notificationID: notificationID) }
             completionHandler()
         }
