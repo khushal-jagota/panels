@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { create, fixture, fixture_path, read } from '../tests/ticket_fixture.ts';
+import { render_new_skill } from '../skills/logic.ts';
+import { definition_from_json, write_definition } from '../worker_types/store.ts';
 import { routes } from './routes.ts';
 import { ChiefResources } from './resource_versions.ts';
 import type { FastifyRequest } from 'fastify';
@@ -77,8 +79,9 @@ test('preset saves keep independent model and workflow edits and reject competin
 });
 
 // A type owns its skill text, so a save must not take the skill of another type, a shared skill, or
-// the skill that a deleted type left behind.
-test('a type cannot take the name of an existing skill, and keeps its own on an edit', async () => {
+// the skill that a deleted type left behind. The name is also a folder, so another spelling must not
+// reach the same file.
+test('a type cannot take an existing or malformed skill name, and keeps its own on an edit', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: fixture_path(database),
@@ -96,29 +99,47 @@ test('a type cannot take the name of an existing skill, and keeps its own on an 
       guidance: 'Invented guidance.',
       profile: { ...profile, specialist_skill },
     });
-    const refused = async (skill_name: string, payload: object) => {
+    const refused = async (skill_name: string, reason: string, payload: object) => {
       const [types, skills] = [await stored('/api/worker-types'), await stored('/api/skills')];
       const response = await post(payload);
       expect(response.statusCode, skill_name).toBe(400);
       expect(response.json().error).toMatchObject({ code: 'validation', detail: { skill_name } });
-      expect(response.json().error.message).toContain(`"${skill_name}" is taken`);
+      expect(response.json().error.message).toContain(reason);
       expect(await stored('/api/worker-types')).toEqual(types);
       expect(await stored('/api/skills')).toEqual(skills);
     };
 
     await app.inject({ method: 'DELETE', url: '/api/worker-types/research' });
     for (const name of ['panels-worker-coding', 'panels-worker', 'panels-worker-research'])
-      await refused(name, invented(name));
+      await refused(name, 'is taken', invented(name));
+    for (const name of ['x/../panels-worker', 'Panels-Worker'])
+      await refused(name, 'lowercase letters', invented(name));
 
     const created = await post(invented('invented-skill'));
     expect(created.statusCode).toBe(200);
     const saved = created.json();
-    await refused('panels-worker', { ...invented('panels-worker'), edited_from: saved });
+    for (const [name, reason] of [
+      ['panels-worker', 'is taken'],
+      ['./panels-worker', 'lowercase letters'],
+    ])
+      await refused(name, reason, { ...invented(name), edited_from: saved });
     const edit = { ...saved, guidance: 'Edited guidance.', edited_from: saved };
     expect((await post(edit)).statusCode).toBe(200);
     expect((await stored('/api/skills/invented-skill')).markdown_body).toContain(
       'Edited guidance.',
     );
+
+    // Homes can hold a name from before the rule.
+    const old = { ...invented('Old-Skill'), worker_type: 'old' };
+    database.write((tx) => {
+      const source = render_new_skill('Old-Skill', 'Old', 'Body');
+      tx.run('INSERT INTO managed_skills VALUES (?, ?, 0)', ['Old-Skill', source]);
+      write_definition(tx, definition_from_json(JSON.stringify(old)), 0);
+    });
+    const opened = await stored('/api/worker-types/old');
+    const kept = await post({ ...opened, guidance: 'Edited guidance.', edited_from: opened });
+    expect(kept.statusCode).toBe(200);
+    await refused('old-skill', 'is taken', { ...invented('old-skill'), worker_type: 'new' });
   } finally {
     await app.close();
   }

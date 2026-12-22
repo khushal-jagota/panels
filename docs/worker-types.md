@@ -34,7 +34,9 @@ The database rows are the registry. A file shipped with the code seeds an empty 
 
 Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the second must reload, even if they edited different stages. A conflict leaves the entire preset and its generated guidance unchanged.
 
-A type cannot take the name of a skill that already exists. Panels refuses the save and changes nothing. This protects the skills of other types, shared skills, and skills that a deleted type left behind. To use the name of a leftover skill, delete that skill first. An edit that keeps the type's own skill name works.
+A type cannot take the name of a skill that already exists. Panels refuses the save and changes nothing. This protects the skills of other types, shared skills, and leftover skills. A skill is left over when its type is deleted or moves to a new skill name. To use the name of a leftover skill, delete that skill first, even if the type had that name before.
+
+A new skill name can have lowercase letters a to z, digits, hyphens and underscores. It starts with a letter or a digit. An edit that keeps the type's own skill name works, even if the name is older than this rule.
 
 A preset edit changes future Tickets. Existing Tickets keep their stages, fields, ownership, approvals, guidance, and current position. Their Workers follow the Ticket's own guide, not the type's current skill.
 

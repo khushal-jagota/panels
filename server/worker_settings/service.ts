@@ -35,8 +35,17 @@ import {
   publish_skill,
   with_skill_publication_lock,
 } from '../skills/service.ts';
-import { has_skill, read_skill_source, write_skill_source } from '../skills/data.ts';
-import { render_skill_from_existing_frontmatter, render_new_skill } from '../skills/logic.ts';
+import {
+  has_skill,
+  read_skill_source,
+  read_skill_source_rows,
+  write_skill_source,
+} from '../skills/data.ts';
+import {
+  is_new_skill_name,
+  render_skill_from_existing_frontmatter,
+  render_new_skill,
+} from '../skills/logic.ts';
 import type {
   ManagedChiefSettings,
   ManagedWorkerLaunchDefaults,
@@ -231,8 +240,18 @@ export function save_worker_type_definition(
           : 'pick',
       );
       const name = profile.specialist_skill;
-      if (stored?.worker_profile.specialist_skill !== name && has_skill(tx, name))
-        fail(`The skill name "${name}" is taken. Choose another skill name.`, { skill_name: name });
+      if (stored?.worker_profile.specialist_skill !== name) {
+        if (!is_new_skill_name(name))
+          fail(
+            `The skill name "${name}" is not valid. Use lowercase letters a to z, digits, hyphens and underscores. Start with a letter or a digit.`,
+            { skill_name: name },
+          );
+        // Old names can have capitals. Agent launches and Mac disks treat both spellings as one name.
+        if (read_skill_source_rows(tx).some((row) => row.skill_name.toLowerCase() === name))
+          fail(`The skill name "${name}" is taken. Choose another skill name.`, {
+            skill_name: name,
+          });
+      }
       const patch = skill === null ? null : normalize_skill_patch(name, skill);
       const body = render_workflow_guide(definition);
       if (patch && 'markdown_body' in patch && patch.markdown_body !== body)
