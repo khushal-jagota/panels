@@ -1207,7 +1207,7 @@ import XCTest
     }
 
     func testRestoredPhotoPreparationCannotSendAfterDraftOrDestinationChanges() async throws {
-        for change in ["draft", "destination"] {
+        for change in ["draft", "destination", "file"] {
             let probe = PhotoPreparationProbe()
             let (model, _) = chat("original", imageWorkStarted: { probe.observe() })
             model.attachments = [.init(piece: "image", data: try ConversationTests.heicPhoto().base64EncodedString(),
@@ -1218,10 +1218,23 @@ import XCTest
             await fulfillment(of: [probe.started], timeout: 3)
             defer { probe.release() }
             XCTAssertTrue(model.preparingPhoto)
+            let release = DispatchSemaphore(value: 0)
+            var pick: Task<Bool, Never>?
             if change == "draft" { model.draft = "New words" }
-            else { model.selectConversation("new-destination") }
+            else if change == "destination" { model.selectConversation("new-destination") }
+            else {
+                let started = expectation(description: "Another file is in preparation")
+                pick = Task {
+                    await model.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
+                        started.fulfill(); _ = release.wait(timeout: .now() + 5); return Data("Late".utf8)
+                    })
+                }
+                await fulfillment(of: [started], timeout: 5)
+            }
             probe.release()
             let accepted = await send.value
+            release.signal()
+            _ = await pick?.value
             XCTAssertFalse(accepted)
             XCTAssertEqual(model.draft, change == "draft" ? "New words" : "Original")
             if change == "draft" { XCTAssertEqual(model.attachments, original) }
@@ -1256,8 +1269,8 @@ import XCTest
         let (model, _) = chat()
         model.lens = .team
         let words = #""sender_message_id":"desk","sender_label":"Release notes","sender":{"kind":"ticket","id":"t_1"},"text":"Desk""#
-        func read(_ queue: String, latest: Int) throws {
-            model.applyConfiguration(try configuration(#"{"backend_key":"codex","latest_sequence":\#(latest),\#(queue)}"#))
+        func read(_ queue: String, latest: Int, revision: Int) throws {
+            model.applyConfiguration(try configuration(#"{"backend_key":"codex","latest_sequence":\#(latest),\#(queue)}"#), revision: revision)
         }
         /// Where the message is, and with which name.
         func shown() -> [String] {
@@ -1276,10 +1289,16 @@ import XCTest
         let opened = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(opening.utf8))), using: api)
         XCTAssertTrue(opened)
 
-        try read(#""held_prompts":[{"held_prompt_id":"held",\#(words)}]"#, latest: 1)
+        try read(#""held_prompts":[{"held_prompt_id":"held",\#(words)}]"#, latest: 1, revision: 4)
         XCTAssertEqual(shown(), ["tray: Release notes"])
-        // The agent takes it. The server has accepted it and has no row yet.
-        try read(#""held_prompts":[],"pending_messages":[{\#(words)}]"#, latest: 1)
+        model.lens = .focus
+        XCTAssertEqual(shown(), [], "The tray follows the lens, as on the web")
+        model.lens = .team
+        // The agent takes it. While the agent starts, an older home names it in neither list.
+        try read(#""held_prompts":[]"#, latest: 1, revision: 5)
+        XCTAssertEqual(shown(), ["thread: Release notes"])
+        // The server has accepted it and has no row yet.
+        try read(#""held_prompts":[],"pending_messages":[{\#(words)}]"#, latest: 1, revision: 5)
         XCTAssertEqual(shown(), ["thread: Release notes"])
         _ = try await send("From this phone", from: model)
         XCTAssertEqual(shown(), ["thread: Release notes", "thread: User"], "An outbox change keeps the other device's message")
@@ -1289,7 +1308,7 @@ import XCTest
         model.beginTail()
         _ = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(opening.utf8))), using: api)
         // This read knows of the row before the thread has it.
-        try read(#""held_prompts":[]"#, latest: 2)
+        try read(#""held_prompts":[]"#, latest: 2, revision: 6)
         XCTAssertEqual(shown(), ["thread: Release notes", "thread: User"], "The message stays until the thread has its row")
         var arrived = row("e2", 2, sender: "desk")
         arrived["body"] = ["kind": "inline", "value": ["kind": "prompt", "sender_label": "Release notes", "sender": ["kind": "ticket", "id": "t_1"],
@@ -1300,8 +1319,112 @@ import XCTest
         XCTAssertTrue(model.pendingMessages.isEmpty)
     }
 
-    /// Risk: a queued message from another device is dropped as out of date, and nothing says so.
-    /// The server writes no row for it.
+    /// Risk: the phone keeps a message that no read names, and it never leaves. The server counts
+    /// one queue change when the agent takes the message and one more for its outcome. A message
+    /// that the User removed here is gone at once, before the next count.
+    func testAMessageThatNoReadNamesLeavesWithItsOutcomeOrItsRemoval() throws {
+        for removedHere in [false, true] {
+            let (model, _) = chat()
+            func read(_ queue: String, revision: Int) throws {
+                model.applyConfiguration(try configuration(#"{"backend_key":"codex",\#(queue)}"#), revision: revision)
+            }
+            try read(#""held_prompts":[{"held_prompt_id":"held","sender_message_id":"desk","text":"Desk"}]"#, revision: 4)
+            XCTAssertEqual(model.waitingPrompts.count, 1)
+            if removedHere {
+                model.applyHeldChange(try APIClient.decoder().decode(ConversationHeldChange.self, from: Data(#"{"discarded":true}"#.utf8)), senderID: "desk")
+                XCTAssertTrue(model.waitingPrompts.isEmpty)
+            }
+            try read(#""held_prompts":[]"#, revision: 5)
+            XCTAssertEqual(model.rows.map(\.text), removedHere ? [] : ["Desk"])
+            try read(#""held_prompts":[]"#, revision: 6)
+            XCTAssertTrue(model.rows.isEmpty)
+        }
+    }
+
+    /// Risk: this phone's own messages always draw after those of other devices, and then trade
+    /// places when the rows arrive.
+    func testMessagesWithoutRowsKeepTheServersOrder() async throws {
+        let (model, _) = chat()
+        let own = try await send("Phone", from: model)
+        for order in [[own, "desk"], ["desk", own]] {
+            let waiting = order.map { #"{"sender_message_id":"\#($0)","text":"\#($0 == own ? "Phone" : "Desk")"}"# }.joined(separator: ",")
+            model.applyConfiguration(try configuration(#"{"backend_key":"codex","pending_messages":[\#(waiting)]}"#))
+            XCTAssertEqual(model.rows.map(\.id), order)
+        }
+    }
+
+    /// Risk: another read brings the new queue facts first, so the next frame sees no change and
+    /// the queue on screen stays old.
+    func testAFrameReadsAQueueChangeThatAnotherReadBroughtFirst() async throws {
+        let (model, _) = chat()
+        func reads() -> Int { OfflineProtocol.state.requests.count }
+        func frame(_ first: Bool = false) async throws {
+            model.followConfiguration(.ticket("ticket"), using: api, firstFrame: first) { true }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        OfflineProtocol.state.configuration = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held","sender_message_id":"desk","text":"Desk"}]}"#
+        try await frame(true)
+        XCTAssertEqual(model.waitingPrompts.count, 1)
+        let quiet = reads()
+        try await frame()
+        XCTAssertEqual(reads(), quiet, "A frame with the same facts reads nothing")
+        OfflineProtocol.state.viewStatus = ["authority": "current", "turn_running": true, "waiting_messages_revision": 7, "rest": ["plan_progress": [:]]]
+        OfflineProtocol.state.configuration = #"{"backend_key":"codex","held_prompts":[]}"#
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.status?.waitingMessagesRevision, 7)
+        XCTAssertEqual(model.waitingPrompts.count, 1, "The refresh reads no queue")
+        try await frame()
+        XCTAssertTrue(model.waitingPrompts.isEmpty)
+    }
+
+    /// Risk: the phone cannot save the box's files, so the next file starts from the older saved
+    /// list and removes the files that the User sees.
+    func testAFileAfterAFailedSaveKeepsTheFilesThatThePageShows() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var failSave = false
+        let store = LocalStore(url: directory.appendingPathComponent("test.store"), beforeSave: { if failSave { throw CocoaError(.fileWriteUnknown) } })
+        func page() -> ConversationModel {
+            let page = ConversationModel(outbox: Outbox(store: store))
+            page.restore(owner: .ticket("ticket"), api: api)
+            return page
+        }
+        let model = page()
+        failSave = true
+        await model.attach(Data("First".utf8), type: .plainText, fileName: "first.txt")
+        XCTAssertNotNil(model.composerError)
+        failSave = false
+        let added = await model.attachFile(URL(fileURLWithPath: "/second.txt"), type: .plainText, fileSize: { _ in 6 }, read: { _ in Data("Second".utf8) })
+        XCTAssertTrue(added)
+        XCTAssertEqual(model.attachments.map(\.fileName), ["first.txt", "second.txt"])
+        XCTAssertEqual(page().attachments.map(\.fileName), ["first.txt", "second.txt"], "The save that works holds both")
+    }
+
+    /// Risk: a load that never ends holds the message, and its file comes back after Remove.
+    func testRemoveOnAFileInPreparationFreesTheMessageAtOnce() async throws {
+        let (model, _) = chat()
+        model.draft = "Without the file"
+        let started = expectation(description: "The file is in preparation"), release = DispatchSemaphore(value: 0)
+        let pick = Task {
+            await model.attachFile(URL(fileURLWithPath: "/slow.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
+                started.fulfill(); _ = release.wait(timeout: .now() + 5); return Data("Slow".utf8)
+            })
+        }
+        await fulfillment(of: [started], timeout: 5)
+        model.removeInPreparation(try XCTUnwrap(model.filesInPreparation.first?.id))
+        XCTAssertFalse(model.preparingPhoto)
+        let added = await pick.value
+        XCTAssertFalse(added, "The wait ends before the load does")
+        let sent = await model.send(to: .ticket("ticket"))
+        XCTAssertTrue(sent)
+        release.signal()
+        try await settle(model)
+        XCTAssertTrue(model.attachments.isEmpty)
+        XCTAssertNil(model.composerError)
+    }
+
+    /// Risk: a queued message from another device is dropped as out of date, and nothing on the
+    /// phone says why. The row that the server writes for it gives no reason.
     func testADroppedMessageFromAnotherDeviceSaysWhy() throws {
         let (model, _) = chat()
         model.applyHeldChange(try APIClient.decoder().decode(ConversationHeldChange.self,
@@ -2022,6 +2145,8 @@ private final class OfflineState: @unchecked Sendable {
         var messageAnswer: [String: String]?
         /// The conversation view's rows.
         var viewItems: [[String: Any]] = []
+        /// The conversation view's status. Nil gives the usual one.
+        var viewStatus: [String: Any]?
         /// The answer to a queue change. Nil loses the connection.
         var heldChange: String?
         /// What the read of a conversation answers. Nil answers with the Ticket.
@@ -2066,6 +2191,7 @@ private final class OfflineState: @unchecked Sendable {
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
     var messageAnswer: [String: String]? { get { value(\.messageAnswer) } set { store(\.messageAnswer, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
+    var viewStatus: [String: Any]? { get { value(\.viewStatus) } set { store(\.viewStatus, newValue) } }
     var heldChange: String? { get { value(\.heldChange) } set { store(\.heldChange, newValue) } }
     var configuration: String? { get { value(\.configuration) } set { store(\.configuration, newValue) } }
     var viewReceipts: [String: String] { get { value(\.viewReceipts) } set { store(\.viewReceipts, newValue) } }
@@ -2209,7 +2335,7 @@ private final class OfflineState: @unchecked Sendable {
             if path.hasSuffix("/view") {
                 let input: Any = values.pendingUserInput.map { ["kind": "user_input", "request_id": $0, "row_key": "input", "source_sequence": 2] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["page": ["items": values.viewItems, "older": NSNull()],
-                    "status": ["authority": "current", "turn_running": true, "rest": ["plan_progress": [:]], "pending_user_input": input]])
+                    "status": values.viewStatus ?? ["authority": "current", "turn_running": true, "rest": ["plan_progress": [:]], "pending_user_input": input]])
             }
             if path.contains("/held-prompts/") {
                 guard let change = values.heldChange else { throw URLError(.networkConnectionLost) }
