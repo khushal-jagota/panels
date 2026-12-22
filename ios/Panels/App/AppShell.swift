@@ -144,6 +144,7 @@ struct AppShell: View {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
         .modifier(SharePortraits())
+        .modifier(SidebarPictures())
         .modifier(RowActionSheets(actions: rowActions, store: store))
         .onReceive(NotificationCenter.default.publisher(for: ConnectionTestHooks.changed)) { _ in
             fakeNetwork = ConnectionTestHooks.networkAvailable

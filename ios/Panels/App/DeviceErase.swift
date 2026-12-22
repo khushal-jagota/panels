@@ -54,6 +54,7 @@ import WebKit
                 try FileManager.default.removeItem(at: directory)
             }
             try await copies.eraseAll()
+            try await ScenePictures.shared.eraseAll()
         },
         .init(name: "notifications") {
             NotificationController.shared.forget()
