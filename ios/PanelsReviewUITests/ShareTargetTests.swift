@@ -85,14 +85,14 @@ final class ShareTargetTests: XCTestCase {
         XCTAssertTrue(host.navigationBars["Regular Staff"].waitForNonExistence(timeout: 60), host.debugDescription)
     }
 
-    /// Picks Panels in the system share sheet; its icon can sit past the first few apps.
+    /// Picks Regular Staff in the system share sheet; its icon can sit past the first few apps.
     @MainActor private func openPanels(in host: XCUIApplication) {
-        let target = host.cells.matching(NSPredicate(format: "label == 'Panels'")).firstMatch
+        let target = host.cells.matching(NSPredicate(format: "label == 'Regular Staff'")).firstMatch
         let row = host.collectionViews.firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), host.debugDescription)
         if !target.waitForExistence(timeout: 5) || !target.isHittable {
             host.cells.matching(NSPredicate(format: "label == 'More'")).firstMatch.tap()
-            let entry = host.cells.matching(NSPredicate(format: "label == 'Panels'")).firstMatch
+            let entry = host.cells.matching(NSPredicate(format: "label == 'Regular Staff'")).firstMatch
             XCTAssertTrue(entry.waitForExistence(timeout: 10), host.debugDescription)
             entry.tap()
         } else { target.tap() }

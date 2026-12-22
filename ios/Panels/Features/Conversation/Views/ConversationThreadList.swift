@@ -110,6 +110,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 
     func updateUIView(_ view: ConversationThreadCollectionView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.updatesView = true
+        defer { coordinator.updatesView = false }
         coordinator.moving = moving
         coordinator.dragStarted = dragStarted
         coordinator.scrolledFromTop = scrolledFromTop
@@ -155,6 +157,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         var endEditing: () -> Void = {}
         private var isMoving = false
         private var lastScrolledFromTop: CGFloat = -1
+        /// SwiftUI updates the list now, and can drop a state that changes in the middle of it.
+        fileprivate var updatesView = false
 
         func attach(_ view: ConversationThreadCollectionView, layout: ConversationThreadListLayout) {
             self.view = view
@@ -367,7 +371,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         private func publishEditsField() {
             Task { [weak self] in
                 guard let self, let scroll else { return }
-                let edits = editedField != nil
+                // The list keeps the cell of a field with the keyboard after a long drag, off screen.
+                let edits = editedField.map { $0.cell.frame.intersects(view.bounds) } ?? false
                 if scroll.editsField != edits { scroll.editsField = edits }
             }
         }
@@ -487,7 +492,14 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             let fromTop = min(max(scrollView.contentOffset.y + scrollView.adjustedContentInset.top, 0), 48)
-            if fromTop != lastScrolledFromTop { lastScrolledFromTop = fromTop; scrolledFromTop(fromTop) }
+            if fromTop != lastScrolledFromTop {
+                lastScrolledFromTop = fromTop
+                if updatesView {
+                    Task { [weak self] in if let self { scrolledFromTop(lastScrolledFromTop) } }
+                } else {
+                    scrolledFromTop(fromTop)
+                }
+            }
             noticeOthersMove()
             measure()
             if !isMoving { publishVisibleRows() }
