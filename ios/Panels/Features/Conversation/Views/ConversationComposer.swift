@@ -204,8 +204,8 @@ struct ConversationComposer: View {
                 }
                 if canStop && card {
                     Button(action: stopTurn) {
-                        Image(systemName: "stop.fill").foregroundStyle(PanelsTheme.ink)
-                            .frame(width: 30, height: 30).background(PanelsTheme.strong, in: Circle())
+                        Image(systemName: "stop.fill").font(.system(size: min(iconSize, 28), weight: .medium)).foregroundStyle(PanelsTheme.ink)
+                            .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
                             .frame(width: 44, height: 44)
                     }.accessibilityLabel("Stop the turn")
                 }
