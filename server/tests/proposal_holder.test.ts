@@ -261,8 +261,8 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
       stranger: Principal = { kind: 'manager', id: manager(db, 'Unrelated Manager') };
     db.write((tx) =>
       tx.run(
-        "UPDATE tickets SET ceiling_holder=?,stage_reviewers=json_set(stage_reviewers,'$.needs_what_changes',json(?)) WHERE id=?",
-        [JSON.stringify(stranger), JSON.stringify(stranger), t.id],
+        "UPDATE tickets SET ceiling_holder=?,stage_reviewers=json_set(stage_reviewers,'$.needs_what_changes',json(?),'$.needs_implementation',json(?)) WHERE id=?",
+        [...Array(3).fill(JSON.stringify(stranger)), t.id],
       ),
     );
     const historical = read(db, t.id);
@@ -278,6 +278,11 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
       'must be the User or',
     );
     expect(dump(db)).toEqual(before);
+    // An approval that names no Reviewer cannot keep one who can no longer review the Ticket.
+    if (repair === 'edit')
+      expect(() => accept(db, t, 'what_changes', 'needs_implementation', null, 22)).toThrow(
+        '--holder owner or --holder chief',
+      );
     const repaired =
       repair === 'edit'
         ? edit(db, t, { ceiling_holder: OWNER }, OWNER, 23)

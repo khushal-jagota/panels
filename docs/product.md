@@ -21,7 +21,7 @@ Ticket under Chief or a Manager
       │     Reviewer None → it settles and advances
       │     Reviewer assigned → it waits for review
       ├─ the Worker's only input is its conversation
-      └─ Consequences, then Done
+      └─ Done
 
 Review shows what waits on the owner.
 Waits addressed to Chief or a Manager arrive in that agent's conversation.
@@ -29,7 +29,7 @@ Waits addressed to Chief or a Manager arrive in that agent's conversation.
 
 A possibility that is not yet work is a note the Chief keeps in its home folder. Regular Staff does not store it. A [Ticket](tickets.md) is the committed unit: one piece of work for one Worker, with a ladder of stages that its [Worker type](worker-types.md) declares. People, Chief, and Managers create Tickets.
 
-When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker one prompt and stops watching. The Worker answers by filing a proposal for the current stage. The stage Reviewer determines whether that proposal needs review. [Review](review.md) is the queue of proposals and messages that need the User. When a workflow includes Consequences, the last approved decision authorizes its follow-through and the report follows its own review choice. A workflow can omit Consequences. Its final approval moves the Ticket directly to Done. The User installs releases. Done ends the ladder.
+When a Ticket is ready, the [worker-step loop](worker-steps.md) sends the Worker one prompt and stops watching. The Worker answers by filing a proposal for the current stage. The stage Reviewer determines whether that proposal needs review. [Review](review.md) is the queue of proposals and messages that need the User. Approval of the last stage moves the Ticket to Done. The User installs releases. Done ends the ladder.
 
 ## Where it runs
 

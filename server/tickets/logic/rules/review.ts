@@ -1,7 +1,8 @@
 /** Eligibility and the legacy ceiling shortcut for review plans. */
 import { PlannerError, type Principal } from '../../../core/contracts.ts';
 import type { WorkflowDefinition } from '../../../worker_types/contracts.ts';
-import { advance_target, gating_field, stage_definition, stage_index } from './stages.ts';
+import type { StageReviewers, Ticket } from '../../contracts.ts';
+import { advance_target, stage_definition, stage_index } from './stages.ts';
 
 export function eligible_holder(
   p: Principal,
@@ -18,19 +19,6 @@ function completion_follows(stage: string, definition: WorkflowDefinition): bool
   const target = advance_target(definition, stage);
   return target !== null && stage_definition(definition, target).is_terminal;
 }
-function consequences_follows(stage: string, definition: WorkflowDefinition): boolean {
-  const target = advance_target(definition, stage);
-  return (
-    target !== null &&
-    gating_field(definition, target) === 'consequences' &&
-    completion_follows(target, definition)
-  );
-}
-
-/** An approval at `stage` may leave out the onward holder: the current holder carries on. */
-export function approval_keeps_holder(stage: string, workflow: WorkflowDefinition): boolean {
-  return completion_follows(stage, workflow) || consequences_follows(stage, workflow);
-}
 
 /** Read a requested ceiling: a stage id, or the field that gates it. */
 export function resolve_ceiling(d: WorkflowDefinition, raw: string): string {
@@ -45,12 +33,10 @@ function parse_next_ceiling(
   workflow: WorkflowDefinition,
   current_stage: string,
 ): string | null {
-  if (approval_keeps_holder(current_stage, workflow)) {
+  if (completion_follows(current_stage, workflow)) {
     const target = advance_target(workflow, current_stage)!;
-    if (raw === null || raw === 'none' || raw === target) return target;
-    if (raw === 'done' && completion_follows(current_stage, workflow)) return target;
-    if (completion_follows(current_stage, workflow))
-      throw new PlannerError('scope_invalid', 'final approval authorizes completion through Done');
+    if (raw === null || raw === 'none' || raw === 'done' || raw === target) return target;
+    throw new PlannerError('scope_invalid', 'final approval authorizes completion through Done');
   }
   if (raw === null || raw === 'none') return raw;
   try {
@@ -63,11 +49,15 @@ function parse_next_ceiling(
 
 /**
  * The ceiling and holder that approving the proposal at `stage` sets. `next_ceiling` is what the
- * approver asked for: a stage, its field, `none` for the next stage, or null.
+ * approver asked for: a stage, its field, `none` for the next stage, or null. An approver who names
+ * no Reviewer keeps the one that the plan names for that ceiling, else the present one.
  */
 export function approval_onward(o: {
   stage: string;
   holder: Principal;
+  stage_reviewers: StageReviewers;
+  manager_kind: Ticket['manager_kind'];
+  manager_id: string | null;
   next_ceiling: string | null;
   next_holder: Principal | null;
   workflow: WorkflowDefinition;
@@ -91,11 +81,12 @@ export function approval_onward(o: {
       new_stage: target,
     });
   else ceiling = requested;
-  const ceiling_holder = o.next_holder ?? (approval_keeps_holder(o.stage, d) ? o.holder : null);
-  if (ceiling_holder === null)
-    throw new PlannerError('scope_missing', 'approval requires the holder for the next ceiling', {
-      missing: ['next_holder'],
-    });
+  const ceiling_holder = o.next_holder ?? o.stage_reviewers[ceiling] ?? o.holder;
+  if (o.next_holder === null && !eligible_holder(ceiling_holder, o.manager_kind, o.manager_id))
+    throw new PlannerError(
+      'validation',
+      `Choose the User or the direct supervisor with --holder owner or --holder ${o.manager_id ?? 'chief'}.`,
+    );
   return { ceiling, ceiling_holder };
 }
 
