@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  renameSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -104,7 +105,12 @@ test('a damaged image fails the late check and leaves retention and restore', as
     });
   writeFileSync(join(snapshot, 'metadata.json'), Buffer.from([255]));
   await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
+  expect(alarms.at(-1)).toEqual([database, basename(older)]);
+  const hidden = join(backups, 'outside-inventory');
+  renameSync(older, hidden);
+  await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
   expect(alarms.at(-1)).toEqual([database, null]);
+  renameSync(hidden, older);
   rmSync(snapshot, { recursive: true });
   symlinkSync(older, snapshot);
   await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);

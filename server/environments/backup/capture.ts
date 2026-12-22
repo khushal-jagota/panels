@@ -89,7 +89,7 @@ async function capture_managed_files(
   for (const name of present as Exclude<ManagedRootName, 'files'>[]) {
     const target = join(destination, name);
     await copy_managed_tree(roots[name], target);
-    manifest[name] = await relative_manifest(await fs.realpath(roots[name]));
+    manifest[name] = await relative_manifest(target);
   }
   const bytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n');
   await fs.writeFile(join(destination, 'manifest.json'), bytes);
@@ -385,14 +385,12 @@ export async function verify_update_snapshot(
       );
     }
   } catch (error) {
-    // If reading evidence itself failed, the alarm cannot recommend a restore point.
-    const points =
-      error instanceof UpdateSnapshotCheckFailure
-        ? await verified_snapshots(root, { exclude: basename(path) }).catch((cause: unknown) => {
-            console.warn('Could not identify an earlier restore point', cause);
-            return [];
-          })
-        : [];
+    const points = await verified_snapshots(root, { exclude: basename(path) }).catch(
+      (cause: unknown) => {
+        console.warn('Could not identify an earlier restore point', cause);
+        return [];
+      },
+    );
     const restore_point = points[0]?.path;
     await (options.integrity_alarm ?? alarm_update_snapshot_failure)(
       options.database,
