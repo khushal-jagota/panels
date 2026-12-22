@@ -19,7 +19,7 @@ struct ReviewButtonStyle: ButtonStyle {
             .padding(.horizontal, PanelsTheme.Space.md)
             .frame(maxWidth: .infinity, minHeight: ReviewStyle.actionHeight)
             .foregroundStyle(primary ? PanelsTheme.ink : PanelsTheme.Web.strong)
-            .background(primary ? PanelsTheme.accent : PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
+            .background(primary ? PanelsTheme.accent : PanelsTheme.Web.button, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(isEnabled ? 1 : 0.38)
     }
@@ -211,7 +211,7 @@ struct DecisionNoteActions: View {
                 }
             }.padding(.leading, attachments == nil ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
                 .background(PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : Color.clear, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
             ReviewButtonRow {
                 if showsSendBack {
                     Button {
@@ -245,7 +245,8 @@ struct DecisionNoteActions: View {
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }
     private var noteField: some View {
-        TextField(requestedNote && empty ? "Add a note to send back" : "Add a note for the Worker…", text: $note, axis: .vertical)
+        let prompt = requestedNote && empty ? "Add a note to send back" : "Add a note for the Worker…"
+        return TextField(prompt, text: $note, prompt: .panelsPrompt(prompt), axis: .vertical)
             .lineLimit(1...5).panelsScaledFont(size: 15)
             .foregroundStyle(PanelsTheme.Web.strong)
             .frame(minHeight: 32).padding(.vertical, 5)

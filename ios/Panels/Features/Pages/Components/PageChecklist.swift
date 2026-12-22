@@ -58,8 +58,7 @@ struct PageChecklist: View {
                     }
                 }.padding(.horizontal, 16).padding(.bottom, 16).transition(.opacity)
             }
-        }.background(PanelsTheme.PageKit.surface, in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(PanelsTheme.PageKit.border))
+        }.panelsCard(PanelsTheme.PageKit.surface, radius: 24, edge: PanelsTheme.PageKit.border)
             .accessibilityElement(children: .contain).accessibilityIdentifier("page-checklist-\(block.id)")
     }
     private func row(_ item: PageJSON, filed: Bool) -> some View {

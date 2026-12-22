@@ -11,7 +11,7 @@ final class SidebarMotionTests: XCTestCase {
     // needs it even when narrow. A stacked name sits below the illustration.
     func testSidebarFadeFollowsTheLocalLabelAtBothThresholds() {
         func fade(width: CGFloat, height: CGFloat, stacked: Bool = false) -> CGRect? {
-            StoryPrint(character: "wizard", colours: [], light: true, scale: 3,
+            StoryPrint(character: "wizard", colours: [], day: nil, scale: 3,
                        card: CGSize(width: 320, height: 96), stacked: stacked,
                        label: CGSize(width: width, height: height), leading: 116,
                        lineHeight: 24, direction: .leftToRight)?.title

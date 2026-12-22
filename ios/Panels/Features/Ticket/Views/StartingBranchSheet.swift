@@ -20,7 +20,7 @@ struct StartingBranchSheet: View {
 
     var body: some View {
         SheetForm(title: PageAction.startingBranch.title, confirmTitle: "Save", canConfirm: value != current, action: action, confirm: submit) {
-            TextField("Project default", text: $branch)
+            TextField("Project default", text: $branch, prompt: .panelsPrompt("Project default"))
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
                 .submitLabel(.done).focused($focused).onSubmit { if value != current { submit() } }
                 .accessibilityLabel(PageAction.startingBranch.title).accessibilityIdentifier("starting-branch")

@@ -174,7 +174,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   A letter beside the portrait is an unread message. Three quiet dots are the Manager's own work. The letter takes priority.
   At rest, one figure in the whole sidebar nods every six seconds, together with the dots. Nothing moves with reduced motion.
   The iPhone cards have no crew. They keep a speech bubble with two lines for a message or three dots for work.
-  The iPhone keeps the rich scene colors at all times.
+  The iPhone keeps the scene colors at all times.
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
 - **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
   in dark mode, warm gray in light mode. It has no colour family, and the Manager editor does not offer it. It shows only

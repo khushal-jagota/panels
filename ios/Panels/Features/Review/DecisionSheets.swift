@@ -28,12 +28,12 @@ private struct ApprovalSheet: View {
             let holder: Principal? = stage == nil ? nil : (reviewer ?? ticket.ceilingHolder)
             action.start({ try await approve(stage, holder) }, onSuccess: { dismiss() })
         }) {
-            Section("Saved plan") {
+            Section(quiet: "Saved plan") {
                 CheckRow(label: savedPlan, selected: stage == nil) { stage = nil; reviewer = nil }
                     .accessibilityIdentifier("decision.savedPlan")
             }
             if let plan = ticket.stageReviewers {
-                Section("Change next review") {
+                Section(quiet: "Change next review") {
                     ForEach(choices) { choice in
                         CheckRow(label: "Review at \(InlineMarkdown.label(choice.label))",
                                  selected: choice.id == stage) {
@@ -44,7 +44,7 @@ private struct ApprovalSheet: View {
                     }
                 }
                 if stage != nil {
-                    Section("Reviewer") {
+                    Section(quiet: "Reviewer") {
                         ForEach(ticket.holders, id: \.self) { person in
                             CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person) {
                                 reviewer = person
@@ -55,7 +55,7 @@ private struct ApprovalSheet: View {
                 }
             }
             if let note, !note.isEmpty {
-                Section("Note to Worker") { Text(note).textSelection(.enabled).accessibilityIdentifier("decision.note") }
+                Section(quiet: "Note to Worker") { Text(note).textSelection(.enabled).accessibilityIdentifier("decision.note") }
             }
         }
         .presentationDetents([.medium, .large])

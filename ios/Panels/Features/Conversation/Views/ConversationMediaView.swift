@@ -199,7 +199,7 @@ private struct ConversationMediaLoad: View {
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 } else {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10).fill(PanelsTheme.raised)
+                        RoundedRectangle(cornerRadius: 10).fill(PanelsTheme.chip)
                         if let thumbnail = cached ?? (attemptedIdentity == requestIdentity ? thumbnail : nil) {
                             Image(uiImage: thumbnail).resizable().scaledToFit()
                         } else if error == nil { RingSpinner(size: .compact) }
@@ -223,7 +223,7 @@ private struct ConversationMediaLoad: View {
         .overlay {
             if item.kind != .file, let error = shownError {
                 RowLoadError(message: error) { await load() }
-                    .padding(.horizontal, 8).background(PanelsTheme.raised)
+                    .padding(.horizontal, 8).background(PanelsTheme.chip)
             }
         }
         .task(id: "\(requestIdentity)|\(loaded ? 0 : store.connectionSession)") { await load() }

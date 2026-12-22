@@ -415,7 +415,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                             if !pinned { dock }
                         }
                             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+                            .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
                             .padding(.top, 18)
                     } else { content.padding(.top, 18) }
                 }

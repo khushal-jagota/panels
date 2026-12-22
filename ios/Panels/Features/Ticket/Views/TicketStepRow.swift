@@ -75,8 +75,8 @@ struct TicketStepRow: View {
                 .transition(.opacity)
             }
         }
-        .background(expanded ? (proposal == nil ? PanelsTheme.Web.surface2 : PanelsTheme.Web.cardFill) : .clear,
-                    in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        .panelsCard(expanded ? (proposal == nil ? PanelsTheme.Web.surface2 : PanelsTheme.Web.cardFill) : .clear,
+                    radius: PanelsTheme.Web.cardRadius, edge: expanded ? PanelsTheme.cardEdge : .clear)
         .onChange(of: current) { _, _ in disclosure = nil }
     }
 

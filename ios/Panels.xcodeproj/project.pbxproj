@@ -2160,7 +2160,6 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record audio with a video, record a revision, or speak a message when you tap the microphone.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your speech into an editable message.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -2370,7 +2369,6 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Record audio with a video, record a revision, or speak a message when you tap the microphone.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turn your speech into an editable message.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

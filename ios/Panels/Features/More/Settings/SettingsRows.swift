@@ -96,7 +96,7 @@ struct SettingsHeading: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        MoreSelectableText(text, style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel))
+        MoreSelectableText(text, style: .footnote, weight: .medium, color: PanelsTheme.quietLabel)
     }
 }
 

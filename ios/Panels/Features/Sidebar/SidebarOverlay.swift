@@ -445,7 +445,7 @@ struct SidebarOverlay: View {
                 .accessibilityLabel("Close sidebar")
             SidebarView(width: width, current: current, reviewBadge: reviewBadge, select: select, openSettings: openSettings)
                 .frame(width: width)
-                .background(PanelsTheme.Web.surface.ignoresSafeArea())
+                .background(PanelsTheme.Web.ground.ignoresSafeArea())
                 .shadow(color: PanelsTheme.Web.sidebarShadow.opacity(shown), radius: 21, x: 18)
                 .offset(x: presentation.offset - width)
         }
