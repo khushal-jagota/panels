@@ -63,20 +63,20 @@ describe("live socket", () => {
   it("says hello first, subscribes after ready, and routes frames by subscription", async () => {
     const { handler, socket } = await open();
     const early = subscriber();
-    subscribeLive({ kind: "conversation_events", conversationId: "c1", params: { after: "7" } }, early);
+    subscribeLive({ kind: "conversation_view", conversationId: "c1", params: { lens: "full", after: "7" } }, early);
     socket.open();
     expect(socket.sent).toEqual([expect.objectContaining({ op: "hello", client: expect.objectContaining({ kind: "browser" }) })]);
     socket.serve(null, "ready", { heartbeat_ms: 15_000, requests: true });
     expect(handler.ready).toHaveBeenCalledTimes(1);
     expect(socket.subscribes()).toEqual([
-      { op: "subscribe", id: expect.any(String), kind: "conversation_events", conversation_id: "c1", params: { after: "7" } },
+      { op: "subscribe", id: expect.any(String), kind: "conversation_view", conversation_id: "c1", params: { lens: "full", after: "7" } },
     ]);
     const id = (socket.subscribes()[0] as { id: string }).id;
     const other = subscriber();
     const stopOther = subscribeLive({ kind: "navigation", params: { view: "{}" } }, other);
-    socket.serve(id, "conversation-event", { sequence: 8 });
+    socket.serve(id, "changes", { from_sequence: 7 });
     socket.change();
-    expect(early.frame).toHaveBeenCalledWith("conversation-event", { sequence: 8 });
+    expect(early.frame).toHaveBeenCalledWith("changes", { from_sequence: 7 });
     expect(other.frame).not.toHaveBeenCalled();
     expect(handler.change).toHaveBeenCalledTimes(1);
     const read = (ticket: string) => clientFetch(`/api/artifact-catalog/ticket/${ticket}?limit=1`).then(response => response.text());

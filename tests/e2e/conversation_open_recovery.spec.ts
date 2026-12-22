@@ -31,6 +31,9 @@ test('a refused open leaves no note and its mark goes when it recovers, but a la
     await expect.poll(() => waiting, { timeout: WAIT_MS }).toBe(true);
     await expect(page.locator('[data-conversation-stop]')).toBeVisible({ timeout: WAIT_MS });
     expect(recordReads, 'one direct read before the conversation feed answers').toBe(1);
+    await post(signalServer, `/api/test/signals/${id}/queue`);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.locator('[data-conversation-held-row]')).toHaveCount(2, { timeout: WAIT_MS });
   } finally { release.resolve(); }
   const note = page.locator('[data-conversation-error]');
   await expect(page.locator('[data-conversation-connection]')).toHaveCount(1, { timeout: WAIT_MS });
