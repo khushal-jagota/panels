@@ -1,3 +1,4 @@
+import type { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import type { ExecutorCancellation } from '../conversation/cancellations.ts';
 /** VPS backend adapter. The Mac retains native process ownership; calls create mailbox rows. */
 import { randomUUID } from 'node:crypto';
@@ -101,10 +102,10 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
   );
 }
 const REPLACED_MESSAGE = 'The machine process that owned this agent was replaced';
-/** Not null when the machine must bring a moved Ticket's files before its Worker starts. */
+/** Says when the machine must bring a moved Ticket's files before its Worker starts. */
 type TicketFilesSupplier = (
   start: ResolvedConversationStart,
-) => { readonly move_note: string | null } | null;
+) => ReturnType<typeof moved_files_request>;
 export class MachineRemoteChild implements BackendChild {
   readonly reference: ChildReference;
   readonly event_sink: BackendEventSink | null;
@@ -144,7 +145,7 @@ export class MachineRemoteChild implements BackendChild {
     this.commands = commands;
     this.skill_snapshot_supplier = skill_snapshot_supplier;
     this.workspace_repository_supplier = options.workspace_repository_supplier ?? (() => null);
-    this.ticket_files_supplier = options.ticket_files_supplier ?? (() => null);
+    this.ticket_files_supplier = options.ticket_files_supplier ?? (() => ({}));
     this.event_sink = options.event_sink ?? null;
     this.initial_history_complete = options.initial_history_complete ?? true;
   }
@@ -214,7 +215,7 @@ export class MachineRemoteChild implements BackendChild {
         `Project repository configuration unavailable: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    const awaited = this.ticket_files_supplier(start);
+    const moved_files = this.ticket_files_supplier(start);
     let workspace_home_relative: string | null = null;
     if (start.workspace_path_policy === WorkspacePathPolicy.executor_default) {
       const path = pure_posix_path(start.workspace_folder);
@@ -227,12 +228,7 @@ export class MachineRemoteChild implements BackendChild {
       ...(this.previous_manager_id === null
         ? {}
         : { previous_manager_id: this.previous_manager_id }),
-      ...(awaited === null
-        ? {}
-        : {
-            bring_ticket_files: true,
-            ...(awaited.move_note === null ? {} : { move_note: awaited.move_note }),
-          }),
+      ...moved_files,
       canonical_skill_snapshot: snapshot,
       resolved_start: {
         ...start,

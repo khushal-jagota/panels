@@ -3,6 +3,10 @@
  * supervisor, keeps a run record, and reports one result. A run never stops the Ticket's Worker.
  */
 import {
+  read_arrival_notice,
+  save_arrival_notice,
+} from '../executor/machine/transport/ticket_file_arrival.ts';
+import {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -51,6 +55,9 @@ const environment = (): Record<string, string> => {
   copy.PLAN_DB_PATH = join(root, 'secret.sqlite3');
   return copy;
 };
+const bring = vi.fn(
+  async (_ticket_id: string, _move_note: string | null, _signal: AbortSignal) => {},
+);
 function make_runs(): MachineCommandRuns {
   return new MachineCommandRuns({
     ticket_folders: join(root, 'tickets'),
@@ -70,6 +77,7 @@ function make_runs(): MachineCommandRuns {
       marked.push(command_id);
     },
     now_ms: () => Date.now(),
+    bring_ticket_files: (...args) => bring(...args),
   });
 }
 beforeEach(() => {
@@ -182,10 +190,31 @@ test(
       'exit 3',
     ].join('\n');
     mkdirSync(join(root, 'proof'));
+    // The Ticket moved here. Without its files the command does not run, and a rerun can.
+    const moved = { bring_ticket_files: true, move_note: 'Look at the branch.' };
+    bring.mockRejectedValueOnce(new Error('home is away'));
+    runs.begin(runs.admit('cmd-0', request('a_zero', 'true', moved))!);
+    expect(await ended('a_zero')).toMatchObject({
+      ending: 'failed',
+      detail: expect.stringContaining('home is away'),
+    });
+    expect(existsSync(join(folder, 'artifacts/command-runs/a_zero/log.txt'))).toBe(false);
+    // The files come before the run record, so no later arrival takes the results away.
+    bring.mockImplementationOnce(async (_ticket_id, note) => {
+      expect(note).toBe('Look at the branch.');
+      expect(existsSync(join(folder, 'artifacts/command-runs/a_one'))).toBe(false);
+      await save_arrival_notice(folder, note);
+    });
+    published.length = marked.length = 0;
     const run = runs.admit(
       'cmd-1',
       request('a_one', `TMPDIR_PROOF=${join(root, 'proof')}\n${script}`, {
-        workspace_repository: { repository_url: remote, default_branch: 'main' },
+        ...moved,
+        workspace_repository: {
+          repository_url: remote,
+          default_branch: 'main',
+          starting_branch: 'gone',
+        },
       }),
     )!;
     expect(runs.admit('cmd-1', request('a_one', 'true'))).toBeNull();
@@ -212,6 +241,10 @@ test(
     expect(published[0]!.owner).toEqual({ kind: 'ticket', id: ticket });
     expect(marked).toEqual(['cmd-1']);
 
+    // The next Worker hears what the home and this machine know about the move.
+    expect((await read_arrival_notice(folder))!.text).toMatch(
+      /^Look at the branch\.\n\nBranch gone is not on origin/,
+    );
     const record_folder = join(folder, 'artifacts', 'command-runs', 'a_one');
     const record = JSON.parse(readFileSync(join(record_folder, 'run.json'), 'utf8'));
     expect(record).toMatchObject({

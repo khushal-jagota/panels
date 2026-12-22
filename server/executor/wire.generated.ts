@@ -228,8 +228,10 @@ export type CommandRunEnding =
   'exited' | 'timed_out' | 'interrupted' | 'stopped' | 'not_started' | 'failed';
 export type CommandRunRequest = {
   attempt_id: string;
+  bring_ticket_files?: boolean;
   command_text: string;
   context: JsonObject;
+  move_note?: string;
   ticket_id: string;
   time_limit_seconds: number;
   workspace_repository: WorkspaceRepository | null;

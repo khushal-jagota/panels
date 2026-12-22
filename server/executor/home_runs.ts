@@ -32,7 +32,7 @@ import { WAITS } from '../stalls/registry.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
-import { awaited_ticket_files } from '../tickets/data/index.ts';
+import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
 import { native_message_content } from './backend_events.ts';
@@ -214,14 +214,14 @@ export class MachineRuns {
   private awaited_files = (start: ResolvedConversationStart) => {
     this.admit();
     const owner = this.require_current_owner(start);
-    if (owner.kind !== 'ticket') return null;
-    const awaited = this.database.read((sql) => awaited_ticket_files(sql, owner.id));
+    if (owner.kind !== 'ticket') return {};
+    const request = this.database.read((sql) => moved_files_request(sql, owner.id));
     // Older machine code would start the Worker without the files.
-    if (awaited !== null && this.presence.record()?.lease?.brings_ticket_files !== true)
+    if (request.bring_ticket_files && !this.presence.brings_ticket_files())
       throw new BackendSpawnFailed(
         "Update this machine, then start the Ticket again. Its machine code cannot bring the moved Ticket's files.",
       );
-    return awaited;
+    return request;
   };
   private assign_child(owner: ChildOwner, conversation_id: string): ChildReference {
     this.admit();

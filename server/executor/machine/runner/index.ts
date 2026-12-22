@@ -100,6 +100,7 @@ export class MachineRunner implements MachineRunnerContract {
       child_processes: options.child_processes,
       publication,
       mark_published: (command_id) => options.journal.mark_outputs_published(command_id),
+      bring_ticket_files: options.native.bring_ticket_files,
       now_ms: options.now_ms,
     });
     this.command_runs = command_runs;

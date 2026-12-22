@@ -356,6 +356,12 @@ test('a move during a command run stops the run before the proof, and no run sta
   expect(due(4), 'before the wait ends').not.toContain(id);
   expect(due(5), 'after the wait').toContain(id);
   expect(await start()).toBe(true);
+  // Risk: the command writes its results before the moved Ticket's files are there.
+  expect(send_command_run).toHaveBeenLastCalledWith(
+    ORIGINAL_MAC_MACHINE_ID,
+    expect.objectContaining({ bring_ticket_files: true }),
+    expect.anything(),
+  );
 });
 
 test('Chief and Manager moves retain their own destination after reset and receive their own record', async () => {

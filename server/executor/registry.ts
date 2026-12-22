@@ -290,6 +290,12 @@ export class HomeExecutorRegistry {
         'update_machine_code',
         "Update the Ticket's machine code before a command run.",
       );
+    // Older machine code would run the command without the moved Ticket's files.
+    if (request.bring_ticket_files && !endpoint.presence.brings_ticket_files())
+      throw new CommandRunRefused(
+        'update_machine_code',
+        "Update the Ticket's machine code. It cannot bring the moved Ticket's files.",
+      );
     await endpoint.mailbox.put_command_run(request, options);
   }
   /** Stops a run, as a stop of an agent turn does. A run that already ended needs nothing. */
