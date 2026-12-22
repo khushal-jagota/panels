@@ -1437,5 +1437,8 @@ app's marks, so it gives them the marks and the block around them.
 The text view does not use `NSTextList`. With it, UIKit adds a space to the text at each
 Return in a row and leaves that space after a delete. The view draws its own markers.
 
+Undo has its own steps in `FormattedTextSteps`, and each step holds the whole text with its
+forms. The system's steps hold places in the text, and a wrong place stops the app.
+
 `PanelsTests/FormattedTextTests` checks the bytes, the typing rules and the hidden header.
 It also runs on macOS in `ios/scripts/test-system-models.sh`.

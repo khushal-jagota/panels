@@ -66,6 +66,7 @@ import XCTest
             ("See https://x.test/a  \nNext line", "line", "row", "See https://x.test/a  \nNext row"),
             ("Run `x\n<id> y` now", "now", "then", "Run `x <id> y` then"),
             ("#\n\na", "", "T", "# T\n\na"),
+            ("# Head\n\na", "ad", "x\nNew", "# Hex\n\nNew\n\na"),
             ("```\r\na\r\nb\r\n```\r\n", "b", "c\nd", "```\r\na\r\nc\r\nd\r\n```\r\n"),
         ] {
             let page = Page(text)
@@ -157,6 +158,30 @@ import XCTest
         skill.type("New", at: skill.caret)
         XCTAssertEqual(skill.source, "---\nname: demo\n---\n\nNew\n")
     }
+
+    #if canImport(UIKit)
+    /// The system's own Undo stopped the app after these edits. A late text of the page moved the caret.
+    func testUndoAfterAnInputMethodAndQuickTyping() {
+        var source = "- one\n- two\n\n## Head\n", sent: [String] = []
+        let view = FormattedTextView()
+        let editor = FormattedTextEditor(source: .init(get: { source }, set: { source = $0; sent.append($0) }), label: "")
+        let coordinator = editor.makeCoordinator()
+        view.delegate = coordinator; coordinator.attach(view); coordinator.update(source)
+
+        view.selectedRange = (view.text as NSString).range(of: "two\nHead")
+        view.setMarkedText("か", selectedRange: .init(location: 1, length: 0)); view.insertText("可")
+        XCTAssertEqual(source, "- one\n- 可\n", "The row keeps its form")
+        view.undoManager?.undo(); XCTAssertEqual(source, "- one\n- two\n\n## Head\n")
+        view.undoManager?.redo(); XCTAssertEqual(source, "- one\n- 可\n")
+
+        sent = []
+        for letter in "abc" { view.insertText(String(letter)) }
+        coordinator.update(sent[0])
+        XCTAssertEqual(view.text, "one\n可abc"); XCTAssertEqual(view.selectedRange.location, 8)
+        coordinator.update(source); coordinator.update("New\n")
+        XCTAssertEqual(view.text, "New", "A text from outside comes in"); XCTAssertEqual(view.undoManager?.canUndo, false)
+    }
+    #endif
 }
 
 /// Stands in for the text view: letters arrive bare, as UIKit delivers them.

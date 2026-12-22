@@ -23,7 +23,7 @@ struct FormattedTextEditor: UIViewRepresentable {
         context.coordinator.editor = self
         view.accessibilityLabel = label
         view.placeholder.text = placeholder
-        if context.coordinator.source != source { context.coordinator.load(source) }
+        context.coordinator.update(source)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: FormattedTextView, context: Context) -> CGSize? {
@@ -38,7 +38,9 @@ struct FormattedTextEditor: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var editor: FormattedTextEditor
-        private(set) var source: String?
+        private var source: String?
+        /// Older texts of this editor. A page can still give one back while the person types on.
+        private var echoes: [String] = []
         private var document = FormattedTextDocument("")
         private weak var view: FormattedTextView?
 
@@ -46,39 +48,40 @@ struct FormattedTextEditor: UIViewRepresentable {
 
         func attach(_ view: FormattedTextView) {
             self.view = view
+            view.steps.go = { [weak self] in self?.go(back: $0) }
             view.bold.primaryAction = UIAction(title: "Bold", image: .init(systemName: "bold")) { [weak self] _ in self?.toggleBold() }
             view.list.primaryAction = UIAction(title: "List", image: .init(systemName: "list.bullet")) { [weak self] _ in self?.toggleList() }
             view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { [weak self] (_: FormattedTextView, _: UITraitCollection) in self?.styleAll() }
         }
 
-        func load(_ source: String) {
+        func update(_ source: String) {
+            if source == self.source { echoes = [] } else if !echoes.contains(source) { load(source) }
+        }
+
+        private func load(_ source: String) {
             guard let view else { return }
-            self.source = source
-            document = .init(source)
             view.unmarkText()
+            self.source = source
+            echoes = []
+            isComposing = false
+            document = .init(source)
+            view.steps.past = []; view.steps.future = []; run = nil
             view.textStorage.setAttributedString(document.shown())
-            view.undoManager?.removeAllActions()
-            replaced = []
             view.selectedRange = .init(location: 0, length: 0)
             styleAll()
+            now = step()
         }
 
         // MARK: Typing
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             switch document.willChange(range, to: text, in: view.textStorage) {
-            case .allow:
-                dropUndone()
-                let pieces = document.paragraphs(in: range, of: view.textStorage)
-                guard pieces.count > 1, range.length > 0 else { return true }
-                if text.isEmpty { join(range, pieces); return false }
-                let whole = pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }
-                replaced = replaced.suffix(20) + [.init(range: whole, old: view.textStorage.attributedSubstring(from: whole), last: document.lastBlock)]
-                return true
+            case .allow: return true
             case .refuse: return false
             case .leaveList: toggleList(); return false
             case .replace(let other):
                 view.selectedRange = range
+                _ = document.willChange(range, to: other, in: view.textStorage)
                 view.insertText(other)
                 return false
             }
@@ -86,15 +89,22 @@ struct FormattedTextEditor: UIViewRepresentable {
 
         func textViewDidChange(_ view: UITextView) {
             // Text from an input method, such as Japanese, is not final before it is unmarked.
-            guard view.markedTextRange == nil else { return }
+            guard view.markedTextRange == nil else { isComposing = true; return }
             let caret = NSRange(location: view.selectedRange.location, length: 0)
-            if restoreForms(view.textStorage) { styleAll() }
+            let edit = Edit(from: now.text.string, to: view.textStorage.string, caret: caret.location)
+            if isComposing {
+                isComposing = false
+                // Its letters came bare, and the row around them can be gone. The text before it has the form.
+                if document.willChange(edit.range, to: edit.new, in: now.text) == .refuse { show(now); return }
+            }
             style(document.didChange(view.textStorage) + document.paragraphs(in: caret, of: view.textStorage))
+            keep(edit)
             changed()
         }
 
         func textViewDidChangeSelection(_ view: UITextView) {
             guard view.markedTextRange == nil else { return }
+            if view.textStorage.string == now.text.string { now.selection = view.selectedRange }
             document.selectionChanged()
             showState()
         }
@@ -105,62 +115,76 @@ struct FormattedTextEditor: UIViewRepresentable {
         private func changed() {
             guard let view else { return }
             let next = document.source(of: view.textStorage)
-            if next != source { source = next; editor.source = next }
+            if next != source { echoes += [source].compactMap { $0 }; source = next; editor.source = next }
             showState()
         }
 
-        // MARK: Undo of paragraphs that became one
+        // MARK: Undo
 
-        /// The system's undo gives the letters back in the form of the first paragraph. A delete
-        /// has its own step, because the system puts a held delete key into one.
-        private func join(_ range: NSRange, _ pieces: [NSRange]) {
+        private var now = FormattedTextSteps.Step(text: .init(), last: nil, selection: .init())
+        private var isComposing = false
+        /// Letters that follow each other are one step, and so is a held delete key. This is the place where the next one must be.
+        private enum Run: Equatable { case typing(Int), deleting(Int) }
+        private var run: Run?
+
+        /// What one change put in place of what. The caret stands after the new letters.
+        private struct Edit {
+            let range: NSRange, new: String
+            init(from old: String, to next: String, caret: Int) {
+                let old = old as NSString, next = next as NSString
+                var after = 0, before = 0
+                while after < min(next.length - caret, old.length), old.character(at: old.length - 1 - after) == next.character(at: next.length - 1 - after) { after += 1 }
+                while before < min(caret, old.length - after, next.length - after), old.character(at: before) == next.character(at: before) { before += 1 }
+                range = .init(location: before, length: old.length - after - before)
+                new = next.substring(with: .init(location: before, length: next.length - after - before))
+            }
+        }
+
+        private func step() -> FormattedTextSteps.Step {
+            .init(text: .init(attributedString: view?.textStorage ?? .init()), last: document.lastBlock, selection: view?.selectedRange ?? .init())
+        }
+
+        /// Keeps the text before a change. No `edit` means a change of form.
+        private func keep(_ edit: Edit?) {
+            guard let steps = view?.steps else { return }
+            let old = now
+            now = step()
+            var next: Run?, follows = false
+            if let edit {
+                guard edit.range.length > 0 || !edit.new.isEmpty else { return }
+                if edit.range.length == 0, edit.new.count == 1, edit.new != "\n" {
+                    next = .typing(now.selection.location)
+                    follows = run == .typing(edit.range.location)
+                } else if edit.new.isEmpty, old.selection.length == 0 {
+                    next = .deleting(edit.range.location)
+                    follows = run == .deleting(NSMaxRange(edit.range))
+                }
+            }
+            run = next
+            if !follows { steps.past = steps.past.suffix(99) + [old] }
+            steps.future = []
+        }
+
+        private func go(back: Bool) {
             guard let view else { return }
-            let whole = pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }
+            view.unmarkText()
+            if isComposing { textViewDidChange(view) }
+            guard let step = back ? view.steps.past.popLast() : view.steps.future.popLast() else { return }
+            if back { view.steps.future.append(now) } else { view.steps.past.append(now) }
+            show(step)
+        }
+
+        private func show(_ step: FormattedTextSteps.Step) {
+            guard let view else { return }
             view.inputDelegate?.textWillChange(view)
-            let old = view.textStorage.string as NSString
-            dropUndone()
-            keep(whole, view.selectedRange, left: (old.substring(with: whole) as NSString).replacingCharacters(in: .init(location: range.location - whole.location, length: range.length), with: ""))
-            view.textStorage.replaceCharacters(in: range, with: "")
-            let touched = document.didChange(view.textStorage)
-            view.selectedRange = .init(location: range.location, length: 0)
+            view.textStorage.setAttributedString(step.text)
+            document.lastBlock = step.last
+            view.selectedRange = step.selection
             view.inputDelegate?.textDidChange(view)
-            style(touched + document.paragraphs(in: view.selectedRange, of: view.textStorage))
+            now = step
+            run = nil
+            styleAll()
             changed()
-        }
-
-        /// Text over several paragraphs goes through the system, because an input method can start
-        /// there. When its undo has put the same letters back, each paragraph gets its form again.
-        private var replaced: [Replaced] = []
-        private struct Replaced {
-            let range: NSRange, old: NSAttributedString, last: FormattedBlock?
-            /// Undo put it back, so it works again only after Redo.
-            var isUndone = false
-            /// The old letters are in the text now.
-            var isHere = false
-            @MainActor func fits(_ text: NSTextStorage) -> Bool {
-                NSMaxRange(range) <= text.length && (text.string as NSString).substring(with: range) == old.string
-            }
-        }
-
-        /// A new edit ends Redo.
-        private func dropUndone() {
-            guard let undo = view?.undoManager, !undo.isUndoing, !undo.isRedoing else { return }
-            replaced.removeAll(where: \.isUndone)
-        }
-
-        private func restoreForms(_ text: NSTextStorage) -> Bool {
-            let undo = view?.undoManager
-            defer { for at in replaced.indices { replaced[at].isHere = replaced[at].fits(text) } }
-            if undo?.isRedoing == true, let at = replaced.firstIndex(where: \.isUndone), replaced[at].isHere, !replaced[at].fits(text) { replaced[at].isUndone = false }
-            guard undo?.isUndoing == true, let at = replaced.lastIndex(where: { !$0.isUndone && $0.fits(text) }) else { return false }
-            replaced[at].isUndone = true
-            let item = replaced[at]
-            text.enumerateAttributes(in: item.range) { _, range, _ in text.setAttributes([:], range: range) }
-            item.old.enumerateAttributes(in: .init(location: 0, length: item.old.length)) { attributes, range, _ in
-                text.setAttributes(attributes, range: .init(location: item.range.location + range.location, length: range.length))
-            }
-            document.lastBlock = item.last
-            return true
         }
 
         // MARK: Bold and List
@@ -175,37 +199,14 @@ struct FormattedTextEditor: UIViewRepresentable {
 
         private func toggleList() { change { document.toggleList($0, in: $1) } }
 
-        /// Changes the form of paragraphs and not their letters, with its own step of undo.
+        /// Changes the form of paragraphs and not their letters.
         private func change(_ body: (NSRange, NSTextStorage) -> Void) {
             guard let view else { return }
             let selection = view.selectedRange, pieces = document.paragraphs(in: selection, of: view.textStorage)
-            let whole = pieces.reduce(pieces[0]) { NSUnionRange($0, $1) }
-            dropUndone()
-            keep(whole, selection)
             body(selection, view.textStorage)
             style(pieces)
+            keep(nil)
             changed()
-        }
-
-        /// `left` are the letters of the range after the change, if the change is not only one of form.
-        private func keep(_ range: NSRange, _ selection: NSRange, left: String? = nil) {
-            guard let view else { return }
-            let old = view.textStorage.attributedSubstring(from: range), last = document.lastBlock
-            view.undoManager?.registerUndo(withTarget: self) { target in
-                MainActor.assumeIsolated {
-                    guard let view = target.view else { return }
-                    let left = left ?? old.string, changed = NSRange(location: range.location, length: (left as NSString).length)
-                    // The system can put later letters into its step from before this one.
-                    guard NSMaxRange(changed) <= view.textStorage.length,
-                          (view.textStorage.string as NSString).substring(with: changed) == left else { return }
-                    target.keep(changed, view.selectedRange, left: old.string) // Redo.
-                    view.textStorage.replaceCharacters(in: changed, with: old)
-                    target.document.lastBlock = last
-                    view.selectedRange = selection
-                    target.styleAll()
-                    target.changed()
-                }
-            }
         }
 
         // MARK: Look
@@ -259,6 +260,20 @@ struct FormattedTextEditor: UIViewRepresentable {
     }
 }
 
+/// The system's Undo keeps places in the text. After an input method wrote over a selection, or
+/// after the app changed the text, a place can be outside the text and the app stops. So these
+/// steps hold whole texts, with their forms. The system does not see them and never runs its own.
+final class FormattedTextSteps: UndoManager {
+    struct Step { let text: NSAttributedString, last: FormattedBlock?; var selection: NSRange }
+    var past: [Step] = [], future: [Step] = []
+    var go: (_ back: Bool) -> Void = { _ in }
+    override var canUndo: Bool { !past.isEmpty }
+    override var canRedo: Bool { !future.isEmpty }
+    override func undo() { go(true) }
+    override func undoNestedGroup() { go(true) }
+    override func redo() { go(false) }
+}
+
 /// The text view with its own list markers. The system's list style is not used: with it,
 /// UIKit adds a space to the text at each Return in a row, and leaves it after a delete.
 final class FormattedTextView: UITextView {
@@ -267,6 +282,8 @@ final class FormattedTextView: UITextView {
     let placeholder = UILabel()
     let bold = UIBarButtonItem(), list = UIBarButtonItem()
     private var markers: [UILabel] = []
+    let steps = FormattedTextSteps()
+    override var undoManager: UndoManager? { steps }
 
     init() {
         super.init(frame: .zero, textContainer: nil)
