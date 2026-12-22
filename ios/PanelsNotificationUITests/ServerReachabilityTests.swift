@@ -44,8 +44,9 @@ final class ServerReachabilityTests: XCTestCase {
         let actions = app.buttons["ticket-actions"]
         XCTAssertTrue(actions.waitForExistence(timeout: 12))
         actions.tap()
-        let copyLink = app.buttons["ticket-action-copy-link"]
-        XCTAssertTrue(copyLink.waitForExistence(timeout: 5))
+        // The first row. A tall banner can push the last rows below the edge of the half sheet.
+        let row = app.buttons["ticket-action-recap"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
 
         let open = app.buttons["tailscale-off.open"]
         let continueOffline = app.buttons["tailscale-off.offline"]
@@ -58,7 +59,7 @@ final class ServerReachabilityTests: XCTestCase {
         try await Task.sleep(for: .seconds(2))
         XCTAssertFalse(unreachable.exists)
         try await state("online")
-        XCTAssertTrue(copyLink.isHittable)
+        XCTAssertTrue(row.isHittable)
         for _ in 0..<9 {
             XCTAssertFalse(unreachable.exists || open.exists, "A short drop must not leave a delayed banner or cover")
             try await Task.sleep(for: .seconds(1))
@@ -71,12 +72,12 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 30))
         XCTAssertTrue(hittable(open), "The cover's fade did not land")
         XCTAssertTrue(continueOffline.isHittable)
-        XCTAssertFalse(copyLink.isHittable, "The cover must block an already presented sheet")
+        XCTAssertFalse(row.isHittable, "The cover must block an already presented sheet")
         capture(app, "tailscale-off-above-sheet")
         continueOffline.tap()
         XCTAssertTrue(open.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(copyLink.waitForExistence(timeout: 5))
-        XCTAssertTrue(copyLink.isHittable, "Continue offline must restore the same sheet")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.isHittable, "Continue offline must restore the same sheet")
         XCTAssertTrue(tailscaleBanner.waitForExistence(timeout: 5), "Continue offline leaves a sign")
         XCTAssertTrue(app.readableText("Tailscale is off. Messages will send when it’s back on.").exists)
         capture(app, "tailscale-off-banner-in-sheet")
@@ -98,7 +99,7 @@ final class ServerReachabilityTests: XCTestCase {
         try await state("offline")
         XCTAssertTrue(unreachable.waitForExistence(timeout: 30))
         XCTAssertFalse(open.exists, "With the tunnel up, the home itself does not answer")
-        XCTAssertTrue(copyLink.isHittable, "A home that does not answer must leave the open sheet usable")
+        XCTAssertTrue(row.isHittable, "A home that does not answer must leave the open sheet usable")
         XCTAssertTrue(app.readableText("Can’t reach 127.0.0.1. It may be asleep, or its internet is down. Work waits until it’s back.").exists)
         capture(app, "unreachable-banner-in-sheet")
         app.buttons["Cancel"].tap()

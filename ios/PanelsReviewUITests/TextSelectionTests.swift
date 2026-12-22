@@ -256,8 +256,12 @@ final class TextSelectionTests: XCTestCase {
     }
 
     @MainActor private func dismissKeyboard(in app: XCUIApplication) {
-        // A normal drag dismisses the keyboard without an app-specific action.
-        if app.keyboards.firstMatch.exists { app.swipeDown(velocity: .slow) }
+        // A normal drag dismisses the keyboard without an app-specific action. Fast deletes hide
+        // the keyboard for a moment and it comes back, so look until it stays away.
+        for _ in 0..<4 {
+            guard app.keyboards.firstMatch.waitForExistence(timeout: 1.5) else { return }
+            app.swipeDown(velocity: .slow)
+        }
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
