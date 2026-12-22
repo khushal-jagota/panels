@@ -68,6 +68,8 @@ final class ServerReachabilityTests: XCTestCase {
         ConnectionHook.tailscaleOff.post()
         try await state("offline")
         XCUIDevice.shared.press(.home)
+        // A return during the Home animation is lost, and the app stays behind.
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
         app.activate()
         XCTAssertTrue(open.waitForExistence(timeout: 30))
         XCTAssertTrue(hittable(open), "The cover's fade did not land")
@@ -83,6 +85,7 @@ final class ServerReachabilityTests: XCTestCase {
         capture(app, "tailscale-off-banner-in-sheet")
         // The offline choice survives a background return during this outage.
         XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
         app.activate()
         for _ in 0..<10 {
             XCTAssertFalse(open.exists, "A background return must preserve Continue offline")
