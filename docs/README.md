@@ -1,6 +1,6 @@
-# Headroom
+# Regular Staff
 
-Headroom is the workspace where the owner directs agents, reviews what they propose, and keeps the work that is actually committed. The app and the `panels` command still carry the old Panels name.
+Regular Staff is the workspace where the owner directs agents, reviews what they propose, and keeps the work that is actually committed.
 
 These pages are a top-level view of each system: what it is for, how it works, and roughly how. Read the page that owns your question, then go to the code for the details. [`AGENTS.md`](AGENTS.md) holds the rules for editing them.
 
@@ -8,13 +8,13 @@ The word list lives in [`CONTEXT.md`](../CONTEXT.md), the engineering rules in [
 
 ## Start here
 
-- [The product](product.md) — what Headroom is for, and how a piece of work moves through it.
+- [The product](product.md) — what Regular Staff is for, and how a piece of work moves through it.
 - [Decisions that must stay put](invariants.md) — the cross-cutting rules a later change has to respect on purpose.
 
 ## The work
 
-- [Ticket lifecycle](tickets.md) — one bounded piece of work, its stages, proposals, and the ceiling that decides who must look.
-- [Worker types](worker-types.md) — the workflows Headroom ships, and where each one pulls a person in.
+- [Ticket lifecycle](tickets.md) — one bounded piece of work, its stages, proposals, and the Reviewer for each stage.
+- [Worker types](worker-types.md) — the workflows Regular Staff ships, and where each one pulls a person in.
 - [Worker steps](worker-steps.md) — how a ready Ticket receives its next prompt.
 - [Skills](skills.md) — the instructions an agent actually reads, and who may change them.
 

@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../../conversation/cancellations.ts';
 /**
  * The Ticket core door. Every change to a Ticket goes through `apply()`, inside the caller's
  * SQLite transaction. Each intent names one change, and its writer in `tickets/data/` holds the
@@ -30,13 +31,17 @@ import { receive_command_result } from '../data/command_results.ts';
 import { collect_changed_tickets } from '../data/changed_tickets.ts';
 import { read_ticket_image, type TicketImage } from '../data/images.ts';
 import * as decide from './decide.ts';
-import { reconcile_ticket_needs, write_assignment_notice } from '../../needs/data.ts';
+import {
+  reconcile_ticket_needs,
+  write_assignment_notice,
+  write_completion_notice,
+} from '../../needs/data.ts';
+import { review_handoff } from '../logic/review_transfer.ts';
 import { observe_ticket_workspace } from '../../ticket_workspaces/data.ts';
 import { observe_ticket_history } from '../../conversation/history/ticket_catalog.ts';
 import { observe_ticket_signal_sources } from '../../conversation/publication/persistence.ts';
 import { observe_ticket_artifact_links } from '../../files/catalog/links.ts';
 import { observe_ticket_navigation } from '../../navigation/data/ticket_changes.ts';
-import { observe_ticket_resource_versions } from '../resource_versions.ts';
 import { stops_live_turn, type TicketChange as TurnChange } from '../logic/rules/turns.ts';
 import type { DecisionOperationResponse } from '../contracts.ts';
 
@@ -81,7 +86,7 @@ const INTENTS = {
     (ticket) => ticket.id,
   ),
   propose: intent(data.file_proposal_with_stage, ticket_and_options),
-  decide: intent(decide.apply, ([id, , , , now]) => ({ ticket_ids: [id], now })),
+  decide: intent(decide.apply, ([id, , , actor, now]) => ({ ticket_ids: [id], now, actor })),
   edit: intent(data.edit_ticket, ticket_options_and_actor),
   backlog: intent(data.set_ticket_backlog, ticket_and_options),
   classify: intent(data.classify_ticket, ticket_options_and_actor),
@@ -96,6 +101,12 @@ const INTENTS = {
   })),
   move: intent(data.move_ticket, ticket_and_options),
   delete: intent(data.delete_ticket, ticket_and_options),
+  /** The Manager is archived or deleted, so its Tickets go to another holder. */
+  manager_tickets_handed_over: intent(data.hand_over_tickets, ([ticket_ids, o]) => ({
+    ticket_ids,
+    now: o.now,
+    actor: o.principal,
+  })),
   manager_project_changed: intent(data.touch_manager_tickets, ([manager_id, now], sql) => ({
     ticket_ids: sql
       .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
@@ -160,13 +171,12 @@ const INTENTS = {
     ticket_ids: attempt_ticket(sql, attempt_id),
     now,
   })),
-  // Delivery proved that the old Worker stopped.
+  resume_delivery_settled: intent(
+    step_attempts.settle_resume_attempt,
+    ([attempt_id, , , , now], sql) => ({ ticket_ids: attempt_ticket(sql, attempt_id), now }),
+  ),
+  // Delivery proved that the old Worker stopped, or a command stage runs its command again.
   worker_restarted: intent(data.restart_worker_step, ticket_and_options),
-  // A restart of a command stage runs the command again. It leaves the Worker's conversation be
-  // and stops a run that is still going.
-  command_restarted: intent(data.restart_worker_step, ticket_and_options),
-  // A delete during a command run ends the step, and the mover stops the run.
-  step_closed_for_delete: intent(data.close_step_for_delete, ticket_and_options),
   // The Worker setup that a machine declares, and its end.
   worker_setup_declared: intent(worker_setups.declare_worker_setup, ticket_and_options),
   worker_setup_closed: intent(worker_setups.close_worker_setup, ticket_and_options),
@@ -196,7 +206,7 @@ export interface TicketChange {
   /** Who asked for the change, when its intent names them. */
   readonly actor: Principal | null;
   /** The change stops a turn that is running in the Ticket's conversation (`turns.ts`). */
-  readonly stops_live_turn: boolean;
+  readonly turn_stop_origin: CancellationOrigin | null;
 }
 export type TicketObserver = (tx: TransactionSql, change: TicketChange) => void;
 
@@ -217,18 +227,23 @@ function assignee(image: TicketImage): Principal {
 
 /**
  * The needs the rule set derives, for each Ticket the change touched. A Ticket that moved to
- * another Manager or the Chief also writes the notice that tells the new one.
+ * another Manager or the Chief writes an assignment notice. Entry into a terminal Stage writes
+ * a completion notice using the accepted field and the approval that advanced the Ticket.
  */
 const observe_ticket_needs: TicketObserver = (tx, change) => {
   for (const ticket of change.tickets) {
     if (!loads(ticket)) continue;
+    const { before, after } = ticket;
     reconcile_ticket_needs(tx, ticket.ticket_id, change.now, {
-      stops_live_turn: change.stops_live_turn,
+      turn_stop_origin: change.turn_stop_origin,
+      handoff: review_handoff(before, after, change.actor),
     });
-    if (ticket.before === null || ticket.after === null) continue;
-    const from = assignee(ticket.before);
-    const to = assignee(ticket.after);
-    if (from.kind !== to.kind || from.id !== to.id)
+    if (before === null || after === null) continue;
+    const from = assignee(before);
+    const to = assignee(after);
+    // A finished Ticket that comes over with its Manager asks nothing of the new holder.
+    const only_kept = change.intent === 'manager_tickets_handed_over' && after.stage === 'done';
+    if ((from.kind !== to.kind || from.id !== to.id) && !only_kept)
       write_assignment_notice(tx, {
         ticket_id: ticket.ticket_id,
         from,
@@ -236,6 +251,21 @@ const observe_ticket_needs: TicketObserver = (tx, change) => {
         actor: change.actor,
         now: change.now,
       });
+    if (before.stage === after.stage) continue;
+    const updated = data.read_ticket(tx, ticket.ticket_id);
+    const end = updated.workflow.stages.find((stage) => stage.id === updated.stage);
+    if (!end?.is_terminal) continue;
+    const field = updated.workflow.stages.find((stage) => stage.id === before.stage)?.gating_field;
+    if (field == null) continue;
+    write_completion_notice(tx, {
+      ticket_id: updated.id,
+      title: updated.title,
+      stage: end.label,
+      recipient: to,
+      actor: updated.field_approvals[field]?.principal ?? null,
+      body: updated.field_values[field] ?? '',
+      now: change.now,
+    });
   }
 };
 
@@ -248,19 +278,17 @@ const observe_ticket_attention: TicketObserver = (tx, change) => {
 /**
  * The turn rule's name for what an intent did, when a decision did it in this call. A replayed
  * decision returns its saved receipt and changes nothing. Restart, move and delete stop their
- * conversation through their own paths, so the mover has nothing to carry for them. A command
- * stage's restart has no such path: the mover stops its run. A move refuses while a command runs.
- * A delete ends the command's step, and the mover stops the run.
+ * conversation through their own paths, so the mover has nothing to carry for them. A
+ * command run needs no rule here: the mover stops any run whose attempt is no longer active.
  */
 function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
-  if (intent === 'command_restarted') return 'restart_worker';
-  if (intent === 'step_closed_for_delete') return 'delete';
   if (intent !== 'decide') return null;
   const response = result as DecisionOperationResponse;
   const receipt = response.receipt;
-  if (receipt === null || receipt.outcome !== 'applied' || !decide.decided_in_this_call(response))
-    return null;
-  if (receipt.decision === 'send_back') return 'send_back';
+  const command = decide.decided_in_this_call(response);
+  if (receipt === null || receipt.outcome !== 'applied' || command === undefined) return null;
+  if (receipt.decision === 'send_back')
+    return command.message != null || command.attachments?.length ? null : 'send_back';
   return receipt.transition?.stage === 'done' ? 'done' : 'accept';
 }
 
@@ -274,6 +302,18 @@ const check_ticket_assignment: TicketObserver = (_, change) => {
         : after.manager_kind === 'manager' && after.manager_id !== null)
     )
       throw new Error('invalid manager assignment');
+};
+
+/**
+ * The `apply()` observer that moves the revision an open Ticket workspace reads, for every Ticket
+ * a write changed. A new or removed blocker changes the blocked Ticket, so its revision moves too.
+ */
+const observe_ticket_resource_versions: TicketObserver = (tx, change) => {
+  for (const { ticket_id } of change.tickets)
+    tx.run(
+      "INSERT INTO resource_source_versions(source_kind,source_id,revision) VALUES ('workspace-ticket',?,1) ON CONFLICT(source_kind,source_id) DO UPDATE SET revision=revision+1",
+      [ticket_id],
+    );
 };
 
 /** The observers, in the order they run. The assignment check runs first, then attention. */
@@ -314,6 +354,7 @@ export function apply<K extends TicketIntent>(
   const ids = [
     ...new Set([...named.ticket_ids, ...(created === undefined ? [] : [created]), ...ticket_ids]),
   ];
+  const turn = turn_change(intent, result);
   const change: TicketChange = {
     intent,
     ticket_ids: ids,
@@ -324,9 +365,14 @@ export function apply<K extends TicketIntent>(
     })),
     now: named.now,
     actor: named.actor ?? null,
-    stops_live_turn: ((turn) => turn !== null && stops_live_turn(turn))(
-      turn_change(intent, result),
-    ),
+    turn_stop_origin:
+      turn !== null && stops_live_turn(turn)
+        ? {
+            reason: turn === 'done' ? 'ticket_completed' : 'ticket_sent_back',
+            principal: named.actor,
+            subsystem: 'worker_mover',
+          }
+        : null,
   };
   for (const observe of OBSERVERS) observe(tx, change);
   if (change.ticket_ids.length > 0) announce_change_after_commit(tx);

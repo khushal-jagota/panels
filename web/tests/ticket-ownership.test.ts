@@ -3,7 +3,7 @@ import {
   managerHeading,
   ticketFacts,
   ticketPageMark,
-  workspaceHeading
+  workspaceMark
 } from "./support/screenReadings";
 
 // Whose Ticket it is has one answer, the server's group, from the ownership mode of the
@@ -14,29 +14,25 @@ describe("a Stage the worker owns", () => {
   // this is what an ordinary agent Ticket looks like while a worker writes its Brief.
   const workerOwned = ticketFacts({ stage: "needs_brief" });
 
-  it("is never named as the owner's work", () => {
-    expect(workspaceHeading(workerOwned)).not.toBe("Yours");
-    expect(managerHeading(workerOwned)).not.toBe("Yours");
-    expect(ticketPageMark(workerOwned)).not.toBe("current-assigned");
-  });
-
   it("reads as its Worker's instead", () => {
-    expect(workspaceHeading(workerOwned)).toBe("Agent owned");
+    // The sidebar row shows no mark while its worker is idle.
+    expect(workspaceMark(workerOwned)).toBeNull();
+    expect(managerHeading(workerOwned)).toBe("Staff owned");
     expect(ticketPageMark(workerOwned)).toBe("current-running");
   });
 });
 
-describe("a Stage the owner owns", () => {
+describe("a Paired stage", () => {
   const userOwned = ticketFacts({ stage: "needs_brief", stage_ownership: "user" });
 
-  it("reads as his on every screen that says so", () => {
-    expect(workspaceHeading(userOwned)).toBe("Yours");
-    expect(managerHeading(userOwned)).toBe("Yours");
+  it("uses the same label in both lists", () => {
+    expect(workspaceMark(userOwned)).toBe("Paired");
+    expect(managerHeading(userOwned)).toBe("Paired");
     expect(ticketPageMark(userOwned)).toBe("current-assigned");
   });
 
   it("still yields to a proposal he has to approve", () => {
     const parked = ticketFacts({ stage_ownership: "user", ticket_status: "awaiting_approval" });
-    expect(workspaceHeading(parked)).toBe("Needs your approval");
+    expect(workspaceMark(parked)).toBe("Needs User review");
   });
 });

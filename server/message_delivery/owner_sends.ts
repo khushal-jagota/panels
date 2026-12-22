@@ -1,3 +1,4 @@
+import { ownerReceipt } from '../core/authority/logic.ts';
 import { createHash } from 'node:crypto';
 import { answer_at_acceptance } from './acceptance.ts';
 import { own_recipient_delivery } from './lifetime.ts';
@@ -113,7 +114,7 @@ function refused_before_acceptance(
 ): Delivery {
   return { conversation_id, fate: 'refused', refusal_reason, reason };
 }
-const HOME_RESTARTED = 'Panels restarted before it accepted this message.';
+const HOME_RESTARTED = 'Regular Staff restarted before it accepted this message.';
 /** The cause of a send that failed before custody, from the error that stopped it. */
 function refusal_for_error(conversation_id: string | null, error: unknown): Delivery {
   if (is_shutdown_business_cancellation(error))
@@ -296,7 +297,7 @@ export function run_owner_send(
   send: SendOperation,
 ): Promise<Delivery> {
   const message_id = body.sender_message_id;
-  if (principal.kind !== 'owner' || message_id === null)
+  if (!ownerReceipt(principal) || message_id === null)
     return send(body, (content) => content, null);
   const keys: Keys = [target.kind, target.id, message_id];
   const lock_key = JSON.stringify(keys);

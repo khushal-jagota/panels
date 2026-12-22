@@ -9,13 +9,7 @@ export interface JournalWorkerData {
 }
 export type JournalAction =
   | {
-      operation:
-        | 'open'
-        | 'poll_cursor'
-        | 'cleanup_evidence'
-        | 'unpublished'
-        | 'shrink_to_tombstones'
-        | 'select_report';
+      operation: 'open' | 'poll_cursor' | 'cleanup_evidence' | 'unpublished' | 'select_report';
     }
   | { operation: 'report_feedback'; selection: number; settled_ids: JournalReportFeedback }
   | { operation: 'lower_poll_cursor'; high: number; cursor_at_lease: number }
@@ -50,6 +44,12 @@ export type JournalMainMessage =
 export interface ReaderDescriptor {
   reader: number;
   byte_count: number;
+}
+export interface PollCursorDescriptor {
+  cursor: number;
+  command_count: number;
+  fresh_count: number;
+  warm_repository: string | undefined;
 }
 export interface CursorRowDescriptor {
   command_id: string;

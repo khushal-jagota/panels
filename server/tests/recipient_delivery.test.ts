@@ -1,5 +1,6 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
+import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { setup } from './conversation_core_fixture.ts';
 import {
   ConversationLinkLock,
@@ -21,7 +22,7 @@ import {
   PromptDeliveryQueued,
   PromptQueueReason,
 } from '../conversation/contracts.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import { MessageFile, text_message_content } from '../conversation/message_content.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {
   decode_recipient_message,
@@ -34,7 +35,13 @@ import {
   hold_recipient_delivery,
 } from '../message_delivery/data/recipient_deliveries.ts';
 import { fixture } from './ticket_fixture.ts';
-import { TurnEnded } from '../conversation/backends/contracts.ts';
+import {
+  BackendSteerAccepted,
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
+  TurnEnded,
+  type BackendChild,
+} from '../conversation/backends/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
 
 test('a definite synthetic refusal receives a receipt while its prompt is reserved', async () => {
@@ -98,6 +105,25 @@ test('an unmarked failed event waits for the prompt outcome', async () => {
   }
 });
 
+async function complete_background_run(fixture: ReturnType<typeof setup>, run_id: string) {
+  const state = fixture.core.conversation_state('core')!;
+  scripted_instance_controls(
+    fixture.core.options.backend_registry,
+    state.record.backend_key,
+  ).capabilities.turns.wakesOnBackgroundCompletion = false;
+  const task = { task_id: 'agent:shared', run_id };
+  await fixture.core.take_local_backend_event(
+    state,
+    null,
+    new BackgroundTaskStarted({ ...task, task_description: 'Check' }),
+  );
+  await fixture.core.take_local_backend_event(
+    state,
+    null,
+    new BackgroundTaskEnded({ ...task, task_status: 'completed' }),
+  );
+}
+
 test('a Manager reset retry retains the conversation until cleanup is proven', async () => {
   const f = setup();
   await f.start();
@@ -122,9 +148,26 @@ test('a Manager reset retry retains the conversation until cleanup is proven', a
           )?.conversation_id,
       ),
     ).toBe('core');
+    // Retirement blocks a wake prompt, but the live child can still report its result.
+    await complete_background_run(f, 'retiring');
+    expect(f.store.read_events_after('core', 0).at(-1)?.kind).toBe('background_task_ended');
+    expect(f.core.conversation_state('core')!.held_prompts).toEqual([]);
     const reopened = createDatabase(f.database_path);
     try {
       expect(await reset_agent_conversation(f.core, reopened, key)).toBe('core');
+      // The completed run remains in the original history after the conversation unlinks.
+      expect(
+        f.store.read_events_after('core', 0).filter((row) => row.kind === 'background_task_ended'),
+      ).toMatchObject([
+        {
+          payload: {
+            task_id: 'agent:shared',
+            run_id: 'retiring',
+            task_description: 'Check',
+            task_status: 'completed',
+          },
+        },
+      ]);
     } finally {
       reopened.close();
     }
@@ -245,7 +288,14 @@ test('restart restores held prompts in order and delivers their real content onc
   await f.send('running');
   await f.send('pending earlier', 'earlier');
   await f.send('held one', 'one');
-  await f.send('held two', 'two');
+  // Pre-upgrade notices have no internal flag. They must survive, outside the User queue.
+  await f.core.send('core', text_message_content('older notice'), {
+    sender_message_id: 'completed-background:core:earlier',
+    sender_label: 'Background task completed',
+  });
+  await complete_background_run(f, 'first');
+  expect(await f.send('held two', 'two')).toMatchObject({ queue_position: 3 });
+  await complete_background_run(f, 'second');
   f.database.write((tx) => {
     tx.run(
       "DELETE FROM conversation_held_prompts WHERE json_extract(payload,'$.sender_message_id')='earlier'",
@@ -259,27 +309,65 @@ test('restart restores held prompts in order and delivers their real content onc
     );
   });
   await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  const restarted = setup({ restart_of: f.database });
+  const restarted = setup({ restart_of: f.database, behavior: { barrier: 'notice' } });
   try {
     expect((await restarted.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual(
       ['one', 'two'],
     );
     resume_recipient_deliveries(restarted.core);
     const child = await restarted.child;
-    await vi.waitFor(async () => {
+    await child.wait_for_barrier('notice');
+    try {
+      // A completion during a native write must form a separate prompt.
+      await complete_background_run(restarted, 'third');
       const texts = (await child.inspect()).delivered_text;
       expect(texts).toHaveLength(1);
-      expect(texts[0]).toMatch(/pending earlier[\s\S]*held one[\s\S]*held two/);
-    });
+      expect(texts[0]).toMatch(
+        /pending earlier.*held one.*older notice.*run first.*run second.*held two/s,
+      );
+      expect(texts[0]).not.toContain('run third');
+      expect(await restarted.core.held_prompts('core')).toEqual([]);
+    } finally {
+      await child.release('notice');
+    }
+    await vi.waitFor(() => expect(restarted.core.runtime_turn('core')).not.toBeNull());
+    await child.finish();
+    await vi.waitFor(
+      async () => {
+        const texts = (await child.inspect()).delivered_text;
+        expect(texts).toHaveLength(2);
+        expect(texts[1]).toContain('run third');
+        expect(texts[1]).not.toMatch(/run first|run second/);
+      },
+      { timeout: 5000 },
+    );
     await vi.waitFor(() =>
       expect(
         restarted.database.read((sql) => sql.all('SELECT * FROM conversation_held_prompts')),
       ).toEqual([]),
     );
     resume_recipient_deliveries(restarted.core);
-    expect((await child.inspect()).delivered_text).toHaveLength(1);
+    expect((await child.inspect()).delivered_text).toHaveLength(2);
+    // Simulate process loss after a local write started. Recovery cannot infer non-delivery.
+    await complete_background_run(restarted, 'unknown');
+    const state = restarted.core.conversations.get('core')!;
+    mark_recipient_attempt(f.database, 'core', state.held_prompts, 4, 'local');
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+  const recovered = setup({ restart_of: f.database });
+  try {
+    resume_recipient_deliveries(recovered.core);
+    await vi.waitFor(() =>
+      expect(recovered.store.read_events_after('core', 0).at(-1)?.kind).toBe(
+        'prompt_delivery_uncertain',
+      ),
+    );
+    await recovered.core.drain_held_prompts(recovered.core.conversations.get('core')!);
+    expect(recovered.children).toHaveLength(0);
+    expect(await recovered.core.held_prompts('core')).toEqual([]);
+  } finally {
+    await recovered.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
 
@@ -293,8 +381,16 @@ test('an absent machine holds every mode in order through a restart and delivers
   };
   const f = setup({ core });
   await f.start();
+  const first_content = text_message_content('first queued');
+  const first_options = {
+    sender_label: 'Owner',
+    sender_message_id: 'one',
+    recovery_references: [{ interruption_id: 'interrupted' }],
+  };
+  expect(await f.core.send('core', first_content, first_options)).toBeInstanceOf(
+    PromptDeliveryQueued,
+  );
   for (const [text, id, mode] of [
-    ['first queued', 'one', 'queue'],
     ['then steered', 'two', 'steer'],
     ['then sent now', 'three', 'send_now'],
   ] as const)
@@ -315,6 +411,9 @@ test('an absent machine holds every mode in order through a restart and delivers
         (await restarted.core.held_prompts('core')).map((row) => row.sender_message_id),
       ).toEqual(['one', 'two', 'three']),
     );
+    expect(await restarted.core.send('core', first_content, first_options)).toMatchObject({
+      queue_position: 1,
+    });
     expect(restarted.children).toHaveLength(0);
     away = false;
     // The machine's return wakes the conversation, as its lease does in production.
@@ -428,6 +527,89 @@ test.each(['conversation', 'generation'] as const)(
     }
   },
 );
+
+// A retained active turn can use the preparation that was durable when Home lost its reply.
+test('a recovered pending attachment steer reuses preparation for its exact active turn', async () => {
+  const f = setup();
+  await f.start();
+  await f.send('running');
+  const child = await f.child;
+  const token = f.core.conversation_state('core')!.running_turn!.token;
+  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'core' };
+  const prepare = vi.fn<NonNullable<BackendChild['prepare_steer_files']>>(
+    async (_turn, _content, command_id) => ({ kind: 'ready', command_id: command_id! }),
+  );
+  Object.assign(child, {
+    reference,
+    supports_steer_file_preparation: () => true,
+    prepare_steer_files: prepare,
+  });
+  const steer = vi
+    .spyOn(child, 'steer')
+    .mockResolvedValue(new BackendSteerAccepted({ composed_content_delivered: true }));
+  try {
+    const content = [
+      ...text_message_content('resume this file'),
+      new MessageFile({
+        stored_file_id: 'kept-file',
+        file_name: 'proof.txt',
+        media_type: 'text/plain',
+        byte_count: 4,
+      }),
+    ];
+    await expect(
+      f.core.send('core', content, {
+        mode: 'steer',
+        sender_label: 'Owner',
+        sender_message_id: 'resume-files',
+        recording_receipt: {
+          sender_id: '',
+          submission_id: 'resume-files',
+          admitted: () => {
+            throw new DOMException('Home stopped after acceptance', 'AbortError');
+          },
+        },
+      }),
+    ).rejects.toThrow('Home stopped after acceptance');
+    f.database.write((tx) => {
+      const command = {
+        command_id: 'preparation',
+        child: reference,
+        turn: token,
+        operation: 'prepare_steer_files',
+        arguments: { kind: 'prepare_steer_files', stored_file_ids: ['kept-file'] },
+      };
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms) VALUES('preparation','inc','read_model_list','core','child',?,?,'delivered',1)",
+        [
+          token.turn_number,
+          JSON.stringify({
+            command_sequence: 1,
+            command_id: command.command_id,
+            created_at_vps_ms: 1,
+            child_command: command,
+          }),
+        ],
+      );
+      tx.run(
+        "INSERT INTO recipient_delivery_commands SELECT 'preparation',submission_id,attempt_id FROM recipient_deliveries WHERE submission_id='core:resume-files'",
+      );
+    });
+    resume_recipient_deliveries(f.core);
+    await vi.waitFor(() => {
+      expect(f.store.sender_message_outcome('core', 'resume-files')?.payload.kind).toBe('prompt');
+    });
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(token, content, 'preparation');
+    expect(steer).toHaveBeenCalledExactlyOnceWith(
+      token,
+      content,
+      expect.objectContaining({ prepared_files_command_id: 'preparation' }),
+    );
+  } finally {
+    Reflect.deleteProperty(child, 'reference');
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
 
 // Crash snapshots distinguish resumable work, known non-arrival, and a possible native effect.
 // They reuse the same record and process fixture rather than create another host.

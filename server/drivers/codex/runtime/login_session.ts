@@ -1,4 +1,3 @@
-import { copy_environment } from '../../../core/environment.ts';
 /** One process-owned device-code sign-in. Evidence is drained before the final login read. */
 import { randomBytes } from 'node:crypto';
 import { observe_promise } from '../../../core/promise_observer.ts';
@@ -128,6 +127,7 @@ function view(session: Session): SignInSession {
     deadline_at: session.deadline_at,
     detail: session.detail,
     account_label: session.account_label,
+    paste: null,
   };
 }
 
@@ -261,7 +261,7 @@ export class CodexSignInService implements DriverSignInController {
       session.startup_aborted = true;
       await this.stop_child(session);
       session.state = 'ended';
-      session.detail = 'Panels could not start a sign-in with codex.';
+      session.detail = 'Regular Staff could not start a sign-in with codex.';
       throw new SignInUnavailable(failure instanceof Error ? failure.message : String(failure));
     }
     try {
@@ -297,7 +297,7 @@ export class CodexSignInService implements DriverSignInController {
     await session.client.start({
       argv,
       environment: child_environment({
-        overrides: Object.entries(copy_environment(this.options.environment ?? {})),
+        inherited: this.options.environment ?? process.env,
       }),
       working_directory: homedir(),
     });
@@ -388,7 +388,7 @@ export class CodexSignInService implements DriverSignInController {
       session.detail = session.completion?.error
         ? `The sign-in ended: ${session.completion.error}`
         : session.reaped
-          ? 'Panels stopped showing the code after its own time limit.'
+          ? 'Regular Staff stopped showing the code after its own time limit.'
           : session.child_ended
             ? 'The sign-in ended because codex stopped before it finished.'
             : 'The sign-in ended.';
@@ -406,7 +406,7 @@ export class CodexSignInService implements DriverSignInController {
     if (!reading.readable)
       return [
         'unconfirmed',
-        'Codex reported a sign-in, but Panels could not read the saved login.',
+        'Codex reported a sign-in, but Regular Staff could not read the saved login.',
       ];
     if (reading.generation === null)
       return [
@@ -426,7 +426,7 @@ export class CodexSignInService implements DriverSignInController {
     if (reading.access_token_has_expired({ now: new Date(this.now()) }))
       return [
         'unconfirmed',
-        'Codex reported a sign-in, but the credential now saved has already expired, so Panels cannot confirm it works.',
+        'Codex reported a sign-in, but the credential now saved has already expired, so Regular Staff cannot confirm it works.',
       ];
     return ['confirmed', 'Signed in.'];
   }

@@ -4,7 +4,7 @@ import { copyViewReaderAnchor } from './copyAnchor';
 import { DiagnosticExpiredError, isDiagnosticExpiry } from '../diagnosticExpiry';
 /** One selected view: bounded pages, one stream, and cancellable demand reads. */
 import { SvelteSet } from 'svelte/reactivity';
-import type { ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewBodyReference, ViewMessageReceipts } from './contracts';
+import type { ConversationViewItem, ConversationViewPage, ConversationViewSnapshot, ConversationViewStatus, ConversationViewLens, ViewPageCursor, ViewHistoryScope, ViewTailChanges, ViewTailDelta, ViewBodyReference, ViewMessageReceipts } from './contracts';
 import { VIEW_PROJECTION_VERSION, VIEW_PROTOCOL_VERSION } from './contracts';
 import { forgetKeptConversation, keepConversation, keptConversation } from './keptConversations';
 export const READER_ITEMS = 300;
@@ -34,13 +34,14 @@ export type HeldPage = {
 export class ConversationViewReader {
     pages = $state.raw<readonly HeldPage[]>([]);
     status = $state.raw<ConversationViewStatus | null>(null);
+    workStartedAt = $derived(this.status?.rest.background_work?.started_at_unix_milliseconds
+        ?? this.status?.rest.latest_turn?.started_at_unix_milliseconds ?? null);
     coverage = $state(0);
     /** Stream progress is not evidence that a retained history window took a row. */
     safeReadThroughSequence = $state(0);
     // undefined: no current newest evidence; null: an authoritative empty timeline.
     private newestReadWitness: ConversationViewItem | null | undefined = undefined;
     trouble = $state(false);
-    preparingHistory = $state(false);
     loading = $state(false);
     restoring = $state(false);
     restorationFailed = $state(false);
@@ -92,13 +93,15 @@ export class ConversationViewReader {
      *  viewport does not animate them in as arrivals. */
     caughtUpThroughSequence = 0;
     private receivedSnapshot = false;
-    private initialLiveOutput: string | null = null;
-    private initialLiveOutputTurn: string | null = null;
-    /** An existing snapshot body is layout restoration, not newly arriving text. */
+    private initialLiveOutput: ConversationViewStatus['live_output'] = null;
+    /** A growing snapshot body is restoration until its first paint. Another
+     * output generation is a new arrival, even if it belongs to the same turn. */
     liveOutputIsArrival(reference: ViewBodyReference, replacingBody: boolean): boolean {
+        const initial = this.initialLiveOutput;
         const output = this.status?.live_output;
-        const turn = output ? JSON.stringify([output.runtime_epoch, output.turn_key]) : null;
-        return this.initialLiveOutput === null || turn !== this.initialLiveOutputTurn || replacingBody && this.initialLiveOutput !== JSON.stringify(reference);
+        return !initial?.byte_count || !output || initial.runtime_epoch !== output.runtime_epoch
+            || initial.turn_key !== output.turn_key || initial.reference.version !== reference.version
+            || replacingBody && initial.reference.byte_count !== reference.byte_count;
     }
     private rangeTimer: ReturnType<typeof setTimeout> | null = null;
     revision = $state(0);
@@ -211,7 +214,7 @@ export class ConversationViewReader {
         this.restorationOwner = null;
         this.wakeLatest();
     }
-    constructor(readonly id: string, readonly lens: ConversationViewLens, readonly transcript: boolean, private changed: () => void = () => { }, private initialAnchor: ViewReaderAnchor | null = null, private expanded = new Set<string>(), readonly openTools = new SvelteSet<string>(), useKept = true) {
+    constructor(readonly id: string, readonly lens: ConversationViewLens, readonly transcript: boolean, private changed: (frame?: "first" | "update") => void = () => { }, private initialAnchor: ViewReaderAnchor | null = null, private expanded = new Set<string>(), readonly openTools = new SvelteSet<string>(), useKept = true) {
         this.restoring = transcript && initialAnchor !== null && !initialAnchor.following;
         this.restorationAnchor = this.restoring ? initialAnchor ? copyViewReaderAnchor(initialAnchor) : null : null;
         this.restorationOutcome = this.restoring ? 'pending' : 'idle';
@@ -228,8 +231,7 @@ export class ConversationViewReader {
             this.safeReadThroughSequence = held.safeReadThroughSequence;
             this.newestReadWitness = held.newestReadWitness;
             this.receivedSnapshot = true;
-            this.initialLiveOutput = held.status.live_output ? JSON.stringify(held.status.live_output.reference) : null;
-            this.initialLiveOutputTurn = held.status.live_output ? JSON.stringify([held.status.live_output.runtime_epoch, held.status.live_output.turn_key]) : null;
+            this.initialLiveOutput = held.status.live_output;
             // Drawn at once. What changed while it was away is added below it when the tail
             // answers, without the arrival motion.
             this.entryPhase = 'placing';
@@ -243,8 +245,7 @@ export class ConversationViewReader {
         if (!this.resuming) return;
         this.resuming = false;
         this.caughtUpThroughSequence = through;
-        this.initialLiveOutput = status.live_output ? JSON.stringify(status.live_output.reference) : null;
-        this.initialLiveOutputTurn = status.live_output ? JSON.stringify([status.live_output.runtime_epoch, status.live_output.turn_key]) : null;
+        this.initialLiveOutput = status.live_output;
     }
     /** The kept window cannot be brought up to date. Forget it and let the owner start over. */
     private refuseKeptWindow(source: { close(): void }): void {
@@ -458,15 +459,11 @@ export class ConversationViewReader {
         }
     }
     private async open(): Promise<void> {
-        // A preparing archive keeps the original connect pending until history can be read.
-        let canRetryReadySnapshot = true;
         while (!this.disposed && this.requests.size === 0) {
-            const result = await this.openStream(canRetryReadySnapshot);
-            if (result === undefined) return;
-            if (result === 'snapshot-ready') canRetryReadySnapshot = false;
+            if (await this.openStream() !== 'dropped') return;
         }
     }
-    private openStream(canRetryReadySnapshot: boolean): Promise<'preparing' | 'snapshot-ready' | 'dropped' | void> {
+    private openStream(): Promise<'dropped' | void> {
         this.releaseSource();
         this.source = null;
         if (this.retry !== null) {
@@ -475,14 +472,16 @@ export class ConversationViewReader {
         }
         const generation = ++this.generation;
         this.loading = true;
-        const query: Record<string, string> = { transcript: String(this.transcript) };
+        const query: Record<string, string> = { transcript: String(this.transcript), status_deltas: 'true' };
         if (this.coverage > 0) {
             query.after = String(this.coverage);
             query.ranges = JSON.stringify(this.pages.filter(p => p.items.length).map(p => ({ scope: p.scope, first: p.items[0]!.order, last: p.items.at(-1)!.order })));
         }
-        return new Promise<'preparing' | 'snapshot-ready' | 'dropped' | void>((resolve, reject) => {
+        return new Promise<'dropped' | void>((resolve, reject) => {
             let settled = false;
             // The live socket delivers parsed frames. A listener is the old stream's event handler.
+            // Only a full status from this subscription can seed its deltas.
+            let base: ConversationViewStatus | null = null;
             const listeners = new Map<string, (data: unknown) => void>();
             let onLost: (loss: LiveLoss) => void = () => { };
             const source = {
@@ -494,12 +493,19 @@ export class ConversationViewReader {
             };
             this.source = source;
             const active = () => !this.disposed && generation === this.generation;
-            const ready = () => { this.preparingHistory = false; this.loading = false; this.tailTrouble = false; this.updateTrouble(); this.changed(); if (!settled) {
-                settled = true;
-                resolve();
-            } };
+            const ready = () => {
+                this.loading = false;
+                this.tailTrouble = false;
+                this.updateTrouble();
+                // Only live frames carry this flag. A resumed subscription can start with changes.
+                this.changed(settled ? "update" : "first");
+                if (!settled) {
+                    settled = true;
+                    resolve();
+                }
+            };
             const fail = (error: unknown) => { if (!active())
-                return; source.close(); this.source = null; this.preparingHistory = false; this.loading = false; this.tailTrouble = true; this.updateTrouble();
+                return; source.close(); this.source = null; this.loading = false; this.tailTrouble = true; this.updateTrouble();
                 if (this.entryPhase === 'loading') this.entryPhase = 'error';
                 if (this.status) this.status = { ...this.status, authority: 'unknown', activity: null, turn_running: null, pending_permission: null, pending_user_input: null, live_output: null, live_tool_key: null, live_tool_progress: null };
                 this.changed();
@@ -523,9 +529,9 @@ export class ConversationViewReader {
                     this.acquireReadWitness(value.page, value.coverage.through_sequence, true);
                     if (!this.receivedSnapshot) {
                         this.receivedSnapshot = true;
-                        this.initialLiveOutput = value.status.live_output ? JSON.stringify(value.status.live_output.reference) : null;
-                        this.initialLiveOutputTurn = value.status.live_output ? JSON.stringify([value.status.live_output.runtime_epoch, value.status.live_output.turn_key]) : null;
+                        this.initialLiveOutput = value.status.live_output;
                     }
+                    base = value.status;
                     this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
                     if (this.restoring) await this.restoreAnchor();
@@ -542,7 +548,12 @@ export class ConversationViewReader {
                 if (!active())
                     return;
                 try {
-                    const value = data as ViewTailChanges;
+                    const frame = data as ViewTailChanges | ViewTailDelta;
+                    let value: ViewTailChanges;
+                    if ('status_delta' in frame) {
+                        if (!base) throw new Error('Missing conversation status');
+                        value = { ...frame, status: { ...base, ...frame.status_delta } };
+                    } else value = frame;
                     if (value.conversation_id !== this.id || value.lens !== this.lens || value.from_sequence !== this.coverage || value.upserts.length > 128)
                         throw new Error('Conversation view gap');
                     const epochChanged = this.status !== null && this.status.runtime_epoch !== value.status.runtime_epoch;
@@ -565,6 +576,7 @@ export class ConversationViewReader {
                     this.resumed(value.status, value.coverage.through_sequence);
                     const hadReadWitness = this.newestReadWitness !== undefined;
                     const stoppedChanged = this.status?.stopped_without_ending !== value.status.stopped_without_ending;
+                    base = value.status;
                     this.noteStatus(value.status);
                     this.coverage = value.coverage.through_sequence;
                     if (this.transcript && (value.upserts.length > 0 || value.removed_keys.length > 0 || value.scope_changes.some(change => change.removed_keys.length > 0) || stoppedChanged)) {
@@ -644,8 +656,7 @@ export class ConversationViewReader {
                 }
                 this.rereadHistory(); fail(new Error('Conversation view reset'));
             });
-            const probe = new AbortController();
-            onLost = async (loss) => {
+            onLost = (loss) => {
                 if (!active() || this.source !== source) return;
                 source.close();
                 this.source = null;
@@ -661,32 +672,9 @@ export class ConversationViewReader {
                     else void this.connect().catch(() => undefined);
                     return;
                 }
-                if (!settled) {
-                    // The server refuses a tail while it upgrades a stored view, and says so in the refusal.
-                    if (typeof loss === 'object' && loss.status === 409 && loss.detail === 'Conversation view is upgrading') {
-                        this.preparingHistory = true;
-                        this.tailTrouble = false;
-                        this.updateTrouble();
-                        this.changed();
-                        this.retry = setTimeout(() => { this.retry = null; settled = true; resolve('preparing'); }, LIVE_FEED_RETRY_MS);
-                        return;
-                    }
-                    try {
-                        const response = await clientFetch(this.url('', { transcript: 'false' }), { signal: probe.signal });
-                        await response.body?.cancel();
-                        // Promotion can finish between the refused tail and this snapshot.
-                        if (response.ok && canRetryReadySnapshot && active()) {
-                            settled = true;
-                            resolve('snapshot-ready');
-                            return;
-                        }
-                    } catch {
-                        // A failed status read takes the ordinary disconnect path.
-                    }
-                }
                 fail(new Error('Conversation disconnected'));
             };
-            const abort = () => { probe.abort(); source.close(); if (!settled) {
+            const abort = () => { source.close(); if (!settled) {
                 settled = true;
                 resolve();
             } };

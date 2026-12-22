@@ -7,6 +7,7 @@
  * a read must reveal the spinner while the same actual work continues.
  * Neither a component test nor an API-only test exercises that complete boundary.
  */
+import { keepHttpRequests } from './support/live_socket.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Locator, Route } from '@playwright/test';
@@ -22,13 +23,12 @@ import {
   expect,
   openPage,
   openReviewPass,
-  startReviewNew,
   proposeAsWorker,
   test,
   ticketPrincipal,
   type JsonObject,
 } from './support/fixtures.ts';
-import { openConversationLayer, post } from './support/conversation.ts';
+import { expectSameTicketMark, openConversationLayer, post } from './support/conversation.ts';
 
 async function marks(root: Locator, working: boolean, message: boolean): Promise<void> {
   // Arguments are independent backend facts; presentation has one winner.
@@ -48,8 +48,6 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   signalServer,
   newContext,
 }) => {
-  // The Python gate is parametrized over layout; only "desktop" runs.
-  const layout = 'desktop' as string;
   const server = signalServer;
   const evidence = join(dirname(server.dbPath), 'evidence');
   mkdirSync(evidence);
@@ -88,8 +86,9 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
   await bindConversation(server, 'agent', item.manager.agent_key, 'proof-supervisor');
   await bindConversation(server, 'agent', 'chief_of_staff', 'proof-chief');
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
-  await page.setViewportSize({ width: layout === 'desktop' ? 1440 : 560, height: 1000 });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const worker = page.locator(`.board-workspace-left [data-ticket-id="${ticket.id}"]`);
   const supervisor = page.locator(`[data-manager="${item.id}"] .item-head`);
   const chief = page.locator('[data-chief-destination]');
@@ -117,15 +116,10 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     }
   }
 
-  async function paneMarks(pane: Locator, signal: Locator, working: boolean, message: boolean) {
-    // A page title shows the unread dot but never the working spinner (redesign, owner):
-    // the status line over the composer says Working while the dock is at rest.
-    await expect(signal.locator('[data-conversation-signal="working"]')).toHaveCount(0, {
-      timeout: WAIT_MS,
-    });
-    await expect(signal.locator('[data-conversation-signal="message"]')).toHaveCount(Number(message), {
-      timeout: WAIT_MS,
-    });
+  async function paneMarks(pane: Locator, working: boolean, message: boolean) {
+    // A page title carries no status mark (owner): the dock says Working and shows the
+    // unread message.
+    await expect(pane.locator('header [data-conversation-signal]')).toHaveCount(0, { timeout: WAIT_MS });
     // At rest the status line says Working, with an optional elapsed time.
     // An open conversation shows its Stop control instead.
     const state = await pane.locator('[data-conversation-pane]').getAttribute('data-conversation-state');
@@ -133,6 +127,9 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       const line = pane.locator('[data-conversation-rest-line]');
       if (working) await expect(line).toHaveText(WORKING_LINE, { timeout: WAIT_MS });
       else await expect(line).not.toHaveText(WORKING_LINE, { timeout: WAIT_MS });
+      await expect(pane.locator('[data-conversation-unread-preview]')).toHaveCount(Number(message), {
+        timeout: WAIT_MS,
+      });
     } else {
       await expect(pane.locator('[data-conversation-stop]')).toHaveCount(Number(working), {
         timeout: WAIT_MS,
@@ -163,12 +160,11 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     timeout: WAIT_MS,
   });
   const observations: JsonObject[] = [];
-  const selected: Record<string, Locator> = layout === 'desktop' ? rows : { 'proof-worker': worker };
-  for (const [conversation, row] of Object.entries(selected)) {
+  for (const [conversation, row] of Object.entries(rows)) {
     // Rail popups are proved in Vitest. This connected host proves the row marks.
     const before: number = await page.evaluate('window.signalProofEvents.length');
     await post(server, `/api/test/signals/${conversation}/start`);
-    if (layout === 'desktop') await rowMarks(conversation, row, true, false);
+    await rowMarks(conversation, row, true, false);
     await page.waitForFunction(
       (before: number) => (window as any).signalProofEvents.length > before,
       before,
@@ -188,16 +184,10 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
     await page.route(readPattern, deferRead);
     await row.click();
     const pane = page.locator('.board-workspace-right');
-    const paneSignal = pane.locator(`[data-conversation-id="${conversation}"]`);
-    await paneMarks(pane, paneSignal, true, true);
-    await page.mouse.move(layout === 'desktop' ? 1400 : 540, 350);
+    await paneMarks(pane, true, true);
+    await page.mouse.move(1400, 350);
     await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"]')).toHaveCount(0);
-    if (conversation === 'proof-worker' && layout === 'desktop') {
-      // The proposal names its stage, then who approves it ("What Changes · Approver
-      // User", redesign).
-      const approval = page.locator('[data-approval-block]');
-      await expect(approval.locator('h2')).toHaveText('What Changes');
-      await expect(approval.locator('.approver')).toContainText('Approver');
+    if (conversation === 'proof-worker') {
       const delivered = await post(server, `/api/tickets/${ticket.id}/conversation/send`, {
         conversation_id: conversation,
         sender_label: 'Owner',
@@ -207,11 +197,11 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       expect(delivered).toEqual({ conversation_id: conversation, fate: 'injected' });
       // An addressed owner send acknowledges its captured record. A new explicit
       // message stays unread until the held browser acknowledgement reaches it.
-      await paneMarks(pane, paneSignal, true, false);
+      await paneMarks(pane, true, false);
       await post(server, `/api/test/signals/${conversation}/message`, identities[conversation]);
-      await paneMarks(pane, paneSignal, true, true);
+      await paneMarks(pane, true, true);
     }
-    await captureSuccess(page, join(evidence, `${conversation}-${layout}-page-message.png`));
+    await captureSuccess(page, join(evidence, `${conversation}-page-message.png`));
     // The dock's row stays while the conversation is open in the wide layout; its Open says it is at rest.
     const expand = pane.locator('[data-conversation-expand]');
     if (await expand.isVisible()) {
@@ -226,10 +216,10 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       await readRoute.continue();
     }
     await page.unroute(readPattern, deferRead);
-    await paneMarks(pane, paneSignal, true, false);
+    await paneMarks(pane, true, false);
     await rowMarks(conversation, row, true, false);
     await post(server, `/api/test/signals/${conversation}/finish`);
-    await paneMarks(pane, paneSignal, false, false);
+    await paneMarks(pane, false, false);
     await rowMarks(conversation, row, false, false);
     await page.evaluate("location.hash = '#/workspace?view=items'");
     await expect(row).toBeVisible({ timeout: WAIT_MS });
@@ -243,7 +233,6 @@ test('test_exact_conversation_signals_cross_runtime_stream_and_surfaces', async 
       {
         observations,
         change_events: events,
-        layout,
         server: server.base,
         db_path: server.dbPath,
         backend: 'scripted adapter; real conversation core; real fixed refresh window',
@@ -299,6 +288,7 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     `Please answer this displayed message about ${noteLink}.`,
   );
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openReviewPass(context, server, '[data-review-card]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -405,7 +395,22 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     message_id: submitted[0].sender_message_id,
   });
   expect(submitted[0].conversation_id).toBe(conversation);
+  expect(bound).toBe(2);
   expect(submitted[0].owner_read_through_sequence).toBe(bound);
+  // Acceptance can precede delivery. The steer records the prompt and the read mark together.
+  await page.waitForFunction(
+    async ({ conversation, identity }) => {
+      const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;
+      const response = await fetch(endpoint);
+      const value = await response.json();
+      const rows = Array.isArray(value) ? value : value.events;
+      return rows.some(
+        (row: any) => row.kind === 'prompt' && row.payload.sender_message_id === identity,
+      );
+    },
+    { conversation, identity: submitted[0].sender_message_id as string },
+    { timeout: WAIT_MS },
+  );
   let snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The agent is busy. A review reply steers into its running turn, so no queue holds it.
@@ -423,19 +428,6 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
   await expect(card.locator('[data-review-message-sequence]')).toHaveCount(1);
   await expect(card.locator('.review-message-run')).toHaveText('This newer message stays unread.');
   await expect(badge).toHaveText('1');
-  await page.waitForFunction(
-    async ({ conversation, identity }) => {
-      const endpoint = `/api/conversation/conversations/${conversation}/events?after=0`;
-      const response = await fetch(endpoint);
-      const value = await response.json();
-      const rows = Array.isArray(value) ? value : value.events;
-      return rows.some(
-        (row: any) => row.kind === 'prompt' && row.payload.sender_message_id === identity,
-      );
-    },
-    { conversation, identity: submitted[0].sender_message_id as string },
-    { timeout: WAIT_MS },
-  );
   snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
   expect(snapshot.owner_read_through_sequence).toBe(bound);
   // The reply was recorded once, as a steer into the running turn.
@@ -487,28 +479,27 @@ test('test_combined_review_approval_reply_and_bounded_read_reach_canonical_write
     'This message arrives after the displayed read boundary.',
   );
   await expect(badge).toHaveText('1');
-  await card.locator('[data-review-mark-read]').click();
-  await expect(page.locator('[data-review-item-type=message]')).toHaveCount(0);
-  await expect(page.locator('[data-review-ticket-card]')).toHaveCount(0);
-  // A reset leaves the old unread run addressable. Open must not follow the new pointer.
+  // Replace the conversation while its unread card is open. History still opens the exact thread.
   const replacement = 'review-replacement-proof';
+  await captureSuccess(page, 'review-before-replacement.png');
   await post(server, `/api/test/signals/${replacement}/start`);
   await bindConversation(server, 'ticket', identity, replacement);
-  await connectedMessage(server, conversation, sender, 'An unread message in the earlier conversation.');
-  await page.reload();
-  await startReviewNew(page);
-  const historical = page.locator('[data-review-item-type="message"]');
-  await expect(historical).toHaveAttribute('data-conversation-id', conversation);
-  // A card of its own lifts Open conversation onto the Stage's top line; inside a Ticket card it stays inline.
-  await page.locator('[data-review-item-type="message"] [data-open-conversation], [data-stage-top-line] [data-open-conversation]').first().click();
+  await expect(page.locator('[data-review-final-count="0"]')).toBeVisible({ timeout: WAIT_MS });
+  await expect(badge).toHaveText('');
+  await expect(ticketCard).toHaveCount(0);
+  snapshot = await api.get(server, `/api/conversation/conversations/${conversation}`);
+  expect(snapshot.owner_read_through_sequence).toBe(displayedBound);
+  await captureSuccess(page, 'review-after-replacement.png');
+  await page.goto(`${server.base}/#/workspace/${identity}?conversation=${conversation}`);
   const pane = page.locator('[data-conversation-pane]');
   await expect(pane).toHaveAttribute('data-conversation-id', conversation);
   await expect(pane).toHaveAttribute('data-conversation-read-only', 'true');
   await expect(pane).toHaveAttribute('data-conversation-state', 'opened');
+  await captureSuccess(page, 'review-earlier-conversation.png');
 });
 
 // Before one activity value, a running turn with an open ask read "Working for X" in the dock
-// line, "Waiting for you" in the rail hover and "Needs your approval" in the pane state. The
+// line, "Needs User permission" in the rail hover and in the pane state. The
 // server now decides it once. Vitest proves each reader's words; only a connected host proves
 // that the published value reaches the dock line, the hover and the Ticket row together.
 test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async ({
@@ -553,20 +544,28 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     })
     .toMatchObject({ conversation_activity: 'waiting_for_you', group: 'awaiting_answer' });
   const context = await newContext();
-  const page = await openPage(context, server, '#/workspace?view=items', '[data-screen="workspace"]');
+  const page = await openPage(context, server, '#/chief', '[data-manager-children="chief:chief"]');
   await page.setViewportSize({ width: 1440, height: 1000 });
   const worker = page.locator(`.board-workspace-left [data-ticket-id="${ticket.id}"]`);
   await expect(worker).toBeVisible({ timeout: WAIT_MS });
   await worker.hover();
-  await expect(page.locator('[data-rail-hover-panel][aria-hidden="false"] [data-preview-activity]')).toHaveText(
-    'Needs your approval',
+  const preview = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
+  await expect(preview.locator('[data-preview-activity]')).toHaveText(
+    'Needs User permission',
     { timeout: WAIT_MS },
   );
-  await worker.click();
+  const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
+  await group.getByRole('button', { name: /Needs User answer/ }).click();
+  await expect(preview).toBeHidden();
+  const pageRow = group.locator(`[data-ticket-id="${ticket.id}"]`);
+  await expectSameTicketMark(worker, pageRow);
+  await pageRow.hover({ timeout: WAIT_MS });
+  await expect(preview).toBeHidden();
+  await pageRow.click();
   const pane = page.locator('.board-workspace-right');
   await page.mouse.move(1400, 350);
   const line = pane.locator('[data-conversation-rest-line]');
-  if (await line.isVisible()) await expect(line).toHaveText('Needs your approval', { timeout: WAIT_MS });
+  if (await line.isVisible()) await expect(line).toHaveText('Needs User permission', { timeout: WAIT_MS });
   await expect(pane.getByText(/^Working for /)).toHaveCount(0);
   await captureSuccess(page, join(evidence, 'activity-waiting.png'));
   await post(server, '/api/test/signals/activity-ask/finish');
@@ -604,7 +603,7 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await openConversationLayer(page);
   const line = page.locator(
-    `a[data-conversation-row="ticket_created"][href="#/workspace/${created.id}"]`,
+    `[data-conversation-row="ticket_created"] a[href="#/workspace/${created.id}"]`,
   );
   await line.hover({ timeout: WAIT_MS });
   const card = page.locator('[data-rail-hover-panel][aria-hidden="false"]');
@@ -612,7 +611,7 @@ test("test_a_created_ticket_line_opens_the_workspace_hover_card", async ({
     timeout: WAIT_MS,
   });
   await expect(card).toContainText(
-    "Approved through this stage, then Chief reviews",
+    "Review at this stage · Reviewer The Boss",
   );
   await expect(card.locator("[data-request-recap]")).toBeVisible();
   await expect(page.locator("[data-link-hover]")).toHaveCount(0);

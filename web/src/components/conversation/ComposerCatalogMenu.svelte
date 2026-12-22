@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../../lib/markdownLinks";
   /** The typed entries this conversation offers for the active composer trigger. */
   import type { ComposerCatalogEntry } from "../../lib/conversation/wire";
 
@@ -64,16 +65,16 @@
         onmousedown={(event) => event.preventDefault()}
         onclick={() => onChoose(entry)}
       >
-        <span class="chat-menu-name">{entry.display_text}</span>
+        <span class="chat-menu-name">{linkLabels(entry.display_text)}</span>
         {#if entry.argument_hint}
           <span
             class="c2-catalog-argument"
             data-conversation-catalog-argument
             data-conversation-command-argument
-            >{entry.argument_hint}</span
+            >{linkLabels(entry.argument_hint)}</span
           >
         {/if}
-        <span class="chat-menu-desc">{entry.description}</span>
+        <span class="chat-menu-desc">{linkLabels(entry.description)}</span>
       </button>
     {/each}
   {/if}

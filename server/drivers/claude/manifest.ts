@@ -19,11 +19,6 @@ export const claude_manifest: DriverManifest = {
     leave_unset_on_macos: true,
   },
   launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
-  cli_floor: {
-    minimum_version: '2.1.326',
-    feature: 'MCP configuration delivery through the SDK initialization handshake',
-    version_pattern: /^(\S+) \(Claude Code\)$/,
-  },
   install: {
     admission_environment: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
     npm_packages: ['@anthropic-ai/claude-code'],
@@ -34,6 +29,11 @@ export const claude_manifest: DriverManifest = {
     darwin_path_executable: true,
     // The supported Linux runtime uses glibc.
     linux_pruned_paths: ['server/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64-musl'],
+    // The executor always passes the SDK the Claude it found on PATH, so the SDK never
+    // looks up its bundled copy. The Mac home keeps it for its admission proof.
+    darwin_executor_pruned_paths: [
+      'server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64',
+    ],
     admission_commands: [
       {
         systems: ['darwin', 'linux'],
@@ -94,9 +94,18 @@ export const claude_manifest: DriverManifest = {
     identity_arguments: ['auth', 'status', '--json'],
     login_command: 'claude auth login',
     registry_package_name: '@anthropic-ai/claude-code',
-    native_path_marker: null,
-    native_update_command: null,
-    manual_only_detail:
-      "Panels only updates `claude` from this machine's user-local npm prefix; update this installation on the machine itself.",
+    homebrew_packages: ['claude-code', 'claude-code@latest'],
+    native_path_marker: '/.local/share/claude/versions/',
+    native_update_command: ['claude', 'update'],
+    native_update_beside_active_files: true,
+    manual_only_detail: 'Update this copy of Claude Code with its installer on this machine.',
   },
+  // `auth login` prints a short claude.ai link and reads the code Anthropic's page shows.
+  sign_in: {
+    kind: 'command',
+    arguments: ['auth', 'login'],
+    link: /https:\/\/claude\.ai\/oauth\/authorize\?\S+/,
+    paste: { kind: 'code' },
+  },
+  sign_out: { kind: 'command', arguments: ['auth', 'logout'] },
 };

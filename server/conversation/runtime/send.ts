@@ -1,3 +1,4 @@
+import { ownerReceipt } from '../../core/authority/logic.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
   admit_recipient_delivery,
@@ -7,9 +8,18 @@ import { release_admission_leases } from '../../runtime/admission_locks.ts';
 import { save_held_prompt } from '../record/held_prompts.ts';
 /** Sends, held prompts, and the drain that delivers them. */
 import { ConversationState, own_settlement, set_phase } from './state.ts';
-import { HeldPromptsChangedFrame, MessageToOwnerEventPayload } from '../events.ts';
+import {
+  HeldPromptsChangedFrame,
+  MessageToAgentEventPayload,
+  MessageToOwnerEventPayload,
+} from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
-import type { SendOptions, PromptDeliveryFate, RecordMessageToOwnerOptions } from '../contracts.ts';
+import type {
+  SendOptions,
+  PromptDeliveryFate,
+  RecordMessageToAgentOptions,
+  RecordMessageToOwnerOptions,
+} from '../contracts.ts';
 import {
   PromptDeliveryRefused,
   PromptDeliveryRefusalReason as R,
@@ -27,13 +37,18 @@ import type { Message } from './contracts.ts';
 import * as controls from './controls.ts';
 import { refused_row, uncertain_row, same_message, outcome_fate } from './messages.ts';
 import { ConversationRecord } from '../record/contracts.ts';
+import { read_next_run_choice } from '../record/data/run_choice.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { randomUUID } from 'node:crypto';
-import { leading_run_that_can_share_a_turn } from '../logic/held_line.ts';
+import {
+  leading_run_that_can_share_a_turn,
+  user_queue_position,
+  is_task_notice,
+} from '../logic/held_line.ts';
 import { contention_only_write } from './synchronization.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { conversation_event_payload_from_canonical_json } from '../record/codec.ts';
-import type { ConversationEventKind } from '../events.ts';
+import { sender_event } from '../record/data/sender.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export function publish_held_prompts_changed(
@@ -67,6 +82,30 @@ export async function send(
   });
 }
 
+export async function record_send_refusal(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  message: Message,
+  reason: R,
+  detail?: string,
+): Promise<void> {
+  await state.lock.run(async () => {
+    const rows = await host.persist(state, () =>
+      host.options.store.append_events(
+        state.record.conversation_id,
+        [refused_row(message, message.requested_mode ?? PromptDeliveryMode.queue, reason, detail)],
+        {
+          recording_receipt: message.recording_receipt,
+          owner_read_through_sequence: message.acknowledge_owner_on_failure
+            ? message.owner_read_through_sequence
+            : null,
+        },
+      ),
+    );
+    host.note_written(state, rows);
+  });
+}
+
 async function send_owned(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -76,8 +115,7 @@ async function send_owned(
   const mode = options.mode ?? PromptDeliveryMode.queue;
   const boundary = await state.lock.run(() => {
     if (options.owner_read_through_sequence != null) {
-      if (options.sender?.kind !== 'owner')
-        throw new Error('only the owner can acknowledge messages with a reply');
+      if (!options.sender) throw new Error('this sender cannot acknowledge messages with a reply');
       if (
         options.owner_read_through_sequence < 0 ||
         options.owner_read_through_sequence > state.record.latest_sequence
@@ -85,7 +123,7 @@ async function send_owned(
         throw new Error('owner read boundary is outside this conversation');
       return options.owner_read_through_sequence;
     }
-    return options.sender?.kind === 'owner' ? state.record.latest_sequence : null;
+    return ownerReceipt(options.sender) ? state.record.latest_sequence : null;
   });
   const message: Message = {
     requested_mode: mode,
@@ -103,10 +141,12 @@ async function send_owned(
       options.acknowledge_owner_on_failure ?? options.owner_read_through_sequence == null,
     recovery_references: options.recovery_references ?? [],
     recording_receipt: options.recording_receipt ?? null,
+    record_refusal: options.record_refusal,
     queue_reason: PromptQueueReason.requested,
     delivery_uncertain: false,
     system_generated: options.sender == null,
     reconciles_sequence: options.reconciles_sequence ?? null,
+    ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
   };
   const duplicate = await admit_sender(host, state, message);
   if (duplicate) {
@@ -116,10 +156,44 @@ async function send_owned(
     return duplicate;
   }
   try {
+    const steer_hold_reason =
+      mode === PromptDeliveryMode.steer
+        ? controls.active_steer_hold_reason(host, state, message)
+        : null;
+    const follows_queue = mode === PromptDeliveryMode.queue || steer_hold_reason !== null;
+    const model =
+      message.selection_change?.model ??
+      (follows_queue
+        ? host.options.store.start_admission_database.read(
+            (sql) => read_next_run_choice(sql, state.record.conversation_id)?.model,
+          )
+        : null) ??
+      state.record.model;
+    const refusal =
+      model === null
+        ? null
+        : host.options.delivery_model_refusal(
+            state.record.backend_key,
+            model,
+            state.record.conversation_id,
+          );
+    if (refusal !== null) {
+      if (message.sender !== null || message.recipient !== null)
+        throw new PlannerError('validation', refusal);
+      // Automatic prompts report a typed refusal to the flow that owns their outcome.
+      await record_send_refusal(host, state, message, R.model_resolution_failed, refusal);
+      await host.settle_automatic_ids(state, [message.sender_message_id]);
+      return new PromptDeliveryRefused({ refusal_reason: R.model_resolution_failed });
+    }
     const recipient_attempt = admit_recipient_delivery(
       host.options.store.start_admission_database,
       state.record.conversation_id,
       message,
+      state.running_turn === null || mode === PromptDeliveryMode.send_now
+        ? undefined
+        : mode === PromptDeliveryMode.queue
+          ? PromptQueueReason.requested
+          : (steer_hold_reason ?? undefined),
     );
     state.admitted_sender_messages.get(message.sender_message_id!)?.admitted?.resolve();
     // A reader lists the accepted message until its conversation places it.
@@ -145,19 +219,7 @@ async function send_owned(
         message.sender_message_id,
       ) === null
     ) {
-      await state.lock.run(async () => {
-        const rows = await host.persist(state, () =>
-          host.options.store.append_events(
-            state.record.conversation_id,
-            [refused_row(message, mode, fate.refusal_reason)],
-            {
-              recording_receipt: message.recording_receipt,
-              owner_read_through_sequence: message.acknowledge_owner_on_failure ? boundary : null,
-            },
-          ),
-        );
-        host.note_written(state, rows);
-      });
+      await record_send_refusal(host, state, message, fate.refusal_reason);
     }
     if (
       !message.acknowledge_owner_on_failure &&
@@ -193,11 +255,7 @@ async function send_owned(
           host.start_admission.uncertain(message.sender_message_id);
       } else await host.settle_automatic_ids(state, [message.sender_message_id]);
     }
-    if (
-      fate instanceof PromptDeliveryQueued &&
-      state.phase === 'idle' &&
-      !state.child_is_quarantined
-    )
+    if (fate instanceof PromptDeliveryQueued && state.phase === 'idle' && !state.dispatch_blocked)
       host.schedule_drain(state);
     finish_recipient_delivery(host.options.store.start_admission_database, recipient_attempt, fate);
     return fate;
@@ -275,7 +333,9 @@ async function admit_sender(
           throw new Error('sender_message_id already names a different message');
         return {
           wait: null,
-          fate: new PromptDeliveryQueued({ queue_position: index + 1 }),
+          fate: new PromptDeliveryQueued({
+            queue_position: user_queue_position(state.held_prompts, index),
+          }),
           sequence: state.record.latest_sequence,
         };
       }
@@ -324,7 +384,7 @@ export async function queue(
       throw new PlannerError('retry_later', 'This Worker conversation was restarted');
     if (
       state.being_killed ||
-      state.child_is_quarantined ||
+      state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length > 0 ||
       state.late_steers.size > 0
@@ -376,8 +436,9 @@ export function hold_prompt(
     ...message,
     // A message held again keeps the identity the queue already showed.
     held_prompt_id: message.held_prompt_id || `held_${randomUUID().replaceAll('-', '')}`,
-    snapshot_sent_at_unix_milliseconds:
-      message.sent_at_unix_milliseconds ?? Math.floor(host.unix_time_now() * 1000),
+    snapshot_sent_at_unix_milliseconds: message.held_prompt_id
+      ? message.snapshot_sent_at_unix_milliseconds
+      : (message.sent_at_unix_milliseconds ?? Math.floor(host.unix_time_now() * 1000)),
   };
   save_held_prompt(
     host.options.store.start_admission_database,
@@ -390,7 +451,9 @@ export function hold_prompt(
   state.held_prompts.splice(position, 0, held);
   host.mark_eligible_held(state);
   host.publish_held_prompts_changed(state);
-  return new PromptDeliveryQueued({ queue_position: position + 1 });
+  return new PromptDeliveryQueued({
+    queue_position: user_queue_position(state.held_prompts, position),
+  });
 }
 
 export function finish_held_deliveries(
@@ -418,7 +481,7 @@ export function mark_eligible_held(
 ): void {
   if (
     !['idle', 'draining'].includes(state.phase) ||
-    state.child_is_quarantined ||
+    state.dispatch_blocked ||
     state.late_steers.size ||
     state.held_prompts.some((message) => message.delivery_uncertain)
   ) {
@@ -435,7 +498,7 @@ export function defer_start_drain(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
 ): void {
-  if (host.shutting_down || state.child_is_quarantined) return;
+  if (host.shutting_down || state.dispatch_blocked) return;
   host.deferred_start_conversations.add(state.record.conversation_id);
   if (host.deferred_start_timer !== null) return;
   host.deferred_start_timer = setTimeout(
@@ -511,7 +574,7 @@ export async function drain_held_prompts(
     if (state.restart_retired) return false;
     if (
       state.being_killed ||
-      state.child_is_quarantined ||
+      state.dispatch_blocked ||
       state.phase !== 'idle' ||
       state.held_prompts.length === 0 ||
       state.held_prompts.some((held) => held.delivery_uncertain) ||
@@ -532,12 +595,22 @@ export async function drain_held_prompts(
         deprioritize_held(host, state);
         return null;
       }
-      if (state.being_killed || state.child_is_quarantined || state.held_prompts.length === 0) {
+      if (state.being_killed || state.dispatch_blocked || state.held_prompts.length === 0) {
         set_phase(state, 'idle');
         host.mark_eligible_held(state);
         return null;
       }
       const batch = leading_run_that_can_share_a_turn(state.held_prompts);
+      // Task notices enter the held line at event commit, also after a restart.
+      for (const message of batch) {
+        const id = message.sender_message_id;
+        if (id && is_task_notice(message) && !host.start_admission.has_requests([id])) {
+          host.start_admission.register_queued(
+            host.options.store.automatic_start_request(id, state.record.conversation_id),
+          );
+          host.start_admission.handoff(id);
+        }
+      }
       host.mark_eligible_held(state);
       if (!host.start_admission.begin_queued(batch.map((message) => message.sender_message_id))) {
         set_phase(state, 'idle');
@@ -634,13 +707,7 @@ export async function record_message_to_owner(
             const previous =
               options.sender_message_id == null
                 ? undefined
-                : tx.get<{
-                    kind: ConversationEventKind;
-                    payload: string;
-                  }>(
-                    "SELECT kind,payload FROM conversation_events WHERE conversation_id=? AND json_extract(payload,'$.sender_message_id')=? ORDER BY sequence LIMIT 1",
-                    [conversation_id, options.sender_message_id],
-                  );
+                : sender_event(tx, conversation_id, options.sender_message_id, 'ASC');
             if (previous !== undefined) {
               const payload = conversation_event_payload_from_canonical_json(
                 previous.kind,
@@ -700,6 +767,29 @@ export async function record_message_to_owner(
           [new MessageToOwnerEventPayload({ ...options, content })],
           { recording_receipt: options.recording_receipt },
         ),
+      );
+      host.note_written(state, rows);
+    }),
+  );
+}
+
+/** The sender's record of a message to another agent. Delivery already happened elsewhere. */
+export async function record_message_to_agent(
+  host: SqliteProcessConversationSystem,
+  conversation_id: string,
+  content: MessageContent,
+  options: RecordMessageToAgentOptions,
+): Promise<void> {
+  require_message_content(content);
+  const state = host.conversation_state(conversation_id);
+  if (!state) throw new Error('no such conversation');
+  return own_settlement(
+    state,
+    state.lock.run(async () => {
+      const rows = await host.persist(state, () =>
+        host.options.store.append_events(conversation_id, [
+          new MessageToAgentEventPayload({ ...options, content }),
+        ]),
       );
       host.note_written(state, rows);
     }),

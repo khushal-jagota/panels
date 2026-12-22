@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import { RecordingBackendProbeEnvironment } from '../../../conversation/snapshot/recording_environment.ts';
 import type { AntigravityCatalogRead } from './contracts.ts';
 import { create_antigravity_status } from './status.ts';
-import { antigravity_catalog } from './status_readers.ts';
+import { antigravity_catalog, select_option, select_values } from './status_readers.ts';
 
 /** agy 1.5.10's own `session/new` result, recorded on the VPS. */
 const recorded = JSON.parse(
@@ -22,48 +22,29 @@ const selecting = (levels: readonly string[] | null): readonly SessionConfigOpti
   });
 
 // Risk: the card offers a model a level agy refuses for it, or hides one it accepts. Levels come
-// per model from the option agy reports after selecting it; Hydrogen alone has xhigh (verified
-// live on 1.5.10), GPT-OSS has no thinking option at all.
+// per model from the option agy reports after selection.
 test('each model offers the thinking levels agy reports for it, and the card defaults are agy’s', () => {
+  const menu = select_option(initial, 'model')!;
+  const entries = select_values(menu);
   const three = ['low', 'medium', 'high'];
-  const levels_after_selecting: Record<string, readonly string[] | null> = {
-    'gemini-4-hydrogen': [...three, 'xhigh'],
-    'gemini-pro-orchestrator-g1-pro': three,
-    'gemini-3.8-flash': three,
-    'claude-opus-5-5': three,
-    'claude-sonnet-5-5': three,
-    'gpt-oss-120b-medium': null,
-  };
-  const after_selecting = new Map(
-    Object.entries(levels_after_selecting).map(([model_id, levels]) => [
-      model_id,
-      selecting(levels),
-    ]),
-  );
+  const others = entries.filter((entry) => entry.value !== menu.currentValue);
+  const levels = (id: string) =>
+    id === others[0]!.value ? [...three, 'xhigh'] : id === others.at(-1)!.value ? null : three;
+  const after_selecting = new Map(others.map(({ value }) => [value, selecting(levels(value))]));
   const catalog = antigravity_catalog(initial, after_selecting)!;
   expect(
-    catalog.models.map((model) => [
-      model.model_id,
-      model.display_name,
-      model.reasoning_effort_options,
-    ]),
-  ).toEqual([
-    ['gemini-4-argon', 'Gemini 4 Argon', ['low', 'medium', 'high']],
-    ['gemini-4-hydrogen', 'Gemini 4 Hydrogen', ['low', 'medium', 'high', 'xhigh']],
-    ['gemini-pro-orchestrator-g1-pro', 'Orchestrator (Argon)', ['low', 'medium', 'high']],
-    ['gemini-3.8-flash', 'Gemini 3.8 Flash', ['low', 'medium', 'high']],
-    ['claude-opus-5-5', 'Claude Opus 5.5', ['low', 'medium', 'high']],
-    ['claude-sonnet-5-5', 'Claude Sonnet 5.5', ['low', 'medium', 'high']],
-    ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)', null],
-  ]);
+    catalog.models.map((m) => [m.model_id, m.display_name, m.reasoning_effort_options]),
+  ).toEqual(entries.map(({ value, name }) => [value, name, levels(value)]));
   expect(catalog.reasoning_effort_options).toEqual(['low', 'medium', 'high', 'xhigh']);
-  expect(catalog.default_model_id).toBe('gemini-4-argon');
+  expect(catalog.default_model_id).toBe(menu.currentValue);
   expect(catalog.default_reasoning_effort).toBe('medium');
   expect(catalog.complete).toBe(true);
   // A model whose selection agy refused has unknown levels, so the list is not complete.
-  after_selecting.delete('claude-opus-5-5');
+  after_selecting.delete(others[0]!.value);
   const partial = antigravity_catalog(initial, after_selecting)!;
-  expect(partial.models[4]!.reasoning_effort_options).toBeNull();
+  expect(
+    partial.models.find((m) => m.model_id === others[0]!.value)!.reasoning_effort_options,
+  ).toBeNull();
   expect(partial.complete).toBe(false);
 });
 
@@ -86,7 +67,6 @@ test('the card’s sign-in state comes from whether agy opened a catalog session
       refresh: true,
       discover_update_advisory: false,
       now: new Date(0),
-      model_version: () => [],
     });
   expect((await card(async () => ({ signed_in: false }))).identity?.status).toBe('unauthenticated');
   const signed_in = await card(async () => ({

@@ -1,4 +1,4 @@
-This review artifact compiles the current conversation components into one HTML file. It opens in Panels' opaque-origin, `allow-scripts` artifact sandbox. It sends no messages to agents.
+This review artifact compiles the current conversation components into one HTML file. It opens in Regular Staff's opaque-origin, `allow-scripts` artifact sandbox. It sends no messages to agents.
 
 Build from the repository root after `npm ci --prefix web`:
 

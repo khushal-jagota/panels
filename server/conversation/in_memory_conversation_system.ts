@@ -1,6 +1,7 @@
 /** Deterministic reference system. Its observations are not durable event records. */
 import { isDeepStrictEqual } from 'node:util';
 import type { Principal } from '../core/contracts.ts';
+import type { CancellationOrigin } from './cancellations.ts';
 import {
   ConversationAlreadyStarted,
   HeldPrompt,
@@ -42,6 +43,7 @@ import type { SelectionChange } from './logic/run_choice.ts';
 
 type SendOptions = Parameters<ConversationSystem['send']>[2];
 type OwnerMessageOptions = Parameters<ConversationSystem['record_message_to_owner']>[2];
+type AgentMessageOptions = Parameters<ConversationSystem['record_message_to_agent']>[2];
 
 export const InMemoryConversationObservationKind = {
   prompt_delivered: 'prompt_delivered',
@@ -55,6 +57,7 @@ export const InMemoryConversationObservationKind = {
   user_input_answered: 'user_input_answered',
   model_changed: 'model_changed',
   message_to_owner: 'message_to_owner',
+  message_to_agent: 'message_to_agent',
 } as const;
 export type InMemoryConversationObservationKind =
   (typeof InMemoryConversationObservationKind)[keyof typeof InMemoryConversationObservationKind];
@@ -377,14 +380,34 @@ export class InMemoryConversationSystem implements ConversationSystem {
       }),
     );
   }
-  async interrupt(conversation_id: string, options?: { turn_number?: number }): Promise<void> {
+  async record_message_to_agent(
+    conversation_id: string,
+    content: MessageContent,
+    options: AgentMessageOptions,
+  ): Promise<void> {
+    require_message_content(content);
+    const state = this._conversations.get(conversation_id);
+    if (!state) throw new Error('no such conversation');
+    state.observations.push(
+      new InMemoryConversationObservation({
+        kind: 'message_to_agent',
+        content,
+        sender_label: options.sender_label,
+        sender_message_id: options.sender_message_id ?? null,
+        sent_at_unix_milliseconds: options.sent_at_unix_milliseconds ?? null,
+        sender: options.sender,
+        recipient: options.recipient,
+      }),
+    );
+  }
+  async interrupt(
+    conversation_id: string,
+    _origin?: CancellationOrigin,
+    turn_number?: number,
+  ): Promise<void> {
     const state = this._conversations.get(conversation_id);
     if (!state || state.running_turn === null) return;
-    if (
-      options?.turn_number !== undefined &&
-      state.running_turn.turn_number !== options.turn_number
-    )
-      return;
+    if (turn_number !== undefined && state.running_turn.turn_number !== turn_number) return;
     this._end_running_turn(state, 'interrupted');
     this._drain(state);
   }

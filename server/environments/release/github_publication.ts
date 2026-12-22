@@ -3,6 +3,7 @@ import { openAsBlob } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { is_record } from '../../core/records.ts';
+import { check_external_testflight } from '../../ios_compatibility/check.ts';
 import { sha256_file } from '../backup/evidence.ts';
 import type { PublicationSourceRun } from './publication_contracts.ts';
 import type { GitHubPublicationOptions } from './github_publication_contracts.ts';
@@ -24,6 +25,8 @@ export async function publish_github_release(options: GitHubPublicationOptions):
   const json = async (path: string) => record(JSON.parse(await readFile(path, 'utf8')));
   const receipt = await json(join(root, 'receipt/publication.json'));
   const audit = await json(join(root, 'receipt/publication-audit.json'));
+  const checks = audit.release_checks;
+  if (!Array.isArray(checks)) throw new Error('Missing release checks in publication audit');
   const publisher = record(audit.publishing_run) as unknown as PublicationSourceRun;
   require_publication_run(publisher);
   const source = record(audit.source_run) as unknown as PublicationSourceRun;
@@ -66,7 +69,7 @@ export async function publish_github_release(options: GitHubPublicationOptions):
     JSON.stringify({
       tag_name: tag,
       target_commitish: source.source_sha,
-      name: `Panels server ${source.source_sha.slice(0, 12)}`,
+      name: `Regular Staff server ${source.source_sha.slice(0, 12)}`,
       draft: true,
       prerelease: false,
       make_latest: 'false',
@@ -124,8 +127,9 @@ export async function publish_github_release(options: GitHubPublicationOptions):
   for (const name of [
     'build.zip',
     'mac-home-build.zip',
-    'machine-compatibility-linux.zip',
-    'machine-compatibility-darwin.zip',
+    ...(checks.includes('machine-compatibility')
+      ? ['machine-compatibility-linux.zip', 'machine-compatibility-darwin.zip']
+      : []),
   ]) {
     const path = join(root, 'inputs', name);
     const sha256 = await sha256_file(path);
@@ -144,6 +148,11 @@ export async function publish_github_release(options: GitHubPublicationOptions):
   await upload(
     'publication.json',
     new Blob([JSON.stringify(permanent) + '\n'], { type: 'application/json' }),
+  );
+  // Availability can expire while the checked assets upload to the draft.
+  check_external_testflight(
+    record(audit.ios_review).external_testflight,
+    id(record(record(receipt.compatibility).ios).minimum_build),
   );
   const published = await request(
     `${api}/releases/${release_id}`,

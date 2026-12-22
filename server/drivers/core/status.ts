@@ -11,8 +11,14 @@ export interface ProbeRecipe {
   readonly identity_arguments: readonly string[] | null;
   readonly login_command: string | null;
   readonly registry_package_name: string | null;
-  readonly native_path_marker: string | null;
+  readonly other_registry_packages?: readonly string[];
+  readonly homebrew_packages?: readonly string[];
+  readonly python_tool?: string;
+  /** Paths below the account home. A trailing slash denotes a version directory. */
+  readonly native_path_marker: string | readonly string[] | null;
   readonly native_update_command: readonly string[] | null;
+  /** The native updater leaves the files open in the current process intact. */
+  readonly native_update_beside_active_files?: boolean;
   readonly manual_only_detail: string;
 }
 export interface StatusProbeContext {
@@ -22,12 +28,13 @@ export interface StatusProbeContext {
   readonly discover_update_advisory: boolean;
   readonly signal?: AbortSignal;
   readonly now: Date;
-  /** The numerical version of a model id, asked of every driver in list order. */
-  model_version(model_id: string): readonly number[];
 }
 /** A card before the service stamps its backend key. */
 export type BackendSnapshotDraft = Omit<BackendSnapshot, 'backend_key'>;
 export interface DriverStatus {
+  /** Machine-only facts. An administrator's command arguments never enter a card. */
+  readonly local_executable?: string;
+  read_version?(environment: BackendProbeEnvironment): Promise<string | null>;
   probe(context: StatusProbeContext): Promise<BackendSnapshotDraft>;
   /** A value whose change makes a kept card stale. Null: nothing to compare. */
   freshness_key?(now: Date): string | null;

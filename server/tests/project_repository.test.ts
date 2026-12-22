@@ -4,7 +4,12 @@
 import { dirname } from 'node:path';
 import { expect, test } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
-import { createProject, readProject, updateProject } from '../projects/data/index.ts';
+import {
+  createProject,
+  readProject,
+  projectsRevision,
+  updateProject,
+} from '../projects/data/index.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -14,7 +19,7 @@ import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configurati
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { create, fixture, fixture_path, now } from './ticket_fixture.ts';
 
-test('Project stores repository_url and default_branch with branch-requires-url validation', () => {
+test('Project stores repository_url and default_branch with branch-requires-url validation, and renames refresh chart labels', () => {
   const database = fixture();
   expect(() =>
     database.write((tx) =>
@@ -42,6 +47,12 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   );
   expect(cleared.repository_url).toBeNull();
   expect(cleared.default_branch).toBeNull();
+
+  // The project revision must catch a rename in the same second as the previous edit.
+  expect(cleared).not.toHaveProperty('colour');
+  const before = database.read(projectsRevision);
+  database.write((tx) => updateProject(tx, created.id, { name: 'Renamed' }, now + 1));
+  expect(database.read(projectsRevision)).not.toBe(before);
 });
 
 test('MachineRuns populates StartRun.workspace_repository from the Ticket effective Project', async () => {
@@ -63,15 +74,9 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
   const manager_id = 'si_remote_mgr';
   database.write((tx) => {
     tx.run(
-      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,?,'codex','gpt-6.1-sol',?,?)",
+      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,?,'codex','sample-primary',?,?)",
       [manager_id, 'Manager', project.id, now, now],
     );
-  });
-  const ticket = create(database, {
-    machine_id: ORIGINAL_MAC_MACHINE_ID,
-    manager_id,
-    project_id: null,
-    starting_branch: 'feature/shared',
   });
   expect(database.read((sql) => readProject(sql, project.id)).repository_url).toBe(
     'https://github.com/khushal-jagota/Wren.git',
@@ -85,7 +90,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
   });
   const runs = new MachineRuns(database, presence, mailbox);
   const incarnation = '11111111-1111-4111-8111-111111111111';
-  await presence.accept_lease({
+  const lease = {
     identity: {
       protocol_version: PROTOCOL_VERSION,
       application_revision: 'synthetic',
@@ -103,8 +108,32 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
     admission_stopped: false,
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
-  });
+  };
+  await presence.accept_lease(lease);
   try {
+    // A mirror hint only wakes a local poll. It must leave the real start command untouched.
+    const identity = presence.current_identity()!;
+    const local = mailbox.poll(identity, 0, 2, { local: true });
+    const joined = mailbox.poll(identity, 0, 0.05);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    mailbox.warm_repository(project.repository_url!);
+    expect(await local).toEqual({ commands: [], warm_repository: project.repository_url });
+    expect(await joined).toEqual({ commands: [] });
+    // A replacement while a local poll is held must fence even an empty cache hint.
+    const retired = mailbox.poll(identity, 0, 2, { local: true });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await presence.accept_lease({
+      ...lease,
+      identity: { ...identity, executor_incarnation: '22222222-2222-4222-8222-222222222222' },
+    });
+    mailbox.warm_repository(project.repository_url!);
+    await expect(retired).rejects.toThrow('not the current one');
+    const ticket = create(database, {
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+      manager_id,
+      project_id: null,
+      starting_branch: 'feature/shared',
+    });
     const values = worker_resolve(database, ticket);
     const start = new ConversationStartRequest({
       conversation_id: 'conv_remote_repo',
@@ -134,6 +163,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
         workspace_folder: start.workspace_folder!,
         workspace_path_policy: start.workspace_path_policy,
         access: start.access!,
+        dangerous_mode: false,
       },
       event_sink: { async report() {} },
       message_files: null as never,
@@ -148,6 +178,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
         workspace_folder: start.workspace_folder!,
         workspace_path_policy: start.workspace_path_policy,
         access: start.access!,
+        dangerous_mode: false,
       },
       { vendor_session_cursor: null },
     );

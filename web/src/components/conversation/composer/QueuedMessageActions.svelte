@@ -1,9 +1,12 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
 
   let {
     heldPromptId,
+    contextOnly = false,
+    disabled = false,
     showSteer = false,
     running = false,
     onDiscard,
@@ -11,6 +14,8 @@
     onEdit
   }: {
     heldPromptId: string;
+    contextOnly?: boolean;
+    disabled?: boolean;
     showSteer?: boolean;
     running?: boolean;
     onDiscard?: () => Promise<unknown> | void;
@@ -18,6 +23,7 @@
     onEdit?: () => Promise<unknown> | void;
   } = $props();
 
+  let point = $state<MenuPoint | null>(null);
   let anchor = $state<HTMLSpanElement>();
   let trigger = $state<HTMLButtonElement>();
   let menu = $state<HTMLDivElement>();
@@ -31,8 +37,9 @@
     return Array.from(menu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
   }
 
-  async function showMenu(last = false): Promise<void> {
-    if (!canAct || busy) return;
+  async function showMenu(last = false, at: MenuPoint | null = null): Promise<void> {
+    if (!canAct || busy || disabled) return;
+    point = at;
     open = true;
     await tick();
     if (open) menuItems().at(last ? -1 : 0)?.focus({ preventScroll: true });
@@ -40,7 +47,7 @@
 
   function closeMenu(restoreFocus = false): void {
     open = false;
-    if (restoreFocus) trigger?.focus({ preventScroll: true });
+    if (restoreFocus) (trigger ?? anchor?.closest("li")?.querySelector("button"))?.focus({ preventScroll: true });
   }
 
   function moveMenuFocus(event: KeyboardEvent): void {
@@ -92,7 +99,9 @@
 </script>
 
 {#if canAct}
-  <span class="chat-qrow-anchor" bind:this={anchor}>
+  <span class="chat-qrow-anchor" style:display={contextOnly ? "contents" : undefined} bind:this={anchor}
+    {@attach contextMenu("[data-conversation-held-row]", (at) => void showMenu(false, at))}>
+    {#if !contextOnly}
     <button
       type="button"
       class="chat-qrow-more"
@@ -111,6 +120,8 @@
         void showMenu(event.key === "ArrowUp");
       }}
     ><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="12.5" cy="8" r="1.25" /></svg></button>
+    {/if}
+    {#if !contextOnly || open}
     <div
       bind:this={menu}
       id={menuId}
@@ -120,7 +131,7 @@
       aria-label="Queued message"
       hidden={!open}
       popover="manual"
-      {@attach open && floatingPanel(trigger, "top-end")}
+      {@attach open && floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "top-end")}
       data-conversation-held-menu
       onkeydown={moveMenuFocus}
       onfocusout={(event) => {
@@ -150,7 +161,7 @@
             title="Put this into the turn that is already running"
             disabled={busy || !running}
             onclick={() => { if (showSteer && running) void act(() => onPromote?.("steer")); }}
-          >Steer now</button>
+          >Steer</button>
         {/if}
       {/if}
       {#if onEdit}
@@ -179,6 +190,7 @@
         >Remove</button>
       {/if}
     </div>
+    {/if}
   </span>
   {#if failed}<span class="chat-qrow-error" role="status">Could not change this queued message.</span>{/if}
 {/if}
@@ -195,7 +207,7 @@
     border: 0;
     border-radius: var(--cv-r-pill);
     background: none;
-    color: #c4c4c4;
+    color: var(--cv-narration-ink);
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }

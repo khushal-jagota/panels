@@ -43,7 +43,7 @@ function destinations(sql: ReadSql): Map<string, Destination> {
         attribution_basis: 'current_membership',
       }),
     );
-  add(destination('chief', 'chief', 'Chief', '/#/workspace/chief-of-staff'));
+  add(destination('chief', 'chief', 'The Boss', '/#/workspace/chief-of-staff'));
   return values;
 }
 interface ApprovalRow {
@@ -132,7 +132,8 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
     created_at: number;
   }>(
     `SELECT conversation_id,sequence,kind,payload,created_at FROM conversation_events
-    WHERE kind IN ('prompt','agent_message','turn_ended') AND created_at < ?
+    WHERE kind IN ('prompt','agent_message','turn_ended','user_input_answered','permission_answered')
+      AND created_at < ?
     ORDER BY created_at,rowid`,
     [last_at],
   )) {
@@ -163,7 +164,13 @@ export function load_evidence(sql: ReadSql, first_at: number, last_at: number): 
     }
     let kind = 'activity';
     const sender = payload.sender;
-    if (row.kind === 'prompt') {
+    if (row.kind === 'user_input_answered' || row.kind === 'permission_answered') {
+      // Both answer routes require the owner. Answers have no prompt sender.
+      if (item.kind !== 'ticket') continue;
+      // Dangerous mode answered without him.
+      if (payload.answered_by_dangerous_mode === true) continue;
+      kind = 'owner_answer';
+    } else if (row.kind === 'prompt') {
       if (
         object(sender) &&
         Object.keys(sender).length === 2 &&

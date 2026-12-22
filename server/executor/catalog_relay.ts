@@ -1,7 +1,9 @@
 /** Machine catalogs travel through the mailbox; SQLite owns their last complete copy. */
+import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
-import { machine_backend_ids, machine_driver_kinds } from './machine_drivers.ts';
+import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { machine_backend_ids, machine_can_run, machine_driver_kinds } from './machine_drivers.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { is_os_error } from '../core/system_errors.ts';
 import { inspect } from 'node:util';
@@ -109,6 +111,14 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
     this.admit();
     const { refresh = false, signal } = options;
     if (signal?.aborted) throw signal.reason ?? cancelled();
+    // A cached name cannot outlive the machine configuration that advertised it.
+    if (
+      built_in_driver_of(backend_key)?.client.machine_named &&
+      !this.database.read((sql) =>
+        machine_can_run(machine_driver_kinds(sql, this.machine_id), backend_key),
+      )
+    )
+      return empty_machine_snapshot(backend_key);
     const kept = this.retained(backend_key);
     if (!this.presence.is_present()) {
       const answer = this.answer(backend_key, kept);
@@ -122,7 +132,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       return kept;
     }
     let active = this.tasks.get(backend_key);
-    if (active && refresh && !active.refresh) {
+    if (active && refresh && (!active.refresh || options.after_change)) {
       try {
         await observe_executor_wait(active.promise, signal);
       } catch (error) {
@@ -274,16 +284,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
   }
   private keep(backend_key: BackendInstanceId, snapshot: BackendSnapshot): BackendSnapshot {
     this.admit();
-    const previous = this.retained(backend_key);
-    if (previous?.models_complete && !snapshot.models_complete)
-      snapshot = {
-        ...snapshot,
-        available_models: previous.available_models,
-        reasoning_effort_options: previous.reasoning_effort_options,
-        default_model_id: previous.default_model_id,
-        default_reasoning_effort: previous.default_reasoning_effort,
-        models_complete: true,
-      };
+    snapshot = with_previous_catalog(snapshot, this.retained(backend_key));
     this.database.write((tx) => save_machine_model_list(tx, this.machine_id, snapshot));
     return snapshot;
   }

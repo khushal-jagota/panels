@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { mkdirSync, mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const Module = require('node:module');
 
 function loadInstallation(electron) {
@@ -30,6 +32,7 @@ function host({ packaged = true, installed = false, response = 0, move = () => t
     messages,
     moves: () => moves,
     app: {
+      name: 'Fictional Studio',
       isPackaged: packaged,
       isInApplicationsFolder: () => installed,
       moveToApplicationsFolder: () => { moves++; return move(); },
@@ -38,7 +41,7 @@ function host({ packaged = true, installed = false, response = 0, move = () => t
   };
 }
 
-test('installed apps, development launches, and other platforms never prompt or move', async () => {
+test('ordinary installed apps, development launches, and other platforms never prompt or move', async () => {
   await withMac(async () => {
     for (const options of [{ installed: true }, { packaged: false }]) {
       const native = host(options);
@@ -51,6 +54,32 @@ test('installed apps, development launches, and other platforms never prompt or 
     assert.equal(await loadInstallation(native)(), true);
     assert.equal(native.messages.length, 0);
     assert.equal(native.moves(), 0);
+  });
+});
+
+test('a new product name moves the previous install once and respects an existing destination', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'personnel-install-'));
+  const original = join(folder, 'Personnel.app');
+  const executable = process.execPath;
+  t.after(() => {
+    process.execPath = executable;
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const native = host({ installed: true });
+  const relaunch = t.mock.fn();
+  native.app.relaunch = relaunch;
+  native.app.exit = t.mock.fn();
+  await withMac(async () => {
+    const prepare = loadInstallation(native);
+    process.execPath = join(original, 'Contents', 'MacOS', 'Panels');
+    assert.equal(await prepare(), false);
+    assert.equal(relaunch.mock.calls[0].arguments[0].execPath, join(original, 'Contents', 'Helpers', 'rename-app'));
+    mkdirSync(join(folder, 'Fictional Studio.app'));
+    assert.equal(await prepare(), true);
+    process.execPath = join(folder, 'Custom.app', 'Contents', 'MacOS', 'Panels');
+    assert.equal(await prepare(), true);
+    assert.equal(relaunch.mock.callCount(), 1);
+    assert.equal(native.app.exit.mock.callCount(), 1);
   });
 });
 
@@ -92,4 +121,26 @@ test('a failed native move explains the error and leaves the app usable', async 
     assert.match(native.messages[1].detail, /The destination is not writable\./);
     assert.match(native.messages[1].detail, /drag it into Applications/);
   });
+});
+
+test('a second launch brings back the original window without replacing its document', () => {
+  const { EventEmitter } = require('node:events');
+  const { handleWindowActivation } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'window_activation.js'));
+  const app = new EventEmitter();
+  let minimized = true, visible = false, focused = false, windowFocused = false, reopens = 0;
+  app.focus = () => { focused = true; };
+  let window = {
+    isMinimized: () => minimized,
+    restore: () => { minimized = false; },
+    isVisible: () => visible,
+    show: () => { visible = true; },
+    focus: () => { windowFocused = visible && !minimized; },
+  };
+  handleWindowActivation(app, () => window, () => reopens++);
+  app.emit('second-instance');
+  assert.ok(focused && windowFocused);
+  assert.equal(reopens, 0);
+  window = null;
+  app.emit('second-instance');
+  assert.equal(reopens, 1);
 });

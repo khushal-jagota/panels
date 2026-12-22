@@ -21,7 +21,7 @@ describe("holder role wording and identity", () => {
   it("omits the manager option when no manager is assigned", () => {
     expect(holderOptionsFor(null)).toEqual([
       { value:"owner", label:"User" },
-      { value:"chief", label:"Chief" }
+      { value:"chief", label:"The Boss" }
     ]);
   });
 });

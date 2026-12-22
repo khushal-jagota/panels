@@ -2,6 +2,7 @@
 import { readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { restore_database_snapshot } from '../backup/restore.ts';
+import { restore_served_folders } from './installer/folder_moves.ts';
 import { resolved_path } from '../paths.ts';
 import { release_update_marker, with_installer_lock } from '../write_admission.ts';
 import { missing, read_record_json } from './attempts.ts';
@@ -113,7 +114,7 @@ export async function recover_interrupted_install(
       record.record(
         'failed',
         'failed',
-        'The installer stopped before it committed the update. Panels retained the previous version.',
+        'The installer stopped before it committed the update. Regular Staff retained the previous version.',
       );
       release_update_marker(data_directory, attempt.attempt_id);
       return 'none';
@@ -139,6 +140,7 @@ export async function recover_interrupted_install(
         throw new Error('Interrupted update cannot verify its retained release and snapshot');
     }
     if (attempt.backup !== null) {
+      restore_served_folders(database, attempt.attempt_id);
       await restore_database_snapshot(attempt.backup, database, { live_stopped: true });
       record.record('rollback_database_restored');
     }
@@ -155,7 +157,7 @@ export async function recover_interrupted_install(
     record.record(
       'failed',
       'failed',
-      `The update stopped before the new version could start, so Panels went back to ${attempt.backup === null ? 'the previous version' : 'the previous version and its data'}.`,
+      `The update stopped before the new version could start, so Regular Staff went back to ${attempt.backup === null ? 'the previous version' : 'the previous version and its data'}.`,
     );
     release_update_marker(data_directory, attempt.attempt_id);
     return 'rolled_back';

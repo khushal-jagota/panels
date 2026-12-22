@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { type MenuPoint } from "../lib/contextMenu";
   /* The Ticket's own page controls, at the right end of its top line: a machine move's
    * status while there is one, and the ••• menu. What became of an action is bound out,
-   * so the page can show it under the recap. */
+   * so the page can show it under the recap. The sidebar's right-click menu on a Ticket
+   * row is this same component, given `at`, so both menus hold one list. */
   import { createQuery } from "@tanstack/svelte-query";
   import type { TicketDetail } from "../lib/types";
   import { mutateJsonAndWaitForScreen } from "../lib/mutate";
@@ -9,17 +11,26 @@
   import { machineName, type TicketLocale } from "../lib/ticketMachines";
   import { ticketMenuGroups } from "../lib/pageHeader/logic/ticketMenu";
   import { recheckWorkerCleanup, workerCleanupMessage } from "../lib/workerCleanup";
+  import { ticketDeletion } from "./TicketDeletionDialog.svelte";
   import WorkMoveDialog from "./machines/WorkMoveDialog.svelte";
   import PageActionsMenu from "./pageHeader/PageActionsMenu.svelte";
+  import type { PageMenuEntry } from "../lib/pageHeader/contracts";
 
-  let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null) }: {
-    ticket: TicketDetail;
+  let { ticket, terminal, machineId, locale, cleanupNote = $bindable(null), error = $bindable(null), at = undefined, onclose = undefined, menuState = $bindable(false), lead = [] }: {
+    ticket: Pick<TicketDetail, "id" | "manager_id" | "is_backlogged" | "starting_branch">;
     terminal: boolean;
     machineId?: string;
     locale?: TicketLocale;
     cleanupNote?: string | null;
     error?: unknown;
+    /** A right-click menu's place; see PageActionsMenu. */
+    at?: { x: number; y: number } | null;
+    onclose?: (returnFocus: boolean) => void;
+    menuState?: boolean | MenuPoint;
+    /** Extra rows from the sidebar or Review, put first. */
+    lead?: PageMenuEntry[];
   } = $props();
+  const askDelete = ticketDeletion();
   const machines = createQuery(() => queries.machines());
   let move = $state<{ openDialog: () => void } | null>(null);
   let busy = $state(false);
@@ -58,6 +69,7 @@
   }, {
     setBacklogged: backlogged => void act(() =>
       mutateJsonAndWaitForScreen(`${path()}/${backlogged ? "backlog" : "resume"}`, { method: "POST", body: {} })),
+    deleteTicket: () => askDelete(ticket.id, ticket.manager_id ?? null),
     moveMachine: () => move?.openDialog(),
     saveStartingBranch: branch => void saveStartingBranch(branch),
     recheckCleanup: () => void act(async () => {
@@ -68,4 +80,4 @@
 </script>
 
 <WorkMoveDialog bind:this={move} owner={{ kind: "ticket", id: ticket.id }} currentMachineId={machineId} trigger="status" />
-<PageActionsMenu {groups} />
+<PageActionsMenu groups={[lead, ...groups]} {at} {onclose} bind:menuState />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownReadError } from "../../lib/connectionSign";
   import { tick } from "svelte";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
@@ -10,6 +11,8 @@
   import ServerMoveDialog from "../machines/ServerMoveDialog.svelte";
   import { canMoveServerTo, serverMoveActive, serverMovePhaseText } from "../../lib/machines/logic/serverMove";
   import Button from "../Button.svelte";
+  import { isMoving, move as moveOnTiming } from "../../lib/motion/engine";
+  import { arrive, leave, SHEET_AWAY } from "../../lib/motion/presence";
   import ErrorLine from "../ErrorLine.svelte";
   import SettingsPage from "./SettingsPage.svelte";
   import SettingsRow from "./SettingsRow.svelte";
@@ -71,6 +74,24 @@
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, 1500);
   }
+  /** The scrim fades and its sheet comes from just above, both on the move timing. They leave
+   *  the same way, so the join steps never just vanish. */
+  function scrimArrives(scrim: HTMLElement) {
+    const fade = arrive(scrim, { from: { opacity: 0 } });
+    return () => {
+      const card = scrim.querySelector(".machine-sheet");
+      if (card) moveOnTiming(card, { opacity: 1, y: 0, scale: 1 }, "move", isMoving(card) ? {} : { from: SHEET_AWAY });
+      return fade();
+    };
+  }
+  function scrimLeaves(scrim: HTMLElement) {
+    const fade = leave(scrim, { to: { opacity: 0 }, timing: "move" });
+    return () => {
+      const card = scrim.querySelector(".machine-sheet");
+      if (card) moveOnTiming(card, SHEET_AWAY, "move", { hold: true });
+      return fade();
+    };
+  }
   /** The scrim closes the name sheet, never the join steps: the credential is shown once. */
   function scrimClick(event: MouseEvent) {
     if (event.target === event.currentTarget && !grant && !creating) finishAdding();
@@ -126,7 +147,7 @@
         {/each}
       </SettingsSection>
     </div>
-  {:else if machines.isError}
+  {:else if machines.isError && shownReadError(machines.error, machines.data !== undefined)}
     <div class="machine-load-error"><ErrorLine error={machines.error} /><Button onclick={() => machines.refetch()}>Retry</Button></div>
   {:else}
     <SettingsSection first>
@@ -144,7 +165,7 @@
               {#if canMoveServerTo(machine, move)}<Button variant="ghost" onclick={() => void moveDialog?.openDialog(machine)} data-server-move={machine.machine_id}>Move the server here</Button>{/if}
               {#if workMoves.data?.move_everything_machine_id === machine.machine_id}
                 <WorkMoveDialog targetMachineId={machine.machine_id} everything triggerLabel="Move everything" />
-                <WorkMoveDialog owner={{kind:"chief"}} targetMachineId={machine.machine_id} triggerLabel="Move Chief here" />
+                <WorkMoveDialog owner={{kind:"chief"}} targetMachineId={machine.machine_id} triggerLabel="Move the Boss here" />
               {/if}
               <Button variant="ghost" onclick={() => edit(machine)} aria-label={`Edit ${machine.name}`}>Edit</Button>
             {/if}
@@ -189,7 +210,7 @@
 {#if adding}
   <!-- The scrim is a pointer target only; Escape and Cancel close the sheet from the keyboard. -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="machine-scrim" role="presentation" onclick={scrimClick} data-add-machine>
+  <div class="machine-scrim" role="presentation" onclick={scrimClick} data-add-machine in:scrimArrives out:scrimLeaves>
     {#if !grant}
       <div class="machine-sheet" role="dialog" aria-modal="true" aria-label="Add a machine" tabindex="-1" bind:this={sheet} onkeydown={sheetKeydown}>
         <form class="machine-sheet-form" onsubmit={(event) => { event.preventDefault(); void createJoinCommand(); }}>
@@ -205,8 +226,8 @@
     {:else}
       <div class="machine-sheet" role="dialog" aria-modal="true" aria-label={`Join ${newName.trim()}`} tabindex="-1" bind:this={sheet}
         onkeydown={sheetKeydown} data-join-grant>
-        <h3>Join {newName.trim()} to Panels</h3>
-        <p>Check that this is your home’s address before you share anything: <strong>{grant.home_url}</strong></p>
+        <h3>Join {newName.trim()} to Regular Staff</h3>
+        <p>Before sharing, check the home address. <strong>{grant.home_url}</strong></p>
         <div class="machine-step">
           <p>1. Sign in to Tailscale on {newName.trim()}, then run this command to download the official machine code:</p>
           <pre class="machine-codebox">{grant.command}<Button onclick={() => copy("command", grant!.command)} aria-label="Copy command">{copied === "command" ? "Copied" : "Copy"}</Button></pre>
@@ -249,8 +270,8 @@
   .machine-swatches button:disabled { cursor:default; }
   .machine-swatches span { width:var(--button-icon); height:var(--button-icon); border-radius:50%; background:var(--machine-color); }
 
-  .machine-scrim { position:fixed; inset:0; z-index:70; display:grid; grid-template-columns:minmax(0, 1fr); place-items:center; padding:var(--space-4); background:var(--scrim); animation:machine-fade var(--motion-base) var(--motion-ease); }
-  .machine-sheet { width:480px; max-width:100%; max-height:calc(100vh - var(--space-6)); overflow-y:auto; display:grid; gap:var(--space-4); padding:var(--space-5); background:var(--surface-raised); border:var(--border-hairline) solid var(--border-raised); border-radius:var(--radius-lg); box-shadow:var(--shadow-float); animation:machine-sheet-in var(--motion-base) var(--motion-ease); }
+  .machine-scrim { position:fixed; inset:0; z-index:70; display:grid; grid-template-columns:minmax(0, 1fr); place-items:center; padding:var(--space-4); background:var(--scrim); }
+  .machine-sheet { width:480px; max-width:100%; max-height:calc(100vh - var(--space-6)); overflow-y:auto; display:grid; gap:var(--space-4); padding:var(--space-5); background:var(--surface-raised); border:var(--border-hairline) solid var(--border-raised); border-radius:var(--radius-lg); box-shadow:var(--shadow-float); }
   .machine-sheet:focus { outline:0; }
   .machine-sheet-form { display:grid; gap:var(--space-4); }
   .machine-sheet h3 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); color:var(--tone-strong); }
@@ -260,12 +281,10 @@
   .machine-step { display:grid; gap:var(--space-2); }
   .machine-codebox { position:relative; margin:0; padding:var(--space-3); padding-right:calc(var(--space-7) + var(--space-6)); background:var(--surface-recessed); border-radius:var(--radius-md); font:var(--type-code)/1.6 var(--font-mono); color:var(--tone-primary); white-space:pre-wrap; overflow-wrap:anywhere; }
   .machine-codebox :global(.button) { position:absolute; top:var(--space-2); right:var(--space-2); font-family:var(--font-ui); }
-  @keyframes machine-fade { from { opacity:0; } }
-  @keyframes machine-sheet-in { from { opacity:0; transform:translateY(var(--space-1)); } to { opacity:1; transform:none; } }
-  .machine-skeleton { animation:machine-skeleton-in var(--skeleton-fade) ease-in-out var(--skeleton-delay) both; }
+  .machine-skeleton { animation:machine-skeleton-in var(--skeleton-fade) var(--timing-ease) var(--skeleton-delay) both; }
   .machine-skeleton-row { display:flex; flex-direction:column; justify-content:center; min-height:52px; }
   .machine-skeleton-description { height:8px; margin-top:var(--space-2); }
   @keyframes machine-skeleton-in { from { opacity:0; } to { opacity:1; } }
   @media (max-width: 720px) { .machine-edit, .machine-detail { padding-left:0; } }
-  @media (prefers-reduced-motion: reduce) { .machine-scrim, .machine-sheet, .machine-skeleton { animation:none; } }
+  @media (prefers-reduced-motion: reduce) { .machine-skeleton { animation:none; } }
 </style>

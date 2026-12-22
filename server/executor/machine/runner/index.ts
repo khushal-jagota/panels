@@ -108,6 +108,7 @@ export class MachineRunner implements MachineRunnerContract {
       sources,
       publication,
       supports_agent_turns: options.supports_agent_turns,
+      supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,
       live:
         options.live === null
@@ -120,6 +121,7 @@ export class MachineRunner implements MachineRunnerContract {
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({
+      report_failure: options.native.report_failure,
       incarnation: options.incarnation,
       native_children: native,
       journal: options.journal,
@@ -160,10 +162,12 @@ export class MachineRunner implements MachineRunnerContract {
     this.lifetime = lifetime;
     this.retirement = retirement;
     this.workspaces = new MachineWorkspaceCleanup({
+      simulators: options.simulators,
       paths: options.native.paths,
       workspace_home: options.native.workspace_home,
       workspace_lock,
       workspace_git: options.workspace_git,
+      check_workspace: options.check_workspace,
       retire_workspace: options.retire_workspace,
       cleanup_refused: (ticket_id) =>
         this.cleanup_notice !== null ||
@@ -179,7 +183,8 @@ export class MachineRunner implements MachineRunnerContract {
     return this.workspace_lock.run(async () => {
       try {
         if (
-          !/^(t_|si_)[0-9a-z]+$/.test(request.owner_id) &&
+          !(request.owner_kind === 'ticket' && /^t_[0-9a-z]+$/.test(request.owner_id)) &&
+          !(request.owner_kind === 'manager' && /^(?:si|m)_[0-9a-z]+$/.test(request.owner_id)) &&
           !(request.owner_kind === 'chief' && request.owner_id === 'chief')
         )
           throw new Error('Invalid work owner.');

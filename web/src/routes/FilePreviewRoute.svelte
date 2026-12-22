@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
+  import { untrack } from "svelte";
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { ownerSendPath, postOwnerSend } from "../lib/conversation/ownerSend";
   /** A managed file outside an existing conversation pane belongs beside its owner's
    * current conversation. Opening the file leaves that conversation at rest. */
@@ -6,9 +9,11 @@
   import ManagerFrame from "../components/ManagerFrame.svelte";
   import LiveConversation from "../components/conversation/LiveConversation.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
+  import { shownReadError } from "../lib/connectionSign";
   import { queries } from "../lib/queryCatalogue";
-  import type { ManagedFileTarget } from "../lib/filePreview";
+  import type { ManagedFileTarget, ViewerTarget } from "../lib/filePreview";
   import { targetFromPreviewQuery, previewHashHref } from "../lib/filePreview";
+  import { managerConversationKey } from "../lib/conversation/managerPersistence";
 
   import type { ConversationState } from "../lib/conversation/conversationState";
   import { type BackendSnapshot, type DeliveredMessage, type OwnerSendBody } from "../lib/conversation/wire";
@@ -28,19 +33,23 @@
   const chief = createQuery(() => ({ ...queries.chiefConversation(), enabled: chiefOwned }));
   const ticket = createQuery(() => ({ ...queries.ticket(ticketId), enabled: Boolean(ticketId), retry: false }));
   const manager = createQuery(() => ({ ...queries.managerWorkspace(managerId), enabled: Boolean(managerId), retry: false }));
+  const currentManager = $derived(manager.data?.id === managerId || manager.data?.previous_manager_id === managerId
+    ? manager.data : undefined);
   const ticketStart = createQuery(() => ({ ...queries.ticketConversationStartValues(ticketId), enabled: Boolean(ticketId) }));
-  const managerStart = createQuery(() => ({ ...queries.managerConversationStartValues(managerId), enabled: Boolean(managerId) }));
+  const managerStart = createQuery(() => ({ ...queries.managerConversationStartValues(currentManager?.id ?? ""), enabled: Boolean(currentManager) }));
   const chiefStart = createQuery(() => ({ ...queries.chiefConversationStartValues(), enabled: chiefOwned }));
   let owner = $derived(ticketId && ticket.data?.id === ticketId ? { kind: "ticket" as const, id: ticketId, title: ticket.data.title, conversationId: ticket.data.conversation_id, locale: ticket.data.locale }
-    : managerId && manager.data?.id === managerId ? { kind: "manager" as const, id: managerId, title: manager.data.title, conversationId: manager.data.manager.conversation_id }
-    : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: "Chief of Staff", conversationId: chief.data.conversation_id }
+    : currentManager ? { kind: "manager" as const, id: currentManager.id, title: currentManager.title, conversationId: currentManager.manager.conversation_id }
+    : chiefOwned && chief.data ? { kind: "chief" as const, id: "chief", title: "The Boss", conversationId: chief.data.conversation_id }
     : null);
   let ownerError = $derived(ticketId ? ticket.error : managerId ? manager.error : chief.error);
   let ownerLoaded = $derived(ticketId ? ticket.isSuccess : managerId ? manager.isSuccess : chief.isSuccess);
   let startValues = $derived(ticketId ? ticketStart.data : managerId ? managerStart.data : chiefStart.data);
-  let shownFile = $state<ManagedFileTarget | null>(null);
+  let shownFile = $state<ViewerTarget | null>(null);
   let conversationState = $state<ConversationState>("rest");
-  let backends = $state<readonly BackendSnapshot[]>([]);
+  const backendCards = createQuery(() => queries.backends());
+  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
+  let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
   // A send can assign the first conversation before its owner query catches up.
   // Subsequent canonical pointer changes still replace that transient assignment.
   let observedPointer = "";
@@ -53,14 +62,13 @@
   let identity = $derived(target ? previewHashHref(target) : "");
   $effect(() => { identity; shownFile = target; conversationState = "rest"; });
   // The cards follow the change signal, so a usage refresh in progress ends on screen too.
-  const backendCards = createQuery(() => queries.backends());
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 
   function close(): void {
     if (onClose) onClose();
     else window.location.hash = "#/workspace";
   }
-  function changeFile(file: ManagedFileTarget | null): void {
+  function changeFile(file: ViewerTarget | null): void {
     if (!file) close();
     else shownFile = file;
   }
@@ -73,19 +81,22 @@
 <section class="file-preview-route" data-file-preview-route>
   {#if target}
     <ManagerFrame openedFile={shownFile} onOpenFile={changeFile} bind:conversationState>
-      <p>{owner?.title ?? "Artifact"}</p>
+      <p>{linkLabels(owner?.title ?? "Artifact")}</p>
       {#snippet conversation()}
         {#if owner && !ownerError}
           {#key identity}
+            {@const persistenceKey = owner.kind === "manager"
+              ? managerConversationKey(messageDraftKey(owner), currentManager?.previous_manager_id)
+              : messageDraftKey(owner)}
             <LiveConversation bind:conversationState conversationId={owner.conversationId}
-              persistenceKey={`owner:${owner.kind}:${owner.id}`} uploadOwner={{kind: owner.kind, id: owner.id}}
-              label={owner.title} title={owner.title} locale={"locale" in owner ? owner.locale : undefined}
-              composerPlaceholder={`Message ${owner.title}...`} {backends} startValues={startValues ?? null}
+              {persistenceKey} uploadOwner={{kind: owner.kind, id: owner.id}}
+              label={linkLabels(owner.title)} title={linkLabels(owner.title)} locale={"locale" in owner ? owner.locale : undefined}
+              composerPlaceholder={`Message ${linkLabels(owner.title)}...`} {backends} startValues={startValues ?? null}
               senderLabel="owner" {sendMessage} />
           {/key}
         {:else if ownerError || ownerLoaded}
           <p data-artifact-owner-unavailable>The artifact's conversation is unavailable.</p>
-          {#if ownerError}<ErrorLine error={ownerError} />{/if}
+          {#if shownReadError(ownerError, owner !== null)}<ErrorLine error={ownerError} />{/if}
         {:else}<p>Loading the artifact's conversation…</p>{/if}
       {/snippet}
     </ManagerFrame>

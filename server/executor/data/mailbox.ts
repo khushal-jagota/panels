@@ -8,6 +8,7 @@ import {
  * Row fences do not authenticate an executor. These helpers never own a connection.
  */
 import { randomUUID } from 'node:crypto';
+import { current_manager_id } from '../../managers/id_replacements.ts';
 import { close_settled_worker_setups } from '../../tickets/core/worker_setups.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
@@ -143,7 +144,8 @@ function insert(
     [
       command.command_id,
       incarnation,
-      operation(command),
+      // The legacy read_model_list storage bucket also holds non-native mailbox work.
+      child?.operation === 'prepare_steer_files' ? 'read_model_list' : operation(command),
       child?.child.conversation_id ?? null,
       child?.child.child_id ?? null,
       turn_number,
@@ -835,6 +837,10 @@ export async function prepare_fetch(
         } else {
           make('recipient_changed', 'refused', 'delivery_withdrawn');
           switch (operation(command.value)) {
+            case 'start':
+              make('replacement_refused', 'refused', 'executor_process_replaced');
+              make('replacement_uncertain', 'uncertain', 'executor_process_replaced');
+              break;
             case 'steer':
               make('steer_turn_not_running', 'refused', 'steer_turn_not_running');
               make('steer_delivery_limit_passed', 'refused', 'steer_delivery_limit_passed');
@@ -946,8 +952,38 @@ export function fetch(
     const command = prepared_value(entry.command);
     if (withdrawn_ids.has(command.command_id) || moved_conversations.has(row.conversation_id))
       continue;
+    const child = command.child_command;
+    if (child?.arguments.kind === 'start') {
+      const identity = new Map(
+        child.arguments.resolved_start.role_materials?.identity_environment_variables,
+      );
+      const manager = identity.get('PLAN_MANAGER_ID');
+      if (
+        identity.get('PLAN_ACTOR') === 'manager' &&
+        manager &&
+        current_manager_id(tx, manager) !== manager
+      ) {
+        const outcome = prepared_value(
+          entry.outcomes.get(
+            row.state === 'delivered' ? 'replacement_uncertain' : 'replacement_refused',
+          )!,
+        );
+        tx.run(
+          "UPDATE executor_commands SET state='expired',outcome_json=?,finished_at_ms=? WHERE command_sequence=?",
+          [outcome.text, now, counter(row.sequence)],
+        );
+        settled.push([command, outcome.result]);
+        continue;
+      }
+    }
     if (row.state === 'waiting') {
-      if (!recipient_command_is_current(tx, command.command_id)) {
+      if (
+        !recipient_command_is_current(
+          tx,
+          command.command_id,
+          command.child_command?.operation === 'prepare_steer_files',
+        )
+      ) {
         const outcome = prepared_value(entry.outcomes.get('recipient_changed')!);
         tx.run(
           "UPDATE executor_commands SET state='withdrawn',outcome_json=?,finished_at_ms=? WHERE command_sequence=?",
@@ -969,7 +1005,6 @@ export function fetch(
         continue;
       }
     }
-    const child = command.child_command;
     let start_turn = child?.turn ?? null;
     if (child?.arguments.kind === 'start') {
       const bound = tx.get<{ turn_number: string }>(
@@ -1199,7 +1234,8 @@ export function replace_incarnation_in_transaction(
 ): MailboxSettlements {
   const settled: MailboxSettlement[] = [];
   for (const row of tx.all<{ command_json: string }>(
-    "SELECT command_json FROM executor_commands WHERE machine_id=? AND executor_incarnation=? AND state='waiting' ORDER BY command_sequence",
+    // Match the open-command index. Delivered commands still need their outcomes.
+    "SELECT command_json FROM executor_commands WHERE machine_id=? AND executor_incarnation=? AND state IN ('waiting','delivered') AND state='waiting' ORDER BY command_sequence",
     [machine_id, replaced],
   )) {
     const command = decode_json(row.command_json, 'MailboxCommand');
@@ -1247,19 +1283,26 @@ export function command_for_input(
   machine_id = ORIGINAL_MAC_MACHINE_ID,
 ): WireValue<'ChildCommand'> | null {
   const row = command_row(sql, command_id, machine_id);
-  return row === null || is_settled(row) ? null : (row.command.child_command ?? null);
+  if (row === null || is_settled(row)) return null;
+  const command = row.command.child_command ?? null;
+  if (
+    command?.operation === 'prepare_steer_files' &&
+    !recipient_command_is_current(sql, command_id, true)
+  )
+    return null;
+  return command;
 }
-export function start_of(
+export function start_command(
   sql: ReadSql,
   child: ChildReference,
-): WireValue<'ResolvedConversationStart'> | null {
+): WireValue<'ChildCommand'> | null {
   const row = sql.get<{ command_json: string }>(
     "SELECT command_json FROM executor_commands WHERE child_id=? AND operation='start' ORDER BY command_sequence DESC LIMIT 1",
     [child.child_id],
   );
   const command = row ? decode_json(row.command_json, 'MailboxCommand').child_command : null;
   return command != null && equivalent(command.child, child) && command.arguments.kind === 'start'
-    ? command.arguments.resolved_start
+    ? command
     : null;
 }
 export function prompt_withdrawn_at_replacement(
@@ -1268,14 +1311,16 @@ export function prompt_withdrawn_at_replacement(
   turn: number,
 ): WireValue<'WritePrompt'> | null {
   const row = sql.get<{ command_json: string }>(
-    'SELECT command_json FROM executor_commands WHERE executor_incarnation=? AND child_id=? ' +
+    'SELECT command_json FROM executor_commands WHERE conversation_id=? AND executor_incarnation=? AND child_id=? ' +
       "AND operation='write_prompt' AND turn_number=? AND state='withdrawn' AND json_extract(outcome_json,'$.child_outcome.result.reason')=? " +
-      "AND NOT EXISTS (SELECT 1 FROM executor_commands WHERE executor_incarnation=? AND child_id=? AND operation='cancel_running_turn')",
+      "AND NOT EXISTS (SELECT 1 FROM executor_commands WHERE conversation_id=? AND executor_incarnation=? AND child_id=? AND operation='cancel_running_turn')",
     [
+      child.conversation_id,
       child.executor_incarnation,
       child.child_id,
       turn,
       'executor_process_replaced',
+      child.conversation_id,
       child.executor_incarnation,
       child.child_id,
     ],
@@ -1332,7 +1377,8 @@ export function late_steers_left_by_a_restart(
 ): readonly LateSteerAfterRestart[] {
   const uncertain = sql.all<{ conversation_id: string; sequence: string; payload: string }>(
     "SELECT e.conversation_id,CAST(e.sequence AS TEXT) AS sequence,e.payload FROM conversation_events AS e WHERE e.kind='prompt_delivery_uncertain' " +
-      'AND EXISTS(SELECT 1 FROM executor_commands own WHERE own.conversation_id=e.conversation_id AND own.machine_id=?) ' +
+      // LIMIT keeps SQLite from moving the machine check after both receipt lookups.
+      'AND EXISTS(SELECT 1 FROM executor_commands own INDEXED BY executor_commands_conversation WHERE own.conversation_id=e.conversation_id AND own.machine_id=? LIMIT 1) ' +
       "AND NOT EXISTS (SELECT 1 FROM recipient_deliveries r WHERE r.submission_id=e.conversation_id||':'||json_extract(e.payload,'$.sender_message_id')) AND json_extract(e.payload,'$.mode')='steer' AND NOT EXISTS (SELECT 1 FROM conversation_events AS later WHERE later.conversation_id=e.conversation_id " +
       "AND later.sequence>e.sequence AND later.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') " +
       "AND json_extract(later.payload,'$.sender_message_id')=json_extract(e.payload,'$.sender_message_id')) ORDER BY e.conversation_id,e.sequence",

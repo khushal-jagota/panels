@@ -45,7 +45,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(queue.counts(queue.cards([chiefMessage, ask], refusals: [])), ReviewSummary(newCount: 0, skippedCount: 0))
         // Once the saved work or the window hides it, a refusal can bring it back.
         reconcile(&queue, [ask])
-        XCTAssertEqual(queue.handled, [ask.id])
+        XCTAssertEqual(queue.handled, [ask.id: .card])
         XCTAssertEqual(queue.cards([chiefMessage, ask], refusals: []).map(\.id), [chiefMessage.id])
     }
 
@@ -317,7 +317,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertNil(queue.shown)
         XCTAssertNil(queue.leaving)
         XCTAssertNil(queue.pinned)
-        XCTAssertEqual(queue.handled, [ticketMessage.id])
+        XCTAssertEqual(queue.handled, [ticketMessage.id: .card])
         XCTAssertEqual(queue.skipped, skipped)
         queue.showSummary(); reconcile(&queue, all)
         XCTAssertNil(queue.shown, "A repeated selection stays on the summary")
@@ -327,7 +327,7 @@ final class ReviewQueueTests: XCTestCase {
     /// cannot distinguish the new presentation from the abandoned one.
     @MainActor func testSummarySelectionInvalidatesTheReopenedCardPresentation() {
         let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
-        let review = ReviewResponse(items: [proposal, chiefMessage], runningWorkerCount: 0)
+        let review = ReviewResponse(items: [proposal, chiefMessage])
         let session = ReviewSession()
         session.update(review: review, store: store, savedWork: ReviewSavedWork(), freshSession: nil)
         session.startPass(.new)

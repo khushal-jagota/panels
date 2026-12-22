@@ -6,6 +6,20 @@ import XCTest
 @testable import Panels
 
 @MainActor final class OfflineTests: XCTestCase {
+    func testCachedVioletAvatarAndSharePortraitUsePurple() throws {
+        let data = Data("""
+        {"avatar":{"character":"wizard","eyes":"joy"},"colour":"colour-7",
+         "avatar_default":{"character":"diver","eyes":"round"},"colour_default":"colour-7"}
+        """.utf8)
+        let entry = try APIClient.decoder().decode(AvatarEntry.self, from: data)
+        let portrait = try JSONDecoder().decode(AvatarLook.self, from: data)
+        XCTAssertEqual(entry.colour, "colour-13")
+        XCTAssertEqual(entry.colourDefault, "colour-13")
+        XCTAssertEqual(entry.avatarDefault, Avatar(character: "diver", eyes: "round"))
+        XCTAssertEqual(portrait, AvatarLook(avatar: Avatar(character: "wizard", eyes: "joy"), colour: "colour-13"))
+        XCTAssertEqual(entry.look, portrait)
+    }
+
     func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -44,17 +58,14 @@ import XCTest
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), allFiles,
                        "An unreadable draft may own any file, so cleanup must preserve all files")
 
-        let outgoing = try XCTUnwrap(store.record(server: "b", kind: "outbox", id: "video"))
-        let originalPayload = outgoing.payload
-        outgoing.payload = Data("broken".utf8)
-        // Saving the repaired draft also commits the deliberately corrupted outbox payload.
+        let storeURL = directory.appendingPathComponent("phone.store")
+        let originalPayload = try replaceOutgoingPayload(Data("broken".utf8), storeURL: storeURL, server: "b", id: "video")
         try store.put(server: "a", kind: "attachments", id: "malformed", data: Data("[]".utf8))
         try await store.sweepUnownedVideoFiles(in: directory)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), allFiles,
                        "An unreadable outgoing row must also defer the entire sweep")
 
-        outgoing.payload = originalPayload
-        try store.put(server: "a", kind: "attachments", id: "malformed", data: Data("[]".utf8))
+        try replaceOutgoingPayload(originalPayload, storeURL: storeURL, server: "b", id: "video")
         try await store.sweepUnownedVideoFiles(in: directory)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), ["draft.mov", "outbox.mov"])
 
@@ -196,10 +207,11 @@ import XCTest
         XCTAssertEqual(changes.withLock { $0 }, 2)
         XCTAssertEqual(store.draft(server: "a", id: "text"), "Keep the typed words")
     }
-    func testClearFinishedRemovesOnlyFinishedWorkAfterItsDayAndKeepsRefusedMessages() throws {
+    func testClearFinishedRemovesExpiredRowsAndRepairsOldOrphansAcrossReopen() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = LocalStore(url: directory.appendingPathComponent("test.store"))
+        let url = directory.appendingPathComponent("test.store")
+        let store = LocalStore(url: url)
         let outbox = Outbox(store: store)
         let now = Date(), day: TimeInterval = 24 * 60 * 60
         func work(_ id: String, _ kind: PendingWork.Kind, _ state: PendingWork.State, completedAge: TimeInterval) -> PendingWork {
@@ -211,11 +223,27 @@ import XCTest
             try outbox.save(row, server: "a")
         }
         try outbox.save(work("other-server", .message, .sent, completedAge: 2 * day), server: "b")
-        let revision = store.workRevision
-        outbox.clearFinished("a", now: now)
-        XCTAssertEqual(store.workRevision, revision + 1, "One save for the whole batch")
-        XCTAssertEqual(Set(outbox.entries("a").map(\.id)), ["recent-sent", "refused-message", "waiting", "recording"])
-        XCTAssertEqual(outbox.entries("b").map(\.id), ["other-server"])
+        try outbox.save(work("legacy-orphan", .message, .sent, completedAge: 2 * day), server: "a")
+        let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+            configurations: [ModelConfiguration(url: url)])
+        let context = ModelContext(container)
+        let key = LocalStore.key("a", "outbox", "legacy-orphan")
+        context.delete(try XCTUnwrap(context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first))
+        try context.save()
+
+        let upgrading = LocalStore(url: url)
+        XCTAssertNotNil(try upgrading.outgoing.summary(server: "a", id: "legacy-orphan"))
+        XCTAssertNil(try upgrading.record(server: "a", kind: "outbox", id: "legacy-orphan"))
+        let revision = upgrading.workRevision
+        Outbox(store: upgrading).clearFinished("a", now: now)
+        XCTAssertEqual(upgrading.workRevision, revision + 1, "One save for the whole batch")
+
+        let reopened = LocalStore(url: url)
+        let expected: Set<String> = ["recent-sent", "refused-message", "waiting", "recording"]
+        XCTAssertEqual(Set(try reopened.outgoing.allSummaries(server: "a").map(\.id)), expected)
+        XCTAssertEqual(Set(Outbox(store: reopened).entries("a").map(\.id)), expected)
+        XCTAssertEqual(try reopened.records(server: "a", kind: "outbox").count, expected.count)
+        XCTAssertEqual(try reopened.outgoing.allSummaries(server: "b").map(\.id), ["other-server"])
     }
     func testEnqueueAndComposerClearShareDurableSave() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -254,6 +282,34 @@ import XCTest
         XCTAssertThrowsError(try outgoing.enqueue(work, server: "a", capturedDraft: try outgoing.captureDraft(server: "a", id: "draft")))
         XCTAssertEqual(LocalStore(url: url).draft(server: "a", id: "draft"), "Newer words")
     }
+    func testApprovalWriterSharesSequenceAndPublishesCommittedWork() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("test.store")
+        let store = LocalStore(url: url)
+        let proposal = TicketProposal(field: "brief", body: "Review this", proposedBy: "worker", createdAt: 1, proposalID: 1)
+        let command = DecisionCommand(decision: "approve", field: proposal.field, proposalID: proposal.proposalID)
+        let approval = PendingWork(id: "approval", created: .now, kind: .approval, ticketID: "ticket",
+            protectedDecisionBody: try APIClient.encodeReviewDecision(command), protectedProposalCreatedAt: proposal.createdAt)
+        try store.outgoing.enqueue(pending("before"), server: "a")
+        let save = Task { @MainActor in
+            try await store.writeOutgoing(server: "a", beforePublish: {
+                XCTAssertEqual(try? store.outgoing.work(server: "a", id: "approval")?.protectedDecisionBody, approval.protectedDecisionBody)
+            }) {
+                try $0.enqueueApproval(approval, server: "a", proposal: proposal)
+            }
+        }
+        await Task.yield()
+        try store.outgoing.enqueue(pending("concurrent"), server: "a")
+        try await save.value
+        let reopened = try LocalStore(url: url).outgoing
+        let rows = try reopened.allSummaries(server: "a")
+        XCTAssertEqual(rows.map(\.sequence), [1, 2, 3])
+        XCTAssertEqual(rows.first?.id, "before")
+        XCTAssertEqual(Set(rows.dropFirst().map(\.id)), ["approval", "concurrent"])
+        for row in rows { XCTAssertEqual(try reopened.work(server: "a", id: row.id)?.id, row.id) }
+    }
+
     /// A Review message to Chief has no conversation ID; the Chief screen's has one. They
     /// still go out in the order they were saved.
     func testOwnersMessagesShareOneLaneWhateverTheirDestination() throws {
@@ -291,7 +347,7 @@ import XCTest
         let server = LocalStore.server(api.baseURL)
         defer { try? LocalStore.shared.remove(server: server, kind: "outbox", ids: Outbox.shared.entries(server).map(\.id)) }
         func message(_ id: String, _ state: PendingWork.State, note: String? = nil) -> PendingWork {
-            PendingWork(id: id, created: .now, kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · agent could not start" : ""), owner: .chief,
+            PendingWork(id: id, created: .now, kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · backend could not start" : ""), owner: .chief,
                 message: ConversationSend(conversationId: "c", content: [.init(text: id)], senderMessageId: id, sentAtUnixMilliseconds: 1))
         }
         try Outbox.shared.save(message("waiting", .waiting), server: server)
@@ -303,7 +359,7 @@ import XCTest
         XCTAssertEqual(model.rows.map(\.id), ["waiting", "refused", "unconfirmed"])
         XCTAssertNil(model.rows[0].note, "A waiting message looks sent")
         XCTAssertNil(model.rows[0].retryID)
-        XCTAssertEqual(model.rows[1].note, "Not delivered · agent could not start")
+        XCTAssertEqual(model.rows[1].note, "Not delivered · backend could not start")
         XCTAssertEqual(model.rows[1].retryID, "refused")
         XCTAssertEqual(model.rows[2].note, "Delivery unconfirmed", "An unconfirmed message does not look delivered")
         XCTAssertNil(model.rows[2].retryID, "An unconfirmed message is never resent")
@@ -352,7 +408,7 @@ import XCTest
         payload["pending_proposal"] = NSNull()
         let completed = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: payload))
         let presentation = TicketPresentation(ticket: completed, manifest: manifest)
-        XCTAssertEqual(presentation.heading, "Done")
+        XCTAssertNil(presentation.currentField)
         XCTAssertTrue(presentation.terminal)
         XCTAssertTrue(presentation.isComplete("wireframe"))
     }
@@ -576,12 +632,18 @@ import XCTest
     }
     func testRefusedMessageShowsItsReasonAndReleasesItsConversation() async throws {
         let outbox = Outbox(store: store)
-        try store.outgoing.enqueue(message("refused"), server: server)
+        let draftID = "conversation:ticket/ticket"
+        store.saveDraft("  refused  ", server: server, id: draftID)
+        let draft = try store.outgoing.captureDraft(server: server, id: draftID)
+        try store.outgoing.enqueue(message("refused"), server: server, capturedDraft: draft)
         try store.outgoing.enqueue(message("after", at: 2), server: server)
         OfflineProtocol.state.refuseMessageIDs = ["refused"]
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "refused")?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · agent could not start")
+        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · backend could not start")
+        XCTAssertEqual(store.draft(server: server, id: draftID), "  refused  ")
+        store.saveDraft("edited after refusal", server: server, id: draftID)
+        XCTAssertEqual(store.draft(server: server, id: draftID), "edited after refusal")
         XCTAssertEqual(outbox.work(server, id: "after")?.state, .sent)
         XCTAssertEqual(OfflineProtocol.state.writes, ["refused", "after"], "A refusal is never resent by itself")
     }
@@ -604,6 +666,83 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: "after")?.state, .sent)
         XCTAssertEqual(outbox.work(server, id: "after")?.note, "", "An accepted message carries no note")
     }
+    /// The phone once showed only its own sent messages, a day old: they waited in the outbox
+    /// for late refusals and drew whenever their rows were not on screen. A message whose row
+    /// reached the screen once never draws again by itself, even with no saved copy of the chat.
+    func testSentMessageThatReachedTheTranscriptNeverDrawsAgainByItself() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        try LocalStore.shared.outgoing.enqueue(message("seen"), server: shared)
+        try LocalStore.shared.outgoing.enqueue(message("unseen", at: 2), server: shared)
+        await Outbox.shared.drain(api: api)
+        XCTAssertEqual(Outbox.shared.work(shared, id: "seen")?.state, .sent)
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        // A message queued on another device has no outbox record here.
+        let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"desk","sender_message_id":"desk","text":"desk"}]}"#
+        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
+        func prompt(_ id: String, _ sequence: Int) -> [String: Any] {
+            ["kind": "row", "key": "e\(sequence)", "sender_message_id": id, "source_sequence": sequence, "order": ["sequence": sequence, "slot": 0],
+             "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": id]]]]]
+        }
+        OfflineProtocol.state.viewItems = [prompt("seen", 3), prompt("desk", 4)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), ["seen", "desk", "unseen"], "The server's rows, then the message it has not shown yet")
+        // A busy turn moves the window past both rows. Neither comes back as a bubble.
+        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e9", "source_sequence": 9, "order": ["sequence": 9, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": "agent_message", "content": [["piece": "text", "text": "Later reply"]]]]]]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.text), ["Later reply", "unseen"])
+        await LocalStore.shared.flushCache()
+        try LocalStore.shared.remove(server: shared, kind: "cache", ids: LocalStore.shared.records(server: shared, kind: "cache").map { String($0.key.split(separator: "\u{1f}").last ?? "") })
+        let reopened = ConversationModel()
+        reopened.conversationID = "conversation"
+        reopened.restore(owner: .ticket("ticket"), api: api)
+        XCTAssertEqual(reopened.rows.map(\.id), ["unseen"], "Only a message the server has not shown draws before its rows arrive")
+        XCTAssertTrue(reopened.transcriptLoading, "The chat says that its messages are loading")
+    }
+
+    /// A message sent from another screen can enter this chat's outbox after its row arrived.
+    /// It settles when the outbox loads, so it never draws again by itself after a reopen.
+    /// The settled list keeps it however many other messages settled that day.
+    func testSentMessageSettlesWhenTheOutboxLoadsAfterItsRow() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        let now = Date().timeIntervalSince1970
+        let busy = Dictionary(uniqueKeysWithValues: (0..<400).map { ("other-\($0)", now) })
+        try LocalStore.shared.put(server: shared, kind: "settled-messages", id: "conversation", data: JSONEncoder().encode(busy))
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e3", "sender_message_id": "late", "source_sequence": 3, "order": ["sequence": 3, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": "late"]]]]]]
+        await model.refresh(using: api, transcript: true)
+        try LocalStore.shared.outgoing.enqueue(message("late"), server: shared)
+        await Outbox.shared.drain(api: api)
+        XCTAssertEqual(Outbox.shared.work(shared, id: "late")?.state, .sent)
+        model.syncOutbox()
+        XCTAssertEqual(model.rows.map(\.id), ["late"], "The server's row alone")
+        await LocalStore.shared.flushCache()
+        try LocalStore.shared.remove(server: shared, kind: "cache", ids: LocalStore.shared.records(server: shared, kind: "cache").map { String($0.key.split(separator: "\u{1f}").last ?? "") })
+        let reopened = ConversationModel()
+        reopened.conversationID = "conversation"
+        reopened.restore(owner: .ticket("ticket"), api: api)
+        XCTAssertEqual(reopened.rows.map(\.id), [], "The message does not come back as a local bubble")
+    }
+
     /// Home answers at acceptance, so a refusal usually arrives later, in the transcript. The
     /// message fails again with that refusal; Try Again sends it once under a new ID that names
     /// the refused row, which then folds away.
@@ -627,7 +766,7 @@ import XCTest
         await model.refresh(using: api, transcript: true)
         XCTAssertEqual(Outbox.shared.work(shared, id: "late")?.state, .failed, "The later refusal reopens it")
         XCTAssertEqual(model.rows.map(\.id), ["late"])
-        XCTAssertEqual(model.rows.first?.note, "Not delivered · agent could not start")
+        XCTAssertEqual(model.rows.first?.note, "Not delivered · backend could not start")
         XCTAssertEqual(model.rows.first?.retryID, "late")
 
         await model.retry("late", to: .ticket("ticket"), using: api)
@@ -669,7 +808,7 @@ import XCTest
         try LocalStore.shared.outgoing.enqueue(message("first", conversation: nil, at: 3), server: shared)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(Outbox.shared.work(shared, id: "first")?.message?.conversationId, "C1", "Acceptance names the new conversation")
-        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · agent could not start"), true)
+        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · backend could not start"), true)
         let retried = await Outbox.shared.retry("first", api: api)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.writes.count, 5)
@@ -766,9 +905,20 @@ import XCTest
         let detail = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
         let proposal = try XCTUnwrap(detail.pendingProposal)
         return PendingWork(id: id, created: .now, kind: kind, ticketID: detail.id, proposal: proposal,
-            approval: kind == .approval ? ReviewApproval(proposalID: proposal.proposalID, nextCeiling: "needs_implementation", nextHolder: .init(kind: "owner", id: "owner")) : nil,
+            approval: kind == .approval ? ReviewApproval(proposalID: proposal.proposalID, nextCeiling: "needs_implementation",
+                nextHolder: .init(kind: "owner", id: "owner"), expectedStageReviewers: detail.stageReviewers) : nil,
             guidance: guidance ?? (kind == .sendBack ? "Keep these exact words" : nil))
     }
+    func testUnreceivedLegacyShortcutCannotReplaceANewerPlan() async throws {
+        let outbox = Outbox(store: store)
+        var original = try decision("legacy-shortcut")
+        original.approval?.expectedStageReviewers = nil
+        try outbox.enqueue(original, api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: original.id)?.state, .failed)
+        XCTAssertTrue(OfflineProtocol.state.decisionBodies.isEmpty)
+    }
+
     func testDecisionLostAfterCommitRelaunchesFromItsReceiptWithoutAnotherSubmit() async throws {
         var outbox = Outbox(store: store)
         var original = try decision("committed", guidance: "  Exact approval note 🪶  ")
@@ -903,8 +1053,10 @@ import XCTest
     func testMarkReadCoalescesToTheHighestPointAndResendsAfterALostResponse() async throws {
         var outbox = Outbox(store: store)
         OfflineProtocol.state.offline = true
-        for through in [3, 9, 5] { try outbox.enqueueMarkRead(owner: .chief, conversationID: "conversation", through: through, api: api) }
-        try outbox.enqueueMarkRead(owner: .chief, conversationID: "other", through: 2, api: api)
+        for through in [3, 9, 5] {
+            try store.outgoing.enqueueMarkRead(server: server, owner: .chief, conversationID: "conversation", through: through)
+        }
+        try store.outgoing.enqueueMarkRead(server: server, owner: .chief, conversationID: "other", through: 2)
         await outbox.drain(api: api)
         let saved = outbox.entries(server)
         XCTAssertEqual(saved.map(\.readThroughSequence), [9, 2], "One waiting read per conversation, at the highest point")
@@ -919,7 +1071,7 @@ import XCTest
         XCTAssertEqual(Set(reads.filter { $0.0 == "conversation" }.map(\.1)), [9])
         XCTAssertEqual(Set(reads.filter { $0.0 == "other" }.map(\.1)), [2])
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
-        try outbox.enqueueMarkRead(owner: .chief, conversationID: "conversation", through: 9, api: api)
+        try outbox.store.outgoing.enqueueMarkRead(server: server, owner: .chief, conversationID: "conversation", through: 9)
         XCTAssertEqual(outbox.entries(server).count, 2, "A point already sent is not saved again")
     }
 
@@ -927,53 +1079,116 @@ import XCTest
 
     private let question = AskAnswer(conversationID: "conversation", request: .userInput(requestID: "request-1"),
         questions: [.init(id: "colourChoice", prompt: "Which colour?", answers: ["blue"], labels: ["Blue"])])
-    func testRefusedAskAnswerWaitsWhileItsAskWaitsThenBecomesExactlyOneLateMessage() async throws {
+    func testUpgradeRestoresWaitingAskIDBeforeAnotherAnswerCanBeSaved() throws {
+        let work = PendingWork(id: "old-answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: question)
+        try store.outgoing.enqueue(work, server: server)
+        // The optional metadata column is empty after upgrading an older store.
+        let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+                                           configurations: [ModelConfiguration(url: storeURL)])
+        let context = ModelContext(container)
+        let old = try XCTUnwrap(context.fetch(FetchDescriptor<OutgoingMetadata>()).first)
+        old.askID = nil
+        try context.save()
+        XCTAssertNil(try store.outgoing.summary(server: server, id: work.id)?.askID)
+
+        let outbox = relaunch()
+        let summaries = try store.outgoing.summaries(server: server, conversationID: question.conversationID)
+        XCTAssertEqual(summaries.map(\.askID), ["request-1"], "The card sees the old answer")
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(question, owner: .chief, api: api))
+        let next = AskAnswer(conversationID: question.conversationID, request: .userInput(requestID: "request-2"),
+                             questions: question.questions)
+        try store.outgoing.enqueue(.init(id: "next-answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: next), server: server)
+        XCTAssertEqual(outbox.entries(server).compactMap { $0.askAnswer?.request.id }, ["request-1", "request-2"])
+    }
+
+    func testVideoAnswerRetriesTheSameUploadOnItsOwnQuestion() async throws {
+        let (message, file) = try savedVideoMessage("answer", file: "palette.mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var answer = question
+        let video = try XCTUnwrap(message.message?.content.last)
+        answer.questions.append(.init(id: "sample", prompt: "Sample?", answers: [], labels: [], attachments: [video]))
         var outbox = Outbox(store: store)
-        OfflineProtocol.state.answerFate = "refused"
-        OfflineProtocol.state.pendingUserInput = "request-1"
-        let operation = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
+        let operation = try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api)
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(answer, owner: .ticket("ticket"), api: api))
+        OfflineProtocol.state.loseAnswerBeforeSave = true
         await outbox.drain(api: api)
-        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "The ask still waits: the answer is sent again later, not as a message")
-        XCTAssertEqual(outbox.work(server, id: operation)?.state, .waiting)
-        // The view names only the newest waiting ask, which can hide this one: still wait.
-        OfflineProtocol.state.pendingUserInput = "request-2"
         outbox = relaunch()
         await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation, operation])
+        for body in OfflineProtocol.state.answerBodies {
+            let fields = try XCTUnwrap(body["answers"] as? [String: [String: Any]])
+            XCTAssertNil(fields["colourChoice"]?["attachments"])
+            XCTAssertEqual(fields["sample"]?["attachments"] as? [[String: String]],
+                           [["piece": "attachment_upload", "upload_id": "upload-1"]])
+        }
+    }
+
+    func testExpiredGrantsAndFilesNeverBecomeChatMessages() async throws {
+        let outbox = Outbox(store: store)
+        OfflineProtocol.state.answerFate = "refused"
+        let permission = AskAnswer(conversationID: "conversation", request: .permission(askID: "a", optionID: "once"),
+            questions: [.init(id: "a", prompt: "Export?", answers: ["once"], labels: ["Allow once"])])
+        var withFile = question
+        withFile.questions[0].attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
+        for answer in [permission, withFile] {
+            let operation = try outbox.enqueueAskAnswer(answer, owner: .chief, api: api)
+            await outbox.drain(api: api)
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+            XCTAssertNil(outbox.work(server, id: Outbox.lateAnswerMessageID(operationID: operation)))
+        }
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+
+    func testRefusedAskKeepsItsDraftAndAnExplicitRetryCanBecomeALateMessage() async throws {
+        var outbox = Outbox(store: store)
+        OfflineProtocol.state.answerFate = "refused"
+        OfflineProtocol.state.pendingUserInput = "request-2"
+        let draftID = "review-ask:conversation"
+        store.saveDraft("  Blue  ", server: server, id: draftID)
+        let operation = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api, draftID: draftID)
+        await outbox.drain(api: api)
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty, "Another waiting ask may hide this one")
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · The staff member did not take the answer. The question still waits.")
+        XCTAssertEqual(store.draft(server: server, id: draftID), "  Blue  ")
+        store.saveDraft("A newer draft", server: server, id: draftID)
+
         OfflineProtocol.state.pendingUserInput = nil
         outbox = relaunch()
         await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation], "The refusal waits for the owner")
+        let retried = await outbox.retry(operation, api: api)
+        XCTAssertEqual(retried, operation)
+        await outbox.drain(api: api)
         await outbox.drain(api: api)
         outbox = relaunch()
         await outbox.drain(api: api)
+
         let late = Outbox.lateAnswerMessageID(operationID: operation)
-        XCTAssertEqual(OfflineProtocol.state.answers, [operation, operation, operation], "Each try reuses the operation ID")
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation, operation], "Retry reuses the operation ID")
         XCTAssertEqual(OfflineProtocol.state.writes, [late], "One late message, sent once")
         let body = try JSONSerialization.jsonObject(with: XCTUnwrap(OfflineProtocol.state.messageBodies.first?.1)) as! [String: Any]
         XCTAssertEqual(body["conversation_id"] as? String, "conversation")
         XCTAssertEqual((body["content"] as? [[String: Any]])?.first?["text"] as? String, "Answer to \"Which colour?\": Blue")
         XCTAssertEqual(outbox.work(server, id: operation)?.state, .sent)
         XCTAssertEqual(outbox.work(server, id: late)?.state, .sent)
+        XCTAssertEqual(store.draft(server: server, id: draftID), "A newer draft")
         let sentAnswer = try XCTUnwrap(OfflineProtocol.state.answerBodies.first)
         let answers = (sentAnswer["answers"] as? [String: Any])?["colourChoice"] as? [String: Any]
         XCTAssertEqual(answers?["answers"] as? [String], ["blue"], "Question IDs reach the server as named")
     }
-    func testAnswerRefusedWithAnHTTPErrorTakesTheSamePathAndTryAgainKeepsItsIdentity() async throws {
-        var clock = Date.now
-        let outbox = Outbox(store: store, now: { clock })
+    func testAnswerRefusedWithAnHTTPErrorShowsTheServerReasonImmediately() async throws {
+        let outbox = Outbox(store: store)
         OfflineProtocol.state.answerStatus = 409
         OfflineProtocol.state.pendingUserInput = "request-1"
         let operation = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
-        for _ in 0..<Outbox.unsettledAttemptBound { await outbox.drain(api: api); clock += 60 }
-        XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed, "An ask that keeps waiting fails after the bound")
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, "Not sent · the conversation is not the Ticket's active conversation")
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation])
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
-        OfflineProtocol.state.pendingUserInput = nil
-        let retried = await outbox.retry(operation, api: api)
-        XCTAssertEqual(retried, operation)
-        await outbox.drain(api: api)
-        await outbox.drain(api: api)
-        XCTAssertEqual(OfflineProtocol.state.answers, Array(repeating: operation, count: Outbox.unsettledAttemptBound + 1))
-        XCTAssertEqual(OfflineProtocol.state.writes, [Outbox.lateAnswerMessageID(operationID: operation)], "The ask is gone: one late message")
     }
     func testRefusedAskAnswerWithAReceiptSendsNothingMore() async throws {
         let outbox = Outbox(store: store)
@@ -1039,6 +1254,7 @@ import XCTest
         OfflineProtocol.state.offline = true
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "audio")?.state, .waiting)
+        XCTAssertTrue(DecisionGuidance.voicePending(store: store, server: server, draftID: "guidance"))
         XCTAssertTrue(outbox.transcriptionsInFlight.isEmpty, "A dropped request leaves the recording saved, not transcribing")
 
         OfflineProtocol.state.offline = false
@@ -1051,6 +1267,7 @@ import XCTest
         gate.signal()
         await drain.value
         XCTAssertTrue(online.transcriptionsInFlight.isEmpty)
+        XCTAssertFalse(DecisionGuidance.voicePending(store: store, server: server, draftID: "guidance"))
         XCTAssertEqual(online.work(server, id: "audio")?.state, .sent)
     }
 }
@@ -1294,4 +1511,18 @@ private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
     override func stopLoading() {}
+}
+
+/// Corrupt a durable fixture without giving production storage a way to edit frozen work.
+@MainActor @discardableResult
+func replaceOutgoingPayload(_ payload: Data, storeURL: URL, server: String, id: String) throws -> Data {
+    let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+        configurations: [ModelConfiguration(url: storeURL)])
+    let context = ModelContext(container)
+    let key = LocalStore.key(server, "outbox", id)
+    let row = try XCTUnwrap(context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first)
+    let original = row.payload
+    row.payload = payload
+    try context.save()
+    return original
 }

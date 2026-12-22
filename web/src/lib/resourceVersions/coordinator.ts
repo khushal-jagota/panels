@@ -14,9 +14,11 @@ type Version = { epoch: string; revision: string | null };
  */
 type Reading = { wanted: Version | true | null; settled: Promise<Reading | null> };
 
+/** Whether the body on screen is the server's. A body whose last read failed is not: the
+ *  error stays on screen until a read succeeds, even when the revision did not change. */
 function current(query: Query, version: Version | undefined): boolean {
   const data = query.state.data as ResourceQueryData | undefined;
-  return !!version && version.revision !== null && !!data &&
+  return !!version && version.revision !== null && !!data && query.state.status !== 'error' &&
     data.epoch === version.epoch && data.revision === version.revision;
 }
 
@@ -38,9 +40,9 @@ export function createResourceCoordinator(client: QueryClient) {
   let shown: Promise<void> = Promise.resolve();
   const reading = new Map<Query, Reading>();
 
-  function read(query: Query, expectedGeneration: number): Reading {
+  function read(query: Query, expectedGeneration: number, pendingRead?: Promise<unknown>): Reading {
     const entry: Reading = { wanted: null, settled: Promise.resolve(null) };
-    entry.settled = client.invalidateQueries({ predicate: candidate => candidate === query })
+    entry.settled = (pendingRead ?? client.invalidateQueries({ predicate: candidate => candidate === query }))
       .catch(() => undefined)
       .then(() => {
         if (reading.get(query) !== entry) return null;
@@ -90,7 +92,13 @@ export function createResourceCoordinator(client: QueryClient) {
       const key = query.meta?.resourceKey;
       const version = failed || typeof key !== 'string' ? undefined : versions.get(key);
       if (current(query, version)) continue;
-      const started = reading.get(query);
+      // A slow model list can span the preview, the composer and a Worker start.
+      // Compare its own revision when it arrives, then follow it only if necessary.
+      let started = reading.get(query);
+      if (!started && query.meta?.shareInitialRead && query.state.data === undefined &&
+          query.state.fetchStatus === 'fetching' && query.promise && version?.revision != null) {
+        started = read(query, expectedGeneration, query.promise);
+      }
       if (!started) { changed.add(query); continue; }
       // That read can be older than this probe. The one read after it is not.
       started.wanted = version && version.revision !== null ? version : true;

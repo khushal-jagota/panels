@@ -1,3 +1,5 @@
+import { linkLabels } from "../markdownLinks";
+import { USER_REVIEW, USER_ANSWER } from "../../../../server/tickets/logic/status_presentation";
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -33,11 +35,11 @@ export function dockPreviewText(source: string | null | undefined): string | nul
 }
 
 type PaneRole = 'Worker' | 'Manager' | 'Chief';
-const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: 'Chief of Staff' };
+const ROLE_TITLES: Record<PaneRole, string> = { Worker: 'Worker', Manager: 'Manager', Chief: 'The Boss' };
 /** Who the opened conversation is with, for its top bar: the owner's own name for it when the
  * page gave one, else the role the pane already knows. Never blank, never invented. */
 export function paneTitleFor(title: string | null | undefined, role: PaneRole): string {
-  return title?.trim() || ROLE_TITLES[role];
+  return linkLabels(title?.trim() || ROLE_TITLES[role]);
 }
 
 /** What went wrong last, if the last thing that happened went wrong: the newest turn ended
@@ -81,8 +83,7 @@ export type ConversationStateFacts = {
   activityUncertain: boolean;
   /** What the agent is doing now, as the server says it. Null while no one can say. */
   activity: ConversationActivity | null;
-  /** What the running turn asks the person for, in the ask's own words ("Needs your
-   *  approval"). One wording per state: the ask card, the dock's line and the sidebar. */
+  /** What the running turn asks the person for, in the ask's own words ("Needs User permission"). One wording per state: the ask card, the dock's line and the sidebar. */
   waitingFor?: AskWaitingFor;
   /** A decision on the page waits on the person, apart from the conversation. */
   waitingOnPage?: 'approval' | null;
@@ -103,13 +104,12 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.readOnly) return { state: 'read-only', text: 'Past conversation · read only', mark: null };
   if (facts.activityUncertain) return { state: 'offline', text: 'Machine offline', mark: 'dot' };
   if (facts.activity === 'waiting_for_you') return { state: 'waiting', text: waitingWords(facts.waitingFor ?? null), mark: 'dot' };
-  if (facts.waitingOnPage) return { state: 'waiting', text: waitingWords(facts.waitingOnPage), mark: 'dot' };
+  if (facts.waitingOnPage) return { state: 'waiting', text: USER_REVIEW, mark: 'dot' };
   if (facts.failure === 'turn_failed') return { state: 'failed', text: 'Turn failed', mark: 'alert' };
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
-  if (facts.activity === 'working') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
-  if (facts.activity === 'background') return { state: 'working', text: 'Working in the background', mark: 'spinner' };
+  if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
   if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: 'Setting up', mark: 'spinner' };
-  if (facts.interrupted) return { state: 'interrupted', text: 'Interrupted', mark: 'stop' };
+  if (facts.interrupted) return { state: 'interrupted', text: 'Stopped', mark: 'stop' };
   return { state: 'idle', text: '', mark: null };
 }
 
@@ -121,29 +121,24 @@ export function askWaitingFor(status: { pending_permission: unknown; pending_use
 
 /** The words for a conversation waiting on the person, the same words its ask card leads with. */
 export function waitingWords(kind: AskWaitingFor): string {
-  return kind === 'approval' ? 'Needs your approval'
-    : kind === 'answer' ? 'Needs your answer'
-    : 'Needs you';
+  return kind === 'approval' ? 'Needs User permission'
+    : kind === 'answer' ? USER_ANSWER
+    : 'Needs User input';
 }
 
-/** The states the opened pane's top bar says. Each state is said once, in one place: working
- * by the running turn's own line, waiting by the ask docked over the composer, a failure by its
- * callout or note in the thread, an interruption by its callout. The top bar says only what the
- * thread has no place for: a machine still being set up, or one Panels cannot read, and a past
- * conversation. */
-const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['setting-up', 'offline', 'read-only']);
+const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'setting-up', 'offline', 'read-only']);
 export type PaneHeadStatus = ConversationStateReading;
 export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | null {
-  const reading = conversationState(facts);
+  // The open thread draws the failure at the message or turn. Its clock still runs.
+  const reading = conversationState({ ...facts, waitingOnPage: null, failure: facts.activity === 'background' ? null : facts.failure });
   return HEAD_STATES.has(reading.state) ? reading : null;
 }
 
 /** The dock's status line says one of five things: the agent working, waiting on the person's
  * answer or approval, being set up, idle, or a machine Panels cannot read, which it says with
- * no motion and no clock. A proposal on the page and a failure each say themselves on the page
- * or in the transcript, so the line does not. */
+ * no motion and no clock. A failed send or turn can coexist with live background work. */
 export type DockStatus =
-  | { kind: 'working'; clock: string | null }
+  | { kind: 'working'; clock: string | null; failure?: string }
   | { kind: 'waiting'; waitingFor: AskWaitingFor; clock: null }
   | { kind: 'setting-up' | 'idle' | 'offline'; clock: null };
 export function dockStatusFrom(facts: {
@@ -152,7 +147,9 @@ export function dockStatusFrom(facts: {
   turnClock: string | null;
 }): DockStatus {
   if (facts.offline) return { kind: 'offline', clock: null };
-  const state = conversationState({ ...facts.conversation, waitingOnPage: null }).state;
+  const { state, text } = conversationState({ ...facts.conversation, waitingOnPage: null });
+  if ((state === 'failed' || state === 'undelivered') && facts.conversation.activity === 'background')
+    return { kind: 'working', clock: facts.turnClock, failure: text };
   if (state === 'waiting') return { kind: 'waiting', waitingFor: facts.conversation.waitingFor ?? null, clock: null };
   if (state === 'setting-up') return { kind: 'setting-up', clock: null };
   if (state === 'working') return { kind: 'working', clock: facts.turnClock };

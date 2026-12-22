@@ -32,7 +32,7 @@ describe('application presentation',()=>{
       expect(presentationFor(view)).toBe(first);
       expect(first.managersById.get('parent')?.tickets[0]).toBe(first.ticketsById.get('a'));
       expect(first.ticketsByParent.get('manager:parent')?.[0]).toBe(first.ticketsById.get('a'));
-      expect(first.ticketMastheadsById.get('a')?.project).toBe('Project');
+      expect(first.ticketMastheadsById.get('a')?.manager).toBe('Parent');
       expect(first.ticketMastheadsById.get('a')?.locale).toBe('external');
       const missingParent={...view,publication:{...view.publication,records:view.publication.records.filter(record=>record.kind!=='manager')}};
       expect(presentationFor(missingParent).ticketMastheadsById.has('a')).toBe(false);
@@ -46,6 +46,16 @@ describe('application presentation',()=>{
       expect(read.publication).toBe(view.publication);
       expect(presentationFor(read).tickets[0].conversation_signal?.message_for_owner).toBeUndefined();
       expect(presentationFor(read)).not.toBe(next);
+      // A receipt beats a stale sidebar read position but never hides a newer message.
+      const withMessage = (sequence: number) => knowledge.accept({...view.publication,
+        records: records.map(row => row.kind === 'conversation'
+          ? {...row, value: {...row.value, latest_owner_message_sequence: sequence}} : row)});
+      expect(presentationFor(withMessage(11)).tickets[0].awaiting_reply).toBe(true);
+      knowledge.loseRuntime();
+      const confirmed = knowledge.invalidateDurableFact('a-conversation','message_for_owner',11)!;
+      expect(presentationFor(confirmed).tickets[0].awaiting_reply).toBe(false);
+      expect(presentationFor(withMessage(11)).tickets[0].awaiting_reply).toBe(false);
+      expect(presentationFor(withMessage(12)).tickets[0].awaiting_reply).toBe(true);
       // Settled messages retain historical done/blocked Tickets, even when the
       // Ticket has no current conversation pointer and is absent from groups.
       const historicalRecords:NavigationRecord[]=[...records.map(record=>record.kind==='ticket' && !('integrity_error' in record.value)
@@ -85,7 +95,7 @@ describe('application presentation',()=>{
       expect(first.unreadConversationIdsByWindow.get('global-unread')).toEqual(new Set());
       expect(first.viewWindows[0].total).toBe(7);
       expect(first.viewWindows[0].next).toBe('more');
-      expect(first.ticketMastheadsById.get('a')?.project).toBe('Project');
+      expect(first.ticketMastheadsById.get('a')?.manager).toBe('Parent');
       expect(first.rawManagersById.get('parent')?.value.recap).toBe('Parent recap');
       const rail=buildWorkspaceRail(first.tickets,[...first.managers,...first.settledManagers]);
       expect(rail.settledItems.find(item=>item.id==='lean')).not.toHaveProperty('recap');

@@ -5,11 +5,14 @@
  * writers, or that a mounted Ticket pane reflects the canonical result.
  * Only the backend wire is scripted. No installed provider participates.
  */
+import { chooseLens } from './support/conversation.ts';
+import { keepHttpRequests } from './support/live_socket.ts';
 import { randomUUID } from 'node:crypto';
 import {
   expectResponse,
   WAIT_MS,
   agentHeaders,
+  bindConversation,
   captureSuccess,
   cli,
   expect,
@@ -47,7 +50,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await expect(page.locator('[data-conversation-ask-dock] [data-user-input-panel]')).toBeVisible({ timeout: WAIT_MS });
   await openConversationLayer(page);
   await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   await page.locator('[data-user-input-option="Composer"]').click();
   await page.locator('[data-user-input-option="Transcript"]').click();
   // The second question allows its own answer: written in the composer's reply line, sent with Send.
@@ -85,6 +88,7 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
     operation_id: submitted.postDataJSON().operation_id,
   }]);
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
+  await expect(page.locator('[data-conversation-user-input-answers]')).toBeVisible();
   expect(await page.locator('[data-conversation-user-input-answers]').innerText()).toContain(
     'Recorded event replay',
   );
@@ -92,12 +96,94 @@ test('test_agent_questions_survive_reload_submit_as_one_map_and_replay_answers',
   await page.reload();
   await page.waitForSelector('[data-conversation-rest-bar]', { timeout: WAIT_MS });
   await openConversationLayer(page);
-  await page.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(page, 'full');
   await page.waitForSelector('[data-conversation-user-input-state="answered"]', { timeout: WAIT_MS });
+  await expect(page.locator('[data-conversation-user-input-answers]')).toBeVisible();
   expect(await page.locator('[data-conversation-user-input-answers]').innerText()).toContain(
     'Recorded event replay',
   );
   await expect(page.locator('[data-user-input-panel]')).toHaveCount(0);
+});
+
+test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_composer', async ({ signalServer, newContext }) => {
+  // The composer and the question panel share one box, and the draft's words and uploads
+  // live in browser storage across a reload. Only a real browser on the real wire exercises both.
+  const server = signalServer;
+  const conversationId = 'e2e-ticket-listed-answer-draft';
+  const ticketId = await createTicketConversation(server, { conversationId, title: 'Keep the follow-up' });
+  const context = await newContext();
+  const page = await openTicketConversation(server, ticketId, context, '[data-conversation-input]');
+  const box = page.locator('[data-conversation-box]');
+  const input = box.locator('[data-conversation-input]');
+  const followUp = 'Also check the iPhone draft.';
+  const fileName = 'follow-up-notes.txt';
+  await input.fill(followUp);
+  await box.locator('[data-conversation-file-input]').setInputFiles({
+    name: fileName, mimeType: 'text/plain', buffer: Buffer.from('Notes that go with the follow-up.\n'),
+  });
+  // The file is whole and ready in the draft: named, with its size and no progress or failure.
+  const file = box.locator('.chat-att', { hasText: fileName });
+  const ready = async () => {
+    await expect(file).toHaveCount(1, { timeout: WAIT_MS });
+    await expect(file.locator('.chat-att-type')).toHaveText(/^\d+ B$/, { timeout: WAIT_MS });
+    await expect(file).not.toHaveClass(/failed/);
+  };
+  await ready();
+  await post(server, `/api/test/signals/${conversationId}/backend-news`, {
+    events: [{
+      kind: 'UserInputRequested',
+      values: { request: { request_id: 'listed-1', questions: [{
+        question_id: 'lane', header: 'Lane', question: 'Which lane goes first?',
+        options: [{ label: 'Web', description: 'The browser app' }, { label: 'Phone', description: 'The iPhone app' }],
+        multi_select: false, allow_other: false,
+      }] } },
+    }],
+  });
+  await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  const answered = page.waitForResponse(
+    (response) => response.url().endsWith('/user-input-answers') && response.request().method() === 'POST',
+  );
+  await page.locator('[data-user-input-option="Web"]').click();
+  const response = await answered;
+  // The listed answer goes alone: the follow-up's file is not part of it.
+  expect(response.request().postDataJSON().answers).toEqual({ lane: { answers: ['Web'] } });
+  expect(await response.json()).toEqual({ fate: 'applied' });
+  await expect(page.locator('[data-user-input-panel]')).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  await ready();
+  await captureSuccess(page, 'listed-answer-keeps-follow-up.png');
+  await page.reload();
+  await openConversationLayer(page);
+  await expect(input).toHaveValue(followUp, { timeout: WAIT_MS });
+  await ready();
+  await captureSuccess(page, 'listed-answer-keeps-follow-up-after-reload.png');
+
+  // A question that also takes typed answers offers the follow-up as its answer. A listed
+  // choice still sends only the choice, and the follow-up's words and file stay in the box.
+  await post(server, `/api/test/signals/${conversationId}/backend-news`, {
+    events: [{
+      kind: 'UserInputRequested',
+      values: { request: { request_id: 'typed-1', questions: [{
+        question_id: 'order', header: 'Order', question: 'Which part ships first?',
+        options: [{ label: 'Words', description: 'The text fix' }, { label: 'Files', description: 'The file fix' }],
+        multi_select: false, allow_other: true,
+      }] } },
+    }],
+  });
+  await page.waitForSelector('[data-user-input-panel]', { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  const choiceAnswered = page.waitForResponse(
+    (response) => response.url().endsWith('/user-input-answers') && response.request().method() === 'POST',
+  );
+  await page.locator('[data-user-input-option="Words"]').click();
+  const choiceResponse = await choiceAnswered;
+  expect(choiceResponse.request().postDataJSON().answers).toEqual({ order: { answers: ['Words'] } });
+  expect(await choiceResponse.json()).toEqual({ fate: 'applied' });
+  await expect(page.locator('[data-user-input-panel]')).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  await ready();
+  await captureSuccess(page, 'typed-question-choice-keeps-follow-up.png');
 });
 
 test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServer, newContext }) => {
@@ -118,6 +204,7 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   expect(held.map((row: JsonObject) => row.text)).toEqual(['queued message 1', 'queued message 2']);
   const [discardId, promoteId] = held.map((row: JsonObject) => row.held_prompt_id);
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openTicketConversation(server, ticketId, context, '[data-conversation-held-stack] [data-conversation-held-row]');
   const queue = page.locator('[data-conversation-held-stack]');
   await expect(queue.locator('[data-conversation-held-row]')).toHaveCount(2);
@@ -126,6 +213,11 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
     (response) =>
       response.url().endsWith(`/held-prompts/${discardId}`) && response.request().method() === 'DELETE',
   );
+  // The message must win over the conversation and the page. Escape leaves the inline controls usable.
+  await queue.locator('[data-conversation-held-row]').filter({ hasText: 'queued message 1' }).click({ button: 'right' });
+  await expect(queue.locator(`[data-conversation-held-menu] [data-conversation-held-discard="${discardId}"]`)).toBeVisible();
+  await expect(page.locator('[data-page-actions-menu], [data-conversation-options-menu]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   // A queued line carries its own actions.
   const discardControl = page.locator(`[data-conversation-held-discard="${discardId}"]`);
   await discardControl.click();
@@ -190,16 +282,17 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
       const pending = transcript.locator('[data-conversation-outgoing]').filter({ hasText: words });
       await expect(pending).toBeVisible();
       await expect(queue).toHaveCount(0);
-      // Until the send answers, the box holds the words greyed and takes no keys.
-      await expect(field).toHaveValue(words);
-      await expect(field).toBeDisabled();
+      // The ledger owns the send before the request reaches home.
+      await expect(field).toHaveValue('');
+      await expect(field).toBeEnabled();
+      await field.fill('The next draft');
       await captureSuccess(page, `ticket-${mode === 'queue' ? 'idle-send' : mode}.png`);
     } finally {
       release.resolve();
     }
-    await expect(field).toHaveValue('');
-    await expect(field).toBeEnabled();
     const answered = await response;
+    await expect(field).toHaveValue('The next draft');
+    await expect(field).toBeEnabled();
     const messageId = answered.request().postDataJSON().sender_message_id;
     expect(await answered.json()).toMatchObject({ conversation_id: conversationId, fate: 'accepted', message_id: messageId });
     await expect.poll(async () => {
@@ -218,9 +311,11 @@ test('test_canonical_queue_writes_refresh_the_mounted_pane', async ({ signalServ
   // A refused send gives its words back to the box, with the reason under it.
   await expect(field).toHaveValue(failed);
   await expect(field).toBeEnabled();
-  await expect(page.locator('[data-conversation-error]')).toHaveText('Not delivered. The agent did not receive it.');
+  await expect(page.locator('[data-conversation-error]')).toHaveText('Not delivered. The backend did not receive it.');
   await expect(transcript.locator('[data-conversation-outgoing]').filter({ hasText: failed })).toHaveCount(0);
   await captureSuccess(page, 'ticket-failed-send.png');
+  await field.fill('Edited after refusal');
+  await expect(field).toHaveValue('Edited after refusal');
 });
 
 test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire', async ({
@@ -342,8 +437,8 @@ test('test_private_credential_save_survives_reload_and_reaches_the_actual_wire',
   await openConversationLayer(page);
   await expect(card).toHaveAttribute('data-credential-state', 'saved', { timeout: WAIT_MS });
   await expect(card.locator('input')).toHaveCount(0);
-  // The record is one system line: "<provider> API key · <name> · Saved".
-  await expect(card.locator('[data-credential-record]')).toHaveText(/ · Saved$/, { timeout: WAIT_MS });
+  // The record is one row: "API key saved" and the provider.
+  await expect(card.locator('[data-credential-record]')).toContainText('API key saved', { timeout: WAIT_MS });
   await captureSuccess(page, 'credential-request-connected-saved.png');
 });
 
@@ -412,11 +507,16 @@ test('test_queued_send_survives_a_reload_once_in_the_tray_then_once_in_the_threa
 // The dock row works both ways: a click on its empty space opens the closed conversation and
 // closes the open one, and its options are in the page's ••• menu. Where a click lands in the
 // row, past Focus / Full, is real hit-testing in the full layout, which only a browser has.
+// The menu's Earlier conversations reads the Ticket's real history from the server, and only
+// the Ticket page can name the Ticket as that history's owner.
 test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_page_menu', async ({
   signalServer,
   newContext,
 }) => {
-  const ticketId = await createTicketConversation(signalServer, { conversationId: 'e2e-ticket-row-close', title: 'Close from the row' });
+  const earlierId = 'e2e-ticket-row-close-earlier';
+  const ticketId = await createTicketConversation(signalServer, { conversationId: earlierId, title: 'Close from the row' });
+  await post(signalServer, '/api/test/signals/e2e-ticket-row-close/start');
+  await bindConversation(signalServer, 'ticket', ticketId, 'e2e-ticket-row-close');
   const page = await openTicketConversation(signalServer, ticketId, await newContext(), '[data-conversation-input]');
   const opened = page.locator('[data-conversation-pane][data-conversation-state="opened"]');
   const row = page.locator('[data-conversation-rest-bar]');
@@ -430,16 +530,37 @@ test('test_the_dock_row_closes_the_open_conversation_and_its_options_are_in_the_
   await expect(newConversation).toHaveText('Confirm — this ends the current one');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
-  // The top line is not the conversation's row.
-  await page.locator('[data-stage-top-line] [data-page-facts]').click();
+  // The Ticket type is plain text. The adjacent owner name is a link.
+  const facts = page.locator('[data-stage-top-line] [data-page-facts]');
+  await facts.getByText('Coding', { exact: true }).click();
+  await expect(page.locator(`[data-screen="ticket"][data-ticket-id="${ticketId}"]`)).toBeVisible();
   await expect(opened).toHaveCount(1);
 
   // Focus / Full keeps its own job; the row's empty space closes, and the same place opens again.
-  await row.locator('[data-conversation-lens-choice="full"]').click();
+  await chooseLens(row, 'full');
   await expect(page.locator('[data-conversation-pane][data-conversation-lens="full"]')).toHaveCount(1);
   await expect(opened).toHaveCount(1);
   await row.click({ position: { x: 8, y: 16 } });
   await expect(opened).toHaveCount(0);
   await row.click({ position: { x: 8, y: 16 } });
   await expect(opened).toHaveCount(1);
+
+  // Earlier conversations opens the Ticket's earlier conversation read-only, and leads back.
+  const readOnly = page.locator('[data-conversation-read-only-notice]');
+  const pickFromHistory = async (value: string) => {
+    await page.locator('[data-stage-top-line] [data-page-actions]').click();
+    await page.locator('[data-page-action="conversation-history"]').click();
+    await page.locator(`[data-history-picker] [data-listbox-picker-value="${value}"]`).click();
+  };
+  await pickFromHistory(earlierId);
+  await expect(readOnly).toHaveCount(1, { timeout: WAIT_MS });
+  await expect(page.locator('[data-conversation-input]')).toHaveCount(0);
+  await captureSuccess(page, 'ticket-earlier-conversation.png');
+  await pickFromHistory('__current__');
+  await expect(readOnly).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(page.locator('[data-conversation-input]')).toHaveCount(1);
+
+  // The owner link leaves the Ticket for the Chief's page.
+  await facts.getByRole('link', { name: 'The Boss', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'The Boss', level: 1, exact: true })).toBeVisible();
 });

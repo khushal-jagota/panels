@@ -1,3 +1,4 @@
+import type { ReviewChoices } from "../../../server/tickets/logic/review_choices.ts";
 import type { LaunchConfiguration } from "../../../server/drivers/core/launch_configuration.ts";
 import type { ConversationSignal } from "./conversationSignal";
 import type { UnresolvedDecisionFeedback } from "./ticketWorkspace/contracts";
@@ -34,6 +35,9 @@ export type ListPageFacts = {
 
 export type ManagerSummary = WorkAttention & {
   settled?: boolean;
+  /** Unix seconds, while the Manager is archived. */
+  archived_at?: number | null;
+  ticket_needs?: Record<string, number>;
   id: string;
   title: string;
   project_id: string;
@@ -114,6 +118,7 @@ export type WorkerTypeRecordStage = {
   is_terminal: boolean;
   ownership_mode: StageOwnershipMode | null;
   instructions?: string;
+  review_questions?: string[];
   /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */
   command?: CommandStageDeclaration;
 };
@@ -208,7 +213,7 @@ export type TicketFieldApproval = {
   display_label: string;
 };
 
-export type TicketDetail = LaunchConfiguration<string, string | null> & {
+export type TicketDetail = Partial<ReviewChoices> & LaunchConfiguration<string, string | null> & {
   /** Missing in an older decoded body means unobserved, never compatible. */
   machine_id?: string;
   locale?: import("./ticketMachines").TicketLocale;
@@ -222,6 +227,7 @@ export type TicketDetail = LaunchConfiguration<string, string | null> & {
   workflow?: import("./lifecycle").WorkflowManifest;
   employee_configuration_editable: boolean;
   stage: string;
+  stage_reviewers?: Record<string,Principal|null>;
   ceiling: string;
   ceiling_holder: Principal;
   deadline?: string | null;
@@ -285,6 +291,7 @@ export type ManagerWorkspaceTicket = WorkAttention & {
 };
 
 export type ManagerWorkspace = ManagerSummary & {
+  previous_manager_id?: string;
   conversation_signal?: ConversationSignal;
   goal: string;
   recap: string;
@@ -319,6 +326,8 @@ export type BoardManager = {
   updated_at: number;
   conversation_signal?: ConversationSignal;
   settled?: boolean;
+  /** Unix seconds, while the Manager is archived. */
+  archived_at?: number | null;
   project_id?: string;
   project?: string;
   id: string;
@@ -402,6 +411,8 @@ export type WorkspaceMessageConversation = {
 
 /** Exact detail-only reply, independent of shared navigation facts. */
 export type ManagerWorkspaceContent = Pick<ManagerWorkspace, "goal" | "recap"> & {
+  id?: string;
+  previous_manager_id?: string;
   recap_updated_at: number | null;
   recap_requested_at: number | null;
   machine_id: string;

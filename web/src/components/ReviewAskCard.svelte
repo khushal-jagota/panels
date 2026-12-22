@@ -1,4 +1,7 @@
 <script lang="ts">
+  import LinkedText from "./LinkedText.svelte";
+  import { linkLabels } from "../lib/markdownLinks";
+  import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
   /** A question, permission ask or key request that waits on the owner, answered from Review.
    *
    * The ask itself is read from the conversation, as the conversation page reads it, and the
@@ -11,7 +14,6 @@
    */
   import { onMount, untrack, type Snippet } from "svelte";
   import Button from "./Button.svelte";
-  import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import ClampedText from "./ClampedText.svelte";
@@ -29,8 +31,9 @@
   import type { ReviewAskItem } from "../lib/types";
   import { machineName } from "../lib/ticketMachines";
   import { queries } from "../lib/queryCatalogue";
-  import { holdDeckWhile } from "../lib/review/deckHold.svelte";
   import { selectedRecap } from "../lib/navigation/views/recap.svelte";
+  import { queryClient } from "../lib/queryClient";
+  import { reviewQuestion } from "../lib/review/prepare";
   import { reviewAskHref } from "../lib/review/asks";
   import {
     answerPermissionAsk,
@@ -39,14 +42,20 @@
     type ConversationView,
     type UserInputAnswers
   } from "../lib/conversation/wire";
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { executorAnswerAvailable, executorAnswerSentence } from "../lib/conversation/executorEvidence";
   import { readableConversationDetail } from "../lib/conversation/conversationDetail";
   import {
     completeUserInputAnswers,
     pendingAnswerAttachments,
     emptyUserInputDraft,
+    finishUserInputDraft,
+    recallUserInputDraft,
+    rememberUserInputDraft,
+    withOwnAnswer,
     toggleUserInputChoice,
     userInputAnswerFor,
+    type SavedUserInputDraft,
     type UserInputDraft
   } from "../lib/conversation/userInput";
 
@@ -72,6 +81,7 @@
   const destinationName = $derived(machineName(undefined, view?.machine_id, machines.data?.machines));
   const displayedNote = $derived(noteSaved ? executorAnswerSentence("saved", destinationName) : note);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
+  let savedDraft: SavedUserInputDraft | null = null;
   let draftRequestId = $state("");
   let attachmentDrafts = $state<Record<string, { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[]; busy: boolean }>>({});
   let attachmentReadBusy = $derived(Object.values(attachmentDrafts).some((value) => value.busy));
@@ -87,14 +97,11 @@
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === "chief" && !embedded }));
   const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
   let recap = $derived(item.owner_kind === "chief" ? chief.data?.recap ?? "" : recapBody.body ?? item.recap);
-  // The card arrives once its question has loaded, so it does not grow after it is shown.
-  holdDeckWhile(() => !loaded && !error);
-  holdDeckWhile(() => embedded ? false : item.owner_kind === "chief" ? chief.isPending : Boolean(item.recap_reference) && recapBody.body === undefined && recapBody.error === null);
 
   let permission = $derived(view?.pending_permission_ask ?? null);
   let userInput = $derived(view?.pending_user_input ?? null);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
-  let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Chief");
+  let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
   let available = $derived(
     permission
       ? executorAnswerAvailable(view, "permission", permission.ask_id)
@@ -108,18 +115,29 @@
     const active = busy || attachmentReadBusy;
     untrack(() => onBusy?.(active, conversationId));
   });
+  function editAnswer(next: UserInputDraft, step: number): void {
+    if (!userInput) return;
+    draft = next;
+    // Open the conversation at the question just edited. Keep its saved file references.
+    rememberUserInputDraft(conversationId, {
+      requestId: draftRequestId, step, draft, inheritedText: savedDraft?.inheritedText,
+      attachmentsByQuestion: savedDraft?.attachmentsByQuestion ?? {}
+    });
+  }
   function prepareQuestionDraft(next: ConversationView): void {
     const id = next.pending_user_input?.request_id ?? "";
     if (id === draftRequestId) return;
     releaseAttachments();
     draftRequestId = id;
-    draft = emptyUserInputDraft();
-    attachmentDrafts = Object.fromEntries((next.pending_user_input?.questions ?? []).map((question) => [question.question_id, { images: [], files: [], uploads: [], busy: false }]));
+    const questions = next.pending_user_input?.questions ?? [];
+    savedDraft = id ? recallUserInputDraft(conversationId, { requestId: id, questions }) : null;
+    draft = savedDraft?.draft ?? emptyUserInputDraft();
+    attachmentDrafts = Object.fromEntries(questions.map((question) => [question.question_id, { images: [], files: [], uploads: [], busy: false }]));
   }
 
-  async function load(): Promise<void> {
+  async function load(initial = false): Promise<void> {
     try {
-      const read = await readConversation(conversationId);
+      const read = initial ? await queryClient.fetchQuery(reviewQuestion(item)) : await readConversation(conversationId);
       if (destroyed) return;
       // Install each entry before its field can publish default upload/read state.
       prepareQuestionDraft(read);
@@ -131,7 +149,7 @@
     }
   }
   onMount(() => {
-    void load();
+    void load(true);
     return () => { destroyed = true; for (const entry of Object.values(attachmentDrafts)) releasePendingImages(entry.images); };
   });
 
@@ -151,16 +169,22 @@
     const ask = permission;
     if (!ask || busy || !available || answered === ask.ask_id) return;
     busy = true;
+    error = null;
     note = null;
     noteSaved = false;
     try {
+      const pressedIn = conversationId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      // An answer that waited goes only to the ask it was pressed on, and only while this card shows it.
+      if (destroyed || conversationId !== pressedIn || permission?.ask_id !== ask.ask_id) return;
       const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
       if (fate !== "refused") answered = ask.ask_id;
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
       // The card leaves when the conversation is read again. Review waits for that only
       // a short, limited time.
+      if (fate === "refused") return;
       await withinScreenWait(load());
-      if (fate !== "refused") resolveIfClosed();
+      resolveIfClosed();
     } catch (problem) {
       error = problem;
     } finally {
@@ -171,15 +195,24 @@
     const request = userInput;
     if (!request || !answers || busy || attachmentReadBusy || !available || answered === request.request_id) return;
     busy = true;
+    error = null;
     note = null;
     noteSaved = false;
     try {
-      const { fate } = await answerUserInput(conversationId, request.request_id, answers);
+      const pressedIn = conversationId;
+      const submitted = answers;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      // Answers that waited go only to the question they were given for, and only while this card shows it.
+      if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
+      const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
+      const { fate } = await answerUserInput(conversationId, request.request_id, submitted);
       if (fate !== "refused") answered = request.request_id;
-      note = sentence(fate, "The backend did not take those answers. You can try again.");
-      if (fate !== "refused") releaseAttachments();
+      note = sentence(fate, "The backend did not take those answers. Try again.");
+      if (fate === "refused") return;
+      finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, submitted, key);
+      releaseAttachments();
       await withinScreenWait(load());
-      if (fate !== "refused") resolveIfClosed();
+      resolveIfClosed();
     } catch (problem) {
       error = problem;
     } finally {
@@ -190,14 +223,9 @@
 
 <div data-review-ask-card data-review-item-type="ask" data-conversation-id={conversationId}>
   {#if !embedded}
-    <ReviewTopLine card>
-      {#snippet controls()}
-        <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewAskHref(item)}>Open conversation</Button>
-        <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy} onclick={onSkip}>Skip</Button>
-      {/snippet}
-    </ReviewTopLine>
+    <ReviewTopLine card={{ item, href: reviewAskHref(item), onSkip, skipDisabled: busy }} />
     <div class="review-page-head">
-      <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
+      <h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1>
       {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap} /></ClampedText>{/if}
       <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id} /></div>
     </div>
@@ -207,26 +235,26 @@
       <section class="ask" data-review-card data-review-ask={permission ? "permission" : "question"} data-artifact-origin={`ask:${conversationId}`} class:ask--alone={!embedded}>
         <div class="ask-line"><h2>{permission ? "Permission" : "Question"}</h2><span class="ask-sep" aria-hidden="true">·</span><span>From {from}</span></div>
         {#if permission}
-          <p class="ask-lead">{permission.title}</p>
+          <p class="ask-lead"><LinkedText text={permission.title} /></p>
           {#if detail}<pre class="ask-detail" data-review-ask-detail>{detail}</pre>{/if}
           <div class="ask-actions">
             {#each permission.options as option (option.option_id)}
-              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available} onclick={() => void answerPermission(option.option_id)}>{option.label}</Button>
+              <Button variant="secondary" data-review-ask-option={option.option_id} disabled={busy || !available} onclick={() => void answerPermission(option.option_id)}>{linkLabels(option.label)}</Button>
             {/each}
           </div>
         {:else if userInput}
-          {#each userInput.questions as question (question.question_id)}
+          {#each userInput.questions as question, step (question.question_id)}
             <div class="ask-question" data-review-ask-question={question.question_id}>
-              {#if question.header}<div class="ask-header">{question.header}</div>{/if}
-              <p class="ask-lead">{question.question}</p>
+              {#if question.header}<div class="ask-header">{linkLabels(question.header)}</div>{/if}
+              <p class="ask-lead"><LinkedText text={question.question} /></p>
               {#if question.options.length}
                 <div class="ask-choices" role="group" aria-label="Answers">
                   {#each question.options as option, index (option.label)}
                     <button type="button" class="ask-choice" data-review-ask-choice={option.label}
                       aria-pressed={(draft.selected[question.question_id] ?? []).includes(option.label)}
                       disabled={busy || !available}
-                      onclick={() => { draft = toggleUserInputChoice(draft, question, option.label); }}>
-                      <span class="ask-choice-text"><span>{option.label}</span>{#if option.description}<span class="ask-choice-description">{option.description}</span>{/if}</span>
+                      onclick={() => { editAnswer(toggleUserInputChoice(draft, question, option.label), step); }}>
+                      <span class="ask-choice-text"><span>{linkLabels(option.label)}</span>{#if option.description}<span class="ask-choice-description">{linkLabels(option.description)}</span>{/if}</span>
                       <span class="ask-number" aria-hidden="true">{index + 1}</span>
                     </button>
                   {/each}
@@ -246,15 +274,10 @@
                     onError={(problem) => { error = problem; }}
                     bind:value={
                       () => draft.other[question.question_id] ?? "",
-                      (text) => {
-                        draft = {
-                          selected: question.multi_select ? draft.selected : { ...draft.selected, [question.question_id]: [] },
-                          other: { ...draft.other, [question.question_id]: text }
-                        };
-                      }
+                      (text) => editAnswer(withOwnAnswer(draft, question, text), step)
                     }
-                    placeholder={question.options.length ? "Or answer in your own words…" : "Type your answer…"}
-                    label="Your answer"
+                    placeholder={question.options.length ? "Or type an answer…" : "Type an answer…"}
+                    label="User answer"
                     disabled={busy || !available}
                     inputAttributes={{ "data-review-ask-own-words": question.question_id }} />
                 </div>
@@ -275,13 +298,13 @@
       <!-- The form the conversation shows, with its own plane. Saving or declining it settles the
            request, and the card leaves when the queue no longer holds it. -->
       <div class="ask-credential" data-review-card data-review-ask="credential" data-review-key-request class:ask--alone={!embedded}>
-        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${item.title}`} />
+        <ConversationCredentialRequestCard request={credentialRequest} requester={`From ${linkLabels(item.title)}`} />
       </div>
     {:else if error}
       <ErrorLine {error} />
       <div class="ask-actions"><Button variant="secondary" onclick={() => void load()}>Retry</Button></div>
     {:else}
-      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} waits on you. Open the conversation to see what it asks.</p>
+      <p class="ask-note" data-review-ask-unshown>{from[0].toUpperCase() + from.slice(1)} needs User input. Open the conversation to see what it asks.</p>
     {/if}
   </SkeletonRegion>
   {#if !embedded}{@render footer?.()}{/if}
@@ -297,7 +320,8 @@
   .ask-line { display:flex; align-items:center; flex-wrap:wrap; min-height:20px; color:var(--tone-secondary); font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; }
   h2 { margin:0; font:inherit; letter-spacing:0; color:inherit; }
   .ask-sep { padding-inline:var(--space-2); color:var(--tone-tertiary); }
-  .ask-lead { max-width:var(--page-prose-measure); margin:var(--space-2) 0 0; color:var(--tone-primary); font-size:var(--type-body); line-height:var(--leading-body); overflow-wrap:anywhere; }
+  /* The question fills the card, as the proposal text does (owner's choice). */
+  .ask-lead { margin:var(--space-2) 0 0; color:var(--tone-primary); font-size:var(--type-body); line-height:var(--leading-body); overflow-wrap:anywhere; }
   .ask-header { margin-top:var(--space-4); color:var(--tone-tertiary); font-size:var(--type-small); }
   .ask-question + .ask-question { margin-top:var(--space-4); }
   .ask-detail { margin:var(--space-3) 0 0; max-height:calc(var(--type-xs) * 12); overflow:auto; color:var(--tone-secondary); font-family:var(--font-mono); font-size:var(--type-xs); white-space:pre-wrap; overflow-wrap:anywhere; }

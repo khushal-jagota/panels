@@ -363,7 +363,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
   const launches = vi.fn();
   const owned = await owned_server({
     node_schema_steps_pending: () => true,
-    // The first press stages its copy. The second meets a failed integrity check.
+    // The first offer starts one copy. The retry meets a copy failure.
     stage_snapshot: async (_database, backup_directory) => {
       // The copy fails the way the release command reports it: with the child's stack trace.
       if (staged_copies.length)
@@ -374,6 +374,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
         );
       const staged = join(backup_directory, '.backup-staged-scripted');
       mkdirSync(staged, { recursive: true });
+      writeFileSync(join(staged, 'database.sqlite'), 'provisional');
       staged_copies.push(staged);
       return staged;
     },
@@ -396,6 +397,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     const child = owned.registry.child(delivery.conversation_id);
     expect(owned.context.core!.workspace_activity()).toBe('busy');
     await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
+    await vi.waitFor(() => expect(staged_copies).toHaveLength(1));
     if (!update_instance) throw new Error('Actual update service did not start');
     const mac_context = owned.mac_contexts[0]!;
     expect({
@@ -418,9 +420,22 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       live: true,
     });
     // The card names the running work, and the press carries no confirmation.
-    expect((await owned.status()).detail).toContain('Panels resumes it afterwards');
-    const install = await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) });
+    expect((await owned.status()).detail).toContain('Regular Staff resumes it afterwards');
+    // Risk: a press from another device reaches no Mac app. The route records the device that
+    // pressed, and the status carries that confirmation to every Mac app.
+    const iphone = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816', build: 999_999 };
+    const install = await fetch(owned.server.address + '/api/updates/install', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-panels-client': JSON.stringify(iphone) },
+      body: JSON.stringify({ app_sha: 'b'.repeat(40) }),
+    });
     expect(install.status).toBe(200);
+    const pressed_by = { kind: 'ios', device_id: 'owner-iphone', version: '0.0.3816' };
+    expect((await install.json()).attempt.confirmation).toMatchObject({
+      client: pressed_by,
+      mac: true,
+    });
+    expect((await owned.status()).attempt.confirmation.client).toEqual(pressed_by);
     await reached(launch_entered.promise, 'installer launch while work runs', attempt);
     // The turn still runs. The update did not stop it or wait for it.
     expect(owned.context.core!.runtime_turn(delivery.conversation_id)).not.toBeNull();
@@ -447,7 +462,8 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
     launch.reject(new Error('scripted installer did not start'));
     await vi.waitFor(async () => expect((await owned.status()).attempt.state).toBe('failed'));
     expect(attempt().steps.failure_reported).toBeTypeOf('string');
-    // The installer never claimed the attempt, so its staged copy is gone.
+    // The attempt reports failure before the launch task removes its staged copy.
+    await update_instance.settled();
     expect(existsSync(staged_copies[0]!)).toBe(false);
     const created = await owned.post('/api/projects', {
       name: 'work after failed update',
@@ -475,7 +491,7 @@ test('a press installs at once while work runs, refuses HTTP writes behind the t
       }),
     );
     expect(attempt().detail).toBe(
-      'The database snapshot failed its check before Panels stopped, so nothing changed. The server log has the details.',
+      'The database snapshot failed its check before Regular Staff stopped, so nothing changed. The server log has the details.',
     );
     expect(logged.mock.calls.flat().map(String).join('\n')).toContain(
       'at async stage_database_copy',
@@ -999,6 +1015,8 @@ test('a stuck queued send times out, the installer starts, and the next home del
   const launch = vi.fn(async () => {});
   const owned = await owned_server({ launch }, { worker_readiness: false });
   const message = 'stuck-accepted-message';
+  const expiration = new AbortController();
+  const pending = deferred<void>();
   try {
     await vi.waitFor(async () => expect((await owned.status()).state).toBe('available'));
     const first = await (await owned.send('running before update')).json();
@@ -1007,15 +1025,28 @@ test('a stuck queued send times out, the installer starts, and the next home del
     const queued = await (await owned.send(message)).json();
     expect(queued.fate).toBe('accepted');
     expect(await owned.outcome(message)).toMatchObject({ outcome: 'pending' });
-    const pressed = performance.now();
+    const core = owned.context.core!;
+    const hasPending = core.has_pending_update_sends.bind(core);
+    vi.spyOn(core, 'has_pending_update_sends').mockImplementation(() => {
+      const held = hasPending();
+      if (held) pending.resolve();
+      return held;
+    });
+    const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const deadline = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((milliseconds) =>
+        milliseconds === 30_000 ? expiration.signal : nativeTimeout(milliseconds),
+      );
     expect((await owned.post('/api/updates/install', { app_sha: 'b'.repeat(40) })).status).toBe(
       200,
     );
-    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce(), {
-      timeout: 35000,
-      interval: 100,
-    });
-    expect(performance.now() - pressed).toBeGreaterThanOrEqual(30000);
+    await reached(pending.promise, 'installer waiting for the stuck send');
+    expect(deadline).toHaveBeenCalledWith(30_000);
+    deadline.mockRestore();
+    expect(launch).not.toHaveBeenCalled();
+    expiration.abort();
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
     expect((await owned.status()).attempt.state).toBe('installing');
     expect((await owned.send('new send during cutover')).status).toBe(503);
     await owned.server.close({ deadline: performance.now() / 1000 + 5 });
@@ -1046,4 +1077,4 @@ test('a stuck queued send times out, the installer starts, and the next home del
   } finally {
     await owned.close();
   }
-}, 45000);
+}, 15000);

@@ -4,7 +4,7 @@ import type { TicketDetail } from './types';
 import type { WorkflowManifest } from './lifecycle';
 import { buildLifecycle, ticketStageVisualStateFor, type Lifecycle } from './lifecycle';
 import { navigationKnownBoolean, navigationConversationSignal } from './navigation/presentation';
-import type { TicketPresentation } from '../../../server/tickets/logic/status_presentation';
+import { currentStageLabel, stageMarkerStatus, type TicketPresentation } from '../../../server/tickets/logic/status_presentation';
 import type { FieldStageVisualState } from './ui';
 
 export type TicketSection = {
@@ -59,32 +59,14 @@ export function ticketSectionFacts(section:TicketSection,view:EffectiveNavigatio
   };
 }
 
-export function ticketSectionHeading(section:TicketSection,view:EffectiveNavigationView | null | undefined):string {
+export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNavigationView | null | undefined):string {
   const row=section.record.value,facts=ticketSectionFacts(section,view);
-  switch(facts.group) {
-    case 'awaiting_approval': case 'status_awaiting_approval': return 'Waiting at';
-    case 'blocked': return 'Blocked on';
-    case 'errored': return 'Error working on';
-    case 'assigned': return 'Your step:';
-  }
-  return row.stage==='needs_brief' ? 'Waiting for'
-    : facts.agent_state==='setting_up' ? 'Setting up'
-    : facts.agent_state==='running_command' ? 'Running command for'
-    : facts.agent_state==='working' ? 'Currently working on'
-    : facts.group==='agent' || row.gating_field==='consequences' ? 'At' : 'Waiting at';
+  return currentStageLabel(facts,row.is_backlogged);
 }
 
-export function ticketSectionRunLabel(section:TicketSection,view:EffectiveNavigationView | null | undefined):string | null {
-  const group=ticketSectionFacts(section,view).group;
-  return group==='awaiting_approval' ? 'Awaiting approval' : group==='assigned' ? "You're on it" : null;
-}
-
-const MARKER_STATUS:Partial<Record<TicketPresentation['group'],string>>={
-  awaiting_approval:'awaiting_approval',status_awaiting_approval:'awaiting_approval',assigned:'assigned',errored:'errored',agent:'agent_owned',
-};
 /** The stage marker shows the same group as the heading. */
 export function ticketSectionFieldState(section:TicketSection,view:EffectiveNavigationView | null | undefined,field:string):FieldStageVisualState {
   const row=section.record.value,group=ticketSectionFacts(section,view).group;
-  return ticketStageVisualStateFor(section.lifecycle,{ticketStage:row.stage,ticketStatus:MARKER_STATUS[group] ?? row.ticket_status,fieldName:field,
+  return ticketStageVisualStateFor(section.lifecycle,{ticketStage:row.stage,ticketStatus:stageMarkerStatus(group,row.ticket_status),fieldName:field,
     fieldHasProposal:row.proposal_field===field && group!=='blocked'});
 }

@@ -1,99 +1,306 @@
 import SwiftUI
 
+private typealias Palette = PanelsTheme.Web
+
+private extension PanelsTheme.Web {
+    static let tile = Color(dark: 0x222222, light: 0xf1e4d4)
+    static let iconFill = Color(dark: 0x262626, light: 0xecdecd)
+    // Over a dark scrim on a photo in both appearances.
+    static let ringTrack = Color(hex: 0x4a4a4a)
+    static let ringHead = Color(hex: 0xd9d9d9)
+}
+
 struct ShareSheetView: View {
     @Bindable var model: ShareModel
     let cancel: () -> Void
-    /// The app's accent, PanelsTheme.accent.
-    private let accent = Color(red: 0x9a / 255, green: 0xad / 255, blue: 0xd2 / 255)
+    @FocusState private var noteFocused: Bool
 
     var body: some View {
         NavigationStack {
             Group {
-                if model.client == nil {
-                    ContentUnavailableView("Open Panels first", systemImage: "iphone",
-                        description: Text("Open the Panels app once and connect to your home. Then share again."))
-                } else {
-                    form
-                }
+                if model.client == nil { notSetUp } else { sheet }
             }
-            .navigationTitle("Panels")
+            .background(Palette.surface.ignoresSafeArea())
+            .navigationTitle("Regular Staff")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
-                if model.client != nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        if model.phase == .sending { ProgressView() }
-                        else {
-                            Button(isFailed ? "Try Again" : "Send") { Task { await model.send() } }
-                                .bold().disabled(!model.canSend)
-                        }
-                    }
-                }
-            }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { closeButton } }
         }
-        .tint(accent)
-        .preferredColorScheme(.dark)
+        .tint(Palette.accent)
     }
 
-    private var isFailed: Bool { if case .failed = model.phase { true } else { false } }
-
-    private var form: some View {
-        Form {
-            if case .failed(let reason) = model.phase {
-                Section { Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
-            }
-            Section {
-                TextField("Add a message", text: $model.message, axis: .vertical)
-                    .lineLimit(1...6)
-                if model.phase == .preparing {
-                    HStack { ProgressView(); Text("Preparing").foregroundStyle(.secondary) }
-                }
-                ForEach(model.items) { item in row(item) }
-            }
-            Section {
-                destination("Chief", subtitle: nil, .chief)
-                ForEach(model.managers) { manager in
-                    destination(manager.title, subtitle: manager.project, .manager(manager))
-                }
-            } header: { Text("Send to") } footer: {
-                if let managersError = model.managersError { Text(managersError) }
-            }
+    @ViewBuilder private var closeButton: some View {
+        if #available(iOS 26, *) {
+            Button(role: .close, action: cancel)
+        } else {
+            Button(action: cancel) { Image(systemName: "xmark") }.accessibilityLabel("Close")
         }
-        .disabled(model.phase == .sending)
     }
 
-    private func row(_ item: ShareItem) -> some View {
-        Label {
+    private var notSetUp: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "iphone").font(.system(size: 40)).foregroundStyle(Palette.tertiary)
+            Text("Open Regular Staff first").font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.strong)
+                .padding(.top, 12).padding(.bottom, 6)
+            Text("Connect the app to your home once, then share again.").font(.system(size: 15))
+                .foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 40).padding(.bottom, 80)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var sheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if !model.items.isEmpty { shared.padding(.bottom, 20) }
+                Text("Send to").font(.system(size: 13)).foregroundStyle(Palette.tertiary)
+                    .padding(.horizontal, 4).padding(.bottom, 6)
+                destinations
+                if let note = model.managersNote {
+                    Text(note).font(.system(size: 13)).foregroundStyle(Palette.tertiary)
+                        .padding(.horizontal, 4).padding(.top, 8)
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+    }
+
+    // MARK: Shared items
+
+    private var shared: some View {
+        let media = model.items.filter(\.isMedia)
+        return VStack(alignment: .leading, spacing: 8) {
+            if media.count == 1 { single(media[0]) }
+            else if media.count > 1 {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
+                    ForEach(media) { tile($0) }
+                }
+            }
+            ForEach(media.filter { $0.error != nil }) { item in
+                Text(left(item)).font(.system(size: 13)).foregroundStyle(Palette.error).padding(.horizontal, 2)
+            }
+            ForEach(model.items.filter { !$0.isMedia }) { card($0) }
+        }
+    }
+
+    private func left(_ item: ShareItem) -> String {
+        let thing = item.kind == .video ? "This video" : "This photo"
+        return thing + (item.tooLarge ? " is too large to include." : " could not be included.") + " The rest will send."
+    }
+
+    private func single(_ item: ShareItem) -> some View {
+        Group {
+            if let preview = item.preview {
+                Image(decorative: preview, scale: 1).resizable().scaledToFit()
+                    .overlay(alignment: .bottomLeading) { badge(item) }
+                    .overlay { state(item, icon: 22) }
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: .infinity, maxHeight: 176, alignment: .leading)
+            } else {
+                Palette.tile.frame(width: 132, height: 176)
+                    .overlay { state(item, icon: 22) }
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(item.kind == .video ? "Video" : "Photo")
+    }
+
+    private func tile(_ item: ShareItem) -> some View {
+        Palette.tile.aspectRatio(1, contentMode: .fit)
+            .overlay { if let preview = item.preview { Image(decorative: preview, scale: 1).resizable().scaledToFill() } }
+            .overlay(alignment: .bottomLeading) { badge(item) }
+            .overlay { state(item, icon: 22) }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .accessibilityElement()
+            .accessibilityLabel(item.kind == .video ? "Video" : "Photo")
+    }
+
+    @ViewBuilder private func badge(_ item: ShareItem) -> some View {
+        if item.kind == .video, let duration = item.duration {
+            HStack(spacing: 4) {
+                Image(systemName: "play.fill").font(.system(size: 9))
+                Text(Self.length(duration))
+            }
+            .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+            .padding(6)
+        }
+    }
+
+    @ViewBuilder private func state(_ item: ShareItem, icon: CGFloat) -> some View {
+        if item.preparing {
+            Color.black.opacity(0.45).overlay { ShareRing(track: Palette.ringTrack, head: Palette.ringHead) }
+        } else if item.error != nil {
+            Color.black.opacity(0.55).overlay {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: icon)).foregroundStyle(Palette.errorText)
+            }
+        }
+    }
+
+    private static func length(_ seconds: Double) -> String {
+        let whole = Int(seconds.rounded())
+        return "\(whole / 60):" + String(format: "%02d", whole % 60)
+    }
+
+    @ViewBuilder private func card(_ item: ShareItem) -> some View {
+        switch item.kind {
+        case .text where item.error == nil:
+            Text(InlineMarkdown.label(item.text ?? "")).font(.system(size: 15)).foregroundStyle(Palette.text).lineLimit(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+        case .link where item.error == nil:
+            let host = Self.host(item.text)
+            row(title: item.title.map(InlineMarkdown.label) ?? host, detail: item.title == nil ? nil : host, failed: false) {
+                if let icon = item.icon { Image(decorative: icon, scale: 1).resizable().scaledToFit().frame(width: 28, height: 28) }
+                else { Text(host.prefix(1).uppercased()).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.tertiary) }
+            }
+        default:
+            let failure = item.error == nil ? nil : item.tooLarge ? "Too large to include" : "Could not be included"
+            row(title: item.name.isEmpty ? "File" : item.name, detail: failure ?? item.detail, failed: failure != nil) {
+                Image(systemName: "doc").font(.system(size: 20)).foregroundStyle(Palette.tertiary)
+            }
+        }
+    }
+
+    private func row(title: String, detail: String?, failed: Bool, @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 8).fill(Palette.iconFill).frame(width: 44, height: 44).overlay { icon() }
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).lineLimit(2)
-                if let error = item.error { Text("Not included: " + error).font(.footnote).foregroundStyle(.red) }
+                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.strong).lineLimit(1)
+                if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(failed ? Palette.error : Palette.tertiary).lineLimit(1) }
             }
-        } icon: {
-            Image(systemName: icon(item.kind))
+            Spacer(minLength: 0)
         }
+        .padding(10).frame(minHeight: 64)
+        .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func icon(_ kind: ShareItem.Kind) -> String {
-        switch kind {
-        case .link: "link"
-        case .text: "text.alignleft"
-        case .photo: "photo"
-        case .video: "video"
-        case .file: "doc"
-        }
+    private static func host(_ link: String?) -> String {
+        let host = link.flatMap(URL.init(string:))?.host() ?? link ?? ""
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
-    private func destination(_ title: String, subtitle: String?, _ value: ShareModel.Destination) -> some View {
-        Button { model.destination = value } label: {
+    // MARK: Destinations
+
+    private var destinations: some View {
+        VStack(spacing: 0) {
+            destination("The Boss", .chief)
+            ForEach(model.managers) { manager in
+                Palette.border.frame(height: 1)
+                destination(InlineMarkdown.label(manager.title), .manager(manager))
+            }
+        }
+        .background(Palette.surface2, in: RoundedRectangle(cornerRadius: 12))
+        .disabled(model.isBusy)
+    }
+
+    private func destination(_ title: String, _ value: ShareModel.Destination) -> some View {
+        let selected = model.destination == value
+        return Button {
+            guard !selected else { return }
+            model.destination = value
+            UISelectionFeedbackGenerator().selectionChanged()
+        } label: {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
-                    if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
-                }
+                Text(title).font(.system(size: 16)).foregroundStyle(Palette.strong).lineLimit(1)
                 Spacer()
-                if model.destination == value { Image(systemName: "checkmark").foregroundStyle(accent) }
+                Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Palette.accent).opacity(selected ? 1 : 0)
             }
+            .padding(.horizontal, 14).frame(minHeight: 48).contentShape(Rectangle())
         }
-        .accessibilityAddTraits(model.destination == value ? .isSelected : [])
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // MARK: Dock
+
+    private var dock: some View {
+        VStack(spacing: 10) {
+            if case .failed(let reason) = model.phase {
+                Text(reason).font(.system(size: 13.5)).foregroundStyle(Palette.errorText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 13).padding(.vertical, 10)
+                    .background(Palette.errorSurface, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).stroke(Palette.error.opacity(0.28), lineWidth: 1))
+            }
+            note
+            sendButton
+        }
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 10)
+        .background(Palette.surface)
+        .overlay(alignment: .top) { Palette.border.frame(height: 1) }
+    }
+
+    private var note: some View {
+        TextField("", text: $model.message, prompt: Text("Add a note…").foregroundStyle(Palette.tertiary), axis: .vertical)
+            .lineLimit(1...5).font(.system(size: 15)).foregroundStyle(Palette.strong)
+            .focused($noteFocused)
+            .padding(12)
+            .frame(minHeight: 44)
+            .background(Palette.composer, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.accent.opacity(noteFocused ? 0.6 : 0), lineWidth: 1))
+            .disabled(model.isBusy)
+    }
+
+    private var sendTitle: String {
+        switch model.phase {
+        case .failed: "Try again"
+        case .sending: "Sending"
+        case .waiting:
+            switch model.preparingKind {
+            case .video: "Preparing video"
+            case .photo: "Preparing photo"
+            default: "Preparing"
+            }
+        case .ready: model.destination == .choose ? "Choose a recipient" : "Send to " + model.destinationName
+        }
+    }
+
+    private var sendButton: some View {
+        Button {
+            noteFocused = false
+            Task { await model.send() }
+        } label: {
+            HStack(spacing: 10) {
+                if model.isBusy { ShareRing(track: PanelsTheme.ink.opacity(0.25), head: PanelsTheme.ink) }
+                Text(sendTitle).lineLimit(1)
+            }
+            .font(.system(size: 16.5, weight: .semibold)).foregroundStyle(PanelsTheme.ink)
+            .frame(maxWidth: .infinity).frame(height: 54)
+            .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12))
+            .opacity(model.canSend || model.isBusy ? 1 : 0.5)
+        }
+        .buttonStyle(PressStyle())
+        .disabled(!model.canSend)
+        .accessibilityIdentifier("share.send")
+    }
+}
+
+/// The app's ring: a light head turning on a dark track.
+private struct ShareRing: View {
+    let track: Color
+    let head: Color
+    @State private var turning = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(track, lineWidth: 2)
+            Circle().trim(from: 0, to: 0.25).stroke(head, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        }
+        .frame(width: 16, height: 16)
+        .rotationEffect(.degrees(turning ? 360 : 0))
+        .animation(.linear(duration: 0.8).repeatForever(autoreverses: false), value: turning)
+        .onAppear { turning = true }
+    }
+}
+
+private struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }

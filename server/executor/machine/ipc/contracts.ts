@@ -1,4 +1,5 @@
 /** Local operational ports; every message remains a generated wire value. */
+import type { SimulatorClones } from '../simulators/clones.ts';
 import type { MachineRunningChild } from '../runner/contracts.ts';
 import type { MachineSourceWorkContract } from '../runner/retirement_contracts.ts';
 import type { MachineMaintenanceContract } from '../runner/maintenance_contracts.ts';
@@ -18,6 +19,7 @@ export interface GatewayRunner
   seal_admission(): void;
 }
 export interface GatewayOptions {
+  readonly simulators?: Pick<SimulatorClones, 'create' | 'handoff'>;
   readonly runner: GatewayRunner;
   readonly outbox: GatewayOutbox;
   readonly presence: {

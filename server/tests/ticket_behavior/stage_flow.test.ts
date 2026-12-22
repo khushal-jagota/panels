@@ -2,12 +2,36 @@
 import { expect, test } from 'vitest';
 import { open_world } from './driver.ts';
 
-test('a proposal below the ceiling approves itself and the next step opens at once', async () => {
+test('the Chief hears an early review move before the current stage auto-approves', async () => {
   const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_implementation' });
+  const ticket = await world.create({ ceiling: 'needs_implementation', holder: 'chief' });
   await world.settle();
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' },
+  ]);
+  // An extra review before the Chief's stage does not transfer that stage.
+  const owner = { kind: 'owner', id: 'owner' };
+  expect(
+    (await world.owner.edit(ticket, { stage_reviewers: { needs_what_changes: owner } })).status,
+  ).toBe(200);
+  expect(
+    (await world.owner.edit(ticket, { stage_reviewers: { needs_what_changes: null } })).status,
+  ).toBe(200);
+  await world.settle();
+  expect(world.take()).toEqual([]);
+  // The Chief expects to review Implementation, even though the Worker is still on What Changes.
+  expect(
+    (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
+  ).toBe(200);
+  await world.settle();
+  expect(world.take()).toMatchObject([
+    {
+      to: 'chief',
+      kind: 'notice',
+      text: expect.stringContaining(
+        `The User took over the Implementation review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
+      ),
+    },
   ]);
   await world.work(ticket, 'What changes.');
   await world.settle();
@@ -24,13 +48,15 @@ test('a proposal below the ceiling approves itself and the next step opens at on
 test('a proposal at the ceiling parks and its holder hears of it once', async () => {
   const world = await open_world();
   const manager = await world.create_manager();
+  const question = 'Does the change cover the Brief?';
   const ticket = await world.create({
+    stage_review_questions: { needs_what_changes: [question] },
     supervisor: { manager },
     ceiling: 'needs_what_changes',
     holder: { manager },
   });
   await world.settle();
-  world.take();
+  expect(JSON.stringify(world.take())).not.toContain(question);
   await world.work(ticket, 'What changes.');
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
@@ -38,10 +64,18 @@ test('a proposal at the ceiling parks and its holder hears of it once', async ()
     ticket_status: 'awaiting_approval',
     needs: 'agent_approval',
     pending_proposal: { field: 'what_changes', body: 'What changes.' },
+    workflow: { worker_profile_id: 'panels-worker-coding' },
+    review_choices: [
+      { stage: 'needs_what_changes', scope: false, approve: false },
+      { stage: 'needs_implementation', scope: true, approve: true },
+      { stage: 'needs_consequences', scope: true, approve: true },
+      { stage: 'done', scope: true, approve: true },
+    ],
   });
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
   expect(notices[0]!.text).toContain(`Ticket \`${ticket}\` (Behavior Ticket) filed a proposal`);
+  expect(notices[0]!.text).toContain('  Review questions\n  1. ' + question);
   // An unrelated edit, such as a recap, sends no second notice.
   expect((await world.worker(ticket).edit(ticket, { recap: 'Waiting.' })).status).toBe(200);
   await world.settle();
@@ -153,14 +187,15 @@ test('an approval opens the next step with the decision in one prompt (#23)', as
   expect(opener!.text).toContain('Keep it small.');
 });
 
-test('a send back returns the Ticket to the same step with the note', async () => {
+test('a send back returns the Ticket to the same step with the full long note', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   await world.settle();
   await world.work(ticket, 'First try.');
   await world.settle();
   world.take();
-  expect((await world.owner.send_back(ticket, 'Redo it with more detail.')).status).toBe(200);
+  const guidance = 'Redo it with more detail. 🧭\n'.repeat(1000);
+  expect((await world.owner.send_back(ticket, guidance)).status).toBe(200);
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
     stage: 'needs_what_changes',
@@ -170,7 +205,7 @@ test('a send back returns the Ticket to the same step with the note', async () =
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
   expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_what_changes' });
-  expect(opener!.text).toContain('Redo it with more detail.');
+  expect(opener!.text).toContain(guidance);
 });
 
 // A send back with a note needs no Worker conversation: the note goes with the next opener, and
@@ -218,7 +253,8 @@ test('an edit of a settled field changes the value and starts no work', async ()
 
 test('a holder move hands the parked proposal to the new holder', async () => {
   const world = await open_world();
-  const manager = await world.create_manager();
+  const manager = await world.create_manager('Procurement');
+  await world.owner.message('chief', 'Start the Chief conversation.');
   const ticket = await world.create({
     supervisor: { manager },
     ceiling: 'needs_what_changes',
@@ -237,23 +273,48 @@ test('a holder move hands the parked proposal to the new holder', async () => {
     needs: 'agent_approval',
     ceiling_holder: { kind: 'manager', id: manager },
   });
-  // The new holder hears once: the review notice that the move derives. The separate handover
-  // message went with the best-effort review transfer sends ("Derive needs and run the mover").
-  expect(world.take()).toMatchObject([{ to: `manager:${manager}`, kind: 'notice', ticket }]);
-  // Back to the owner: the Manager hears nothing more, and the review list shows it.
+  const [notice, ...more] = world.take();
+  expect(more).toEqual([]);
+  expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
+  expect(notice!.text).toContain('The User moved the review of Behavior Ticket to you.');
+  expect(notice!.text).toContain('filed a proposal for');
+  // The owner takes the review. The Manager hears who decides it now.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
   ).toBe(200);
   await world.settle();
-  expect(world.take()).toEqual([]);
+  expect(world.take()).toMatchObject([
+    {
+      to: `manager:${manager}`,
+      kind: 'notice',
+      text: expect.stringContaining(
+        `The User took over the What Changes review of Ticket \`${ticket}\` (Behavior Ticket). You no longer decide whether to approve this stage.`,
+      ),
+    },
+  ]);
   const review = await world.review();
   expect(JSON.stringify(review.cards)).toContain(ticket);
+
+  const handed = await world.chief().edit(ticket, {
+    ceiling_holder: { kind: 'manager', id: manager },
+  });
+  expect(handed.status).toBe(200);
+  await world.settle();
+  expect(world.take()).toMatchObject([
+    {
+      to: `manager:${manager}`,
+      kind: 'notice',
+      text: expect.stringContaining('The Boss moved the review of Behavior Ticket to you.'),
+    },
+  ]);
+  expect(await world.owner_messages(ticket)).toEqual([]);
 });
 
 test('a Ticket move with a parked proposal returns it to the owner (#3)', async () => {
   const world = await open_world();
   const first = await world.create_manager('First Manager');
   const second = await world.create_manager('Second Manager');
+  await world.owner.message('chief', 'Start the Chief conversation.');
   const ticket = await world.create({
     supervisor: { manager: first },
     ceiling: 'needs_what_changes',
@@ -264,11 +325,27 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   await world.settle();
   world.take();
   expect(world.attention(ticket).on).toEqual([]);
-  expect((await world.owner.move(ticket, { manager: second })).status).toBe(200);
+  for (const actor of [world.manager(second), world.worker(ticket)]) {
+    expect((await actor.approve(ticket)).body.error.code).toBe('agent_forbidden');
+    expect(
+      (await actor.edit(ticket, { stage_reviewers: { needs_implementation: null } })).body.error
+        .code,
+    ).toBe('agent_forbidden');
+  }
+  expect(
+    (await world.manager(first).edit(ticket, { stage_reviewers: { needs_implementation: null } }))
+      .status,
+  ).toBe(200);
+  expect((await world.manager(first).move(ticket, { manager: second })).status).toBe(200);
   await world.settle();
   // The old Manager can no longer act, so the proposal returns to the owner, as attention.
   expect(await world.ticket(ticket)).toMatchObject({
     manager: { kind: 'manager', id: second },
+    stage_reviewers: {
+      needs_what_changes: { kind: 'owner', id: 'owner' },
+      needs_implementation: null,
+      needs_consequences: { kind: 'owner', id: 'owner' },
+    },
     ceiling_holder: { kind: 'owner', id: 'owner' },
     needs: 'owner_approval',
   });
@@ -276,16 +353,23 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
     on: ['awaiting_approval'],
     raised: { awaiting_approval: 1 },
   });
-  // The new Manager hears of the move once. The old one hears nothing.
-  const [moved, ...rest] = world.take();
-  expect(rest).toEqual([]);
-  expect(moved).toMatchObject({ to: `manager:${second}`, kind: 'notice', ticket });
-  expect(moved!.text).toContain(
-    `The owner moved Ticket \`${ticket}\` (Behavior Ticket) to you from Manager First Manager.`,
-  );
+  const notices = world.take();
+  // The former reviewer initiated this move and does not need a notice.
+  expect(notices).toMatchObject([
+    {
+      to: 'manager:' + second,
+      kind: 'notice',
+      ticket,
+      text: expect.stringContaining(
+        `Manager First Manager moved Ticket \`${ticket}\` (Behavior Ticket) to you from Manager First Manager.`,
+      ),
+    },
+  ]);
   await world.settle();
   expect(world.take()).toEqual([]);
   expect(JSON.stringify((await world.review()).cards)).toContain(ticket);
+  expect((await world.manager(first).approve(ticket)).body.error.code).toBe('agent_forbidden');
+  expect((await world.manager(second).approve(ticket)).status).toBe(200);
 });
 
 // Only `apply()` moves these revisions now. A missed move leaves an open workspace showing the

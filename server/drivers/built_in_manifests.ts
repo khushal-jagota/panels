@@ -1,5 +1,5 @@
 /**
- * The built-in drivers' static halves: manifest, client, model rules and tool-detail reading, in
+ * The built-in drivers' static halves: manifest, client and tool-detail reading, in
  * BUILT_IN_DRIVERS order. Installer-side code and SQL-level callers read it.
  */
 import { BUILT_IN_DRIVERS } from './built_in.ts';
@@ -12,9 +12,9 @@ export type BuiltInDriverFacts = Pick<
   | 'driver_kind'
   | 'manifest'
   | 'client'
-  | 'models'
-  | 'launch_model_refusal'
+  | 'resolves_saved_models'
   | 'readable_tool_call_detail'
+  | 'recorded_subagent_launches'
 >;
 /** BUILT_IN_DRIVERS itself. driver.ts loads its runtime only through import(), so this loads none. */
 export const BUILT_IN_MANIFESTS: readonly BuiltInDriverFacts[] = BUILT_IN_DRIVERS;

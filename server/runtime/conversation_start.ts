@@ -1,3 +1,4 @@
+import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { release_admission_leases } from './admission_locks.ts';
@@ -11,8 +12,7 @@ import { with_admission_lease } from './admission_locks.ts';
 import { revoke_launch_tokens } from '../agent_identity/data.ts';
 import { read_machine } from '../machines/data.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
-import { require_usable_model } from '../conversation/backend_state.ts';
+import { require_usable_model, stored_default_model } from '../conversation/backend_state.ts';
 import { assert_test_database_path } from '../core/test_paths.ts';
 /** Route-owned start/send/reset phases. No SQL capability survives an await. */
 import { observe_conversation_operation, ConversationStartAborted } from './abort.ts';
@@ -38,6 +38,7 @@ import type {
   SendOptions,
 } from '../conversation/contracts.ts';
 import type { MessageContent } from '../conversation/message_content.ts';
+import type { StepDecision } from '../conversation/events.ts';
 import { resolve_conversation_start_request } from '../conversation/logic/conversation_start_resolution.ts';
 import { ensure_started_conversation_record } from '../conversation/record/data/store.ts';
 import type { Ticket } from '../tickets/contracts.ts';
@@ -46,7 +47,8 @@ import { conversation_execution_refusal } from '../tickets/execution_admission.t
 import type { TicketExecutionRefusal } from '../tickets/execution_admission.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
-import { render_workflow_guide } from '../worker_types/guidance.ts';
+import { has_skill, read_skill_source } from '../skills/data.ts';
+import { render_worker_guide } from '../worker_types/guidance.ts';
 import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { manager_reuse_pick } from '../managers/launch_settings.ts';
@@ -222,9 +224,16 @@ export function worker_resolve(
     ],
     role_text:
       values.role_materials.role_text +
-      '\n\n[Ticket workflow guidance]\n' +
-      render_workflow_guide(ticket.workflow) +
-      '\n[/Ticket workflow guidance]' +
+      database.read((sql) => {
+        const skill = (name: string | null) =>
+          name && has_skill(sql, name) ? read_skill_source(sql, name) : '';
+        return [
+          '',
+          skill('panels'),
+          skill('panels-worker'),
+          render_worker_guide(ticket.workflow, skill(ticket.workflow.specialist_skill)),
+        ].join('\n\n');
+      }) +
       (ticket.starting_branch
         ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
         : '') +
@@ -235,7 +244,7 @@ export function worker_resolve(
   });
   if (pick !== null)
     database.read((sql) =>
-      require_usable_model(sql, values.backend_key, values.model, ticket.machine_id),
+      require_usable_model(sql, values.backend_key, values.model, ticket.machine_id, 'launch'),
     );
   return values;
 }
@@ -251,7 +260,7 @@ export function agent_resolve_from_sql(
     shared_workspace_folder: '',
     machine_id: agent_machine_id(sql, { kind: 'chief' }),
   });
-  require_usable_model(sql, values.backend_key, values.model, values.machine_id);
+  require_usable_model(sql, values.backend_key, values.model, values.machine_id, 'launch');
   return values;
 }
 /** The Chief's saved choice. */
@@ -305,8 +314,18 @@ export interface DeliveredMessage {
   conversation_id: string | null;
   fate: PromptDeliveryFate;
 }
-function start_request(id: string, values: ConversationStartValues): ConversationStartRequest {
-  return new ConversationStartRequest({ conversation_id: id, ...values });
+function start_request(
+  database: Database,
+  id: string,
+  values: ConversationStartValues,
+): ConversationStartRequest {
+  const model =
+    values.model ||
+    database.read((sql) => stored_default_model(sql, values.machine_id, values.backend_key));
+  database.read((sql) =>
+    require_usable_model(sql, values.backend_key, model, values.machine_id, 'launch'),
+  );
+  return new ConversationStartRequest({ conversation_id: id, ...values, model });
 }
 export async function start_ticket_conversation(
   system: ConversationSystem,
@@ -319,7 +338,7 @@ export async function start_ticket_conversation(
     now: number;
   },
 ): Promise<LinkedConversation> {
-  const request = start_request(options.conversation_id, values);
+  const request = start_request(database, options.conversation_id, values);
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   let linked: Ticket;
   try {
@@ -343,7 +362,10 @@ export async function start_ticket_conversation(
     });
   } catch (error) {
     try {
-      await system.kill(options.conversation_id);
+      await system.kill(options.conversation_id, {
+        reason: 'conversation_start_cleanup',
+        subsystem: 'conversation_runtime',
+      });
     } catch (cleanup) {
       if (error instanceof Error)
         Object.defineProperty(error, 'notes', {
@@ -372,13 +394,13 @@ interface MessageOptions {
   sender?: Principal | null;
   recipient?: Principal | null;
   recording_receipt?: NativeMessageOperation | null;
+  step_decisions?: readonly StepDecision[];
 }
 export interface TicketMessageOptions extends MessageOptions {
   /** Record a refusal as a conversation event; the sender is no longer waiting for it. */
   record_refusal?: boolean;
   worker_type_registry?: WorkerTypeRegistry;
   retain_definite_start_refusal?: boolean;
-  workspace_activity_recorded?: boolean;
   now: number;
 }
 function send_options(
@@ -396,6 +418,7 @@ function send_options(
     sender: options.sender,
     recipient: options.recipient,
     recording_receipt: options.recording_receipt,
+    ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
     ...(options.recording_receipt?.in_admission !== undefined
       ? { record_refusal: true }
       : record_refusal === undefined
@@ -428,7 +451,10 @@ async function let_go_ticket(
   conversation_id: string,
   now: number,
 ): Promise<void> {
-  await system.kill(conversation_id);
+  await system.kill(conversation_id, {
+    reason: 'conversation_start_cleanup',
+    subsystem: 'conversation_runtime',
+  });
   database.write((tx) => apply(tx, 'conversation_start_removed', id, { conversation_id, now }));
 }
 export async function send_to_ticket_conversation(
@@ -441,8 +467,6 @@ export async function send_to_ticket_conversation(
   // An absent machine refuses nothing here: the conversation holds the message until it returns.
   const ticket = database.read((sql) => tickets.read_ticket(sql, ticket_id));
   if (options.conversation_id === null && ticket.conversation_id === null) {
-    if (!options.workspace_activity_recorded)
-      database.write((tx) => ensure_workspace_activity(tx, ticket_id, options.now));
     const making = options.created_conversation_id ?? new_conversation_id();
     const values = worker_resolve(database, ticket, options.pick ?? null, {
       worker_type_registry: options.worker_type_registry,
@@ -515,8 +539,6 @@ export async function send_to_ticket_conversation(
       ticket_id,
       conversation_id: options.conversation_id,
     });
-  if (!options.workspace_activity_recorded)
-    database.write((tx) => ensure_workspace_activity(tx, ticket_id, options.now));
   return send_existing_ticket(
     system,
     database,
@@ -612,10 +634,8 @@ export async function start_agent_conversation(
     required_manager_id?: string | null;
   },
 ): Promise<LinkedConversation> {
-  await observe_conversation_operation(
-    () => system.start_conversation(start_request(options.conversation_id, values)),
-    options.signal,
-  );
+  const request = start_request(database, options.conversation_id, values);
+  await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const now_in = database.write((tx) => {
     if (options.required_manager_id == null)
       tx.run(
@@ -644,7 +664,10 @@ export async function start_agent_conversation(
     );
   });
   if (now_in === null) {
-    await system.kill(options.conversation_id);
+    await system.kill(options.conversation_id, {
+      reason: 'conversation_start_cleanup',
+      subsystem: 'conversation_runtime',
+    });
     throw new PlannerError('not_found', 'Manager no longer exists', {
       manager_id: options.required_manager_id,
     });
@@ -679,7 +702,10 @@ async function let_go_agent(
   agent_key: string,
   id: string,
 ): Promise<void> {
-  await system.kill(id);
+  await system.kill(id, {
+    reason: 'conversation_start_cleanup',
+    subsystem: 'conversation_runtime',
+  });
   unlink_agent(database, agent_key, id);
 }
 export interface AgentMessageOptions extends MessageOptions {
@@ -781,6 +807,7 @@ export async function reset_agent_conversation(
   system: ConversationSystem,
   database: Database,
   agent_key: string,
+  principal?: Principal,
 ): Promise<string | null> {
   return await run_recipient_lifecycle(`agent:${agent_key}`, async () => {
     const target: Principal =
@@ -818,7 +845,10 @@ export async function reset_agent_conversation(
       return null;
     }
     release_admission_leases();
-    const recovering = await system.kill_for_agent_reset(id);
+    const recovering = await system.kill_for_agent_reset(id, {
+      reason: 'conversation_reset',
+      principal,
+    });
     if (target.kind === 'manager' && (retry || recovering)) {
       database.write((tx) => {
         finish_recipient_lifecycle(tx, target, generation);
@@ -845,18 +875,22 @@ export async function reset_ticket_conversation(
   ticket_id: string,
   options: {
     now: number;
+    principal: Principal;
   },
 ): Promise<void> {
   await run_recipient_lifecycle(`ticket:${ticket_id}`, async () => {
-    const target: Principal = { kind: 'ticket', id: ticket_id };
-    const id = database.read((sql) => tickets.read_ticket(sql, ticket_id)).conversation_id;
+    const target = { kind: 'ticket' as const, id: ticket_id };
+    const id = database.read((sql) => {
+      requireAbove(sql, options.principal, target);
+      return tickets.read_ticket(sql, ticket_id).conversation_id;
+    });
     const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));
     if (id === null) {
       database.write((tx) => finish_recipient_lifecycle(tx, target, generation));
       return;
     }
     release_admission_leases();
-    await system.kill(id);
+    await system.kill(id, { reason: 'conversation_reset', principal: options.principal });
     revoke_launch_tokens(database, id);
     database.write((tx) => {
       finish_recipient_lifecycle(tx, target, generation);

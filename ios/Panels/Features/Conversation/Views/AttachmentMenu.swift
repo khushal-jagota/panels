@@ -30,6 +30,8 @@ struct AttachmentMenu<Trigger: View>: View {
     @State private var pickPicture = false
     @State private var picture: PhotosPickerItem?
     @State private var camera = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var cameraAvailable = false
 
     var body: some View {
         Menu {
@@ -37,7 +39,7 @@ struct AttachmentMenu<Trigger: View>: View {
                 textEntry?.endEditing()
                 pickPicture = true
             }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            if cameraAvailable {
                 Button("Camera", systemImage: "camera") {
                     textEntry?.endEditing()
                     camera = true
@@ -55,11 +57,16 @@ struct AttachmentMenu<Trigger: View>: View {
             trigger()
         }
         .menuOrder(.fixed)
+        // A hardware query can block a scroll when the transcript refreshes.
+        // Check on entry and when the app returns from Settings.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera) }
+        }
         .photosPicker(isPresented: $pickPicture, selection: $picture, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: picture) { _, selected in
             guard let selected else { return }
             picture = nil
-            Task {
+            attaching {
                 if let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .movie) }) {
                     await model.attachVideo(fileName: "Video." + (type.preferredFilenameExtension ?? "mov"), load: {
                         guard let video = try await selected.loadTransferable(type: PickedVideo.self) else {
@@ -80,12 +87,12 @@ struct AttachmentMenu<Trigger: View>: View {
                 camera = false
                 switch capture {
                 case .photo(let image):
-                    Task { await model.attachPhoto(fileName: "Photo.jpg") { image.jpegData(compressionQuality: 0.85) } }
+                    attaching { await model.attachPhoto(fileName: "Photo.jpg") { image.jpegData(compressionQuality: 0.85) } }
                 case .video(let url):
-                    Task { await model.attachVideo(fileName: url.lastPathComponent, load: { url },
+                    attaching { await model.attachVideo(fileName: url.lastPathComponent, load: { url },
                                                   release: { try? FileManager.default.removeItem(at: $0) }) }
                 case .failure(let message):
-                    Task {
+                    attaching {
                         await model.attachVideo(fileName: "Video.mov", load: {
                             throw NSError(domain: "VideoAttachment", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
                         })
@@ -97,7 +104,7 @@ struct AttachmentMenu<Trigger: View>: View {
         .fileImporter(isPresented: $importFile, allowedContentTypes: [.data]) { result in
             do {
                 let url = try result.get()
-                Task {
+                attaching {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
                     let type = UTType(filenameExtension: url.pathExtension)
@@ -107,7 +114,17 @@ struct AttachmentMenu<Trigger: View>: View {
                         await model.attachFile(url, type: type)
                     }
                 }
-            } catch { model.error = error.localizedDescription }
+            } catch { model.error = error.localizedDescription; Haptics.play(.error) }
+        }
+    }
+
+    /// Attaching plays an error only when the attempt leaves a new reason in the composer's
+    /// error line. A video or file that fails to prepare shows on its own tile instead.
+    private func attaching(_ work: @escaping @MainActor () async -> Void) {
+        let shown = model.error
+        Task {
+            await work()
+            Haptics.playError(shown: shown, now: model.error)
         }
     }
 }

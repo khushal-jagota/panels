@@ -1,5 +1,4 @@
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
-import { read_home_trial } from '../environments/updates/home_trial.ts';
 import Fastify from 'fastify';
 import { install_request_lifetime } from './http/lifetime.ts';
 import { initialize_server_location, read_persisted_server_location } from '../server_link/data.ts';
@@ -7,11 +6,13 @@ import { install_server_link } from '../server_link/http.ts';
 import { startup_move_hold } from '../server_move/hold.ts';
 import { dirname, join } from 'node:path';
 import { begin_startup_phase } from './startup_diagnostics.ts';
+import { start_facts_rebuild } from '../conversation/record/data/rebuild_facts.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
 import { BackendPickerResources } from '../conversation/snapshot/resource_versions.ts';
 import { createAreasRuntime } from '../areas.ts';
 import { createApp } from '../app.ts';
+import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
 import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
@@ -22,11 +23,16 @@ import { notify_chief as notify_chief_of_integrity_faults } from '../tickets/int
 import { acquireLock } from './locks/index.ts';
 import type { OwnedAreaContext } from './authority/register.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
-import { createConversationRoutes } from '../conversation/routes.ts';
+import {
+  createConversationRoutes,
+  createRecordedConversationRoutes,
+} from '../conversation/routes.ts';
+import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
+import { bind_model_source } from '../conversation/backend_state.ts';
 import { create_backend_runtime } from '../conversation/snapshot/composition.ts';
 import { CredentialRequestOperations } from '../credentials/requests/service.ts';
 import { createCredentialRequestRoutes } from '../credentials/requests/routes.ts';
@@ -143,6 +149,7 @@ export class ServerServices {
   video_cleanup_work: Promise<unknown> | undefined;
   recovery: Promise<void> | undefined;
   readonly write_admission: WriteAdmission;
+  private stop_facts_rebuild: (() => void) | undefined;
   private normal_work_timer: ReturnType<typeof setInterval> | undefined;
   private normal_work_release: Promise<void> | undefined;
   #ownership_current = true;
@@ -321,6 +328,11 @@ export class ServerServices {
         one_shot_children,
       });
     this.backend.own(backendServices);
+    bind_model_source(database, (machine) =>
+      backendServices.machine_backends
+        ? backendServices.machine_catalog(machine)
+        : backendServices.backend_snapshots,
+    );
     this.assert_startup_open();
     const conversationSystem = options.conversationSystem ?? core;
     const usage =
@@ -437,9 +449,14 @@ export class ServerServices {
       database,
       changes,
       previews: areas.previews,
+      chatPreviews: new ChatPreviews(this.lifetime.one_shot_children),
       uploads,
       areas: [
         ...areas.areas,
+        {
+          prefix: '/api/conversation',
+          routes: createConversationSearchRoutes(this.lifetime.one_shot_children),
+        },
         { prefix: '/api', routes: createCredentialRequestRoutes(credentials ?? null) },
         {
           prefix: '/api/conversation/usage',
@@ -479,9 +496,15 @@ export class ServerServices {
             writes: conversationWrites,
           }),
         },
-        ...(core
-          ? [{ prefix: '/api/conversation', routes: createConversationRoutes(conversation_http!) }]
-          : []),
+        {
+          prefix: '/api/conversation',
+          routes: conversation_http
+            ? createConversationRoutes(conversation_http)
+            : createRecordedConversationRoutes({
+                record: context.record,
+                writes: this.conversationWrites,
+              }),
+        },
         ...testAreas,
       ],
       clock,
@@ -492,6 +515,7 @@ export class ServerServices {
       streamCloseSink: environments?.stream_close_sink,
       executor,
       executorRoutes: environments?.executor_routes,
+      httpExposure: options.httpExposure,
     });
     application_ready();
     this.app.own(app);
@@ -562,6 +586,7 @@ export class ServerServices {
   }
 
   stop_normal_work_release(): Promise<void> | undefined {
+    this.stop_facts_rebuild?.();
     clearInterval(this.normal_work_timer);
     this.normal_work_timer = undefined;
     return this.normal_work_release;
@@ -601,14 +626,6 @@ export class ServerServices {
     this.assert_startup_open();
     await environments?.recover_update_pause?.();
     const startup_frozen = this.write_admission.writes_closed;
-    if (read_home_trial(this.write_admission, this.config.app_sha)) {
-      // Older installers accept the first successful health response. Prepare priority views
-      // before listening, after the service selects this release and acquires its database.
-      const views_ready = begin_startup_phase('active conversation views');
-      await this.areas.prepareActiveViews();
-      views_ready();
-      this.assert_startup_open();
-    }
     let normal_started = false;
     let normal_starting: Promise<void> | undefined;
     const release_normal_work = (): Promise<void> => {
@@ -619,7 +636,7 @@ export class ServerServices {
         await this.executor.value?.start();
         executor_ready();
         this.assert_startup_open();
-        this.areas.startRecordReplay(this.write_admission);
+        this.areas.cleanConversationOutput();
         this.assert_startup_open();
         const navigation_ready = begin_startup_phase('navigation');
         await this.areas.startNavigationServices();
@@ -658,7 +675,11 @@ export class ServerServices {
       // External installer writes have no application change signal. Probe retained
       // ownership again even when the attempt and marker files do not change.
       const now = performance.now();
-      if (this.write_admission.writes_closed && now < next_probe) return;
+      // Notice a committed install on the next tick. Keep costly orphan recovery throttled.
+      if (this.write_admission.writes_closed && now < next_probe) {
+        this.write_admission.refresh();
+        if (this.write_admission.writes_closed) return;
+      }
       next_probe = now + 2000;
       this.normal_work_release = Promise.resolve()
         .then(async () => {
@@ -678,22 +699,27 @@ export class ServerServices {
         });
     }, 250);
     this.normal_work_timer.unref();
-    return this.listen(app);
+    const address = await this.listen(app);
+    if (!this.lifetime.isClosing())
+      this.stop_facts_rebuild = start_facts_rebuild(context.database, this.write_admission);
+    return address;
   }
 
   private async listen(app: FastifyInstance): Promise<string> {
-    const inherited = process.env.PLAN_SERVER_LISTENER_FD;
+    const inherited =
+      this.options.listenerFd ??
+      (this.options.httpExposure ? undefined : process.env.PLAN_SERVER_LISTENER_FD);
     const listening = begin_startup_phase('HTTP listener');
     let address: string;
     if (inherited !== undefined) {
       const fd = Number(inherited);
-      if (!Number.isInteger(fd) || fd < 0) throw new Error('invalid PLAN_SERVER_LISTENER_FD');
+      if (!Number.isInteger(fd) || fd < 0) throw new Error('invalid HTTP listener descriptor');
       address = await app.listen({ fd } as FastifyListenOptions & { fd: number });
     } else address = await app.listen({ host: '127.0.0.1', port: this.config.port });
-    const link = await open_executor_link(
-      app.server,
-      executor_link_socket_path(this.config.db_path),
-    );
+    const link =
+      this.options.httpExposure?.executorTransport === false
+        ? undefined
+        : await open_executor_link(app.server, executor_link_socket_path(this.config.db_path));
     this.executor_link = link ?? undefined;
     // The 'HTTP listener' stop closes a published link; a stop that already ran needs this one.
     if (this.lifetime.isClosing()) link?.close();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import type { Snippet } from "svelte";
 
   let {
@@ -33,19 +34,19 @@
 {#if href !== undefined}
   <a class={rowClass} {href} {...rest}>
     {#if leading}{@render leading()}{/if}
-    <span class="list-row-title">{title}</span>
+    <span class="list-row-title">{linkLabels(title)}</span>
     {#if trailing}{@render trailing()}{/if}
   </a>
 {:else if onclick !== undefined}
   <button type="button" class={rowClass} {onclick} {...rest}>
     {#if leading}{@render leading()}{/if}
-    <span class="list-row-title">{title}</span>
+    <span class="list-row-title">{linkLabels(title)}</span>
     {#if trailing}{@render trailing()}{/if}
   </button>
 {:else}
   <div class={rowClass} {...rest}>
     {#if leading}{@render leading()}{/if}
-    <span class="list-row-title">{title}</span>
+    <span class="list-row-title">{linkLabels(title)}</span>
     {#if trailing}{@render trailing()}{/if}
   </div>
 {/if}

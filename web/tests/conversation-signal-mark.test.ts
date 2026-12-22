@@ -28,39 +28,53 @@ describe("exact conversation signal marks", () => {
   });
 });
 
+import { railFocus } from "../src/lib/railFocus.svelte";
 import WorkerRow from "../src/components/WorkerRow.svelte";
-import WorkspaceRailCard from "../src/components/WorkspaceRailCard.svelte";
+import WorkspaceRailCard from "./fixtures/RailCardWithQueryClient.svelte";
 
 describe("shared conversation signal consumers", () => {
   it("forwards mixed signal identity through the actual Worker and manager consumers", () => {
     const signal = { working: true, message_for_owner: true };
     const worker = render(WorkerRow, { props: {
-      title: "Worker", signal, conversationId: "worker-mixed-exact"
+      ticket: {
+        id:"worker", title:"[Worker](/files/profile.md)", stage:"needs_implementation", ticket_status:"agent", group:"agent",
+        awaiting_reply:false, awaiting_answer:false, awaiting_approval:false, awaiting_agent_approval:false,
+        assigned:false, agent_state:"working", conversation_signal:signal, conversation_id:"worker-mixed-exact"
+      }
     } }).body;
-    const manager = render(WorkspaceRailCard, { props: {
-      id: "item-mixed", title: "Manager", signal, conversationId: "manager-mixed-exact",
+    const manager = () => render(WorkspaceRailCard, { props: { card: {
+      id: "item-mixed", colour: "colour-1", href: "#/workspace/manager/item-mixed", ticketHref: (id: string) => `#/workspace/${id}`, title: "[Manager](/files/profile.md)", signal, conversationId: "manager-mixed-exact",
       selected: false, selectedTicketId: null, groups: [], onSelect: () => {},
       onTicket: () => {}, onSettle: () => {}, onHover: () => {}, onWorkerHover: () => {}, onLeave: () => {}
-    } }).body;
-    for (const [html, id] of [[worker, "worker-mixed-exact"], [manager, "manager-mixed-exact"]]) {
-      expect(html).toContain(`data-conversation-id="${id}"`);
-      expect(html).toContain('data-conversation-signal="message"');
-      expect(html).toContain('aria-label="Unread message"');
-      expect(html).not.toContain('data-conversation-signal="working"');
+    } } }).body;
+    const compact = manager();
+    const previous = railFocus.setting;
+    try {
+      railFocus.setting = 0;
+      const picture = manager();
+      for (const [html, id] of [[worker, "worker-mixed-exact"], [compact, "manager-mixed-exact"], [picture, "manager-mixed-exact"]]) {
+        expect(html).not.toContain("/files/profile.md");
+        expect(html).toContain(`data-conversation-id="${id}"`);
+        expect(html).toContain('data-conversation-signal="message"');
+        expect(html).toContain('aria-label="Unread message"');
+        expect(html).not.toContain('data-conversation-signal="working"');
+      }
+    } finally {
+      railFocus.setting = previous;
     }
   });
 
   it("does not let child activity supply a Chief mark", () => {
-    const html = render(WorkspaceRailCard, { props: {
-      id: "chief", title: "Chief", chief: true, selected: false, selectedTicketId: null,
-      groups: [{key:"awaiting_approval",label:"Needs your approval",defaultCollapsed:false,cards:[{
-        id:"child",title:"Child",stage:"done",ticket_status:"empty",
+    const html = render(WorkspaceRailCard, { props: { card: {
+      id: "chief", href: "#/workspace/chief-of-staff", ticketHref: (id: string) => `#/workspace/${id}`, title: "Chief", chief: true, selected: false, selectedTicketId: null,
+      groups: [{key:"approval_message",cards:[{
+        id:"child",title:"Child",stage:"done",ticket_status:"empty",group:"awaiting_approval",
         awaiting_reply:false,awaiting_answer:false,awaiting_approval:true,awaiting_agent_approval:false,
         assigned:false,agent_state:"idle",conversation_id:"child-exact",
         conversation_signal:{working:true,message_for_owner:true}
       }]}], onSelect: () => {}, onTicket: () => {}, onSettle: () => {},
       onHover: () => {}, onWorkerHover: () => {}, onLeave: () => {}
-    } }).body;
+    } } }).body;
     expect(html).toContain('data-conversation-id="child-exact"');
     expect(html).not.toContain('data-conversation-signal="working"');
     // The child's row carries its own mark, and its unread message outranks its approval (owner):

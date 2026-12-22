@@ -9,7 +9,8 @@
   import type { ReviewSummary } from '../lib/navigation/contracts';
   import { workspaceAddress } from '../lib/workspaceAddress';
 
-  let { summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, messageBusy = $bindable(false) }: {
+  let { element = $bindable(null), summary, pending = false, runningWorkerCount, returnError = null, reviewNew, reviewSkipped, messageBusy = $bindable(false) }: {
+    element?: HTMLElement | null;
     summary: ReviewSummary | null;
     /** The queue view is one request behind. With no summary of its own to keep, the hero stays blank. */
     pending?: boolean;
@@ -25,9 +26,9 @@
 </script>
 
 <ReviewTopLine>
-  {#snippet controls()}<Button variant="ghost" href={workspaceAddress({kind:'chief'})}>Open Chief</Button>{/snippet}
+  {#snippet controls()}<Button variant="ghost" href={workspaceAddress({kind:'chief'})}>Open the Boss</Button>{/snippet}
 </ReviewTopLine>
-<div class="review-final" data-review-empty data-review-final-count={blank ? 'pending' : count ?? 'unknown'}>
+<div bind:this={element} class="review-final" data-review-empty data-review-final-count={blank ? 'pending' : count ?? 'unknown'}>
   <div class="review-final-hero">
     <div class="column">
       <h2 data-review-final-status role="status"><span class="lead">{status[0]}</span> <span class="detail">{status[1]}</span></h2>
@@ -48,7 +49,7 @@
   </div>
   <div class="review-final-dock column">
     {#if runningWorkerCount !== null && runningWorkerCount > 0}
-      <p class="review-final-working">{runningWorkerCount} {runningWorkerCount === 1 ? 'agent' : 'agents'} working</p>
+      <p class="review-final-working">{runningWorkerCount} staff working</p>
     {/if}
     <ReviewChiefMessage onBusy={value => messageBusy = value} />
   </div>

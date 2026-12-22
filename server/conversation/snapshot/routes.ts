@@ -8,7 +8,6 @@ import type { BackendRequest } from '../../executor/wire.generated.ts';
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
-import { requireOwner } from '../../core/authority/identity.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { JsonNumber } from '../../core/http/numeric_json.ts';
 import { PlannerError } from '../../core/contracts.ts';
@@ -75,6 +74,7 @@ async function machine_cards(
   const controls = runtime.machine_backends?.(machine_id);
   return Promise.all(
     snapshots.map(async (snapshot) => {
+      let update;
       let capabilities = runtime.backend_state?.read_machine_capabilities(
         machine_id,
         snapshot.backend_key,
@@ -90,6 +90,7 @@ async function machine_cards(
           { backend_key: snapshot.backend_key, operation: 'capabilities' },
           { signal },
         );
+        if (value.update) update = decode_machine_update(value.update);
         capabilities = {
           can_sign_in: value.can_sign_in === true,
           reports_allowance_usage: value.reports_allowance_usage === true,
@@ -103,12 +104,15 @@ async function machine_cards(
         if (kept === false)
           throw new HttpError(409, 'The selected machine changed. Read its models again.');
       }
-      return snapshot_json(
-        snapshot,
-        runtime.backend_state,
-        { driver: runtime.driver_of(snapshot.backend_key), ...capabilities },
-        machine_id,
-      );
+      return {
+        ...(update ? { pending_update: update } : {}),
+        ...snapshot_json(
+          snapshot,
+          runtime.backend_state,
+          { driver: runtime.driver_of(snapshot.backend_key), ...capabilities },
+          machine_id,
+        ),
+      };
     }),
   );
 }
@@ -228,16 +232,15 @@ async function refresh_changed_provider(
   result: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (result.outcome === 'queued') return;
   const session = result.sign_in;
   const confirmed = object(session) && session.state === 'confirmed';
-  if (
-    request.operation === 'sign_out' ||
-    confirmed ||
-    (request.operation === 'update_backend' && result.outcome === 'succeeded')
-  ) {
-    await runtime
-      .machine_catalog(machine_id)
-      ?.snapshot(request.backend_key as BackendInstanceId, { refresh: true, signal });
+  if (request.operation === 'sign_out' || confirmed || request.operation === 'update_backend') {
+    await runtime.machine_catalog(machine_id)?.snapshot(request.backend_key as BackendInstanceId, {
+      refresh: true,
+      after_change: true,
+      signal,
+    });
   }
 }
 
@@ -281,7 +284,7 @@ function sign_in_service(
   const key = backend(runtime, raw);
   const service = runtime.sign_in(key);
   if (service === null || (member !== undefined && service[member] === undefined))
-    throw new HttpError(404, `${key} cannot be signed in from Panels`);
+    throw new HttpError(404, `${key} cannot be signed in from Regular Staff`);
   return service;
 }
 async function in_force(operation: () => Promise<SignInSession>): Promise<SignInSession> {
@@ -382,8 +385,6 @@ export function createBackendRoutes(
       );
     });
     app.post('/backends', async (request, reply) => {
-      // Context validates identity only. This route has no owner-only rule.
-      services.identity(request);
       const refresh_requested = refresh(request.query);
       if (!dictionaryBody(request.body, reply)) return;
       const raw = request.body;
@@ -405,7 +406,7 @@ export function createBackendRoutes(
       if (source === null)
         throw new HttpError(
           409,
-          'This machine is not connected to Panels, so its models cannot be listed.',
+          'This machine is not connected to Regular Staff, so its models cannot be listed.',
         );
       const snapshots = await Promise.all(
         runtime.backend_ids.map((key) =>
@@ -463,32 +464,67 @@ export function createBackendRoutes(
         const enabled = boolean(fields.body.enabled, ['body', 'enabled']);
         if (!model_id || model_id !== model_id.trim())
           throw new HttpError(422, 'model_id must be trimmed text');
-        const snapshot = await runtime.backend_snapshots.snapshot(key, {
-          signal: signal_of(request),
-        });
-        if (!snapshot.available_models.some((model) => model.model_id === model_id))
-          throw new HttpError(404, 'model is not in the backend catalogue');
+        const source =
+          runtime.machine_backends === undefined
+            ? runtime.backend_snapshots
+            : runtime.machine_catalog(selected_machine(runtime, request.query));
+        if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
+        const snapshot = await source.snapshot(key, { signal: signal_of(request) });
+        const model = snapshot.available_models.find((entry) => entry.model_id === model_id);
+        if (!model) throw new HttpError(404, 'model is not in the backend catalogue');
         if (runtime.backend_state === null)
           throw new HttpError(503, 'backend state is unavailable');
-        runtime.backend_state.write_model_enablement(key, model_id, enabled);
+        runtime.backend_state.write_model_enablement(key, model, enabled);
         return { backend_key: key, model_id, enabled };
       },
     );
     app.post('/backends/:backend_key/update', async (request) => {
       const key = backend(runtime, request.params);
-      requireOwner(services.identity(request));
       const machine_id = selected_machine(runtime, request.query);
       if (runtime.machine_backends !== undefined)
         return decode_machine_update(
           await remote_action(
             runtime,
             machine_id,
-            { backend_key: key, operation: 'update_backend' },
+            { backend_key: key, operation: 'update_backend', allow_queue: true },
             signal_of(request),
           ),
         );
       return runtime.backend_snapshots.update_backend(key, { signal: signal_of(request) });
     });
+    for (const method of ['GET', 'DELETE'] as const) {
+      app.route({
+        method,
+        url: '/backends/:backend_key/update/:update_id',
+        async handler(request) {
+          const { backend_key, update_id } = request.params as {
+            backend_key: string;
+            update_id: string;
+          };
+          const key = backend(runtime, { backend_key });
+          const machine_id = selected_machine(runtime, request.query);
+          const signal = signal_of(request);
+          // Only a peer that reported this exact queue entry accepts the new operation.
+          const state = await remote_action(
+            runtime,
+            machine_id,
+            { operation: 'capabilities', backend_key: key, update_id },
+            signal,
+          );
+          if (!state.update) throw new HttpError(409, 'This update is no longer on the machine.');
+          const current = decode_machine_update(state.update);
+          if (method === 'GET' || current.outcome !== 'queued' || !current.workers) return current;
+          return decode_machine_update(
+            await remote_action(
+              runtime,
+              machine_id,
+              { operation: 'cancel_update', backend_key: key, update_id },
+              signal,
+            ),
+          );
+        },
+      });
+    }
     app.post('/backends/:backend_key/sign-in', async (request) => {
       const machine_id = selected_machine(runtime, request.query);
       if (runtime.machine_backends !== undefined)

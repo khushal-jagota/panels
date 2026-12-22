@@ -1,3 +1,4 @@
+import { read_cancellations } from '../cancellations.ts';
 import { PROTOCOL_VERSION } from '../../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { expect, test, vi } from 'vitest';
@@ -10,6 +11,8 @@ import { PlannerError } from '../../core/contracts.ts';
 import { as_object } from '../../executor/protocol.ts';
 import {
   AgentMessageDelta,
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
   ModelThinkingHappened,
   ToolCallProgress,
   BackendPermissionAsk,
@@ -382,6 +385,7 @@ test('kill during replay ends its turn and asks before a late successful reply',
     const before_reused_turn = f.store.read_conversation('core')!.latest_sequence;
     state.retained_child_reference = reference;
     Object.defineProperty(child, 'stop_outside_lock', { value: true });
+    Object.defineProperty(child, 'reference', { value: reference });
     expect(
       f.core.start_admission.try_start(
         await f.core.automatic_start_request('reused-remote', 'core'),
@@ -468,6 +472,17 @@ test('kill during replay ends its turn and asks before a late successful reply',
       .lifecycle_facts('core')
       .find((fact) => fact.operation === 'prompt' && fact.turn_number === token.turn_number);
     await f.core.kill('core');
+    expect(f.database.read((sql) => read_cancellations(sql, 'core', 10, 0))).toEqual([
+      expect.objectContaining({
+        turn_number: token.turn_number,
+        child_id: reference.child_id,
+        executor_incarnation: reference.executor_incarnation,
+        reason: 'explicit_kill',
+        operation: 'stop',
+        outcome: 'succeeded',
+        command_id: expect.any(String),
+      }),
+    ]);
     expect(state.running_turn).toBeNull();
     const requests = f.store.lifecycle_facts('core').filter((fact) => fact.kind === 'request');
     expect(requests.map((fact) => fact.status)).toEqual(['unavailable', 'unavailable']);
@@ -559,6 +574,14 @@ test('a retained remote child takes prompts and steers without a live instance h
     ).toBeInstanceOf(PromptDeliveryInjected);
     const calls = (await child.inspect()).calls.map((call) => call.command);
     expect(calls.filter((command) => command === 'write_prompt')).toHaveLength(2);
+    // A missing local driver cannot prevent the remote task receipt.
+    const task_id = 'remote-task';
+    await child.emit(new BackgroundTaskStarted({ task_id, task_description: 'Check' }), null);
+    await child.emit(new BackgroundTaskEnded({ task_id, task_status: 'completed' }), null);
+    await child.flush_events();
+    await f.core.wait_until_quiescent();
+    expect(f.store.read_events_after('core', 0).at(-1)?.kind).toBe('background_task_ended');
+    expect(state.held_prompts).toEqual([]);
     expect(calls.at(-1)).toBe('steer');
   } finally {
     vi.restoreAllMocks();

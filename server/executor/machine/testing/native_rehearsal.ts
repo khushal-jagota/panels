@@ -7,6 +7,7 @@ import { join, dirname, resolve } from 'node:path';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createWriteStream } from 'node:fs';
 import { extract } from 'tar';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
@@ -264,6 +265,39 @@ try {
   const command = async (args: string[]) => run([paths.console, ...args], environment);
   await server.wait_for_presence();
   steps.current_protocol_presence = 'passed';
+  // A missing checkout fails before any listener opens. Exercise the packaged sender,
+  // authenticated HTTPS route and UTC log on the same isolated Mac as the ordinary turns.
+  await server.endpoint.mailbox.put_preview_request({
+    ticket_id: 't_absent',
+    generation: 'a'.repeat(32),
+    port: 5173,
+  });
+  const signal = AbortSignal.timeout(30_000);
+  for (;;) {
+    const response: Response = await fetch(
+      new URL('/api/connection-records?failures=1', server.address),
+      {
+        headers: { 'tailscale-user-login': 'rehearsal@example.invalid' },
+        signal,
+      },
+    );
+    assert.equal(response.status, 200);
+    const records = (await response.json()) as {
+      client_events: { kind: string; reason: string; at: number }[];
+    };
+    const failed = records.client_events.find(
+      (row) =>
+        row.kind === 'command_failed' && row.reason === 'Open preview: Ticket worktree not found',
+    );
+    if (failed) {
+      const log = await readFile(join(evidence, 'executor.stderr.log'), 'utf8');
+      const line = log.split('\n').find((line) => line.includes('command_failed ' + failed.reason));
+      assert.ok(line && Math.abs(Date.parse(line.split(' ')[0]!) - failed.at) < 5000);
+      steps.failure_record = { failed, line };
+      break;
+    }
+    await delay(150, undefined, { signal });
+  }
   const claude = await server.create_turn('claude');
   await server.turn_result(claude.conversation_id);
   const codex = await server.create_turn('codex');

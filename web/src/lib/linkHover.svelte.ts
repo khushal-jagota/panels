@@ -12,6 +12,7 @@
  */
 import { untrack } from "svelte";
 import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type FilePreviewKind, type ManagedFileTarget } from "./filePreview";
+import { appPreview, panelsOrigin } from "./appPreview";
 import { parseShellDestination } from "./shellDestination";
 
 /** What the pop-up says about one link. */
@@ -52,12 +53,12 @@ function fileDescription(file: ManagedFileTarget, names: LinkNames): LinkDescrip
     ? `Ticket “${names.ticket(file.ticketId) ?? file.ticketId}”`
     : file.kind === "manager-file"
       ? `Manager “${names.manager(file.managerId) ?? file.managerId}”`
-      : "the Chief’s home";
+      : "the Boss’s home";
   const kind = KIND_NAMES[resolved.kind];
   return {
     what: resolved.label,
     detail: `${kind} in ${owner}`,
-    where: resolved.kind === "download" ? "Opens the file in your browser" : null,
+    where: resolved.kind === "download" ? "Opens the file in the browser" : null,
     address: null,
     file
   };
@@ -73,14 +74,15 @@ function screenDescription(hash: string, names: LinkNames): LinkDescription {
   if (preview) return fileDescription(preview, names);
   const destination = parseShellDestination(hash);
   const selection = destination.workspace?.selection;
+  if (destination.workspace?.openFile?.kind === "app-preview") return screen("App preview");
   if (destination.workspace?.openFile) return fileDescription(destination.workspace.openFile, names);
   if (selection?.kind === "ticket") return screen(names.ticket(selection.id) ?? selection.id, "Ticket");
   if (selection?.kind === "manager") return screen(names.manager(selection.id) ?? selection.id, "Manager");
-  if (selection?.kind === "chief") return screen("Chief of Staff");
+  if (selection?.kind === "chief") return screen("The Boss");
   if (destination.name === "workspace") return screen("Workspace");
   if (destination.name === "review") return screen("Review");
   if (destination.name === "settings") return screen(destination.params.section === "usage" ? "Usage" : "Settings");
-  return screen("Panels");
+  return screen("Regular Staff");
 }
 
 /** What a link is and where a press takes it, or null for a link the pop-up says nothing
@@ -92,8 +94,9 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
   if (url.protocol === "javascript:") return null;
   if (url.protocol === "mailto:") {
     const to = decodeURIComponent(url.pathname);
-    return { what: to || "Email", detail: "Email address", where: "Opens your email app", address: null, file: null };
+    return { what: to || "Email", detail: "Email address", where: "Opens the email app", address: null, file: null };
   }
+  if (appPreview(url.href, panelsOrigin() || page.origin)) return screen("App preview");
   if (url.origin === page.origin) {
     if (url.pathname.startsWith("/files/")) {
       const target = targetFromHref(url.pathname + url.search + url.hash);
@@ -102,13 +105,13 @@ export function describeLink(url: URL, page: { origin: string }, desktop: boolea
       }
     }
     if (url.hash.startsWith("#/") && (url.pathname === "/" || url.pathname === "")) return screenDescription(url.hash, names);
-    return { what: "Panels", detail: null, where: null, address: url.pathname + url.search + url.hash, file: null };
+    return { what: "Regular Staff", detail: null, where: null, address: url.pathname + url.search + url.hash, file: null };
   }
   if (url.protocol === "http:" || url.protocol === "https:") {
     return {
       what: url.hostname.replace(/^www\./, ""),
       detail: "Outside page",
-      where: desktop ? "Opens in your browser" : "Opens in a new tab",
+      where: desktop ? "Opens in the browser" : "Opens in a new tab",
       address: url.href,
       file: null
     };

@@ -28,7 +28,7 @@ export function latestWorkMove(operations: readonly WorkMoveOperation[], owner: 
 
 /** One row of the dialog's phase list. `side` names the machine shown beside the row. */
 export const WORK_MOVE_ROWS: readonly {label: (machine: string) => string; side: "source" | "destination"; slowAfterMs: number}[] = [
-  {label: () => "Stop the agent", side: "source", slowAfterMs: 5000},
+  {label: () => "Stop the turn", side: "source", slowAfterMs: 5000},
   {label: () => "Check work is pushed", side: "source", slowAfterMs: 15000},
   {label: machine => `Switch to ${machine}`, side: "destination", slowAfterMs: 3000},
   {label: () => "Prepare the workspace", side: "destination", slowAfterMs: 30000},
@@ -113,13 +113,13 @@ export function workMoveDuration(ms: number): string {
 }
 
 export type WorkMoveKind = WorkMoveOwner["kind"];
-const KIND_NOUN: Record<WorkMoveKind, string> = {ticket: "Ticket", manager: "Manager", chief: "Chief"};
+const KIND_NOUN: Record<WorkMoveKind, string> = {ticket: "Ticket", manager: "Manager", chief: "the Boss"};
 
 /** What the person does after a failure. "Stopped" is said only if the agent reached the stopping phase. */
 export function workMoveNextStep(item: WorkMoveItem, kind: WorkMoveKind, sourceName: string | null): string {
   if (!item.result?.error) return "";
   if (item.result.moved) return `Nothing was lost. Fix the problem above, then choose “New conversation” on this ${KIND_NOUN[kind]}.`;
-  const stopped = workMoveReachedStopping(item) ? ` The agent on ${sourceName ?? "the source machine"} is stopped.` : "";
+  const stopped = workMoveReachedStopping(item) ? ` The turn on ${sourceName ?? "the source machine"} is stopped.` : "";
   return `Nothing was lost.${stopped} Fix the problem above, then try again.`;
 }
 
@@ -141,5 +141,5 @@ export function workMoveFinishedTitle(items: readonly WorkMoveItem[], everything
 }
 
 export function workMoveIdleTitle(kind: WorkMoveKind | null): string {
-  return kind === null ? "Move everything" : kind === "chief" ? "Move the Chief" : `Move this ${KIND_NOUN[kind]}`;
+  return kind === null ? "Move everything" : kind === "chief" ? "Move the Boss" : `Move this ${KIND_NOUN[kind]}`;
 }

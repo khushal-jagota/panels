@@ -117,6 +117,7 @@ struct ViewTicketValue: Codable, Sendable {
     let ceilingHolder: ViewPrincipal?
     let proposalField: String?
     let proposalId: Int?
+    var proposalRevision: Int? = nil
     let proposalCreatedAt: Double?
     let stageOwnership: String?
     let gatingField: String?
@@ -132,6 +133,8 @@ struct ViewTicketValue: Codable, Sendable {
     let awaitingAgentApproval: Bool?
     let assigned: Bool?
     let agentState: String?
+    struct StageDisplay: Codable, Sendable { let label: String; let mark: String }
+    var stageDisplay: StageDisplay? = nil
 }
 // END GENERATED TICKET CONTRACT
 

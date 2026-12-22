@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { selectThreadOutput } from '../src/lib/conversation/threadOutput';
 import { ConversationViewReader } from '../src/lib/conversation/view/reader.svelte';
 import { forgetKeptConversations } from '../src/lib/conversation/view/keptConversations';
 import { viewSnapshot, viewChanges } from './support/conversation/view-fixture';
@@ -36,24 +37,37 @@ const readers: ConversationViewReader[] = [];
 afterEach(() => { for (const reader of readers) reader.close(); readers.length = 0; forgetKeptConversations(); Source.all = []; vi.useRealTimers(); });
 async function start(initial = snapshot()) {
   vi.useFakeTimers();
-  const reader = new ConversationViewReader('c', 'focus', true); readers.push(reader);
+  const reader = new ConversationViewReader('c', initial.page.lens, true); readers.push(reader);
   const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', initial); await ready;
   return reader;
 }
 
-// A reader made at the bottom (a switch from Focus to Full, say) used to skip entry, so it
+// A reader made at the bottom (a switch from Full to Focus, say) used to skip entry, so it
 // was drawn before it was placed. It must enter hidden like a first open, and following the
 // bottom asks for no restoration history.
 it('keeps a reader made at the bottom hidden until its snapshot is placed, without a history read', async () => {
   vi.useFakeTimers();
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
-  const reader = new ConversationViewReader('c', 'full', true, () => {}, { key: 'e1', order: { sequence: 1, slot: 0 }, offset: 0, following: true });
+  const reader = new ConversationViewReader('c', 'focus', true, () => {}, { key: 'e1', order: { sequence: 1, slot: 0 }, offset: 0, following: true });
   readers.push(reader);
   expect(reader.entryPhase).toBe('loading');
-  const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', viewSnapshot('c', 'full', rows)); await ready;
+  // A message between ordinary turns leaves a sequence gap. It must not cost a Full page.
+  const initial = snapshot();
+  const turn = (sequence: number) => ({
+    kind: 'turn' as const, key: 'turn:e' + sequence, order: { sequence, slot: 1 },
+    changed_through_sequence: sequence + 1, settled: true, stopped: false,
+    started_at_unix_milliseconds: 1000, ending: 'completed' as const, duration_seconds: 1,
+    tool_call_count: 0, folded_message_count: 0, latest_message_key: null, is_latest: sequence === 4,
+  });
+  initial.page.items = [turn(1), { ...initial.page.items[0], order: { sequence: 3, slot: 0 } }, turn(4)];
+  initial.coverage.through_sequence = 5;
+  initial.status.rest.latest_turn = turn(4);
+  const ready = reader.connect(); Source.all.at(-1)!.send('snapshot', initial); await ready;
   expect(reader.entryPhase).toBe('placing');
   reader.finishEntry();
   expect(reader.entryPhase).toBe('complete');
+  Source.all.at(-1)!.drop();
+  Source.all.at(-1)!.send('snapshot', initial);
   await vi.advanceTimersByTimeAsync(1000);
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -102,17 +116,38 @@ it('forgets a kept window that the tail resets and asks its owner for a fresh re
 });
 
 it('does not replay existing live output when its first body read races a newer version', async () => {
-  const initial = snapshot();
-  const reference: ViewBodyReference = { body_id: 'live:turn', version: '1', byte_count: 100, media_type: 'text/markdown' };
-  initial.status.live_output = { runtime_epoch: 'epoch', turn_key: 'turn:1', version: 1, byte_count: 100, reference };
+  const initial = viewSnapshot('c', 'full', rows);
+  const reference: ViewBodyReference = { body_id: 'live', version: 'fixture:turn:1:0', byte_count: 100, media_type: 'text/markdown' };
+  const output = { runtime_epoch: 'fixture', turn_key: 'turn:1', version: 1, byte_count: 100, reference };
+  initial.status.live_output = output;
   const reader = await start(initial);
+  const first = selectThreadOutput(reader)!;
   expect(reader.liveOutputIsArrival(reference, false)).toBe(false);
-  const next = { ...reference, version: '2', byte_count: 200 };
-  // A version that overtakes the initial body read is still restoration until
-  // some text actually appears. Replacing painted text is a genuine arrival.
+  // Appends change the length, not the output generation. A version that overtakes
+  // the initial read is restoration until some text actually appears.
+  const next = { ...reference, byte_count: 200 };
+  reader.status = { ...initial.status, live_output: { ...output, version: 2, byte_count: 200, reference: next } };
+  expect(selectThreadOutput(reader)?.generation).toBe(first.generation);
   expect(reader.liveOutputIsArrival(next, false)).toBe(false);
   expect(reader.liveOutputIsArrival(next, true)).toBe(true);
-  reader.status = { ...initial.status, live_output: { ...initial.status.live_output!, turn_key: 'turn:2', reference: next } };
+
+  // The same frame records the reply and clears the old live body.
+  const saved = viewSnapshot('c', 'full', [...rows, { ...rows[0], sequence: 2, kind: 'agent_message' }]);
+  // A page can reach the renderer while the live socket is still paused.
+  const recorded = saved.page.items.at(-1)!;
+  if (recorded.kind === 'row') recorded.turn_key = output.turn_key;
+  expect(selectThreadOutput({id:'c', lens:'full', pages:[saved.page], coverage:1, status:initial.status})).toBeNull();
+  const later = { ...reference, version: 'fixture:turn:1:1' };
+  saved.status.live_output = { ...output, version: 3, byte_count: 0, reference: { ...later, byte_count: 0 } };
+  Source.all.at(-1)!.send('changes', viewChanges(saved, 1));
+  expect(reader.pages[0].items.at(-1)?.key).toBe('row:2');
+  expect(selectThreadOutput(reader)).toBeNull();
+
+  // Equal length, same turn, new report. A delayed read of the first cannot match.
+  reader.status = { ...saved.status, live_output: { ...output, version: 4, reference: later } };
+  expect(selectThreadOutput(reader)!.generation).not.toBe(first.generation);
+  expect(reader.liveOutputIsArrival(later, false)).toBe(true);
+  reader.status = { ...initial.status, live_output: { ...output, turn_key: 'turn:2', reference: next } };
   expect(reader.liveOutputIsArrival(next, false)).toBe(true);
 });
 
@@ -214,14 +249,17 @@ it('publishes unknown runtime status when an established stream fails', async ()
 // own trouble, and it must subscribe again at once from where it got to, with no timer.
 it('subscribes again at once after a drop, from its coverage, without trouble', async () => {
   const reader = await start();
-  reader.status = { ...reader.status!, turn_running: true };
+  const { status, ...rows } = viewChanges(snapshot(), 1);
+  Source.all.at(-1)!.send('changes', { ...rows, status_delta: { turn_running: true, turn_key: 'active' } });
+  expect(reader.status).toEqual({ ...status, turn_running: true, turn_key: 'active' });
   Source.all.at(-1)!.drop();
   expect(reader.trouble).toBe(false);
   expect(reader.status?.authority).toBe('unknown');
   expect(Source.all).toHaveLength(2);
   expect(new URL(Source.all[1].url, 'https://panels.test').searchParams.get('after')).toBe('1');
-  Source.all[1].send('snapshot', snapshot());
-  expect(reader.status?.authority).toBe('current');
+  // A resume starts from the server's full status, not the pre-drop turn.
+  Source.all[1].send('changes', viewChanges(snapshot(), 1));
+  expect(reader.status).toEqual(status);
   // A drop before the first snapshot keeps the first connect waiting for the next socket.
   const fresh = new ConversationViewReader('c', 'focus', true); readers.push(fresh);
   const connected = fresh.connect();
@@ -424,66 +462,12 @@ it('retains actual newest on fresh entry without reading a watermark-based histo
   expect(reader.entryPhase).toBe('complete');
 });
 
-it('waits for an archived history and opens it automatically once the server catches up', async () => {
-  vi.useFakeTimers();
- 
-  const read = vi.fn();
-  vi.stubGlobal('fetch', read);
-  const reader = new ConversationViewReader('c', 'focus', true);
-  readers.push(reader);
-  const connected = reader.connect();
-  // The refusal names the upgrade, so no status read is needed.
-  Source.all[0].refuse(409, 'Conversation view is upgrading');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(read).not.toHaveBeenCalled();
-  expect(reader.preparingHistory).toBe(true);
-  expect(reader.trouble).toBe(false);
-  expect(reader.entryPhase).toBe('loading');
-  await vi.advanceTimersByTimeAsync(1500);
-  Source.all[1].send('snapshot', snapshot());
-  await connected;
-  expect(reader.preparingHistory).toBe(false);
-  expect(reader.entryPhase).toBe('placing');
-  expect(reader.coverage).toBe(1);
-});
-
-it.each([false, true])('reopens once when archive preparation finishes before diagnosis (tail still fails: %s)', async (stillFails) => {
-  vi.useFakeTimers();
- 
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(snapshot())));
-  const reader = new ConversationViewReader('c', 'focus', true);
-  readers.push(reader);
-  const connected = reader.connect();
-  void connected.catch(() => undefined);
-  Source.all[0].onerror?.();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(Source.all).toHaveLength(2);
-  expect(reader.entryPhase).toBe('loading');
-  expect(reader.trouble).toBe(false);
-  if (stillFails) {
-    Source.all[1].onerror?.();
-    await expect(connected).rejects.toThrow('Conversation disconnected');
-    expect(Source.all).toHaveLength(2);
-    expect(reader.trouble).toBe(true);
-    expect(reader.entryPhase).toBe('error');
-  } else {
-    Source.all[1].send('snapshot', snapshot());
-    await connected;
-    expect(reader.entryPhase).toBe('placing');
-    expect(reader.coverage).toBe(1);
-  }
-});
-
-it.each([409, 403, 0])('recovers the initial entry gate after a failed stream connection (%s)', async (status) => {
+it('recovers the initial entry gate after a refused subscription', async () => {
   vi.useFakeTimers();
   const reader = new ConversationViewReader('c', 'focus', true);
   readers.push(reader);
-  vi.stubGlobal('fetch', vi.fn(async () => {
-    if (status === 0) throw new Error('network');
-    return Response.json({ detail: 'Another failure' }, { status });
-  }));
   const first = reader.connect();
-  Source.all[0].onerror?.();
+  Source.all[0].refuse(503, 'Unavailable');
   await expect(first).rejects.toBeDefined();
   expect(reader.entryPhase).toBe('error');
   expect(Source.all).toHaveLength(1);

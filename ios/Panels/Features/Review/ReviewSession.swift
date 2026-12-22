@@ -66,7 +66,11 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var passSkippedIDs: Set<String> = []
     /// Cards handled here, hidden until saved work or the server queue catches up, so a
     /// handled card is never shown again before then. A refusal brings it back.
-    private(set) var handled: Set<String> = []
+    enum Coverage: Equatable, Sendable {
+        case card
+        case reply(through: Int)
+    }
+    private(set) var handled: [String: Coverage] = [:]
     private(set) var seenRefusals: Set<String> = []
     /// The card on screen when the app went to the background, and the connection
     /// session then. The first fresh queue of a later session decides whether it is still there.
@@ -82,9 +86,17 @@ struct ReviewQueue: Equatable, Sendable {
     /// The queue in server order, with refused decisions first.
     func cards(_ live: [ReviewItem], refusals: [ReviewRefusal]) -> [ReviewItem] {
         let refusedIDs = Set(refusals.map(\.item.id))
-        let remaining = live.filter { !handled.contains($0.id) && !refusedIDs.contains($0.id) }
+        let remaining = live.filter { !isHandled($0) && !refusedIDs.contains($0.id) }
         var seen: Set<String> = []
-        return (refusals.map(\.item).filter { !handled.contains($0.id) } + remaining).filter { seen.insert($0.id).inserted }
+        return (refusals.map(\.item).filter { !isHandled($0) } + remaining).filter { seen.insert($0.id).inserted }
+    }
+
+    private func isHandled(_ item: ReviewItem) -> Bool {
+        switch handled[item.id] {
+        case .card: true
+        case .reply(let through): item.unreadRunIsCovered(through: through)
+        case nil: false
+        }
     }
 
     /// The card on screen; nil is the summary.
@@ -119,11 +131,13 @@ struct ReviewQueue: Equatable, Sendable {
     /// - `freshSession`: the connection session whose first fresh queue this is, if any.
     /// - `window`: the queue's cards before saved work hides any; nil when it is `live`.
     mutating func reconcile(_ live: [ReviewItem], refusals: [ReviewRefusal], moved: (ReviewItem) -> String?, freshSession: Int?,
-                            window: [ReviewItem]? = nil) {
-        let liveIDs = Set(live.map(\.id))
+                            window: [ReviewItem]? = nil, preservingApproval: Bool = false) {
+        let liveHandled = Set(live.filter(isHandled).map(\.id))
         let heldAsks = Set((window ?? live).filter { $0.isAsk && $0.waitingSince != ReviewItem.unknownAskTime }.map(\.id))
-        handled = handled.filter { liveIDs.contains($0) || heldAsks.contains($0) }
-        if leaving == nil { handled.subtract(refusals.filter { !seenRefusals.contains($0.refusalID) }.map(\.item.id)) }
+        handled = handled.filter { liveHandled.contains($0.key) || heldAsks.contains($0.key) }
+        if leaving == nil {
+            for refusal in refusals where !seenRefusals.contains(refusal.refusalID) { handled[refusal.item.id] = nil }
+        }
         let cards = cards(live, refusals: refusals)
         if let away, let freshSession, freshSession > away.session {
             self.away = nil
@@ -132,6 +146,13 @@ struct ReviewQueue: Equatable, Sendable {
         }
         // A refusal that lands during an exit comes forward once the exit ends.
         if leaving != nil { return }
+        if preservingApproval, let current = shown {
+            if let reviewer = moved(current) {
+                notice = ReviewNotice(item: current, reviewer: reviewer)
+                pinned = nil
+            }
+            return
+        }
         let newRefusal = refusals.first { !seenRefusals.contains($0.refusalID) }
         seenRefusals.formUnion(refusals.map(\.refusalID))
         if summary { return }
@@ -186,11 +207,11 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     /// Handled here: the card stays only while its exit runs.
-    mutating func resolve(_ item: ReviewItem) {
-        guard shown?.id == item.id else { return }
+    mutating func resolve(_ item: ReviewItem, replyThrough: Int? = nil) {
+        guard shown?.id == item.id, leaving == nil else { return }
         leaving = item
         away = nil
-        handled.insert(item.id)
+        handled[item.id] = replyThrough.map { .reply(through: $0) } ?? .card
     }
 
     /// The exit of `item` finished. The next reconcile shows the next card.
@@ -222,7 +243,6 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var queue = ReviewQueue()
     /// The queue in order, as the summary and the read-ahead see it.
     private(set) var cards: [ReviewItem] = []
-    private(set) var runningWorkerCount = 0
     /// Each refused card's reason, by card.
     private(set) var refusalNotes: [String: String] = [:]
     @ObservationIgnored let decisions = ReviewProposalDecisions()
@@ -270,9 +290,16 @@ struct ReviewQueue: Equatable, Sendable {
         refusals = ReviewSavedWork.refusals(decided, live: window, title: { summary in
             presentation?.ticketsById[summary.ticketID ?? ""]?.title ?? Outbox.shared.work(server, id: summary.id)?.ticketTitle
         }, waits: { item in view.flatMap { presentation?.proposalWaits(item, in: $0) } ?? nil })
+        for item in window where item.isAsk && item.keyRequest == nil {
+            guard let conversation = item.conversationId,
+                  let latest = decided.last(where: { $0.kind == "askAnswer" && $0.conversationID == conversation }),
+                  latest.refused, let work = Outbox.shared.work(server, id: latest.id), let answer = work.askAnswer else { continue }
+            let matches = (item.pendingAsk?.askIdentity).map { $0 == answer.request.id }
+                ?? (item.waitingSince != ReviewItem.unknownAskTime && work.reviewAskWaitingSince == item.waitingSince)
+            if matches { refusals.append(ReviewRefusal(item: item, note: latest.note, refusalID: latest.refusalAttempt)) }
+        }
         refusalNotes = Dictionary(refusals.map { ($0.item.id, $0.note) }, uniquingKeysWith: { first, _ in first })
         moved = { item in view.flatMap { presentation?.movedReviewer(for: item, in: $0) } }
-        runningWorkerCount = review?.runningWorkerCount ?? 0
         loaded = review != nil
         loadPendingSkips(server: server, installation: review?.installationId, store: store)
         // A refused decision's card acts again on a fresh read of its proposal.
@@ -310,7 +337,9 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     private func reconcile(freshSession: Int? = nil) {
-        queue.reconcile(live, refusals: refusals, moved: moved, freshSession: freshSession, window: window)
+        let savingApproval = shown.map { decisions.isSavingApproval($0.id) } ?? false
+        queue.reconcile(live, refusals: refusals, moved: moved, freshSession: freshSession,
+            window: window, preservingApproval: savingApproval)
         cards = queue.cards(live, refusals: refusals)
     }
 
@@ -318,11 +347,13 @@ struct ReviewQueue: Equatable, Sendable {
         guard shown?.id == item.id else { return }
         let current = window.first { $0.id == item.id } ?? item
         let whole = queue.skipsWholeEntry(current, in: cards)
+        // The queue can already hold a message that arrived after the card read its run.
+        let shown = item.isMessage ? messageDecisions.skipThrough(item.id) : nil
         if let skipScope, let skipStore {
-            skipStore.enqueue(current, at: Date.now.timeIntervalSince1970, whole: whole, for: skipScope.installation)
+            skipStore.enqueue(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown, for: skipScope.installation)
             queue.pendingSkips = skipStore.pendingList(skipScope.installation)
         } else {
-            queue.pendingSkips = queue.pendingSkips.skipping(current, at: Date.now.timeIntervalSince1970, whole: whole)
+            queue.pendingSkips = queue.pendingSkips.skipping(current, at: Date.now.timeIntervalSince1970, whole: whole, messagesThrough: shown)
         }
         queue.skip(item)
         // A card offered again reads its run again, as a freshly opened card does.
@@ -331,7 +362,7 @@ struct ReviewQueue: Equatable, Sendable {
         sendSkips(store: store)
     }
 
-    func resolve(_ item: ReviewItem) { queue.resolve(item) }
+    func resolve(_ item: ReviewItem, replyThrough: Int? = nil) { queue.resolve(item, replyThrough: replyThrough) }
 
     func finishExit(_ item: ReviewItem) {
         guard queue.leaving?.id == item.id else { return }
@@ -388,6 +419,7 @@ struct ReviewQueue: Equatable, Sendable {
         return decision
     }
     var all: [ReviewDecision] { Array(decisions.values) }
+    func isSavingApproval(_ id: String) -> Bool { decisions[id]?.savingApproval == true }
     func dropResolved(_ id: String) { if decisions[id]?.resolved == true { decisions[id] = nil } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
 }
@@ -404,6 +436,7 @@ struct ReviewQueue: Equatable, Sendable {
     func refreshAttempts() { for decision in decisions.values { decision.refreshAttempt() } }
     func retain(_ ids: Set<String>) { decisions = decisions.filter { ids.contains($0.key) } }
     func drop(_ id: String) { decisions[id] = nil }
+    func skipThrough(_ id: String) -> Int { decisions[id]?.skipThrough ?? 0 }
 }
 
 /// Ask decisions keyed by card, shared by the visible card and the read-ahead.

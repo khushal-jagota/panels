@@ -7,6 +7,7 @@ final class NotificationTests: XCTestCase {
     func testExistingWebRoutesAndReviewItemBecomeNativeDestinations() {
         XCTAssertEqual(NotificationRouting.destination("/#/workspace/t_42"), .ticket("t_42"))
         XCTAssertEqual(NotificationRouting.destination("/#/workspace/item/m_9"), .orchestrator("m_9"))
+        XCTAssertEqual(NotificationRouting.destination("/#/workspace/manager/m_9"), .orchestrator("m_9"))
         XCTAssertEqual(NotificationRouting.destination("/#/agents/chief-of-staff"), .chief)
         XCTAssertEqual(NotificationRouting.destination("/#/review?ticket=t_42"), .review(ticketID: "t_42"))
         XCTAssertEqual(NotificationRouting.destination("/#/review"), .review(ticketID: nil))
@@ -279,7 +280,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(requests.count, 1, file: file, line: line)
         guard let notice = requests.first else { return }
         XCTAssertEqual(notice.content.title, "Reply not sent", file: file, line: line)
-        XCTAssertEqual(notice.content.body, "Your reply was not sent. Open Panels to reply.", file: file, line: line)
+        XCTAssertEqual(notice.content.body, "Your reply was not sent. Open Regular Staff to reply.", file: file, line: line)
         XCTAssertNil(notice.trigger, "The failure notice must appear immediately", file: file, line: line)
         XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.serverURL, selectedServer, file: file, line: line)
         XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.destination, .review(ticketID: nil), file: file, line: line)

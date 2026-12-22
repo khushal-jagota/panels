@@ -9,11 +9,8 @@ struct PageChartDatum: Equatable, Identifiable, Sendable {
     var comparison: Bool? = nil
     var observation: PageJSON = .null
     var evidence: PageJSON = .null
-}
-struct PageCounterPart: Identifiable, Equatable, Sendable {
-    let id: String
-    let text: String
-    let digit: Int?
+    /// A grouped bar of a chart split by project: its place among the bars, which picks its series colour.
+    var seriesSlot: Int? = nil
 }
 
 struct PageChartHeadline: Equatable, Sendable {
@@ -36,8 +33,8 @@ enum PageChartPresentation {
         return (bars, bars / 4)
     }
     static func suffix(_ block: PageJSON) -> String {
-        if let explicit = block["format"]["suffix"].string { return explicit }
-        let unit = block["unit"].text
+        if let explicit = block["format"]["suffix"].string { return InlineMarkdown.label(explicit) }
+        let unit = InlineMarkdown.label(block["unit"].text)
         return unit.first?.isLetter == true ? " " + unit : unit
     }
     static func number(_ value: Double, decimals: Int = 0, trim: Bool = false) -> String {
@@ -48,27 +45,6 @@ enum PageChartPresentation {
     static func format(_ block: PageJSON, _ value: Double?, trim: Bool = false) -> String {
         guard let value, value.isFinite else { return "—" }
         return block["format"]["prefix"].text + number(value, decimals: Int(block["format"]["decimals"].number ?? 0), trim: trim) + suffix(block)
-    }
-    /// Keep integer and fractional places stable even when precision or grouping changes.
-    static func counterParts(_ block: PageJSON, value: Double?) -> [PageCounterPart] {
-        guard let value, value.isFinite else { return [.init(id: "missing", text: "—", digit: nil)] }
-        let numeric = number(value, decimals: Int(block["format"]["decimals"].number ?? 0))
-        var integer = numeric.prefix { $0 != "." }.filter { $0.wholeNumberValue != nil }.count
-        var fraction = 0, decimal = false
-        var result: [PageCounterPart] = []
-        if !block["format"]["prefix"].text.isEmpty { result.append(.init(id: "prefix", text: block["format"]["prefix"].text, digit: nil)) }
-        for (index, character) in numeric.enumerated() {
-            let key: String
-            if character.wholeNumberValue != nil {
-                if decimal { key = "f\(fraction)"; fraction += 1 }
-                else { integer -= 1; key = "i\(integer)" }
-            } else if character == "." { decimal = true; key = "decimal" }
-            else if character == "," { key = "g\(integer)" }
-            else { key = "symbol\(index)" }
-            result.append(.init(id: key, text: String(character), digit: character.wholeNumberValue))
-        }
-        if !suffix(block).isEmpty { result.append(.init(id: "suffix", text: suffix(block), digit: nil)) }
-        return result
     }
     private static func manualPrecision(_ block: PageJSON, value: Double) -> Int {
         let parts = String(value).lowercased().split(separator: "e")
@@ -152,6 +128,10 @@ enum PageChartPresentation {
         if !block["measure_id"].isNull || !block["expectation"].isNull, ["line", "bar"].contains(block.kind) { return dayRanges.map { ($0, rangeLabels[$0]!) } }
         return []
     }
+    /// The parts a held bar column's popup lists: shown, and with a reading other than 0.
+    static func inspectionKeys(_ keys: [String], values: [String: Double], hidden: Set<String>) -> [String] {
+        keys.filter { !hidden.contains($0) && (values[$0] ?? 0) != 0 }
+    }
     /// A chart opens on Month where it has one, else on its smallest unit.
     static func openingRange(_ ids: [String]) -> String? { ids.contains("month") ? "month" : ids.first }
     static func chosenRange(_ saved: String, _ ids: [String]) -> String { ids.contains(saved) ? saved : openingRange(ids) ?? saved }
@@ -177,6 +157,7 @@ enum PageChartPresentation {
     static func validNumber(_ value: PageJSON) -> Double? { value["status"].text == "value" ? value["value"].number : nil }
     static func selectedSeries(_ block: PageJSON, range: String, projection: PageJSON = .null) -> [PageJSON] {
         if !block["binding"].isNull {
+            // Series carry no colour: each takes the shared series colours in order, a chart split by project too.
             return categoryRange(projection, range)["series"].array.map { series in
                 .object(["key": series["key"], "name": series["label"], "points": .array(series["points"].array.map { .object(["label": $0["label"], "value": validNumber($0["actual"]).map(PageJSON.number) ?? .null]) })])
             }
@@ -206,12 +187,15 @@ enum PageChartPresentation {
         var data: [PageChartDatum] = []
         if !block["binding"].isNull {
             let selected = categoryRange(projection, range)
+            // Grouped bars split by project: each bar is one project, in the shared series colours by bar order.
+            let projectBars = projection["split_by_project"].bool == true && selected["axis"].text == "category"
             for series in selected["series"].array {
                 for point in series["points"].array {
                     let key = point["key"].text
                     let index: Int
                     if let found = data.firstIndex(where: { $0.id == key }) { index = found }
                     else { index = data.count; data.append(.init(id: key, label: selected["axis"].text == "date" ? periodLabel(selected.id, point["date"].string) : point["label"].text)) }
+                    if projectBars { data[index].seriesSlot = index }
                     data[index].values[series["key"].text] = validNumber(point["actual"])
                     if let summary = selected["point_summaries"].array.first(where: { $0["key"].text == key })?["summary"] {
                         data[index].values["target"] = validNumber(summary["comparison"])

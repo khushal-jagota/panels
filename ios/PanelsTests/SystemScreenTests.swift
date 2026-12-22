@@ -62,6 +62,12 @@ final class SystemScreenTests: XCTestCase {
         // Risk: the new card fields break decoding, a backend with no effort shows one, or
         // the phone's own guess beats the server's model name. The remote card is the old shape.
         XCTAssertNil(remote.backends.first?.reportsAllowanceUsage)
+        XCTAssertTrue(remote.pickerChoices().isEmpty, "Installed without any models")
+        XCTAssertEqual(local.pickerChoices().map(\.id), ["plain", "reasoning"])
+        XCTAssertEqual(local.pickerChoices(lockedTo: "reasoning").map(\.id), ["reasoning"])
+        let signedOut = currentBackendsJSON.replacingOccurrences(of: #""installed":true"#, with: #""installed":true,"identity":{"status":"unauthenticated"}"#)
+        let unavailable = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(signedOut.utf8))
+        XCTAssertTrue(unavailable.pickerChoices().isEmpty)
         XCTAssertEqual(local.backends.map(\.reportsAllowanceUsage), [false, true])
         let plain = try XCTUnwrap(local.backends.first), reasoning = try XCTUnwrap(local.backends.last)
         XCTAssertFalse(plain.offersReasoning, "No card or model effort list: no effort")
@@ -123,6 +129,10 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertNil(claude.windows[1].remainingPercent)
         XCTAssertEqual(claude.windows[1].displayedPercentLeft, 9)
         XCTAssertTrue(UsagePresentation.nearlySpent(claude.windows[1].usedPercent))
+        // The Sidebar card's model heading, and the row label without the model's name.
+        let groups = UsagePresentation.windowGroups(claude.windows)
+        XCTAssertEqual(groups.map(\.modelScope), [nil, "Fable"])
+        XCTAssertEqual(groups.flatMap { $0.rows.map(\.label) }, ["7 days", "7 days"])
         XCTAssertNil(UsagePresentation.failureNote(claude, now: now))
         XCTAssertEqual(UsagePresentation.failureNote(antigravity, now: now), "Couldn’t refresh · figures from 3 h ago")
         XCTAssertEqual(UsagePresentation.observedLine(value, now: now), "Checking 1 of 2 accounts…")
@@ -143,6 +153,20 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertFalse(TicketMachine.signal(signal, locale: "external", health: ready, completed: true)?.working == true)
         XCTAssertTrue(TicketMachine.signal(signal, locale: "vps", health: nil)?.working == true)
         XCTAssertEqual(TicketMachine.name("external"), "Remote machine")
+        // The dock says "unknown" only for a real unknown; a status or machine not read yet stays blank.
+        func dock(_ owner: ConversationOwner = .ticket("t"), current: Bool = true, failed: Bool = false, locale: String? = "external",
+                  health: ExecutorHealth? = ready, waited: Bool = false) -> TicketMachine.DockActivity {
+            TicketMachine.dockActivity(owner: owner, statusCurrent: current, readFailed: failed, locale: locale, health: health, waitEnded: waited)
+        }
+        XCTAssertEqual(dock(), .known)
+        XCTAssertEqual(dock(locale: nil), .notReadYet)
+        XCTAssertEqual(dock(health: nil), .notReadYet)
+        XCTAssertEqual(dock(current: false), .notReadYet)
+        XCTAssertEqual(dock(.manager("m"), current: false, locale: nil), .notReadYet)
+        XCTAssertEqual(dock(current: false, waited: true), .unknown)
+        XCTAssertEqual(dock(health: disconnected), .unknown)
+        XCTAssertEqual(dock(failed: true), .unknown)
+        XCTAssertEqual(dock(locale: "vps", health: nil), .known)
     }
     func testBrokenTicketIsDiagnosticWithoutHidingTheRestOfTheList() throws {
         let json = #"{"id":"broken","title":"Needs repair","worker_type":"removed","stage":"old","ticket_status":"errored","group":"errored","integrity_error":{"reason":"Worker type is missing"},"recap":"Saved recap","conversation_id":"c_saved","is_backlogged":false}"#
@@ -196,6 +220,8 @@ final class SystemScreenTests: XCTestCase {
         await editor.save(subjectKey: "chief", type: "message", enabled: false, using: client, resources: resources)
         XCTAssertEqual(handle.value?.subjects.first?.types.first?.enabled, true)
         XCTAssertNotNil(editor.error)
+        XCTAssertNotNil(editor.failure(subjectKey: "chief", type: "message"))
+        XCTAssertNil(editor.failure(subjectKey: "chief", type: "stalled"), "Only the switch that failed shows the failure")
         XCTAssertFalse(editor.isSaving)
 
         let started = expectation(description: "Retry reaches held transport")

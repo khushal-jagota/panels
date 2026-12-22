@@ -69,7 +69,7 @@ function principal(stored: ObjectValue, key: string): Principal | null {
   const fields = object(value, `${key} must be a principal object or absent`);
   if (typeof fields.kind !== 'string' || typeof fields.id !== 'string')
     throw new Error(`${key} must contain text kind and id`);
-  const kind = fields.kind === 'sprint_item' ? 'manager' : fields.kind;
+  const kind = fields.kind;
   // An external sender may message the Chief. It reads back as no sender; its label names it.
   if (key === 'sender' && kind === 'unidentified') return null;
   if (!['owner', 'chief', 'manager', 'ticket'].includes(kind))
@@ -103,14 +103,51 @@ function promptFields(stored: ObjectValue) {
     }),
   };
 }
-function mode(stored: ObjectValue) {
-  const value = text(stored, 'mode');
+function step_decisions(stored: ObjectValue): E.StepDecision[] {
+  if (stored.step_decisions === undefined) return [];
+  return sequence(stored, 'step_decisions').map((value) => {
+    const fields = object(value, 'step decision must be an object');
+    const decided_by = principal(fields, 'decided_by');
+    if (decided_by === null) throw new Error('decided_by must be a principal');
+    const attachment_count = optionalNumber(fields, 'attachment_count', true) ?? 0;
+    if (attachment_count < 0) throw new Error('attachment_count must not be negative');
+    return {
+      decision: choice(
+        text(fields, 'decision'),
+        { approve: 'approve', send_back: 'send_back' } as const,
+        'StepDecision',
+      ),
+      field_label: text(fields, 'field_label'),
+      proposal_id: optionalNumber(fields, 'proposal_id', true),
+      decided_by,
+      decided_by_label: text(fields, 'decided_by_label'),
+      note: optionalText(fields, 'note'),
+      attachment_count,
+      worker_text: text(fields, 'worker_text'),
+    };
+  });
+}
+function mode(stored: ObjectValue, key = 'mode') {
+  const value = text(stored, key);
   return value === 'run_when_free'
     ? PromptDeliveryMode.queue
     : choice(value, PromptDeliveryMode, 'PromptDeliveryMode');
 }
 function record(value: unknown): ObjectValue {
   return object(value, 'entry must be an object');
+}
+function permission_options(stored: ObjectValue, key: string): E.PermissionAskOption[] {
+  return sequence(stored, key).map((value) => {
+    const fields = record(value);
+    return new E.PermissionAskOption({
+      option_id: text(fields, 'option_id'),
+      label: text(fields, 'label'),
+      option_kind: text(fields, 'option_kind'),
+    });
+  });
+}
+function stored_permission_option(option: E.PermissionAskOption) {
+  return { option_id: option.option_id, label: option.label, option_kind: option.option_kind };
 }
 
 /** Decodes the public metadata snapshot only. Secret storage and request rules belong to credentials. */
@@ -237,11 +274,15 @@ export function conversation_event_payload_from_canonical_json(
       });
     case 'background_task_started':
       return new E.BackgroundTaskStartedEventPayload({
+        run_id: optionalText(stored, 'run_id') ?? undefined,
+        parent_task_id: optionalText(stored, 'parent_task_id') ?? undefined,
+        tool_call_id: optionalText(stored, 'tool_call_id') ?? undefined,
         task_id: text(stored, 'task_id'),
         task_description: text(stored, 'task_description'),
       });
     case 'background_task_ended':
       return new E.BackgroundTaskEndedEventPayload({
+        run_id: optionalText(stored, 'run_id') ?? undefined,
         task_id: text(stored, 'task_id'),
         task_description: text(stored, 'task_description'),
         task_status: text(stored, 'task_status'),
@@ -253,28 +294,33 @@ export function conversation_event_payload_from_canonical_json(
         reconciles_sequence: optionalNumber(stored, 'reconciles_sequence', true),
         system_generated:
           'system_generated' in stored ? boolean(stored, 'system_generated') : false,
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_delivery_refused':
       return new E.PromptDeliveryRefusedEventPayload({
         ...promptFields(stored),
         mode: mode(stored),
+        requested_mode: stored.requested_mode === undefined ? null : mode(stored, 'requested_mode'),
         refusal_reason: choice(
           text(stored, 'refusal_reason'),
           PromptDeliveryRefusalReason,
           'PromptDeliveryRefusalReason',
         ),
         refusal_detail: optionalText(stored, 'refusal_detail'),
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_delivery_uncertain':
       return new E.PromptDeliveryUncertainEventPayload({
         ...promptFields(stored),
         mode: mode(stored),
         failure_detail: optionalText(stored, 'failure_detail'),
+        step_decisions: step_decisions(stored),
       });
     case 'prompt_discarded':
       return new E.PromptDiscardedEventPayload({
         ...promptFields(stored),
         suppression_reason: optionalText(stored, 'suppression_reason'),
+        edit_request: optionalText(stored, 'edit_request'),
         withdrawn_for_edit:
           'withdrawn_for_edit' in stored ? boolean(stored, 'withdrawn_for_edit') : false,
       });
@@ -288,6 +334,19 @@ export function conversation_event_payload_from_canonical_json(
         recipient: fields.recipient,
         content: message_content_from_stored(stored),
         sender_label: text(stored, 'sender_label'),
+      });
+    }
+    case 'message_to_agent': {
+      const fields = senderFields(stored);
+      if (!fields.sender || !fields.recipient)
+        throw new Error('message_to_agent requires sender and recipient');
+      return new E.MessageToAgentEventPayload({
+        ...fields,
+        sender: fields.sender,
+        recipient: fields.recipient,
+        content: message_content_from_stored(stored),
+        sender_label: text(stored, 'sender_label'),
+        delivery_failure: optionalText(stored, 'delivery_failure'),
       });
     }
     case 'agent_message':
@@ -320,14 +379,12 @@ export function conversation_event_payload_from_canonical_json(
         title: text(stored, 'title'),
         detail: optionalText(stored, 'detail'),
         reason: optionalText(stored, 'reason'),
-        options: sequence(stored, 'options').map((value) => {
-          const fields = record(value);
-          return new E.PermissionAskOption({
-            option_id: text(fields, 'option_id'),
-            label: text(fields, 'label'),
-            option_kind: text(fields, 'option_kind'),
-          });
-        }),
+        options: permission_options(stored, 'options'),
+        withheld_options:
+          stored.withheld_options === undefined
+            ? []
+            : permission_options(stored, 'withheld_options'),
+        dangerous_mode_option_id: optionalText(stored, 'dangerous_mode_option_id'),
       });
     case 'permission_answered':
       return new E.PermissionAnsweredEventPayload({
@@ -336,9 +393,12 @@ export function conversation_event_payload_from_canonical_json(
         fate: choice(stored.fate === undefined ? 'applied' : stored.fate, AnswerFate, 'AnswerFate'),
         answer_id: stored.answer_id as string | null | undefined,
         operation_id: stored.operation_id as string | null | undefined,
+        answered_by_dangerous_mode: stored.answered_by_dangerous_mode === true,
       });
     case 'answer_applied':
       return new E.AnswerAppliedEventPayload({ answer_id: text(stored, 'answer_id') });
+    case 'dangerous_mode_released':
+      return new E.DangerousModeReleasedEventPayload({ ask_id: text(stored, 'ask_id') });
     case 'user_input_requested':
       return new E.UserInputRequestedEventPayload({
         request_id: text(stored, 'request_id'),
@@ -439,6 +499,23 @@ export function conversation_event_payload_from_canonical_json(
         ticket_id: text(stored, 'ticket_id'),
         title: text(stored, 'title'),
       });
+    case 'proposal_filed':
+      return new E.ProposalFiledEventPayload({
+        ticket_id: text(stored, 'ticket_id'),
+        ticket_title: text(stored, 'ticket_title'),
+        field_label: text(stored, 'field_label'),
+      });
+    case 'proposal_decided': {
+      const decision = text(stored, 'decision');
+      if (decision !== 'approve' && decision !== 'send_back')
+        throw new Error('proposal decision is not approve or send_back');
+      return new E.ProposalDecidedEventPayload({
+        ticket_id: text(stored, 'ticket_id'),
+        ticket_title: text(stored, 'ticket_title'),
+        field_label: text(stored, 'field_label'),
+        decision,
+      });
+    }
     case 'command_reply':
       return new E.CommandReplyEventPayload({ reply_text: text(stored, 'reply_text') });
     case 'turn_ended': {
@@ -480,12 +557,19 @@ export function conversation_event_payload_json_object(
     case 'agent_turn_started':
       return { reason: payload.reason, turn_number: payload.turn_number };
     case 'background_task_started':
-      return { task_id: payload.task_id, task_description: payload.task_description };
+      return {
+        task_id: payload.task_id,
+        task_description: payload.task_description,
+        ...(payload.run_id && { run_id: payload.run_id }),
+        ...(payload.parent_task_id && { parent_task_id: payload.parent_task_id }),
+        ...(payload.tool_call_id && { tool_call_id: payload.tool_call_id }),
+      };
     case 'background_task_ended':
       return {
         task_id: payload.task_id,
         task_description: payload.task_description,
         task_status: payload.task_status,
+        ...(payload.run_id && { run_id: payload.run_id }),
       };
     case 'credential_request':
       return { request: payload.request };
@@ -508,13 +592,31 @@ export function conversation_event_payload_json_object(
         ...(payload.kind === 'prompt_discarded'
           ? {
               ...minted('suppression_reason', payload.suppression_reason),
+              ...minted('edit_request', payload.edit_request),
               ...(payload.withdrawn_for_edit ? { withdrawn_for_edit: true } : {}),
             }
           : { mode: payload.mode }),
+        ...(payload.kind === 'prompt_delivery_refused'
+          ? minted('requested_mode', payload.requested_mode)
+          : {}),
         ...(payload.kind === 'prompt'
           ? {
               ...minted('reconciles_sequence', payload.reconciles_sequence),
               ...(payload.system_generated ? { system_generated: true } : {}),
+            }
+          : {}),
+        ...(payload.kind !== 'prompt_discarded' && payload.step_decisions.length
+          ? {
+              step_decisions: payload.step_decisions.map((decision) => ({
+                decision: decision.decision,
+                field_label: decision.field_label,
+                proposal_id: decision.proposal_id,
+                decided_by: { kind: decision.decided_by.kind, id: decision.decided_by.id },
+                decided_by_label: decision.decided_by_label,
+                note: decision.note,
+                attachment_count: decision.attachment_count,
+                worker_text: decision.worker_text,
+              })),
             }
           : {}),
         ...(payload.kind === 'prompt_delivery_refused'
@@ -525,11 +627,15 @@ export function conversation_event_payload_json_object(
           : {}),
       };
     case 'message_to_owner':
+    case 'message_to_agent':
       return {
         ...message_content_json_entries(payload.content),
         sender_label: payload.sender_label,
         ...senderEntries(payload),
         ...principals(payload),
+        ...(payload.kind === 'message_to_agent' && payload.delivery_failure !== null
+          ? { delivery_failure: payload.delivery_failure }
+          : {}),
       };
     case 'agent_message':
       return message_content_json_entries(payload.content);
@@ -554,11 +660,13 @@ export function conversation_event_payload_json_object(
         title: payload.title,
         detail: payload.detail,
         reason: payload.reason,
-        options: payload.options.map((option) => ({
-          option_id: option.option_id,
-          label: option.label,
-          option_kind: option.option_kind,
-        })),
+        options: payload.options.map(stored_permission_option),
+        ...(payload.withheld_options.length === 0
+          ? {}
+          : { withheld_options: payload.withheld_options.map(stored_permission_option) }),
+        ...(payload.dangerous_mode_option_id === null
+          ? {}
+          : { dangerous_mode_option_id: payload.dangerous_mode_option_id }),
       };
     case 'permission_answered':
       return {
@@ -566,9 +674,12 @@ export function conversation_event_payload_json_object(
         option_id: payload.option_id,
         ...(payload.answer_id === null ? {} : { fate: payload.fate, answer_id: payload.answer_id }),
         ...(payload.operation_id === null ? {} : { operation_id: payload.operation_id }),
+        ...(payload.answered_by_dangerous_mode ? { answered_by_dangerous_mode: true } : {}),
       };
     case 'answer_applied':
       return { answer_id: payload.answer_id };
+    case 'dangerous_mode_released':
+      return { ask_id: payload.ask_id };
     case 'user_input_requested':
       return {
         request_id: payload.request_id,
@@ -627,6 +738,19 @@ export function conversation_event_payload_json_object(
       };
     case 'ticket_created':
       return { ticket_id: payload.ticket_id, title: payload.title };
+    case 'proposal_filed':
+      return {
+        ticket_id: payload.ticket_id,
+        ticket_title: payload.ticket_title,
+        field_label: payload.field_label,
+      };
+    case 'proposal_decided':
+      return {
+        ticket_id: payload.ticket_id,
+        ticket_title: payload.ticket_title,
+        field_label: payload.field_label,
+        decision: payload.decision,
+      };
     case 'system_notice':
       return { notice_text: payload.notice_text };
     case 'command_reply':

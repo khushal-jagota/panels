@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { linkLabels } from "../lib/markdownLinks";
   import { untrack } from "svelte";
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
   import { isDesktopWindow } from "../lib/stage/frame.svelte";
@@ -97,8 +98,8 @@
 
 {#if shown}
   <div class="link-hover" popover="manual" role="tooltip" bind:this={panel} data-link-hover>
-    <div class="link-hover-what">{shown.title ?? shown.description.what}</div>
-    {#if shown.description.detail}<div class="link-hover-detail">{shown.description.detail}</div>{/if}
+    <div class="link-hover-what">{linkLabels(shown.title ?? shown.description.what)}</div>
+    {#if shown.description.detail}<div class="link-hover-detail">{linkLabels(shown.description.detail)}</div>{/if}
     {#if shown.description.address}<div class="link-hover-address">{shown.description.address}</div>{/if}
     {#if shown.description.where}<div class="link-hover-where">{shown.description.where}</div>{/if}
   </div>
@@ -115,7 +116,7 @@
     border-radius: var(--radius-md);
     background: var(--surface-raised);
     color: var(--text-default);
-    box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+    box-shadow: var(--shadow-float);
     font-size: 12px;
     line-height: 1.4;
     pointer-events: none;

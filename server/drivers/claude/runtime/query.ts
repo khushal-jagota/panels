@@ -157,16 +157,13 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
   private async connect_owned(): Promise<void> {
     if (this.cleanup_started) throw new Error('a Claude transport cannot reconnect after cleanup');
     if (this.cli !== null) throw new Error('Claude transport is already connected');
-    const overrides = copy_environment(this.options.env ?? {});
+    const environment = copy_environment(this.options.env ?? {});
     await ensure_cli_compatible('claude', this.options.pathToClaudeCodeExecutable, {
-      environment: overrides,
+      environment,
       working_directory: this.options.cwd,
       signal: this.compatibility_controller.signal,
       children: this.options.one_shot_children,
     });
-    const environment = copy_environment(process.env);
-    delete environment.CLAUDECODE;
-    Object.assign(environment, overrides);
     // Report the Panels identity after explicit environment overrides.
     environment.CLAUDE_CODE_ENTRYPOINT = PANELS_CLAUDE_CODE_ENTRYPOINT;
     environment.CLAUDE_AGENT_SDK_VERSION = CLAUDE_AGENT_SDK_VERSION;
@@ -632,6 +629,34 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     )
       throw unconfirmed();
     return [raw_uuid_set(receipt.value.cancelled), raw_uuid_set(receipt.value.still_queued)];
+  }
+  async stop_task(id: string): Promise<void> {
+    if (!this.cli) throw new Error('Claude is not connected');
+    const receipt = await observe_promise(
+      this.cli.stopTask(id),
+      CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS * 1000,
+    );
+    if (!receipt.completed) throw new Error('Claude did not confirm the task stop');
+  }
+  async task_output_bytes(id: string): Promise<number> {
+    if (!this.cli) throw new Error('Claude is not connected');
+    // The pinned SDK implements getTaskOutput but omits it from Query's public declaration.
+    const native = this.cli as Query & { getTaskOutput(id: string): Promise<unknown> };
+    const result = await observe_promise(
+      native.getTaskOutput(id),
+      CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS * 1000,
+    );
+    if (!result.completed || !object(result.value) || typeof result.value.total_bytes !== 'number')
+      throw new Error('Claude did not report the task output size');
+    return result.value.total_bytes;
+  }
+  async interrupt_running_command(): Promise<void> {
+    if (this.cli === null) throw new PromptWriteFailed('claude is not connected');
+    const receipt = await observe_promise(
+      this.cli.interrupt(),
+      CLAUDE_CANCEL_QUEUED_TIMEOUT_SECONDS * 1000,
+    );
+    if (!receipt.completed) throw new PromptWriteFailed('claude did not confirm the interrupt');
   }
   async apply_reasoning_effort(level: EffortLevel): Promise<void> {
     if (this.cli === null || this.cleanup_started)

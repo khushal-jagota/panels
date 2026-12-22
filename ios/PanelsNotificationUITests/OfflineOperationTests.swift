@@ -8,7 +8,7 @@ final class OfflineOperationTests: XCTestCase {
     private static let removedNotes = [
         "Waiting for connection", "Sent", "Queued on server", "Delivery uncertain",
         "Delivery uncertain · check before another attempt", "Sending…", "Approved", "Sent back",
-        "Send again", "Keep waiting", "Check delivery", "Panels can’t reach the server.",
+        "Send again", "Keep waiting", "Check delivery", "Regular Staff can’t reach the server.",
     ]
     /// Read notes carry the error after their prefix, so they are matched by their start.
     private static let removedReadNotes = ["Couldn’t refresh", "Couldn’t load"]
@@ -32,7 +32,7 @@ final class OfflineOperationTests: XCTestCase {
         // Preload the three proposal cards and their manifests before losing connectivity.
         try await Task.sleep(for: .seconds(3))
         app.openDestination("sidebar-chief")
-        let input = app.textFields["Message"]
+        let input = app.textViews["conversation-input"]
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         try await Task.sleep(for: .seconds(2))
 
@@ -40,9 +40,9 @@ final class OfflineOperationTests: XCTestCase {
         try await proof(base, "offline")
         input.tap(); input.typeText("Saved on the train")
         app.buttons["Send message"].tap()
-        XCTAssertTrue(element(app, containing: "Saved on the train").waitForExistence(timeout: 5))
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 5)); line.tap()
+        XCTAssertTrue(transcriptMessage(app, "Saved on the train").waitForExistence(timeout: 5))
         // Capture the full conversation inside AppShell without changing its draft.
         let composer = app.otherElements["conversation-composer-region"]
         let conversationInput = composer.descendants(matching: .any).matching(identifier: "conversation-input").firstMatch
@@ -125,8 +125,8 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap(); input.typeText("Sent through a lost reply")
         app.buttons["Send message"].tap()
-        XCTAssertTrue(element(app, containing: "Sent through a lost reply").waitForExistence(timeout: 5))
         XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
+        XCTAssertTrue(transcriptMessage(app, "Sent through a lost reply").waitForExistence(timeout: 5))
         XCTAssertTrue(app.readableText("Agent update 2").waitForExistence(timeout: 15))
         app.backButton.tap()
         XCTAssertTrue(app.readableText("Chief of Staff").waitForExistence(timeout: 8))
@@ -161,7 +161,7 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(delivery.readAttempts["3"] ?? 0, 2, "The read was not sent again")
         assertQuiet(app, "after lost responses")
 
-        // 3. A refused message shows a red mark; Try Again sends it once with a new ID.
+        // 3. A refused message says "Not delivered"; Try again sends it once with a new ID.
         try await proof(base, "refuse/message")
         app.openSidebar()
         XCTAssertTrue(chief.waitForExistence(timeout: 8)); chief.tap()
@@ -169,17 +169,15 @@ final class OfflineOperationTests: XCTestCase {
         input.tap(); input.typeText("Please refuse this one")
         app.buttons["Send message"].tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8)); line.tap()
-        let refused = app.buttons["conversation.refused"]
+        let refused = app.descendants(matching: .any)["conversation.refused"]
         XCTAssertTrue(refused.waitForExistence(timeout: 20))
-        XCTAssertEqual(refused.label, "Not delivered")
-        capture(app, "conversation-refused-mark")
+        XCTAssertTrue(refused.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not delivered'")).firstMatch.exists)
+        capture(app, "conversation-refused-line")
         assertQuiet(app, "refused message")
-        refused.tap()
-        // The dialog button's identifier may not reach the accessibility tree; its label does.
-        let tryAgain = app.buttons.matching(NSPredicate(format: "identifier == 'conversation.retry' OR label == 'Try Again'")).firstMatch
+        let tryAgain = refused.buttons["conversation.retry"]
         XCTAssertTrue(tryAgain.waitForExistence(timeout: 5))
         tryAgain.tap()
-        XCTAssertTrue(refused.waitForNonExistence(timeout: 30), "The refused mark stayed after Try Again")
+        XCTAssertTrue(refused.waitForNonExistence(timeout: 30), "The Not delivered line stayed after Try again")
         _ = try await waitForDelivery(base) { $0.count("message") >= 3 }
         try await Task.sleep(for: .seconds(6))
         delivery = try await self.delivery(base)
@@ -237,6 +235,11 @@ final class OfflineOperationTests: XCTestCase {
     @MainActor private func proof(_ base: String, _ action: String) async throws {
         let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/" + action)!)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+    @MainActor private func transcriptMessage(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.scrollViews["conversation-thread"].readableTexts.matching(
+            NSPredicate(format: "label == %@ OR value == %@", text, text)
+        ).firstMatch
     }
     @MainActor private func element(_ app: XCUIApplication, containing text: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch

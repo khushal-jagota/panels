@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LinkedText from "../LinkedText.svelte";
   /** The one shell every blocking ask wears: a question, a permission ask, a key request and
    * a proposal. An accent eyebrow says what it needs from the person, the title says what,
    * the content is the thing to decide on, and the footer ends in the one action that
@@ -31,7 +32,7 @@
     ...rest
   }: {
     kind: "question" | "permission" | "credential" | "proposal";
-    /** What it needs: "Needs your approval", "Needs your answer", "Needs a key". */
+    /** What it needs: "Needs User review", "Needs User answer", "Needs a key". */
     eyebrow: string;
     /** Quiet facts on the eyebrow's right ("1 of 2", "Implementation · approver You"). */
     context?: Snippet;
@@ -71,8 +72,8 @@
         </span>
       {/if}
     </div>
-    <h3 class="cv-ask-title" id={titleId}>{title}</h3>
-    {#if description}<p class="cv-ask-description">{description}</p>{/if}
+    <h3 class="cv-ask-title" id={titleId}><LinkedText text={title} /></h3>
+    {#if description}<p class="cv-ask-description"><LinkedText text={description} /></p>{/if}
     {#if children}<div class="cv-ask-content">{@render children()}</div>{/if}
   </div>
   {#if footerStart || footerEnd}
@@ -127,7 +128,7 @@
     font-variant-numeric: tabular-nums;
   }
   .cv-ask-context :global(.cv-icon-button) { width: 32px; height: 32px; }
-  .cv-ask-context :global(.cv-icon-button:disabled) { color: #7a7a7a; cursor: default; pointer-events: none; }
+  .cv-ask-context :global(.cv-icon-button:disabled) { color: var(--cv-disabled-ink); cursor: default; pointer-events: none; }
   .cv-ask-context :global(.count) { margin-inline: 0 var(--cv-s1); }
   .cv-ask-title {
     margin: var(--cv-s2) 0 0;
@@ -201,14 +202,14 @@
     border: 0;
     border-radius: var(--cv-r-lg);
     background: var(--cv-control);
-    box-shadow: inset 0 0 0 1px #363636;
+    box-shadow: inset 0 0 0 1px var(--cv-control-edge);
     color: var(--cv-t1);
     cursor: pointer;
     font: var(--cv-weight-body) var(--cv-type-ui)/22px var(--cv-font);
     text-align: start;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), box-shadow var(--cv-dur-fast) var(--cv-ease-out);
   }
-  :global([data-conversation-pane] :is(.cv-ask-row.is-selected, .cv-ask-row:hover:not(:disabled), .cv-ask-row:focus-visible)) { background: #303030; box-shadow: inset 0 0 0 1px rgb(188 203 240 / 55%); }
+  :global([data-conversation-pane] :is(.cv-ask-row.is-selected, .cv-ask-row:hover:not(:disabled), .cv-ask-row:focus-visible)) { background: var(--surface-input-hover); box-shadow: inset 0 0 0 1px rgb(188 203 240 / 55%); }
   :global([data-conversation-pane] .cv-ask-row:focus-visible) { outline: none; }
   :global([data-conversation-pane] .cv-ask-row:disabled) { cursor: default; }
   :global([data-conversation-pane] .cv-ask-key) {
@@ -228,7 +229,7 @@
   :global([data-conversation-pane] .cv-ask-words) { display: grid; gap: 2px; flex: 1; min-width: 0; }
   :global([data-conversation-pane] .cv-ask-label) { overflow-wrap: anywhere; color: var(--cv-ink); }
   :global([data-conversation-pane] .cv-ask-sub) {
-    color: #c4c4c4;
+    color: var(--cv-narration-ink);
     font: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
     overflow-wrap: anywhere;
   }

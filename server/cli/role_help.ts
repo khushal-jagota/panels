@@ -3,18 +3,30 @@ import { find_command, type CliCommand } from './declarations.ts';
 
 type Card = readonly (readonly [job: string, paths: readonly string[]])[];
 const WORKER_CARD: Card = [
-  ['Your Ticket', ['ticket show', 'ticket propose', 'recap']],
-  ['Talk', ['send-message']],
-  ['Look around', ['ticket list', 'ticket history', 'manager list', 'manager show']],
+  ['Your Ticket', ['ticket show', 'ticket propose', 'conversation search', 'recap']],
+  ['Create a Ticket', ['ticket schema', 'ticket create']],
+  ['Talk', ['send-message', 'message status']],
+  ['Look around', ['agent list', 'ticket list', 'ticket history', 'manager list', 'manager show']],
 ];
 const READS: Card[number] = [
   'What needs whom',
-  ['review', 'ticket list', 'ticket show', 'ticket history', 'manager list', 'manager show'],
+  [
+    'review',
+    'agent list',
+    'ticket list',
+    'ticket show',
+    'ticket history',
+    'conversation search',
+    'manager list',
+    'manager show',
+  ],
 ];
 const DECIDE: Card[number] = ['Decide', ['ticket approve', 'ticket send-back']];
 const STEER = [
   'ticket schema',
   'ticket create',
+  'ticket assign',
+  'machine move-work',
   'ticket edit',
   'ticket block',
   'ticket unblock',
@@ -26,21 +38,22 @@ const STEER = [
 ];
 /** A Manager acts on its own record and on the Tickets assigned to it. */
 const MANAGER_CARD: Card = [
+  ['Diagnostics', ['conversation cancellations']],
   READS,
   DECIDE,
   ['Create and steer', STEER],
   ['Your own record', ['recap', 'manager set', 'page show', 'page edit', 'manager artifact write']],
-  ['Talk', ['send-message']],
+  ['Talk', ['send-message', 'message status']],
 ];
-/** The Chief also moves Tickets and creates, asks, and deletes Managers. */
+/** The Chief also creates, asks, archives, and deletes Managers. */
 const CHIEF_CARD: Card = [
   READS,
+  ['Diagnostics', ['conversation cancellations']],
   DECIDE,
   [
     'Create and steer',
     [
       ...STEER,
-      'ticket assign',
       'manager create',
       'manager configure',
       'manager order',
@@ -48,6 +61,9 @@ const CHIEF_CARD: Card = [
       'manager request-recap',
       'manager reset',
       'chief reset',
+      'manager settle',
+      'manager archive',
+      'manager restore',
       'manager delete',
     ],
   ],
@@ -56,7 +72,7 @@ const CHIEF_CARD: Card = [
     'Publish a Ticket preview',
     ['preview prepare', 'preview register', 'preview show', 'preview stop'],
   ],
-  ['Talk', ['send-message']],
+  ['Talk', ['send-message', 'message status']],
 ];
 export const ROLE_CARDS: Record<'worker' | 'manager' | 'chief', Card> = {
   worker: WORKER_CARD,
@@ -89,7 +105,7 @@ export function role_card(root: CliCommand, role: keyof typeof ROLE_CARDS): stri
   const rows = card.flatMap(([, paths]) => paths).map((path) => `panels ${path}`);
   const width = Math.max(...rows.map((row) => row.length)) + 2;
   const lines = [
-    `Panels commands for a ${role === 'worker' ? 'Worker' : role === 'chief' ? 'Chief' : 'Manager'}.`,
+    `Regular Staff commands for ${role === 'worker' ? 'a Worker' : role === 'chief' ? 'The Boss' : 'a Manager'}.`,
   ];
   for (const [job, paths] of card) {
     lines.push('', `${job}:`);

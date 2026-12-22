@@ -2,7 +2,10 @@
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
-import { executable_override } from '../../conversation/snapshot/environment.ts';
+import {
+  executable_override,
+  selected_executable,
+} from '../../conversation/snapshot/environment.ts';
 import { BUILT_IN_DRIVERS } from '../../drivers/built_in.ts';
 import type { AnyAgentDriver } from '../../drivers/core/driver.ts';
 import type { ExecutorDriver, ExecutorDriverHost } from '../../drivers/core/executor.ts';
@@ -12,6 +15,7 @@ import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { AccountSkillHome } from './skills/legacy_server_links.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
+import type { BackendLaunchGuard, LaunchLease } from './runner/backend_launch_guard.ts';
 import { expand_executor_path } from './platform.ts';
 
 /** A driver this build can run on an executor machine, with its executor half loaded. */
@@ -20,19 +24,21 @@ export interface LoadedExecutorDriver {
   readonly manifest: DriverManifest;
   readonly executor: ExecutorDriver;
 }
-/** Every driver's executor half, in BUILT_IN_DRIVERS order. */
+/** Only advertise drivers configured on this machine. */
 export async function load_executor_drivers(
   drivers: readonly AnyAgentDriver[] = BUILT_IN_DRIVERS,
+  machine_id?: string,
 ): Promise<readonly LoadedExecutorDriver[]> {
-  return Promise.all(
-    drivers.map(async (driver) => ({
-      driver_kind: driver.driver_kind,
-      manifest: driver.manifest,
-      executor: await driver.executor(),
-    })),
+  const loaded = await Promise.all(
+    drivers.map(async ({ driver_kind, manifest, executor }) => {
+      const local = await executor(machine_id);
+      return local ? { driver_kind, manifest, executor: local } : null;
+    }),
   );
+  return loaded.filter((driver) => driver !== null);
 }
 export interface MachineAdapterOptions {
+  readonly backend_launch_guard?: BackendLaunchGuard;
   readonly drivers: readonly LoadedExecutorDriver[];
   readonly panels_server_url: string;
   readonly executable_path: (name: string) => string | null;
@@ -57,7 +63,7 @@ export interface MachineAdapterHost {
   /** In BUILT_IN_DRIVERS order. Each lease advertises their kinds. */
   readonly drivers: readonly MachineDriver[];
   /** Refuses a backend this machine does not run. */
-  factory(start: ResolvedConversationStart): BackendChildFactory;
+  factory(start: ResolvedConversationStart, launch?: LaunchLease): BackendChildFactory;
   /** Refuses a backend this machine does not run, or one without a home. */
   native_skill_home(backend: string): AccountSkillHome;
 }
@@ -68,15 +74,9 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
   const environment: NodeJS.ProcessEnv = { ...(options.environment ?? process.env) };
   const expand = (path: string) => expand_executor_path(path, environment);
   const macos = (options.platform ?? process.platform) === 'darwin';
-  const executables = new Map(
-    options.drivers.map(({ manifest: { executable } }) => [
-      executable.name,
-      options.executable_path(executable.name),
-    ]),
-  );
-  // Resolve every driver's paths before any launch copies the environment.
-  const resolved = options.drivers.map(({ manifest }) => {
-    const { executable, home } = manifest;
+  // Expand fixed homes and overrides once. An update can change the PATH match.
+  const drivers: MachineDriver[] = options.drivers.map((driver) => {
+    const { executable, home } = driver.manifest;
     const override = executable_override(executable, environment, expand);
     if (override !== undefined) environment[executable.override_environment_name!] = override;
     let home_path: string | null = null;
@@ -88,26 +88,25 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       else environment[home.environment_name] = home_path;
     }
     return {
-      home: home_path,
-      executable: override ?? executables.get(executable.name) ?? executable.name,
+      ...driver,
+      instance_id: default_instance_id_for_driver(driver.driver_kind),
+      host: {
+        environment,
+        get panels_server_url() {
+          return options.panels_server_url;
+        },
+        child_processes: options.child_processes,
+        one_shot_children: options.one_shot_children,
+        worker_supervision: options.worker_supervision,
+        home: home_path,
+        get executable() {
+          return override !== undefined
+            ? selected_executable(executable.name, override, environment)
+            : (options.executable_path(executable.name) ?? executable.name);
+        },
+      },
     };
   });
-  const drivers: MachineDriver[] = options.drivers.map((driver, index) => ({
-    driver_kind: driver.driver_kind,
-    instance_id: default_instance_id_for_driver(driver.driver_kind),
-    manifest: driver.manifest,
-    executor: driver.executor,
-    host: {
-      environment,
-      get panels_server_url() {
-        return options.panels_server_url;
-      },
-      child_processes: options.child_processes,
-      one_shot_children: options.one_shot_children,
-      worker_supervision: options.worker_supervision,
-      ...resolved[index]!,
-    },
-  }));
   const driver_of = (backend: string): MachineDriver => {
     const driver = drivers.find((candidate) => candidate.instance_id === backend);
     if (driver === undefined) throw cannot_run(backend);
@@ -115,11 +114,23 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
   };
   return {
     environment,
-    executable_path: (name) => executables.get(name) ?? null,
+    executable_path: (name) => options.executable_path(name),
     drivers,
-    factory(start) {
+    factory(start, launch) {
       const driver = driver_of(start.backend_key);
-      return driver.executor.child_factory(driver.host);
+      const host = driver.host;
+      const executable = host.executable;
+      launch?.select(executable);
+      return driver.executor.child_factory({
+        ...host,
+        executable,
+        child_processes:
+          options.backend_launch_guard?.launch_processes(
+            driver.instance_id,
+            host.child_processes,
+            launch,
+          ) ?? host.child_processes,
+      });
     },
     native_skill_home(backend) {
       const driver = driver_of(backend);

@@ -77,6 +77,8 @@ const sanitizeSchema: SanitizeSchema = {
     code: [["className", /^language-[\w-]+$/]],
     img: ["src", "alt", "title", "dataMarkdownSourceToken", "dataMarkdownReferenceIdentifier"],
     input: [["type", "checkbox"], "checked", "disabled"],
+    // A numbered list that starts at 5 reads 5, 6, 7, not 1, 2, 3.
+    ol: ["start"],
     td: ["align"],
     th: ["align"]
   },
@@ -343,9 +345,8 @@ function appendHastNode(parent: HTMLElement, node: HastNode, mapText?: MarkdownT
   applySanitizedProperties(element, node.properties || {});
   // A web link opens in its own tab or window, so Panels keeps its place and Back stays
   // inside Panels. The desktop app sends that new window to the default browser.
-  if (element instanceof HTMLAnchorElement && /^https?:\/\//i.test(element.getAttribute("href") ?? "")) {
-    element.target = "_blank";
-    element.rel = "noopener noreferrer";
+  if (element instanceof HTMLAnchorElement) {
+    Object.assign(element, markdownLinkAttributes(element.getAttribute("href") ?? ""));
   }
   // Attached before its children, so a text inside code, pre or a link can see it is there.
   parent.appendChild(element);
@@ -366,6 +367,7 @@ function collectReferenceDefinitions(tree: MarkdownNode): ReferenceDefinition[] 
     if (node.type !== "definition" || !node.identifier || node.url === undefined) return;
     definitions.push({
       type: "definition",
+      ...(node.position?.start && node.position.end ? { position: { start: node.position.start, end: node.position.end } } : {}),
       identifier: node.identifier,
       ...(node.label === undefined ? {} : { label: node.label }),
       url: node.url,
@@ -508,4 +510,8 @@ function propertiesFromElement(element: HTMLElement): Record<string, unknown> {
 
 function editableText(value: string | null): string {
   return (value || "").replace(/\u200b/g, "").replace(/\u00a0/g, " ");
+}
+
+export function markdownLinkAttributes(href: string) {
+  return /^https?:\/\//i.test(href) ? { target: "_blank", rel: "noopener noreferrer" } : {};
 }

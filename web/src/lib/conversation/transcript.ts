@@ -16,9 +16,8 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody } from './view/contracts';
-import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
-import type { ConversationActivity } from '../../../../server/conversation/activity.ts';
+import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
+import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
 export type UserInputState = "live" | "answered" | "failed" | "dead";
@@ -30,7 +29,17 @@ export type PermissionAskDeadReason = "turn_ended" | "no_ending_recorded";
 
 export type TranscriptRow =
   | { key: string; kind: "agent_turn_started"; sequence: number; createdAt: number; reason: string }
-  | { key: string; kind: "background_task_started"; sequence: number; createdAt: number; taskDescription: string }
+  | {
+      key: string;
+      kind: "background_task_started";
+      sequence: number;
+      createdAt: number;
+      taskDescription: string;
+      /** How the task ended, or null while it runs. */
+      taskStatus: string | null;
+      /** The task is a subagent (Codex runs one as a background task). */
+      launchesSubagent: boolean;
+    }
   | { key: string; kind: "background_task_ended"; sequence: number; createdAt: number; taskDescription: string; taskStatus: string }
   | { key: string; kind: 'credential_request'; sequence: number; createdAt: number; request: CredentialRequestRowBody }
   | {
@@ -41,11 +50,16 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
       mode: PromptDeliveryMode;
       /** The instant the person pressed send, in unix milliseconds by the sender's own
        *  clock — or the whole second the row was written in, for the messages whose
        *  senders minted no instant. */
       sentAtUnixMilliseconds: number;
+      /** The decisions and Worker brief of a prompt that opens a Ticket's Worker step. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;
@@ -55,8 +69,15 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
+      /** What the sender chose, so sending it again repeats that. */
+      requestedMode?: PromptDeliveryMode;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
+      /** Present when the refused prompt opened a Ticket's Worker step. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;
@@ -66,6 +87,11 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
+      /** Present when a Worker step's opener may not have arrived. */
+      workerStep?: ViewWorkerStepOpener | null;
     }
   | {
       key: string;
@@ -75,6 +101,9 @@ export type TranscriptRow =
       content: readonly MessagePiece[];
       senderLabel: string;
       senderMessageId?: string | null;
+      /** Who sent it, when the record names them: another agent's message reads as
+       *  "Message received", the person's own as their bubble. */
+      sender?: ViewPrincipal | null;
     }
   | {
       key: string;
@@ -85,6 +114,16 @@ export type TranscriptRow =
       /** The record calls this one a message to the owner rather than ordinary output.
        *  It is the only kind of row that counts as a reply somebody is owed. */
       toOwner: boolean;
+    }
+  | {
+      key: string;
+      kind: "message_to_agent";
+      sequence: number;
+      createdAt: number;
+      content: readonly MessagePiece[];
+      recipient: ViewPrincipal;
+      /** Why Panels could not deliver it, or null when it was delivered or queued. */
+      deliveryFailure: string | null;
     }
   | {
       key: string;
@@ -107,6 +146,8 @@ export type TranscriptRow =
       cappedDetailSequence: number | null;
       status: "running" | "completed" | "failed";
       progress: string | null;
+      /** The call runs a subagent, which stands as its own row rather than a step. */
+      launchesSubagent?: boolean;
     }
   | {
       key: string;
@@ -121,6 +162,8 @@ export type TranscriptRow =
       state: PermissionAskState;
       deadReason: PermissionAskDeadReason | null;
       answeredOptionLabel: string | null;
+      /** Dangerous mode gave the answer. No person chose it. */
+      answeredByDangerousMode?: boolean;
       answerFate?: "saved" | "applied" | "unconfirmed";
     }
   | {
@@ -161,6 +204,9 @@ export type TranscriptRow =
   | { key: string; kind: "command_reply"; sequence: number; createdAt: number; replyText: string }
   | { key: string; kind: "system_notice"; sequence: number; createdAt: number; noticeText: string }
   | { key: string; kind: "ticket_created"; sequence: number; createdAt: number; ticketId: string; title: string }
+  /** A proposal this agent filed, or a decision it made on one. */
+  | { key: string; kind: "proposal_filed"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string }
+  | { key: string; kind: "proposal_decided"; sequence: number; createdAt: number; ticketId: string; ticketTitle: string; fieldLabel: string; decision: "approve" | "send_back" }
   | {
       key: string;
       kind: "turn_ended";
@@ -190,37 +236,45 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   no_such_conversation: "there is no such conversation to send to",
   model_resolution_failed: "the selected model is unavailable",
   backend_rejected_prompt: "the provider rejected this prompt",
-  backend_did_not_start: "the agent did not start",
-  session_did_not_load: "the agent could not open the conversation",
-  write_to_backend_failed: "the agent did not receive it",
+  backend_did_not_start: "the backend did not start",
+  session_did_not_load: "the backend could not open the conversation",
+  write_to_backend_failed: "the backend did not receive it",
   no_running_turn_to_steer_into: "there was no running turn to steer into",
-  backend_cannot_steer: "this agent cannot take a message during a turn",
+  backend_cannot_steer: "this backend cannot take a message during a turn",
   running_turn_changed_before_steer: "the running turn changed before delivery",
   running_turn_cannot_accept_steer: "the running turn cannot accept steering",
   message_cannot_be_steered: "this message content cannot be steered",
-  backend_rejected_steer: "the agent did not accept the message during this turn",
+  backend_rejected_steer: "the backend did not accept the message during this turn",
   command_cannot_join_running_turn: "a command cannot join a turn that is already running",
   remote_steer_not_delivered: "the machine did not take this steer in time",
-  refused_before_acceptance: "Panels refused this message",
+  refused_before_acceptance: "Regular Staff refused this message",
   recipient_unavailable: "the recipient no longer exists",
   machine_unavailable: "its machine can no longer join",
   conversation_save_failed: "the conversation could not save",
-  home_restarted_before_acceptance: "Panels restarted before it accepted this message",
+  home_restarted_before_acceptance: "Regular Staff restarted before it accepted this message",
   recipient_conversation_replaced: "the recipient's conversation was replaced"
 };
 
 /** Legacy browser drafts can still hold a full failure label and the older reason. */
 export function messageNotDelivered(reason: string): string {
   const plain = reason.trim().replace(/^(?:not delivered\b[\s·:.]*)+/i, "").trim()
-    .replace(/^the write to the backend did not succeed[.!]?$/i, "The agent did not receive it")
-    .replace(/^the backend did not start[.!]?$/i, "The agent did not start");
-  if (!plain) return "Not delivered. The agent did not receive it.";
+    .replace(/^the write to the backend did not succeed[.!]?$/i, "The backend did not receive it")
+    .replace(/^the backend did not start[.!]?$/i, "The backend did not start");
+  if (!plain) return "Not delivered. The backend did not receive it.";
   const sentence = plain.charAt(0).toUpperCase() + plain.slice(1);
   return `Not delivered. ${sentence}${/[.!?]$/.test(sentence) ? "" : "."}`;
 }
 
 export function refusalSentence(reason: PromptDeliveryRefusalReason, detail?: string | null): string {
-  return detail?.trim() || REFUSAL_SENTENCES[reason] || "the agent could not receive the message";
+  return detail?.trim() || REFUSAL_SENTENCES[reason] || "the backend could not receive the message";
+}
+
+/** Why a Worker step did not reach the Worker, in its plain words. The backend's own words stay
+ *  behind the line, for its hover and Copy error. */
+export function workerStepRefusal(reason: PromptDeliveryRefusalReason): string {
+  if (reason === "backend_did_not_start") return "the Worker did not start";
+  if (reason === "model_resolution_failed") return "the Worker's model is unavailable";
+  return REFUSAL_SENTENCES[reason] ?? "the Worker could not receive it";
 }
 
 /** What a message that was taken back before anything received it says about itself. The
@@ -250,17 +304,20 @@ export type TranscriptStatus = {
   detailOpen?: boolean;
   /** The one real next step the status offers as a control, when there is one the person
    *  can take from the thread. "choose-model" opens the composer's model picker. */
-  action?: "choose-model" | null;
+  action?: "choose-model" | "sign-in" | null;
 };
 
 /** The plain reason a turn failed, read from the backend's own words, and what the person
  *  can do about it. Only causes those words name are said; anything else is said as an
  *  error, and the words stay beneath. */
-const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | null)?][] = [
+/** A failure that a new sign-in fixes. Its status offers Sign in, which opens the sign-in sheet
+ *  for the conversation's backend with only its machine ticked. */
+const SIGNED_OUT = /unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|signed out|sign[ -]?in/i;
+const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | "sign-in" | null)?][] = [
   [/rate[ _-]?limit|usage limit|quota|too many requests|\b429\b/i, "The turn stopped because the model's rate limit was reached.", rateLimitNextStep, "choose-model"],
-  [/unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in/i, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message."],
+  [SIGNED_OUT, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message.", "sign-in"],
   [/disconnect|connection (?:reset|closed|refused|lost)|network|socket hang up|econnreset|timed out|timeout/i, "The turn stopped because the connection to the model dropped.", () => "Send a message to try again."],
-  [/exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm/i, "The turn stopped because the agent's process exited.", () => "Send a message to start it again."]
+  [/exited with code|exited unexpectedly|crashed|was killed|\bsignal\b|sigkill|sigterm/i, "The turn stopped because the backend process exited.", () => "Send a message to start it again."]
 ];
 const TURN_FAILURE_UNNAMED = "The turn stopped because of an error.";
 
@@ -385,22 +442,21 @@ export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolea
  *  that offers Resend says so in its next step; one that cannot (its reason, or an
  *  attachment that cannot go out again) keeps the step that asks the person to send it. */
 export function promptOutcomeStatus(
-  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_uncertain" | "prompt_discarded" },
+  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_discarded" },
   resendable = false
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
-    return row.kind === "prompt_uncertain"
-      ? { tone: "warning", title: AGENT_DID_NOT_CONFIRM, detail: null }
-      : { tone: "neutral", title: "Discarded without being delivered", detail: null };
+    return { tone: "neutral", title: "Discarded without being delivered", detail: null };
   }
-  const plain = REFUSAL_SENTENCES[row.reason] ?? "the agent could not receive the message";
+  const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {
     tone: "error",
     title: messageNotDelivered(plain),
     detail: row.sentence.trim() !== "" && row.sentence !== plain ? row.sentence : null,
     next: (resendable ? RESEND_NEXT_STEPS[row.reason] : undefined) ?? REFUSAL_NEXT_STEPS[row.reason] ?? null,
     // Where the next step names another model, the callout offers it as a control.
-    action: row.reason === "model_resolution_failed" || row.reason === "backend_did_not_start" ? "choose-model" : null
+    action: row.reason === "backend_did_not_start" && SIGNED_OUT.test(row.sentence) ? "sign-in"
+      : row.reason === "model_resolution_failed" || row.reason === "backend_did_not_start" ? "choose-model" : null
   };
 }
 
@@ -448,19 +504,6 @@ export function workedSentence(durationSeconds: number | null): string {
   return `Worked for ${formatDuration(durationSeconds)}`;
 }
 
-/** Background work the agent started that outlived its turn, named by its own description. */
-export function backgroundWorkSentence(taskDescriptions: readonly string[]): string {
-  return `Background work running: ${taskDescriptions.join(", ")}`;
-}
-
-/** The background tasks a conversation lists: only while its agent works in the background,
- *  never while a turn runs or activity is unknown. */
-export function backgroundTasksAfterTheTurn<T>(
-  status: { activity: ConversationActivity | null; background_tasks: readonly T[] } | null | undefined
-): readonly T[] {
-  return status?.activity === 'background' ? status.background_tasks : [];
-}
-
 /** How far past the second the counter's tick is aimed.
  *
  * A timer asked for exactly the boundary can fire a hair before it, read the second it
@@ -494,12 +537,6 @@ export function millisecondsUntilNextSecond(
   return 1_000 - pastTheSecond + LIVE_COUNTER_TICK_MARGIN_MILLISECONDS;
 }
 
-/** What a settled turn's fold holds in Focus: only what the turn said on the way to its
- *  answer. Focus never counts or opens tool calls; that work belongs to Full. */
-export function earlierMessagesSentence(messageCount: number): string {
-  return messageCount <= 0 ? "" : `${messageCount} earlier message${messageCount === 1 ? "" : "s"}`;
-}
-
 /** What the seam where the backend cut the thread says. */
 export const CONTEXT_COMPACTED_SENTENCE = "Context compacted";
 
@@ -514,6 +551,16 @@ export function promptLabelFor(
   ownSenderLabel: string | null
 ): string | null {
   return ownSenderLabel !== null && senderLabel === ownSenderLabel ? null : senderLabel;
+}
+
+/** Whether the person wrote this message: it is drawn as their bubble, with its time and
+ *  Copy row. A message from another agent or from Panels is one item row instead. */
+export function isOwnMessage(
+  sender: { kind: string } | null | undefined,
+  senderLabel: string,
+  ownSenderLabel: string | null
+): boolean {
+  return sender?.kind === 'owner' || promptLabelFor(senderLabel, ownSenderLabel) === null;
 }
 
 /** The ask that is waiting for a person right now, as the rows tell it.
@@ -553,35 +600,17 @@ export function messageCopyText(content: readonly { piece: string; text?: string
 
 /** When a message was recorded, read the way a thread reads it: the time alone today,
  *  the day and time before that. Null when the record holds no time. */
-export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined, now: Date = new Date()): { short: string; full: string; iso: string } | null {
+export function messageTimeLabel(createdAtUnixSeconds: number | null | undefined, now: Date = new Date()): { short: string; clock: string; full: string; iso: string } | null {
   if (typeof createdAtUnixSeconds !== "number" || !Number.isFinite(createdAtUnixSeconds) || createdAtUnixSeconds <= 0) return null;
   const at = new Date(createdAtUnixSeconds * 1000);
   const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const sameDay = at.getFullYear() === now.getFullYear() && at.getMonth() === now.getMonth() && at.getDate() === now.getDate();
   const day = at.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
   return {
+    clock: time,
     short: sameDay ? time : `${day}, ${time}`,
     full: at.toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" }),
     iso: at.toISOString()
   };
 }
 
-/** What the ask card above the composer is saying right now, as the transcript needs to
- *  know it. Given by the live conversation; absent, the card is taken to say nothing. */
-export const ASK_CARD_CONTEXT = Symbol("conversation-ask-card");
-export type AskCardReading = {
-  /** Whether the card for this ask is showing that its availability on the machine is unknown. */
-  saysAvailabilityUnknown(kind: "permission" | "user_input", id: string): boolean;
-};
-
-/** A live ask nobody has answered yet is shown once, by its card above the composer, and
- *  the turn head already says it waits. Its transcript row is the record, drawn once the
- *  ask is answered, saved, failed or dead. While the machine's activity is unknown the row
- *  stays, because it says so, unless the card is already saying the same. */
-export function askShownByItsCard(
-  row: { state: string; answerFate?: string | null },
-  activityUncertain = false,
-  cardSaysAvailabilityUnknown = false
-): boolean {
-  return row.state === "live" && !row.answerFate && (!activityUncertain || cardSaysAvailabilityUnknown);
-}

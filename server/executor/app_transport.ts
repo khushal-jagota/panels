@@ -1,3 +1,6 @@
+import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import { workspace_from_wire, workspace_to_wire } from './workspace_wire.ts';
 import {
   ATTACHMENT_CHILD_HEADER,
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
@@ -388,6 +391,21 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           throw error;
         }
       };
+    // A notice carries no models or commands. Fetch the authoritative card on the same relay.
+    app.post(
+      '/api/executor/backends/:backend_key/changed',
+      work(async (request, reply) => {
+        const { endpoint } = await current_for(request);
+        const key = parse_backend_instance_id(
+          (request.params as { backend_key: string }).backend_key,
+        );
+        if (!built_in_driver_of(key)) throw new HttpError(404, 'Unknown backend.');
+        void endpoint.catalog
+          .snapshot(key, { refresh: true, after_change: true })
+          .catch(() => console.warn('Could not read the changed backend', key));
+        return reply.code(202).send({});
+      }),
+    );
     app.get<{ Params: { secret_id: string } }>(
       '/api/executor/backend-secrets/:secret_id',
       work(async (request, reply) => {
@@ -498,7 +516,10 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         try {
           return typed_reply(
             reply,
-            await endpoint.poll(identity, after, wait, { signal: cancellation.signal }),
+            await endpoint.poll(identity, after, wait, {
+              signal: cancellation.signal,
+              local: is_executor_link_connection(request.raw.socket),
+            }),
             'MailboxPollReply',
             MAX_MAILBOX_POLL_BYTES,
           );
@@ -516,9 +537,10 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           'WorkspaceStatesRequest',
           MAX_WORKSPACE_STATES_BYTES,
         );
+        const result = await endpoint.workspace_states(identity, query);
         return typed_reply(
           reply,
-          await endpoint.workspace_states(identity, query),
+          { ...result, states: result.states.map(workspace_to_wire) },
           'WorkspaceStatesReply',
           MAX_WORKSPACE_STATES_BYTES,
         );
@@ -562,7 +584,11 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         // Previous machine builds still send replay. Both requests now read current eligibility.
         return typed_reply(
           reply,
-          await endpoint.retire_workspace(identity, retirement.state, retirement.workspace),
+          await endpoint.retire_workspace(
+            identity,
+            workspace_from_wire(retirement.state),
+            retirement.workspace,
+          ),
           'WorkspaceRetirementReply',
         );
       }),
@@ -843,12 +869,14 @@ function install_old_websocket_refusal(app: FastifyInstance, services: ExecutorH
         close_before_accept(socket, { code: 1008 });
       }
     };
-    void (app.request_lifetime ? app.request_lifetime.run(operation) : operation()).catch(
-      (error: unknown) => {
-        console.error('Executor websocket upgrade failed:', error);
-        socket.destroy();
-      },
-    );
+    void (
+      app.request_lifetime
+        ? app.request_lifetime.run('/api/executor/connect', 'upgrade refusal', operation)
+        : operation()
+    ).catch((error: unknown) => {
+      console.error('Executor websocket upgrade failed:', error);
+      socket.destroy();
+    });
   };
   app.server.on('upgrade', upgrade);
   app.addHook('onClose', async () => {
@@ -887,6 +915,7 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
           incarnation: identity.executor_incarnation,
           protocol: String(identity.protocol_version),
           require_current: () => endpoint.check_preview_current(identity),
+          present: () => endpoint.presence.is_present(),
         },
         match[1]!,
         request,
@@ -894,7 +923,11 @@ function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpS
         head,
       );
     };
-    void (app.request_lifetime ? app.request_lifetime.run(operation) : operation()).catch(() => {
+    void (
+      app.request_lifetime
+        ? app.request_lifetime.run('/api/executor/previews/:id/connect', 'upgrade', operation)
+        : operation()
+    ).catch(() => {
       if (!socket.destroyed)
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     });

@@ -44,10 +44,14 @@ export interface LifecycleFact {
 }
 export interface LifecycleTransition {
   readonly conversation_id: string;
-  readonly facts: readonly LifecycleFact[];
   readonly receipt_sequences: readonly number[];
   readonly contract_version: typeof LIFECYCLE_CONTRACT_VERSION;
 }
+export function recovery_refusal(reason: string, detail: string | null): string {
+  const summary = `The recovery prompt was refused (${reason}).`;
+  return detail === null ? summary : `${summary} ${detail}`;
+}
+
 /** Shares the caller's transaction. Never commits, awaits, or calls providers. */
 export type ConversationTransactionParticipant = (
   tx: TransactionSql,

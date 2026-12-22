@@ -10,28 +10,27 @@ import type {
 
 export const update_copy = {
   confirm: {
-    title: 'Update Panels?',
-    lead: "Panels restarts and can't be used until it's back.",
-    interruption: 'Running agents stop, then pick up again.',
+    title: 'Update Regular Staff?',
+    lead: "Regular Staff restarts and can't be used until it's back.",
+    interruption: 'Active work stops, then resumes.',
     cancel: 'Cancel',
     action: 'Update',
   },
-  updating: { title: 'Updating Panels', lead: "Panels reopens by itself when it's done." },
-  late: {
-    title: "Panels isn't back yet",
-    lead: "It's taking longer than usual. Panels reopens by itself when it's back.",
-  },
+  updating: { title: 'Updating Regular Staff.', lead: 'It reopens by itself.' },
+  late: { title: 'Updating Regular Staff.', lead: 'Taking longer than usual.' },
+  done: { title: 'Updated.', lead: 'Opening Regular Staff.' },
   failed: {
-    title: "The update didn't install",
-    restored: 'Panels is back on the version you had.',
+    title: 'Not updated.',
+    restored: 'Regular Staff is back as it was.',
+    not_restored: "Regular Staff couldn't go back.",
     retry: 'Try again',
     continue: 'Continue',
     card: "Update didn't install",
     row: "Didn't install",
   },
-  current: 'Panels is up to date',
+  current: 'Regular Staff is up to date',
   phone: {
-    update: 'Update Panels',
+    update: 'Update Regular Staff',
     behind: 'Update this app in TestFlight first.',
     testflight: 'Open TestFlight',
   },
@@ -153,8 +152,8 @@ function impact(facts: UpdateCardFacts): UpdateCardView['impact'] {
         : null;
   if (!interruption) return null;
   return interruption.stops_agents
-    ? { sentence: 'This update stops your agents', agents: interruption.agents }
-    : { sentence: 'Your agents keep running', agents: [] };
+    ? { sentence: 'This update stops active work', agents: interruption.agents }
+    : { sentence: 'Work continues', agents: [] };
 }
 
 /**

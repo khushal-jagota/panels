@@ -23,20 +23,28 @@ if (args.length !== 5 && args.length !== 6) {
     assert_test_database_path(path);
     assert_test_database_path(expand_path(path));
   }
-  // A staged copy had its full check before the stop, so only a full stopped copy can fail one.
+  // The check also covers every commit after the online copy.
   let integrity_failed = false;
   try {
     const started = performance.now();
+    let digest: string | undefined;
     const snapshot = await create_database_backup(database, backup_directory, deployed_revision, {
       staged_copy,
+      checked_digest: (value) => {
+        digest = value;
+      },
       integrity_alarm: async (source) => {
         integrity_failed = true;
         await alarm_backup_integrity_failure(source);
       },
     });
-    new InstallationRecord({ data_directory, attempt_id }).snapshot_taken(snapshot, {
-      [staged_copy ? 'catch_up' : 'stopped_copy']: (performance.now() - started) / 1000,
-    });
+    new InstallationRecord({ data_directory, attempt_id }).snapshot_taken(
+      snapshot,
+      {
+        [staged_copy ? 'catch_up' : 'stopped_copy']: (performance.now() - started) / 1000,
+      },
+      digest,
+    );
   } catch (error) {
     if (!integrity_failed) throw error;
     console.error(error);

@@ -24,6 +24,40 @@ struct LoadErrorView: View {
     }
 }
 
+/// A read error that takes the place of one row: the reason cut to `lines`, then Try again.
+/// It fits the row it replaces, so the rows below it stay where they were. VoiceOver and Copy
+/// carry the whole reason.
+struct RowLoadError: View {
+    let message: String
+    var lines = 1
+    let retry: () async -> Void
+    var body: some View {
+        HStack(spacing: PanelsTheme.Space.md) {
+            Text(message).lineLimit(lines).textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            // Borderless, so a tap on the reason does not retry.
+            ScreenRetryButton(retry: retry).buttonStyle(.borderless).fixedSize()
+                .accessibilityIdentifier("screen-refresh-error.retry")
+        }
+    }
+}
+
+/// A first read's place: the spinner while it reads, then its error in the same space if it
+/// fails. The spinner stays laid out underneath, so nothing below it moves. The spinner and its
+/// label are two lines tall, so the reason may use two lines.
+struct ReadPlaceholder: View {
+    let label: String
+    let error: String?
+    let retry: () async -> Void
+    var body: some View {
+        RingSpinner(label, still: error != nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(error == nil ? 1 : 0)
+            .accessibilityHidden(error != nil)
+            .overlay { if let error { RowLoadError(message: error, lines: 2, retry: retry) } }
+    }
+}
+
 private struct ScreenRetryButton: View {
     let retry: () async -> Void
     @State private var retrying = false
@@ -37,24 +71,19 @@ private struct ScreenRetryButton: View {
     }
 }
 
-/// Still blocks follow the content layout; quick reads never flash a placeholder.
+/// A read that answers within a second shows nothing while it loads. A slower one shows
+/// the loading ring, and no placeholder that the content would then replace.
 struct ScreenLoadingView: View {
     let title: String
     @State private var visible = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            RoundedRectangle(cornerRadius: 4).frame(width: 160, height: 26)
-            ForEach(0..<(title == "review" ? 2 : 4), id: \.self) { _ in
-                VStack(alignment: .leading, spacing: 12) {
-                    RoundedRectangle(cornerRadius: 4).frame(height: 18)
-                    RoundedRectangle(cornerRadius: 4).frame(maxWidth: 240).frame(height: title == "review" ? 88 : 14)
-                }
-            }
-            Spacer()
-        }.foregroundStyle(PanelsTheme.raised).padding(24)
-            .opacity(visible ? 1 : 0).allowsHitTesting(false)
+        // The ring is a UIKit view, which a push can draw before its opacity applies, so
+        // it is built only when it is due.
+        ZStack { if visible { RingSpinner() } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
             .accessibilityElement(children: .ignore).accessibilityLabel("Loading \(title)")
-            .task { do { try await Task.sleep(for: .milliseconds(300)); visible = true } catch {} }
+            .task { do { try await Task.sleep(for: .seconds(1)); visible = true } catch {} }
     }
 }
 
@@ -157,12 +186,20 @@ struct ConversationSignalMark: View {
     }
 }
 
+extension ConversationStatus {
+    var waitingWords: String {
+        if pendingUserInput != nil { return "Needs User answer" }
+        if pendingPermission != nil { return "Needs User permission" }
+        return ConversationActivity.waitingForYou.busyWords
+    }
+}
+
 extension ConversationActivity {
     /// The words for an agent that holds work.
     var busyWords: String {
         switch self {
         case .starting: "Starting"
-        case .waitingForYou: "Waiting for you"
+        case .waitingForYou: "Needs User input"
         default: "Working"
         }
     }
@@ -213,15 +250,5 @@ struct TicketMachineLabel: View {
         } icon: { Image(systemName: TicketMachine.symbol(machineId: machineId, machines: store.machines)) }
             .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
             .accessibilityLabel("Runs on \(name)")
-    }
-}
-struct TicketActivityMark: View {
-    let locale: String?
-    let signal: ConversationSignal?
-    var completed = false
-    @Environment(AppStore.self) private var store
-    var body: some View {
-        ConversationSignalMark(signal: TicketMachine.signal(signal, locale: locale, health: store.executorHealth, completed: completed))
-
     }
 }

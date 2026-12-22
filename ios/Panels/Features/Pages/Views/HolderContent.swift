@@ -6,7 +6,7 @@ struct HolderContent: View {
     let editOwner: PageSessionRoute
     @Environment(AppStore.self) private var store
     @State private var pageSession: PageSession?
-    private var holderStamp: String { (holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id ?? "")) ?? "" }
+    private var holderStamp: String? { holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id ?? "") }
     private var documentBlocks: [PageJSON] { (pageSession?.page?["blocks"].array ?? []).filter { $0.type != "tickets" } }
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
@@ -20,33 +20,40 @@ struct HolderContent: View {
                 if let error = session.readError { LoadErrorView(message: error) { await session.refresh() } }
             }
         }.task(id: "\(store.baseURL):\(holder.pagePath)") { await follow() }
-            .task(id: "\(store.baseURL):\(holderStamp)") { await pageSession?.refresh() }
-            .modifier(PageArtifactNavigation(holder: holder))
+            .reload(onChangeOf: holderStamp) { await pageSession?.refresh() }
+            .modifier(ProseLinkNavigation(dock: .conversation(holder.conversationOwner)))
     }
     private func follow() async {
         let session = editOwner.holder(holder, api: store.client, resources: store.resources); pageSession = session
         session.acquire()
         defer { session.release() }
-        await session.refresh()
+        // The page that holds this content started its first reads when it was chosen.
+        await session.readAfterFirst()
         do { try await Task.sleep(for: .seconds(365 * 24 * 60 * 60)) } catch { }
     }
 }
 
-/// Keep ordinary managed links in the native reader, with the document holder's conversation.
-struct PageArtifactNavigation: ViewModifier {
-    let holder: PageHolder?
-    @Environment(AppStore.self) private var store
-    @Environment(\.openRoute) private var openRoute
-    @Environment(\.screenTextEntry) private var textEntry
-    func body(content: Content) -> some View {
-        content.environment(\.openURL, OpenURLAction { url in
-            if let target = ArtifactTarget.from(url, baseURL: store.baseURL) {
-                let route = AppRoute.artifact(target, dock: .conversation(holder?.conversationOwner ?? target.owner.conversationOwner))
-                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }
-                else { openRoute(route) }
-                return .handled
-            }
-            return .systemAction
-        })
+/// The first reads of a Chief or Manager page's Tickets and authored page. The page holds
+/// them from the moment it is chosen, so the parts that mount after the Sidebar closes
+/// draw with their data instead of one after another.
+@MainActor struct HolderFirstReads {
+    let tickets: [ResourceHandle<TicketsResponse>]
+    let page: ResourceHandle<HolderPage>
+    /// Charts fill their own frames, so the page does not wait for their readings.
+    let readings: ResourceHandle<PageReadings>
+    init(_ holder: PageHolder, resources: ResourceOwner) {
+        tickets = TicketFilter.allCases.map { resources.handle(HolderTicketResources.page(holder, filter: $0, offset: 0)) }
+        page = resources.handle(PageResources.holder(holder))
+        readings = resources.handle(PageResources.holderReadings(holder, part: 0))
+    }
+    /// Each read the page waits for has its body or its failure.
+    var answered: Bool { tickets.allSatisfy(\.answered) && page.answered }
+    /// Starts the reads that `answered` waits for; see `ResourceHandle.open()`.
+    func open() -> [OpenedRead] { tickets.map { $0.open() } + [page.open()] }
+}
+
+extension View {
+    func holderFirstReads(_ reads: HolderFirstReads) -> some View {
+        resourceDemand(reads.tickets).resourceDemand(reads.page).resourceDemand(reads.readings)
     }
 }

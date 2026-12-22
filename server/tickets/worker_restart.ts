@@ -4,7 +4,6 @@ import {
 } from '../message_delivery/data/lifecycles.ts';
 import { apply } from './core/apply.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
-import { live_command_run } from '../command_runs/home.ts';
 /**
  * Kill a Ticket's conversation and prove that it stopped, then report the restart through
  * `apply(worker_restarted)`. The core closes the old attempt whatever its state and queues a
@@ -43,12 +42,17 @@ export function require_restartable(sql: ReadSql, principal: Principal, ticket_i
   if (
     ownership !== 'worker' &&
     ownership !== 'command' &&
-    !step_attempts.has_undelivered_notes(sql, ticket_id)
+    !step_attempts.has_undelivered_notes(sql, ticket_id) &&
+    step_attempts.current_send_back(sql, ticket)?.delivery !== 'unknown'
   ) {
-    throw new PlannerError('validation', 'only a Worker-owned or command Stage has a step to restart', {
-      ticket_id,
-      stage: ticket.stage,
-    });
+    throw new PlannerError(
+      'validation',
+      'Only a Stage with Staff owned or a command has a step to restart',
+      {
+        ticket_id,
+        stage: ticket.stage,
+      },
+    );
   }
   if (!locale_configuration.machine_is_present(sql, now_ms(), ticket.machine_id)) {
     const destination = read_machine(sql, ticket.machine_id);
@@ -87,7 +91,7 @@ export async function restart_worker(
     const step_queued = database.write((tx) => {
       // A model or backend chosen with the restart is for the Worker's later agent stages.
       options.write_employee_configuration?.(tx, options.now());
-      apply(tx, 'command_restarted', ticket_id, {
+      apply(tx, 'worker_restarted', ticket_id, {
         killed_conversation_id: null,
         now: options.now(),
       });
@@ -152,11 +156,17 @@ export async function restart_worker(
     };
     try {
       if (killed_conversation_id !== null) {
-        revision_restarted_in_fresh_conversation = database.read((sql) =>
-          step_attempts.has_undelivered_notes(sql, ticket_id),
+        revision_restarted_in_fresh_conversation = database.read(
+          (sql) =>
+            step_attempts.has_undelivered_notes(sql, ticket_id) ||
+            (ticket.pending_proposal === null &&
+              step_attempts.current_send_back(sql, ticket)?.delivery === 'unknown'),
         );
         killed_conversation_looked_running = await conversations.is_running(killed_conversation_id);
-        await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish);
+        await conversations.kill_for_restart(killed_conversation_id, ticket_id, finish, {
+          reason: 'worker_restart',
+          principal,
+        });
       } else {
         await finish(null);
       }
@@ -241,17 +251,12 @@ export function _restart_result(
 ): Record<string, unknown> {
   const restarted = tickets_data.read_ticket(sql, ticket_id);
   const state = restarted.step_attempt?.state;
-  let step_waits_for =
+  const step_waits_for =
     state === 'queued'
       ? worker_step_readiness.worker_step_blocker(sql, restarted, {
           worker_type_definition: restarted.workflow,
         })
       : null;
-  // Only a command step waits for a stopped turn: its last run. When that run already ended, the
-  // mover clears the mark on its next pass, and nothing waits. A live run is the last run.
-  if (step_waits_for === worker_step_readiness.LAST_TURN_STOPPING)
-    step_waits_for =
-      live_command_run(sql, ticket_id) === null ? null : 'the last run is still being stopped';
   return {
     ticket_id,
     killed_conversation_id,

@@ -5,7 +5,7 @@
 <div class="file-unavailable" role="status" data-file-unavailable>
   <h2>This file is not available</h2>
   <p class="name">{name}</p>
-  <p>It was moved or deleted, or Panels does not serve it.</p>
+  <p>It was moved or deleted, or Regular Staff does not serve it.</p>
 </div>
 
 <style>

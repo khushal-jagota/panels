@@ -1,7 +1,8 @@
 import Foundation
 
 struct ArtifactOwner: Hashable, Sendable {
-    enum Kind: String, Sendable { case ticket, manager }
+    enum Kind: String, Sendable { case ticket, manager, chief }
+    static let chief = ArtifactOwner(kind: .chief, id: "")
     let kind: Kind
     let id: String
 }
@@ -20,9 +21,13 @@ struct ArtifactEntry: Codable, Identifiable, Sendable {
 
 extension ArtifactOwner {
     var conversationOwner: ConversationOwner {
-        switch kind { case .ticket: .ticket(id); case .manager: .manager(id) }
+        switch kind { case .ticket: .ticket(id); case .manager: .manager(id); case .chief: .chief }
     }
-    var collection: String {
-        switch kind { case .ticket: "tickets"; case .manager: "managers" }
+    var fileRoot: String {
+        switch kind {
+        case .chief: "/files/chief/"
+        case .ticket: "/files/tickets/\(id)/"
+        case .manager: "/files/managers/\(id)/"
+        }
     }
 }

@@ -14,6 +14,7 @@ import { observe_promise } from '../core/promise_observer.ts';
 import { copy_environment } from '../core/environment.ts';
 import { Deferred } from '../core/deferred.ts';
 import type { FifoLock } from '../conversation/runtime/state.ts';
+import { command_run_scratch_owner, WorkerScratch } from '../conversation/worker_scratch.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import { safe_component } from '../executor/files.ts';
 import {
@@ -104,8 +105,10 @@ function recorded_time(text: string | null | undefined): number | null {
   const time = text == null ? NaN : Date.parse(text);
   return Number.isFinite(time) ? time : null;
 }
-function interrupted(
+/** A result with no exit status and no output. */
+function ended_without_exit(
   request: CommandRunRequest,
+  ending: 'interrupted' | 'failed' | 'not_started',
   detail: string,
   started_at_ms: number | null,
   ended_at_ms: number,
@@ -113,7 +116,7 @@ function interrupted(
   return {
     attempt_id: request.attempt_id,
     ticket_id: request.ticket_id,
-    ending: 'interrupted',
+    ending,
     exit_status: null,
     output: null,
     output_too_large: false,
@@ -279,12 +282,12 @@ export class MachineCommandRuns {
     run.halted ??= 'stopped';
     run.halt.resolve();
   }
-  /** Reports a run that the journal owes and this process does not hold. */
-  async replay(
-    command_id: string,
-    request: CommandRunRequest,
-    not_started = 'Machine code restarted before the command started.',
-  ): Promise<void> {
+  /**
+   * Reports a run that the journal owes and this process does not hold. `refused` says that this
+   * process took the run from the mailbox and did not start it, which proves that it never ran. A
+   * missing record alone proves nothing: a command can damage its own record.
+   */
+  async replay(command_id: string, request: CommandRunRequest, refused?: string): Promise<void> {
     if (this.live.has(request.attempt_id)) return;
     const { record_folder } = this.locate(request);
     const record_file = join(record_folder, 'run.json');
@@ -296,8 +299,16 @@ export class MachineCommandRuns {
       else {
         const now = this.options.now_ms();
         const detail =
-          record === null ? not_started : 'Machine code restarted while the command ran.';
-        ended = interrupted(request, detail, recorded_time(record?.started_at), now);
+          record !== null
+            ? 'Machine code restarted while the command ran.'
+            : (refused ?? 'Machine code restarted and found no record of the command.');
+        ended = ended_without_exit(
+          request,
+          record === null && refused !== undefined ? 'not_started' : 'interrupted',
+          detail,
+          recorded_time(record?.started_at),
+          now,
+        );
         if (record !== null)
           await write_atomically(
             record_file,
@@ -311,8 +322,9 @@ export class MachineCommandRuns {
       as_object(ended, 'CommandRunEnded');
     } catch (error) {
       // A damaged record must not hold back this machine's other owed results.
-      ended = interrupted(
+      ended = ended_without_exit(
         request,
+        'interrupted',
         `The run record could not be read: ${message(error)}`,
         null,
         this.options.now_ms(),
@@ -402,8 +414,11 @@ export class MachineCommandRuns {
       [ended, halted_by] = await this.run_process(run, folder, record_folder, record_path, record);
       sealed = halted_by === 'sealed';
     } catch (error) {
-      ended = interrupted(
+      // The folder could not be prepared, or the run could not be kept. A rerun would meet the
+      // same fault, so this is a fail and not an interruption.
+      ended = ended_without_exit(
         request,
+        'failed',
         `The command could not run: ${message(error)}`,
         started_at_ms,
         this.options.now_ms(),
@@ -538,15 +553,23 @@ export class MachineCommandRuns {
       conversation_id: run.run_id,
       worker_ticket_id: null,
     });
+    let scratch: WorkerScratch | null = null;
     let owned: OwnedProcess | null = null;
     let registration: Promise<void> = Promise.resolve();
     const stop = async (): Promise<string | null> => {
       const result = await supervisor.stop(async () => {
         await owned?.stop();
       });
+      await scratch?.close();
       return result.complete ? null : `Process cleanup is not proven: ${result.reason}`;
     };
     try {
+      // The Worker's kind of temporary folder and npm wrapper, under the runs' own name.
+      scratch = await WorkerScratch.create(supervisor.environment, {
+        owner: command_run_scratch_owner(run.request.ticket_id),
+        processes: this.options.child_processes,
+      });
+      Object.assign(supervisor.environment, scratch.environment);
       owned = await spawn_owned_process(
         supervisor.argv(['/bin/sh', '-c', run.request.command_text]),
         {

@@ -1,9 +1,16 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+import { worker_stage } from '../worker_types/guidance.ts';
+import { questions_for_review } from '../tickets/logic/review_questions.ts';
+import { model_name } from '../conversation/logic/model_name.ts';
+import { capped_failure_text } from '../conversation/logic/backend_events.ts';
+import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
+import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
+import { approval_keeps_holder, eligible_holder } from '../tickets/logic/rules/review.ts';
 import { upload_message_files } from './message_attachments.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
-import { executor_client_settings } from '../core/config.ts';
-import { send, send_text, emit, fail_validation, json } from './http.ts';
+import { executor_client_settings } from '../core/environment.ts';
+import { executor_request, send, send_text, emit, fail_validation, json } from './http.ts';
 import { read_json_input, read_named_file, read_text } from './input.ts';
 import { part, parse_part_names, project_record, render_text } from './record_projection.ts';
 import type { RecordParts } from './record_projection.ts';
@@ -13,11 +20,14 @@ import { ticket_argument } from './parser.ts';
 import { recap_preview } from '../tickets/logic/recap.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { need_counts_display, need_display } from './needs.ts';
+import { senderName } from '../conversation/logic/sender_name.ts';
 import { ticketStatusLabel as ticket_status_label } from '../tickets/logic/status_presentation.ts';
 import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import type { HistoryMessageRows } from '../conversation/views/contracts.ts';
+import type { MessageStatusOutcome } from '../message_delivery/status.ts';
 import type {
   WorkMoveRequest,
   WorkMoveResult,
@@ -42,6 +52,34 @@ const drop_none = (body: Body): Body =>
 const lines = (rows: any[], format: (row: any) => string): string =>
   rows.length ? rows.map(format).join('\n') : '(none)';
 const raw = (stdout: string): CommandResult => ({ exit_code: 0, stdout, stderr: '' });
+const queue_reasons: Readonly<Record<string, string>> = {
+  requested: 'Queued until the recipient is free',
+  attachment: 'Queued until the current turn ends because this message has attachments',
+  run_change: 'Queued until the recipient can change models',
+  steer_refused: 'Queued because the active turn did not accept the message',
+  command_needs_its_own_turn: 'Queued because the command needs its own turn',
+};
+const message_outcomes: Readonly<Record<MessageStatusOutcome, string>> = {
+  pending: 'accepted for delivery',
+  held: 'held for a later turn',
+  waiting_for_machine: 'waiting for the recipient machine',
+  preparing_files: 'preparing files on the recipient machine',
+  delivered: 'delivered',
+  refused: 'delivery refused',
+  uncertain: 'delivery uncertain',
+  discarded: 'discarded',
+  recorded: 'recorded',
+};
+function message_status_text(data: Body, status: string, message_id: string): string {
+  const reason =
+    data.machine_waiting_reason ??
+    (typeof data.queue_reason === 'string' ? queue_reasons[data.queue_reason] : undefined) ??
+    data.reason ??
+    (typeof data.refusal_reason === 'string'
+      ? data.refusal_reason.replaceAll('_', ' ')
+      : undefined);
+  return `${status} · ${message_id}` + (typeof reason === 'string' ? ` · ${reason}` : '');
+}
 const now_seconds = () => Math.trunc(Date.now() / 1000);
 /** `45s`, `20m`, `5h`, `3d`. */
 function age_text(since: unknown): string {
@@ -98,36 +136,40 @@ function own_ticket(inv: Invocation): string {
     no_route: 'Only the Worker of a Ticket can do this, from its own conversation.',
   });
 }
-/**
- * The next holder: `owner`, `chief`, or a Manager id. With no word it is the caller. `me` is
- * refused: on older command lines it named the owner, so an agent with old text in its
- * context must not have it change meaning without notice.
- */
-function holder(inv: Invocation, value: string | null): Body {
+function approval_holder(inv: Invocation, detail: Body, value: string | null): Principal | null {
   const word = value?.trim().toLowerCase();
-  if (word === 'owner') return { kind: 'owner', id: 'owner' };
-  if (word === 'chief') return { kind: 'chief', id: 'chief' };
+  if (word === 'owner') return OWNER;
+  if (word === 'chief') return CHIEF;
+  // Older commands used "me" for the owner. Never silently reinterpret it as the caller.
   if (word === 'me')
     return fail_validation(inv, '"me" is no longer a holder word', {
       no_route:
-        'Use --holder owner, --holder chief, or --holder MANAGER_ID. With no --holder, the holder is the caller.',
+        'Use --holder owner, --holder chief, or --holder MANAGER_ID for an eligible reviewer.',
     });
   if (value != null) return { kind: 'manager', id: value.trim() };
   const self = caller(inv);
-  if (self === null) return { kind: 'owner', id: 'owner' };
-  if (self.kind === 'chief') return { kind: 'chief', id: 'chief' };
-  if (self.kind === 'manager') return { kind: 'manager', id: self.id };
+  if (self?.kind === 'ticket') return fail_validation(inv, 'a Worker cannot hold a ceiling');
+  const eligible = (p: Principal) => eligible_holder(p, detail.manager.kind, detail.manager_id);
+  // Let the server retain the current reviewer without requesting a handoff.
+  if (approval_keeps_holder(detail.stage, detail.workflow) && eligible(detail.ceiling_holder))
+    return null;
+  const approver = self === null ? OWNER : self.kind === 'chief' ? CHIEF : self;
+  if (eligible(approver)) return approver;
   return fail_validation(
     inv,
-    'a Worker cannot hold a ceiling; pass --holder owner, chief, or a Manager id',
+    `Choose the User or the direct supervisor with --holder owner or --holder ${scalar(detail.manager.id)}.`,
   );
 }
 const principal_text = (value: Body | null | undefined): string =>
   value == null
     ? 'none'
     : value.kind === 'manager'
-      ? `manager ${scalar(value.id)}`
-      : scalar(value.kind);
+      ? `Manager ${scalar(value.id)}`
+      : value.kind === 'owner'
+        ? 'User'
+        : value.kind === 'chief'
+          ? 'The Boss'
+          : scalar(value.kind);
 /** The paging facts, for a page that does not hold every match. */
 function paging_lines(page: Body): string[] {
   const facts = `Returned ${scalar(page.return_count)} of ${scalar(page.match_count)} matches. Omitted ${scalar(page.omitted_before)} before and ${scalar(page.omitted_after)} after. Complete: ${scalar(page.complete ? 'yes' : 'no')}.`;
@@ -162,11 +204,13 @@ function emit_record(
   parts: RecordParts,
   names: readonly string[],
   human_header: Body = header,
+  review_questions: readonly string[] = [],
 ): CommandResult {
   let projection: Body;
   const requested = record_parts(inv, names);
   try {
     projection = project_record(header, parts, requested);
+    if (review_questions.length) projection.review_questions = review_questions;
   } catch (error) {
     const no_route = (requested ?? []).includes('rejection')
       ? 'Revision feedback arrives in the Worker prompt. No panels command reads it.'
@@ -176,7 +220,19 @@ function emit_record(
   return emit(
     projection,
     inv.values.as_json,
-    render_text({ ...projection, header: human_header }, requested ?? [...parts.keys()]),
+    render_text(
+      {
+        ...projection,
+        header:
+          typeof human_header.employee_launch_model === 'string'
+            ? {
+                ...human_header,
+                employee_launch_model: model_name(human_header.employee_launch_model),
+              }
+            : human_header,
+      },
+      requested ?? [...parts.keys()],
+    ),
   );
 }
 const TICKET_HEADER_KEYS = [
@@ -184,6 +240,7 @@ const TICKET_HEADER_KEYS = [
   'title',
   'worker_type',
   'machine_id',
+  'blocked',
   'machine_name',
   'employee_backend',
   'employee_launch_model',
@@ -191,15 +248,18 @@ const TICKET_HEADER_KEYS = [
   'stage',
   'ticket_status',
   'agent_state',
+  'worker_error_reason',
   'is_backlogged',
   'record_sha256',
   'deadline',
   'project_id',
   'starting_branch',
   'manager_id',
+  'stage_reviewers',
   'ceiling',
   'ceiling_holder',
   'needs',
+  'awaiting_answer',
 ];
 /** The human header leads with the work summary; JSON keeps its raw fields. */
 function ticket_headers(data: Body): [Body, Body] {
@@ -210,20 +270,27 @@ function ticket_headers(data: Body): [Body, Body] {
   const human: Body = {};
   if ('title' in data) human.title = data.title;
   human.recap = format_recap(data);
-  if ('ticket_status' in data) human.status = ticket_status_label(data.ticket_status);
+  if ('ticket_status' in data)
+    human.ticket_status = ticket_status_label(data.ticket_status, data.ceiling_holder?.kind);
   if ('agent_state' in data) human.worker = data.agent_state;
   if ('stage' in data) human.stage = data.stage;
-  if ('needs' in data) human.needs = need_display(data.needs, data.ceiling_holder?.kind);
+  if ('needs' in data) human.needs = need_display(data.needs);
+  if (data.stage_reviewers)
+    human.stage_reviewers = Object.fromEntries(
+      Object.entries(data.stage_reviewers).map(([stage, p]) => [
+        stage,
+        p ? principal_text(p as Principal) : 'None',
+      ]),
+    );
   if ('ceiling' in data) human.ceiling = data.ceiling;
   if ('ceiling_holder' in data) human.ceiling_holder = principal_text(data.ceiling_holder);
-  const blockers: Body[] = (data.blocker_summary?.blocked_by ?? []).filter(
-    (blocker: Body) => blocker.active,
-  );
+  if (data.awaiting_answer && data.needs !== 'owner_answer') human.awaiting_answer = true;
+  const blockers: Body[] = data.blocker_summary?.blocked_by ?? [];
   if (blockers.length)
     human.blocked_by = blockers
       .map((b) => `${scalar(b.title)} (${scalar(b.ticket_id)}, ${scalar(b.stage)})`)
       .join('; ');
-  const hidden = ['needs', 'ceiling_holder', 'ticket_status', 'agent_state', 'is_backlogged'];
+  const hidden = ['awaiting_answer', 'needs', 'ceiling_holder', 'agent_state', 'is_backlogged'];
   for (const [key, value] of Object.entries(header))
     if (!(key in human) && !hidden.includes(key)) human[key] = value;
   return [header, human];
@@ -232,6 +299,7 @@ async function ticket_parts(
   inv: Invocation,
   data: Body,
   names: readonly string[],
+  worker_view: boolean,
 ): Promise<RecordParts> {
   const parts: RecordParts = new Map();
   for (const field of data.workflow.fields)
@@ -243,7 +311,15 @@ async function ticket_parts(
           : undefined,
       }),
     );
-  parts.set('workflow', part(data.workflow ?? null));
+  const workflow = data.workflow;
+  parts.set(
+    'workflow',
+    part(
+      worker_view && workflow.stages
+        ? { ...workflow, stages: workflow.stages.map(worker_stage) }
+        : workflow,
+    ),
+  );
   parts.set('proposal', part(data.pending_proposal ?? null));
   parts.set('recap', part(data.recap ?? ''));
   for (const field of new Set(record_parts(inv, names) ?? [])) {
@@ -263,6 +339,8 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
   );
   if (positional[0] === '-') positional.shift();
   const named = positional[0]?.startsWith('t_') ? positional.shift()! : null;
+  if (inv.values.send_back && positional.length)
+    fail_validation(inv, '--send-back cannot be combined with part names');
   const tid = named ?? ticket_id(inv, null);
   const data = await send(
     inv,
@@ -270,9 +348,33 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     named ? '/api/tickets' : `/api/tickets/${tid}/worker-self`,
     named ? { params: { detail: 'full', id: tid } } : {},
   );
-  require_current_server(inv, has(data, 'needs'));
+  require_current_server(
+    inv,
+    has(data, 'needs') && (!inv.values.send_back || has(data, 'send_back')),
+  );
   const [header, human] = ticket_headers(data);
-  return emit_record(inv, header, await ticket_parts(inv, data, positional), positional, human);
+  if (inv.values.send_back)
+    return emit_record(
+      inv,
+      header,
+      new Map([['send_back', part(data.send_back)]]),
+      ['send_back'],
+      human,
+    );
+  const reader = caller(inv);
+  const holder = data.ceiling_holder;
+  const reviewing =
+    data.pending_proposal &&
+    ((reader?.kind === 'chief' && holder?.kind === 'chief') ||
+      (reader?.kind === 'manager' && holder?.kind === 'manager' && reader.id === holder.id));
+  return emit_record(
+    inv,
+    header,
+    await ticket_parts(inv, data, positional, !named || reader?.kind === 'ticket'),
+    positional,
+    human,
+    reviewing ? questions_for_review(data.workflow, data.stage) : [],
+  );
 }
 /** skill edit and worker-type skill: a description, a body, or both. */
 async function skill_patch(inv: Invocation): Promise<Body> {
@@ -310,6 +412,7 @@ async function decide(inv: Invocation, tid: string, command: Body): Promise<Body
 }
 async function approve(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
+  if (v.note != null && !v.note.trim()) fail_validation(inv, '--note must not be blank');
   const tid: string = v.ticket_id;
   const detail = await send(inv, 'GET', '/api/tickets', { params: { detail: 'full', id: tid } });
   const stage = detail.stage;
@@ -327,17 +430,27 @@ async function approve(inv: Invocation): Promise<CommandResult> {
   if (scalar(proposal_id) !== scalar(detail.pending_proposal.proposal_id))
     fail_validation(inv, 'the visible proposal changed; read it again before approving');
   const final_approval = detail.workflow.advance?.[stage] === 'done';
-  if (v.ceiling == null && !final_approval) fail_validation(inv, 'approval requires --ceiling');
+  if (v.ceiling == null && v.holder != null) fail_validation(inv, '--holder requires --ceiling');
   if (v.kickoff_title != null && field !== 'brief')
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
-  if (v.kickoff_title != null)
-    await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: { title: v.kickoff_title } });
+  const next_holder =
+    final_approval || v.ceiling == null
+      ? null
+      : v.ceiling === 'done' && v.holder == null
+        ? OWNER
+        : approval_holder(inv, detail, v.holder ?? null);
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,
     proposal_id,
-    ...(!final_approval
-      ? { next_ceiling: v.ceiling, next_holder: holder(inv, v.holder ?? null) }
+    ...(v.note != null ? { message: v.note } : {}),
+    ...(v.kickoff_title != null ? { kickoff_title: v.kickoff_title } : {}),
+    ...(!final_approval && v.ceiling != null
+      ? drop_none({
+          next_ceiling: v.ceiling,
+          next_holder,
+          expected_stage_reviewers: detail.stage_reviewers,
+        })
       : {}),
   });
   return emit(ticket, v.as_json, `${scalar(tid)} approved ${scalar(field)}`);
@@ -372,6 +485,8 @@ async function list_tickets(inv: Invocation): Promise<CommandResult> {
     params: drop_none({
       detail: 'summary',
       scope,
+      machine_id: v.machine_id,
+      unblocked: v.unblocked || null,
       needs: v.needs?.length ? v.needs : null,
       manager_id: v.manager,
       manager_kind: v.chief ? 'chief' : null,
@@ -400,8 +515,9 @@ async function list_tickets(inv: Invocation): Promise<CommandResult> {
       output.push(
         scalar(ticket.title),
         `  ${format_recap(ticket)}`,
-        `  status: ${ticket_status_label(ticket.ticket_status)} | Worker: ${scalar(ticket.agent_state)}`,
-        `  stage: ${scalar(ticket.stage)} | needs: ${need_display(ticket.needs, ticket.ceiling_holder?.kind)}`,
+        `  ticket_status: ${ticket_status_label(ticket.ticket_status, ticket.ceiling_holder?.kind)} | Worker: ${scalar(ticket.agent_state)}`,
+        `  machine_id: ${scalar(ticket.machine_id)} | blocked: ${scalar(ticket.blocked)}`,
+        `  stage: ${scalar(ticket.stage)} | needs: ${need_display(ticket.needs)}`,
         `  id: ${scalar(ticket.id)}` +
           (ticket.project ? ` | project: ${scalar(ticket.project)}` : ''),
       );
@@ -418,11 +534,13 @@ async function list_tickets(inv: Invocation): Promise<CommandResult> {
 }
 async function list_managers(inv: Invocation): Promise<CommandResult> {
   const v = inv.values;
-  if (v.settled && v.all) fail_validation(inv, 'use only one of --settled or --all');
+  if ([v.settled, v.all, v.archived].filter(Boolean).length > 1)
+    fail_validation(inv, 'use only one of --settled, --all, or --archived');
   const data = await send(inv, 'GET', '/api/managers', {
     params: drop_none({
       detail: 'summary',
-      settled: v.all ? null : !!v.settled,
+      settled: v.all || v.archived ? null : !!v.settled,
+      archived: v.archived ? true : null,
       search: v.search,
       project: v.project,
       project_id: v.project_id,
@@ -434,7 +552,7 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
     inv,
     Array.isArray(data.managers) &&
       data.managers.every((row: Body) => has(row, 'ticket_needs')) &&
-      (v.settled || v.all || has(data.page, 'not_shown')),
+      (v.settled || v.all || v.archived || has(data.page, 'not_shown')),
   );
   if (v.as_json) return emit(data, true, '');
   const managers: Body[] = data.managers;
@@ -444,7 +562,8 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
     const table = columns(
       managers.map((row) => [
         scalar(row.id),
-        scalar(row.title) + (row.settled ? ' | settled' : ''),
+        scalar(row.title) +
+          (row.archived_at != null ? ' | archived' : row.settled ? ' | settled' : ''),
         need_counts_display(row.ticket_needs),
       ]),
     );
@@ -453,6 +572,8 @@ async function list_managers(inv: Invocation): Promise<CommandResult> {
     output.push(numeric_value(page.match_count) ? 'No results at this offset.' : 'No matches.');
   const settled = numeric_value(page.not_shown?.settled) ?? 0;
   if (settled) output.push(`Not shown: ${settled} settled. Add --settled or --all.`);
+  const archived = numeric_value(page.not_shown?.archived) ?? 0;
+  if (archived) output.push(`Not shown: ${archived} archived. Add --archived.`);
   if (!page.complete) output.push(...paging_lines(page));
   return raw(output.join('\n') + '\n');
 }
@@ -484,6 +605,7 @@ async function manager_show(inv: Invocation): Promise<CommandResult> {
   for (const key of ['id', 'title', 'project_id', 'project'])
     if (key in data) header[key] = data[key];
   header.settled = data.settled;
+  if (data.archived_at != null) header.archived_at = data.archived_at;
   for (const key of ['page_revision', 'page_character_count'])
     if (key in data) header[key] = data[key];
   if (data.manager != null)
@@ -521,10 +643,10 @@ async function review(inv: Invocation): Promise<CommandResult> {
   }
   if (inv.values.as_json) return emit(data, true, '');
   const cards: Body[] = data.cards;
-  if (!cards.length) return raw('Nothing waits on the owner.\n');
+  if (!cards.length) return raw('Nothing waits on the User.\n');
   const label = (card: Body) =>
     card.kind === 'chief'
-      ? 'Chief'
+      ? 'The Boss'
       : `${card.kind === 'manager' ? 'Manager' : 'Ticket'} ${JSON.stringify(scalar(card.title))}`;
   const table = columns(
     cards.map((card, index) => [
@@ -537,8 +659,8 @@ async function review(inv: Invocation): Promise<CommandResult> {
   const total = data.total ?? cards.length;
   const head =
     numeric_value(total) === 1
-      ? '1 card waits on the owner, oldest first.'
-      : `${scalar(total)} cards wait on the owner, oldest first.`;
+      ? '1 card waits on the User, oldest first.'
+      : `${scalar(total)} cards wait on the User, oldest first.`;
   return raw([head, ...table].join('\n') + '\n');
 }
 async function recap(inv: Invocation): Promise<CommandResult> {
@@ -569,24 +691,48 @@ function message_text(payload: Body): string {
     )
     .join('\n');
 }
-const MESSAGE_KINDS = ['prompt', 'agent_message', 'message_to_owner'];
-function history_text(tid: string, events: Body[], has_more: boolean, after: unknown): string {
+function history_note(kind: HistoryMessageRows[string], payload: Body): string {
+  switch (kind) {
+    case 'prompt_refused':
+      return ` [Not delivered · ${payload.refusal_detail ?? payload.refusal_reason.replaceAll('_', ' ')}]`;
+    case 'prompt_uncertain':
+      return ' [Delivery unconfirmed]';
+    case 'prompt_discarded':
+      return ' [Not delivered · no longer applicable]';
+    case 'prompt':
+    case 'agent_message':
+      return '';
+  }
+}
+function history_text(
+  tid: string,
+  events: Body[],
+  rows: HistoryMessageRows,
+  has_more: boolean,
+  after: unknown,
+): string {
   const ordered = [...events].sort(
     (a, b) => (numeric_value(a.sequence) ?? 0) - (numeric_value(b.sequence) ?? 0),
   );
-  const messages = ordered.filter((event) => MESSAGE_KINDS.includes(event.kind));
-  const output = messages.map((event) => {
+  const output: string[] = [];
+  for (const event of ordered) {
+    const sequence = scalar(event.sequence);
+    const kind = rows[sequence];
+    if (!kind) continue;
     const time = new Date((numeric_value(event.created_at) ?? 0) * 1000)
       .toISOString()
       .slice(0, 16)
       .replace('T', ' ');
     const sender =
-      event.kind === 'agent_message' ? 'Worker' : scalar(event.payload.sender_label ?? 'unknown');
+      event.kind === 'agent_message'
+        ? 'Worker'
+        : senderName(scalar(event.payload.sender_label ?? 'unknown'));
     const body = message_text(event.payload).replace(/\n/g, '\n  ');
-    return `#${scalar(event.sequence)} ${time} ${sender}: ${body}`;
-  });
+    const note = history_note(kind, event.payload);
+    output.push(`#${sequence} ${time} ${sender}${note}: ${body}`);
+  }
+  const others = ordered.length - output.length;
   if (!output.length) output.push(`${tid} has no messages on this page.`);
-  const others = ordered.length - messages.length;
   if (others) output.push(`plus ${others} other events; use --json`);
   if (has_more && ordered.length)
     output.push(
@@ -609,6 +755,29 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
   const as_json = v.as_json;
   let data: Body;
   switch (path) {
+    case 'simulator handoff':
+    case 'simulator clone':
+      if (!executor_client_settings(inv.environment).root)
+        fail_validation(inv, 'Run this command as a Mac Ticket Worker.');
+      data = await executor_request(
+        inv,
+        'write',
+        path === 'simulator handoff'
+          ? { operation: 'simulator.handoff', arguments: { udid: v.udid } }
+          : { operation: 'simulator.clone', arguments: { source: v.source } },
+      );
+      return emit(data, as_json, data.udid);
+    case 'message status':
+      data = await send(inv, 'GET', `/api/messages/${quote(v.message_id)}/status`);
+      return emit(
+        data,
+        as_json,
+        message_status_text(
+          data,
+          message_outcomes[data.outcome as MessageStatusOutcome],
+          data.message_id,
+        ),
+      );
     case 'send-message': {
       const selected =
         Number(!!v.owner) +
@@ -650,10 +819,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         { ...data, message_id },
         as_json,
         data.fate === 'accepted'
-          ? `accepted for delivery · ${message_id}` +
-              (typeof data.machine_waiting_reason === 'string'
-                ? ` · ${data.machine_waiting_reason}`
-                : '')
+          ? message_status_text(data, 'accepted for delivery', message_id)
           : data.fate === 'recorded'
             ? `recorded · ${message_id}`
             : `message ${scalar(data.fate)}` +
@@ -662,6 +828,39 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     }
     case 'recap':
       return recap(inv);
+    case 'agent list': {
+      const result: WorkingAgents = await send(inv, 'GET', '/api/navigation/view/working-agents');
+      return emit(
+        result,
+        as_json,
+        [
+          `${scalar(result.running_conversations)} staff working`,
+          ...result.agents.flatMap((agent) => [
+            [
+              ...(agent.kind === 'chief'
+                ? ['The Boss']
+                : [
+                    agent.kind === 'ticket'
+                      ? 'Worker'
+                      : agent.kind === 'manager'
+                        ? 'Manager'
+                        : 'unknown',
+                    agent.title ?? agent.id ?? 'unknown',
+                  ]),
+              agent.machine_name ?? agent.machine_id ?? 'unknown',
+              agent.activity ?? 'unknown',
+              `background tasks: ${scalar(agent.background_task_count)}`,
+              ...(agent.reason ? [`${agent.reason} (${agent.conversation_id})`] : []),
+            ].join(' · '),
+            ...agent.background_tasks.map((task) => {
+              const age =
+                task.started_at === null ? 'age unknown' : `age ${age_text(task.started_at)}`;
+              return `  ${capped_failure_text(task.task_description, 120)} · ${age} · time without progress unknown`;
+            }),
+          ]),
+        ].join('\n'),
+      );
+    }
     case 'review':
       return review(inv);
     case 'worker-type list':
@@ -785,12 +984,34 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
             : v.field === 'default-branch'
               ? 'default_branch'
               : v.field;
-      const nullable =
-        v.field === 'folder-path' || v.field === 'repository-url' || v.field === 'default-branch';
+      const next = v.field === 'summary' ? (value ?? '') : value;
       data = await send(inv, 'PATCH', `/api/projects/${v.project_id}`, {
-        json_body: { [field]: nullable && value === null ? null : (value ?? '') },
+        json_body: { [field]: next },
       });
       return emit(data, as_json, `${scalar(data.id)} ${scalar(v.field)} set`);
+    }
+    case 'machine models': {
+      data = await send(inv, 'GET', '/api/conversation/backends', {
+        params: { machine_id: v.machine_id, refresh: 'true' },
+      });
+      const models = data.backends.flatMap((card: Body) =>
+        card.installed && card.identity?.status !== 'unauthenticated'
+          ? card.available_models
+              .filter((m: Body) => m.enabled !== false)
+              .map((m: Body) => ({
+                backend: card.backend_key,
+                model: m.model_id,
+                name: m.display_name,
+                resolved_model: m.resolved_model_id,
+                efforts: m.reasoning_effort_options,
+              }))
+          : [],
+      );
+      return emit(
+        { models },
+        as_json,
+        lines(models, (row) => row.backend + '  ' + row.name),
+      );
     }
     case 'machine list':
       data = await send(inv, 'GET', '/api/machines');
@@ -975,10 +1196,16 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
           ? { after: v.after, limit: v.limit }
           : drop_none({ limit: v.limit, before: v.before });
       const page = await send(inv, 'GET', `/api/conversation/conversations/${cid}/events`, {
-        params,
+        params: as_json ? params : { ...params, message_rows: 1 },
       });
-      data = { ticket_id: tid, conversation_id: cid, events: page.events, has_more: page.has_more };
-      return emit(data, as_json, history_text(tid, page.events, !!page.has_more, v.after));
+      if (as_json)
+        return emit(
+          { ticket_id: tid, conversation_id: cid, events: page.events, has_more: page.has_more },
+          true,
+          '',
+        );
+      const rows = response_field(inv, page, 'message_rows');
+      return raw(history_text(tid, page.events, rows, !!page.has_more, v.after) + '\n');
     }
     case 'ticket recheck-worker-cleanup':
       data = await send(inv, 'POST', `/api/tickets/${v.ticket_id}/recheck-worker-cleanup`, {
@@ -1012,7 +1239,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         return emit(data, as_json, human);
       }
       const configuration = data.employee_configuration;
-      const launch = `${scalar(configuration.employee_backend)} ${scalar(configuration.employee_launch_model)}`;
+      const launch = `${scalar(configuration.employee_backend)} ${model_name(configuration.employee_launch_model ?? '')}`;
       let human = data.step_queued
         ? data.step_waits_for === null
           ? `${scalar(v.ticket_id)} restarted on ${scalar(launch)}. Its fresh step starts automatically.`
@@ -1125,8 +1352,40 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return manager_show(inv);
     case 'manager delete':
       if (!v.yes) fail_validation(inv, 'permanent deletion requires --yes');
-      data = await send(inv, 'DELETE', `/api/managers/${v.manager_id}`);
-      return emit(data, as_json, `${scalar(v.manager_id)} permanently deleted`);
+      if (v.tickets_to != null && v.delete_tickets)
+        fail_validation(inv, 'use only one of --tickets-to or --delete-tickets');
+      data = await send(inv, 'DELETE', `/api/managers/${v.manager_id}`, {
+        params: drop_none({
+          tickets_to: v.tickets_to,
+          delete_tickets: v.delete_tickets ? true : null,
+        }),
+      });
+      return emit(
+        data,
+        as_json,
+        `${scalar(v.manager_id)} permanently deleted` +
+          (data.moved_ticket_ids?.length
+            ? `. ${plural(data.moved_ticket_ids.length, 'Ticket', 'Tickets')} moved to ${scalar(v.tickets_to ?? 'chief')}`
+            : '') +
+          (data.deleted_ticket_ids?.length
+            ? `. ${plural(data.deleted_ticket_ids.length, 'Ticket', 'Tickets')} deleted`
+            : ''),
+      );
+    case 'manager archive':
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/archive`, {
+        json_body: drop_none({ tickets_to: v.tickets_to }),
+      });
+      return emit(
+        data,
+        as_json,
+        `${scalar(v.manager_id)} archived` +
+          (data.moved_ticket_ids.length
+            ? `. ${plural(data.moved_ticket_ids.length, 'open Ticket', 'open Tickets')} moved to ${scalar(v.tickets_to)}`
+            : ''),
+      );
+    case 'manager restore':
+      data = await send(inv, 'POST', `/api/managers/${v.manager_id}/restore`);
+      return emit(data, as_json, `${scalar(v.manager_id)} active`);
     case 'manager set': {
       const value = await read_text(inv, {
         inline: 'value',
@@ -1155,7 +1414,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       return emit({ ok: true }, as_json, `${scalar(v.manager_id)} has a fresh session`);
     case 'chief reset':
       await send(inv, 'POST', '/api/chief/conversation/reset');
-      return emit({ ok: true }, as_json, 'Chief has a fresh session');
+      return emit({ ok: true }, as_json, 'The Boss has a fresh session');
     case 'manager settle':
       data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}/settled`, {
         json_body: { settled: !v.active },

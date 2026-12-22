@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
-import { load_claude_sdk } from './sdk.ts';
+import { CLAUDE_AGENT_SDK_VERSION, load_claude_sdk } from './sdk.ts';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
 import { claude_model_catalog_from_init, probe_claude_model_catalog } from './model_catalog.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
@@ -25,7 +25,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const models = [
-  { value: 'haiku', resolvedModel: 'claude-haiku-4-5', supportedEffortLevels: ['low'] },
+  { value: 'default', resolvedModel: 'north-7' },
+  {
+    value: 'north',
+    displayName: 'North',
+    description: 'North 7 · For journeys',
+    resolvedModel: 'north-7',
+    supportedEffortLevels: ['low'],
+  },
+  { value: 'edge-cloud', displayName: 'Edge Cloud' },
 ];
 
 it('checks before the query, uses the same explicit path, and closes an input with no prompts', async () => {
@@ -42,7 +50,21 @@ it('checks before the query, uses the same explicit path, and closes an input wi
   });
   const result = await probe_claude_model_catalog('/synthetic/selected-cli');
   expect(calls).toEqual(['version', 'query']);
-  expect(result.models[0]?.model_id).toBe('claude-haiku-4-5');
+  expect(result.default_model_id).toBe('north-7');
+  expect(result.models).toEqual([
+    {
+      model_id: 'north',
+      display_name: 'North 7',
+      resolved_model_id: 'north-7',
+      reasoning_effort_options: ['low'],
+    },
+    {
+      model_id: 'edge-cloud',
+      display_name: 'Edge Cloud',
+      resolved_model_id: 'edge-cloud',
+      reasoning_effort_options: [],
+    },
+  ]);
   expect(close).toHaveBeenCalled();
   const options = vi.mocked(query).mock.calls[0]![0];
   expect(await (options.prompt as AsyncIterable<unknown>)[Symbol.asyncIterator]().next()).toEqual({
@@ -61,7 +83,7 @@ it('does not construct an SDK query after a refused version check', async () => 
   expect(spawn).not.toHaveBeenCalled();
 });
 
-it('closes the exact probe on timeout and reaps only its recorded child', async () => {
+it('reaps only the recorded child and bounds the SDK wait after the handshake times out', async () => {
   vi.useFakeTimers();
   const children = new OneShotChildren();
   const initialization = new Deferred<unknown>();
@@ -94,9 +116,10 @@ it('closes the exact probe on timeout and reaps only its recorded child', async 
       settled = true;
     })
     .catch(() => {});
-  const result = expect(probing).rejects.toThrow(
-    'claude did not finish its startup handshake in time',
-  );
+  const result = expect(probing).rejects.toMatchObject({
+    primary: { message: 'claude did not finish its startup handshake in time' },
+    cleanup_errors: [{ code: 'SDK_READ_TIMEOUT' }],
+  });
   await vi.advanceTimersByTimeAsync(30_000);
   expect(close).toHaveBeenCalled();
   expect(signal_group).toHaveBeenCalledExactlyOnceWith(-child.pid, 'SIGKILL');
@@ -109,15 +132,16 @@ it('closes the exact probe on timeout and reaps only its recorded child', async 
   child.emit('close', null);
   await vi.advanceTimersByTimeAsync(0);
   expect(settled).toBe(false);
-  initialization.resolve({ models });
+  await vi.advanceTimersByTimeAsync(2_000);
   await result;
+  initialization.resolve({ models });
   children.seal();
   await children.settled();
   expect(spawn).toHaveBeenCalledExactlyOnceWith('/synthetic/selected-cli', [], {
     cwd: '/synthetic/workspace',
     env: expect.objectContaining({
       CLAUDE_CODE_ENTRYPOINT: 'panels',
-      CLAUDE_AGENT_SDK_VERSION: '0.3.334',
+      CLAUDE_AGENT_SDK_VERSION,
     }),
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
@@ -128,15 +152,15 @@ it('uses native defaults for malformed optional catalog fields', () => {
   expect(
     claude_model_catalog_from_init({
       models: [
-        { value: 'haiku', resolvedModel: 'claude-haiku', displayName: 7, supportedEffortLevels: 7 },
+        { value: 'east', resolvedModel: 'east-wind', displayName: 7, supportedEffortLevels: 7 },
       ],
     }),
   ).toEqual({
     models: [
       {
-        model_id: 'claude-haiku',
-        display_name: 'Haiku',
-        resolved_model_id: 'claude-haiku',
+        model_id: 'east',
+        display_name: 'East Wind',
+        resolved_model_id: 'east-wind',
         reasoning_effort_options: [],
       },
     ],

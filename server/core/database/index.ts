@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { count_rows, timed_task } from '../slow_tasks.ts';
 import { assert_test_database_path } from '../test_paths.ts';
 import BetterSqlite3 from 'better-sqlite3';
@@ -500,10 +501,15 @@ export function verifyDatabaseIntegrity(path: string): void {
   }
 }
 
-/** The seed's statement order. A fresh and a stepped database must read back the same rows. */
-export const SEED_STATEMENT_QUERY =
-  "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY " +
-  "CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END,name";
+/** Virtual table declarations recreate their own shadow tables when a seed opens. */
+export const SEED_STATEMENT_QUERY = `
+  SELECT s.sql FROM sqlite_schema s
+  WHERE s.sql IS NOT NULL AND s.name NOT LIKE 'sqlite_%'
+    AND NOT EXISTS (
+      SELECT 1 FROM pragma_table_list p
+      WHERE p.schema='main' AND p.name=s.name AND p.type='shadow'
+    )
+  ORDER BY CASE s.type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END,s.name`;
 
 /** Element for element, with no whitespace normalization. */
 function sameStatements(actual: readonly string[], expected: readonly string[]): boolean {
@@ -721,8 +727,21 @@ export function applySchemaSteps(
             connection.prepare(sql).run();
           },
         });
+        const data = Object.freeze({
+          all<Row>(sql: string): Row[] {
+            if (!active) throw new TypeError('schema step transaction is no longer active');
+            const statement = connection.prepare(sql);
+            if (!statement.readonly || firstWord(sql) !== 'SELECT')
+              throw new TypeError('schema step reads require SELECT');
+            return statement.all() as Row[];
+          },
+          text_function(name: string, transform: (value: string) => string): void {
+            if (!active) throw new TypeError('schema step transaction is no longer active');
+            connection.function(name, { deterministic: true, directOnly: true }, transform);
+          },
+        });
         try {
-          assertSynchronous(step.apply(transaction));
+          assertSynchronous(step.apply(transaction, data));
         } finally {
           active = false;
         }
@@ -799,6 +818,23 @@ export function createDatabaseFromSeed(
   }
 }
 
+// The handler may await a lock or use a service that owns the transaction.
+// Keep its check on this database only, and release it before detached work continues.
+type WriteAdmission = { database: Database; check: ((sql: ReadSql) => void) | null };
+const admission = new AsyncLocalStorage<WriteAdmission>();
+export async function withWriteAdmission<T>(
+  database: Database,
+  check: (sql: ReadSql) => void,
+  handle: () => T,
+) {
+  const active: WriteAdmission = { database, check };
+  try {
+    return await admission.run(active, handle);
+  } finally {
+    active.check = null;
+  }
+}
+
 /** Both application and auxiliary stores enter the same transaction engine. */
 function createOwnedDatabase<Tx extends TransactionSql>(
   writer: BetterSqlite3.Database,
@@ -837,6 +873,12 @@ function createOwnedDatabase<Tx extends TransactionSql>(
         if (writeOptions?.busyTimeoutMs !== undefined)
           writer.pragma(`busy_timeout = ${writeOptions.busyTimeoutMs}`);
         writer.exec('BEGIN IMMEDIATE');
+        const active = admission.getStore();
+        if (active?.database === database && active.check) {
+          scope(writer, true, active.check);
+          // The first write can hand the Ticket away. Its follow-up writes are part of the same request.
+          active.check = null;
+        }
         const before = writer.prepare('SELECT total_changes() AS count').get() as { count: number };
         result = timed_task('db.write', () =>
           scope(writer, true, work, options.auxiliary, options.safeIntegers),

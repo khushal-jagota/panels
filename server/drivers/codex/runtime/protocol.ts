@@ -170,7 +170,8 @@ export const Thread = {
 export type Thread = ReturnType<typeof Thread.read>;
 export const ThreadStartResponse = {
   read(value: unknown) {
-    return { thread: Thread.read(object(value).thread) };
+    const item = object(value);
+    return { thread: Thread.read(item.thread), model: optional(item.model, identifier) };
   },
 };
 export type ThreadStartResponse = ReturnType<typeof ThreadStartResponse.read>;
@@ -283,11 +284,17 @@ export const ContextCompactionThreadItem = {
   },
 };
 export type ContextCompactionThreadItem = ReturnType<typeof ContextCompactionThreadItem.read>;
+export const ThreadBackgroundTerminalsTerminateResponse = {
+  read(value: unknown) {
+    return { terminated: boolean(object(value).terminated) };
+  },
+};
 export const CommandExecutionThreadItem = {
   read(value: unknown) {
     const item = object(value);
     return {
       type: literal(item.type, ['commandExecution']),
+      processId: optional(item.processId, identifier),
       id: identifier(item.id),
       command: string(item.command),
       cwd: string(item.cwd),

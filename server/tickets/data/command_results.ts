@@ -44,7 +44,8 @@ export function receive_command_result(
     const body = judged.body;
     try {
       // The checks refuse before anything is written. The savepoint keeps that true.
-      tx.savepoint((inner) =>
+      tx.savepoint((inner) => {
+        step_attempts.command_received_send_back(inner, attempt_id);
         file_current_proposal(inner, ticket.id, {
           body,
           principal: { kind: 'ticket', id: ticket.id },
@@ -55,8 +56,8 @@ export function receive_command_result(
             run_record: result.run_record,
             checkout_changed: result.checkout_changed,
           },
-        }),
-      );
+        });
+      });
       return;
     } catch (error) {
       if (!(error instanceof PlannerError)) throw error;
@@ -68,6 +69,9 @@ export function receive_command_result(
   }
   // Machine code's detail can end in its own period.
   const reason = `${judged.reason.replace(/\.+$/, '')}. Run record: ${record}`;
-  if (judged.kind === 'interrupted') step_attempts.command_interrupted(tx, attempt_id, reason, now);
+  // The step is due again, as when an opener was never handed over.
+  if (judged.kind === 'not_started') step_attempts.opener_not_sent(tx, attempt_id, now);
+  else if (judged.kind === 'interrupted')
+    step_attempts.command_interrupted(tx, attempt_id, reason, now);
   else step_attempts.command_failed(tx, attempt_id, reason, now);
 }

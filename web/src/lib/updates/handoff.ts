@@ -1,9 +1,10 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { clientIdentityHeaders, randomClientId } from '../clientIdentity';
 import { signalWithLimit } from '../requestLimit/limit';
 import { REQUEST_LIMIT_MS } from '../requestLimit/config';
 import { noteUpdateRefusal, updateRefusal } from './writePause';
 import { refreshScreen } from '../resourceVersions/refresh';
+import { discardRestartCopy, indexedRestartCopies, keepForRestart, restoreAfterRestart } from './restartHandoff';
 
 export interface RecoveredDraft { id: string; label: string; value: string }
 export const recoveredDrafts = writable<RecoveredDraft[]>([]);
@@ -24,10 +25,12 @@ let recovering: Promise<void> | null = null;
 let capture: (() => void) | null = null;
 let session: string | null = null;
 let nextOrder = Date.now();
-let replacing = false;
-export function isUpdateScreenReplacement(): boolean { return replacing; }
+export const replacingScreens = writable(false);
+export function isUpdateScreenReplacement(): boolean { return get(replacingScreens); }
 export function cancelUpdateScreenReplacement(): void {
-  replacing = false;
+  replacingScreens.set(false);
+  if (typeof indexedDB !== 'undefined')
+    void discardRestartCopy(sessionStorage, indexedRestartCopies, serverScope()).catch(() => undefined);
 }
 function sessionId(): string {
   if (session) return session;
@@ -92,7 +95,7 @@ export function dismissRecoveredDraft(id: string): void {
 }
 /** New screens own recovery. Existing callers keep their live promises and resume themselves. */
 export function recoverUpdateWrites(appSha: string): Promise<void> {
-  if (replacing) return Promise.resolve();
+  if (isUpdateScreenReplacement()) return Promise.resolve();
   if (recovering) return recovering;
   recovering = (async () => {
     const entries = await stored('readonly', store => store.getAll()) as SavedWrite[];
@@ -125,9 +128,9 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
           noteUpdateRefusal(refusal);
           break;
         }
-        addRecovery({ id: entry.id, label: 'Review your action', value: 'Panels could not finish this action. Check the result before another attempt.\n' + describe(entry) });
+        addRecovery({ id: entry.id, label: 'Review the action', value: 'Regular Staff could not finish this action. Check the result before another attempt.\n' + describe(entry) });
       } catch {
-        addRecovery({ id: entry.id, label: 'Check your action', value: 'The server did not answer. Check the result before another attempt.\n' + describe(entry) });
+        addRecovery({ id: entry.id, label: 'Check the action', value: 'The server did not answer. Check the result before another attempt.\n' + describe(entry) });
       }
     }
   })().finally(() => { recovering = null; });
@@ -177,31 +180,37 @@ export function startUpdateHandoff(): () => void {
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);
     edits.set(element, { id: `${location.hash}:${selector}`, route: location.hash, selector,
-      label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Your recent edit' });
+      label: element.getAttribute('aria-label') || element.getAttribute('placeholder') || 'Recent edit' });
   };
   document.addEventListener('input', save, true);
   document.addEventListener('change', save, true);
   capture = snapshot;
   window.__panelsCancelScreenReplacement = cancelUpdateScreenReplacement;
-  window.__panelsPrepareScreenReplacement = async () => {
-    try { await prepareUpdateScreenReplacement(); return true; } catch { return false; }
+  window.__panelsPrepareScreenReplacement = async (options?: { restart?: boolean }) => {
+    try { await prepareUpdateScreenReplacement(options?.restart === true); return true; } catch { return false; }
   };
   return () => { document.removeEventListener('input', save, true); document.removeEventListener('change', save, true); capture = null; delete window.__panelsPrepareScreenReplacement; delete window.__panelsCancelScreenReplacement; };
 }
-export async function prepareUpdateScreenReplacement(): Promise<void> {
-  replacing = true;
+/** `restart`: the Mac app restarts next, and session storage does not survive that. */
+export async function prepareUpdateScreenReplacement(restart = false): Promise<void> {
+  replacingScreens.set(true);
   noteUpdateRefusal('screens_outdated');
   try {
     capture?.();
     const { prepareAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
     await prepareAttachmentUpdateHandoff();
     await writes;
+    if (restart) await keepForRestart(sessionStorage, indexedRestartCopies, serverScope());
   } catch (error) { cancelUpdateScreenReplacement(); throw error; }
 }
 
 /** Restore files before their composer mounts; admission reconciliation runs later. */
 export async function restoreUpdateHandoff(): Promise<void> {
+  // A Mac app restart left its session's edits here. They return before anything reads them.
+  if (typeof indexedDB !== 'undefined')
+    await restoreAfterRestart(sessionStorage, indexedRestartCopies, serverScope()).catch(error =>
+      console.warn('Panels could not restore edits after the restart', error));
   const { restoreAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
   await restoreAttachmentUpdateHandoff([]);
 }
-declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: () => Promise<boolean> } }
+declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }

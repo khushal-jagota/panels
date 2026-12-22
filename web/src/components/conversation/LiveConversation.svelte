@@ -33,7 +33,7 @@
   import type { SendOwner } from "../../lib/conversation/ownerSend";
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from "../../lib/conversation/heldPrompts";
   import {
-    heldPromptIsInLens,
+    heldPromptLenses,
     conversationLensPreference,
     rememberConversationLensPreference,
     type ConversationLens
@@ -44,20 +44,20 @@
     watchOwnerReadAttention
   } from "../../lib/conversation/ownerRead";
   import { queryClient } from "../../lib/queryClient";
-  import { refreshScreen } from "../../lib/resourceVersions/refresh";
+  import { reconcileResources } from "../../lib/changeStream";
   import { withinScreenWait } from "../../lib/mutate";
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import { get } from "svelte/store";
   import { connectionStatus, onConnected } from "../../lib/liveSocket";
+  import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { isMessageOutcomeRowKind, isWaitingOnTheRecord, type SentMessageFate } from "../../lib/conversation/sentMessages/fate";
+  import { isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
   import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
     liveAskFrom,
-    liveUserInputFrom,
-    ASK_CARD_CONTEXT,
-    type AskCardReading
+    liveUserInputFrom
   } from "../../lib/conversation/transcript";
   import {
     answerPermissionAsk,
@@ -101,6 +101,7 @@
     sendMessage,
     onNewConversation,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     selectedPastConversationId = $bindable(null),
@@ -151,6 +152,8 @@
     onNewConversation?: () => Promise<void | boolean>;
     /** One display boundary for historical transcripts. The pane removes every action. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, handed straight to the pane. The caller says
      *  which ones are past, because only it knows which conversation is the current one. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -172,16 +175,19 @@
   const healthQuery = createQuery(() => ({...queries.executorHealth(machineId), enabled:remote}), () => queryClient);
   let activityUncertain = $derived(remote && (healthQuery.isError || !machineActivityKnown(healthQuery.data)));
   const pickerQuery = createQuery(() => ({
-    ...queries.ticketBackends(pickerTicketId ?? "", [machineId, locale, startValues?.workspace_folder, startValues?.workspace_path_policy]),
+    ...queries.ticketBackends(pickerTicketId ?? "", machineId, locale, startValues),
     // A Mac Panels cannot reach cannot list its models: the read would only be refused (409)
     // again on every change. It reads when the Mac is back.
     enabled: pickerTicketId !== null && !readOnly && startValues?.workspace_folder !== undefined && !activityUncertain
   }), () => queryClient);
-  let pickerReadError = $derived(pickerTicketId !== null && pickerQuery.error ? sentenceFor(pickerQuery.error) : null);
+  let pickerReadError = $derived.by(() => {
+    const problem = pickerTicketId === null ? null : shownReadError(pickerQuery.error, pickerQuery.data !== undefined);
+    return problem ? sentenceFor(problem) : null;
+  });
   async function retryScopedChoices(): Promise<void> {
     if (pickerTicketId === null) return;
     await queryClient.fetchQuery({...queries.ticketBackends(pickerTicketId,
-      [machineId, locale, startValues?.workspace_folder, startValues?.workspace_path_policy], true), staleTime: 0});
+      machineId, locale, startValues, true), staleTime: 0});
   }
 
   // The record says why messages wait for the machine, so it is read again when the
@@ -216,13 +222,21 @@
   let answeredUserInput: string | null = null;
   let busy = $state(false);
   let opening = $state(false);
-  // Focus or Full is one reading preference for this browser: it opens the way it was left.
-  let lens = $state<ConversationLens>(conversationLensPreference());
-  $effect(() => { rememberConversationLensPreference(lens); });
+  let lens = $state<ConversationLens>("focus");
   /** The conversation this component currently has open. It follows the prop, and a start
    *  sets it directly, because the message that caused the start has to go somewhere now
    *  rather than after the parent's own state has come back round. */
   let openedId = $state<string | null>(null);
+
+  function selectConversation(id: string | null): void {
+    openedId = id;
+    lens = conversationLensPreference(id);
+  }
+
+  function selectLens(choice: ConversationLens): void {
+    lens = choice;
+    rememberConversationLensPreference(openedId, choice);
+  }
   /** A first message's conversation, between its answer and the page opening it. */
   let awaitingConversation = $state<string | null>(null);
   let documentIsVisible = $state(false);
@@ -275,12 +289,6 @@
   const userInputAvailabilityUnknown = $derived(userInputCustomNote === null && remote && !userInputAvailable);
   let permissionNote = $derived(permissionCustomNote ?? (permissionAvailabilityUnknown ? executorAskUncertain(destinationName) : null));
   let userInputNote = $derived(userInputCustomNote ?? (userInputAvailabilityUnknown ? executorAskUncertain(destinationName) : null));
-  // The transcript leaves a waiting ask to the card that reports its unknown availability.
-  setContext<AskCardReading>(ASK_CARD_CONTEXT, {
-    saysAvailabilityUnknown: (kind, id) => kind === "permission"
-      ? ask?.askId === id && permissionAvailabilityUnknown
-      : userInput?.requestId === id && userInputAvailabilityUnknown
-  });
   // What the composer has picked, so a refused message sent again from the thread runs
   // under the model the person is looking at — the one its next step asks them to choose.
   let composerSelection: RunSelection | null = null;
@@ -293,8 +301,7 @@
   const ledger = $derived<SentMessageLedger>(sendOwner
     ? sentMessageLedger(sentMessageLedgerKey(sendOwner), sendOwner) : sentMessageLedger(persistenceKey));
   // Resend on a message the conversation turned away: the same words and kept files, read
-  // back from the conversation, as a new message. Queued behind a running turn, started
-  // otherwise, as the composer would send it.
+  // back from the conversation, as a new message with the choice it was first sent with.
   setContext<MachineWaitingReason>(MACHINE_WAITING_REASON, () => view?.machine_waiting_reason ?? null);
   setContext<ResendRecordedMessage>(RESEND_RECORDED_MESSAGE, {
     available: () => !readOnly,
@@ -306,14 +313,11 @@
     editLocal: async messageId => {
       const candidate = ledger.find(messageId);
       if (readOnly || !candidate || candidate.fate.kind !== "refused") return false;
-      // An own message holds the pieces it was sent with.
-      const editable = (candidate.content as readonly SentMessagePiece[]).filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload");
-      if (!editUnsentMessage(editable, editable.length !== candidate.content.length)) return false;
-      // Keep the attempted payload available after reload. The live draft holds
-      // its image and file objects only while the composer stays mounted.
-      return true;
+      const edited = await pane?.editPendingSend(messageId);
+      if (!edited) errorNote = "Finish the current draft before editing this message.";
+      return edited ?? false;
     },
-    resend: async (recordedIn, content, refusedSequence) => {
+    resend: async (recordedIn, content, mode, refusedSequence) => {
       if (readOnly || recordedIn !== openedId) return false;
       let pieces: SentMessagePiece[];
       try {
@@ -323,18 +327,24 @@
         return false;
       }
       if (readOnly || recordedIn !== openedId) return false;
-      return (await send(pieces, running ? "queue" : "steer", composerSelection, undefined, undefined, refusedSequence)) !== "refused";
+      return (await send(pieces, mode, composerSelection, undefined, undefined, refusedSequence)) !== "refused";
     }
   });
   function editUnsentMessage(content: readonly SentMessagePiece[], reattachFile: boolean): boolean {
     const edited = pane?.takeBackUnsentMessage(content) ?? false;
-    if (!edited) errorNote = "Finish your current draft before editing this message.";
+    if (!edited) errorNote = "Finish the current draft before editing this message.";
     else errorNote = reattachFile ? "Attach any missing files again before sending." : null;
     return edited;
   }
 
   const navigation = navigationApplication();
-  const refreshedReadThrough = new Map<string, number>();
+  // Another device can advance the same read position. A late record or sidebar
+  // answer must never undo a confirmed read.
+  const sidebarReadThrough = $derived.by(() => {
+    const fact = openedId && navigation?.selectors.effective?.conversations.get(openedId)?.message_for_owner;
+    return fact && fact.state === "fresh" ? fact.provenance.boundary : 0;
+  });
+  const readThrough = $derived(Math.max(view?.owner_read_through_sequence ?? 0, sidebarReadThrough));
   let advancingRead: { conversationId: string; sequence: number } | null = null;
   $effect(() => {
     void attentionPulse;
@@ -348,7 +358,7 @@
         deliveredLatestSequence: reader?.transcript ? reader.safeReadThroughSequence : 0,
         snapshot: {
           latestSequence: view.latest_sequence,
-          ownerReadThroughSequence: view.owner_read_through_sequence
+          ownerReadThroughSequence: readThrough
         }
       });
       if (
@@ -357,7 +367,8 @@
           && eligibleSequence <= advancingRead.sequence)
       ) return;
       const reading = view;
-      const latestOwnerMessage = reader?.status?.rest.latest_owner_message_sequence ?? 0;
+      const previousRead = readThrough;
+      const latestMessage = reader?.status?.rest.latest_owner_message_sequence ?? 0;
       const request = {
         conversationId: reading.conversation_id,
         sequence: eligibleSequence
@@ -368,17 +379,9 @@
           // A confirmed read invalidates its exact conversation before any recovery can
           // reuse older knowledge, even after a pane switch or the Query optimization.
           navigation?.owner.invalidateDurableFact(reading.conversation_id, "message_for_owner", advanced);
-          void navigation?.owner.recover().catch(() => undefined);
-          const previouslyReadThrough = Math.max(
-            reading.owner_read_through_sequence,
-            refreshedReadThrough.get(reading.conversation_id) ?? 0
-          );
-          if (latestOwnerMessage > previouslyReadThrough && latestOwnerMessage <= advanced) {
-            refreshedReadThrough.set(reading.conversation_id, advanced);
-            // The server accepted this read. Start the ordinary refresh for current truth,
-            // even if the owner switched conversations while the request was pending.
-            void refreshScreen();
-          }
+          // Tool progress advances the transcript too. Only a newly read message
+          // changes the lists and counts that need an immediate check.
+          if (latestMessage > previousRead && latestMessage <= advanced) void reconcileResources();
           if (view?.conversation_id === reading.conversation_id) {
             view = {
               ...view,
@@ -429,7 +432,7 @@
   /** What the ledger holds for the conversation on screen, in the lens on screen. A send still
    *  in this tab, from this composer or Review, shows wherever the composer is, so it can be acted on. */
   const shownSentMessages = $derived(ledger.messages.filter(message => {
-    if (message.fromServer && lens === "focus" && message.inFocusLens === false) return false;
+    if (message.fromServer && message.shownInLenses && !message.shownInLenses.includes(lens)) return false;
     if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
     return openedId !== null ? message.conversationId === openedId
@@ -443,7 +446,7 @@
     if (snapshot === null) return;
     untrack(() => void target.apply({ kind: "view", conversationId: snapshot.conversation_id,
       held: snapshot.held_prompts, pending: snapshot.pending_messages,
-      focusLens: prompt => heldPromptIsInLens(prompt, "focus", senderLabel) }));
+      shownInLenses: prompt => heldPromptLenses(prompt, senderLabel) }));
   });
   $effect(() => {
     const id = openedId;
@@ -459,9 +462,9 @@
   $effect(() => ledger.onAnswered((message, answer) => {
     const id = answer.conversation_id;
     if (id === null) return;
-    if (id === openedId) void refreshView(id);
+    // The live queue revision covers sends to an open conversation.
     // A first message made the conversation. It stays on screen until the page opens it.
-    else if (openedId === null && conversationId === null && message.request?.conversation_id === null) awaitingConversation = id;
+    if (openedId === null && conversationId === null && message.request?.conversation_id === null) awaitingConversation = id;
   }));
 
   // A queued note describes traffic that a turn ending settles. A refusal or uncertainty
@@ -482,36 +485,30 @@
   $effect(() => {
     const nowRunning = running;
     if (wasRunning && !nowRunning) {
-      void refreshView();
       void refreshComposerCatalog();
     }
     wasRunning = nowRunning;
   });
 
-  /**
-   * A send is answered once home has the message, and the queue may take it just after.
-   * The view stream says when the held prompts change, so the queue and its controls
-   * follow at once instead of waiting for the next recorded row.
-   */
-  let heldPromptsSeen: string | null = null;
-  $effect(() => {
-    const status = reader?.status;
-    const seen = status ? `${status.runtime_epoch}:${status.waiting_messages_revision}` : null;
-    if (seen !== null && heldPromptsSeen !== null && seen !== heldPromptsSeen) void refreshView();
-    heldPromptsSeen = seen;
-  });
+  // The tail carries rows and delivery outcomes. Only the record carries queue
+  // contents, the model at turn start and the details of an ask outside the window.
+  let previousStatus: ConversationViewStatus | null = null;
+  function followRecord(status: ConversationViewStatus, firstFrame: boolean): void {
+    const previous = previousStatus;
+    previousStatus = status;
+    // The last unsubscribe can reset the queue revision without a new row.
+    // Read the record once the subscription is live. Compare revisions only within it.
+    if (firstFrame || !previous || previous.runtime_epoch !== status.runtime_epoch
+      || previous.waiting_messages_revision !== status.waiting_messages_revision
+      || (status.turn_key !== null && previous.turn_key !== status.turn_key)
+      || previous.pending_permission?.source_sequence !== status.pending_permission?.source_sequence
+      || previous.pending_user_input?.source_sequence !== status.pending_user_input?.source_sequence) {
+      void refreshView();
+    }
+  }
 
-  /** The composer's typeahead menu, read on open and when a turn ends.
-   *
-   * Not on every appended row, which is when the record is re-read: a menu of commands
-   * and skills does not change because an agent wrote a line. And not lazily on the first
-   * keystroke either, because a backend only reports its commands a moment into its first
-   * turn, so a strictly lazy read would show an empty menu where a full one is today.
-   *
-   * The cost of that choice, stated plainly: for the length of one turn the menu can be
-   * out of date. A skill or command added while a turn is streaming is not offered until
-   * the turn ends or the conversation is reopened.
-   */
+  // The backend can publish commands during a turn. Refresh on open and at
+  // turn end so the menu is ready before the first keystroke.
   let composerCatalog = $state<readonly ComposerCatalogEntry[]>([]);
   async function refreshComposerCatalog(requestedId: string | null = openedId): Promise<void> {
     if (requestedId === null) return;
@@ -531,7 +528,7 @@
     if (wanted === untrack(() => openedId)) return;
     if (wanted === null) {
       closeStream();
-      openedId = null;
+      selectConversation(null);
       opening = false;
       view = null;
       reader = null;
@@ -543,12 +540,12 @@
 
   async function adopt(id: string): Promise<void> {
     closeStream();
-    openedId = id;
+    selectConversation(id);
     awaitingConversation = null;
     // Reading back what this tab saved is part of opening. App recovery must not start
     // a second opening while it runs. A send does not wait for it: the ledger takes it.
     opening = true;
-    refreshedReadThrough.clear();
+    previousStatus = null;
     viewAnchor=null;
     viewFolds=new Set();
     openTools=new SvelteSet();
@@ -572,10 +569,16 @@
   /** Ask the record which of the messages still unanswered it has rows for. */
   async function reconcileReceipts(local:ConversationViewReader):Promise<void>{
     const target = ledger;
-    const ids = target.receiptCandidates(local.id);
+    // The reader publishes rows before Svelte runs the ledger effect.
+    const drawn = admittedMessageIds;
+    const ids = target.receiptCandidates(local.id).filter(id => !drawn.has(id));
     for (let offset = 0; offset < ids.length; offset += 64) {
-      const receipts = await local.receipts(ids.slice(offset, offset + 64));
-      if (reader !== local) return;
+      // A replacement reader cancels this request and reconciles its own snapshot.
+      const receipts = await local.receipts(ids.slice(offset, offset + 64)).catch(error => {
+        if (reader !== local) return null;
+        throw error;
+      });
+      if (!receipts || reader !== local) return;
       await target.apply({ kind: "receipts", receipts: receipts.receipts });
     }
   }
@@ -593,17 +596,15 @@
     replacedReader=reader===null?null:{id:reader.id,status:statusForAsks(reader,replacedReader)};
     closeStream();
     let lastCoverage=-1;
-    const local=new ConversationViewReader(id,lens,transcript,()=>{
+    const local=new ConversationViewReader(id,lens,transcript,frame=>{
       if(reader!==local)return;
       // The kept window could not be brought up to date: read it again from nothing.
       if(local.keptWindowRefused){const next=attachReader(id,local.transcript);void next.connect().catch(()=>{if(reader===next)connectionTrouble=true;});return;}
       connectionTrouble=local.trouble;
       if(!local.trouble&&openAwaitingTail===id)finishOpen(local);
+      if(local.status && frame)followRecord(local.status, frame === "first");
       if(local.coverage!==lastCoverage){
         lastCoverage=local.coverage;
-        // The record is read again only when the tail passes what it already holds. A new
-        // reader for the same conversation, as on a lens change, starts where the record is.
-        if(view?.conversation_id!==id||local.coverage>view.latest_sequence)void refreshView(id);
         void reconcileReceipts(local).catch(()=>undefined);
       }
     },viewAnchor,viewFolds,openTools,useKept);
@@ -632,27 +633,28 @@
   async function openConversation(id: string): Promise<void> {
     if(openedId!==id)return;
     opening=true;
+    // The record supplies the queue and controls even if the socket never opens.
+    // It has no revision shared with the feed, so the first frame still checks the gap.
+    await refreshView(id);
+    if(openedId!==id)return;
+    const local=attachReader(id);
     try{
-      const snapshot=await readConversation(id);
-      if(openedId!==id)return;
-      view=snapshot;
-      void refreshComposerCatalog(id);
-      const local=attachReader(id);
-      // A failed tail shows the reader's own trouble mark, and the reader tries again by itself.
       try{await local.connect();}
-      catch{openAwaitingTail=id;return;}
+      catch{if(reader===local)openAwaitingTail=id;return;}
       if(reader!==local)return;
       await reconcileReceipts(local);
+      if (reader !== local) return;
       theRecordHasBeenRead();
       connectionTrouble=false;
     }catch(error){
-      if(openedId!==id)return;
-      if(error instanceof ConversationWireError&&error.status===404)theRecordHasBeenRead();
-      // A read that never reached the server is a lost connection. While the socket is down the
-      // connection card reports it, and the return opens the conversation again.
-      else if(error instanceof ConversationWireError&&error.status===0)connectionTrouble=get(connectionStatus)==="connected";
-      else{errorNote=sentenceFor(error);connectionTrouble=true;}
+      if(reader===local)reportOpenError(error);
     }finally{if(openedId===id)opening=false;}
+  }
+
+  function reportOpenError(error: unknown): void {
+    if(error instanceof ConversationWireError&&error.status===404)theRecordHasBeenRead();
+    else if(error instanceof ConversationWireError&&error.status===0)connectionTrouble=get(connectionStatus)==="connected";
+    else{errorNote=sentenceFor(error);connectionTrouble=true;}
   }
 
   /** The record has answered, so the messages brought back from before the page reloaded
@@ -668,15 +670,7 @@
     void ledger.apply({ kind: "record_read", conversationId: openedId });
   }
 
-  /** Reads of the view, in a queue of one, so a burst of them is one request.
-   *
-   * Opening a conversation reads the view, and then the tail immediately says it is
-   * connected and hands over its held prompts. Each of those asks for the view again,
-   * about the same conversation at the same moment. A caller that arrives while a read
-   * is in flight waits behind it rather than starting its own — but it does start its
-   * own once that one lands, because it knows something the read in flight did not, and
-   * an answer fetched before its fact existed is not an answer to it.
-   */
+  // One read in flight and one follow-up for facts that arrived after it started.
   let viewBeingRead: {conversationId:string;done:Promise<void>}|null=null;
   let viewReadDirty=false;
   function refreshView(requestedId:string|null=openedId):Promise<void>{
@@ -685,7 +679,17 @@
     const read=async()=>{
       do{
         viewReadDirty=false;
-        try{const refreshed=await readConversation(requestedId);if(openedId===requestedId)view=refreshed;}catch{}
+        try {
+          const refreshed = await readConversation(requestedId);
+          if (openedId === requestedId) {
+            // An acknowledgement can overtake this read.
+            refreshed.owner_read_through_sequence = Math.max(refreshed.owner_read_through_sequence, readThrough);
+            if (view === null) void refreshComposerCatalog(requestedId);
+            view = refreshed;
+          }
+        } catch (error) {
+          if (openedId === requestedId && view === null) reportOpenError(error);
+        }
       }while(viewReadDirty&&openedId===requestedId);
     };
     const entry={conversationId:requestedId,done:read()};viewBeingRead=entry;
@@ -705,7 +709,7 @@
     displayMessageId?: string,
     sendContext?: ComposerSendContext,
     reconcilesSequence?: number,
-    /** The composer waits on this answer and takes back a refused message's words. */
+    /** Ordinary chat releases the draft when the ledger has a recoverable copy. */
     fromComposer = false
   ): Promise<ConversationSendOutcome> {
     if (readOnly) return "refused";
@@ -715,26 +719,33 @@
     }
     errorNote = null;
     fateNote = null;
+    // The destination is taken at the press, so a send that waits below goes where it was typed.
     const target = ledger;
-    // A loaded ledger takes the message in this same task, so it is drawn before the dock opens
-    // and finds its place at the end of the thread. A send while saved messages still load waits
-    // only for that read, and is never dropped.
+    const conversationTarget = sendContext ? sendContext.expectedConversationId
+      : sendOwner ? openedId ?? conversationId : started ? openedId : null;
+    // A message typed while Panels cannot be reached stays in the box with a note. In the first
+    // seconds of a drop it waits, and goes if the connection is back in time.
+    if (fromComposer) {
+      try { await reachPanels(NOT_SENT_UNREACHABLE); }
+      catch (problem) {
+        if (!isPanelsUnreachable(problem)) throw problem;
+        errorNote = problem.message;
+        return "refused";
+      }
+    }
+    // Include any older sends from this tab in the order decision.
     if (!target.ready) await target.load();
     const sentAtUnixMilliseconds = sendContext?.sentAtUnixMilliseconds ?? Date.now();
     const messageId = sendContext?.messageId ?? mintSentMessageId(sentAtUnixMilliseconds);
-    const conversationTarget = sendContext ? sendContext.expectedConversationId
-      : sendOwner ? openedId ?? conversationId : started ? openedId : null;
-    const pieces = content.filter(piece => piece.piece !== "video_upload" && piece.piece !== "attachment_upload");
     const { content: _sentContent, ...request } = sendBodyFor({
-      message: { content: pieces, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
+      message: { content, senderLabel, mode, messageId, sentAtUnixMilliseconds, reconcilesSequence },
       runsNow, selection: runSelection, conversationId: conversationTarget
     });
     // A send behind one still in the destination's line waits its turn, so the order holds.
-    const waits = sendContext?.wait === true || target.lineIsBusy;
+    const waits = fromComposer || target.lineIsBusy;
     const refusal = await target.add({
       messageId, ...(displayMessageId ? { displayMessageId } : {}), restored: false, conversationId: conversationTarget,
-      request, content: pieces, senderLabel, mode, sentAtUnixMilliseconds,
-      ...(sendContext?.attachmentNames?.length ? { attachmentNames: sendContext.attachmentNames } : {}),
+      request, content, senderLabel, mode, sentAtUnixMilliseconds,
       queueWhilePending: sendContext?.queueWhilePending ?? (mode === "queue" && running),
       ...(runSelection === null ? {} : { runSelection }),
       ...(sendContext?.uploads?.length ? { uploads: sendContext.uploads } : {}),
@@ -751,19 +762,8 @@
       void target.pump();
       return "accepted";
     }
-    return outcomeOfSend(target, messageId, await target.post(messageId, sendMessage), fromComposer);
-  }
-
-  /** What a send's fate means to the composer that waits on it. ``live``: a refusal goes back
-   *  to the composer with its reason under the box, rather than staying in the thread as unsent. */
-  async function outcomeOfSend(target: SentMessageLedger, messageId: string, fate: SentMessageFate | null, live: boolean): Promise<ConversationSendOutcome> {
-    if (fate?.kind === "refused") {
-      if (live) {
-        errorNote = fate.machineOffline ? fate.detail || fate.reason : fate.reason;
-        await target.apply({ kind: "remove", messageId });
-      }
-      return "refused";
-    }
+    const fate = await target.post(messageId, sendMessage);
+    if (fate?.kind === "refused") return "refused";
     return fate?.kind === "uncertain" || fate?.kind === "no_answer" ? "uncertain" : "accepted";
   }
 
@@ -775,8 +775,10 @@
     if (!sendOwner || readOnly || !target.find(messageId)) return;
     const currentDestination = () => conversationId ?? openedId;
     const startingDestination = currentDestination();
-    try {
-      await target.check([messageId]);
+    // A second press while the first waits for Panels or is still going would send the words twice.
+    await pressOnce(`send-again:${messageId}`, async () => { try {
+      await reachPanels(NOT_SENT_UNREACHABLE);
+      if (!await target.check([messageId])) return;
       const message = target.find(messageId);
       if (!message || readOnly || target !== ledger) return;
       if (message.fate.kind === "refused") {
@@ -785,17 +787,18 @@
           errorNote = "This message belongs to an earlier conversation.";
           return;
         }
-        await target.apply({ kind: "remove", messageId });
-        // Own messages hold the pieces they were sent with.
-        const away = (await send([...message.content] as SentMessagePiece[], message.mode,
-          message.runSelection ?? null, message.displayMessageId ?? message.messageId)) !== "refused";
-        if (!away) await target.apply({ kind: "add", message });
+        // Keep the original until the replacement has a saved copy.
+        const pieces = requestContent(message);
+        const away = (await send(pieces, message.mode,
+          message.runSelection ?? null, message.displayMessageId ?? message.messageId,
+          { messageId: mintSentMessageId(), expectedConversationId: pinned, uploads: messageUploads(message) })) !== "refused";
+        if (away) await target.apply({kind: "remove", messageId});
         return;
       }
       if (message.fate.kind === "no_answer" || message.fate.kind === "checking") await target.post(messageId, sendMessage);
     } catch (error) {
       errorNote = sentenceFor(error);
-    }
+    } });
   }
 
   function stopDrawing(messageId: string): Promise<boolean> {
@@ -805,6 +808,7 @@
   async function stop(): Promise<void> {
     if (readOnly || openedId === null) return;
     try {
+      await reachPanels(NOT_DONE_UNREACHABLE);
       await interruptConversation(openedId);
       void refreshView();
     } catch (error) {
@@ -819,33 +823,28 @@
    * nothing to undo here if the answer is no — the message has already run, and its row
    * is on its way.
    */
-  async function discard(heldPromptId: string, forEdit = false): Promise<boolean> {
+  async function discard(heldPromptId: string, operationId?: string): Promise<boolean> {
     if (readOnly || openedId === null) return false;
+    const origin = openedId;
     errorNote = null;
-    const senderMessageId = view?.held_prompts.find((held) => held.held_prompt_id === heldPromptId)?.sender_message_id ?? null;
-    let discarded: boolean;
     try {
-      ({ discarded } = await discardHeldPrompt(openedId, heldPromptId, forEdit));
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      const { discarded } = await discardHeldPrompt(origin, heldPromptId, operationId);
+      if (origin === openedId) void refreshView();
+      return discarded;
     } catch (error) {
-      errorNote = sentenceFor(error);
-      // No answer is not a refusal: the server can still discard the message. Only the
-      // record says what happened, so this one case waits for it.
-      await refreshView();
-      return !(view?.held_prompts ?? []).some((held) => held.held_prompt_id === heldPromptId);
+      // Only a receipt for this operation can release a saved edit.
+      if (operationId) throw error;
+      if (origin === openedId) errorNote = sentenceFor(error);
+      return false;
     }
-    // Taken back to edit: the record keeps no row for it, so nothing else takes this
-    // tab's copy off the screen. Its words are in the composer now.
-    if (forEdit && senderMessageId !== null) await stopDrawing(senderMessageId);
-    // The write is answered. The row leaves when the record is read again, and the
-    // caller waits for that only a short, limited time.
-    await withinScreenWait(refreshView());
-    return discarded;
   }
 
   async function promote(heldPromptId: string, mode: "send_now" | "steer"): Promise<void> {
     if (readOnly || openedId === null) return;
     errorNote = null;
     try {
+      await reachPanels(NOT_SENT_UNREACHABLE);
       const promotedMessageId = view?.held_prompts.find(
         (held) => held.held_prompt_id === heldPromptId
       )?.sender_message_id ?? null;
@@ -873,7 +872,11 @@
     askNoteSaved = false;
     busy = true;
     try {
-      const { fate } = await answerPermissionAsk(openedId, askId, optionId);
+      const pressedIn = openedId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      // An answer that waited goes only to the ask it was pressed on.
+      if (openedId !== pressedIn || ask?.askId !== askId) return;
+      const { fate } = await answerPermissionAsk(pressedIn, askId, optionId);
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null
@@ -896,11 +899,15 @@
     askNoteSaved = false;
     busy = true;
     try {
-      const { fate } = await answerUserInput(openedId, requestId, answers);
+      const pressedIn = openedId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      // Answers that waited go only to the question they were given for.
+      if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
+      const { fate } = await answerUserInput(pressedIn, requestId, answers);
       askNoteSaved = fate === "saved";
       askNote = fate !== "refused"
         ? null
-        : "The backend did not take those answers. You can try again or stop the turn.";
+        : "The backend did not take those answers. Try again or stop the turn.";
       if (fate !== "refused") answeredUserInput = requestId;
       void refreshView();
       return fate !== "refused";
@@ -932,7 +939,7 @@
     closeStream();
     // Leave saved sends under the conversation where they were attempted.
     awaitingConversation = null;
-    openedId = null;
+    selectConversation(null);
     void adoptUnopenedPersistence(persistenceKey);
     view = null;
     reader = null;
@@ -954,12 +961,12 @@
   function readTheRecordAgain(): void {
     const reconnectingStream = reader;
     const reconnectingId = openedId;
-    if (reconnectingId === null) return;
+    if (reconnectingId === null || opening) return;
     if (reconnectingStream === null) {
       // The first read never got through, so there is no reader here to reconnect. Opening
       // is that same read from the start, and it is the one path for coming back to a
       // conversation — including a tab that came back before the server did.
-      if (!opening) void openConversation(reconnectingId);
+      void openConversation(reconnectingId);
       return;
     }
     const stillTheCurrentReader = (): boolean =>
@@ -985,6 +992,8 @@
     // already subscribing again by itself and this joins that, and a first read that failed
     // before the socket was ready opens the conversation again.
     const stopWatchingTheConnection = onConnected(() => {
+      if (errorNote === NOT_SENT_UNREACHABLE || errorNote === NOT_DONE_UNREACHABLE) errorNote = null;
+      if (askNote === NOT_DONE_UNREACHABLE) askNote = null;
       void ledger.check();
       const transcriptIsVisible = documentIsVisible && conversationState !== "rest";
       if (!transcriptIsVisible && !shownSentMessages.some(isWaitingOnTheRecord)) return;
@@ -1014,13 +1023,14 @@
   onPreviewRunSelection={(selection) => { composerSelection = selection; }}
   title={title ?? null}
   subtitle={subtitle ?? null}
-  roleLabel={historyOwner?.kind === "manager" ? "Manager" : label === "Chief of Staff" ? "Chief" : label === "Manager" ? "Manager" : "Worker"}
+  roleLabel={historyOwner?.kind === "manager" ? "Manager" : label === "The Boss" ? "Chief" : label === "Manager" ? "Manager" : "Worker"}
   conversationId={openedId ?? ""}
   {backendKey}
+  machineId={destinationMachineId ?? null}
   conversationExists={started}
   backends={pickerBackends}
   workspaceFolder={view?.workspace_path_policy === "executor_default"
-    ? `Panels workspace on ${destinationName}` : view?.workspace_folder ?? null}
+    ? `Regular Staff workspace on ${destinationName}` : view?.workspace_folder ?? null}
   {reader}
   transcriptLoading={ownerLoading || opening || (reader?.loading === true && reader.status === null)}
   bind:viewAnchor
@@ -1056,13 +1066,14 @@
   errorNote={errorNote ?? pickerReadError}
   {connectionTrouble}
   {readOnly}
+  {readOnlyNotice}
   {historyOwner}
   {pastConversations}
   pastConversationsLabel={`${label} conversation`}
   bind:selectedPastConversationId
   {workerSetup}
-  ownerReadThroughSequence={view?.owner_read_through_sequence ?? 0}
-  bind:lens
+  ownerReadThroughSequence={readThrough}
+  bind:lens={() => lens, selectLens}
   composerPlaceholder={composerPlaceholder
     ?? (started ? `Message ${label}...` : "Send the first message to start it...")}
   onSend={(content, mode, runSelection, context) => send(content, mode, runSelection, undefined, context, undefined, true)}
@@ -1070,7 +1081,7 @@
   onAnswer={(optionId) => void answer(optionId)}
   onSubmitUserInput={submitUserInput}
   onCancelTurn={() => void stop()}
-  onDiscardHeldPrompt={(heldPromptId, forEdit) => discard(heldPromptId, forEdit)}
+  onDiscardHeldPrompt={discard}
   onPromoteHeldPrompt={(heldPromptId, mode) => promote(heldPromptId, mode)}
   onStopDrawingHeldPrompt={(senderMessageId) => void stopDrawing(senderMessageId)}
   onSendHeldPromptAgain={(senderMessageId) => sendTheseWordsAgain(senderMessageId)}

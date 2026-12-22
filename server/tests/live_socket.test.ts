@@ -1,7 +1,10 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import { once } from 'node:events';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
+import { requestOrigin } from '../core/http/origin.ts';
+import { installMiddleware } from '../core/http/middleware.ts';
+import { requestContext } from '../core/authority/identity.ts';
 import { fixture } from './ticket_fixture.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
@@ -36,12 +39,13 @@ let changes: ChangeSignal;
 let navigation: ReturnType<typeof createSignalNavigationRuntime>;
 let producer: SignalPublicationCoordinator;
 let address: string;
+let database: ReturnType<typeof fixture>;
 const closes: StreamCloseRecord[] = [];
 
 beforeEach(async () => {
   closes.length = 0;
   let attached = false;
-  const database = fixture({
+  database = fixture({
     commitSteps: [
       (tx) => producer?.finalize_signal(tx),
       (tx) => {
@@ -69,6 +73,14 @@ beforeEach(async () => {
   changes = new ChangeSignal();
   const subscriptions = new LiveSubscriptions();
   app = Fastify({ forceCloseConnections: true });
+  installMiddleware(app, config);
+  app.post('/api/chief/conversation/send', async (request: FastifyRequest) => ({
+    principal: requestContext(request).principal.kind,
+    body: request.body,
+  }));
+  app.get('/api/artifact-catalog/ticket/example', async (request: FastifyRequest) => ({
+    origin: requestOrigin(request),
+  }));
   install_live_socket(app, {
     config,
     database,
@@ -125,9 +137,37 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
   expect(await refusal({})).toBe(403);
   expect(await refusal(headers({ Origin: 'https://evil.example.test' }))).toBe(403);
   for (const origin of [WEB_ORIGIN, 'panels://app', undefined]) {
-    const client = connect(headers(origin ? { Origin: origin } : {}));
+    const client = connect(
+      headers(
+        origin ? { Origin: origin, Host: 'panels.example.test', 'X-Forwarded-Proto': 'https' } : {},
+      ),
+    );
     await client.hello();
-    expect((await client.next(0)).kind).toBe('ready');
+    expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
+    if (origin) {
+      // The upgrade alone cannot prove that the write goes through HTTP admission.
+      const request = {
+        op: 'request',
+        path: '/api/chief/conversation/send',
+        body: '{"text":"hello"}',
+      };
+      client.socket.send(JSON.stringify({ ...request, id: 1, sha: 'stale-screens' }));
+      expect(await client.next(1)).toMatchObject({
+        kind: 'response',
+        data: { id: 1, status: 409, refused: true },
+      });
+      client.socket.send(JSON.stringify({ ...request, id: 2 }));
+      const answer = (await client.next(2)).data as { status: number; body: string };
+      expect(answer.status).toBe(200);
+      expect(JSON.parse(answer.body)).toEqual({ principal: 'owner', body: { text: 'hello' } });
+      // Absolute artifact links count only when the catalog sees the same origin as HTTP.
+      const path = '/api/artifact-catalog/ticket/example?limit=1';
+      client.socket.send(JSON.stringify({ op: 'request', path, id: 3 }));
+      const summary = (await client.next(3)).data as { body: string; digest: string };
+      expect(JSON.parse(summary.body)).toEqual({ origin: WEB_ORIGIN });
+      client.socket.send(JSON.stringify({ op: 'request', path, id: 4, known: summary.digest }));
+      expect((await client.next(4)).data).toMatchObject({ status: 304, body: '' });
+    }
     client.socket.close();
     await client.closed;
   }
@@ -155,7 +195,7 @@ test('compression is offered to a client that asks, and a client that does not a
   plain.close();
 });
 
-test('the first frame refuses invalid identities and outdated desktop and iPhone clients', async () => {
+test('the first frame refuses invalid identities, outdated clients and a removed device', async () => {
   const bad = connect();
   await once(bad.socket, 'open');
   bad.socket.send('{"op":"subscribe"}');
@@ -178,8 +218,17 @@ test('the first frame refuses invalid identities and outdated desktop and iPhone
   const supported = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
   await supported.hello();
   expect((await supported.next(0)).kind).toBe('ready');
-  supported.socket.close();
-  await supported.closed;
+
+  // Removed on another device: the open socket closes at the next change, and a new one is refused.
+  database.write((tx) =>
+    tx.run("UPDATE client_versions SET removed_at=1 WHERE kind='ios' AND device_id='phone'"),
+  );
+  changes.emit();
+  expect(await supported.closed).toBe(4004);
+  const removed = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
+  await removed.hello();
+  expect(await removed.closed).toBe(4004);
+  expect(removed.frames).toEqual([]);
 });
 
 test('a subscription carries the snapshot, a failed one leaves the socket open, and the close is recorded', async () => {
@@ -213,15 +262,16 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
 
   client.socket.close();
   expect(await client.closed).toBe(1005);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(closes.at(-1)).toMatchObject({
-    route: '/api/live',
-    client_kind: 'browser',
-    device_id: 'tab-one',
-    closed_by: 'peer',
-    close_code: 1005,
-    last_sequence: 4,
-  });
+  await vi.waitFor(() =>
+    expect(closes.at(-1)).toMatchObject({
+      route: '/api/live',
+      client_kind: 'browser',
+      device_id: 'tab-one',
+      closed_by: 'peer',
+      close_code: 1005,
+      last_sequence: 4,
+    }),
+  );
 });
 
 test('a stopping server closes its sockets with "server restarting"', async () => {

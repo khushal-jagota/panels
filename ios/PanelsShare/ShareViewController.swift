@@ -1,3 +1,4 @@
+import Intents
 import SwiftUI
 import UIKit
 
@@ -5,8 +6,19 @@ import UIKit
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
-        let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        let model = ShareModel(client: SharedServerAddress.read().map { ShareClient(baseURL: $0) }) { [weak self] in
+        // The extension owns this controller. Its host app keeps its own appearance.
+        overrideUserInterfaceStyle = switch PanelsAppearance.shared {
+        case .system: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
+        let inputs = extensionContext?.inputItems as? [NSExtensionItem] ?? []
+        let providers = inputs.flatMap { $0.attachments ?? [] }
+        // A host app can name what it shares; a link uses that as its title.
+        let titles = inputs.flatMap { input in (input.attachments ?? []).map { _ in input.attributedTitle?.string } }
+        let intent = extensionContext?.intent as? INSendMessageIntent
+        let model = ShareModel(client: SharedServerAddress.read().map { ShareClient(baseURL: $0) },
+                               suggestion: intent.map { $0.conversationIdentifier ?? "" }) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         }
         let sheet = ShareSheetView(model: model) { [weak self] in
@@ -19,6 +31,6 @@ final class ShareViewController: UIViewController {
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(host.view)
         host.didMove(toParent: self)
-        Task { await model.load(providers) }
+        Task { await model.load(providers, titles: titles) }
     }
 }

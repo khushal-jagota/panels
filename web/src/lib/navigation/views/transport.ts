@@ -2,20 +2,16 @@ import { clientFetch } from "../../clientIdentity";
 import {subscribeLive} from '../../liveSocket';
 import type {ViewFrame,ViewRequest,ViewSnapshot} from '../contracts';
 
-function snapshotPath(view:ViewRequest) {
-  const query=new URLSearchParams({view:JSON.stringify(view)});
-  return `/api/navigation/view/snapshot?${query}`;
-}
 export function createViewTransport() {
   return {
     async snapshot(view:ViewRequest,signal:AbortSignal):Promise<ViewSnapshot> {
-      const response=await clientFetch(snapshotPath(view),{signal,cache:'no-store'});
+      const response=await clientFetch('/api/navigation/view/snapshot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(view),signal,cache:'no-store'});
       if(!response.ok) throw new Error(`Navigation view unavailable (${response.status})`);
       return await response.json() as ViewSnapshot;
     },
     /** `error` is this feed's own failure. `dropped` is the socket's, which the connection card reports. */
     connect(view:ViewRequest,callbacks:{frame(value:ViewFrame):void;error():void;dropped():void},signal:AbortSignal):ViewConnection {
-      const stop=subscribeLive({kind:'navigation',params:{view:JSON.stringify(view)}},{
+      const stop=subscribeLive({kind:'navigation',params:{view:JSON.stringify(view),window_deltas:'true'}},{
         frame(event,data){
           if(!['snapshot','patch','rescope','checkpoint','reset'].includes(event))return;
           try{callbacks.frame(data as ViewFrame);}catch{stop();callbacks.error();}

@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import { reviewerLabel } from "../lib/ceilingHolder";
   import Button from "./Button.svelte";
   import BriefConfiguration from "./BriefConfiguration.svelte";
   import { onDestroy, untrack, type Snippet } from "svelte";
@@ -25,12 +26,13 @@
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, decisionRefusals, DecisionRefusedError, recallDecisionAttachments, recallReviewDecision, recoverReviewDecision, submitReviewDecision } from "../lib/review/decision";
-  import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalContentIdentity, syncProposalDraftState } from "../lib/review/proposalState";
+  import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
+  import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalNote } from "../lib/review/proposalState";
   import type { SavedDecision } from "../lib/review/contracts";
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
-  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionText = $bindable(""), revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, composerOnly = false }: {
+  let { ticketId, conversationId = null, revisionUploads = $bindable([]), proposal, lifecycle, stage, ceiling, holder, manager, onAccept, onScope, onReturn, canReturn = true, returnUnavailableReason = "No existing Worker conversation to send a revision to.", disabled = false, revisionEditor, revisionImages = $bindable([]), revisionFiles = $bindable([]), attachmentReadBusy = $bindable(false), holdDecisions = false, briefDetail, utilityActions, step, composerOnly = false }: {
     ticketId: string;
     conversationId?: string | null;
     revisionUploads?: PendingAttachment[];
@@ -42,22 +44,21 @@
     canReturn?: boolean;
     disabled?: boolean;
     /** The Review screen's voice-enabled note field beside the decision controls.
-     *  What is written there goes with Send it back, and with Approve. */
-    revisionEditor?: Snippet<[() => void, boolean]>;
-    /** What is written in that line now. */
-    revisionText?: string;
-    /** Pictures and files attached beside the note. They go with Send it back, and with Approve. */
+     *  What is written there goes with Send back, and with Approve. */
+    revisionEditor?: Snippet<[() => void, boolean, ReturnType<typeof proposalNote>]>;
+    /** Pictures and files attached beside the note. They go with Send back, and with Approve. */
     revisionImages?: PendingConversationImage[];
     revisionFiles?: PendingConversationFile[];
     /** Pictures or files are still being read: the decisions wait for them. */
     attachmentReadBusy?: boolean;
-    /** The line is being spoken into: Send it back and Approve wait for its words to land. */
+    /** The line is being spoken into: Send back and Approve wait for its words to land. */
     holdDecisions?: boolean;
     returnUnavailableReason?: string;
     briefDetail?: TicketDetail;
     /** Only the note and the decisions: no stage line, approver line or proposal text. Used where the
      *  proposal's own text is already on another screen and this stands in for a conversation composer. */
     composerOnly?: boolean;
+    step?: boolean;
     /** Actions about the queue rather than the proposal (Skip, Open ticket): they come before
      *  the decision group in the row's right-hand run. */
     utilityActions?: Snippet;
@@ -96,23 +97,39 @@
     void decisionRow.offsetWidth;
     decisionRow.classList.add("flash");
   }
+  let note = $derived(proposalNote(ticketId, proposal));
   let pendingDecision = $state<SavedDecision | null>(null);
   $effect(() => {
     const key = decisionKey;
-    busy;
-    untrack(() => { try { pendingDecision = recallReviewDecision(key); } catch (problem) { error = problem; } });
+    busy; terminalRefusal;
+    untrack(() => {
+      try {
+        pendingDecision = recallReviewDecision(key);
+        if (pendingDecision && !note.text) note.text = pendingDecision.command.message ?? "";
+      } catch (problem) { error = problem; }
+    });
   });
+  /** Wait for Panels before a decision. A decision made while Panels cannot be reached is not kept
+   *  for later: the card says so. A press that waited goes only if this card still shows the
+   *  proposal it was made on; otherwise it is dropped without a word. */
+  async function reachPanelsFor(key: string): Promise<boolean> {
+    await reachPanels(NOT_DONE_UNREACHABLE);
+    return mounted && decisionKey === key;
+  }
   async function checkDecision(): Promise<void> {
     const saved = pendingDecision;
     if (!saved || busy || disabled) return;
     const key = decisionKey;
+    const submittedNote = note;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
-      await recoverReviewDecision(saved);
+      if (!await reachPanelsFor(key)) return;
+      if (!await recoverReviewDecision(saved)) return;
+      submittedNote.clearSubmitted(saved.command.message ?? "");
       if (saved.command.decision === "approve") await onAccept(); else await onReturn();
-      if (!mounted) return;
-      revisionText = ""; clearAttachments(); resolved = true;
+      if (!mounted || decisionKey !== key) return;
+      clearAttachments(); resolved = true;
     } catch (problem) { if (!(problem instanceof DecisionRefusedError)) decisionFailures.set(key, problem); }
     finally { done(); }
   }
@@ -120,76 +137,43 @@
   let error = $state<unknown>(null);
   // A refusal names the Ticket and field, so it survives replacement of the reviewed proposal.
   let terminalRefusal = $derived($decisionRefusals.filter(entry => entry.saved.ticketId === ticketId && entry.saved.command.field === proposal.field).slice(-1)[0]?.error);
-  let lastKey: string | null = null;
-  let lastRecalledKey: string | null = null;
   let newStage = $derived(advanceTargetFor(lifecycle, stage, ""));
-  let nextCeiling = $derived(preferredScopeCeilingFor(lifecycle, newStage));
+  const plan = $derived(briefDetail?.stage_reviewers);
+  const nextCeiling = $derived(plan ? lifecycle.stageOrder.slice(lifecycle.stageOrder.indexOf(stage)+1).find(id=>plan[id]) ?? "done" : preferredScopeCeilingFor(lifecycle,newStage));
+  let originalPlan: TicketDetail["stage_reviewers"];
   let finalApproval = $derived(finalApprovalFor(lifecycle, stage));
-  let identity = $derived(JSON.stringify([
-    ticketId,
-    proposalContentIdentity(proposal),
-    lifecycle.workerType,
-    newStage,
-    finalApproval,
-    lifecycle.stageOrder,
-    lifecycle.ceilingRange,
-    manager?.id || ""
-  ]));
+  // With no later review saved there is no next review to pick, so Approve keeps the plan and asks nothing.
+  let approvesDirectly = $derived(finalApproval || nextCeiling === "done");
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
-  let visibleError = $derived(error ?? decisionFailures.get(decisionKey) ?? terminalRefusal);
-  $effect(() => {
-    const nextIdentity = identity;
-    const nextDecisionKey = decisionKey;
-    untrack(() => {
-      const synced = syncProposalDraftState(
-        {
-          lastIdentity: lastKey,
-          lastRecalledKey,
-          revisionText,
-          resolved,
-          error
-        },
-        {
-          identity: nextIdentity,
-          decisionKey: nextDecisionKey
-        },
-        recallReviewDecision
-      );
-      lastKey = synced.lastIdentity;
-      lastRecalledKey = synced.lastRecalledKey;
-      revisionText = synced.revisionText;
-      resolved = synced.resolved;
-      error = synced.error;
-    });
-  });
-  function reviewerLabel(value: Principal): string {
-    return value.kind === "owner" ? "User" : value.kind === "chief" ? "Chief" : value.kind === "ticket" ? "Worker" : "Manager";
-  }
+  let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
   async function completeScope(change: { ceiling?: string; holder: Principal | null; approval?: boolean }): Promise<void> {
     if (!change.holder || disabled || busy || resolved || pendingDecision || (change.approval && (holdDecisions || attachmentReadBusy))) return;
     // Capture the exact proposal displayed for this gesture before awaiting any write.
     const proposalId = proposal.proposal_id;
     const key = decisionKey;
-    const text = revisionText;
+    const text = note.text;
     const attachments = attachmentPieces;
+    const submittedNote = note;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
+      if (!await reachPanelsFor(key)) return;
       if (change.approval && (change.ceiling || finalApproval)) {
         await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
           proposal: { proposal_id: proposalId },
           message: text,
           attachments,
           finalApproval,
+          expectedReviewers: originalPlan,
           nextCeiling: change.ceiling,
           nextHolder: change.holder
         }));
+        submittedNote.clearSubmitted(text);
         // Run onAccept before checking mounted/decisionKey: the refresh that
         // submitReviewDecision starts can clear pending_proposal and unmount this bar first.
         await onAccept();
         if (!mounted || decisionKey !== key) return;
-        revisionText = "";
         clearAttachments();
         resolved = true;
       } else {
@@ -202,18 +186,20 @@
     if (proposal.field === "brief" || disabled || !canReturn || busy || resolved || pendingDecision || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
     const attachments = attachmentPieces;
     const key = decisionKey;
+    const submittedNote = note;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     const proposalId = proposal.proposal_id;
     try {
+      if (!await reachPanelsFor(key)) return;
       await submitReviewDecision(ticketId, proposal.field, buildProposalSendBackDecision({
         proposal: { proposal_id: proposalId },
         message,
         attachments
       }));
+      submittedNote.clearSubmitted(message);
       await onReturn();
       if (!mounted || decisionKey !== key) return;
-      revisionText = "";
       clearAttachments();
       resolved = true;
     }
@@ -221,42 +207,57 @@
     finally { done(); }
   }
   let revisionSlot = $state<HTMLElement | null>(null);
-  // Send it back needs a note. Asked for with none, the note takes the caret and says so, until
+  // Send back needs a note. Asked for with none, the note takes the caret and says so, until
   // something is written in it.
   let askingForNote = $state(false);
-  $effect(() => { if (revisionText.trim() || hasAttachments) askingForNote = false; });
+  $effect(() => { if (note.text.trim() || hasAttachments) askingForNote = false; });
   function sendItBack(): void {
     if (!canReturn || holdDecisions || attachmentReadBusy) return;
-    const message = revisionText;
+    const message = note.text;
     if (message.trim() || hasAttachments) void sendBack(message);
     else {
       askingForNote = true;
       revisionSlot?.querySelector<HTMLElement>("textarea")?.focus();
     }
   }
+  function approve(button: HTMLElement): void {
+    if (approvesDirectly) {
+      originalPlan=plan;
+      void completeScope({ approval:true, holder, ...(finalApproval ? {} : { ceiling:"done" }) });
+    } else openApproval(button);
+  }
   // The stage picker gives focus back to where the owner was: the note when they approved from
   // it, else the page. Never to Approve.
   function openApproval(button: HTMLElement): void {
     const from = document.activeElement;
+    originalPlan=plan;
     scopePicker?.openApproval(button, from instanceof HTMLElement && revisionSlot?.contains(from) ? from : null);
   }
 
+  // Keep the approval panel outside the clipped fold.
+  export const stepHeader = { picker, get inert() { return disabled || busy || resolved; } };
 </script>
 
-<section inert={disabled || busy || resolved} class="worker-proposal" class:composer-only={composerOnly} data-approval-block data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
-  {#if !composerOnly}
-  <!-- The stage and who decides are small print over the card. The proposal's own first line
-       is the card's title: the thing being decided, not the stage's generic name. -->
-  <div class="proposal-line">
-    <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
-    <!-- What this is, then who approves it, as one pair (owner): 'Design · Approver User ⌄', the
-         reviewer a select with a chevron (the word inside 'For User to approve' read badly). -->
-    <span class="proposal-line-sep" aria-hidden="true">·</span>
-    <div class="approver">
-      <span class="approver-label">Approver</span>
-      <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
-    </div>
+{#snippet approver()}
+  <div class="approver">
+    <span class="approver-label">Reviewer</span>
+    <button type="button" class="reviewer" data-reviewer-heading aria-haspopup="listbox" aria-expanded={scopePicker?.expanded ?? false} aria-controls={scopePicker?.controls} onkeydown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); scopePicker?.openReviewer(event.currentTarget); } }} onclick={(event) => scopePicker?.openReviewer(event.currentTarget)}>{reviewerLabel(holder)}<svg class="reviewer-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></button>
   </div>
+{/snippet}
+
+{#snippet picker()}
+  <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
+    reviewers={plan} approvalCeiling={nextCeiling} bind:controller={scopePicker}
+    holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void completeScope(change)} />
+{/snippet}
+
+{#snippet notices()}
+  {#if proposal.field !== "brief" && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
+  {#if visibleError}<ErrorLine error={visibleError} />{/if}
+{/snippet}
+
+{#snippet content()}
+  {#if !composerOnly && !step}
   <div class="proposal-prose">
     <MarkdownBlock text={proposal.body} />
   </div>
@@ -270,36 +271,51 @@
   {/if}
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
-  <div class="revision" bind:this={revisionSlot} inert={Boolean(pendingDecision)} data-asking-for-note={askingForNote || undefined}>
-    {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote)}{:else}
-      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={revisionText} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
-        placeholder={askingForNote ? "Add a note to send it back" : "Add a note for the worker…"}
+  <div class="revision" bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
+    {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
+      <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
+        placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
   </div>
   <!-- Every button row sits at the right, the most important action furthest right, as in a
        macOS dialog: the actions about the queue (Skip, Open ticket), 16px, then the decision
-       group, Send it back and Approve last. -->
+       group, Send back and Approve last. -->
   <div class="actions">
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
     <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
       {#if pendingDecision}<Button variant="secondary" data-check-decision disabled={disabled || busy || resolved} onclick={() => void checkDecision()}>Check decision</Button>{/if}
       {#if proposal.field !== "brief"}
         <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={disabled || !canReturn || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy}
-          onclick={() => void sendItBack()}>Send it back</Button>
+          onclick={() => void sendItBack()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 9.5 2.5 6 6 2.5" /><path d="M2.5 6h7a3.5 3.5 0 0 1 0 7H8" /></svg>Send back</Button>
       {/if}
-      <!-- Approve wears Send it back's fill (owner): its place, furthest right, marks it. -->
-      <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={finalApproval ? undefined : "listbox"} aria-expanded={finalApproval ? undefined : scopePicker?.expanded ?? false} aria-controls={finalApproval ? undefined : scopePicker?.controls}
-        onkeydown={(event: KeyboardEvent) => { if (!finalApproval && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => finalApproval ? void completeScope({ approval:true, holder }) : openApproval(event.currentTarget as HTMLElement)}>Approve</Button>
+      <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
+      <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
+        onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
+        onclick={(event) => approve(event.currentTarget as HTMLElement)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>Approve</Button>
     </div>
   </div>
-  <!-- The decisions are the page's foot. The panel opens above them, in the viewport. -->
-  <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
-    approvalCeiling={nextCeiling} bind:controller={scopePicker}
-    holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void completeScope(change)} />
-  {#if proposal.field !== "brief" && !canReturn}<p class="return-unavailable" data-return-unavailable>{returnUnavailableReason}</p>{/if}
-  {#if visibleError}<ErrorLine error={visibleError} />{/if}
+{/snippet}
+
+<section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
+  {#if !composerOnly && !step}
+  <div class="proposal-line">
+    <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
+    <!-- What this is, then who approves it, as one pair (owner): 'Design · Reviewer User ⌄', the
+         reviewer a select with a chevron (the word inside 'For User to approve' read badly). -->
+    <span class="proposal-line-sep" aria-hidden="true">·</span>
+    {@render approver()}
+  </div>
+  {/if}
+  {#if step}
+    <div class="step-content">{@render content()}{@render notices()}</div>
+  {:else}
+    {@render content()}
+  {/if}
+  {#if !step}
+    {@render picker()}
+    {@render notices()}
+  {/if}
 </section>
 <style>
   /* THE CARD (page system). Its actions are the one Button, in one row at the card's right:
@@ -317,10 +333,11 @@
   .approver-label { color:var(--tone-tertiary); }
   .approver .reviewer { padding:0 var(--space-1) 0 6px; }
   /* The proposal's first paragraph leads at the section-head size, at 500 so the page title stays the one peak; the rest
-     is body text, all in the primary tone and never wider than the prose measure. */
-  .proposal-prose { max-width:var(--page-prose-measure); margin-top:var(--space-2); color:var(--tone-primary); }
+     is body text, all in the primary tone. It fills the card's inner width, edge to edge with the note and
+     the decisions below it (owner's choice), rather than stopping at the prose measure. */
+  .proposal-prose { margin-top:var(--space-2); color:var(--tone-primary); }
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
-  .proposal-prose :global(.markdown > p:first-child), .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
+  .worker-proposal:not(.in-step) .proposal-prose :global(.markdown > p:first-child), .worker-proposal:not(.in-step) .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }
   /* The approver is a select: the reviewer's name in the primary tone with a chevron, no fill
      until pointed at, on a 28px target. */
@@ -330,16 +347,20 @@
   .reviewer:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
   .return-unavailable { color:var(--tone-tertiary); font-size:var(--type-small); margin:var(--space-2) 0 0; }
   .revision { margin-top:var(--space-5); min-width:0; }
-  /* Send it back asked for a note that is not there: the note's edge takes the accent until it is written. */
+  /* Send back asked for a note that is not there: the note's edge takes the accent until it is written. */
   .revision[data-asking-for-note] :global(.chat-box) { border-color:var(--accent-bright); }
   /* The decision's own buttons are never smaller than staging's (37px tall, 18px either side). */
   .decision :global(.button) { height:var(--decision-button-height); padding-inline:18px; }
+  /* Approve and Send back turn cobalt on hover; at rest both keep the secondary fill. */
+  /* The decision marks, a return arrow and a tick, are drawn in the label's colour at the app's icon stroke. */
+  .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
   .context { margin-top:var(--space-4); }
   .command-run { display:flex; gap:var(--space-2); align-items:baseline; margin:var(--space-3) 0 0; font-size:var(--type-xs); }
   .checkout-changed { color:var(--text-strong); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }
-  .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash .9s ease-in-out; outline-offset:2px; }
+  .decision:global(.flash) :global(.button:not(:disabled)) { animation:decision-flash calc(var(--pulse-in) + var(--pulse-hold) + var(--pulse-out)) ease-in-out; outline-offset:2px; }
   @keyframes decision-flash {
     0%, 100% { outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 0%, transparent); }
     50% { outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 60%, transparent); }
@@ -348,17 +369,20 @@
     .decision:global(.flash) :global(.button:not(:disabled)) { animation:none; outline:var(--focus-width) solid color-mix(in srgb, var(--focus-ring) 60%, transparent); }
   }
   /* On both proposal screens the card ends in one
-     row: the note, then Send it back and Approve; Skip and Open ticket stand in the page's top
+     row: the note, then Send back and Approve; Skip and Open ticket stand in the page's top
      band, as staging (owner's choice). On a phone the decisions go under the note. */
-  .worker-proposal:has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
-  .worker-proposal:has(> .revision) > * { grid-column:1 / -1; }
-  .worker-proposal:has(> .revision) > .revision { grid-column:1; }
-  .worker-proposal:has(> .revision) > .actions { grid-column:2; margin-top:0; }
-  /* Beside the note the decisions are the composer's height at rest (one line, 52px), so their edges line up. */
-  .worker-proposal:has(> .revision) > .actions .decision :global(.button) { height:52px; }
+  :is(.worker-proposal, .step-content):has(> .revision) { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--space-2); align-items:end; }
+  :is(.worker-proposal, .step-content):has(> .revision) > * { grid-column:1 / -1; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
+  /* Beside the note the decisions take the composer's own rest height and corner (one source in
+     tokens.css), so their edges and shapes line up whatever the composer's size. */
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }
   @media (max-width:720px) {
-    .worker-proposal:has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
+    :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:1 / -1; margin-top:var(--space-3); }
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
+  .worker-proposal.in-step { background:none; padding:0; border:0; }
+  .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>

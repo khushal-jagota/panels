@@ -47,21 +47,19 @@ describe("historical shell addresses", () => {
   it("leaves unknown routes explicit", () => {
     expect(canonicalShellHash("#/config/unknown/detail")).toBe("#/settings/config/unknown/detail");
     expect(canonicalShellHash("#/agents/unknown")).toBe("#/agents/unknown");
-    expect(canonicalShellHash("#/settings/config/sprint-item-supervisor"))
-      .toBe("#/settings/config/sprint-item-supervisor");
+    expect(canonicalShellHash("#/settings/config/panels-manager"))
+      .toBe("#/settings/config/panels-manager");
   });
 });
 
-it("uses the unavailable screen for archived calendar routes", () => {
-  for (const hash of ["#/day/2026-07-29", "#/sprint", "#/sprint/documents?sprint=old"]) {
-    const replace = vi.fn();
-    vi.stubGlobal("window", { location: { hash, replace } });
-    try {
-      expect(render(AppWithQueryClient).body).toContain("no such screen");
-      expect(replace).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+it("uses the unavailable screen for an unknown route, without redirecting it", () => {
+  const replace = vi.fn();
+  vi.stubGlobal("window", { location: { hash: "#/review/unknown", replace } });
+  try {
+    expect(render(AppWithQueryClient).body).toContain("no such screen");
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
 
@@ -85,6 +83,7 @@ describe("where a Settings page can be", () => {
     expect(parseSettingsPath(["agents", "manager"])).toEqual({ section: "agents", detail: "manager", chosen: true });
     expect(parseSettingsPath(["workers", "type%2Fwith%20space"])).toEqual({ section: "workers", detail: "type/with space", chosen: true });
     expect(settingsHref("workers", "type/with space")).toBe("#/settings/workers/type%2Fwith%20space");
+    expect(parseSettingsPath(["devices", settingsHref("devices", "ios/fern").split("/").pop()!])).toEqual({ section: "devices", detail: "ios/fern", chosen: true });
   });
 
   it.each([

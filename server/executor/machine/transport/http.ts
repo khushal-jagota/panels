@@ -1,3 +1,7 @@
+import { FAILURE_TIMEOUT_SECONDS } from '../../../failure_records/configuration.ts';
+import type { WorkspaceStates } from '../../contracts.ts';
+import { workspace_from_wire, workspace_to_wire } from '../../workspace_wire.ts';
+import type { WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
 import {
   ATTACHMENT_CHILD_HEADER,
   EXECUTOR_MESSAGE_ATTACHMENT_PATH,
@@ -24,13 +28,11 @@ import type {
   LiveReadRequest,
   JsonObject,
   WorkspaceIdentity,
-  WorkspaceState,
-  WorkspaceStatesReply,
 } from '../../wire.generated.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import * as settings from '../configuration.ts';
 import type { MachineHttpOptions, HttpRequest } from './contracts.ts';
-import { HttpSessions, read_bounded } from './sessions.ts';
+import { HttpSessions, read_bounded, read_bounded_json } from './sessions.ts';
 import { ExecutorHttpError, HttpTimeout, http_error } from './errors.ts';
 export { ExecutorHttpError, failure_name } from './errors.ts';
 export const CONNECTORS = {
@@ -41,6 +43,7 @@ export const CONNECTORS = {
   downloads: settings.MACHINE_DOWNLOADS_CONNECTOR,
   reads: settings.MACHINE_READS_CONNECTOR,
   live: settings.MACHINE_LIVE_CONNECTOR,
+  failures: settings.MACHINE_LIVE_CONNECTOR,
 };
 const AUTHENTICATION_HEADERS = new Set([
   'X-Panels-Executor-ID',
@@ -125,6 +128,7 @@ export class MachineHttpClient {
     this.request_headers = Object.freeze({
       [CLIENT_IDENTITY_HEADER]: JSON.stringify({
         kind: 'machine',
+        failure_records_version: 1,
         device_id: executor_id,
         version: identity.application_revision,
         protocol_version: identity.protocol_version,
@@ -196,6 +200,36 @@ export class MachineHttpClient {
       }),
     );
   }
+  /**
+   * The large JSON reads ask for gzip: the command poll (a start carries the skill text), the
+   * CLI reads and the cleanup state reads. Every other request keeps `Accept-Encoding: identity`
+   * from the client headers, which file transfers need for exact bytes.
+   */
+  private compressed_json(input: HttpRequest, limit = settings.MAX_ENVELOPE_BYTES) {
+    return this.sessions.request(
+      { ...input, headers: { ...input.headers, 'Accept-Encoding': 'gzip' } },
+      { ...this.headers, ...(input.body ? { 'Content-Type': 'application/json' } : {}) },
+      async (response) => ({
+        status: response.statusCode!,
+        body: await read_bounded_json(response, limit),
+      }),
+    );
+  }
+  async report_failures(body: Buffer, signal: AbortSignal) {
+    return (
+      await this.json(
+        {
+          loop: 'failures',
+          method: 'POST',
+          path: '/api/executor/client-events',
+          body,
+          signal,
+          timeout: FAILURE_TIMEOUT_SECONDS,
+        },
+        16384,
+      )
+    ).status;
+  }
   async lease(request: LeaseRequest, signal?: AbortSignal) {
     const reply = await this.json({
       loop: 'lease',
@@ -224,7 +258,7 @@ export class MachineHttpClient {
       after: String(after),
       wait: String(Math.trunc(hold_seconds)),
     });
-    const reply = await this.json(
+    const reply = await this.compressed_json(
       {
         loop: 'poll',
         method: 'GET',
@@ -277,6 +311,16 @@ export class MachineHttpClient {
       `/api/executor/previews/${generation}/connect?port=${port}`,
       this.headers,
     );
+  }
+  async backend_changed(key: string, signal: AbortSignal): Promise<void> {
+    const reply = await this.json({
+      loop: 'reads',
+      method: 'POST',
+      path: `/api/executor/backends/${encodeURIComponent(key)}/changed`,
+      timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
+      signal,
+    });
+    if (reply.status !== 202) throw http_error(reply.status, reply.body);
   }
   async backend_secret(id: string, signal?: AbortSignal): Promise<string> {
     const reply = await this.json({
@@ -332,7 +376,7 @@ export class MachineHttpClient {
     );
   }
   async read(request: LiveReadRequest, signal?: AbortSignal) {
-    const reply = await this.json({
+    const reply = await this.compressed_json({
       loop: 'reads',
       method: 'POST',
       path: '/api/executor/reads',
@@ -362,24 +406,30 @@ export class MachineHttpClient {
   async workspace_states(
     ticket_ids: readonly string[],
     signal?: AbortSignal,
-  ): Promise<WorkspaceStatesReply> {
-    const reply = await this.json(
+    simulator_issuer?: string,
+  ): Promise<WorkspaceStates> {
+    const reply = await this.compressed_json(
       {
         loop: 'reads',
         method: 'POST',
         path: '/api/executor/workspaces/states',
-        body: encode_bounded({ ticket_ids: [...ticket_ids] }, 'WorkspaceStatesRequest', {
-          limit: settings.MAX_WORKSPACE_STATES_BYTES,
-        }),
+        body: encode_bounded(
+          { ticket_ids: [...ticket_ids], ...(simulator_issuer ? { simulator_issuer } : {}) },
+          'WorkspaceStatesRequest',
+          {
+            limit: settings.MAX_WORKSPACE_STATES_BYTES,
+          },
+        ),
         timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
         signal,
       },
       settings.MAX_WORKSPACE_STATES_BYTES,
     );
     if (reply.status !== 200) throw http_error(reply.status, reply.body);
-    return decode_bounded(reply.body, 'WorkspaceStatesReply', {
+    const result = decode_bounded(reply.body, 'WorkspaceStatesReply', {
       limit: settings.MAX_WORKSPACE_STATES_BYTES,
     });
+    return { ...result, states: result.states.map(workspace_from_wire) };
   }
   async register_workspace(
     child: ChildReference,
@@ -415,7 +465,10 @@ export class MachineHttpClient {
       loop: 'reads',
       method: 'POST',
       path: '/api/executor/workspaces/retire',
-      body: encode_bounded({ state, workspace, replay: false }, 'WorkspaceRetirementRequest'),
+      body: encode_bounded(
+        { state: workspace_to_wire(state), workspace, replay: false },
+        'WorkspaceRetirementRequest',
+      ),
       timeout: settings.LIVE_READ_TIMEOUT_SECONDS,
       signal: options.signal,
     });

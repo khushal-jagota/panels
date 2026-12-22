@@ -4,16 +4,27 @@
  * notice that never reached delivery. The fixture writes Tickets without the door, so each case
  * derives its needs by hand, as `apply()` does after each write.
  */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { ConversationStartRequest } from '../conversation/contracts.ts';
+import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
+import { AutomaticStartAdmission } from '../conversation/start_admission/index.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { manager_agent_key } from '../managers/data.ts';
+import { message_content_text, text_message_content } from '../conversation/message_content.ts';
+import { TestClock } from '../core/clock.ts';
+import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { Mover } from './mover.ts';
 import { OWNER } from '../core/contracts.ts';
 import * as tickets from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import {
+  accept,
   create,
   edit,
   fail_step,
   fixture,
+  fixture_path,
   manager,
   now,
   propose,
@@ -55,6 +66,39 @@ test('a backlog pauses a review notice, and a queued one is dropped until resume
   ).toContain('filed a proposal');
 });
 
+test('a queued review that returns to the same holder names the latest mover', () => {
+  const db = fixture();
+  const chief = { kind: 'chief', id: 'chief' } as const;
+  const question = 'Does the change cover the Brief?';
+  const ticket = propose(
+    db,
+    create(db, { stage_review_questions: { needs_what_changes: [question] } }),
+    'Review this.',
+  );
+  edit(db, ticket, { ceiling_holder: chief }, OWNER, now);
+  const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
+  expect(stale.message).toContain('The User moved the review of Test ticket to you.');
+  expect(stale.message).toContain('  Review questions\n  1. ' + question);
+
+  edit(db, ticket, { ceiling_holder: OWNER }, OWNER, now);
+  edit(db, ticket, { ceiling_holder: chief }, chief, now);
+
+  expect(db.write((tx) => needs.admit_notice_submission(tx, stale.submission_id, now))).toBe(
+    'notice_occasion_ended',
+  );
+  const current = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
+  // The owner's takeover still reaches the Chief, before the newer review in the same batch.
+  expect(current.message).toContain(
+    `The User took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
+  );
+  expect(current.message).not.toContain('The User moved the review');
+  expect(current.message.split(question)).toHaveLength(2);
+
+  // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
+  edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
+  expect(db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))).toBeNull();
+});
+
 test('automatic work for new Tickets only offers their notices', () => {
   const db = fixture();
   const copied = create(db, { now: 1, title: 'Copied' });
@@ -82,27 +126,49 @@ test('automatic work for new Tickets only offers their notices', () => {
   expect(message).not.toContain('A source failed.');
 });
 
-test('a notice taken by a stopped process opens again when it never reached delivery', () => {
+test('the mover reopens unsent notices and reaches online Managers while offline notices wait', async () => {
   const db = fixture();
-  db.write((tx) =>
-    needs.write_source_failure_notice(tx, {
-      source_id: 'source',
-      episode: 1,
-      responsibility_revision: 1,
-      recipient: { kind: 'chief', id: 'chief' },
-      summary: 'A source failed.',
-      now,
-    }),
-  );
-  db.write((tx) =>
-    tx.run(
-      "UPDATE needs SET state='in_flight',submission_id='notice_lost' WHERE kind='source_failure_notice'",
-    ),
-  );
-  db.write((tx) => needs.release_unsent_submissions(tx, now));
-  expect(db.read((sql) => sql.all('SELECT state,submission_id FROM needs'))).toEqual([
+  const clock = new TestClock(new Date(now * 1000).toISOString());
+  const starts = new AutomaticStartAdmission({ clock: () => clock.nowUnix() });
+  for (let i = 0; i <= starts.limit; i++) {
+    const id = manager(db, `Manager ${i}`);
+    db.write((tx) => {
+      tx.run('INSERT INTO agents(agent_key,machine_id) VALUES (?,?)', [
+        manager_agent_key(id),
+        i < starts.limit ? ORIGINAL_MAC_MACHINE_ID : HOME_MACHINE_ID,
+      ]);
+      needs.write_delivery_failure_notice(tx, {
+        submission_id: id,
+        sender: { kind: 'manager', id },
+        summary: i < starts.limit ? 'Offline' : 'Online',
+        now: now - starts.limit + i,
+      });
+      // A stopped process took these notices but never handed them to delivery.
+      expect(needs.claim_notice_submission(tx, { kind: 'manager', id }, { now })).not.toBeNull();
+    });
+  }
+  const system = new InMemoryConversationSystem();
+  const send = vi.spyOn(system, 'send');
+  const loop = new Mover({
+    database: db,
+    clock,
+    conversation_system: Object.assign(system, { start_admission: starts }),
+    assert_database_owned() {},
+    workspace_context: { db_path: fixture_path(db), workspace_root: null },
+  });
+  expect(db.read((sql) => sql.all('SELECT DISTINCT state,submission_id FROM needs'))).toEqual([
     { state: 'open', submission_id: null },
   ]);
+  for (let pass = 0; pass < 2; pass++) {
+    await loop.poll_once();
+    await loop.drain();
+  }
+  expect(send.mock.calls.map(([, content]) => message_content_text(content))).toEqual([
+    expect.stringContaining('Online'),
+  ]);
+  expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(
+    starts.limit,
+  );
 });
 
 /** A send back needs the Worker's conversation. */
@@ -112,44 +178,95 @@ function with_conversation<T extends { id: string }>(db: ReturnType<typeof fixtu
   );
   return ticket;
 }
-const send_back = (_id: string, proposal_id: number, operation_id: string, message: string) => ({
+const send_back = (proposal_id: number, operation_id: string, message: string | null) => ({
   operation_id,
   command: { decision: 'send_back', field: 'what_changes', proposal_id, message },
 });
 
-test('a note whose attempt closed before its opener went rides the next attempt', () => {
+test('a stranded send-back reason does not follow a Ticket past its approved stage', () => {
   const db = fixture();
   const ticket = with_conversation(db, create(db));
   const first = propose(db, ticket, 'First.');
-  const x = send_back(ticket.id, first.proposal_id, 'op-x', 'Note X.');
-  db.write((tx) => apply(tx, 'decide', ticket.id, x.operation_id, x.command, OWNER, now));
-  // The Worker files again before the opener that carries Note X goes out.
-  const second = propose(db, read(db, ticket.id), 'Second.');
-  const y = send_back(ticket.id, second.proposal_id, 'op-y', 'Note Y.');
-  db.write((tx) => apply(tx, 'decide', ticket.id, y.operation_id, y.command, OWNER, now));
-  const attempt_id = read(db, ticket.id).step_attempt!.attempt_id;
-  // The kickoff approval never reached a Worker in this fixture either, so it rides along first.
+  const reason = send_back(first.proposal_id, 'op-revision', 'Revise this stage.');
+  db.write((tx) => {
+    apply(tx, 'decide', ticket.id, reason.operation_id, reason.command, OWNER, now);
+    // The old server let a replacement park while that reason was still waiting.
+    tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
+      JSON.stringify(first.pending_proposal),
+      ticket.id,
+    ]);
+    step_attempts.close_open_attempt(tx, ticket.id, now);
+  });
+  const parked = read(db, ticket.id);
+  expect(db.read((sql) => step_attempts.current_send_back(sql, parked))?.delivery).toBe('waiting');
+  const next = accept(db, parked, 'what_changes', 'needs_implementation');
+  expect(db.read((sql) => step_attempts.current_send_back(sql, next))).toBeNull();
   expect(
     db
-      .read((sql) => step_attempts.decision_notes(sql, attempt_id))
-      .map((note) => note.text)
-      .slice(-2),
-  ).toEqual([expect.stringContaining('Note X.'), expect.stringContaining('Note Y.')]);
+      .read((sql) => step_attempts.decision_notes(sql, next.step_attempt!.attempt_id))
+      .map((note) => note.operation_id),
+  ).not.toContain(reason.operation_id);
 });
 
-test('a replayed send back stops no turn', () => {
+test('a send-back without guidance stops the turn once across retries', async () => {
   const db = fixture();
   const ticket = with_conversation(db, create(db));
   const proposed = propose(db, ticket, 'First.');
-  const x = send_back(ticket.id, proposed.proposal_id, 'op-replayed', 'Note.');
+  const x = send_back(proposed.proposal_id, 'op-replayed', null);
   const decide = () =>
     db.write((tx) => apply(tx, 'decide', ticket.id, x.operation_id, x.command, OWNER, now));
   const stopping = () =>
-    db.read((sql) => sql.all("SELECT need_key FROM needs WHERE state='stopping'"));
+    db.read((sql) =>
+      sql.all<{ turn_stop_origin: string }>(
+        "SELECT turn_stop_origin FROM needs WHERE state='stopping'",
+      ),
+    );
   decide();
-  expect(stopping()).toHaveLength(1);
-  // The mover stopped the turn, then a client retried the same decision.
-  db.write((tx) => tx.run("DELETE FROM needs WHERE state='stopping'"));
-  decide();
-  expect(stopping()).toEqual([]);
+  expect(stopping().map((row) => JSON.parse(row.turn_stop_origin))).toEqual([
+    { reason: 'ticket_sent_back', principal: OWNER, subsystem: 'worker_mover' },
+  ]);
+  const system = new InMemoryConversationSystem();
+  const conversation_id = 'c_' + ticket.id;
+  await system.start_conversation(
+    new ConversationStartRequest({
+      conversation_id,
+      model: 'fixture',
+      workspace_folder: '/workspace',
+    }),
+  );
+  await system.send(conversation_id, text_message_content('Active turn'), {
+    sender_label: 'Owner',
+  });
+  const interrupt = vi.spyOn(system, 'interrupt');
+  const loop = new Mover({
+    database: db,
+    clock: new TestClock('2026-07-04T10:00:00+00:00'),
+    conversation_system: system,
+    assert_database_owned() {},
+    workspace_context: {
+      db_path: fixture_path(db),
+      workspace_root: null,
+      automatic_tickets_created_after: now + 1,
+    },
+    steps: {
+      connect_database: () => db,
+      conversation_system: system,
+      worker_type_registry: configured_worker_type_registry(),
+      now: () => now,
+    },
+  });
+  try {
+    await loop.poll_once();
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(conversation_id, {
+      reason: 'ticket_sent_back',
+      principal: OWNER,
+      subsystem: 'worker_mover',
+    });
+    decide();
+    await loop.poll_once();
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    expect(stopping()).toEqual([]);
+  } finally {
+    await loop.stop({ deadline: performance.now() / 1000 + 1 });
+  }
 });

@@ -1,7 +1,10 @@
+import type { Principal } from '../core/contracts.ts';
+import { actor_name } from '../agent_identity/data.ts';
+import { WORKER_STEP_SENDER_LABEL, type StepDecision } from '../conversation/events.ts';
+import type { DecisionCommand, Ticket } from '../tickets/contracts.ts';
 import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
-import { ensure_workspace_activity } from '../ticket_workspaces/data.ts';
 import { manual_start_exempt } from '../conversation/start_admission/index.ts';
 /**
  * The per-Ticket start of a Worker step: one guarded write that makes the queued Step Attempt
@@ -11,7 +14,7 @@ import { manual_start_exempt } from '../conversation/start_admission/index.ts';
  */
 import { ConversationStartAborted, observe_conversation_operation } from './abort.ts';
 import { automatic_ticket_admitted } from './automatic_work.ts';
-import type { Database } from '../core/database/contracts.ts';
+import type { Database, ReadSql } from '../core/database/contracts.ts';
 import {
   PromptDeliveryStarted,
   PromptDeliveryQueued,
@@ -47,7 +50,6 @@ import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
 } from './logic/worker_step_prompt.ts';
-export const LOOP_SENDER_LABEL = 'loop';
 export type WorkerStepDeliveryFate =
   'started' | 'queued' | 'injected' | 'refused' | 'uncertain' | 'suppressed';
 export class WorkerStepStartResult {
@@ -88,6 +90,41 @@ export interface WorkerStepStartOptions {
   /** The existing upload owner pins and adopts files from accepted decisions. */
   upload_service?: VideoUploadService;
 }
+/**
+ * What the opener's decision notes record about their decisions, for its prompt row. The record
+ * stops at a note whose decide operation is missing: its words and the rest stay in the brief.
+ */
+function step_decisions(
+  sql: ReadSql,
+  ticket: Ticket,
+  feedback: readonly {
+    model_text: string;
+    decision: { command_json: string; actor_kind: Principal['kind']; actor_id: string } | undefined;
+  }[],
+): StepDecision[] {
+  const recorded: StepDecision[] = [];
+  for (const row of feedback) {
+    if (row.decision === undefined) break;
+    const command = JSON.parse(row.decision.command_json) as Partial<DecisionCommand> & {
+      expected_proposal_revision?: number;
+    };
+    if (command.decision === undefined || command.field === undefined) break;
+    const decided_by = { kind: row.decision.actor_kind, id: row.decision.actor_id } as Principal;
+    const proposal_id = command.proposal_id ?? command.expected_proposal_revision ?? null;
+    recorded.push({
+      decision: command.decision,
+      field_label:
+        ticket.workflow.fields.find((field) => field.id === command.field)?.label ?? command.field,
+      proposal_id: proposal_id === null ? null : Number(proposal_id),
+      decided_by,
+      decided_by_label: actor_name(sql, decided_by),
+      note: command.message ? command.message : null,
+      attachment_count: command.attachments?.length ?? 0,
+      worker_text: row.model_text,
+    });
+  }
+  return recorded;
+}
 /** The pictures and files a saved decision command carries. */
 function decision_attachments(command_json: string | null): SentPiece[] {
   if (command_json === null) return [];
@@ -101,6 +138,8 @@ function opener_outcome(fate: PromptDeliveryFate): step_attempts.StepOpenerOutco
   if (fate instanceof PromptDeliverySuppressed)
     return { kind: 'discarded', reason: fate.reason ?? null };
   if (fate instanceof PromptDeliveryUncertain) return { kind: 'uncertain' };
+  if (fate instanceof PromptDeliveryStarted || fate instanceof PromptDeliveryInjected)
+    return { kind: 'delivered' };
   return { kind: 'accepted' };
 }
 export async function start_ready_worker_step(
@@ -140,6 +179,12 @@ async function _admitted_start_ready_worker_step(
       // A busy conversation does not hold the step back. The opener goes in Queue mode, so the
       // conversation holds it until the turn ends, and delivery drops it if its attempt ended.
       let conversation_id = ticket.conversation_id;
+      const conversation_is_running =
+        conversation_id !== null &&
+        (await observe_conversation_operation(
+          () => system.is_running(conversation_id!),
+          options.signal,
+        ));
       if (
         database.read((sql) =>
           conversation_start.configured_ticket_execution_refusal(database, sql, ticket),
@@ -156,7 +201,7 @@ async function _admitted_start_ready_worker_step(
         )
       )
         return new WorkerStepStartResult({ started: false });
-      if (starts) {
+      if (starts && !conversation_is_running) {
         automatic_identity = `worker-preparation:${ticket.id}`;
         if (
           !starts.try_start({
@@ -182,13 +227,21 @@ async function _admitted_start_ready_worker_step(
         stage_ownership_mode(claimed.stage, { worker_type_definition: claimed.workflow }) ===
         'user';
       const sender_message_id = started.opener_message_id;
+      const joins_running_turn =
+        conversation_is_running &&
+        database.read((sql) => step_attempts.opener_carries_send_back(sql, claimed));
+      const request = {
+        identity: sender_message_id,
+        work_class: 'worker' as const,
+        destination: claimed.machine_id,
+      };
       let dispatch_admitted = true;
-      if (starts && automatic_identity !== null) {
-        dispatch_admitted = starts.transfer(automatic_identity, {
-          identity: sender_message_id,
-          work_class: 'worker',
-          destination: claimed.machine_id,
-        });
+      if (starts && conversation_is_running) {
+        // A steer needs no new start slot. If it queues, the opener still uses launch admission.
+        starts.register_queued(request);
+        automatic_identity = sender_message_id;
+      } else if (starts && automatic_identity !== null) {
+        dispatch_admitted = starts.transfer(automatic_identity, request);
         automatic_identity = sender_message_id;
       }
       const opener_not_sent = () =>
@@ -203,50 +256,55 @@ async function _admitted_start_ready_worker_step(
       const upload_checks: CheckedVideoUpload[] = [];
       const inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
       try {
-        const prompt = database.read((sql) => {
-          const current_ticket = tickets_data.read_ticket(sql, ticket_id);
-          const stages = claimed.workflow.stages;
-          const before = stages[stages.findIndex((stage) => stage.id === current_ticket.stage) - 1];
-          return compose_worker_step_prompt(current_ticket, {
-            worker_type_definition: claimed.workflow,
-            resume_reason: step_attempts.resume_reason(sql, attempt_id),
-            previous_command_run:
-              before?.ownership_mode === 'command'
-                ? latest_ended_stage_run(sql, ticket_id, before.id)
-                : null,
-          });
-        });
-        database.write((sql) => {
-          ensure_workspace_activity(sql, ticket_id, options.now());
-        });
+        // The attempt's decision notes go first, each with the pictures and files its decide
+        // operation carried. The opener's prompt row records who decided what.
+        const feedback = database.read((sql) =>
+          step_attempts.decision_notes(sql, attempt_id).map((note) => ({
+            decision_id: note.operation_id,
+            model_text: note.text,
+            decision: sql.get<{
+              command_json: string;
+              actor_kind: Principal['kind'];
+              actor_id: string;
+            }>(
+              'SELECT command_json,actor_kind,actor_id FROM api_operations WHERE operation_id=? AND ticket_id=?',
+              [note.operation_id, ticket_id],
+            ),
+          })),
+        );
+        const recorded_decisions = database.read((sql) => step_decisions(sql, claimed, feedback));
         const delivered = await conversation_start.send_to_ticket_conversation(
           system,
           database,
           ticket_id,
           async (sending_into) => {
-            // The attempt's decision notes go first, each with the pictures and files its decide
-            // operation carried.
-            const feedback = database.read((sql) =>
-              step_attempts.decision_notes(sql, attempt_id).map((note) => ({
-                decision_id: note.operation_id,
-                model_text: note.text,
-                command_json:
-                  sql.get<{ command_json: string }>(
-                    'SELECT command_json FROM api_operations WHERE operation_id=? AND ticket_id=?',
-                    [note.operation_id, ticket_id],
-                  )?.command_json ?? null,
-              })),
-            );
             inline_budget.remaining = inline_image_budget(
-              feedback.flatMap((row) => decision_attachments(row.command_json)),
+              feedback.flatMap((row) => decision_attachments(row.decision?.command_json ?? null)),
             ).remaining;
+            // Read the complete current Brief after any wait for conversation setup.
+            const prompt = database.read((sql) => {
+              const current_ticket = tickets_data.read_ticket(sql, ticket_id);
+              const stages = claimed.workflow.stages;
+              const before =
+                stages[stages.findIndex((stage) => stage.id === current_ticket.stage) - 1];
+              return compose_worker_step_prompt(current_ticket, {
+                worker_type_definition: claimed.workflow,
+                resume_reason: step_attempts.resume_reason(sql, attempt_id),
+                read_send_back: step_attempts.current_send_back(sql, current_ticket) !== null,
+                previous_command_run:
+                  before?.ownership_mode === 'command'
+                    ? latest_ended_stage_run(sql, ticket_id, before.id)
+                    : null,
+              });
+            });
             const text = text_message_content(
               [...feedback.map((row) => row.model_text), prompt.model_text].join('\n\n'),
             );
             // Pictures and files that came with a decision go after the words, in the order sent.
             const attachments: MessagePiece[] = [];
             for (const row of feedback) {
-              const sent = decision_attachments(row.command_json);
+              if (!row.decision) continue;
+              const sent = decision_attachments(row.decision.command_json);
               if (sent.length === 0) continue;
               if (options.message_files === undefined)
                 throw new Error('decision attachments need the conversation file service');
@@ -257,6 +315,7 @@ async function _admitted_start_ready_worker_step(
                     options.upload_service,
                     ticket_id,
                     row.decision_id,
+                    { kind: row.decision.actor_kind, id: row.decision.actor_id },
                     sent,
                     upload_checks,
                     inline_budget,
@@ -269,9 +328,11 @@ async function _admitted_start_ready_worker_step(
           {
             conversation_id: claimed.conversation_id,
             created_conversation_id: conversation_start.new_conversation_id(),
-            sender_label: LOOP_SENDER_LABEL,
-            mode: 'queue',
+            sender_label: WORKER_STEP_SENDER_LABEL,
+            // Only a send back changes the work of the turn that runs. Any other opener waits.
+            mode: joins_running_turn ? 'steer' : 'queue',
             sender_message_id,
+            step_decisions: recorded_decisions,
             recording_receipt: {
               sender_id: '',
               submission_id: sender_message_id,
@@ -284,7 +345,6 @@ async function _admitted_start_ready_worker_step(
             },
             worker_type_registry: options.worker_type_registry,
             retain_definite_start_refusal: !paired_opener,
-            workspace_activity_recorded: true,
             now: options.now(),
             signal: options.signal,
           },
@@ -388,7 +448,7 @@ export async function tell_a_worker_it_lost_its_memory(
           text_message_content(mid_step_memory_loss_prompt(ticket)),
           {
             conversation_id,
-            sender_label: LOOP_SENDER_LABEL,
+            sender_label: WORKER_STEP_SENDER_LABEL,
             mode: 'steer',
             sender_message_id,
             worker_type_registry: options.worker_type_registry,

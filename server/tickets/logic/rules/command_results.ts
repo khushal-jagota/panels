@@ -1,13 +1,16 @@
 /**
  * What a command run's ending means for its stage. Pure. Machine code reports facts: how the run
- * ended, its exit status and its output. This rule turns them into one of three results.
+ * ended, its exit status and its output. This rule turns them into one of four results.
  *
  * - Passed: exit 0. The output becomes the stage's proposal. A command with no output passes too,
  *   and an output too large to carry passes with its first part. The first names the run record,
  *   and the second names the file that keeps the whole output.
- * - Failed: the command ran and said no, or ran past its time limit. The stage stops.
- * - Interrupted: the command could not start or lost its process. A stage that is safe to rerun
- *   resumes under the core's recovery rule. Any other stage fails, so nothing acts twice.
+ * - Failed: the command ran and said no, ran past its time limit, or could not run at all, such as
+ *   when its folder could not be prepared. The stage stops.
+ * - Interrupted: the command lost its process, or nothing proves that it did not run. A stage that
+ *   is safe to rerun resumes under the core's recovery rule. Any other stage fails, so nothing
+ *   acts twice.
+ * - Not started: proof says that no process ran the command. The step is due again.
  *
  * Panels stops a run only after its attempt moved on, so a stop that reaches a running attempt
  * is a fail too.
@@ -21,7 +24,8 @@ import type { CommandStageDeclaration } from '../../../worker_types/contracts.ts
 export type CommandResult =
   | { readonly kind: 'passed'; readonly body: string }
   | { readonly kind: 'failed'; readonly reason: string }
-  | { readonly kind: 'interrupted'; readonly reason: string };
+  | { readonly kind: 'interrupted'; readonly reason: string }
+  | { readonly kind: 'not_started'; readonly reason: string };
 
 export function judge_command_run(
   result: Pick<
@@ -34,6 +38,10 @@ export function judge_command_run(
   switch (result.ending) {
     case 'stopped':
       return { kind: 'failed', reason: 'the command was stopped' };
+    case 'not_started':
+      return { kind: 'not_started', reason: result.detail ?? 'the command did not start' };
+    case 'failed':
+      return { kind: 'failed', reason: result.detail ?? 'the command could not run' };
     case 'timed_out':
       return {
         kind: 'failed',

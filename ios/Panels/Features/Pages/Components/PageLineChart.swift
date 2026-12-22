@@ -15,29 +15,28 @@ struct PageLineSeries: Equatable {
     var breaks: [Bool] = []
 }
 
-/// The web's line chart painter (line-chart-integrated.tsx), driven frame by frame:
-/// range changes morph every line from the shape on screen while the axis rescales
-/// on the same spring; gridlines and labels ride the scale and fade; the crosshair
-/// glides and the tooltip follows on its own spring.
+/// The line chart draws each frame:
+/// Range changes morph every line from the shape on screen while the axis rescales
+/// on the same curve; gridlines and labels ride the scale and fade; the crosshair
+/// glides and the tooltip follows on the state timing.
 @MainActor @Observable final class PageLineMotion {
     static let top: CGFloat = 12, gap: CGFloat = 14, samples = 240
     private(set) var animating = false
-    struct Track { var shape: [Double]; var valid: [Bool]; var presence: PageSpringValue }
-    private struct Move { let from: [Double]; let fromValid: [Bool]; let to: [Double]; let toValid: [Bool] }
-    struct Fade { var opacity: PageTween; var present: Bool; var value: Double; var label: String }
+    struct Track { var shape: [Double]; var valid: [Bool]; var presence: PageMotionValue }
+    private struct Move { let from: [Double]; let start: Double; let fromValid: [Bool] }
+    struct Fade { var opacity: PageMotionValue; var present: Bool; var value: Double; var label: String }
     @ObservationIgnored private var tracks: [String: Track] = [:]
     @ObservationIgnored private var moves: [String: Move] = [:]
-    @ObservationIgnored private var progress = PageSpringValue(1, spec: .init(spring: PageSpringSpec.settle.spring, restDelta: 0.0005, restSpeed: 0.001))
-    @ObservationIgnored private var scaleMin = PageSpringValue(0, spec: .settle)
-    @ObservationIgnored private var scaleMax = PageSpringValue(100, spec: .settle)
-    @ObservationIgnored private var drawn = PageTween(0)
-    @ObservationIgnored private var cursor = PageSpringValue(1, spec: .glide)
-    @ObservationIgnored private var tipX = PageSpringValue(0, spec: .follow)
-    @ObservationIgnored private var tipY = PageSpringValue(0, spec: .follow)
+    @ObservationIgnored private var scaleMin = PageMotionValue(0)
+    @ObservationIgnored private var scaleMax = PageMotionValue(100)
+    @ObservationIgnored private var drawn = PageMotionValue(0)
+    @ObservationIgnored private var cursor = PageMotionValue(1, timing: .state)
+    @ObservationIgnored private var tipX = PageMotionValue(0, timing: .state)
+    @ObservationIgnored private var tipY = PageMotionValue(0, timing: .state)
     @ObservationIgnored private var tipJump = false
     @ObservationIgnored private var scrubbing = false
-    @ObservationIgnored private var scrub = PageTween(0)
-    @ObservationIgnored private var tipShown = PageTween(0)
+    @ObservationIgnored private var scrub = PageMotionValue(0, timing: .state)
+    @ObservationIgnored private var tipShown = PageMotionValue(0, timing: .state)
     @ObservationIgnored private(set) var ticks: [String: Fade] = [:]
     @ObservationIgnored private(set) var picks: [String: Fade] = [:]
     @ObservationIgnored var tipSize = CGSize(width: 140, height: 60)
@@ -49,26 +48,28 @@ struct PageLineSeries: Equatable {
 
     func setTargets(_ targets: [String: ([Double], [Bool])], hidden: Set<String>, reduce: Bool) {
         let time = Self.now()
-        var moved = false
         for (key, target) in targets {
             guard let track = tracks[key] else {
-                tracks[key] = Track(shape: target.0, valid: target.1, presence: PageSpringValue(hidden.contains(key) ? 0 : 1, spec: .settle)); continue
+                tracks[key] = Track(shape: target.0, valid: target.1, presence: PageMotionValue(hidden.contains(key) ? 0 : 1)); continue
             }
-            let current = shape(key, at: time) ?? (track.shape, track.valid)
-            if current.0.isEmpty || reduce { tracks[key]?.shape = target.0; tracks[key]?.valid = target.1; moves[key] = nil; continue }
-            moves[key] = Move(from: current.0, fromValid: current.1, to: target.0, toValid: target.1)
-            tracks[key]?.shape = target.0; tracks[key]?.valid = target.1
-            moved = true
+            if reduce || track.shape.isEmpty {
+                moves[key] = nil
+            } else {
+                guard track.shape != target.0 || track.valid != target.1 else { continue }
+                let current = shape(key, at: time) ?? (track.shape, track.valid)
+                moves[key] = Move(from: current.0, start: time, fromValid: current.1)
+                wake()
+            }
+            tracks[key]?.shape = target.0
+            tracks[key]?.valid = target.1
         }
-        if moved { progress.jump(0); progress.animate(to: 1, at: time, keepVelocity: false); wake() }
-        else if moves.isEmpty == false && reduce { moves = [:]; progress.jump(1) }
     }
     func setHidden(_ hidden: Set<String>, reduce: Bool) {
         let time = Self.now()
         for key in tracks.keys {
             let to: Double = hidden.contains(key) ? 0 : 1
             guard tracks[key]?.presence.target != to else { continue }
-            if reduce { tracks[key]?.presence.jump(to) } else { tracks[key]?.presence.animate(to: to, at: time, keepVelocity: false); wake() }
+            if reduce { tracks[key]?.presence.jump(to) } else { tracks[key]?.presence.animate(to: to, at: time); wake() }
         }
     }
     func setScale(min: Double, max: Double, reduce: Bool) {
@@ -77,32 +78,39 @@ struct PageLineSeries: Equatable {
         if scaleMin.target != min { scaleMin.animate(to: min, at: time); wake() }
         if scaleMax.target != max { scaleMax.animate(to: max, at: time); wake() }
     }
-    /// Gridlines and tick labels fade in over 0.24 s and out over 0.12 s; the first set appears at once.
+    /// The first set of gridlines and labels appears at once.
     func setTicks(_ next: [(String, Double, String)], initial: Bool) { fade(&ticks, next, initial: initial) }
     func setPicks(_ next: [(String, Double, String)], initial: Bool) { fade(&picks, next, initial: initial) }
     private func fade(_ store: inout [String: Fade], _ next: [(String, Double, String)], initial: Bool) {
+        if initial {
+            store.removeAll(keepingCapacity: true)
+            for (key, value, label) in next {
+                store[key] = Fade(opacity: PageMotionValue(1, timing: .state), present: true, value: value, label: label)
+            }
+            return
+        }
         let time = Self.now(), keys = Set(next.map(\.0))
         for (key, value, label) in next {
             if var item = store[key] {
                 item.value = value; item.label = label
-                if !item.present { item.present = true; item.opacity.animate(to: 1, at: time, duration: PanelsTheme.PageKit.standardDuration, curve: PageCurve.standard); wake() }
+                if !item.present { item.present = true; item.opacity.animate(to: 1, at: time); wake() }
                 store[key] = item
             } else {
-                var opacity = PageTween(initial ? 1 : 0)
-                if !initial { opacity.animate(to: 1, at: time, duration: PanelsTheme.PageKit.standardDuration, curve: PageCurve.standard); wake() }
+                var opacity = PageMotionValue(0, timing: .state)
+                opacity.animate(to: 1, at: time); wake()
                 store[key] = Fade(opacity: opacity, present: true, value: value, label: label)
             }
         }
         for key in store.keys where !keys.contains(key) && store[key]!.present {
             store[key]!.present = false
-            store[key]!.opacity.animate(to: 0, at: time, duration: PanelsTheme.PageKit.instantDuration, curve: PageCurve.standard); wake()
+            store[key]!.opacity.animate(to: 0, at: time); wake()
         }
     }
     /// The lines draw left to right the first time the chart is seen with data.
     func reveal(reduce: Bool) {
         guard drawn.target < 1 else { return }
         if reduce { drawn.jump(1); return }
-        drawn.animate(to: 1, at: Self.now(), duration: PanelsTheme.PageKit.lineReveal, curve: PageCurve.inOut); wake()
+        drawn.animate(to: 1, at: Self.now()); wake()
     }
     /// The crosshair appears on the first inspected point and glides between later ones.
     func inspect(_ position: Double?, reduce: Bool) {
@@ -110,26 +118,26 @@ struct PageLineSeries: Equatable {
         guard let position else {
             guard scrubbing else { return }
             scrubbing = false
-            scrub.animate(to: 0, at: time, duration: reduce ? 0 : PanelsTheme.PageKit.instantDuration, curve: PageCurve.standard)
-            tipShown.animate(to: 0, at: time, duration: reduce ? 0 : 0.16, curve: PageCurve.standard)
+            scrub.animate(to: 0, at: time, reduce: reduce)
+            tipShown.animate(to: 0, at: time, reduce: reduce)
             wake(); return
         }
         if reduce || !scrubbing { cursor.jump(position); tipJump = true } else { cursor.animate(to: position, at: time) }
         scrubbing = true
-        scrub.animate(to: 1, at: time, duration: reduce ? 0 : PanelsTheme.PageKit.instantDuration, curve: PageCurve.standard)
-        tipShown.animate(to: 1, at: time, duration: reduce ? 0 : 0.16, curve: PageCurve.standard)
+        scrub.animate(to: 1, at: time, reduce: reduce)
+        tipShown.animate(to: 1, at: time, reduce: reduce)
         wake()
     }
 
     func shape(_ key: String, at time: Double) -> ([Double], [Bool])? {
         guard let track = tracks[key] else { return nil }
-        guard let move = moves[key], !progress.resting else { return (track.shape, track.valid) }
-        let p = progress.value(at: time)
-        var values = move.to
-        for index in values.indices where move.toValid[index] && index < move.from.count && move.fromValid[index] {
-            values[index] = move.from[index] + (move.to[index] - move.from[index]) * p
+        guard let move = moves[key] else { return (track.shape, track.valid) }
+        let progress = PanelsTiming.move.progress(at: time - move.start)
+        var values = track.shape
+        for index in values.indices where track.valid[index] && index < move.from.count && move.fromValid[index] {
+            values[index] = move.from[index] + (track.shape[index] - move.from[index]) * progress
         }
-        return (values, move.toValid)
+        return (values, track.valid)
     }
     func presence(_ key: String, at time: Double) -> Double { tracks[key]?.presence.value(at: time) ?? 1 }
     func scale(at time: Double) -> (Double, Double) { (scaleMin.value(at: time), scaleMax.value(at: time)) }
@@ -152,7 +160,9 @@ struct PageLineSeries: Equatable {
     }
     /// Called once per painted frame: settles finished motion and pauses the clock when nothing moves.
     func settle(at time: Double) {
-        if !progress.resting, progress.settle(at: time) { moves = [:] }
+        for (key, move) in moves where time - move.start >= PanelsTiming.move.duration {
+            moves[key] = nil
+        }
         for key in tracks.keys { _ = tracks[key]?.presence.settle(at: time) }
         _ = scaleMin.settle(at: time); _ = scaleMax.settle(at: time)
         _ = drawn.settle(at: time); _ = cursor.settle(at: time); _ = tipX.settle(at: time); _ = tipY.settle(at: time)
@@ -161,14 +171,13 @@ struct PageLineSeries: Equatable {
         for key in picks.keys { _ = picks[key]?.opacity.settle(at: time) }
         ticks = ticks.filter { $0.value.present || !$0.value.opacity.resting }
         picks = picks.filter { $0.value.present || !$0.value.opacity.resting }
-        let resting = progress.resting && tracks.values.allSatisfy(\.presence.resting) && scaleMin.resting && scaleMax.resting && drawn.resting && cursor.resting && tipX.resting && tipY.resting && scrub.resting && tipShown.resting && ticks.values.allSatisfy(\.opacity.resting) && picks.values.allSatisfy(\.opacity.resting)
-        if resting, animating, !settleQueued {
+        if isResting, animating, !settleQueued {
             settleQueued = true
             Task { @MainActor in self.settleQueued = false; if self.isResting { self.animating = false } }
         }
     }
     private var isResting: Bool {
-        progress.resting && tracks.values.allSatisfy(\.presence.resting) && scaleMin.resting && scaleMax.resting && drawn.resting && cursor.resting && tipX.resting && tipY.resting && scrub.resting && tipShown.resting && ticks.values.allSatisfy(\.opacity.resting) && picks.values.allSatisfy(\.opacity.resting)
+        moves.isEmpty && tracks.values.allSatisfy(\.presence.resting) && scaleMin.resting && scaleMax.resting && drawn.resting && cursor.resting && tipX.resting && tipY.resting && scrub.resting && tipShown.resting && ticks.values.allSatisfy(\.opacity.resting) && picks.values.allSatisfy(\.opacity.resting)
     }
 }
 
@@ -248,8 +257,8 @@ struct PageLineChart: View {
         .onChange(of: signature) { motion.setTargets(targets, hidden: hidden, reduce: reduceMotion) }
         .onChange(of: hidden) { _, next in motion.setHidden(next, reduce: reduceMotion) }
         .onChange(of: "\(steady.0):\(steady.1)") { motion.setScale(min: steady.0, max: steady.1, reduce: reduceMotion) }
-        .onChange(of: tickEntries.map(\.0)) { motion.setTicks(tickEntries, initial: false) }
-        .onChange(of: pickEntries.map(\.0), initial: true) { old, _ in motion.setPicks(pickEntries, initial: old.isEmpty) }
+        .onChange(of: tickEntries.map(\.0)) { motion.setTicks(tickEntries, initial: reduceMotion) }
+        .onChange(of: pickEntries.map(\.0), initial: true) { old, _ in motion.setPicks(pickEntries, initial: old.isEmpty || reduceMotion) }
         .onChange(of: activeIndex) { _, index in motion.inspect(index.map { positions[$0] }, reduce: reduceMotion) }
         .onChange(of: data.map(\.id)) { if active != nil { active = nil } }
         // The lines draw left to right the first time the chart is seen with data, even when readings arrive after it was seen.
@@ -337,7 +346,7 @@ struct PageLineChart: View {
                 .overlay { inspection }
                 Canvas { context, size in
                     for fade in motion.ticks.values {
-                        let text = context.resolve(Text(fade.label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
+                        let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
                         var layer = context; layer.opacity = fade.opacity.value(at: time)
                         layer.draw(text, at: CGPoint(x: 10, y: rowY(fade.value) + 8), anchor: .leading)
                     }
@@ -354,9 +363,11 @@ struct PageLineChart: View {
                 }
                 .padding(.vertical, -8)
             }
+            // The popup can reach below the plot; it stays above the dates.
+            .zIndex(1)
             Canvas { context, size in
                 for fade in motion.picks.values {
-                    let text = context.resolve(Text(fade.label).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
+                    let text = context.resolve(Text(InlineMarkdown.label(fade.label)).font(.system(size: 11)).monospacedDigit().foregroundStyle(PanelsTheme.faint))
                     var layer = context; layer.opacity = fade.opacity.value(at: time)
                     layer.draw(text, at: CGPoint(x: fade.value * w, y: 8), anchor: UnitPoint(x: fade.value, y: 0))
                 }
@@ -410,7 +421,7 @@ struct PageLineChart: View {
 
     private func tooltip(_ datum: PageChartDatum?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(datum?.label ?? "").font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
+            Text(InlineMarkdown.label(datum?.label ?? "")).font(.system(size: 11)).foregroundStyle(PanelsTheme.muted).lineLimit(1).monospacedDigit().padding(.bottom, 2)
             ForEach(visible, id: \.key) { line in
                 HStack(spacing: 8) {
                     Group {
@@ -421,7 +432,7 @@ struct PageLineChart: View {
                             }
                         } else { RoundedRectangle(cornerRadius: 2).fill(pointColor(line, datum)) }
                     }.frame(width: 10, height: 2.5)
-                    Text(line.label).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
+                    Text(InlineMarkdown.label(line.label)).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
                     Text(datum.flatMap { d in data.firstIndex(of: d).map { line.values[$0] } }.map(formatValue) ?? "No reading").fontWeight(.medium).foregroundStyle(PanelsTheme.strong).monospacedDigit().lineLimit(1)
                 }.font(.system(size: 13))
@@ -431,7 +442,7 @@ struct PageLineChart: View {
         .frame(minWidth: 140, maxWidth: min(220, max(140, plotWidth)), alignment: .leading)
         .background(PanelsTheme.PageKit.raised, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(PanelsTheme.PageKit.grid))
-        .shadow(color: Color(red: 10 / 255, green: 9 / 255, blue: 8 / 255).opacity(0.45), radius: 10, y: 8)
+        .shadow(color: PanelsTheme.chartShadow, radius: 10, y: 8)
         .fixedSize()
     }
 

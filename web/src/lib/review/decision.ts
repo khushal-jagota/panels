@@ -31,11 +31,13 @@ function validCommand(value: unknown): value is DecisionCommand {
     || typeof value.field !== "string" || !value.field.trim()
     || !Number.isInteger(value.proposal_id) || Number(value.proposal_id) <= 0) return false;
   const allowed = ["decision", "field", "proposal_id", "message",
-    ...(value.decision === "approve" ? ["next_ceiling", "next_holder"] : [])];
+    ...(value.decision === "approve" ? ["next_ceiling", "next_holder", "expected_stage_reviewers"] : [])];
   if (Object.keys(value).some(key => !allowed.includes(key))) return false;
   for (const key of ["message", "next_ceiling"]) {
     if (key in value && value[key] !== null && typeof value[key] !== "string") return false;
   }
+  if ("expected_stage_reviewers" in value && (!isObject(value.expected_stage_reviewers)
+    || Object.values(value.expected_stage_reviewers).some(p=>p!==null && !validHolder(p)))) return false;
   return !("next_holder" in value) || value.next_holder === null || validHolder(value.next_holder);
 }
 function validHolder(value: unknown): boolean {
@@ -126,21 +128,35 @@ async function resolve(identity: string, saved: SavedDecision): Promise<Decision
   const path = `/api/tickets/${encodeURIComponent(saved.ticketId)}/decision-operations/${encodeURIComponent(saved.operationId)}`;
   // Only a validated terminal receipt clears a saved operation. A failed or timed-out request cannot.
   const found = validateDecisionResponse(await fetchJson(path, { cache: "no-store", signal: AbortSignal.timeout(requestTimeoutMs) }), saved, true);
-  const receipt = found ?? validateDecisionResponse(await fetchJson(path, {
-    method: "POST", body: await commandToSend(identity, saved), cache: "no-store", signal: AbortSignal.timeout(requestTimeoutMs)
-  }), saved, false)!;
-  forget(identity);
-  if (saved.attachmentCount) await saveReviewDraft(attachmentKey(identity), []);
-  const refusal = receipt.outcome === "refused"
-    ? new DecisionRefusedError(
+  let receipt = found;
+  let refusal: DecisionRefusedError | null = null;
+  if (!receipt) {
+    const body = await commandToSend(identity, saved);
+    try {
+      receipt = validateDecisionResponse(await fetchJson(path, {
+        method: "POST", body, cache: "no-store", signal: AbortSignal.timeout(requestTimeoutMs)
+      }), saved, false)!;
+    } catch (error) {
+      // Admission can reject the command before there is a receipt to recover.
+      const status = error instanceof PlannerFetchError ? error.status : undefined;
+      if (!(error instanceof PlannerFetchError) || status === undefined
+        || status < 400 || status >= 500 || status === 408 || status === 429) throw error;
+      refusal = new DecisionRefusedError(error.message, error.code, { status, detail: error.detail, isPlannerError: error.isPlannerError });
+    }
+  }
+  if (receipt?.outcome === "refused") {
+    refusal = new DecisionRefusedError(
       `${saved.command.decision === "approve" ? "Approval" : "Send back"} did not apply: ${receipt.error!.message}`,
-      receipt.error!.code, { detail: receipt.error!.detail }) : null;
+      receipt.error!.code, { detail: receipt.error!.detail });
+  }
+  forget(identity);
+  if (saved.attachmentCount) await saveReviewDraft(attachmentKey(identity), []).catch(() => {});
   // Keep the refusal above proposal membership before refresh can unmount its card.
   if (refusal) publishRefusal(identity, saved, refusal);
   // The decision is terminal when the server answers. The screen catches up after it.
   void refreshScreen();
   if (refusal) throw refusal;
-  return receipt;
+  return receipt!;
 }
 export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision): Promise<DecisionReceipt> {
   const { attachments = [], ...body } = decision.body;
@@ -156,17 +172,17 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
     const saved: SavedDecision = previous ?? { version: 1, ticketId, operationId: crypto.randomUUID(),
       command, ...(attachmentCount ? { attachmentCount } : {}) };
     if (!previous && attachmentCount && !await saveReviewDraft(attachmentKey(identity), attachments)) {
-      throw new Error("The pictures and files could not be saved in this browser. Your note is kept.");
+      throw new Error("The pictures and files could not be saved in this browser. The note is kept.");
     }
     save(identity, saved);
     return resolve(identity, saved);
   });
 }
-export async function recoverReviewDecision(saved: SavedDecision): Promise<void> {
+export async function recoverReviewDecision(saved: SavedDecision): Promise<DecisionReceipt | null> {
   const identity = decisionIdentity(saved.ticketId, saved.command.proposal_id);
-  await locked(identity, async () => {
+  return locked(identity, async () => {
     const current = recallReviewDecision(identity);
-    if (current) await resolve(identity, current);
+    return current?.operationId === saved.operationId ? resolve(identity, current) : null;
   });
 }
 /** Re-check every saved decision once, with no screen. A refusal reaches its proposal; anything else waits for the next open. */

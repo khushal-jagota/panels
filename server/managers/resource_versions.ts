@@ -1,3 +1,5 @@
+import { admitCommand } from '../core/authority/intake.ts';
+import { requestContext } from '../core/authority/identity.ts';
 /** Manager documents and the Chief page share the selected-resource protocol. */
 import type { FastifyRequest } from 'fastify';
 import type { Clock } from '../core/clock.ts';
@@ -8,6 +10,9 @@ import { chosen_agent_machine_id } from '../machines/conversation_machine.ts';
 import { read_page, page_readings_snapshot } from './pages.ts';
 import { calendar_now } from '../pages/calendar.ts';
 import { TestClock } from '../core/clock.ts';
+import { current_manager_id } from './id_replacements.ts';
+import { content_snapshot } from '../resource_versions/content.ts';
+import { read_avatars } from './avatars.ts';
 let clock: Clock;
 export function configure_manager_resources(value: Clock): void {
   clock = value;
@@ -22,6 +27,11 @@ function revision(sql: ReadSql, kind: string, id: string): string {
 }
 export class ManagerDocumentResources implements ResourceProvider {
   capture(sql: ReadSql, request: FastifyRequest, key: string): ResourceSnapshot | null {
+    const manager = (encoded: string) => {
+      const item_id = current_manager_id(sql, decodeURIComponent(encoded));
+      admitCommand(sql, requestContext(request, sql).principal, 'GET', key, { item_id }, {});
+      return item_id;
+    };
     if (key === '/api/chief/page') {
       const row = sql.get<{ page_revision: number }>(
         'SELECT page_revision FROM chief_page WHERE singleton=1',
@@ -38,7 +48,7 @@ export class ManagerDocumentResources implements ResourceProvider {
     )
       return page_readings_snapshot(
         sql,
-        key.startsWith('/api/chief/') ? null : decodeURIComponent(readings[1]!),
+        readings[1] === undefined ? null : manager(readings[1]),
         calendar_now(clock),
         clock instanceof TestClock ? clock.isoformat() : undefined,
         request.server.server,
@@ -50,7 +60,7 @@ export class ManagerDocumentResources implements ResourceProvider {
       );
     const match = /^\/api\/managers\/([^/?]+)\/workspace-content$/.exec(key);
     if (!match) return null;
-    const id = decodeURIComponent(match[1]);
+    const id = manager(match[1]);
     return {
       // A move changes the Manager's machine without a write to the Manager row.
       revision:
@@ -59,5 +69,12 @@ export class ManagerDocumentResources implements ResourceProvider {
         chosen_agent_machine_id(sql, `manager_${id}`),
       read: () => manager_workspace_document(sql, id),
     };
+  }
+}
+/** Every avatar, so a screen that shows any of them refreshes when one changes. */
+export class AvatarResources implements ResourceProvider {
+  capture(sql: ReadSql, _request: FastifyRequest, key: string): ResourceSnapshot | null {
+    if (key !== '/api/avatars') return null;
+    return content_snapshot(read_avatars(sql));
   }
 }

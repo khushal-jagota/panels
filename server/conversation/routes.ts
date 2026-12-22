@@ -1,3 +1,5 @@
+import { attachment_size } from './views/linked_media.ts';
+import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
 import { accepted_unplaced_messages } from '../message_delivery/data/recipient_deliveries.ts';
 /** Product conversation HTTP surface, sharing the record and process runtime. */
@@ -11,6 +13,7 @@ import { stat } from 'node:fs/promises';
 import { PlannerError } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { sendFile } from '../core/http/static.ts';
+import { preview_missing } from '../files/chat_previews.ts';
 import { body_fields, Fields, object } from './http/intake.ts';
 import {
   answer_attachments,
@@ -24,7 +27,6 @@ import { readable_tool_call_detail } from './tool_detail.ts';
 import { MessageFileMissing } from './record/message_files.ts';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwner } from '../core/authority/identity.ts';
 import { HttpError } from '../core/http/errors.ts';
 import { dictionaryBody, scalarQueries } from '../list_reads/http.ts';
 import { conversation_link_lock } from '../runtime/conversation_start.ts';
@@ -61,15 +63,18 @@ import {
 } from './message_content.ts';
 import { resolve_conversation_start_request } from './logic/conversation_start_resolution.ts';
 import type { SqliteProcessConversationSystem } from './system.ts';
-import type { ConversationViewRuntime } from './views/routes.ts';
+import { history_message_rows, type ConversationViewRuntime } from './views/routes.ts';
 import { VideoUploadService } from './video_uploads/service.ts';
 import { VideoUploadError } from './video_uploads/contracts.ts';
 import { video_send_admission } from './video_send_admission.ts';
 
-export interface ConversationHttpRuntime {
-  readonly core: SqliteProcessConversationSystem;
+interface RecordedConversationHttpRuntime {
+  readonly core?: SqliteProcessConversationSystem;
   readonly record: ConversationViewRuntime;
   readonly writes: ConversationHttpWriteScope;
+}
+export interface ConversationHttpRuntime extends RecordedConversationHttpRuntime {
+  readonly core: SqliteProcessConversationSystem;
 }
 function start_request(raw: unknown): ConversationStartRequest {
   const fields = body_fields(raw);
@@ -131,7 +136,7 @@ function start_request(raw: unknown): ConversationStartRequest {
   }
   return request;
 }
-function require_conversation(runtime: ConversationHttpRuntime, id: string) {
+function require_conversation(runtime: RecordedConversationHttpRuntime, id: string) {
   const record = runtime.record.store.read_conversation(id);
   if (record === null) throw new HttpError(404, `no conversation ${id}`);
   return record;
@@ -172,32 +177,22 @@ export function unassociated_send(runtime: ConversationHttpRuntime, conversation
     throw new HttpError(409, 'employee conversations accept messages only through Send Message');
 }
 async function state_json(
-  runtime: ConversationHttpRuntime,
+  runtime: RecordedConversationHttpRuntime,
   conversation_id: string,
 ): Promise<Record<string, unknown>> {
   const record = runtime.record.store.read_conversation(conversation_id);
   if (record === null) throw new HttpError(404, `no conversation ${conversation_id}`);
-  const is_running = await runtime.core.is_running(conversation_id);
-  const held_prompts = await runtime.core.held_prompts(conversation_id);
-  const permissions = await runtime.core.pending_permission_ask_ids(conversation_id);
-  const permission_events =
-    permissions.size > 0
-      ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-      : [];
-  const permission = permission_events.find(
-    (event) =>
-      event.payload instanceof PermissionAskedEventPayload && permissions.has(event.payload.ask_id),
-  )?.payload;
-  const inputs = await runtime.core.pending_user_input_request_ids(conversation_id);
-  const input_events =
-    inputs.size > 0
-      ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-      : [];
-  const input = input_events.find(
-    (event) =>
-      event.payload instanceof UserInputRequestedEventPayload &&
-      inputs.has(event.payload.request_id),
-  )?.payload;
+  const is_running = (await runtime.core?.is_running(conversation_id)) ?? false;
+  const held_prompts = (await runtime.core?.held_prompts(conversation_id)) ?? [];
+  const permissions = await runtime.core?.pending_permission_ask_ids(conversation_id);
+  const permission = permissions?.size
+    ? runtime.record.store.newest_question(conversation_id, 'permission_asked', permissions)
+        ?.payload
+    : undefined;
+  const inputs = await runtime.core?.pending_user_input_request_ids(conversation_id);
+  const input = inputs?.size
+    ? runtime.record.store.newest_question(conversation_id, 'user_input_requested', inputs)?.payload
+    : undefined;
   return {
     conversation_id: record.conversation_id,
     machine_id: runtime.record.database.read(
@@ -208,7 +203,7 @@ async function state_json(
         )?.machine_id,
     ),
     backend_key: record.backend_key,
-    supports_steer: runtime.core.supports_active_steering(record.backend_key),
+    supports_steer: runtime.core?.supports_active_steering(record.backend_key) ?? false,
     model: record.model,
     reasoning_effort: record.reasoning_effort,
     workspace_folder:
@@ -355,10 +350,54 @@ async function answer_error<T>(answer: () => Promise<T>): Promise<T> {
     throw error;
   }
 }
+export function createRecordedConversationRoutes(
+  runtime: RecordedConversationHttpRuntime,
+): FastifyPluginAsync<AreaServices> {
+  return async (app, services) => {
+    app.get<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id',
+      async (request) => state_json(runtime, request.params.conversation_id),
+    );
+    app.get<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/cancellations',
+      (request) => {
+        const { conversation_id } = request.params;
+        require_conversation(runtime, conversation_id);
+        const { limit, offset } = integer_queries(request.query, ['limit', 'offset']);
+        if ((limit ?? 50) < 1 || (limit ?? 50) > 100 || (offset ?? 0) < 0)
+          throw new HttpError(422, 'Use a limit from 1 to 100 and a nonnegative offset');
+        return {
+          cancellations: runtime.record.database.read((sql) =>
+            read_cancellations(sql, conversation_id, limit ?? 50, offset ?? 0),
+          ),
+        };
+      },
+    );
+    app.post<{ Params: { conversation_id: string } }>(
+      '/conversations/:conversation_id/owner-read',
+      async (request) => {
+        const fields = body_fields(request.body);
+        const through = fields.integer('through_sequence');
+        fields.finish();
+        if (through! < 0) throw new HttpError(422, 'through_sequence must be non-negative');
+        const record = await runtime.writes.run(() =>
+          runtime.record.store.advance_owner_read_through_sequence(
+            request.params.conversation_id,
+            through!,
+          ),
+        );
+        if (record === null)
+          throw new HttpError(404, `no conversation ${request.params.conversation_id}`);
+        return { owner_read_through_sequence: record.owner_read_through_sequence };
+      },
+    );
+  };
+}
 export function createConversationRoutes(
   runtime: ConversationHttpRuntime,
 ): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
+    await createRecordedConversationRoutes(runtime)(app, services);
     services.live_subscriptions?.register('conversation_events', (request, sink) => {
       if (request.conversation_id === null) throw new HttpError(422, 'conversation_id is required');
       const { after } = integer_queries(request.params, ['after']);
@@ -375,7 +414,6 @@ export function createConversationRoutes(
       Params: { message_id: string };
       Querystring: { owner_kind?: string; owner_id?: string };
     }>('/owner-sends/:message_id', async (request) => {
-      requireOwner(services.identity(request));
       const { owner_kind, owner_id } = request.query;
       const { message_id } = request.params;
       if (
@@ -408,29 +446,6 @@ export function createConversationRoutes(
       return state_json(runtime, start.conversation_id);
     });
     app.get<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id',
-      async (request) => state_json(runtime, request.params.conversation_id),
-    );
-    app.post<{ Params: { conversation_id: string } }>(
-      '/conversations/:conversation_id/owner-read',
-      async (request) => {
-        const fields = body_fields(request.body);
-        const through = fields.integer('through_sequence');
-        fields.finish();
-        requireOwner(services.identity(request));
-        if (through! < 0) throw new HttpError(422, 'through_sequence must be non-negative');
-        const record = await runtime.writes.run(() =>
-          runtime.record.store.advance_owner_read_through_sequence(
-            request.params.conversation_id,
-            through!,
-          ),
-        );
-        if (record === null)
-          throw new HttpError(404, `no conversation ${request.params.conversation_id}`);
-        return { owner_read_through_sequence: record.owner_read_through_sequence };
-      },
-    );
-    app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/composer-catalog',
       async (request) => ({
         composer_catalog: require_conversation(
@@ -448,7 +463,8 @@ export function createConversationRoutes(
     app.get<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/events',
       async (request) => {
-        const { after, before, limit } = integer_queries(request.query, [
+        const { after, before, limit, message_rows } = integer_queries(request.query, [
+          'message_rows',
           'after',
           'before',
           'limit',
@@ -482,6 +498,9 @@ export function createConversationRoutes(
         }
         return {
           events: events.map((event) => public_event(event, record.backend_key)),
+          ...(message_rows === 1
+            ? { message_rows: history_message_rows(runtime.record, id, events) }
+            : {}),
           has_more,
           diagnostics_expired: runtime.record.store.diagnostics_expired(id),
         };
@@ -507,34 +526,49 @@ export function createConversationRoutes(
         };
       },
     );
-    app.route<{ Params: { conversation_id: string; stored_file_id: string } }>({
-      method: ['GET', 'HEAD'],
-      url: '/conversations/:conversation_id/files/:stored_file_id',
-      async handler(request, reply) {
-        const { conversation_id, stored_file_id } = request.params;
-        require_conversation(runtime, conversation_id);
-        const files = runtime.core.options.message_files;
-        let path;
-        try {
-          path = files.path_of(conversation_id, stored_file_id);
-          await stat(path);
-        } catch (error) {
-          if (error instanceof MessageFileMissing || (error instanceof Error && 'code' in error))
-            throw new HttpError(404, 'no such file');
-          throw error;
-        }
-        let media_type =
-          (await files.media_type_of(conversation_id, stored_file_id)) ??
-          'application/octet-stream';
-        if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
-          media_type += '; charset=utf-8';
-        reply.header('x-content-type-options', 'nosniff');
-        return sendFile(request, reply, path, {
-          mime: media_type,
-          cache: 'private, max-age=31536000, immutable',
-        });
-      },
-    });
+    for (const preview of [false, true]) {
+      app.route<{ Params: { conversation_id: string; stored_file_id: string } }>({
+        method: ['GET', 'HEAD'],
+        url: `/conversations/:conversation_id/files/:stored_file_id${preview ? '/chat-preview' : ''}`,
+        async handler(request, reply) {
+          const { conversation_id, stored_file_id } = request.params;
+          require_conversation(runtime, conversation_id);
+          const files = runtime.core.options.message_files;
+          const key = `conversation/${conversation_id}/${stored_file_id}`;
+          let path;
+          try {
+            path = files.path_of(conversation_id, stored_file_id);
+            await stat(path);
+          } catch (error) {
+            if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
+            if (error instanceof MessageFileMissing || (error instanceof Error && 'code' in error))
+              throw new HttpError(404, 'no such file');
+            throw error;
+          }
+          let media_type =
+            (await files.media_type_of(conversation_id, stored_file_id)) ??
+            'application/octet-stream';
+          if (preview) {
+            if (!services.chatPreviews) return preview_missing(reply);
+            return services.chatPreviews.send(request, reply, key, path, media_type);
+          }
+          if (request.method === 'HEAD' && /^(image|video)\//.test(media_type)) {
+            const size = attachment_size(services.database, conversation_id, stored_file_id);
+            if (size) {
+              reply.header('x-media-width', size.width);
+              reply.header('x-media-height', size.height);
+            }
+          }
+          if (media_type.startsWith('text/') && !media_type.toLowerCase().includes('charset='))
+            media_type += '; charset=utf-8';
+          reply.header('x-content-type-options', 'nosniff');
+          return sendFile(request, reply, path, {
+            mime: media_type,
+            cache: 'private, max-age=31536000, immutable',
+          });
+        },
+      });
+    }
     app.post<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/send',
       async (request, reply) => {
@@ -585,29 +619,38 @@ export function createConversationRoutes(
       '/conversations/:conversation_id/interrupt',
       async (request, reply) => {
         mutable_conversation(runtime, request.params.conversation_id);
-        await runtime.core.interrupt(request.params.conversation_id);
-        reply.code(204).send();
+        await runtime.core.interrupt(request.params.conversation_id, {
+          reason: 'explicit_interrupt',
+          principal: services.identity(request).principal,
+        });
+        return reply.code(204).send();
       },
     );
     app.post<{ Params: { conversation_id: string } }>(
       '/conversations/:conversation_id/kill',
       async (request, reply) => {
         mutable_conversation(runtime, request.params.conversation_id);
-        await runtime.core.kill(request.params.conversation_id);
-        reply.code(204).send();
+        await runtime.core.kill(request.params.conversation_id, {
+          reason: 'explicit_kill',
+          principal: services.identity(request).principal,
+        });
+        return reply.code(204).send();
       },
     );
     app.delete<{
       Params: { conversation_id: string; held_prompt_id: string };
-      Querystring: { for?: string };
+      Querystring: { for?: string; operation_id?: string };
     }>('/conversations/:conversation_id/held-prompts/:held_prompt_id', async (request) => {
       const { conversation_id, held_prompt_id } = request.params;
       mutable_conversation(runtime, conversation_id);
       // ?for=edit: the person took the message back into the composer to edit it.
       return {
-        discarded: await runtime.core.discard_held_prompt(conversation_id, held_prompt_id, {
-          withdrawn_for_edit: request.query.for === 'edit',
-        }),
+        discarded: await runtime.core.discard_held_prompt(
+          conversation_id,
+          held_prompt_id,
+          request.query.for === 'edit',
+          request.query.operation_id,
+        ),
       };
     });
     app.post<{ Params: { conversation_id: string; held_prompt_id: string } }>(
@@ -622,6 +665,7 @@ export function createConversationRoutes(
           conversation_id,
           held_prompt_id,
           mode as 'send_now' | 'steer',
+          { reason: 'held_prompt_promotion', principal: services.identity(request).principal },
         );
         return fate === null
           ? { promoted: false }
@@ -637,7 +681,6 @@ export function createConversationRoutes(
         const operation_id = answer_operation_id(fields);
         fields.extras(['ask_id', 'option_id', 'operation_id']);
         fields.finish();
-        requireOwner(services.identity(request));
         answerable_conversation(runtime, request.params.conversation_id, operation_id);
         return {
           fate: await answer_error(() =>
@@ -693,7 +736,6 @@ export function createConversationRoutes(
         const operation_id = answer_operation_id(fields);
         fields.extras(['request_id', 'answers', 'operation_id']);
         fields.finish();
-        requireOwner(services.identity(request));
         answerable_conversation(runtime, request.params.conversation_id, operation_id);
         const attached = await answer_error(() =>
           keep_answer_attachments(
@@ -703,6 +745,7 @@ export function createConversationRoutes(
             operation_id,
             answers,
             uploads,
+            services.identity(request).principal,
             new VideoUploadService(services.database, services.config.db_path),
           ),
         );
@@ -726,7 +769,6 @@ export function createConversationRoutes(
     app.get<{ Params: { conversation_id: string; operation_id: string } }>(
       '/conversations/:conversation_id/answer-receipts/:operation_id',
       async (request) => {
-        requireOwner(services.identity(request));
         require_conversation(runtime, request.params.conversation_id);
         const fate = runtime.core.answer_receipt(
           request.params.conversation_id,

@@ -8,7 +8,8 @@
 </script>
 
 <script lang="ts">
-  import { holdDeckWhile } from "../lib/review/deckHold.svelte";
+  import { linkLabels } from "../lib/markdownLinks";
+  import { isPastUnreachable, NOT_DONE_UNREACHABLE, reachPanels, shownConnection } from "../lib/connectionSign";
   import Button from "./Button.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import ReviewTopLine from "./ReviewTopLine.svelte";
@@ -17,12 +18,13 @@
   import type { ReviewMessageItem } from '../lib/types';
   import { queries } from '../lib/queryCatalogue';
   import { selectedRecap } from '../lib/navigation/views/recap.svelte';
-  import { readConversation, readEventsAfter, advanceOwnerRead, messageContentOf } from '../lib/conversation/wire';
+  import { queryClient } from '../lib/queryClient';
+  import { reviewMessages } from '../lib/review/prepare';
+  import { advanceOwnerRead, messageContentOf } from '../lib/conversation/wire';
   import ReviewReplyInput from './ReviewReplyInput.svelte';
   import ReviewSentLine from './ReviewSentLine.svelte';
   import { reviewReplyComposer } from '../lib/review/replyComposer.svelte';
-  import { ReviewReplyRecovery } from '../lib/review/replyRecovery.svelte';
-  import { unreadOwnerMessages, reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
+  import { reviewMessageHref, draftStorageKey, attemptStorageKey, type OwnerMessage } from '../lib/review/messages';
   import MessagePieces from './conversation/MessagePieces.svelte';
   import MarkdownBlock from './MarkdownBlock.svelte';
   import ClampedText from './ClampedText.svelte';
@@ -30,12 +32,17 @@
   import SkeletonRegion from './SkeletonRegion.svelte';
   import ErrorLine from './ErrorLine.svelte';
 
-  let { item, onSkip, onResolved, onBusy, footer, decisionActions, embedded=false, replyOnly=false }: {
+  let { item, onSkip, onResolved, onBusy, onShown, shownThrough, footer, decisionActions, embedded=false, replyOnly=false }: {
     /** The queue's Skip / Open ticket for the Ticket this message belongs to, in the card's action row. */
     decisionActions?:Snippet;
     embedded?:boolean;
     /** Only the reply and its row, for the bar under an artifact opened from this message. */
     replyOnly?:boolean;
+    /** The card reports the newest message it shows, or null while it shows none. */
+    onShown?:(through:number|null)=>void;
+    /** The bar's bound: the newest message the card showed. The bar reads nothing itself, so
+     *  Mark read and a reply from under a file never cover a message the card did not show. */
+    shownThrough?:number;
     item:ReviewMessageItem; onSkip:()=>void; onResolved:(through:number)=>void;
     onBusy?:(busy:boolean,conversationId:string)=>void; footer?:Snippet;
   } = $props();
@@ -50,13 +57,15 @@
     attemptMetadataKey: `panels:review-reply-attempts:${conversationId}`,
     legacyConversationId: conversationId
   });
-  // Refused or uncertain replies return to the field with their warning.
-  const recovery = new ReviewReplyRecovery(composer);
-  let loaded = $state(false);
+  let cardLoaded = $state(false);
+  let loaded = $derived(replyOnly ? shownThrough !== undefined : cardLoaded);
   let events = $state.raw<OwnerMessage[]>([]);
   let error = $state<unknown>(null);
+  const pending = $derived(!loaded && !error);
   let markingRead = $derived(markingReadConversations.has(conversationId));
   let markReadFailure = $derived(markReadFailures.get(conversationId) ?? null);
+  // A Mark read that Panels was out of reach for does not hide a later problem once that drop is over.
+  const shownProblem = $derived([error, markReadFailure, composer.error].find(problem => problem && !isPastUnreachable(problem, $shownConnection)) ?? null);
   let leaving = $state(false);
   let destroyed = false;
   let voiceActive = $state(false);
@@ -65,11 +74,10 @@
   let busy = $derived(markingRead || composer.submitting);
   let intakeBusy = $derived(composer.intakeBusy);
   let ownerReadThrough = $state<number | null>(null);
-  let through = $derived(events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
+  let through = $derived(replyOnly ? shownThrough ?? 0 : events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
-  const recapBody = selectedRecap(() => item.recap_reference, () => true);
+  const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
   let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : recapBody.body ?? item.recap);
-  holdDeckWhile(() => embedded ? false : item.owner_kind === 'chief' ? chief.isPending : Boolean(item.recap_reference) && recapBody.body === undefined && recapBody.error === null);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
     untrack(() => onBusy?.(active, conversationId));
@@ -84,24 +92,21 @@
     resolve(settled);
   });
 
-  // The card arrives once its messages have loaded, so it does not grow after it is shown.
-  holdDeckWhile(() => !loaded && !error && !replyOnly);
-
   async function load(): Promise<void> {
     error = null;
     try {
-      const view = await readConversation(conversationId);
-      const rows = await readEventsAfter(conversationId, view.owner_read_through_sequence);
+      const { messages, after } = await queryClient.fetchQuery(reviewMessages(item));
       if (destroyed) return;
-      events = unreadOwnerMessages(rows, view.owner_read_through_sequence);
-      loaded = true;
-      ownerReadThrough = view.owner_read_through_sequence;
+      events = messages;
+      cardLoaded = true;
+      ownerReadThrough = after;
+      onShown?.(through);
     } catch (problem) { if (!destroyed) error = problem; }
   }
 
   onMount(() => {
     const unmount = composer.mount();
-    void load();
+    if (!replyOnly) { onShown?.(null); void load(); }
     // The other copy of this message still reports work that both share, such as a Mark read
     // sent from the bar under an artifact that closed meanwhile.
     return () => { destroyed = true; unmount(); if (!markingReadConversations.has(conversationId) && !composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
@@ -120,6 +125,7 @@
     markReadFailures.delete(conversationId);
     try {
       const bound = through;
+      await reachPanels(NOT_DONE_UNREACHABLE);
       await advanceOwnerRead(conversationId, bound);
       // The copy that was pressed answers for it, even when its artifact closed meanwhile.
       if (!leaving) { leaving = true; onResolved(bound); }
@@ -128,7 +134,6 @@
   }
 </script>
 
-<div bind:this={root} data-review-card data-review-item-type="message" data-artifact-origin={`message:${conversationId}`} data-conversation-id={conversationId} data-message-identity={`message:${conversationId}`} data-review-leaving={leaving} data-review-loaded={loaded}>
   {#snippet ownActions()}
     {#if embedded}<div class="review-ticket-decision-line review-ticket-decision-line--inline">
       <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
@@ -136,21 +141,21 @@
     {@render decisionActions?.()}
   {/snippet}
   {#if !embedded}
-  <!-- Skip and Open conversation stand in the page's top band at the right, as staging. -->
-  <ReviewTopLine card>
-    {#snippet controls()}
-      <Button variant="ghost" data-open-conversation {...shortcutAttributes("openTicket")} href={reviewMessageHref(item)} aria-disabled={busy} onclick={(event: MouseEvent)=>{if(busy)event.preventDefault();}}>Open conversation</Button>
-      <Button variant="ghost" data-skip {...shortcutAttributes("skip")} disabled={busy || intakeBusy || voiceActive} onclick={onSkip}>Skip</Button>
-    {/snippet}
-  </ReviewTopLine>
+  <ReviewTopLine card={{ item, href: reviewMessageHref(item), onSkip, skipDisabled: busy || intakeBusy || voiceActive, openDisabled: busy }} />
   <div class="review-page-head">
-    <h1 class="review-ticket-title" data-page-title>{item.title}</h1>
+    <h1 class="review-ticket-title" data-page-title>{linkLabels(item.title)}</h1>
     {#if recap}<ClampedText class="review-recap" contentKey={recap}><MarkdownBlock text={recap}/></ClampedText>{/if}
     <div class="review-recap-request"><RequestRecapAction kind={item.owner_kind} id={item.owner_id}/></div>
   </div>
   {/if}
-  <!-- The bar under an artifact holds no placeholder: it appears when the reply can be written. -->
-  <SkeletonRegion shape="block" loading={!loaded && !error && !replyOnly} loadingText="Loading messages...">
+
+<!-- Only this message waits. The title stays visible and a discarded render
+     takes its hold with it, even if its read never finishes. -->
+{#if pending && !replyOnly}
+  <SkeletonRegion shape="block" loadingText="Loading messages..." />
+  <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>
+{/if}
+<div bind:this={root} hidden={pending} data-review-card data-review-item-type="message" data-artifact-origin={`message:${conversationId}`} data-conversation-id={conversationId} data-message-identity={`message:${conversationId}`} data-review-leaving={leaving} data-review-loaded={loaded}>
     {#if loaded}
       <div class="review-message-card" class:review-message-card--reply-only={replyOnly}>
         {#if !replyOnly}<div class="review-message-run">
@@ -161,14 +166,11 @@
           bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady || markingRead}
           sendDisabled={markingRead || !composer.ready || !through}
-          sending={composer.sending} note={recovery.note ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
+          sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>
         <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="ghost" class="review-card-main" data-review-mark-read disabled={busy || intakeBusy || !through || voiceActive} onclick={()=>void markRead()}>Mark read</Button></div>
-        {#if error || markReadFailure || composer.error}<ErrorLine error={error ?? markReadFailure ?? composer.error}/>{/if}
+        {#if shownProblem}<ErrorLine error={shownProblem}/>{/if}
       </div>
     {:else if error}<ErrorLine {error}/><div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div><Button variant="secondary" class="review-card-main" onclick={()=>void load()}>Retry</Button></div>{/if}
-  </SkeletonRegion>
-  <!-- Until the card has drawn, the actions wait below it rather than vanish. -->
-  {#if !loaded && !error && !replyOnly}<div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>{/if}
 </div>
 {@render footer?.()}
 

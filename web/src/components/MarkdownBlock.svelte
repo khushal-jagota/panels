@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { RegisterMarkdownPresentation } from "../lib/markdown/presentationContracts";
   import { createMarkdownPresentation, type MarkdownPresentationController } from "../lib/markdown/textLocation";
-  import { onDestroy, untrack } from "svelte";
+  import { messageMedia, type MessageMedia } from "../lib/chatMediaPreview";
+  import { getContext, onDestroy, untrack } from "svelte";
   import { MARKDOWN_WORKER_THRESHOLD } from "../lib/markdown/config";
   import { observeVisibleContent, resetVisibleContentHeight } from "../lib/visibleContent";
   import {
@@ -24,6 +25,7 @@
     baseHref?: string;
     registerPresentation?: RegisterMarkdownPresentation;
   } = $props();
+  const linkedMedia = getContext<MessageMedia | undefined>(messageMedia);
   let host = $state<HTMLDivElement | null>(null);
   let surface: ReadOnlyManagedMarkdownSurface | null = null;
   let presentation = $state.raw<MarkdownPresentationController | null>(null);
@@ -91,7 +93,7 @@
       pendingPresentation = {token:{}, before:textHeight(target)};
       announce(target, 'before', pendingPresentation);
     }
-    surface ??= createManagedMarkdownSurface(target, { mode: "read-only", presentation: presentation ?? undefined, onRendered: () => {
+    surface ??= createManagedMarkdownSurface(target, { mode: "read-only", linkedMedia, presentation: presentation ?? undefined, onRendered: () => {
       target.removeAttribute("data-markdown-rendering");
       if (pendingPresentation) announce(target, 'after', pendingPresentation);
       pendingPresentation = null;

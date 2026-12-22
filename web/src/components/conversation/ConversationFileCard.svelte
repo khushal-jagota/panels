@@ -37,7 +37,7 @@
 
 {#if target && media}
   <article class="conversation-file-card conversation-file-card--media" data-conversation-piece="file" data-conversation-file-name={fileName}>
-    <FilePreview {target} mode="embedded" knownSizeLabel={attachmentByteLabel(byteCount)} download={{href, fileName}} {mediaSize} {backdrop} />
+    <FilePreview {target} mode="embedded" knownSizeLabel={attachmentByteLabel(byteCount)} download={{href, fileName}} {mediaSize} {backdrop} chatMedia />
   </article>
 {:else if target}
   <article class="conversation-file-card cv-file" data-conversation-piece="file" data-conversation-file-name={fileName}>
@@ -130,7 +130,7 @@
     line-height: 20px;
   }
   .cv-file-download { inline-size: 32px; }
-  .cv-file-preview:hover, .cv-file-download:hover { background: #2a2a2a; color: var(--cv-ink, #ececec); }
+  .cv-file-preview:hover, .cv-file-download:hover { background: var(--cv-control); color: var(--cv-ink, #ececec); }
   .cv-file-preview:focus-visible, .cv-file-download:focus-visible {
     outline: var(--cv-focus-width) solid var(--cv-accent);
     outline-offset: var(--cv-focus-offset);

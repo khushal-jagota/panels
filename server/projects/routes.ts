@@ -1,3 +1,4 @@
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -53,7 +54,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         }
         const page = checkPage({ limit: limit ?? DEFAULT_LIST_LIMIT, offset: offset ?? 0 });
         const rows = sql.all<{ id: string; name: string }>(
-          'SELECT id, name FROM projects ORDER BY lower(name), id',
+          `SELECT id, name FROM projects ORDER BY lower(name), id`,
         );
         const projects = rows.slice(page.offset, page.offset + page.limit);
         return { projects, page: pageFacts(rows.length, projects.length, page) };
@@ -72,7 +73,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       body.repository_url = nullableString(raw.repository_url, 'repository_url');
     if ('default_branch' in raw)
       body.default_branch = nullableString(raw.default_branch, 'default_branch');
-    return services.database.write((tx) => createProject(tx, body, services.clock.nowUnix()));
+    const project = services.database.write((tx) =>
+      createProject(tx, body, services.clock.nowUnix()),
+    );
+    if (project.repository_url)
+      app.executor_registry?.get(HOME_MACHINE_ID)?.mailbox.warm_repository(project.repository_url);
+    return project;
   });
   app.patch<{ Params: { project_id: string } }>('/projects/:project_id', async (request, reply) => {
     const raw = request.body;
@@ -87,8 +93,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       body.default_branch = nullableString(raw.default_branch, 'default_branch');
     if (!Object.keys(body).length)
       throw new PlannerError('validation', 'no project fields to update');
-    return services.database.write((tx) =>
-      updateProject(tx, request.params.project_id, body, services.clock.nowUnix()),
-    );
+    const { project, changed } = services.database.write((tx) => {
+      const previous = body.repository_url
+        ? readProject(tx, request.params.project_id).repository_url
+        : null;
+      const project = updateProject(tx, request.params.project_id, body, services.clock.nowUnix());
+      return {
+        project,
+        changed: Boolean(body.repository_url) && previous !== project.repository_url,
+      };
+    });
+    if (changed && project.repository_url)
+      app.executor_registry?.get(HOME_MACHINE_ID)?.mailbox.warm_repository(project.repository_url);
+    return project;
   });
 };

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 // The requests that send a message to the server. The app's APIClient and the share
 // sheet's client both conform, so a message from either one uses the same code.
@@ -6,7 +7,9 @@ import Foundation
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
-    var isUpdateRequired: Bool { status == 426 && message == NativeBuildGate.message }
+    var isUpdateRequired: Bool {
+        status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
+    }
     var isChangedProposal: Bool {
         status == 400 && message.hasPrefix("the visible proposal changed; read it again before ")
     }
@@ -81,7 +84,12 @@ extension MessageTransport {
     }
 
     func sendConversation(_ owner: ConversationOwner, message: ConversationSend) async throws -> ConversationDelivery {
-        try await sendConversation(owner, body: ConversationSendBody(message))
+        let delivery = try await sendConversation(owner, body: ConversationSendBody(message))
+#if os(iOS)
+        // The foreground app can finish its outbox write while iOS records the interaction.
+        if delivery.accepted { Task { await ShareSuggestion.donate(home: baseURL, owner: owner) } }
+#endif
+        return delivery
     }
 
     func sendConversation(_ owner: ConversationOwner, body: ConversationSendBody) async throws -> ConversationDelivery {
@@ -154,13 +162,71 @@ private struct VideoUploadReservation: Encodable {
 /// A server-scoped latch survives relaunch. A new build automatically gets a fresh key.
 /// UserDefaults is thread-safe, so API adapters can use this outside the main actor.
 enum NativeBuildGate {
-    static let message = "Update Panels from TestFlight"
+    static let message = "Update Regular Staff from TestFlight"
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
     private static func key(_ url: URL) -> String {
         "panels.updateRequired.\(build).\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
     }
     static func requiresUpdate(_ url: URL) -> Bool { UserDefaults.standard.bool(forKey: key(url)) }
     static func requireUpdate(_ url: URL) { UserDefaults.standard.set(true, forKey: key(url)) }
+}
+
+/// One compatibility decision per selected home. The app and its socket share it.
+@MainActor @Observable final class HomeCompatibility {
+    nonisolated static let message = "Update your Regular Staff home"
+    private nonisolated static let legacyLevel = 1
+    // Every home supports the original level. Raise this only when the app needs a newer contract.
+    private nonisolated static let minimumHomeLevel = 1
+
+    private(set) var requiresUpdate = false
+    private let minimum: Int
+    @ObservationIgnored private var checkedUntil: ContinuousClock.Instant?
+    @ObservationIgnored private var probe: Task<Void, Error>?
+
+    nonisolated init(minimum: Int = HomeCompatibility.minimumHomeLevel) {
+        self.minimum = minimum
+    }
+
+    func require(fresh: Bool = false, read: @escaping @Sendable () async throws -> Data) async throws {
+        guard minimum > Self.legacyLevel else { return }
+        if let probe {
+            try await probe.value
+        } else if fresh || (checkedUntil ?? .now) <= .now {
+            checkedUntil = nil
+            let probe = Task {
+                defer { self.probe = nil }
+                struct Metadata: Decodable {
+                    let iosHomeCompatibilityLevel: Int?
+                }
+                let data = try await read()
+                let decoder = JSONDecoder()
+                decoder.keyDecodingStrategy = .convertFromSnakeCase
+                let metadata = try decoder.decode(Metadata.self, from: data)
+                requiresUpdate = (metadata.iosHomeCompatibilityLevel ?? Self.legacyLevel) < minimum
+                checkedUntil = .now + .seconds(5)
+            }
+            self.probe = probe
+            try await probe.value
+        }
+        try Task.checkCancellation()
+        if requiresUpdate { throw APIError(status: 426, message: Self.message) }
+    }
+}
+
+extension MessageTransport {
+    func requireCompatibleHome(_ compatibility: HomeCompatibility, session: URLSession, fresh: Bool = false) async throws {
+        try await compatibility.require(fresh: fresh) {
+            var request = try self.request(self.url("/api/meta"))
+            request.timeoutInterval = 10
+            let (data, response) = try await session.data(for: request)
+            guard let url = response.url,
+                  url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port else {
+                throw URLError(.badServerResponse)
+            }
+            try Self.validate(response, data: data)
+            return data
+        }
+    }
 }
 
 /// An installation identifier, independent of notification permission and credentials.

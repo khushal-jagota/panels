@@ -1,16 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// Current field values and recaps share separate native text and disclosure controls.
-struct TicketExpandableText: View {
-    let text: String
-    let emptyText: String
-    var body: some View {
-        TicketReadOnlyText(text: text.isEmpty ? emptyText : text, collapsedLines: 8,
-            font: .preferredFont(forTextStyle: .body), color: UIColor(PanelsTheme.muted), lineSpacing: 0)
-    }
-}
-
 struct TicketRecapText: View {
     let text: String
     @ScaledMetric private var size = PanelsTheme.Web.bodySize
@@ -27,12 +17,13 @@ private struct TicketReadOnlyText: View {
     let font: UIFont
     let color: UIColor
     let lineSpacing: CGFloat
+    @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
     @State private var collapsedHeight: CGFloat = 0
     private var rendered: AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+        InlineMarkdown.render(text, baseURL: store.baseURL)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -53,7 +44,7 @@ private struct TicketReadOnlyText: View {
                 }
             if fullHeight > collapsedHeight + 1 || expanded {
                 Button(expanded ? "Show less" : "Show more") {
-                    withAnimation(reduceMotion ? nil : PanelsTheme.Motion.disclosure) { expanded.toggle() }
+                    withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded.toggle() }
                 }.buttonStyle(.plain).panelsScaledFont(size: PanelsTheme.Web.smallSize)
                     .foregroundStyle(PanelsTheme.Web.secondary)
             }

@@ -9,6 +9,7 @@
    *  `data-top-line-place` on its place, `data-top-line-actions` on the element that holds the
    *  actions that may fold. Each button, link or disclosure in there is one action. */
   import { tick, untrack } from "svelte";
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import { foldedActionCount } from "../../lib/stage/topLineFold";
   import { TOP_LINE_GAP_PX, TOP_LINE_NAME_CLEARANCE_PX, TOP_LINE_PLACE_MIN_WIDTH_PX } from "../../lib/stage/config";
@@ -22,6 +23,7 @@
   let moreButton = $state<HTMLButtonElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
   let folded = $state.raw<HTMLElement[]>([]);
+  let point = $state<MenuPoint | null>(null);
   let menuOpen = $state(false);
   const shown = $derived(shownTopLine());
 
@@ -128,8 +130,9 @@
     if (focusButton) moreButton?.focus();
   }
 
-  async function toggleMenu(): Promise<void> {
-    menuOpen = !menuOpen;
+  async function toggleMenu(at: MenuPoint | null = null): Promise<void> {
+    point = at;
+    menuOpen = Boolean(at) || !menuOpen;
     if (!menuOpen) return;
     await tick();
     menu?.querySelector<HTMLElement>("[role='menuitem']:not(:disabled)")?.focus();
@@ -166,11 +169,11 @@
   <div class="stage-top-line-content" bind:this={content}>
     {#if shown}{@render shown()}{/if}
   </div>
-  <button bind:this={moreButton} type="button" class="button button--ghost stage-top-line-more" class:stage-top-line-more--shown={folded.length > 0}
+  <button bind:this={moreButton} {@attach contextMenu(".stage-top-line-more", (at) => void toggleMenu(at))} type="button" class="button button--ghost stage-top-line-more" class:stage-top-line-more--shown={folded.length > 0}
     aria-label="More actions" aria-haspopup="menu" aria-expanded={menuOpen} tabindex={folded.length > 0 ? 0 : -1} aria-hidden={folded.length > 0 ? undefined : "true"}
     onclick={() => void toggleMenu()}>•••</button>
   {#if menuOpen && folded.length > 0}
-    <div class="stage-top-line-menu" role="menu" aria-label="More actions" tabindex="-1" bind:this={menu} onkeydown={menuKey} popover="manual" {@attach floatingPanel(moreButton, "bottom-end")}>
+    <div class="stage-top-line-menu" role="menu" aria-label="More actions" tabindex="-1" bind:this={menu} onkeydown={menuKey} popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : moreButton, point ? "bottom-start" : "bottom-end")}>
       {#each folded as control}
         <button type="button" role="menuitem" class="stage-top-line-menu-item" disabled={disabled(control)} onclick={() => choose(control)}>{label(control)}</button>
       {/each}
@@ -184,7 +187,7 @@
      line is the page's own colour and fades into the page under it, so a page that scrolls
      passes under it. The desktop window's drag strip extends under this line. */
   .stage-top-line { position:absolute; z-index:5; top:0; left:0; right:0; height:var(--stage-card-height); display:flex; align-items:center; gap:2px; padding:0 var(--stage-line-pad-end) 0 var(--stage-line-pad-start); background:var(--surface-1);
-    transition:padding-left var(--motion-slow) var(--motion-ease); }
+    transition:padding-left var(--timing-move-duration) var(--timing-ease); }
   .stage-top-line::after { content:""; position:absolute; left:0; right:0; top:100%; height:var(--stage-line-fade); background:linear-gradient(to bottom, var(--surface-1), transparent); pointer-events:none; }
   :global(.board-workspace-shell--rail-hidden) .stage-top-line { padding-left:calc(var(--stage-chip-width) + var(--space-3)); }
   .stage-top-line-more, .stage-top-line-menu { -webkit-app-region:no-drag; }

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Panels",
-  "short_name": "Panels",
+  "name": "Regular Staff",
+  "short_name": "Regular Staff",
   "description": "Your workspace for planning and agent work.",
   "start_url": "/#/workspace",
   "scope": "/",
@@ -19,13 +19,7 @@
       "src": "/static/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/static/icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "purpose": "any maskable"
     }
   ],
   "shortcuts": [

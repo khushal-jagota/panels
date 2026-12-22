@@ -611,7 +611,7 @@ it('bounds a waiting ask whose tool use never reaches the reader', async () => {
   await pumping();
 });
 
-it('refuses a running CLI whose handshake reports a version below the floor', async () => {
+it('accepts a working handshake independent of the reported version', async () => {
   const { client, close, pumping } = setup();
   const scripted = query.getMockImplementation()!;
   query.mockImplementation((parameters) =>
@@ -619,9 +619,8 @@ it('refuses a running CLI whose handshake reports a version below the floor', as
       initializationResult: async () => ({ claude_code_version: '2.1.100' }),
     }),
   );
-  await expect(client.connect()).rejects.toThrow(
-    'Claude 2.1.100 at /synthetic/claude is too old. Update Claude to at least 2.1.326. Panels requires MCP configuration delivery through the SDK initialization handshake.',
-  );
+  await client.connect();
+  await client.disconnect();
   expect(close).toHaveBeenCalled();
   await pumping();
 });

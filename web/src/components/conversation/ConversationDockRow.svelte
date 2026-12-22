@@ -8,9 +8,11 @@
   /** The dock's row over the composer. Closed, it says what the conversation is doing, with
    *  Open at its end and the latest unread message under it; a click anywhere on it opens the
    *  conversation. Open (in the wide layout, where the Stage's top line names the
-   *  conversation and its ••• menu holds the conversation's options), the rule and the status
-   *  leave, and Focus / Full and Close stay, Close where Open was; a click anywhere on the row
-   *  but Focus / Full closes it, as one on the closed row opens it. It says one of the dock's states (dockStatusFrom), also while a proposal waits. */
+   *  conversation and its ••• menu holds the conversation's options), the status stays where
+   *  it was, Focus / Full join it, and Close stands where Open was; a click anywhere on the row
+   *  but Focus / Full closes it, as one on the closed row opens it. The status is the open
+   *  conversation's only live clock: the thread draws a turn's line only once the turn has
+   *  ended. It says one of the dock's states (dockStatusFrom), also while a proposal waits. */
   let { opened = false, preview = null, status, askBelow = false, lens = $bindable("focus"), notices, onToggle }: {
     opened?: boolean;
     preview?: string | null;
@@ -45,7 +47,7 @@
 <div class="c2-rest" class:c2-rest--opened={opened} data-conversation-rest-bar data-conversation-rest-state={status.kind}
   data-conversation-rest-ask-below={askBelow || undefined} onpointerdown={() => { openAtPress = opened; }} onclick={closeOrOpen}>
   <div class="c2-rest-row">
-    <span class="c2-rest-status" aria-hidden={opened || undefined}>
+    <span class="c2-rest-status">
       <!-- The shared system line, unchanged: the mark and words start at the column's edge, exactly as the working line does in the opened conversation. -->
       <SystemLine mark={live ? "spinner" : "dot"} data-conversation-rest-line="">{words}{#if status.clock !== null}{status.kind === "working" ? " for " : " · "}<span data-conversation-rest-clock>{status.clock}</span>{/if}</SystemLine>
     </span>
@@ -64,6 +66,9 @@
       <svg class="c2-rest-control-arrow" viewBox="0 0 16 16" aria-hidden="true" data-conversation-open-arrow><path d="m4 10 4-4 4 4" /></svg>
     </button>
   </div>
+  {#if !opened && status.kind === "working" && status.failure}
+    <SystemLine mark="failure" role="alert">{status.failure}</SystemLine>
+  {/if}
   {#if !opened && !askBelow && preview}<span class="c2-rest-preview" data-conversation-unread-preview>{preview}</span>{/if}
 </div>
 
@@ -78,8 +83,7 @@
   .c2-rest:not(.c2-rest--opened)::before { content:""; position:absolute; left:0; right:0; bottom:100%; height:var(--cv-s5);
     background:linear-gradient(to bottom, transparent, var(--cv-canvas)); pointer-events:none; }
   .c2-rest-row { display:flex; align-items:center; gap:var(--cv-s2); min-width:0; min-height:40px; }
-  .c2-rest-status { flex:1 1 auto; min-width:0; display:flex; transition:opacity var(--cv-dur-fast) var(--cv-ease-out); }
-  .c2-rest--opened .c2-rest-status { opacity:0; pointer-events:none; }
+  .c2-rest-status { flex:1 1 auto; min-width:0; display:flex; }
   .c2-rest-notices { flex:none; display:inline-flex; align-items:center; gap:var(--cv-s2); }
   .c2-rest-lens { flex:none; display:flex; align-items:center; gap:var(--cv-s2); animation:c2-rest-arrive var(--cv-dur-fast) var(--cv-ease-out); }
   @keyframes c2-rest-arrive { from { opacity:0; transform:translateX(8px); } }
@@ -87,10 +91,10 @@
      preview starts 8 under the status words, and ends 8 over the composer. */
   .c2-rest:has(> .c2-rest-preview) { gap:0; }
   .c2-rest:has(> .c2-rest-preview) .c2-rest-row { min-height:36px; }
-  /* Open and Close are a quiet text control: no fill and no edge at rest, a fill on hover.
+  /* Open and Close are a quiet text control: no fill and no edge at rest, pink on hover.
      Its label keeps one width, so the control does not move when it changes. */
   .c2-rest-control { flex:none; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px 0 14px;
-    border:0; border-radius:999px; background:transparent; color:#d0d0d0; cursor:pointer;
+    border:0; border-radius:999px; background:transparent; color:var(--cv-system-action-ink); cursor:pointer;
     font:var(--cv-weight-label) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font);
     transition:color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out); }
   .c2-rest-control-label { min-width:36px; }
@@ -101,10 +105,10 @@
      anywhere (dock.ts marks it), the open row away from Focus / Full. */
   .c2-rest:not(.c2-rest--opened):hover .c2-rest-control, .c2-rest--opened:hover:not(:has(.c2-rest-lens:hover)) .c2-rest-control,
   :global([data-conversation-dock-hover]:not([data-conversation-dock-state="opened"])) .c2-rest-control, .c2-rest-control:hover, .c2-rest-control:focus-visible {
-    color:var(--cv-ink); background-color:var(--cv-control); }
+    color:var(--control-lit-ink); background-color:var(--control-open-fill-hover); }
   .c2-rest-control:focus-visible { outline:var(--cv-focus-width) solid var(--cv-accent); outline-offset:var(--cv-focus-offset); }
   /* The unread message keeps the prose measure, never the pane's width. */
   .c2-rest-preview { max-width:var(--page-prose-measure); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; line-clamp:3; overflow:hidden;
     white-space:normal; color:var(--cv-t2); font:var(--cv-weight-body) var(--cv-type-ui)/var(--cv-leading-ui) var(--cv-font); }
-  @media (prefers-reduced-motion: reduce) { .c2-rest-lens { animation:none; } .c2-rest-status, .c2-rest-control-arrow { transition:none; } }
+  @media (prefers-reduced-motion: reduce) { .c2-rest-lens { animation:none; } .c2-rest-control-arrow { transition:none; } }
 </style>

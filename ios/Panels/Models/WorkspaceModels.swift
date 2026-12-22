@@ -60,7 +60,7 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     let id: String
     let title: String
     let workerType: String?
-    let stage: String
+    var stage: String
     let ticketStatus: String
     /// Where the server placed the Ticket.
     var group: String?
@@ -75,8 +75,8 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     let managerTitle: String?
     let awaitingReply: Bool
     let awaitingAnswer: Bool
-    let awaitingApproval: Bool
-    let awaitingAgentApproval: Bool
+    var awaitingApproval: Bool
+    var awaitingAgentApproval: Bool
     let assigned: Bool
     var agentState: String
     var conversationSignal: ConversationSignal?
@@ -84,6 +84,9 @@ struct TicketSummary: Codable, Identifiable, Sendable {
 }
 /// A detail read's worker row whose working and unread marks the navigation view keeps current.
 protocol LiveMarkedWorker {
+    var stage: String { get set }
+    var awaitingApproval: Bool { get set }
+    var awaitingAgentApproval: Bool { get set }
     var id: String { get }
     var group: String? { get set }
     var agentState: String { get set }
@@ -157,9 +160,24 @@ enum TicketMachine {
         default: true
         }
     }
-    static func conversationActivityUnknown(_ locale: String?, owner: ConversationOwner, health: ExecutorHealth?) -> Bool {
+    static func conversationActivityUnknown(_ locale: String?, owner: ConversationOwner, health: @autoclosure () -> ExecutorHealth?) -> Bool {
         guard case .ticket = owner else { return false }
-        return activityUnknown(locale, health: health)
+        return activityUnknown(locale, health: health())
+    }
+    enum DockActivity: Equatable { case known, unknown, notReadYet }
+    /// What the conversation dock may say about activity. "Unknown" is only for a failed
+    /// read, a machine out of contact, or a status still missing when the wait has ended.
+    /// A status or machine the phone has not read yet leaves the line blank.
+    static func dockActivity(owner: ConversationOwner, statusCurrent: Bool, readFailed: Bool,
+                             locale: String?, health: ExecutorHealth?, waitEnded: Bool) -> DockActivity {
+        if readFailed { return .unknown }
+        var waiting = !statusCurrent
+        if case .ticket = owner {
+            if locale == nil || (isExternal(locale) && health == nil) { waiting = true }
+            else if activityUnknown(locale, health: health) { return .unknown }
+        }
+        if waiting { return waitEnded ? .unknown : .notReadYet }
+        return .known
     }
     static func unknownActivityText(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {
         if let machineId, let machine = machines.first(where: { $0.machineId == machineId }) {

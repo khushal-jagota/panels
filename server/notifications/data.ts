@@ -17,6 +17,7 @@ import {
   notification_preference_is_valid,
 } from './contracts.ts';
 import {
+  agent_attention_flags,
   conversation_attention,
   keep_attention_checkpoint,
   NOTHING_WAITING,
@@ -65,11 +66,9 @@ export function set_preference(
 }
 export function seed_shipped_notification_preferences(sql: TransactionSql): void {
   if (sql.get('SELECT 1 FROM notification_preferences LIMIT 1')) return;
-  const historical = !!sql.get("SELECT 1 FROM sqlite_master WHERE name='sprint_items'");
   sql.run(
     `INSERT INTO notification_preferences(subject_key,notification_type,enabled,updated_at)
-    VALUES (?,'errored',0,0)`,
-    [historical ? 'sprint_item_supervisors' : 'managers'],
+    VALUES ('managers','errored',0,0)`,
   );
 }
 export function get_or_create_web_push_identity(sql: TransactionSql, now: number): WebPushIdentity {
@@ -104,16 +103,24 @@ export function read_web_push_identity(sql: ReadSql): WebPushIdentity {
 }
 export function register_subscription(
   sql: TransactionSql,
-  options: { endpoint: string; p256dh: string; auth: string; now: number },
+  options: {
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    /** The browser that subscribed, so Remove can delete its subscription. */
+    client_device_id?: string | null;
+    now: number;
+  },
 ): PushSubscription {
-  const { endpoint, p256dh, auth, now } = options;
+  const { endpoint, p256dh, auth, client_device_id, now } = options;
   const id = createHash('sha256').update(endpoint).digest('hex').slice(0, 24);
   sql.run(
     `INSERT INTO notification_push_subscriptions
-    (subscription_id,endpoint,p256dh,auth,created_at,updated_at,disabled_at)
-    VALUES (?,?,?,?,?,?,NULL) ON CONFLICT(endpoint) DO UPDATE SET
-    p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at,disabled_at=NULL`,
-    [id, endpoint, p256dh, auth, now, now],
+    (subscription_id,endpoint,p256dh,auth,created_at,updated_at,disabled_at,client_device_id)
+    VALUES (?,?,?,?,?,?,NULL,?) ON CONFLICT(endpoint) DO UPDATE SET
+    p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at,disabled_at=NULL,
+    client_device_id=COALESCE(excluded.client_device_id,client_device_id)`,
+    [id, endpoint, p256dh, auth, now, now, client_device_id ?? null],
   );
   return sql.get<PushSubscription>(
     'SELECT subscription_id,endpoint,p256dh,auth FROM notification_push_subscriptions WHERE endpoint=?',
@@ -188,11 +195,12 @@ export function reconcile_attention(sql: TransactionSql): void {
      WHERE a.agent_key='chief_of_staff' OR i.id IS NOT NULL ORDER BY a.agent_key`,
   )) {
     const conversation = conversations.get(row.conversation_id ?? '') ?? NOTHING_WAITING;
-    for (const [notification_type, active] of [
-      ['awaiting_reply', conversation.unread_message],
-      ['awaiting_answer', conversation.pending_ask],
-      ['errored', conversation.errored],
-    ] as const)
+    for (const [notification_type, active] of agent_attention_flags(
+      sql,
+      row.agent_key,
+      row.conversation_id,
+      conversation,
+    ))
       desired.push({
         subject_kind: row.item_id ? 'manager' : 'agent',
         subject_id: row.item_id ?? row.agent_key,
@@ -236,7 +244,7 @@ export function queue_deliveries(
       throw new Error(`unknown notification subject: ${edge.subject_kind}/${edge.subject_id}`);
     const label =
       subject.kind === 'chief'
-        ? 'Chief of Staff'
+        ? 'The Boss'
         : sql.get<{ title: string }>(
             `SELECT title FROM ${subject.kind === 'ticket' ? 'tickets' : 'managers'} WHERE id=?`,
             [subject.id],

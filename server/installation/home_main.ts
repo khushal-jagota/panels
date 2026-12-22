@@ -39,7 +39,7 @@ export async function home_main(): Promise<number> {
       deadline: null,
     });
     const address = await install_home(request, deps);
-    console.log(`Installed Panels at ${request.root}. Open ${address} on this machine.`);
+    console.log(`Installed Regular Staff at ${request.root}. Open ${address} on this machine.`);
     if (request.skip_command_link) {
       console.log(`Use this home's command: ${join(request.root, 'app/bin/panels')}`);
     } else {

@@ -27,9 +27,11 @@ export interface MachineHostLoop extends MachineOwnedService {
   start(): void;
 }
 export interface MachineHostUpdates extends MachineHostLoop {
+  start(on_selected?: () => void): void;
   offer(update: MacUpdateCheck): void;
 }
 export interface MachineInvocation {
+  readonly backend_launch_guard?: import('../runner/backend_launch_guard.ts').BackendLaunchGuard;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;

@@ -13,7 +13,9 @@ export interface WorkspaceSafetyInspection {
 }
 export interface WorkspaceState {
   readonly ticket_id: string;
-  readonly ended_at: number | null;
+  readonly done_at: number | null;
+  /** Only the private cache is eligible while a Ticket is backlogged. */
+  readonly is_backlogged?: boolean;
   readonly deleted: boolean;
 }
 export interface WorkspaceIdentity {
@@ -38,8 +40,14 @@ export interface WorkspaceOptions {
   admit_path?: (path: string) => string;
   /** Cache folder for Project repository mirrors. Without it, clones use origin only. */
   mirror_root?: string;
+  /** A missing checkout had neither a recorded commit nor a branch on origin. */
+  on_fresh_copy?: (delivered: () => void) => void;
+  /** A new clone can overlap transport setup after the Ticket home is prepared. */
+  defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
+    /** A cache fill may be underway on this machine. Only the matching repository waits. */
+    readonly pending_mirror?: (url: string) => Promise<void> | undefined;
     readonly environment: Readonly<NodeJS.ProcessEnv>;
   };
   snapshot_ticket_scratch?: (ticket_id: string) => MaybePromise<readonly string[]>;
@@ -48,6 +56,7 @@ export interface WorkspaceOptions {
 export interface WorkspaceCleanupOptions extends WorkspaceOptions {
   /** Where the pass writes its report. Defaults to beside the Ticket folder. */
   report_path?: string;
+  expired_simulator_records?: readonly { ticket_id: string; udid: string }[];
   measure_size?: boolean;
   /** The machine's npm dependency cache. Cleanup removes its entries unused for 30 days. */
   npm_dependency_cache_root?: string;
@@ -61,21 +70,31 @@ export interface WorkspaceCleanupOptions extends WorkspaceOptions {
    * whether the change ran.
    */
   guard_in_place?: (ticket_id: string, change: () => Promise<void>) => MaybePromise<boolean>;
-  retire?: (
+  guard_retirement?: (
     path: string,
     state: WorkspaceState,
     identity: WorkspaceIdentity,
-    checkout_only: boolean,
-  ) => MaybePromise<RetirementTarget>;
+    detach: () => void,
+    inspect: () => Promise<string | null>,
+  ) => MaybePromise<string | null>;
 }
 export interface RetirementOptions extends WorkspaceOptions {
   checkout_only?: boolean;
   retired_root?: string;
   identity?: WorkspaceIdentity;
 }
-export interface WorkspaceMarker extends WorkspaceIdentity {
+export interface CheckoutHeads {
+  branch: string;
+  revision: string;
+  tips: string[];
+}
+export interface RecoveredMove {
   recovered_published_revision?: string;
+  recovered_published_branch?: string;
+}
+export interface WorkspaceMarker extends WorkspaceIdentity, RecoveredMove {
   checkout_kind?: 'clone';
+  fresh_copy_notice?: boolean;
   temporary?: string;
   ticket_id: string;
   repository?: string | null;
@@ -84,8 +103,15 @@ export interface WorkspaceMarker extends WorkspaceIdentity {
   preparing?: boolean;
   initial_commit?: string | null;
 }
-export interface RetirementRecord extends WorkspaceState, WorkspaceIdentity {
+export interface DirectoryIdentity {
+  readonly dev: number;
+  readonly ino: number;
+}
+export interface RetirementRecord extends WorkspaceIdentity {
+  readonly ticket_id: string;
   checkout_only?: boolean;
+  /** A detached build cache has no checkout, scratch, or logs to recover. */
+  build_cache?: DirectoryIdentity;
   source: string;
   target: string;
   scratch_names: readonly string[];

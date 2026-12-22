@@ -41,6 +41,7 @@ export interface StageDefinition {
   readonly instructions: string;
   /** Present on a command stage, and only there. */
   readonly command?: CommandStageDeclaration;
+  readonly review_questions?: readonly string[];
 }
 export interface FieldDefinition {
   readonly id: string;

@@ -60,7 +60,7 @@
           {#if stage.ownership_mode === 'command'}
             <span class="workflow-finish" data-workflow-command>Command</span>
           {:else if !stage.is_terminal}
-            <label class="workflow-stage-owner">Who does it<select value={stage.ownership_mode ?? 'worker'} onchange={event => updateStage(index, { ownership_mode: event.currentTarget.value as StageOwnershipMode })} {disabled}><option value="agent">Agent</option><option value="paired">Paired</option></select></label>
+            <label class="workflow-stage-owner">Stage ownership<select value={stage.ownership_mode ?? 'worker'} onchange={event => updateStage(index, { ownership_mode: event.currentTarget.value as StageOwnershipMode })} {disabled}><option value="worker">Staff owned</option><option value="user">Paired</option></select></label>
           {:else}<span class="workflow-finish">Complete</span>{/if}
         </div>
         {#if !stage.is_terminal}
@@ -69,7 +69,8 @@
             {#if stage.command}
               <div class="workflow-command">Panels runs this in the worktree, with a limit of {stage.command.time_limit_seconds} seconds{stage.command.safe_to_rerun ? '. Safe to rerun' : ''}.<pre>{stage.command.text}</pre></div>
             {/if}
-            <label>Instructions<textarea value={stage.instructions ?? ''} oninput={event => updateStage(index, { instructions: event.currentTarget.value })} {disabled} rows="3" placeholder="What do you want from this stage?"></textarea></label>
+            <label>Instructions<textarea value={stage.instructions ?? ''} oninput={event => updateStage(index, { instructions: event.currentTarget.value })} {disabled} rows="3" placeholder="What must this stage produce?"></textarea></label>
+            <label>Review questions<textarea value={stage.review_questions?.join('\n') ?? ''} oninput={event => updateStage(index, { review_questions: event.currentTarget.value.split('\n') })} {disabled} rows="2" placeholder="One question per line"></textarea></label>
             {#if stage.id !== 'needs_brief'}
               <div class="workflow-stage-actions">
                 <button type="button" disabled={disabled || index === 0 || value.stages[index - 1]?.id === 'needs_brief'} onclick={() => move(index, -1)} aria-label={`Move ${stage.label} up`}>↑ Move up</button>

@@ -3,6 +3,7 @@
  * wrong rule hides an action, claims a finished update, or misses a device that must update.
  */
 import { expect, test } from 'vitest';
+import { installed_update_labels } from '../../release/testing/installed_update_labels.ts';
 import { update_card } from './card.ts';
 import type { MachineUpdateState, UpdateCardFacts } from '../view_contracts.d.ts';
 
@@ -128,9 +129,9 @@ test('an offer describes each finished machine by the offer, and keeps an unfini
 
 test('the impact names stopped agents for an offer, a running update, and a retry', () => {
   const interruption = { stops_agents: true, agents: ['Release proof'], machine_ids: ['desk'] };
-  const stops = { sentence: 'This update stops your agents', agents: ['Release proof'] };
+  const stops = { sentence: 'This update stops active work', agents: ['Release proof'] };
   expect(at('available', { interruption }).impact).toEqual(stops);
-  expect(at('available').impact).toEqual({ sentence: 'Your agents keep running', agents: [] });
+  expect(at('available').impact).toEqual({ sentence: 'Work continues', agents: [] });
   const running = { ...attempt, state: 'failed' as const, interruption };
   expect(at('updating', { attempt: running }).impact).toEqual(stops);
   expect(at('failed', { attempt: running, allowed_actions: ['retry'] }).impact).toEqual(stops);
@@ -187,6 +188,27 @@ test('keeps old card fields readable and only promises restoration after the pre
     previous_version_available: true,
   });
   expect(restored).toMatchObject({ title: "Update didn't install", machines: [], warnings: [] });
+  const copy = restored.experience!.copy;
+  const current = copy.failed;
+  const previous = {
+    ...current,
+    title: "The update didn't install",
+    restored: 'Panels is back on the version you had.',
+    not_restored: undefined,
+  };
+  expect(installed_update_labels({ ...copy, failed: previous })).toEqual({
+    install: 'Update',
+    dialog: "The update didn't install",
+    heading: "The update didn't install",
+  });
+  expect(installed_update_labels(copy)).toEqual({
+    install: 'Update Regular Staff',
+    dialog: 'Not updated.',
+    heading: 'Not updated. Regular Staff is back as it was.',
+  });
+  expect(() =>
+    installed_update_labels({ ...copy, failed: { ...previous, title: current.title } }),
+  ).toThrow();
   for (const facts of [
     { ...running, app_sha: failed.to_sha },
     { ...running, writes_admitted: false },

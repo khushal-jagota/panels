@@ -5,6 +5,7 @@ import {
   BackgroundTaskEnded,
   BackgroundTaskStarted,
   ComposerCatalogReported,
+  NativeTimersReported,
   SystemNoticeReported,
   PermissionAskRaised,
   TurnEnded,
@@ -22,6 +23,7 @@ import type {
 } from '../backends/contracts.ts';
 import { new_running_turn } from './delivery.ts';
 import {
+  PermissionAskedEventPayload,
   AgentTurnStartedEventPayload,
   BackgroundTaskStartedEventPayload,
   BackgroundTaskEndedEventPayload,
@@ -33,7 +35,7 @@ import { interpret_backend_event, is_late_turn_event } from '../logic/backend_ev
 import type { InterpretedBackendEvent } from '../logic/backend_events.ts';
 import type { AcceptedRecordEvent, RecordCommitParticipant } from '../record/contracts.ts';
 import type { JsonObject } from '../../executor/wire.generated.ts';
-import type { RuntimeMutation, CoreBackendEventSink } from './contracts.ts';
+import type { Message, RuntimeMutation, CoreBackendEventSink } from './contracts.ts';
 import { field_mutation, RemoteEventPrediction } from './save_attempt.ts';
 import { acquire_after_steers } from './synchronization.ts';
 import {
@@ -50,9 +52,15 @@ import {
   STANDARD_ERROR_TAIL_MAXIMUM_CHARACTERS,
   MODEL_THINKING_PULSE_INTERVAL_SECONDS,
 } from './configuration.ts';
-import { tell_agent_about_lost_background_tasks } from './maintenance.ts';
+import { save_task_notice } from '../record/held_prompts.ts';
+import {
+  task_completion_notice,
+  tell_agent_about_lost_background_tasks,
+  TIMER_RUN_STOPPED_NOTICE,
+} from './maintenance.ts';
 import { randomUUID } from 'node:crypto';
 import { observe_promise } from '../../core/promise_observer.ts';
+import * as answers from './answers.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import type { ConversationLiveTailFrame } from '../events.ts';
 import { AgentMessageDeltaFrame, ToolCallProgressFrame, ModelThinkingFrame } from '../events.ts';
@@ -127,6 +135,7 @@ export async function take_backend_event_with_receipt(
   let applied = false;
   let broken_child: BackendChild | null = null;
   let lost_background_tasks: readonly string[] = [];
+  let dangerous_mode_answer: { ask_id: string; option_id: string } | null = null;
   const background_task_news =
     event instanceof BackgroundTaskStarted ||
     event instanceof BackgroundTaskEnded ||
@@ -134,18 +143,30 @@ export async function take_backend_event_with_receipt(
   try {
     if (host.shutting_down || options.signal?.aborted) return accepted;
     if (event instanceof AgentTurnStarted) {
-      const can_start =
+      const current_child =
         token === null &&
+        !state.being_killed &&
+        !state.dispatch_blocked &&
+        state.interrupted_session === null &&
+        (options.expected_sink === undefined || state.child_event_sink === options.expected_sink);
+      const can_start =
+        current_child &&
         state.phase === 'idle' &&
         state.running_turn === null &&
-        state.reserved_turn === null &&
-        !state.being_killed &&
-        !state.child_is_quarantined &&
-        (options.expected_sink === undefined || state.child_event_sink === options.expected_sink);
+        state.reserved_turn === null;
       let started: TurnToken | null = null;
+      let timer_run_stopped_by_other_turn = false;
       const result = await host.persist(state, () =>
         host.options.store.commit_backend_event<JsonObject>((tx) => {
-          if (!can_start) return { result: { applied: false, turn: null }, written: [] };
+          // A timer turn is Panels-permitted work, so the Ticket rule applies to it.
+          const rule_refuses_timer =
+            event.native_timer &&
+            host.options.store.native_timer_turn_refusal(tx, state.record.conversation_id) !== null;
+          // The driver stops a refused timer run. Only another turn stood in its way.
+          timer_run_stopped_by_other_turn =
+            event.native_timer && current_child && !can_start && !rule_refuses_timer;
+          if (!can_start || rule_refuses_timer)
+            return { result: { applied: false, turn: null }, written: [] };
           const number = host.options.store.reserve_turn_number_in_transaction(
             tx,
             state.record.conversation_id,
@@ -192,12 +213,15 @@ export async function take_backend_event_with_receipt(
         host.options.publish_status_changed?.(state.record.conversation_id);
         host.options.emit_change?.();
       }
+      if (result.taken && timer_run_stopped_by_other_turn)
+        host.agent_notices.enqueue(state, 'native-timer-stopped', TIMER_RUN_STOPPED_NOTICE);
       return result;
     }
     const running = state.running_turn;
     const session =
       token === null &&
       (background_task_news ||
+        event instanceof NativeTimersReported ||
         event instanceof VendorSessionCursorRebound ||
         event instanceof ComposerCatalogReported ||
         event instanceof SystemNoticeReported);
@@ -227,8 +251,9 @@ export async function take_backend_event_with_receipt(
             event,
             running,
             event instanceof TurnEnded
-              ? host.options.store.lifecycle_facts(state.record.conversation_id)
+              ? host.options.store.open_requests(state.record.conversation_id)
               : [],
+            event instanceof PermissionAskRaised && (host.options.dangerous_mode?.() ?? false),
           )
         : {
             payloads: [],
@@ -242,11 +267,7 @@ export async function take_backend_event_with_receipt(
       (event instanceof PermissionAskRaised || event instanceof UserInputRequested)
     ) {
       const identity = interpreted.lifecycle[0].identity;
-      if (
-        host.options.store
-          .lifecycle_facts(state.record.conversation_id)
-          .some((fact) => fact.kind === K.request && fact.identity === identity)
-      ) {
+      if (host.options.store.has_request(state.record.conversation_id, identity)) {
         live = false;
         interpreted = {
           payloads: [],
@@ -282,6 +303,8 @@ export async function take_backend_event_with_receipt(
     }
     const prediction = new RemoteEventPrediction(mutations);
     let ended_task_description: string | null = null;
+    let notice: Message | undefined;
+    let notice_index = -1;
     const compaction_confirmed =
       interpreted.compacted ||
       (event instanceof TurnEnded && running?.compaction_confirmed === true);
@@ -330,8 +353,37 @@ export async function take_backend_event_with_receipt(
                   tx,
                   conversation_id,
                   event.task_id,
+                  event.run_id,
                 );
+              const entry = host.options.backend_registry.get(state.record.backend_key);
+              const driver = entry?.kind === 'live' ? entry.instance : entry?.driver;
+              if (
+                ended_task_description !== null &&
+                !state.restart_retired &&
+                !state.being_killed &&
+                BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status) &&
+                driver?.capabilities.turns.wakesOnBackgroundCompletion === false
+              ) {
+                // The drain removes its batch under this same lock before it starts delivery.
+                notice_index = state.held_prompts.findIndex(
+                  (held) => held.internal_task_notice && !held.delivery_uncertain,
+                );
+                notice = task_completion_notice(
+                  host,
+                  state,
+                  event,
+                  ended_task_description,
+                  state.held_prompts[notice_index],
+                );
+                if (!save_task_notice(tx, conversation_id, notice, notice_index >= 0))
+                  notice = undefined;
+              }
+            } else if (live && event instanceof NativeTimersReported) {
+              if (event.timers_can_fire)
+                host.options.store.reserve_native_timer_slot_in_transaction(tx, conversation_id);
+              else host.options.store.release_native_timer_slot_in_transaction(tx, conversation_id);
             } else if (live && event instanceof BackendStreamEnded) {
+              host.options.store.release_native_timer_slot_in_transaction(tx, conversation_id);
               lost_background_tasks = [
                 ...(agent_acted
                   ? []
@@ -373,6 +425,9 @@ export async function take_backend_event_with_receipt(
     accepted = result;
     if (!result.taken) return result;
     applied = true;
+    const asked = interpreted.payloads[0];
+    if (asked instanceof PermissionAskedEventPayload && asked.dangerous_mode_option_id !== null)
+      dangerous_mode_answer = { ask_id: asked.ask_id, option_id: asked.dangerous_mode_option_id };
     if (agent_acted) state.background_tasks_stopped_since_the_agent_last_acted.clear();
     host.note_written(state, result.written);
     if (
@@ -396,18 +451,18 @@ export async function take_backend_event_with_receipt(
         composer_catalog: event.composer_catalog,
       });
     } else if (live && background_task_news) {
-      if (event instanceof BackgroundTaskEnded) {
-        if (
-          ended_task_description !== null &&
-          BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status) &&
-          !host.options.backend_registry.require_live(state.record.backend_key).capabilities.turns
-            .wakesOnBackgroundCompletion
-        )
-          host.background_task_notices.enqueue(state, [ended_task_description], true);
-        if (
-          ended_task_description !== null &&
-          !BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status)
-        ) {
+      if (event instanceof BackgroundTaskEnded && ended_task_description !== null) {
+        if (event.task_status === 'timed_out') {
+          host.agent_notices.enqueue(
+            state,
+            'background-timeout',
+            `Your background command "${ended_task_description}" timed out. Panels stopped it after six hours without reported progress. Check its output before you retry.`,
+          );
+        } else if (notice) {
+          if (notice_index < 0) state.held_prompts.push(notice);
+          else state.held_prompts[notice_index] = notice;
+          drain = state.phase === 'idle';
+        } else if (!BACKGROUND_TASK_ENDINGS_OF_THEIR_OWN.has(event.task_status)) {
           state.background_tasks_stopped_since_the_agent_last_acted.set(
             event.task_id,
             ended_task_description,
@@ -446,8 +501,26 @@ export async function take_backend_event_with_receipt(
     if (broken_child !== null) retire_broken_local_child(host, state, broken_child);
   }
   if (applied) tell_agent_about_lost_background_tasks(host, state, lost_background_tasks);
+  if (dangerous_mode_answer !== null) answer_by_dangerous_mode(host, state, dangerous_mode_answer);
   if (drain) host.schedule_drain(state);
   return accepted;
+}
+
+/** The ask was recorded with Dangerous mode's choice. Answer it after this event's lease. */
+function answer_by_dangerous_mode(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  answer: { ask_id: string; option_id: string },
+): void {
+  const conversation_id = state.record.conversation_id;
+  void answers
+    .answer_by_dangerous_mode(host, conversation_id, answer.ask_id, answer.option_id)
+    .catch((error: unknown) =>
+      console.error(
+        `dangerous mode release failed conversation_id=${conversation_id} ask_id=${answer.ask_id}`,
+        error,
+      ),
+    );
 }
 
 /** Rule 4: a broken local child takes no further prompt. Hold new work until it is stopped.
@@ -496,7 +569,8 @@ export function make_sink(
   const generation = randomUUID().replaceAll('-', '');
   const sink: CoreBackendEventSink = {
     generation,
-    start_agent_turn: (reason, cancellation) => {
+    admits_native_timers: () => true,
+    start_agent_turn: (reason, cancellation, options) => {
       const signal =
         cancellation === undefined
           ? host.shutdown_signal
@@ -514,7 +588,7 @@ export function make_sink(
             host,
             state,
             null,
-            new AgentTurnStarted({ reason }),
+            new AgentTurnStarted({ reason, native_timer: options?.native_timer === true }),
             { expected_sink: sink, signal },
           );
           result.resolve(

@@ -21,7 +21,8 @@ from urllib.parse import parse_qs, urlparse
 import live_socket_stub
 
 ROOT = Path(__file__).resolve().parents[2]
-DESIGN_REVIEW = os.environ.get("PANELS_DESIGN_REVIEW") == "1"
+APPROVAL_FEEDBACK = os.environ.get("PANELS_APPROVAL_FEEDBACK") == "1"
+DESIGN_REVIEW = APPROVAL_FEEDBACK or os.environ.get("PANELS_DESIGN_REVIEW") == "1"
 ARTIFACT_LINKS_PROOF = os.environ.get("PANELS_ARTIFACT_LINKS_PROOF") == "1"
 REVIEW_COMPLETION = os.environ.get("PANELS_REVIEW_COMPLETION") == "1"
 REACHABILITY_SMOKE = os.environ.get("PANELS_REACHABILITY_SMOKE") == "1"
@@ -51,11 +52,17 @@ REVIEW_QUEUE = os.environ.get("PANELS_REVIEW_QUEUE") == "1"
 REVIEW_LONG = os.environ.get("PANELS_REVIEW_LONG") == "1"
 # The docks under an opened artifact, and the one Markdown display, for the one-off walk:
 # a proposal and a message that link artifacts, and a long conversation with block Markdown.
-ARTIFACT_DOCK_SMOKE = os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
+ARTIFACT_DOCK_SMOKE = APPROVAL_FEEDBACK or os.environ.get("PANELS_ARTIFACT_DOCK_SMOKE") == "1"
 FADE_REVIEW = os.environ.get("PANELS_FADE_REVIEW") == "1"
+# The permanent split-cards walk changes its fixture, so it runs alone on a fresh stub.
+# Selecting it alone turns on its split gate and the Review message fixture.
+REVIEW_SPLIT = (
+    os.environ.get("PANELS_REVIEW_SPLIT") == "1"
+    or os.environ.get("PANELS_OFFLINE_TEST") == "ReviewMessagesTests/testSplitCardsSkipAndReturn"
+)
 REVIEW_MESSAGES = (
     os.environ.get("PANELS_REVIEW_MESSAGES") == "1" or PAGES_SMOKE or REPLACEMENT_SMOKE or REVIEW_QUEUE
-    or ARTIFACT_DOCK_SMOKE or REVIEW_LONG
+    or ARTIFACT_DOCK_SMOKE or REVIEW_LONG or REVIEW_SPLIT
 )
 DOCK_MARKDOWN = (
     "## Evidence table\n\n"
@@ -198,6 +205,8 @@ def main() -> int:
             ticket.update(
                 worker_type="coding", workflow=workflow, stage="needs_what_changes",
                 ceiling="needs_what_changes", manager_id=None,
+                stage_reviewers=dict(needs_what_changes=ticket["ceiling_holder"],
+                                     needs_implementation=None, needs_consequences=ticket["manager"]),
                 title="Match the iPhone app to the web",
                 recap=(
                     "The approved design brings the web sidebar cards, focused work and one "
@@ -436,6 +445,9 @@ def main() -> int:
         asks={},
         ask_answers=[],
     )
+    review_read_armed = threading.Event()
+    review_read_held = threading.Event()
+    review_read_release = threading.Event()
     if UPDATES_SMOKE:
         state.update(slow=False, update_phase="offer", update_retry_count=0, update_reads=0)
 
@@ -581,6 +593,43 @@ def main() -> int:
             "\n\n[Ticket notes](/files/tickets/t_8rmd1ebk/artifacts/ticket-notes.md)"
         )
     lock = threading.RLock()
+
+    approval_gates: dict[str, dict[str, Any]] = {}
+    approval_checkpoints: list[dict[str, Any]] = []
+    approval_requests: list[dict[str, Any]] = []
+    approval_template = copy.deepcopy(tickets.get("offline-1")) if APPROVAL_FEEDBACK else None
+    approval_revision = 10
+
+    def approval_checkpoint(name: str) -> int:
+        nonlocal approval_revision
+        with lock:
+            gate = approval_gates.get(name)
+            if not gate:
+                return 200
+            gate["held"] = True
+            checkpoint: dict[str, Any] = {"point": name}
+            if gate["replace_proposal"]:
+                ticket = tickets["offline-1"]
+                proposal = ticket["pending_proposal"]
+                approval_revision += 1
+                checkpoint.update(proposal_id=proposal["proposal_id"], replacement_proposal_id=approval_revision)
+                ticket["proof_revision"] = approval_revision
+                proposal.update(proposal_id=approval_revision, created_at=approval_revision, body="Replacement proposal.")
+        if gate["replace_proposal"]:
+            # Publish through the existing one-second navigation stream. The fixture owns
+            # this hold because the approval spinner can block XCTest's tap from returning.
+            time.sleep(2)
+            status = 200
+        elif gate["release"].wait(42):
+            status = 507 if gate["fail"] else 200
+        else:
+            status = 504
+        with lock:
+            gate["held"] = False
+            approval_checkpoints.append(dict(checkpoint, status=status))
+            if gate["replace_proposal"]:
+                del approval_gates[name]
+        return status
 
     def native_control_allowed() -> bool:
         if not server_only:
@@ -1156,9 +1205,7 @@ def main() -> int:
                                 waiting_since=min(item["waiting_since"] for item in held),
                                 skipped=all(item["skipped"] for item in held), skip_mark=combined,
                                 message=unread, ask=question))
-        return dict(available=True, installation_id="fixture",
-                    running_worker_count=7 if REVIEW_COMPLETION else 4 if REVIEW_QUEUE else 0,
-                    counts=counts, entries=entries)
+        return dict(available=True, installation_id="fixture", counts=counts, entries=entries)
 
     def view_snapshot(request: dict[str, Any]) -> dict[str, Any]:
         """The server's scoped view for this fixture: owners, rail windows, counts."""
@@ -1403,6 +1450,8 @@ def main() -> int:
                 "message_attempts": state["message_attempts"],
                 "refused_messages": state["refused_messages"],
                 "decision_posts": state["decision_posts"],
+                "approval_checkpoints": approval_checkpoints,
+                "approval_requests": approval_requests,
                 "decision_receipt_reads": state["decision_receipt_reads"],
                 "reads": state["reads"],
                 "read_attempts": state["read_attempts"],
@@ -1443,6 +1492,54 @@ def main() -> int:
                 return
             if path.startswith("/proof/"):
                 name = path.removeprefix("/proof/")
+                if APPROVAL_FEEDBACK and name.startswith("approval/"):
+                    nonlocal approval_revision
+                    action, key = name.removeprefix("approval/").split("/", 1)
+                    if action == "checkpoint":
+                        self.respond({}, approval_checkpoint(key))
+                        return
+                    with lock:
+                        if action == "arm":
+                            replace_proposal = key == "replacement"
+                            point = "draft" if replace_proposal else key
+                            approval_gates[point] = dict(release=threading.Event(), held=False, fail=False,
+                                                         replace_proposal=replace_proposal)
+                        elif action in ("release", "fail"):
+                            if not approval_gates.get(key, {}).get("held"):
+                                self.respond({"error": f"{key} is not held"}, 409)
+                                return
+                            gate = approval_gates.pop(key)
+                            gate["fail"] = action == "fail"
+                            gate["release"].set()
+                        elif action == "held":
+                            self.respond({"held": bool(approval_gates.get(key, {}).get("held"))})
+                            return
+                        elif action == "card":
+                            approval_revision += 1
+                            ticket = copy.deepcopy(approval_template)
+                            final = key in ("final", "artifact")
+                            stage = "needs_consequences" if final else "needs_what_changes"
+                            field = "consequences" if final else "what_changes"
+                            ticket.update(title=f"Approval proof {key}", stage=stage, ceiling=stage,
+                                          proof_revision=approval_revision, ticket_status="awaiting_approval",
+                                          ceiling_holder=dict(kind="owner", id="owner"))
+                            if final:
+                                ticket["stage_reviewers"] = {stage: ticket["ceiling_holder"]}
+                            ticket["pending_proposal"].update(field=field, proposal_id=approval_revision,
+                                created_at=approval_revision, body=(
+                                    approval_template["pending_proposal"]["body"] if key == "artifact"
+                                    else f"Displayed proposal {key}."
+                                ))
+                            tickets.clear()
+                            tickets["offline-1"] = ticket
+                            state.update(slow=False, read_through=3, historical_read=True)
+                            self.respond({"proposal_id": approval_revision})
+                            return
+                        else:
+                            self.respond({}, 400)
+                            return
+                    self.respond({})
+                    return
                 if MACHINE_NAMES_SMOKE and name == "machine-name/rename":
                     with lock:
                         state["machine_name"] = "Studio"
@@ -1622,7 +1719,16 @@ def main() -> int:
                             state["refuse_recap"] = True
                     self.respond({})
                     return
-                if name.startswith("review-owner/"):
+                if REVIEW_MESSAGES and name == "arm-review-read":
+                    # Let the next reply land normally while the unread fetch waits.
+                    state["refused"] = True
+                    review_read_armed.set()
+                elif REVIEW_MESSAGES and name == "review-read-status":
+                    self.respond({"held": review_read_held.is_set() and not review_read_release.is_set()})
+                    return
+                elif REVIEW_MESSAGES and name == "release-review-read":
+                    review_read_release.set()
+                elif name.startswith("review-owner/"):
                     state["review_owner"] = name.split("/")[-1]
                 elif name == "review-final":
                     # A local fixture transition clears the queue after Revisit.
@@ -2100,6 +2206,14 @@ def main() -> int:
                 return
             elif path.endswith("/events") and REVIEW_MESSAGES:
                 history = "/conversations/history/" in path
+                with lock:
+                    hold = not history and review_read_armed.is_set()
+                    if hold:
+                        review_read_armed.clear()
+                        review_read_held.set()
+                if hold:
+                    review_read_release.wait(timeout=60)
+                    review_read_held.clear()
                 entries = (
                     [(8, "Historical message")]
                     if history
@@ -2174,6 +2288,9 @@ def main() -> int:
             elif path.endswith("/manifest"):
                 value = manifest
             elif "/decision-operations/" in path:
+                if APPROVAL_FEEDBACK and approval_checkpoint("receipt") != 200:
+                    self.respond({}, 503)
+                    return
                 with lock:
                     operation = path.rsplit("/", 1)[-1]
                     reads = state["decision_receipt_reads"]
@@ -2349,6 +2466,8 @@ def main() -> int:
                     }[kind]
                     attempt = identity_of[kind]()
                     attempts[attempt] = attempts.get(attempt, 0) + 1
+                    if APPROVAL_FEEDBACK and kind == "decision":
+                        approval_requests.append(body)
                     if kind in state["drop"]:
                         state["drop"].discard(kind)
                         state["dropped"].append({"kind": kind, "id": attempt})
@@ -2541,7 +2660,7 @@ def main() -> int:
     env = os.environ.copy()
     env["TEST_RUNNER_PANELS_OFFLINE_STUB_URL"] = url
     env["TEST_RUNNER_PANELS_REVIEW_COMPLETION"] = "1" if REVIEW_COMPLETION else "0"
-    env["TEST_RUNNER_PANELS_REVIEW_SPLIT"] = os.environ.get("PANELS_REVIEW_SPLIT", "0")
+    env["TEST_RUNNER_PANELS_REVIEW_SPLIT"] = "1" if REVIEW_SPLIT else "0"
     env["TEST_RUNNER_PANELS_REVIEW_QUEUE"] = "1" if REVIEW_QUEUE else "0"
     env["TEST_RUNNER_PANELS_REVIEW_LONG"] = "1" if REVIEW_LONG else "0"
     control = None
@@ -2621,7 +2740,13 @@ def main() -> int:
                 )
                 + (
                     os.environ.get("PANELS_OFFLINE_TEST")
-                    or ("ReviewMessagesTests" if REVIEW_MESSAGES else "OfflineOperationTests")
+                    or (
+                        "ReviewMessagesTests/testSplitCardsSkipAndReturn"
+                        if REVIEW_SPLIT
+                        else "ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation"
+                        if REVIEW_MESSAGES
+                        else "OfflineOperationTests"
+                    )
                 ),
                 "test",
             ],

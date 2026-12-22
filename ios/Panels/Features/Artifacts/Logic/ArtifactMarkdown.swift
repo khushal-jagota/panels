@@ -72,6 +72,22 @@ struct ArtifactMarkdownBlock: Identifiable, Equatable {
     }
 }
 
+/// The width of each column of a Markdown table, sized the way the web sizes one. A column is
+/// never narrower than its longest word (`minimum`) and never wider than its text on one line
+/// (`natural`). When the natural widths fit, each column takes its natural width. When they do
+/// not, each column gets its minimum plus a share of the space left, in proportion to how much
+/// it can still grow. When even the minimums do not fit, the table keeps them and scrolls.
+enum MarkdownTableColumns {
+    static func widths(minimum: [Double], natural: [Double], available: Double) -> [Double] {
+        let natural = zip(minimum, natural).map { max($0, $1) }
+        let least = minimum.reduce(0, +), most = natural.reduce(0, +)
+        if available <= least { return minimum }
+        if available >= most { return natural }
+        let share = (available - least) / (most - least)
+        return zip(minimum, natural).map { $0 + ($1 - $0) * share }
+    }
+}
+
 /// One reading of a Markdown source: its blocks, each block's inline text, and the photos and
 /// videos it links. A view keeps one per source, so a redraw parses nothing again.
 struct ArtifactMarkdownDocument {
@@ -81,10 +97,11 @@ struct ArtifactMarkdownDocument {
     /// Table cells by block id, header row first.
     let tables: [Int: [[AttributedString]]]
     let media: [ArtifactTarget]
+    let files: [ConversationFileLink]
 
     init(source: String, baseURL: URL) {
         func rich(_ text: String) -> AttributedString {
-            (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace), baseURL: baseURL)) ?? AttributedString(text)
+            InlineMarkdown.render(text, baseURL: baseURL)
         }
         blocks = ArtifactMarkdownBlock.parse(source)
         var inline: [Int: AttributedString] = [:]
@@ -101,7 +118,7 @@ struct ArtifactMarkdownDocument {
         }
         self.inline = inline
         self.tables = tables
-        media = ArtifactInlineMedia.targets(in: prose, baseURL: baseURL)
+        (media, files) = ArtifactInlineMedia.targets(in: prose, baseURL: baseURL)
     }
 }
 
@@ -189,15 +206,20 @@ enum ArtifactInlineMedia {
     }
 
     /// Code and charts never reach here, so literal text cannot load a photo.
-    static func targets(in prose: [AttributedString], baseURL: URL) -> [ArtifactTarget] {
+    static func targets(in prose: [AttributedString], baseURL: URL) -> ([ArtifactTarget], [ConversationFileLink]) {
+        var files: [ConversationFileLink] = []
         var result: [ArtifactTarget] = []
         var seen = Set<String>()
         for rich in prose {
             var link: URL?
             var label = ""
             func appendLink() {
-                guard let link,
-                      let target = ArtifactTarget.from(link, baseURL: baseURL, title: label),
+                guard let link else { return }
+                if let file = ConversationFileLink(link, baseURL: baseURL, label: label) {
+                    if seen.insert(file.id).inserted { files.append(file) }
+                    return
+                }
+                guard let target = ArtifactTarget.from(link, baseURL: baseURL, title: label),
                       isPhoto(target) || isVideo(target), seen.insert(target.id).inserted else { return }
                 result.append(target)
             }
@@ -210,6 +232,6 @@ enum ArtifactInlineMedia {
             }
             appendLink()
         }
-        return result
+        return (result, files)
     }
 }

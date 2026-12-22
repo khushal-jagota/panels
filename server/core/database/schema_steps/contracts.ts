@@ -1,3 +1,4 @@
+import { ticket_sources_step } from './ts_20261221_ticket_sources.ts';
 /** TypeScript schema steps: an ordered chain on top of the frozen Python baseline. */
 import { open_backend_keys_step } from './ts_0001_open_backend_keys.ts';
 import { project_repository_step } from './ts_0002_project_repository.ts';
@@ -44,18 +45,47 @@ import { attempt_resumes_step } from './ts_20261211_attempt_resumes.ts';
 import { memory_notices_step } from './ts_20261212_memory_notices.ts';
 import { retire_ticket_triggers_step } from './ts_20261213_retire_ticket_triggers.ts';
 import { notice_keys_step } from './ts_20261214_notice_keys.ts';
+import { conversation_message_search_step } from './ts_20261215_conversation_message_search.ts';
+import { completion_notices_step } from './ts_20261216_completion_notices.ts';
+import { manager_terms_step } from './ts_20261217_manager_terms.ts';
+import { manager_ids_step } from './ts_20261218_manager_ids.ts';
+import { interrupted_resume_attempt_step } from './ts_20261219_interrupted_resume_attempt.ts';
+import { turn_cancellations_step } from './ts_20261219_turn_cancellations.ts';
+import { native_timer_slots_step } from './ts_20261220_native_timer_slots.ts';
+import { work_turn_dates_step } from './ts_20261222_work_turn_dates.ts';
+import { simulator_keys_step } from './ts_20261224_simulator_keys.ts';
+import { conversation_events_step } from './ts_20261225_conversation_events.ts';
+import { conversation_facts_step } from './ts_20261226_conversation_facts.ts';
+import { project_colour_step } from './ts_20261227_project_colour.ts';
+import { ticket_finish_step } from './ts_20261231_ticket_finish.ts';
+import { stage_reviewers_step } from './ts_20270102_stage_reviewers.ts';
+import { device_records_step } from './ts_20270103_device_records.ts';
+import { device_notifications_step } from './ts_20270104_device_notifications.ts';
+import { manager_archive_step } from './ts_20270105_manager_archive.ts';
+import { command_runs_step } from './ts_20270106_command_runs.ts';
+import { chief_label_step } from './ts_20270101_chief_label.ts';
+import { ticket_done_at_step } from './ts_20261230_ticket_done_at.ts';
+import { manager_colour_step } from './ts_20261229_manager_colour.ts';
+import { manager_avatar_step } from './ts_20261228_manager_avatar.ts';
+import { dangerous_mode_step } from './ts_20261223_dangerous_mode.ts';
 
 /** One statement at a time, through the same statement allowlist as the write door. */
 export interface SchemaTransaction {
   run(sql: string): void;
 }
 
+/** Data changes can read their stopped database and define migration-local transformations. */
+export interface SchemaDataAccess {
+  all<Row>(sql: string): Row[];
+  text_function(name: string, transform: (value: string) => string): void;
+}
+
 /** What an author writes. The chain adds the link to the step before it. */
 export interface SchemaStepBody {
   /** The new alembic_version value, unique and unnumbered, e.g. 'ts_20261202_dataset_reports_every'. */
   readonly revision: string;
-  /** Literal DDL only. Never derived at run time. */
-  apply(transaction: SchemaTransaction): void;
+  /** Synchronous schema and data changes. */
+  apply(transaction: SchemaTransaction, data?: SchemaDataAccess): void;
 }
 
 export interface SchemaStep extends SchemaStepBody {
@@ -135,6 +165,30 @@ export const SCHEMA_STEPS: readonly SchemaStep[] = link_schema_steps(open_backen
   memory_notices_step,
   retire_ticket_triggers_step,
   notice_keys_step,
+  conversation_message_search_step,
+  completion_notices_step,
+  manager_terms_step,
+  manager_ids_step,
+  interrupted_resume_attempt_step,
+  turn_cancellations_step,
+  native_timer_slots_step,
+  ticket_sources_step,
+  work_turn_dates_step,
+  dangerous_mode_step,
+  simulator_keys_step,
+  conversation_events_step,
+  conversation_facts_step,
+  project_colour_step,
+  manager_avatar_step,
+  manager_colour_step,
+  ticket_done_at_step,
+  ticket_finish_step,
+  chief_label_step,
+  stage_reviewers_step,
+  device_records_step,
+  device_notifications_step,
+  manager_archive_step,
+  command_runs_step,
 ]);
 
 /** The steps a database at `current` still needs to reach `head`. */

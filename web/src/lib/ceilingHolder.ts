@@ -21,12 +21,12 @@ export function holderOptionsFor(
   ];
   if (manager) options.push({ value: manager.id, label: "Manager", detail: manager.title });
   // The server accepts the Chief only on a Ticket with no Manager.
-  if (!manager) options.push({ value: "chief", label: "Chief" });
+  if (!manager) options.push({ value: "chief", label: "The Boss" });
   const current = holderValue(holder);
   if (!options.some((option) => option.value === current)) {
     if (holder?.kind === "manager") options.push({ value: current, label: "Manager", detail: holder.id });
     // A stale Chief holder stays visible; the server hands such a Ticket back to the user.
-    if (holder?.kind === "chief") options.push({ value: "chief", label: "Chief" });
+    if (holder?.kind === "chief") options.push({ value: "chief", label: "The Boss" });
   }
   return options;
 }
@@ -48,4 +48,8 @@ export function holderFromValue(
   if (value === "owner") return OWNER_HOLDER;
   if (value === "chief") return CHIEF_HOLDER;
   return { kind: "manager", id: value };
+}
+
+export function reviewerLabel(value: Principal): string {
+  return value.kind === "owner" ? "User" : value.kind === "chief" ? "The Boss" : value.kind === "ticket" ? "Worker" : "Manager";
 }

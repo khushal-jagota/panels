@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { FifoLock } from '../conversation/runtime/state.ts';
 import type { MachineOutputEntry } from '../executor/machine/runner/command_contracts.ts';
 import {
@@ -75,6 +75,9 @@ function make_runs(): MachineCommandRuns {
 }
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'panels-command-runs-')));
+  // A run makes its temporary folder in the home folder.
+  vi.stubEnv('HOME', join(root, 'home'));
+  mkdirSync(join(root, 'home'));
   mkdirSync(join(root, 'supervision'), { mode: 0o700 });
   processes = new ChildProcesses();
   children = new OneShotChildren(processes);
@@ -91,6 +94,7 @@ afterEach(async () => {
   processes.seal();
   await children.settled();
   await processes.settled();
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 }, TIMEOUT_MS);
 async function run_git(cwd: string, args: string[]): Promise<string> {
@@ -234,6 +238,7 @@ test(
     const command_env = readFileSync(join(root, 'proof', 'env'), 'utf8');
     expect(command_env).toContain('PLAN_EXECUTOR_CHILD_ID=command-run-a_one\n');
     expect(command_env).not.toContain('PLAN_DB_PATH');
+    expect(command_env).toContain(`TMPDIR=${join(root, 'home', '.pw', `${ticket}_run-`)}`);
     expect(command_env).not.toContain('PLAN_TICKET_ID');
 
     // The Worker's process and its record are untouched.
@@ -285,6 +290,14 @@ test(
       detail: 'The command ran past its time limit of 1 seconds.',
     });
     expect(await ended('a_stop')).toMatchObject({ ending: 'stopped', exit_status: null });
+    // A folder that cannot be prepared fails the run. A rerun would meet the same fault.
+    const missing = { repository_url: join(root, 'no-repository.git'), default_branch: 'main' };
+    const broken = request('a_broken', 'true', { workspace_repository: missing });
+    runs.begin(runs.admit('cmd-broken', broken)!);
+    expect(await ended('a_broken')).toMatchObject({
+      ending: 'failed',
+      detail: expect.stringMatching(/^The command could not run: /),
+    });
     expect(runs.identify(stopped.run_id, stopped.capability)).toBeNull();
   },
   TIMEOUT_MS,
@@ -297,8 +310,14 @@ test(
     await runs.replay('cmd-lost', request('a_lost', 'true'));
     expect(await ended('a_lost')).toMatchObject({
       ending: 'interrupted',
-      detail: 'Machine code restarted before the command started.',
+      detail: 'Machine code restarted and found no record of the command.',
       started_at_ms: null,
+    });
+    // Only the process that refused the run can say that it never started.
+    await runs.replay('cmd-refused', request('a_refused', 'true'), 'Machine code is stopping.');
+    expect(await ended('a_refused')).toMatchObject({
+      ending: 'not_started',
+      detail: 'Machine code is stopping.',
     });
     const run = runs.admit('cmd-done', request('a_done', 'echo kept'))!;
     runs.begin(run);

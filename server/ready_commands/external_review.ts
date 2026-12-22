@@ -7,6 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import { COMMAND_CONTEXT_ENVIRONMENT } from '../command_runs/contracts.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
+import { backend_executable_path } from '../conversation/snapshot/environment.ts';
 import { child_lifetime, OneShotChildren } from '../lifecycle/owned_processes.ts';
 
 /** The prompt carries the patch up to this size. The agent reads the files for the rest. */
@@ -52,6 +53,9 @@ export async function run_external_review(
       `${agent} cannot review. Name one of these agents: ${review_agents().join(', ')}.`,
     );
   const context = await read_context(environment);
+  const executable = backend_executable_path(driver.manifest.executable.name, environment);
+  if (executable === null)
+    throw new ReviewCouldNotRun(`${driver.client.label} is not installed on this machine.`);
   const children = new OneShotChildren();
   try {
     const git = (...args: string[]) =>
@@ -69,7 +73,7 @@ export async function run_external_review(
     const prompt = review_prompt(context, base_ref, range, stat, patch);
     const result = await run_child(
       children,
-      [driver.manifest.executable.name, ...read_only_arguments],
+      [executable, ...read_only_arguments],
       context.worktree,
       environment,
       prompt,

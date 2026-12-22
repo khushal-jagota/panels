@@ -10,7 +10,29 @@ import {
   sentPiecesFromRecorded,
   type ResendRecordedMessage
 } from "../src/lib/conversation/resendRefused";
-import type { MessagePiece } from "../src/lib/conversation/wire";
+import type { DeliveredMessage, MessagePiece, OwnerSendBody } from "../src/lib/conversation/wire";
+import { rowForBody } from "../src/lib/conversation/view/presentation";
+import type { RefusedPromptRowBody } from "../src/lib/conversation/view/contracts";
+import { tabStorage } from "./support/tabStorage";
+import LiveConversationWithQueryClient from "./fixtures/LiveConversationWithQueryClient.svelte";
+
+type ServerComponent = (renderer: unknown, props: Record<string, unknown>) => void;
+const drawn = vi.hoisted(() => ({ row: null as unknown, tryAgain: null as (() => void) | null }));
+// Server rendering has no buttons to press, so keep what Try again runs and draw the line as usual.
+vi.mock("../src/components/conversation/UndeliveredLine.svelte", async (original) => {
+  const line = (await original<{ default: ServerComponent }>()).default;
+  return { default: ((renderer, props) => {
+    drawn.tryAgain = (props.primary as { run: () => void } | null)?.run ?? null;
+    line(renderer, props);
+  }) satisfies ServerComponent };
+});
+// The pane reads its rows in effects, which server rendering does not run. Hand it the one row.
+vi.mock("../src/components/conversation/ConversationPane.svelte", async () => {
+  const message = (await import("../src/components/conversation/UserMessage.svelte")).default as unknown as ServerComponent;
+  return { default: ((renderer) => message(renderer, {
+    lens: "full", row: drawn.row, conversationId: null, ownSenderLabel: "owner"
+  })) satisfies ServerComponent };
+});
 
 type PromptRow = Extract<TranscriptRow, { kind: "prompt_refused" }>;
 const withFiles: MessagePiece[] = [
@@ -23,7 +45,7 @@ const refused: PromptRow = {
   senderMessageId: "m1", reason: "backend_did_not_start", sentence: "the backend did not start"
 };
 const drawWith = (row: PromptRow, context: ResendRecordedMessage | null) => render(UserMessage, {
-  props: { row, conversationId: "c1", ownSenderLabel: "owner" },
+  props: { lens: "full", row, conversationId: "c1", ownSenderLabel: "owner" },
   context: context ? new Map<symbol, unknown>([[RESEND_RECORDED_MESSAGE, context]]) : undefined
 }).body;
 
@@ -67,20 +89,41 @@ describe("sending again a message that was not delivered", () => {
     expect(promptOutcomeStatus(refused, true).next).toBe("Try again, or choose another model in the composer first.");
   });
 
-  it("shows Try Again on the refused message, at rest, and names it in the next step", async () => {
+  it("shows Try again on the refused message, at rest, and names it in the next step", async () => {
     const resend = vi.fn(async () => true);
     const html = drawWith(refused, { available: () => true, resend });
     expect(html).toContain('data-conversation-resend-refused="e7"');
-    expect(html).toContain(">Try Again</button>");
-    // The bubble says the cause; its actions say the rest.
-    expect(html).toMatch(/Not delivered\. The agent did not start\./);
+    expect(html).toContain(">Try again</button>");
+    // The line under the bubble says the cause; its actions say the rest.
+    expect(html).toMatch(/Not delivered<span aria-hidden="true"> · <\/span>The backend did not start/);
     expect(html).not.toContain("Try again, or choose another model in the composer first.");
   });
 
-  it("does not show Try Again in a read-only pane, nor for a message that cannot be sent again", () => {
+  it("does not show Try again in a read-only pane, nor for a message that cannot be sent again", () => {
     expect(drawWith(refused, { available: () => false, resend: async () => true })).not.toContain("data-conversation-resend-refused");
     expect(drawWith({ ...refused, reason: "backend_rejected_prompt" }, { available: () => true, resend: async () => true }))
       .not.toContain("data-conversation-resend-refused");
     expect(drawWith(refused, null)).not.toContain("data-conversation-resend-refused");
+  });
+
+  it.each([
+    ["the saved choice", "queue", "queue"],
+    ["Steer when no choice was saved", undefined, "steer"]
+  ] as const)("sends again with %s", async (_name, requested_mode, expected) => {
+    const body: RefusedPromptRowBody = {
+      kind: "prompt_refused", content: [{ piece: "text", text: "Check the build." }], sender_label: "owner",
+      sender: { kind: "owner", id: "owner" }, reason: "backend_did_not_start", refusal_detail: null,
+      ...(requested_mode ? { requested_mode } : {})
+    };
+    tabStorage();
+    drawn.row = rowForBody({ key: "e7", source_sequence: 7, created_at: 1, sender_message_id: "m1" }, body);
+    const sendMessage = vi.fn(async (_body: OwnerSendBody) => ({ fate: "started" }) as unknown as DeliveredMessage);
+    const page = render(LiveConversationWithQueryClient, {
+      props: { persistenceKey: `resend-${expected}`, label: "Chief", sendMessage }
+    }).body;
+    expect(page).toContain(">Try again</button>");
+    drawn.tryAgain!();
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    expect(sendMessage.mock.calls[0]![0]).toMatchObject({ mode: expected, reconciles_sequence: 7 });
   });
 });

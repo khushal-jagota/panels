@@ -1,12 +1,14 @@
 import Foundation
 
 // Subset of conversation/views/contracts.py, shared with the web projection.
-enum ConversationLens: String, CaseIterable, Sendable { case focus, full }
+enum ConversationLens: String, CaseIterable, Sendable { case focus, team, full }
 struct ConversationSnapshot: Codable, Sendable {
     let page: ConversationPage
     let status: ConversationStatus
     /// The tail's cursor: a following changes frame continues from this sequence.
     var coverage: ConversationCoverage? = nil
+    /// The stops this home serves. A home older than Team sends none: it serves Focus and Full.
+    var supportedLenses: [String]? = nil
 }
 struct ConversationCoverage: Codable, Equatable, Sendable { let throughSequence: Int }
 struct ConversationPage: Codable, Sendable {
@@ -15,6 +17,17 @@ struct ConversationPage: Codable, Sendable {
     var projectionVersion: Int? = nil
     var scope: ConversationCursor.Scope? = nil
     var newer: ConversationCursor? = nil
+    enum CodingKeys: String, CodingKey { case items, older, projectionVersion, scope, newer }
+}
+extension ConversationPage {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        items = try ConversationItem.lossyList(values, forKey: .items)
+        older = try values.decodeIfPresent(ConversationCursor.self, forKey: .older)
+        projectionVersion = try values.decodeIfPresent(Int.self, forKey: .projectionVersion)
+        scope = try values.decodeIfPresent(ConversationCursor.Scope.self, forKey: .scope)
+        newer = try values.decodeIfPresent(ConversationCursor.self, forKey: .newer)
+    }
 }
 struct ConversationCursor: Codable, Sendable {
     let projectionVersion: Int
@@ -41,9 +54,16 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     let turnKey: String?
     let sourceSequence: Int?
     let body: ConversationDeliveredBody?
+    var linkedMedia: [String: LinkedMedia?]? = nil
+    struct LinkedMedia: Codable, Equatable, Sendable {
+        let kind: String
+        let width: Int?
+        let height: Int?
+    }
     var order: ConversationCursor.Order? = nil
     var rowKind: String? = nil
     var workGroupKey: String? = nil
+    var parentTaskKey: String? = nil
     var foldRule: String? = nil
     var settled: Bool? = nil
     var stopped: Bool? = nil
@@ -56,11 +76,46 @@ struct ConversationItem: Equatable, Codable, Identifiable, Sendable {
     var isLatest: Bool? = nil
     var entryCount: Int? = nil
     var latestEntryKey: String? = nil
+    /// A closed run's calls counted by kind, so its line can say what it did before its
+    /// calls are read (server/conversation/views/contracts.ts `call_summary`).
+    var callSummary: CallSummary? = nil
+    struct CallSummary: Equatable, Codable, Sendable {
+        struct Kind: Equatable, Codable, Sendable { let kind: String; let count: Int }
+        let kinds: [Kind]
+        let failedCount: Int
+    }
     var id: String { senderMessageId ?? key }
     var historyScope: ConversationCursor.Scope? {
         guard kind == "turn" || kind == "work_group" else { return nil }
         return .init(kind: kind, key: key)
     }
+}
+extension ConversationItem {
+    /// The items of one page or frame. An item that this build cannot read takes its place
+    /// as a row that says so, so one new row shape never costs the whole update.
+    private struct Header: Decodable {
+        let key: String
+        let turnKey: String?
+        let sourceSequence: Int?
+        let order: ConversationCursor.Order?
+    }
+    private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+    static func lossyList<Key: CodingKey>(_ values: KeyedDecodingContainer<Key>, forKey key: Key) throws -> [ConversationItem] {
+        var list = try values.nestedUnkeyedContainer(forKey: key)
+        var items: [ConversationItem] = []
+        while !list.isAtEnd {
+            // A failed decode leaves the list at the same element.
+            if let item = try? list.decode(ConversationItem.self) { items.append(item); continue }
+            guard let header = try? list.decode(Header.self) else { _ = try list.decode(Skip.self); continue }
+            let body = ConversationBody(kind: "unsupported", content: nil, title: unsupportedText, detail: nil, state: nil,
+                ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil)
+            items.append(ConversationItem(kind: "row", key: header.key, senderMessageId: nil, turnKey: header.turnKey,
+                sourceSequence: header.sourceSequence, body: .init(kind: "inline", value: body, reference: nil),
+                order: header.order, rowKind: "unsupported"))
+        }
+        return items
+    }
+    static let unsupportedText = "This item needs a newer version of the app."
 }
 struct ConversationDeliveredBody: Equatable, Codable, Sendable {
     let kind: String
@@ -89,8 +144,16 @@ struct ConversationBody: Equatable, Codable, Sendable {
     let reason: String?
     let questions: [Question]?
     var senderLabel: String? = nil
+    /// Who sent a prompt (null for Panels' own) and who a sent agent message went to.
+    var sender: Principal? = nil
+    var recipient: Principal? = nil
+    /// A prompt that opens or resumes a Ticket's Worker step: its decisions, then the brief.
+    var workerStep: WorkerStep? = nil
     var answerFate: String? = nil
     var toOwner: Bool? = nil
+    var deliveryFailure: String? = nil
+    var toolName: String? = nil
+    var launchesSubagent: Bool? = nil
     var taskId: String? = nil
     var taskDescription: String? = nil
     var taskStatus: String? = nil
@@ -99,13 +162,20 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var replyText: String? = nil
     var noticeText: String? = nil
     var ticketId: String? = nil
+    /// A proposal this agent filed or decided: the Ticket's title, the field, approve or send_back.
+    var ticketTitle: String? = nil
+    var fieldLabel: String? = nil
+    var decision: String? = nil
     var status: String? = nil
     var toolCallId: String? = nil
     var toolKind: String? = nil
     var startedDetail: String? = nil
     var cappedDetailSequence: Int? = nil
     var automaticCompactionResult: String? = nil
+    var askId: String? = nil
     var answeredOptionLabel: String? = nil
+    /// Dangerous mode gave the answer. No person chose it.
+    var answeredByDangerousMode: Bool? = nil
     var answers: [Answer]? = nil
     var failureDetail: String? = nil
     var deadReason: String? = nil
@@ -123,6 +193,26 @@ struct ConversationBody: Equatable, Codable, Sendable {
     var replacement: RequestReplacement? = nil
     var credential: RequestCredential? = nil
     struct Answer: Equatable, Codable, Sendable { let questionId: String; let answers: [String] }
+    struct WorkerStep: Equatable, Codable, Sendable {
+        let decisions: [StepDecision]
+        /// The opener's words after its decisions. Full shows them folded.
+        let brief: String
+        /// Pictures and files that belong to no shown decision, such as an old opener's.
+        let briefAttachments: [Piece]
+    }
+    /// A decision on a Ticket proposal: "Sent back Wireframe", by whom, and the note.
+    struct StepDecision: Equatable, Codable, Sendable {
+        let decision: String
+        let fieldLabel: String
+        let decidedBy: Principal
+        let decidedByLabel: String
+        let note: String?
+        let attachments: [Piece]
+        /// Focus shows the owner's decisions that carry a note.
+        let inFocus: Bool
+    }
+    /// The owner, the Chief, a Manager, a Ticket, or Panels itself ("system").
+    struct Principal: Equatable, Codable, Sendable { let kind: String; let id: String }
     struct RequestDelivery: Equatable, Codable, Sendable { var attemptId: String? = nil; let status: String; let refusalReason: String? }
     struct RequestField: Equatable, Codable, Sendable { let name: String; let file: Bool }
     struct RequestReplacement: Equatable, Codable, Sendable { let credentialId: String; let name: String; let revision: Int }
@@ -152,19 +242,36 @@ struct ConversationBody: Equatable, Codable, Sendable {
         var height: Int? = nil
         var isImage: Bool { piece == "image" || mediaType?.hasPrefix("image/") == true }
         var isVideo: Bool { mediaType?.hasPrefix("video/") == true }
+        static let mediaBoxMaximumHeight = 240.0
+        /// A very wide picture still gets a box that can be seen and tapped.
+        static let mediaBoxMinimumHeight = 48.0
+        /// The height of a picture's or video's box at the row's width, fixed before the
+        /// picture loads: its known shape between the two limits, or the upper limit with no
+        /// known size.
+        func mediaBoxHeight(width boxWidth: Double) -> Double {
+            guard let width, let height, width > 0, height > 0 else { return Self.mediaBoxMaximumHeight }
+            let shaped = boxWidth * Double(height) / Double(width)
+            return min(Self.mediaBoxMaximumHeight, max(Self.mediaBoxMinimumHeight, shaped))
+        }
     }
     struct Question: Equatable, Codable, Sendable { let question: String }
     var text: String {
         if let content { return content.compactMap(\.text).joined(separator: "\n") }
         switch kind {
         case "agent_turn_started": return reason ?? ""
-        case "background_task_started": return "Background task started · " + (taskDescription ?? "Task")
-        case "background_task_ended": return "Background task " + (taskStatus ?? "ended") + " · " + (taskDescription ?? "Task")
+        case "safety_check_refused":
+            return ["Safety check blocked", toolName, reason].compactMap { $0 }.joined(separator: " · ")
+        case "background_task_started", "background_task_ended":
+            let label = launchesSubagent == true ? "Subagent" : "Background task"
+            let state = taskStatus ?? (kind == "background_task_started" ? "started" : "ended")
+            return "\(label) \(state) · " + (taskDescription ?? "Task")
         case "model_changed": return [model, reasoningEffort].compactMap { $0 }.joined(separator: " ")
         case "context_compacted": return "Context compacted"
         case "command_reply": return replyText ?? ""
         case "system_notice": return noticeText ?? ""
         case "ticket_created": return title ?? ""
+        case "proposal_filed": return "Proposed " + (fieldLabel ?? "")
+        case "proposal_decided": return (decision == "approve" ? "Approved " : "Sent back ") + (fieldLabel ?? "")
         case "turn_stopped": return "Stopped without a recorded ending"
         case "turn_ended":
             if ending == "failed" { return errorSummary ?? "The turn failed." }
@@ -176,7 +283,19 @@ struct ConversationBody: Equatable, Codable, Sendable {
         return title ?? questions?.map(\.question).joined(separator: "\n") ?? errorSummary ?? detail ?? (kind == "deferred" ? "Long message — open on the web to read in full" : "")
     }
     var isPrompt: Bool { kind.hasPrefix("prompt") }
-    var isOwnerPrompt: Bool { isPrompt && (senderLabel == nil || ["You", "owner"].contains(senderLabel!)) }
+    /// The person's own message: the record names the owner as its sender, or, for a message
+    /// recorded before prompts carried their sender, its label is the owner's.
+    var isOwnerPrompt: Bool {
+        guard isPrompt else { return false }
+        if let sender { return sender.kind == "owner" }
+        return senderLabel == nil || ["You", "owner"].contains(senderLabel!)
+    }
+    /// A message Panels wrote itself, not an agent or a person.
+    var isFromPanels: Bool {
+        guard isPrompt, !isOwnerPrompt else { return false }
+        if let sender { return sender.kind == "system" }
+        return (senderLabel ?? "").trimmingCharacters(in: .whitespaces).range(of: #"^Panels\b"#, options: .regularExpression) != nil
+    }
 }
 struct ConversationStatus: Equatable, Codable, Sendable {
     let authority: String
@@ -201,6 +320,11 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
     }
 
+    var requests: [RequestIdentity] {
+        guard authority == "current", turnRunning == true else { return [] }
+        return [pendingPermission, pendingUserInput].compactMap { $0 }
+    }
+
     struct RequestIdentity: Equatable, Codable, Sendable {
         let kind: String
         let requestId: String
@@ -214,6 +338,12 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     struct LatestTurn: Equatable, Codable, Sendable {
         let startedAtUnixMilliseconds: Int64?
     }
+    struct BackgroundWork: Equatable, Codable, Sendable {
+        let key: String
+        let startedAtUnixMilliseconds: Int64
+        let durationSeconds: Double?
+        let hiddenInFocus: Bool
+    }
     struct Rest: Equatable, Codable, Sendable {
         let latestHappened: Happened?
         let latestOwnerMessageSequence: Int?
@@ -222,6 +352,7 @@ struct ConversationStatus: Equatable, Codable, Sendable {
         let planProgress: Plan
         var latestOwnerMessagePreview: String? = nil
         var latestTurn: LatestTurn? = nil
+        var backgroundWork: BackgroundWork? = nil
     }
     struct Happened: Equatable, Codable, Sendable {
         let kind: String
@@ -291,23 +422,9 @@ struct ConversationConfiguration: Decodable, Sendable {
         let heldPromptId: String
         let senderMessageId: String?
         let content: [ConversationBody.Piece]
-        var queueReason: String? = nil
-        /// The conversation's reason when its machine is away, such as "Waiting for Mac 1".
-        var machineWaitingReason: String? = nil
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
-        /// Why the server held this message, in the owner's words.
-        var note: String {
-            if let machineWaitingReason { return "Queued · \(machineWaitingReason)" }
-            switch queueReason {
-            case "attachment": return "Queued · attachments wait for the turn to end"
-            case "run_change": return "Queued · a model change waits for the turn to end"
-            case "steer_refused": return "Queued · could not join the running turn"
-            case "command_needs_its_own_turn": return "Queued · a command needs its own turn"
-            default: return "Queued"
-            }
-        }
     }
-    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, heldPrompts, latestSequence, ownerReadThroughSequence, machineWaitingReason }
+    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, heldPrompts, latestSequence, ownerReadThroughSequence }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decodeIfPresent(String.self, forKey: .machineId)
@@ -318,13 +435,17 @@ struct ConversationConfiguration: Decodable, Sendable {
         model = try values.decodeIfPresent(String.self, forKey: .model)
         reasoningEffort = try values.decodeIfPresent(String.self, forKey: .reasoningEffort)
         heldPrompts = try values.decodeIfPresent([HeldPrompt].self, forKey: .heldPrompts) ?? []
-        if let reason = try values.decodeIfPresent(String.self, forKey: .machineWaitingReason) {
-            heldPrompts = heldPrompts.map { held in
-                var held = held
-                held.machineWaitingReason = reason
-                return held
-            }
-        }
+    }
+}
+extension ConversationConfiguration.HeldPrompt {
+    private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, content, text }
+    /// The server writes a message of plain text as `text`, and any other message as `content` pieces.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: Keys.self)
+        heldPromptId = try values.decode(String.self, forKey: .heldPromptId)
+        senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
+        if let pieces = try values.decodeIfPresent([ConversationBody.Piece].self, forKey: .content) { content = pieces }
+        else { content = [.init(piece: "text", text: try values.decode(String.self, forKey: .text), fileName: nil)] }
     }
 }
 struct ConversationRow: Identifiable, Equatable {
@@ -333,7 +454,7 @@ struct ConversationRow: Identifiable, Equatable {
     let own: Bool
     let note: String?
     var senderLabel: String? = nil
-    var previewText: String { (own ? "You: " : senderLabel.map { $0 + ": " } ?? "") + (text.isEmpty ? (pieces.compactMap(\.fileName) + attachments.compactMap(\.fileName)).joined(separator: ", ") : text) }
+    var previewText: String { (own ? "User: " : senderLabel.map { $0 + ": " } ?? "") + (text.isEmpty ? (pieces.compactMap(\.fileName) + attachments.compactMap(\.fileName)).joined(separator: ", ") : text) }
     var retryID: String? = nil
     /// A saved message that failed and can be removed.
     var failedID: String? = nil
@@ -368,25 +489,6 @@ extension ConversationServing {
     func conversationReceipts(_ id: String, messageIDs: [String]) async throws -> [ConversationReceipt] { [] }
 }
 
-/// Recognition may return after Stop or Cancel. Only the current capture may
-/// produce draft text, and only finishing releases its buffered words.
-struct ConversationSpeechDraft {
-    private(set) var generation = 0
-    private var words = ""
-    mutating func begin() -> Int { cancel(); return generation }
-    mutating func receive(_ text: String, generation: Int) {
-        guard generation == self.generation else { return }
-        words = text
-    }
-    mutating func finish(generation: Int) -> String? {
-        guard generation == self.generation else { return nil }
-        let result = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        cancel()
-        return result
-    }
-    mutating func cancel() { generation += 1; words = "" }
-}
-
 /// The open tail's frames (conversation/views/api.py `_tail`): a snapshot of the newest
 /// window, then changes against it. A reset or gap needs a fresh snapshot.
 struct ConversationTailChanges: Decodable, Sendable {
@@ -399,6 +501,20 @@ struct ConversationTailChanges: Decodable, Sendable {
     let removedKeys: [String]
     let invalidatedScopes: [ConversationCursor.Scope]
     let status: ConversationStatus
+    enum CodingKeys: String, CodingKey { case lens, fromSequence, coverage, upserts, scopeChanges, removedKeys, invalidatedScopes, status }
+}
+extension ConversationTailChanges {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        lens = try values.decode(String.self, forKey: .lens)
+        fromSequence = try values.decode(Int.self, forKey: .fromSequence)
+        coverage = try values.decode(ConversationCoverage.self, forKey: .coverage)
+        upserts = try ConversationItem.lossyList(values, forKey: .upserts)
+        scopeChanges = try values.decode([ScopeChanges].self, forKey: .scopeChanges)
+        removedKeys = try values.decode([String].self, forKey: .removedKeys)
+        invalidatedScopes = try values.decode([ConversationCursor.Scope].self, forKey: .invalidatedScopes)
+        status = try values.decode(ConversationStatus.self, forKey: .status)
+    }
 }
 enum ConversationTailFrame: Sendable {
     case snapshot(ConversationSnapshot)

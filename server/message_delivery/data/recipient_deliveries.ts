@@ -1,4 +1,9 @@
-import { recipient_lifecycle, require_recipient_available } from './lifecycles.ts';
+import { is_task_notice } from '../../conversation/logic/held_line.ts';
+import {
+  recipient_is_available,
+  recipient_lifecycle,
+  require_recipient_available,
+} from './lifecycles.ts';
 import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import type { Principal } from '../../core/contracts.ts';
@@ -21,7 +26,7 @@ import {
   message_content_from_stored,
   message_content_text,
 } from '../../conversation/message_content.ts';
-import type { PromptDeliveryFate } from '../../conversation/contracts.ts';
+import type { PromptDeliveryFate, PromptQueueReason } from '../../conversation/contracts.ts';
 import { delivery_fate_json } from '../../conversation/http.ts';
 
 import type { RecipientAttempt } from '../contracts.ts';
@@ -37,7 +42,7 @@ export function link_recipient_command(
   command_id: string,
   operation: string,
 ): void {
-  if (!['start', 'write_prompt', 'steer'].includes(operation)) return;
+  if (!['start', 'write_prompt', 'steer', 'prepare_steer_files'].includes(operation)) return;
   for (const attempt of native_attempts.getStore() ?? []) {
     const current = tx.get<{ attempt_id: string; state: string }>(
       'SELECT attempt_id,state FROM recipient_deliveries WHERE submission_id=?',
@@ -55,60 +60,96 @@ export function link_recipient_command(
     );
   }
 }
+function conversation_recipient(tx: ReadSql, conversation_id: string) {
+  const ticket = tx.get<{ id: string }>('SELECT id FROM tickets WHERE conversation_id=?', [
+    conversation_id,
+  ]);
+  const agent = tx.get<{ agent_key: string }>(
+    'SELECT agent_key FROM agents WHERE conversation_id=? ORDER BY agent_key LIMIT 1',
+    [conversation_id],
+  );
+  return ticket
+    ? { kind: 'ticket', id: ticket.id }
+    : agent?.agent_key === 'chief_of_staff'
+      ? { kind: 'chief', id: 'chief' }
+      : agent?.agent_key.startsWith('manager_')
+        ? { kind: 'manager', id: agent.agent_key.slice('manager_'.length) }
+        : { kind: 'conversation', id: conversation_id };
+}
+
+function recipient_payload(message: Message): string {
+  const { recording_receipt: _receipt, content: _content, ...values } = message;
+  return JSON.stringify({ ...values, ...message_content_json_entries(message.content) });
+}
 export function admit_recipient_delivery(
   database: Database,
   conversation_id: string,
   message: Message,
+  queue_reason?: PromptQueueReason,
+): RecipientAttempt {
+  const result = database.write((tx) =>
+    admit_recipient_delivery_in_transaction(tx, conversation_id, message, queue_reason),
+  );
+  message.recording_receipt?.admitted?.();
+  return result;
+}
+
+/** A retiring or archived recipient still records the task ending but cannot accept a new prompt. */
+export function hold_task_notice_delivery(
+  tx: TransactionSql,
+  conversation_id: string,
+  notice: Message,
+  extend: boolean,
+): boolean {
+  const recipient = conversation_recipient(tx, conversation_id);
+  if (!recipient_is_available(tx, recipient as Principal)) return false;
+  if (extend) {
+    tx.run(
+      "UPDATE recipient_deliveries SET payload=? WHERE submission_id=? AND state IN ('held','pending')",
+      [recipient_payload(notice), conversation_id + ':' + notice.sender_message_id],
+    );
+  } else {
+    admit_recipient_delivery_in_transaction(tx, conversation_id, notice, undefined, recipient);
+    hold_recipient_delivery(tx, conversation_id, notice.sender_message_id);
+  }
+  return true;
+}
+
+function admit_recipient_delivery_in_transaction(
+  tx: TransactionSql,
+  conversation_id: string,
+  message: Message,
+  queue_reason?: PromptQueueReason,
+  recipient = message.recipient ?? conversation_recipient(tx, conversation_id),
 ): RecipientAttempt {
   const submission_id =
     message.sender_message_id === null
       ? randomUUID()
       : `${conversation_id}:${message.sender_message_id}`;
-  const { recording_receipt: _receipt, content: _content, ...values } = message;
-  const result = database.write((tx) => {
-    prune_finished_recipient_deliveries(tx);
-    const previous = tx.get<RecipientAttempt>(
-      'SELECT submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
-      [submission_id],
-    );
-    if (previous) return { submission_id: previous.submission_id, attempt_id: previous.attempt_id };
-    const ticket = tx.get<{ id: string }>('SELECT id FROM tickets WHERE conversation_id=?', [
-      conversation_id,
-    ]);
-    const agent = tx.get<{ agent_key: string }>(
-      'SELECT agent_key FROM agents WHERE conversation_id=? ORDER BY agent_key LIMIT 1',
+  prune_finished_recipient_deliveries(tx);
+  const previous = tx.get<RecipientAttempt>(
+    'SELECT submission_id,attempt_id FROM recipient_deliveries WHERE submission_id=?',
+    [submission_id],
+  );
+  if (previous) return { submission_id: previous.submission_id, attempt_id: previous.attempt_id };
+  if (recipient.kind !== 'conversation') require_recipient_available(tx, recipient as Principal);
+  const lifecycle_generation = recipient_lifecycle(tx, recipient as Principal).generation;
+  const target = JSON.stringify({
+    lifecycle_generation,
+    conversation_id,
+    machine_id: tx.get<{ machine_id: string }>(
+      'SELECT machine_id FROM conversations WHERE conversation_id=?',
       [conversation_id],
-    );
-    const recipient =
-      message.recipient ??
-      (ticket
-        ? { kind: 'ticket', id: ticket.id }
-        : agent?.agent_key === 'chief_of_staff'
-          ? { kind: 'chief', id: 'chief' }
-          : agent?.agent_key.startsWith('manager_')
-            ? { kind: 'manager', id: agent.agent_key.slice('manager_'.length) }
-            : { kind: 'conversation', id: conversation_id });
-    if (recipient.kind !== 'conversation') require_recipient_available(tx, recipient as Principal);
-    const lifecycle_generation = recipient_lifecycle(tx, recipient as Principal).generation;
-    const target = JSON.stringify({
-      lifecycle_generation,
-      conversation_id,
-      machine_id: tx.get<{ machine_id: string }>(
-        'SELECT machine_id FROM conversations WHERE conversation_id=?',
-        [conversation_id],
-      )!.machine_id,
-    });
-    const payload = JSON.stringify({ ...values, ...message_content_json_entries(message.content) });
-    const attempt_id = randomUUID();
-    tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,?,?,?,?,?,'pending',?)",
-      [submission_id, recipient.kind, recipient.id, conversation_id, target, payload, attempt_id],
-    );
-    message.recording_receipt?.in_admission?.(tx, conversation_id);
-    return { submission_id, attempt_id };
+    )!.machine_id,
   });
-  message.recording_receipt?.admitted?.();
-  return result;
+  const payload = recipient_payload(message);
+  const attempt_id = randomUUID();
+  tx.run(
+    "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,?,?,?,?,?,'pending',?)",
+    [submission_id, recipient.kind, recipient.id, conversation_id, target, payload, attempt_id],
+  );
+  message.recording_receipt?.in_admission?.(tx, conversation_id, queue_reason);
+  return { submission_id, attempt_id };
 }
 /**
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
@@ -128,7 +169,8 @@ export function accepted_unplaced_messages(
     .flatMap(({ payload }) => {
       const stored = JSON.parse(payload) as Record<string, unknown>;
       const id = stored.sender_message_id;
-      if (typeof id !== 'string' || held_sender_message_ids.has(id)) return [];
+      if (typeof id !== 'string' || held_sender_message_ids.has(id) || is_task_notice(stored))
+        return [];
       return [
         {
           sender_message_id: id,
@@ -457,8 +499,22 @@ export function recipient_messages_for_command(
   );
 }
 
+export function read_steer_file_preparation(sql: ReadSql, attempt: RecipientAttempt) {
+  return sql.get<{ state: string; command_json: string; outcome_json: string | null }>(
+    'SELECT e.state,e.command_json,e.outcome_json FROM recipient_delivery_commands c JOIN executor_commands e USING(command_id) ' +
+      "WHERE c.submission_id=? AND c.attempt_id=? AND e.operation='read_model_list' " +
+      "AND json_extract(e.command_json,'$.child_command.operation')='prepare_steer_files' " +
+      'ORDER BY e.command_sequence DESC LIMIT 1',
+    [attempt.submission_id, attempt.attempt_id],
+  );
+}
+
 /** A queued native command must still belong to its recorded target at machine fetch. */
-export function recipient_command_is_current(sql: ReadSql, command_id: string): boolean {
+export function recipient_command_is_current(
+  sql: ReadSql,
+  command_id: string,
+  prepares_files = false,
+): boolean {
   const links = sql.all<{
     submission_id: string;
     attempt_id: string;
@@ -469,14 +525,17 @@ export function recipient_command_is_current(sql: ReadSql, command_id: string): 
     'SELECT c.submission_id,c.attempt_id,r.attempt_id AS expected_attempt,r.state,e.operation FROM recipient_delivery_commands c JOIN recipient_deliveries r USING(submission_id) JOIN executor_commands e ON e.command_id=c.command_id WHERE c.command_id=?',
     [command_id],
   );
+  if (prepares_files && links.length === 0) return false;
   const shared_start = links[0]?.operation === 'start';
   const required = shared_start ? links.filter((link) => link.state !== 'discarded') : links;
   for (const link of required) {
     if (
       link.attempt_id !== link.expected_attempt ||
-      (link.operation === 'start'
-        ? !['pending', 'held', 'dispatching'].includes(link.state)
-        : link.state !== 'dispatching')
+      (prepares_files
+        ? !['pending', 'held'].includes(link.state)
+        : link.operation === 'start'
+          ? !['pending', 'held', 'dispatching'].includes(link.state)
+          : link.state !== 'dispatching')
     )
       return false;
     try {

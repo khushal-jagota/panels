@@ -27,7 +27,7 @@ export const SERVER_MOVE_HOLDING_PHASES: ReadonlySet<ServerMovePhase> = new Set(
 ]);
 
 export const RESTARTED_DURING_MOVE =
-  'Panels restarted during the move, so the move stopped and nothing changed.';
+  'Regular Staff restarted during the move, so the move stopped and nothing changed.';
 export const PAUSE_TOO_LONG = `The pause got older than ${SERVER_MOVE_PAUSE_LIMIT_SECONDS} seconds before the switch.`;
 export const MOVE_BLOCKS_UPDATE = 'A server move is running. Update after it ends.';
 

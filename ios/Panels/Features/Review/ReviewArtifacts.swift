@@ -1,33 +1,5 @@
 import SwiftUI
 
-/// Proposals, messages and conversations share one route for managed file links:
-/// a tap opens the in-app viewer with the caller's dock, and other links go to the system.
-struct ReviewArtifactLinks: ViewModifier {
-    /// What the viewer docks below the artifact, from the place that shows the link.
-    let dock: ArtifactDock
-    @Environment(AppStore.self) private var store
-    @Environment(\.openURL) private var openURL
-    @Environment(\.openRoute) private var openRoute
-    @Environment(\.screenTextEntry) private var textEntry
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.openURL, OpenURLAction { url in follow(url); return .handled })
-    }
-    private func follow(_ url: URL) {
-        if let target = ArtifactTarget.from(url, baseURL: store.baseURL) {
-            let route = AppRoute.artifact(target, dock: dock)
-            if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(route) } }
-            else { openRoute(route) }
-        }
-        else { openURL(url) }
-    }
-}
-
-extension View {
-    func reviewArtifactLinks(dock: ArtifactDock) -> some View { modifier(ReviewArtifactLinks(dock: dock)) }
-}
-
 /// A Review card's own dock under an artifact opened from it: the proposal's note and
 /// decision row, or the message's reply and Mark read, on the card's shared decision. Only
 /// the viewer on top mounts it. A decision, Return, Skip, reply or Mark read here closes
@@ -49,9 +21,6 @@ struct ReviewArtifactDock: ViewModifier {
     /// The card whose decision is saved, held by the queue until it leaves.
     @State private var held: ReviewItem?
     @State private var left = false
-    /// Set when this dock read the run itself: no screen showed those messages, so
-    /// Mark read stays off here. Back shows the run on the card, where it works.
-    @State private var readUnshownRun = false
     private var item: ReviewItem? { session?.shown.flatMap { $0.id == itemID ? $0 : nil } }
 
     func body(content: Content) -> some View {
@@ -78,7 +47,6 @@ struct ReviewArtifactDock: ViewModifier {
                 guard visible, isMessage, let session, let savedWork, let item else { return }
                 let decision = session.messageDecisions.decision(for: item, savedWork: savedWork)
                 if !decision.loaded {
-                    readUnshownRun = true
                     await decision.load(item: store.reviewMessageFacts(item), api: store.client)
                 }
             }
@@ -91,9 +59,9 @@ struct ReviewArtifactDock: ViewModifier {
             // A refused reply shows its reason in its composer; a refused Mark read here.
             if let refusal, decision.attempt?.state != .failed { notes { ReviewInlineNote(tone: .refused, title: "Refused", text: refusal) } }
             ReviewMessageDock(item: item, isActive: scenePhase == .active && !store.contentCovered, decision: decision, actions: messageActions,
-                              markReadAllowed: !readUnshownRun,
+                              markReadAllowed: decision.presentedThrough != nil,
                               onSkip: { skip(item, session: session) },
-                              onResolve: { resolve(item, session: session, afterExit: $0) })
+                              onResolve: { through, afterExit in resolve(item, session: session, afterExit: afterExit, replyThrough: through) })
         } else {
             let decision = session.decisions.decision(for: item)
             let notice = session.notice?.item.id == item.id ? session.notice : nil
@@ -106,13 +74,19 @@ struct ReviewArtifactDock: ViewModifier {
                     }
                 }
             }
-            ReviewProposalDock(isActive: scenePhase == .active && !store.contentCovered, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
-                               sheet: $sheet, busyAction: $busyAction, onSkip: { skip(item, session: session) },
+            ReviewDock {
+                Button("Skip") { skip(item, session: session) }
+                    .accessibilityIdentifier("review.skip")
+                    .disabled(busyAction != nil || decision.busy)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                ReviewProposalDock(isActive: scenePhase == .active && !store.contentCovered, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
+                               sheet: $sheet, busyAction: $busyAction,
                                onHold: {
                                    guard session.presents(item, at: presentation ?? -1) else { return }
                                    held = item; session.resolve(item)
                                },
                                onResolve: { resolve(item, session: session, afterExit: $0) })
+            }
         }
     }
 
@@ -131,10 +105,10 @@ struct ReviewArtifactDock: ViewModifier {
 
     /// Handled here, in the card's order within one turn: the queue holds the card, the
     /// viewers close, then its exit finishes, so the card below never acts on it as well.
-    private func resolve(_ item: ReviewItem, session: ReviewSession, afterExit: (() -> Void)?) {
+    private func resolve(_ item: ReviewItem, session: ReviewSession, afterExit: (() -> Void)?, replyThrough: Int? = nil) {
         guard !left, session.presents(item, at: presentation ?? -1) else { afterExit?(); return }
         left = true
-        session.resolve(item)
+        session.resolve(item, replyThrough: replyThrough)
         closeArtifacts()
         afterExit?()
         withoutAnimation { session.finishExit(item) }

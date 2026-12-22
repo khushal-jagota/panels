@@ -25,7 +25,20 @@ import {
   createReadAccess,
   SEED_STATEMENT_QUERY,
 } from '../../../core/database/index.ts';
-import { application_schema_seed } from '../../../core/database/admission.ts';
+import { SCHEMA_STEPS } from '../../../core/database/schema_steps/contracts.ts';
+import { require_upgrade_assertions } from './testing/upgrade_assertions.ts';
+import {
+  check_upgraded_home,
+  manager_preparation,
+  check_saved_files,
+  prepare_legacy_home,
+  populate_home,
+  release_seeds,
+} from './testing/release_homes.ts';
+import {
+  application_schema_seed,
+  require_schema_revision,
+} from '../../../core/database/admission.ts';
 import {
   BASELINE_SEED,
   TEST_SCHEMA_STEPS,
@@ -46,6 +59,8 @@ import {
 } from './commands.ts';
 import { install } from './install.ts';
 import { InstallationRecord } from './record.ts';
+import { move_served_folder } from './folder_moves.ts';
+import { pin_existing, release_path } from './selection.ts';
 import type { InstallerEffects, InstallerRequest } from './contracts.ts';
 
 const FROM = 'a'.repeat(40),
@@ -96,7 +111,8 @@ function damage_with_push_device(path: string): void {
   try {
     connection.exec(`
       INSERT INTO notification_web_push_identity VALUES (1, 'private', 'public', 0);
-      INSERT INTO notification_push_subscriptions VALUES ('device', 'https://push.invalid/device', 'key', 'auth', 0, 0, NULL);
+      INSERT INTO notification_push_subscriptions (subscription_id, endpoint, p256dh, auth, created_at, updated_at, disabled_at)
+        VALUES ('device', 'https://push.invalid/device', 'key', 'auth', 0, 0, NULL);
       CREATE TABLE damaged (x TEXT, y TEXT);
       CREATE INDEX damaged_x ON damaged(x);
       INSERT INTO damaged VALUES ('x1', 'y1'), ('x2', 'y2');`);
@@ -165,7 +181,7 @@ it('steps run after the swap and before start', async () => {
   }
 });
 
-it('a staged copy is caught up in the window and fully checked only after health', async () => {
+it('a staged copy is caught up in the window and checked again after health', async () => {
   // The late check must not delay the start or turn a healthy update into a failure.
   const { root, request } = installation('panels-schema-step-staged-', null);
   const staged = join(request.backup_directory, '.backup-staged-scripted');
@@ -418,43 +434,162 @@ it('step applied, health fails, old app runs on the restored database', async ()
   }
 });
 
-it('node-v2 launches the child with the lock fd; no-backup plus pending steps refuses before writing', async () => {
-  // A step must never run without a backup. Use the packaged schema entry on SQLite.
+async function with_installer_children(
+  test: (fixture: {
+    root: string;
+    request: InstallerRequest;
+    owner: ChildProcesses;
+    lock: number;
+    effects: InstallerEffects;
+  }) => Promise<void>,
+  seed = application_schema_seed,
+): Promise<void> {
   const { root, request } = installation('panels-schema-step-child-', null);
-  const owner = new ChildProcesses(),
-    controller = new AbortController();
-  const original = owner.spawn.bind(owner),
-    launched: { argv: string[]; descriptor: unknown }[] = [];
-  owner.spawn = ((command: string, args: readonly string[], options) => {
-    if (args.some((arg) => arg.endsWith('schema_step_main.ts')))
-      launched.push({
-        argv: [command, ...args],
-        descriptor: Array.isArray(options.stdio) ? options.stdio[3] : undefined,
-      });
-    return original(command, args, options);
-  }) as ChildProcesses['spawn'];
+  const owner = new ChildProcesses();
+  const controller = new AbortController();
   const lock = openSync(join(root, 'lifetime.lock'), 'w');
-  let unregister = () => {};
+  // The fixture uses the real installer entries from this source directory.
+  const unregister = register_test_root(fileURLToPath(new URL('../', import.meta.url)));
   try {
-    const main = join(root, 'app/server/environments/updates/schema_step_main.ts'),
-      real_main = fileURLToPath(new URL('../schema_step_main.ts', import.meta.url));
-    mkdirSync(dirname(main), { recursive: true });
-    symlinkSync(real_main, main);
-    // The installer's test path guard follows the link. Admit only the entry's own folder,
-    // a source folder: nothing opens or writes a database there, and finally unregisters it.
-    unregister = register_test_root(dirname(real_main));
-    createDatabaseFromSeed(request.database, application_schema_seed, () => {}).close();
+    mkdirSync(join(root, 'app/server/environments/updates'), { recursive: true });
+    createDatabaseFromSeed(request.database, seed, () => {}).close();
     const effects = create_installer_effects(request, {
       child_processes: owner,
       signal: controller.signal,
       environment: { ...process.env },
     });
+    await test({ root, request, owner, lock, effects });
+  } finally {
+    unregister();
+    closeSync(lock);
+    owner.seal();
+    controller.abort();
+    await owner.settled();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+it('node-v2 launches the schema child with the lock fd and refuses pending steps without a backup', () =>
+  with_installer_children(async ({ root, request, owner, lock, effects }) => {
+    const main = join(root, 'app/server/environments/updates/schema_step_main.ts');
+    symlinkSync(fileURLToPath(new URL('../schema_step_main.ts', import.meta.url)), main);
+    const original = owner.spawn.bind(owner);
+    const launched: { argv: string[]; descriptor: unknown }[] = [];
+    owner.spawn = ((command: string, args: readonly string[], options) => {
+      if (args.some((arg) => arg.endsWith('schema_step_main.ts')))
+        launched.push({
+          argv: [command, ...args],
+          descriptor: Array.isArray(options.stdio) ? options.stdio[3] : undefined,
+        });
+      return original(command, args, options);
+    }) as ChildProcesses['spawn'];
 
     await effects.schema_steps(lock, false);
     assert.deepEqual(launched, [
       { argv: [process.execPath, main, request.database, 'no-backup'], descriptor: lock },
     ]);
 
+    // Pending steps without a backup refuse before the first write.
+    const stepped = join(root, 'baseline.sqlite');
+    createDatabaseFromSeed(stepped, BASELINE_SEED, () => {}).close();
+    const digest = () => createHash('sha256').update(readFileSync(stepped)).digest('hex');
+    const before = digest();
+    assert.throws(
+      () =>
+        applySchemaSteps(stepped, TEST_SCHEMA_STEPS, {
+          head_revision: rebuild_step.revision,
+          expected_statements: null,
+          refuse_pending: true,
+          baseline: BASELINE_SEED,
+        }),
+      /no backup was taken, so none ran/,
+    );
+    assert.equal(digest(), before);
+  }));
+
+// The in-process step tests cannot catch a missed export, move or cleanup in the actual update.
+it(
+  'upgrades used release databases and files through startup and reverses the Manager move on rollback',
+  async () => {
+    const seeds = release_seeds();
+    const preparation = seeds.find((seed) => seed.alembicRevision === manager_preparation)!;
+    const oldest = seeds.at(-1)!;
+    // Also cover a direct upgrade with goals but no Manager folders, where the candidate owns the export.
+    const upgrades = [
+      ...seeds.map((seed) => ({ seed, with_folders: true })),
+      { seed: oldest, with_folders: false },
+    ];
+    require_upgrade_assertions(seeds[0].alembicRevision);
+    const failures: string[] = [];
+    for (const { seed, with_folders } of upgrades) {
+      const revision = seed.alembicRevision;
+      try {
+        await with_installer_children(async ({ root, request, lock, effects }) => {
+          const { database, data_directory: data, attempt_id } = request;
+          const before = populate_home(database, revision, with_folders);
+          const installed = with_folders
+            ? prepare_legacy_home(database, revision, preparation)
+            : revision;
+          const entry = join(root, 'app/server/environments/updates/schema_step_main.ts');
+          symlinkSync(fileURLToPath(new URL('../schema_step_main.ts', import.meta.url)), entry);
+          mkdirSync(join(data, 'update-installer-' + attempt_id));
+          writeFileSync(join(data, 'update-barrier.json'), attempt_id);
+          if (seed === preparation)
+            assert.throws(
+              () => move_served_folder(database, attempt_id, 'sprint-items', 'managers'),
+              /require a recorded rollback snapshot/,
+            );
+          const snapshot =
+            installed === application_schema_seed.alembicRevision
+              ? null
+              : await create_database_backup(database, request.backup_directory, FROM);
+          if (snapshot) new InstallationRecord(request).snapshot_taken(snapshot);
+          await effects.schema_steps(lock, snapshot !== null);
+          await check_upgraded_home(database, before);
+
+          // Roll back both an already prepared home and one that archived goals during preparation.
+          if (!with_folders || (seed !== preparation && seed !== oldest)) return;
+          assert(snapshot);
+          pin_existing(root, FROM);
+          const main = join(
+            release_path(root, FROM),
+            'server/environments/updates/restore_main.ts',
+          );
+          symlinkSync(fileURLToPath(new URL('../restore_main.ts', import.meta.url)), main);
+          await effects.restore(snapshot, lock);
+          require_schema_revision(database, installed);
+          const restored = createReadAccess(database);
+          try {
+            restored.read((sql) => {
+              assert.deepEqual(
+                sql.all("SELECT name FROM sqlite_schema WHERE name GLOB 'conversation_fact_*'"),
+                [],
+              );
+              assert.deepEqual(
+                sql.get(
+                  "SELECT sequence,kind,payload FROM conversation_events WHERE conversation_id='seedling'",
+                ),
+                { sequence: 1, kind: 'agent_turn_started', payload: '{"reason":"Grow"}' },
+              );
+            });
+          } finally {
+            restored.close();
+          }
+          check_saved_files(database, before.goals, true);
+        }, seed);
+      } catch (cause) {
+        failures.push(revision + (with_folders ? '' : ' (direct)') + ': ' + String(cause));
+      }
+    }
+    if (failures.length) throw new Error('Failed release upgrades\n' + failures.join('\n'));
+  },
+  // Vitest needs the timeout at collection, before this test reads Git history.
+  // Allow for every possible release seed (baseline plus each step) and one direct upgrade.
+  (SCHEMA_STEPS.length + 2) * 5_000,
+);
+
+it('the installer snapshot children restore a backup, catch up a staged copy, and report integrity failures', () =>
+  with_installer_children(async ({ root, request, lock, effects }) => {
     // The real snapshot_main.ts child, after the stop: a wrong argument or record write
     // would fail every update that has schema steps. Its snapshot must restore.
     symlinkSync(
@@ -469,7 +604,7 @@ it('node-v2 launches the child with the lock fd; no-backup plus pending steps re
       live_stopped: true,
     });
 
-    // The staged route through the same children: rows written after the staged check reach
+    // The staged route through the same children: rows written after the online copy reach
     // the snapshot, which equals the stopped file byte for byte and passes the late check.
     const staged = await stage_database_copy(request.database, request.backup_directory);
     const writer = new BetterSqlite3(request.database);
@@ -488,6 +623,7 @@ it('node-v2 launches the child with the lock fd; no-backup plus pending steps re
     const caught_up = record(root).backup as string;
     const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
     assert.equal(bytes(join(caught_up, 'database.sqlite')), bytes(request.database));
+    assert.equal(record(root).snapshot_sha256, bytes(request.database));
     assert.equal(existsSync(staged), false);
     const release = join(root, '.release-' + FROM, 'server/environments/updates');
     mkdirSync(release, { recursive: true });
@@ -515,32 +651,7 @@ it('node-v2 launches the child with the lock fd; no-backup plus pending steps re
       (error: unknown) =>
         error instanceof InstallFailed && error.message === SNAPSHOT_INTEGRITY_FAILURE_REASON,
     );
-
-    // Pending steps without a backup refuse before the first write.
-    const stepped = join(root, 'baseline.sqlite');
-    createDatabaseFromSeed(stepped, BASELINE_SEED, () => {}).close();
-    const digest = () => createHash('sha256').update(readFileSync(stepped)).digest('hex');
-    const before = digest();
-    assert.throws(
-      () =>
-        applySchemaSteps(stepped, TEST_SCHEMA_STEPS, {
-          head_revision: rebuild_step.revision,
-          expected_statements: null,
-          refuse_pending: true,
-          baseline: BASELINE_SEED,
-        }),
-      /no backup was taken, so none ran/,
-    );
-    assert.equal(digest(), before);
-  } finally {
-    unregister();
-    closeSync(lock);
-    owner.seal();
-    controller.abort();
-    await owner.settled();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  }));
 
 // Gap: a damaged database once failed the update snapshot with nothing but a journal line.
 // Real capture and alarm on SQLite, a recorded push device, and a Chief that cannot be
@@ -633,7 +744,7 @@ it('a snapshot that fails its integrity check alerts the owner, names it on the 
     assert.equal(state, 'failed');
     assert.equal(
       detail,
-      `${SNAPSHOT_INTEGRITY_FAILURE_REASON}, so Panels went back to the previous version.`,
+      `${SNAPSHOT_INTEGRITY_FAILURE_REASON}, so Regular Staff went back to the previous version.`,
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

@@ -5,7 +5,7 @@
 // stops showing what the server decided — not when a function is renamed.
 import { decide_ticket_presentation } from "../../../server/tickets/logic/status_presentation";
 import { WORK_ITEM_TICKET_GROUPS, type WorkItemTicketFacts } from "../../src/lib/workItemPresentation";
-import { workspaceAttentionGroups } from "../../src/lib/workspaceRail";
+import { railMark } from "../../src/lib/railMark";
 import { ticketSection, ticketSectionFieldState } from "../../src/lib/ticketSection";
 import type { WorkflowManifest } from "../../src/lib/lifecycle";
 import type { EffectiveNavigationView } from "../../src/lib/navigation/knowledge";
@@ -60,18 +60,19 @@ function decided(facts: TicketFacts) {
   const stage = MANIFEST.stages.find((entry) => entry.id === facts.stage)!;
   return decide_ticket_presentation(
     { ...facts, gating_field: stage.gating_field, terminal: stage.is_terminal },
-    { signal: { working: facts.working, message_for_owner: false }, awaiting_answer: facts.awaiting_answer, last_turn_failed: facts.last_turn_failed }
+    { signal: { working: facts.working, message_for_owner: false }, awaiting_answer: facts.awaiting_answer, last_turn_failed: facts.last_turn_failed },
+    false
   );
 }
 
 function row(facts: TicketFacts): WorkItemTicketFacts {
   return { id: "t_reading", title: "One Ticket", stage: facts.stage, ticket_status: facts.ticket_status,
-    awaiting_reply: false, awaiting_answer: facts.awaiting_answer, ...decided(facts) };
+    conversation_signal: { working: facts.working, message_for_owner: false }, ...decided(facts) };
 }
 
-/** The heading the Ticket sits under in the sidebar. */
-export function workspaceHeading(facts: TicketFacts): string {
-  return workspaceAttentionGroups([row(facts)])[0].label;
+/** The name of the mark the Ticket's sidebar row shows, or null for an idle row with no mark. */
+export function workspaceMark(facts: TicketFacts): string | null {
+  return railMark(row(facts))?.name ?? null;
 }
 
 /** The heading the Ticket sits under on the Manager page. */

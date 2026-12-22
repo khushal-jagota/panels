@@ -174,7 +174,8 @@ export class ServerMoveCoordinator {
   }
 
   start(target_machine_id: string, body: unknown): ServerMoveView {
-    if (this.stopped) throw conflict('Panels is shutting down. Try again after it restarts.');
+    if (this.stopped)
+      throw conflict('Regular Staff is shutting down. Try again after it restarts.');
     let request;
     try {
       request = parse_move_request(body, validate_server_address);

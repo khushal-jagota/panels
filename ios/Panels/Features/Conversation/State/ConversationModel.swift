@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
+@MainActor protocol ConversationDraftEditor: AnyObject {
+    func displayDraft(_ draft: String)
+}
+
 @MainActor @Observable final class ConversationModel {
     @ObservationIgnored private let outgoingStore: LocalStore
     @ObservationIgnored private let imageWorkStarted: @Sendable () -> Void
@@ -15,11 +19,25 @@ import UniformTypeIdentifiers
     var machineId: String?
     var conversationMachineId: String?
     var presentedMachineId: String? { conversationMachineId ?? machineId }
-    var conversationID: String? { didSet { if oldValue != conversationID { credentialDrafts.removeAll(); invalidateReader() } } }
-    private var composerRevision = 0
+    var conversationID: String? {
+        didSet {
+            guard oldValue != conversationID else { return }
+            credentialDrafts.removeAll()
+            restoreLens()
+            invalidateReader()
+        }
+    }
+    @ObservationIgnored weak var focusedEditor: (any ConversationDraftEditor)?
+    private(set) var composerRevision = 0
     private var composerConfigurationGeneration = 0
-    private var clearedPhotoDrafts: [String: (revision: Int, draftKey: String)] = [:]
-    var draft = "" { didSet { composerRevision += 1; saveDraft() } }
+    private var clearedMessageDrafts: [String: (revision: Int, draftKey: String)] = [:]
+    var draft = "" {
+        didSet {
+            composerRevision += 1
+            focusedEditor?.displayDraft(draft)
+            saveDraft()
+        }
+    }
     private var persistenceAPI: APIClient?
     private var persistenceOwner: ConversationOwner?
     private var restoring = false
@@ -28,23 +46,26 @@ import UniformTypeIdentifiers
     private var draftKey: String { customDraftID ?? "conversation:" + (persistenceOwner?.path ?? "") }
     private func saveDraft() {
         guard !restoring, let api = persistenceAPI else { return }
-        LocalStore.shared.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
+        outgoingStore.saveDraft(draft, server: LocalStore.server(api.baseURL), id: draftKey)
     }
     func restore(owner: ConversationOwner, api: APIClient, draftID: String? = nil, savedWork: [PendingWork]? = nil, recoverConversationID: Bool = true) {
         recoversConversationIDFromOutbox = recoverConversationID
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
         preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; retryAliases = [:]; supersededIDs = []; clearedPhotoDrafts = [:]; refusedSequences = [:]
+        outgoing = []; retryAliases = [:]; supersededIDs = []; clearedMessageDrafts = [:]; refusedSequences = [:]
+        sendFailure = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
         defer { restoring = false }
+        restoreLens()
         items = []; expandedBodies = [:]; status = nil; older = nil
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
-        visibleRows = []; rowOrder = []; liveRow = nil; liveReference = nil; liveTurnKey = nil
+        visibleRows = []; liveRow = nil; liveReference = nil; liveTurnKey = nil; transcriptReadFailed = false
         displayByteSizes = [:]; attachments = []; lastDisplaySave = .distantPast; hasNewerHistory = false
-        draft = LocalStore.shared.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
-        if let data = try? LocalStore.shared.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
+        settledMessageIDs = Self.readSettled(outgoingStore, server: LocalStore.server(api.baseURL))
+        draft = outgoingStore.draft(server: LocalStore.server(api.baseURL), id: draftKey) ?? ""
+        if let data = try? outgoingStore.record(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey)?.payload {
             attachments = (try? JSONDecoder().decode([ConversationSend.Piece].self, from: data)) ?? []
         }
         invalidateReader()
@@ -56,8 +77,7 @@ import UniformTypeIdentifiers
             items = saved.page.items; older = saved.page.older
             loadedLens = lens; loadedConversationID = id; pageProjectionVersion = saved.page.projectionVersion
             admitHistoryScope(saved.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
-            retainDisplay()
-            rememberRows(items.map(\.id))
+            retainDisplay(openingAtLatest: true)
         }
         syncOutbox(savedWork: savedWork)
     }
@@ -68,9 +88,9 @@ import UniformTypeIdentifiers
         defer { restoring = false }
         let server = LocalStore.server(api.baseURL)
         // Assign only what changed: each assignment counts as a composer edit, and a
-        // pending photo rejection restores its draft only while no edit happened.
-        let storedDraft = LocalStore.shared.draft(server: server, id: draftKey) ?? ""
-        let storedAttachments = (try? LocalStore.shared.record(server: server, kind: "attachments", id: draftKey))
+        // pending message refusal restores its draft only while no edit happened.
+        let storedDraft = outgoingStore.draft(server: server, id: draftKey) ?? ""
+        let storedAttachments = (try? outgoingStore.record(server: server, kind: "attachments", id: draftKey))
             .flatMap { try? JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
         if draft != storedDraft { draft = storedDraft }
         if attachments != storedAttachments { attachments = storedAttachments }
@@ -86,13 +106,13 @@ import UniformTypeIdentifiers
         conversationMachineId = nil
         items = []; expandedBodies = [:]; status = nil; older = nil
         loadedConversationID = nil; loadedLens = nil; pageProjectionVersion = nil
-        visibleRows = []; rowOrder = []; liveRow = nil; liveReference = nil; liveTurnKey = nil
+        visibleRows = []; liveRow = nil; liveReference = nil; liveTurnKey = nil; transcriptReadFailed = false
         liveConversationID = nil; displayByteSizes = [:]; lastDisplaySave = .distantPast
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
         heldPrompts = []; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; supersededIDs = []
-        pinnedMessageIDs = []; outgoingText = [:]; outgoingAttachments = [:]
+        outgoingText = [:]; outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
         runningModel = nil; runningEffort = nil
         syncOutbox()
@@ -120,13 +140,97 @@ import UniformTypeIdentifiers
     private(set) var scopeRevision = 0
     var retainedRanges: [ConversationRetainedRange] {
         scopeKeys.compactMap { scope, keys in
-            let orders = items.filter { keys.contains($0.key) }.compactMap(\.order)
+            let orders = items.compactMap { keys.contains($0.key) ? $0.order : nil }
                 .sorted { ($0.sequence, $0.slot) < ($1.sequence, $1.slot) }
             guard let first = orders.first, let last = orders.last else { return nil }
             return ConversationRetainedRange(scope: scope, first: first, last: last)
         }.sorted { ($0.scope.kind, $0.scope.key ?? "") < ($1.scope.kind, $1.scope.key ?? "") }
     }
     private var visibleRows: Set<String> = []
+    // A stream can outrun a gesture indefinitely. Keep only the need for a fresh
+    // snapshot and the read boundary of real rows received while the window is held.
+    private enum WindowState { case current, waitingForRest, needsSnapshot, separated }
+    @ObservationIgnored private var latestDelay: Task<Void, Never>?
+    @ObservationIgnored private var snapshotTimeout: Task<Void, Never>?
+    private(set) var showDeferredLatest = false
+    private var windowState = WindowState.current {
+        didSet {
+            guard oldValue != windowState else { return }
+            if oldValue == .needsSnapshot { reopenAtLatest = false }
+            snapshotTimeout?.cancel()
+            if !waitingForTrim {
+                latestDelay?.cancel()
+                latestDelay = nil
+                showDeferredLatest = false
+            } else if latestDelay == nil {
+                latestDelay = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                    self?.showDeferredLatest = true
+                }
+            }
+            if windowState == .needsSnapshot {
+                snapshotTimeout = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(5))
+                    guard !Task.isCancelled else { return }
+                    self?.expireSnapshotWait()
+                }
+            }
+        }
+    }
+
+    // The page can lose its connection or collapse to a status-only dock
+    // before the new subscription starts. Never resume past missing rows.
+    func expireSnapshotWait() {
+        guard windowState == .needsSnapshot else { return }
+        windowState = .current
+        tailCoverage = nil
+        scopeRevision += 1
+    }
+    @ObservationIgnored private var threadMoving = false
+    @ObservationIgnored private(set) var reopenAtLatest = false
+    private var deferredReadSequence = 0
+    var waitingForTrim: Bool { windowState == .waitingForRest || windowState == .needsSnapshot }
+
+    func setThreadMoving(_ moving: Bool) {
+        threadMoving = moving
+        if moving { reopenAtLatest = false }
+        resumeWindowIfReady()
+    }
+
+    private func hasVisibleItem(in rows: [ConversationItem]) -> Bool {
+        rows.contains { visibleRows.contains($0.key) || visibleRows.contains($0.id) }
+    }
+
+    // During fast bottom following the last layout can end without any
+    // matching frames. Reopen at the newest page only if still following.
+    // A gesture or a new measurement before it arrives restores the hold.
+    func resumeWindowIfReady(followingLatest: Bool = false) {
+        guard !threadMoving, windowState == .waitingForRest else { return }
+        let measured = hasVisibleItem(in: items)
+        guard measured || (followingLatest && !hasNewerHistory) else { return }
+        reopenAtLatest = !measured
+        windowState = .needsSnapshot
+        // The transport saw the later frames, but the transcript did not. Reopen
+        // without a resume cursor, once, through the existing subscription task.
+        tailCoverage = nil
+        scopeRevision += 1
+    }
+
+    private func deferWindow(_ rows: [ConversationItem]) {
+        if windowState != .separated { windowState = .waitingForRest }
+        deferredReadSequence = max(deferredReadSequence, rows.compactMap(\.sourceSequence).max() ?? 0)
+    }
+
+    // Explicit reads are already bounded by their individual in-flight requests.
+    // A response can arrive after the user starts a new drag.
+    private func waitForRest(generation: Int) async throws {
+        while threadMoving && generation == readerGeneration {
+            try await Task.sleep(for: ConversationScrollConfiguration.idleCheckInterval)
+        }
+        try Task.checkCancellation()
+    }
+
     private var lastDisplaySave = Date.distantPast
     private var displayByteSizes: [String: (body: ConversationBody, count: Int)] = [:]
     @ObservationIgnored private let displayByteEncoder = JSONEncoder()
@@ -135,6 +239,9 @@ import UniformTypeIdentifiers
 
     private func invalidateReader() {
         readerGeneration += 1
+        windowState = .current
+        deferredReadSequence = 0
+        visibleRows = []
         historyGeneration += 1
         releaseOversizedBody()
         tailGeneration += 1
@@ -156,6 +263,7 @@ import UniformTypeIdentifiers
     }
     func setVisibleRows(_ ids: Set<String>) {
         visibleRows = ids.union(items.filter { ids.contains(retryAliases[$0.id] ?? $0.id) }.map(\.key))
+        resumeWindowIfReady()
         if let key = oversizedBodyKey, !visibleRows.contains(key) {
             releaseOversizedBody()
         }
@@ -190,12 +298,27 @@ import UniformTypeIdentifiers
             return unseen.mapValues { body in (body: body, count: (try? encoder.encode(body).count) ?? 0) }
         }.value
     }
-    private func retainDisplay(preferOlder: Bool = false) {
-        let retained = ConversationRetention.retain(items, bodies: expandedBodies, visible: visibleRows, preferOlder: preferOlder, oversizedKey: oversizedBodyKey) { [self] key, body in
+    private func needsTrim(_ next: [ConversationItem], sizes: [String: (body: ConversationBody, count: Int)]) -> Bool {
+        if next.count > ConversationRetention.itemLimit { return true }
+        let result = ConversationRetention.retain(next, bodies: expandedBodies, visible: visibleRows,
+            oversizedKey: oversizedBodyKey) { [self] key, body in
+            if let size = sizes[key] ?? displayByteSizes[key], size.body == body { return size.count }
+            return (try? displayByteEncoder.encode(body).count) ?? 0
+        }
+        guard let result else { return true }
+        return result.removedOldest || result.removedNewest
+    }
+
+    private func retainDisplay(openingAtLatest: Bool = false) {
+        let retained = ConversationRetention.retain(items, bodies: expandedBodies, visible: visibleRows, openingAtLatest: openingAtLatest, oversizedKey: oversizedBodyKey) { [self] key, body in
             if let previous = displayByteSizes[key], previous.body == body { return previous.count }
             let count = (try? displayByteEncoder.encode(body).count) ?? 0
             displayByteSizes[key] = (body, count)
             return count
+        }
+        guard let retained else {
+            deferWindow(items)
+            return
         }
         if retained.removedOldest, let first = retained.items.first?.order, let projection = pageProjectionVersion ?? older?.projectionVersion {
             older = ConversationCursor(projectionVersion: projection, lens: lens.rawValue,
@@ -220,9 +343,6 @@ import UniformTypeIdentifiers
             if key.hasPrefix("inline:") { return keys.contains(String(key.dropFirst(7))) }
             return retained.bodies[String(key.dropFirst(9))] != nil
         }
-        let rowIDs = Set(items.map { retryAliases[$0.id] ?? $0.id })
-            .union(outgoing.map { retryAliases[$0.id] ?? $0.id }).union(liveRow.map { [$0.id] } ?? [])
-        rowOrder.removeAll { !rowIDs.contains($0) }
     }
     func saveDisplay(force: Bool = false) {
         guard let api = persistenceAPI, let id = conversationID, let status,
@@ -253,18 +373,18 @@ import UniformTypeIdentifiers
         }
     }
 
-    private func refreshRejectedPhotoDrafts(api: APIClient) {
+    private func refreshRejectedMessageDrafts(api: APIClient) {
         let server = LocalStore.server(api.baseURL)
-        for (id, cleared) in clearedPhotoDrafts {
+        for (id, cleared) in clearedMessageDrafts {
             guard let fact = try? outgoingStore.outgoing.summary(server: server, id: id) else { continue }
             if fact.state == "failed" {
                 if cleared.draftKey == draftKey {
                     if composerRevision == cleared.revision { reloadDraft() }
-                    error = fact.note
+                    sendFailure = fact.note
                 }
-                clearedPhotoDrafts.removeValue(forKey: id)
+                clearedMessageDrafts.removeValue(forKey: id)
             } else if fact.state == "sent" {
-                clearedPhotoDrafts.removeValue(forKey: id)
+                clearedMessageDrafts.removeValue(forKey: id)
             }
         }
     }
@@ -281,16 +401,16 @@ import UniformTypeIdentifiers
               generation == composerConfigurationGeneration,
               let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: next),
               work.rejectedPhotoDraft?.id == draftKey else { return }
-        clearedPhotoDrafts.removeValue(forKey: id)
+        clearedMessageDrafts.removeValue(forKey: id)
         if composerRevision == revision { reloadDraft() }
-        clearedPhotoDrafts[next] = (composerRevision, draftKey)
+        clearedMessageDrafts[next] = (composerRevision, draftKey)
     }
     /// A failed saved message goes back to the composer, words and files, and leaves the
     /// outbox. A video whose file is gone stays out. The composer keeps what it held.
     func editFailed(_ id: String) {
         guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
               let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
-        // A refused photo message already put its draft back in this composer.
+        // A refused message already put its draft back in this composer.
         if let recovery = work.rejectedPhotoDraft, recovery.id == draftKey,
            (try? LocalStore.shared.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
             removeFailed(id); return
@@ -308,11 +428,52 @@ import UniformTypeIdentifiers
         catch { self.error = "The message could not be removed: \(error.localizedDescription)" }
         syncOutbox()
     }
+    /// Sent messages that reached the transcript: their server row arrived once, or a receipt
+    /// said that the server recorded them. The server's rows are the transcript, so such a
+    /// message never draws again as a local row, even when its row is outside the window.
+    /// One list for each server, as the web keeps its settled IDs. An ID stays for two days
+    /// after it settled, however many messages settle in that time. That is longer than the
+    /// outbox keeps a sent message (one day), so an ID never leaves before its message does.
+    @ObservationIgnored private var settledMessageIDs: [String: Date] = [:]
+    static let settledMessageLifetime = 2 * OutgoingStore.finishedLifetime
+    private static let settledKind = "settled-messages"
+    private static func readSettled(_ store: LocalStore, server: String, now: Date = .now) -> [String: Date] {
+        guard let data = try? store.record(server: server, kind: settledKind, id: "conversation")?.payload,
+              let stored = try? JSONDecoder().decode([String: Double].self, from: data) else { return [:] }
+        let oldest = now.timeIntervalSince1970 - settledMessageLifetime
+        return stored.filter { $0.value >= oldest }.mapValues { Date(timeIntervalSince1970: $0) }
+    }
+    private func settle(_ ids: [String]) {
+        guard let api = persistenceAPI else { return }
+        let added = ids.filter { settledMessageIDs[$0] == nil }
+        guard !added.isEmpty else { return }
+        let server = LocalStore.server(api.baseURL)
+        let now = Date()
+        // Another conversation on this server can have settled messages since this one read the list.
+        var merged = Self.readSettled(outgoingStore, server: server, now: now)
+        merged.merge(settledMessageIDs.filter { now.timeIntervalSince($0.value) <= Self.settledMessageLifetime }) { stored, _ in stored }
+        for id in added { merged[id] = now }
+        settledMessageIDs = merged
+        if let data = try? JSONEncoder().encode(merged.mapValues(\.timeIntervalSince1970)) {
+            try? outgoingStore.put(server: server, kind: Self.settledKind, id: "conversation", data: data)
+        }
+        // Remove in place: a rebuilt outbox would drop the held prompts that the settings added.
+        // As in syncOutbox, a send of this phone stops drawing only once it finished. A message
+        // queued on another device has no record here and goes at once.
+        let settled = Set(added)
+        outgoing.removeAll { row in
+            guard settled.contains(row.id) else { return false }
+            guard let fact = try? outgoingStore.outgoing.summary(server: server, id: row.id) else { return true }
+            return fact.state == PendingWork.State.sent.rawValue
+        }
+    }
     func syncOutbox(savedWork: [PendingWork]? = nil) {
         guard let api = persistenceAPI, let owner = persistenceOwner else { return }
-        refreshRejectedPhotoDrafts(api: api)
+        refreshRejectedMessageDrafts(api: api)
         let previous = Dictionary(outgoing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let received = Set(items.compactMap(\.senderMessageId))
+        let delivered = Set(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId))
+        let settled = Set(settledMessageIDs.keys)
         func rendered(_ work: PendingWork) -> Outgoing {
             if let prior = work.priorMessageIDs, let first = prior.first {
                 supersededIDs.formUnion(prior); retryAliases[work.id] = first
@@ -338,32 +499,96 @@ import UniformTypeIdentifiers
         if let savedWork {
             // Review supplies an already-selected snapshot, which can belong to
             // another store. Its membership and outcomes are authoritative here.
+            settle(savedWork.filter { $0.kind == .message && $0.state == .sent && delivered.contains($0.id) }.map(\.id))
             outgoing = savedWork.compactMap { work -> Outgoing? in
                 guard work.kind == .message, work.owner == owner, !supersededIDs.contains(work.id),
-                    !received.contains(work.id) || work.state != .sent else { return nil }
+                    work.state != .sent || !(received.contains(work.id) || settled.contains(work.id)) else { return nil }
                 return marked(previous[work.id] ?? rendered(work), state: work.state.rawValue, note: work.note)
             }.filter { !supersededIDs.contains($0.id) }
-            rememberRows(outgoing.map { retryAliases[$0.id] ?? $0.id })
             return
         }
         let server = LocalStore.server(api.baseURL)
         if recoversConversationIDFromOutbox, conversationID == nil { conversationID = try? outgoingStore.outgoing.latestConversationID(server: server, owner: owner) }
         let selected = (try? outgoingStore.outgoing.conversationSummaries(server: server, owner: owner, conversationID: conversationID)) ?? []
+        // A sent message whose prompt row arrived before the outbox loaded settles now.
+        settle(selected.filter { $0.state == "sent" && delivered.contains($0.id) }.map(\.id))
         outgoing = selected.compactMap { fact -> Outgoing? in
-            guard !supersededIDs.contains(fact.id), !received.contains(fact.id) || fact.state != "sent" else { return nil }
+            guard !supersededIDs.contains(fact.id), fact.state != "sent" || !(received.contains(fact.id) || settled.contains(fact.id)) else { return nil }
             // Intent bytes are immutable. Keep only the already-rendered content;
             // delivery updates replace metadata without decoding it again.
             if let row = previous[fact.id] { return marked(row, state: fact.state, note: fact.note) }
             guard let work = try? outgoingStore.outgoing.work(server: server, id: fact.id), work.owner == owner else { return nil }
             return marked(rendered(work), state: fact.state, note: fact.note)
         }.filter { !supersededIDs.contains($0.id) }
-        rememberRows(outgoing.map { retryAliases[$0.id] ?? $0.id })
     }
-    var lens: ConversationLens = .focus { didSet { if oldValue != lens { projectionRevision += 1; invalidateReader() } } }
+    var lens: ConversationLens = .focus {
+        didSet {
+            guard oldValue != lens else { return }
+            projectionRevision += 1
+            invalidateReader()
+            // Only the server knows which rows a narrower stop keeps. Wait for its page.
+            if loadedLens.map({ Self.narrower(lens, than: $0) }) == true {
+                items = []; expandedBodies = [:]; older = nil
+                loadedConversationID = nil; loadedLens = nil; hasNewerHistory = false
+            }
+        }
+    }
+
+    private var lensPreferenceKey: String? {
+        guard let api = persistenceAPI, let id = conversationID else { return nil }
+        return "panels.conversation.lens.\(LocalStore.server(api.baseURL))|\(id)"
+    }
+
+    private static func narrower(_ lens: ConversationLens, than other: ConversationLens) -> Bool {
+        let order = ConversationLens.allCases
+        return order.firstIndex(of: lens)! < order.firstIndex(of: other)!
+    }
+
+    /// The stops this home serves, as its last snapshot said. They are kept per home, so the
+    /// switch has its stops before the first read. A home older than Team serves Focus and Full,
+    /// and the app never asks it for Team.
+    private(set) var lenses: [ConversationLens] = [.focus, .full]
+
+    private var servedLensesKey: String? {
+        persistenceAPI.map { "panels.conversation.lenses.\(LocalStore.server($0.baseURL))" }
+    }
+
+    private func restoreLens() {
+        lenses = servedLensesKey.flatMap { UserDefaults.standard.stringArray(forKey: $0) }
+            .map { $0.compactMap(ConversationLens.init(rawValue:)) } ?? [.focus, .full]
+        let saved = lensPreferenceKey
+            .flatMap { UserDefaults.standard.string(forKey: $0) }
+            .flatMap(ConversationLens.init(rawValue:)) ?? .focus
+        lens = lenses.contains(saved) ? saved : .focus
+    }
+
+    private func admitServedLenses(_ names: [String]?) {
+        let served = names.map { $0.compactMap(ConversationLens.init(rawValue:)) } ?? [.focus, .full]
+        if served != lenses {
+            lenses = served
+            if let key = servedLensesKey { UserDefaults.standard.set(served.map(\.rawValue), forKey: key) }
+        }
+        if !served.contains(lens) { lens = .focus }
+    }
+
+    func selectLens(_ choice: ConversationLens) {
+        lens = choice
+        if let key = lensPreferenceKey {
+            if choice == .focus { UserDefaults.standard.removeObject(forKey: key) }
+            else { UserDefaults.standard.set(choice.rawValue, forKey: key) }
+        }
+    }
+
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]
-    var status: ConversationStatus?
+    var status: ConversationStatus? {
+        didSet {
+            // Requests and connection state update their controls directly.
+            // Only a change to the background turn moves rows in the layout.
+            if backgroundTurnKey(oldValue) != backgroundTurnKey(status) { projectionRevision += 1 }
+        }
+    }
     var hasUnread = false
     private var readThroughSequence = 0
     private var readPositionConversationID: String?
@@ -371,7 +596,9 @@ import UniformTypeIdentifiers
     var older: ConversationCursor?
     var error: String?
     var sending = false
+    private(set) var sendFailure: String?
     var loadingOlder = false
+    private(set) var olderPageRevision = 0
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
     struct Outgoing: Identifiable, Equatable {
         let id: String
@@ -406,7 +633,7 @@ import UniformTypeIdentifiers
             composerRevision += 1
             guard !restoring, let api = persistenceAPI else { return }
             do {
-                try LocalStore.shared.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
+                try outgoingStore.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
             }
             catch { self.error = "Attachments could not be saved: \(error.localizedDescription)" }
         }
@@ -556,7 +783,7 @@ import UniformTypeIdentifiers
             return false
         }
     }
-    func preparedContent() async throws -> [ConversationSend.Piece] {
+    func preparedContent(updateDraft: Bool = true) async throws -> [ConversationSend.Piece] {
         if let failedAttachment { throw NSError(domain: "AttachmentPreparation", code: 1, userInfo: [NSLocalizedDescriptionKey: failedAttachment]) }
         guard !preparingPhoto else { throw CancellationError() }
         let revision = composerRevision
@@ -574,8 +801,10 @@ import UniformTypeIdentifiers
             throw error
         }
         guard revision == composerRevision, generation == composerConfigurationGeneration else { throw CancellationError() }
-        if prepared != attachments { attachments = prepared }
-        preparedAttachments = prepared
+        if updateDraft {
+            if prepared != attachments { attachments = prepared }
+            preparedAttachments = prepared
+        }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         return (text.isEmpty ? [] : [.init(text: text)]) + prepared
     }
@@ -596,8 +825,6 @@ import UniformTypeIdentifiers
         message.reasoningEffort = effortChanged ? reasoningEffort : nil
         message.reasoningEffortIsSet = effortChanged
     }
-    private var pinnedMessageIDs: Set<String> = []
-    private var rowOrder: [String] = [] { didSet { if oldValue != rowOrder { projectionRevision += 1 } } }
     private var supersededIDs: Set<String> = [] { didSet { if oldValue != supersededIDs { projectionRevision += 1 } } }
     private var liveRow: ConversationRow? { didSet { if oldValue != liveRow { projectionRevision += 1 } } }
     private var liveTurnKey: String?
@@ -615,30 +842,77 @@ import UniformTypeIdentifiers
     private var liveConversationID: String?
     private var liveReference: ConversationBodyReference?
 
-    var rows: [ConversationRow] {
-        let revision = projectionRevision
-        if projectedRevision != revision {
-            projectedRows = projectRows()
-            projectedRevision = revision
-            projectionBuildCount += 1
-        }
-        return projectedRows
+    @ObservationIgnored private var projectedLayout = ConversationThreadLayout(rows: [], lens: .focus)
+    @ObservationIgnored private var projectedCommandNames: [String: String] = [:]
+    @ObservationIgnored private var projectedTurnDurations: [String: Double] = [:]
+
+    var rows: [ConversationRow] { refreshProjection(); return projectedRows }
+    /// Where each row stands in the thread, built with the rows, not on every redraw.
+    var threadLayout: ConversationThreadLayout { refreshProjection(); return projectedLayout }
+
+    private func backgroundTurnKey(_ status: ConversationStatus?) -> String? {
+        status?.activity == .background ? status?.rest.backgroundWork?.key : nil
     }
+
+    /// Rebuilds the rows and what the rows look up (layout, command names, turn durations)
+    /// once per change, so a redraw reads them instead of walking the items.
+    private func refreshProjection() {
+        let revision = projectionRevision
+        guard projectedRevision != revision else { return }
+        projectedRows = projectRows()
+        var openedTurns: [Int: String] = [:]
+        for item in items where item.kind == "turn" {
+            if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
+        }
+        projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns,
+                                                   backgroundKey: backgroundTurnKey(status))
+        var names: [String: String] = [:], durations: [String: Double] = [:]
+        var lastCommand: String?
+        for item in items {
+            if item.kind == "turn", let seconds = item.durationSeconds { durations[item.key] = seconds }
+            guard let body = expandedBodies[item.key] ?? item.body?.value else { continue }
+            if body.kind == "prompt" {
+                let first = (body.content?.first { $0.piece == "text" }?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if let range = first.range(of: #"^/[\w:-]+"#, options: .regularExpression) { lastCommand = String(first[range]) }
+            } else if body.kind == "command_reply", let lastCommand { names[item.key] = lastCommand }
+        }
+        projectedCommandNames = names
+        projectedTurnDurations = durations
+        projectedRevision = revision
+        projectionBuildCount += 1
+    }
+    /// Whether the server's status names this live ask as the one waiting now. Only that one
+    /// reads as waiting; an older live row reads as a plain request.
+    func isCurrentRequest(_ body: ConversationBody, rowKey: String) -> Bool {
+        let permission = body.kind == "permission_ask"
+        return status?.requests.contains {
+            $0.rowKey == rowKey && $0.kind == (permission ? "permission" : "user_input") &&
+                $0.requestId == (permission ? body.askId : body.requestId)
+        } == true
+    }
+
     private func projectRows() -> [ConversationRow] {
         let received = Set(items.compactMap(\.senderMessageId))
         let map = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+        // Each run's newest call at hand, for when the call the server names has not arrived yet.
+        var newestHeldCall: [String: String] = [:]
+        for item in items {
+            guard let group = item.workGroupKey, (item.rowKind ?? (expandedBodies[item.key] ?? item.body?.value)?.kind) == "tool_call" else { continue }
+            newestHeldCall[group] = item.key
+        }
         let remote = items.compactMap { item -> ConversationRow? in
             guard !supersededIDs.contains(item.id) else { return nil }
             let scope = item.historyScope
             if item.kind == "turn" {
-                if lens == .focus && item.settled == true && item.ending == "interrupted" { return nil }
+                if lens != .full && item.settled == true && item.ending == "interrupted" { return nil }
                 if item.settled == true && item.stopped == true && (item.toolCallCount ?? 0) == 0 && (item.foldedMessageCount ?? 0) == 0 { return nil }
                 return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item,
                     presentation: .turn, scopeExpanded: lens == .full || scope.map { expandedScopes.contains($0) } == true,
                     scopeLoading: scope.map { loadingScopes.contains($0) } == true)
             }
             if item.kind == "work_group" {
-                guard lens == .full else { return nil }
+                // A run of one call is drawn as that call, which Full's timeline holds.
+                guard lens == .full, item.entryCount != 1 else { return nil }
                 return ConversationRow(id: item.id, text: "", own: false, note: nil, item: item,
                     presentation: .workGroup, scopeExpanded: scope.map { expandedScopes.contains($0) } == true,
                     scopeLoading: scope.map { loadingScopes.contains($0) } == true)
@@ -646,16 +920,25 @@ import UniformTypeIdentifiers
             let body = expandedBodies[item.key] ?? item.body?.value
             let kind = item.rowKind ?? body?.kind
             if kind == "token_usage" { return nil }
-            if lens == .focus {
-                if ["tool_call", "model_changed", "context_compacted", "background_task_started", "background_task_ended"].contains(kind ?? "") { return nil }
+            if lens != .full {
+                // An opened turn can include steps. A subagent stands outside every run,
+                // even before its deferred body arrives.
+                if kind == "tool_call", item.workGroupKey != nil || (body != nil && body?.launchesSubagent != true) { return nil }
                 if kind == "agent_message", body?.toOwner == false { return nil }
-                if item.foldRule == "earlier_message", let key = item.turnKey, let turn = map[key],
+                if lens == .team, item.foldRule == "earlier_message", let key = item.turnKey, let turn = map[key],
                    turn.settled == true, turn.latestMessageKey != item.key,
                    !expandedScopes.contains(.init(kind: "turn", key: key)) { return nil }
             }
+            // A closed run keeps its calls out of sight, except in a live run: its newest call
+            // (the one the server names, else the newest at hand until that one arrives) and any
+            // call still running, so the run's line names a step and keeps its ring.
             if lens == .full, kind == "tool_call", let key = item.workGroupKey,
                let group = map[key], (group.entryCount ?? 0) > 1,
-               !expandedScopes.contains(.init(kind: "work_group", key: key)) { return nil }
+               !expandedScopes.contains(.init(kind: "work_group", key: key)) {
+                let newest = group.latestEntryKey.flatMap { map[$0] == nil ? nil : $0 } ?? newestHeldCall[key]
+                let running = body.map(ConversationToolCall.init)?.status == "running"
+                guard group.settled != true, item.key == newest || running else { return nil }
+            }
             guard let body else {
                 return item.body?.reference == nil ? nil : ConversationRow(id: item.id, text: "Read message", own: false, note: nil, item: item)
             }
@@ -663,16 +946,15 @@ import UniformTypeIdentifiers
             let local = outgoing.first { $0.id == item.senderMessageId }
             let note: String?
             switch body.kind {
+            case "message_to_agent": note = body.deliveryFailure.map { "Not delivered · " + ConversationDelivery.refusalText($0) }
             case "prompt_refused": note = "Not delivered · " + (body.refusalDetail ?? ConversationDelivery.refusalText(body.reason))
             case "prompt_uncertain": note = ConversationDelivery.unconfirmedNote
             case "prompt_discarded": note = "Not delivered · no longer applicable"
-            case "permission_ask": note = [body.answeredOptionLabel, body.answerSentence, body.state == "live" ? "Respond on the web" : body.state?.capitalized].compactMap { $0 }.joined(separator: " · ")
-            case "user_input": note = [body.answers?.flatMap(\.answers).joined(separator: ", "), body.failureDetail, body.answerSentence, body.state == "live" ? "Respond on the web" : body.state?.capitalized].compactMap { $0 }.joined(separator: " · ")
             default: note = nil
             }
             let presentation: ConversationRow.Presentation
             switch body.kind {
-            case "prompt", "prompt_refused", "prompt_uncertain", "prompt_discarded": presentation = .message
+            case "prompt", "prompt_refused", "prompt_uncertain", "prompt_discarded", "message_to_agent": presentation = .message
             case "agent_message":
                 let turn = item.turnKey.flatMap { map[$0] }
                 let narration = lens == .full && turn.map { $0.settled != true || $0.latestMessageKey != item.key } == true
@@ -688,21 +970,41 @@ import UniformTypeIdentifiers
                 pieces: body.content ?? [], presentation: presentation,
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
-        var combined = remote + outgoing.filter { !received.contains($0.id) }.map {
+        // The server's order, as the web draws it: its rows by (sequence, slot), then the
+        // messages it has not recorded yet in the order they were sent, then streaming text.
+        // A queued message waits in the tray above the composer until the agent takes it, as on the web.
+        let queued = Set(heldPrompts.map { $0.senderMessageId ?? $0.heldPromptId })
+        var combined = remote + outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }.map {
             ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil,
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
         if lens == .full, let liveRow, !liveRow.text.isEmpty { combined.append(liveRow) }
-        let positions = Dictionary(uniqueKeysWithValues: rowOrder.enumerated().map { ($0.element, $0.offset) })
-        combined.sort { (positions[$0.id] ?? Int.max) < (positions[$1.id] ?? Int.max) }
+        if lens == .focus { return combined }
+        // An agent message straight after an agent message in the same turn draws a short break
+        // (ConversationThreadLayout gives it the break's gap). The agent's text still arriving
+        // draws none, as the web's live output does.
         var previousAgentMessage = false
+        var previousTurn: String?
         for index in combined.indices {
             let row = combined[index]
-            let agentMessage = !row.own && (row.body?.kind == "agent_message" || row.id == liveRow?.id)
-            combined[index].breakBefore = previousAgentMessage && (agentMessage || row.body?.kind == "agent_turn_started")
+            let agentMessage = !row.own && row.body?.kind == "agent_message"
+            let turn = row.item?.turnKey ?? previousTurn
+            combined[index].breakBefore = previousAgentMessage && agentMessage && turn == previousTurn
             previousAgentMessage = agentMessage
+            previousTurn = turn
         }
         return combined
+    }
+    /// The slash command a command reply answers: the nearest message before it, among the
+    /// items held, that is one ("/status").
+    func commandName(answeredBy reply: ConversationItem) -> String? {
+        refreshProjection()
+        return projectedCommandNames[reply.key]
+    }
+    /// How long a turn ran, by its key.
+    func turnDuration(_ turnKey: String) -> Double? {
+        refreshProjection()
+        return projectedTurnDurations[turnKey]
     }
     var latestMessage: ConversationRow? {
         rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
@@ -711,20 +1013,6 @@ import UniformTypeIdentifiers
         guard let row = latestMessage else { return "Conversation" }
         return row.previewText
     }
-    /// The closed dock follows compact status facts without admitting transcript rows.
-    var compactPreview: String {
-        if let latest = latestMessage, latest.item == nil, latest.own { return latest.previewText }
-        guard let status, status.authority == "current" else { return latestMessage?.previewText ?? "Conversation" }
-        if let happened = status.rest.latestHappened,
-           ["prompt", "agent_message", "streaming_agent_message"].contains(happened.kind),
-           let excerpt = happened.excerpt {
-            let sender = happened.kind == "prompt" ? happened.senderLabel ?? "You" : nil
-            let label = sender.map { ["owner", "You"].contains($0) ? "You" : $0 }
-            return label.map { $0 + ": " + excerpt } ?? excerpt
-        }
-        return status.rest.latestOwnerMessagePreview ?? latestMessage?.previewText ?? "Conversation"
-    }
-
     /// Held prompts whose rows have arrived: the server's queue has moved on.
     var deliveredHeldPromptCount: Int {
         let received = Set(items.compactMap(\.senderMessageId))
@@ -753,33 +1041,30 @@ import UniformTypeIdentifiers
         let received = Set(items.compactMap(\.senderMessageId))
         for held in configuration.heldPrompts {
             let id = held.senderMessageId ?? held.heldPromptId
-            if !received.contains(id), !outgoing.contains(where: { $0.id == id }) {
+            if !received.contains(id), settledMessageIDs[id] == nil, !outgoing.contains(where: { $0.id == id }) {
                 outgoing.append(.init(id: id, text: held.text))
-                pinnedMessageIDs.insert(id)
-                rememberRows([id])
             }
         }
     }
-    /// Only a rendered, visible remote row supplies evidence. Status/tail sequence
-    /// and local outgoing rows cannot acknowledge content the person did not see.
-    func visibleReadBoundary(rowIDs: Set<String>, active: Bool) -> ConversationReadBoundary? {
+    /// As on the desktop, a chat open in front is read through its newest row. Only rows
+    /// this reader took from the server count: the saved copy shown while it connects,
+    /// the dock and the phone's own outgoing rows earn nothing.
+    func openReadBoundary(active: Bool) -> ConversationReadBoundary? {
         guard active, let id = conversationID, loadedConversationID == id, loadedLens == lens else { return nil }
-        let sequence = rows.compactMap { row -> Int? in
-            guard rowIDs.contains(row.id), let item = row.item, currentRemoteKeys.contains(item.key),
-                  item.body?.reference == nil || expandedBodies[item.key] != nil else { return nil }
-            return item.sourceSequence
-        }.max() ?? 0
+        let sequence = max(deferredReadSequence, items.filter { currentRemoteKeys.contains($0.key) }.compactMap(\.sourceSequence).max() ?? 0)
         let alreadyRead = readPositionConversationID == id ? readThroughSequence : 0
         guard sequence > alreadyRead else { return nil }
         return ConversationReadBoundary(conversationID: id, throughSequence: sequence)
     }
 
-    func acknowledgeVisibleRows(_ rowIDs: Set<String>, active: Bool, using service: any ConversationServing) async {
-        guard !Task.isCancelled, let boundary = visibleReadBoundary(rowIDs: rowIDs, active: active) else { return }
+    func acknowledgeOpenChat(active: Bool, using service: any ConversationServing) async {
+        guard !Task.isCancelled, let boundary = openReadBoundary(active: active) else { return }
         if let api = persistenceAPI {
             // The read point moves on screen at once. The outbox carries it to the server.
+            let generation = readerGeneration
             do {
-                try Outbox.shared.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
+                try await Outbox.shared.enqueueMarkRead(owner: persistenceOwner, conversationID: boundary.conversationID, through: boundary.throughSequence, api: api)
+                guard generation == readerGeneration, conversationID == boundary.conversationID else { return }
                 advanceReadPoint(boundary.throughSequence)
             } catch { self.error = error.localizedDescription }
             return
@@ -791,7 +1076,7 @@ import UniformTypeIdentifiers
             advanceReadPoint(confirmed)
         } catch {
             // A read acknowledgment is idempotent; keep unread state on failure.
-            // The next actual visibility change can try again, never a poll alone.
+            // The next new row or the next opening tries again, never a poll alone.
         }
     }
     private func advanceReadPoint(_ through: Int) {
@@ -803,17 +1088,6 @@ import UniformTypeIdentifiers
         hasUnread = (status?.rest.latestOwnerMessageSequence ?? 0) > readThroughSequence
     }
 
-    var firstUnreadID: String? {
-        guard hasUnread else { return nil }
-        return items.first { ($0.sourceSequence ?? 0) > readThroughSequence && ["agent_message", "user_input", "permission_ask"].contains($0.body?.value?.kind ?? "") }.map { retryAliases[$0.id] ?? $0.id }
-    }
-    func prepareOpening(using service: any ConversationServing) async {
-        while hasUnread, older != nil, let first = items.compactMap(\.sourceSequence).min(), first > readThroughSequence {
-            let cursor = older?.order.sequence
-            await loadOlder(using: service)
-            if error != nil || cursor == older?.order.sequence || Task.isCancelled { return }
-        }
-    }
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
         if result.discarded == true { setNote(senderID, "Not delivered · removed from queue") }
         else if let fate = result.fate {
@@ -829,6 +1103,10 @@ import UniformTypeIdentifiers
     }
     private var loadedLens: ConversationLens?
     private var loadedConversationID: String?
+    /// A read of this chat failed while it had no rows to show.
+    private(set) var transcriptReadFailed = false
+    /// The chat has no rows yet because none arrived, as opposed to a chat that is empty.
+    var transcriptLoading: Bool { conversationID != nil && items.isEmpty && loadedConversationID != conversationID }
 
     func updateSpeechTranscript(_ text: String, prefix: String) {
         let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -854,18 +1132,34 @@ import UniformTypeIdentifiers
         let requestedLens = lens
         let generation = readerGeneration
         let streamGeneration = tailGeneration
+        let tailHadSnapshot = tailCoverage != nil
         do {
             let snapshot = try await service.conversationSnapshot(id, lens: requestedLens, transcript: transcript)
             guard generation == readerGeneration else { return }
-            try await admit(snapshot, id: id, lens: requestedLens, transcript: transcript, generation: generation, streamGeneration: streamGeneration, using: service)
+            try await admit(snapshot, id: id, lens: requestedLens, transcript: transcript, generation: generation, streamGeneration: streamGeneration,
+                            tailHadSnapshot: tailHadSnapshot, using: service)
             error = nil
+            await settleSideReads()
         } catch { if !Task.isCancelled, generation == readerGeneration { reportReadFailure(error) } }
     }
     /// A read that could not reach the server says nothing: the screen keeps what it has
     /// and reads again when the connection returns. With the conversation on screen, no
     /// connection error shows. Other failures still show.
-    func reportReadFailure(_ error: Error) {
-        guard let note = ServerReadFailure.note(error), items.isEmpty || (error as NSError).domain != NSURLErrorDomain else { return }
+    /// `transcript` is false for a read that does not bring rows, such as the chat settings.
+    func reportReadFailure(_ error: Error, transcript: Bool = true) {
+        // A home rolled back to before Team refuses the lens (422). Forget that it served Team
+        // and read Focus. The saved choice stays, for when the home serves Team again.
+        if lens == .team, (error as? APIError)?.status == 422 {
+            lenses = [.focus, .full]
+            if let key = servedLensesKey { UserDefaults.standard.removeObject(forKey: key) }
+            lens = .focus
+            return
+        }
+        if transcript, items.isEmpty, conversationID != nil { transcriptReadFailed = true }
+        // Localizing a timeout can load a system bundle on the main thread.
+        // Skip that work when the visible transcript suppresses the error.
+        guard items.isEmpty || (error as NSError).domain != NSURLErrorDomain,
+              let note = ServerReadFailure.note(error) else { return }
         self.error = note
     }
 
@@ -879,7 +1173,7 @@ import UniformTypeIdentifiers
     func tailAfterSequence(transcript: Bool) -> Int? {
         // A dock cursor proves status admission only. Changing demand needs a new
         // snapshot; an unchanged row will never be resent after that status cursor.
-        tailTranscript == transcript ? tailCoverage : nil
+        tailTranscript == transcript && windowState == .current ? tailCoverage : nil
     }
     @discardableResult func beginTail(resuming: Bool = false) -> Int {
         tailGeneration += 1
@@ -922,6 +1216,7 @@ import UniformTypeIdentifiers
                 tailFirstOrder = snapshot.page.items.first?.order
                 // A genuinely fresh snapshot resets server subscriptions to timeline.
                 // Refresh retained scopes, then reconnect once with this live cursor.
+                guard windowState == .current else { return true }
                 let held = transcript ? scopeKeys.keys.filter { $0.kind != "timeline" } : []
                 for scope in held { await readScope(scope, cursor: nil, notifyTail: false, using: service) }
                 if !held.isEmpty { scopeRevision += 1 }
@@ -937,18 +1232,16 @@ import UniformTypeIdentifiers
                 return false
             }
             do {
-                let (liveText, receipts) = try await lightReads(changes.status, id: id, transcript: transcript, using: service)
-                let sizes = transcript ? await bodySizes(for: changes.upserts) : [:]
+                let sizes = transcript && windowState == .current ? await bodySizes(for: changes.upserts) : [:]
                 try Task.checkCancellation()
                 guard generation == tailGeneration, id == conversationID, lens == requestedLens, tailCoverage == coverage else { return false }
-                displayByteSizes.merge(sizes) { _, new in new }
                 if status != changes.status { status = changes.status }
                 if !transcript {
                     scopedTranscriptGeneration = nil
                     tailTranscript = false
-                    applyReceipts(receipts)
                     tailCoverage = changes.coverage.throughSequence
                     error = nil
+                    followSideReads(id: id, transcript: false, using: service)
                     return true
                 }
                 let timelineScope = ConversationCursor.Scope(kind: "timeline", key: nil)
@@ -960,19 +1253,26 @@ import UniformTypeIdentifiers
                     guard let first = tailFirstOrder, let order = item.order else { return true }
                     return (order.sequence, order.slot) >= (first.sequence, first.slot)
                 }
-                for scope in scopeKeys.keys { scopeKeys[scope]?.subtract(removed) }
-                for change in changes.scopeChanges where change.scope == timelineScope || scopeKeys[change.scope] != nil {
-                    scopeKeys[change.scope, default: []].subtract(change.removedKeys)
-                    scopeKeys[change.scope, default: []].formUnion(change.itemKeys)
+                if windowState != .current {
+                    if windowState != .needsSnapshot { deferWindow(changes.upserts) }
+                    tailCoverage = changes.coverage.throughSequence
+                    followSideReads(id: id, transcript: false, using: service)
+                    return true
                 }
-                let heldElsewhere = scopeKeys.filter { $0.key != timelineScope }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
-                let held = scopeKeys.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+                var nextScopes = scopeKeys
+                for scope in nextScopes.keys { nextScopes[scope]?.subtract(removed) }
+                for change in changes.scopeChanges where change.scope == timelineScope || nextScopes[change.scope] != nil {
+                    nextScopes[change.scope, default: []].subtract(change.removedKeys)
+                    nextScopes[change.scope, default: []].formUnion(change.itemKeys)
+                }
+                let heldElsewhere = nextScopes.filter { $0.key != timelineScope }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+                let held = nextScopes.values.reduce(into: Set<String>()) { $0.formUnion($1) }
                 let scopedDepartures = Set(changes.scopeChanges.filter { $0.scope.kind != "timeline" }.flatMap(\.removedKeys)).subtracting(held)
                 // Home removes a refused row only when a resend folds it away.
                 let folded = items.filter { removed.contains($0.key) && $0.body?.value?.kind == "prompt_refused" }.compactMap(\.senderMessageId)
                 var next = items.filter { !removed.contains($0.key) && !scopedDepartures.contains($0.key) && !(leftWindow.contains($0.key) && inWindow($0) && !heldElsewhere.contains($0.key)) }
                 let upserts = Dictionary(changes.upserts.map { ($0.key, $0) }, uniquingKeysWith: { _, latest in latest })
-                let admittedKeys = changes.scopeChanges.filter { $0.scope == timelineScope || scopeKeys[$0.scope] != nil }.flatMap(\.itemKeys)
+                let admittedKeys = changes.scopeChanges.filter { $0.scope == timelineScope || nextScopes[$0.scope] != nil }.flatMap(\.itemKeys)
                 for key in admittedKeys {
                     guard let item = upserts[key] else { continue }
                     if let at = next.firstIndex(where: { $0.key == key }) { next[at] = item; continue }
@@ -982,6 +1282,14 @@ import UniformTypeIdentifiers
                     } ?? next.count
                     next.insert(item, at: at)
                 }
+                if (threadMoving || !hasVisibleItem(in: next)) && needsTrim(next, sizes: sizes) {
+                    deferWindow(changes.upserts)
+                    tailCoverage = changes.coverage.throughSequence
+                    followSideReads(id: id, transcript: false, using: service)
+                    return true
+                }
+                scopeKeys = nextScopes
+                displayByteSizes.merge(sizes) { _, new in new }
                 // A deferred body belongs to its exact reference. Updated inline/deferred
                 // values must never keep an earlier expansion on screen.
                 for incoming in changes.upserts {
@@ -996,11 +1304,11 @@ import UniformTypeIdentifiers
                 retainDisplay()
                 refusalsFolded(folded)
                 reconcileItems()
-                applyLive(changes.status.liveOutput, text: liveText, id: id)
-                applyReceipts(receipts)
                 tailCoverage = changes.coverage.throughSequence
                 tailTranscript = true
+                transcriptReadFailed = false
                 saveDisplay()
+                followSideReads(id: id, transcript: true, using: service)
                 let invalidated = changes.invalidatedScopes.filter { $0.kind != "timeline" && scopeKeys[$0] != nil }
                 for scope in invalidated {
                     await readScope(scope, cursor: nil, notifyTail: false, using: service)
@@ -1017,64 +1325,160 @@ import UniformTypeIdentifiers
     // MARK: Shared admission
 
     /// One coherent snapshot, from an explicit read or the open tail.
-    private func admit(_ snapshot: ConversationSnapshot, id: String, lens requestedLens: ConversationLens, transcript: Bool, generation: Int, streamGeneration: Int? = nil, using service: any ConversationServing) async throws {
-        let (liveText, receipts) = try await lightReads(snapshot.status, id: id, transcript: transcript, using: service)
+    /// `tailHadSnapshot` is given for an explicit read: whether the open tail had its first
+    /// snapshot when the read began.
+    private func admit(_ snapshot: ConversationSnapshot, id: String, lens requestedLens: ConversationLens, transcript: Bool, generation: Int, streamGeneration: Int? = nil,
+                       tailHadSnapshot: Bool? = nil, using service: any ConversationServing) async throws {
         let sizes = transcript ? await bodySizes(for: snapshot.page.items) : [:]
+        #if DEBUG
+        await afterBodySizesForTesting?()
+        #endif
         try Task.checkCancellation()
         guard generation == readerGeneration, streamGeneration == nil || streamGeneration == tailGeneration,
               id == conversationID, lens == requestedLens else { return }
-        displayByteSizes.merge(sizes) { _, new in new }
+        // The open tail admitted its first snapshot while this explicit read ran, so this read
+        // is older. It must not replace the tail's rows, which later frames build on.
+        if tailHadSnapshot == false, tailCoverage != nil { return }
+        admitServedLenses(snapshot.supportedLenses)
+        guard lens == requestedLens else { return }
         if status != snapshot.status { status = snapshot.status }
         if transcript {
-            pageProjectionVersion = snapshot.page.projectionVersion ?? snapshot.page.older?.projectionVersion
-            if replaceHistoryOnSnapshot { visibleRows = [] }
-            if replaceHistoryOnSnapshot || loadedConversationID != id || loadedLens != requestedLens { historyGeneration += 1; releaseOversizedBody(); items = []; expandedBodies = [:]; hasNewerHistory = false; replaceHistoryOnSnapshot = false; loadedConversationID = id; loadedLens = requestedLens; older = snapshot.page.older; liveRow = nil; liveTurnKey = nil }
-            settleLiveRow(candidates: snapshot.page.items, output: snapshot.status.liveOutput)
-            for incoming in snapshot.page.items {
-                if items.first(where: { $0.key == incoming.key })?.body != incoming.body {
-                    expandedBodies[incoming.key] = nil
-                }
-            }
+            let following = windowState == .needsSnapshot && reopenAtLatest && !hasVisibleItem(in: items)
+            let sameWindow = !following && !replaceHistoryOnSnapshot && loadedConversationID == id && loadedLens == requestedLens
             // Replace the current window; retain explicitly loaded history before it.
+            let previous = sameWindow ? items : []
             let keys = Set(snapshot.page.items.map(\.key))
             let nextItems: [ConversationItem]
-            if let first = snapshot.page.items.first, let at = items.firstIndex(where: { $0.key == first.key }) {
-                nextItems = Array(items.prefix(at)).filter { !keys.contains($0.key) } + snapshot.page.items
+            let overlap = snapshot.page.items.first.flatMap { first in previous.firstIndex { $0.key == first.key } }
+            if let at = overlap {
+                nextItems = Array(previous.prefix(at)).filter { !keys.contains($0.key) } + snapshot.page.items
             } else {
-                if !items.isEmpty { historyGeneration += 1 }
-                nextItems = snapshot.page.items; older = snapshot.page.older
+                nextItems = snapshot.page.items
             }
             let scopedKeys = scopeKeys.filter { $0.key.kind != "timeline" }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
             var merged = Dictionary(nextItems.map { ($0.key, $0) }, uniquingKeysWith: { _, latest in latest })
-            for item in items where scopedKeys.contains(item.key) && !keys.contains(item.key) { merged[item.key] = item }
-            let priorOrder = Dictionary((nextItems + items.filter { scopedKeys.contains($0.key) && !keys.contains($0.key) }).enumerated().map { ($0.element.key, $0.offset) }, uniquingKeysWith: { first, _ in first })
+            for item in previous where scopedKeys.contains(item.key) && !keys.contains(item.key) { merged[item.key] = item }
+            let priorOrder = Dictionary((nextItems + previous.filter { scopedKeys.contains($0.key) && !keys.contains($0.key) }).enumerated().map { ($0.element.key, $0.offset) }, uniquingKeysWith: { first, _ in first })
             let scopedItems = merged.values.sorted {
                 if let a = $0.order, let b = $1.order { return (a.sequence, a.slot) < (b.sequence, b.slot) }
                 return (priorOrder[$0.key] ?? Int.max) < (priorOrder[$1.key] ?? Int.max)
             }
+            if !previous.isEmpty {
+                if overlap == nil && !snapshot.page.items.isEmpty && (waitingForTrim || deferredReadSequence > 0 || threadMoving || windowState == .separated) {
+                    // A page with no overlap would replace the whole reading window.
+                    // Only Latest can cross this gap.
+                    if !threadMoving { windowState = .separated; hasNewerHistory = true }
+                    deferWindow(snapshot.page.items)
+                    return
+                }
+                if (threadMoving || !hasVisibleItem(in: scopedItems)) && needsTrim(scopedItems, sizes: sizes) {
+                    deferWindow(snapshot.page.items)
+                    return
+                }
+                if overlap == nil { historyGeneration += 1; older = snapshot.page.older }
+            }
+            deferredReadSequence = 0
+            windowState = .current
+            displayByteSizes.merge(sizes) { _, new in new }
+            pageProjectionVersion = snapshot.page.projectionVersion ?? snapshot.page.older?.projectionVersion
+            if !sameWindow { visibleRows = [] }
+            if !sameWindow { historyGeneration += 1; releaseOversizedBody(); items = []; expandedBodies = [:]; hasNewerHistory = false; replaceHistoryOnSnapshot = false; loadedConversationID = id; loadedLens = requestedLens; older = snapshot.page.older; liveRow = nil; liveTurnKey = nil }
+            settleLiveRow(candidates: snapshot.page.items, output: snapshot.status.liveOutput)
+            // A reconnect can resend the whole window during a drag. Only
+            // expanded messages have a cached body to invalidate.
+            for incoming in snapshot.page.items where expandedBodies[incoming.key] != nil {
+                if items.first(where: { $0.key == incoming.key })?.body != incoming.body {
+                    expandedBodies[incoming.key] = nil
+                }
+            }
             if items != scopedItems { items = scopedItems }
             currentRemoteKeys.formUnion(snapshot.page.items.map(\.key))
             admitHistoryScope(snapshot.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(snapshot.page.items.map(\.key)))
-            retainDisplay()
+            retainDisplay(openingAtLatest: !sameWindow || previous.isEmpty)
             reconcileItems()
             scopedTranscriptGeneration = generation
+            transcriptReadFailed = false
+            saveDisplay()
         }
         if !transcript { scopedTranscriptGeneration = nil }
-        if transcript { applyLive(snapshot.status.liveOutput, text: liveText, id: id) }
-        applyReceipts(receipts)
-        if transcript { saveDisplay() }
+        followSideReads(id: id, transcript: transcript, using: service)
     }
 
-    /// The only reads a frame may need: changed live text and unsettled receipts.
-    private func lightReads(_ status: ConversationStatus, id: String, transcript: Bool, using service: any ConversationServing) async throws -> (String?, [ConversationReceipt]) {
-        let liveText: String?
-        if transcript, let output = status.liveOutput {
-            if id == liveConversationID, output.reference == liveReference, let liveRow { liveText = liveRow.text }
-            else { liveText = try await service.conversationLiveText(id, reference: output.reference) }
-        } else { liveText = nil }
-        let receiptIDs = Array(outgoing.map(\.id).suffix(64))
-        let receipts = receiptIDs.isEmpty ? [] : try await service.conversationReceipts(id, messageIDs: receiptIDs)
-        return (liveText, receipts)
+    #if DEBUG
+    /// Tests run code here, in the wait between a read's answer and its admission.
+    @ObservationIgnored var afterBodySizesForTesting: (@MainActor () async -> Void)?
+    #endif
+
+    var hiddenWorkTurn: ConversationStatus.BackgroundWork? {
+        guard lens != .full, let work = status?.rest.backgroundWork, work.hiddenInFocus else { return nil }
+        return work
+    }
+
+    // MARK: Side reads
+
+    // Streaming text and receipts are read beside the rows, as the web reads its live output
+    // apart from the transcript. A frame never waits for them, so a slow read cannot hold
+    // back later frames, and each read fails alone. One read of each runs at a time, and
+    // when it ends it catches up with the newest state, so reads never pile up.
+    @ObservationIgnored private var liveTextRead: Task<Void, Never>?
+    @ObservationIgnored private var receiptRead: Task<Void, Never>?
+    @ObservationIgnored private var receiptsAgain = false
+    @ObservationIgnored private var liveTextAgain = false
+
+    private func followSideReads(id: String, transcript: Bool, using service: any ConversationServing) {
+        if transcript { followLiveText(id: id, using: service) }
+        followReceipts(id: id, using: service)
+    }
+    /// Waits for the side reads that run now and their catch-up reads, at most four reads.
+    /// The explicit read waits, so its caller sees one whole state. The limit keeps a
+    /// streaming turn, which starts a new read for each change, from holding it.
+    func settleSideReads() async {
+        for _ in 0..<4 {
+            guard let task = liveTextRead ?? receiptRead else { return }
+            await task.value
+        }
+    }
+    private func followLiveText(id: String, using service: any ConversationServing) {
+        guard let output = status?.liveOutput else { applyLive(nil, text: nil, id: id); return }
+        // A new message's output: the recorded row replaced the earlier text.
+        if liveRow != nil, liveConversationID != id || liveReference?.version != output.reference.version { liveRow = nil }
+        // A read runs already: it reads again when it ends, for the chat on screen then.
+        guard liveTextRead == nil else { liveTextAgain = true; return }
+        guard !(id == liveConversationID && output.reference == liveReference && liveRow != nil) else { return }
+        let generation = readerGeneration
+        liveTextRead = Task { [weak self] in
+            let text = try? await service.conversationLiveText(id, reference: output.reference)
+            guard let self else { return }
+            self.liveTextRead = nil
+            let again = self.liveTextAgain
+            self.liveTextAgain = false
+            guard generation == self.readerGeneration, id == self.conversationID, let current = self.status?.liveOutput else {
+                // Another chat or lens asked while this read ran.
+                if again, let current = self.conversationID { self.followLiveText(id: current, using: service) }
+                return
+            }
+            // Text read for an earlier length of the same message is still its start.
+            if let text, current.reference.version == output.reference.version { self.applyLive(output, text: text, id: id) }
+            // The output moved on while this read ran: read its newest text. A failed read of
+            // an unchanged output waits for the next frame.
+            if again || current.reference != output.reference { self.followLiveText(id: id, using: service) }
+        }
+    }
+    private func followReceipts(id: String, using service: any ConversationServing) {
+        guard receiptRead == nil else { receiptsAgain = true; return }
+        let ids = Array(outgoing.map(\.id).suffix(64))
+        guard !ids.isEmpty else { return }
+        let generation = readerGeneration
+        receiptRead = Task { [weak self] in
+            let receipts = (try? await service.conversationReceipts(id, messageIDs: ids)) ?? []
+            guard let self else { return }
+            self.receiptRead = nil
+            if generation == self.readerGeneration, id == self.conversationID { self.applyReceipts(receipts) }
+            if self.receiptsAgain, let current = self.conversationID {
+                self.receiptsAgain = false
+                self.followReceipts(id: current, using: service)
+            }
+        }
     }
 
     /// A recorded reply that replaces the streamed one keeps the streamed row's identity.
@@ -1088,8 +1492,9 @@ import UniformTypeIdentifiers
     }
 
     private func reconcileItems() {
-        insertRemoteRows(items.map { retryAliases[$0.id] ?? $0.id })
         let received = Set(items.compactMap(\.senderMessageId))
+        let local = Set(outgoing.map(\.id))
+        settle(items.filter { $0.body?.value?.kind == "prompt" }.compactMap(\.senderMessageId).filter { local.contains($0) })
         outgoing.removeAll { message in
             guard received.contains(message.id) else { return false }
             // A refusal remains retryable even after its server row arrives.
@@ -1122,11 +1527,11 @@ import UniformTypeIdentifiers
             let identity = "live:" + output.reference.version
             let row = ConversationRow(id: identity, text: liveText, own: false, note: nil)
             if liveRow != row { liveRow = row }
-            rememberRows([identity])
         } else { liveRow = nil; liveTurnKey = nil; liveReference = nil }
     }
 
     private func applyReceipts(_ receipts: [ConversationReceipt]) {
+        settle(receipts.filter { $0.fate == "prompt" }.map(\.senderMessageId))
         for receipt in receipts {
             switch receipt.fate {
             case "prompt": setNote(receipt.senderMessageId, nil)
@@ -1151,8 +1556,15 @@ import UniformTypeIdentifiers
     /// message as sent. It fails again with the refusal, which keeps Try Again working.
     private func refusedLater(_ senderID: String, note: String, sequence: Int?) {
         if let sequence { refusedSequences[senderID] = sequence }
-        guard let api = persistenceAPI,
-              (try? outgoingStore.outgoing.reopenRefused(server: LocalStore.server(api.baseURL), id: senderID, note: note)) == true else { return }
+        guard let api = persistenceAPI else { return }
+        let server = LocalStore.server(api.baseURL)
+        guard (try? outgoingStore.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true else { return }
+        if let work = try? outgoingStore.outgoing.work(server: server, id: senderID),
+           work.rejectedPhotoDraft?.id == draftKey,
+           (try? outgoingStore.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
+            reloadDraft()
+            sendFailure = note
+        }
         syncOutbox()
     }
     func scopeHasOlder(_ item: ConversationItem) -> Bool {
@@ -1184,23 +1596,29 @@ import UniformTypeIdentifiers
             if let cursor { page = try await service.conversationPage(id, cursor: cursor) }
             else { page = try await service.conversationScope(id, lens: requestedLens, scope: scope) }
             let sizes = await bodySizes(for: page.items)
+            try await waitForRest(generation: generation)
             guard !Task.isCancelled, generation == readerGeneration, history == historyGeneration,
                   id == conversationID, requestedLens == lens else { return }
-            displayByteSizes.merge(sizes) { _, new in new }
             var map = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+            var removed = Set<String>()
             if cursor == nil, let previous = scopeKeys[scope] {
                 let elsewhere = scopeKeys.filter { $0.key != scope }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
                 let fresh = Set(page.items.map(\.key))
-                for key in previous.subtracting(fresh).subtracting(elsewhere) { map[key] = nil; expandedBodies[key] = nil }
-                scopeKeys[scope] = fresh
+                removed = previous.subtracting(fresh).subtracting(elsewhere)
+                for key in removed { map[key] = nil }
             }
             for item in page.items {
                 // A tail change received during this HTTP read wins over its older page.
                 guard map[item.key] == beforeRead[item.key] else { continue }
-                if map[item.key]?.body != item.body { expandedBodies[item.key] = nil }
+                if map[item.key]?.body != item.body { removed.insert(item.key) }
                 map[item.key] = item
             }
-            items = map.values.sorted { ($0.order?.sequence ?? 0, $0.order?.slot ?? 0) < ($1.order?.sequence ?? 0, $1.order?.slot ?? 0) }
+            let next = map.values.sorted { ($0.order?.sequence ?? 0, $0.order?.slot ?? 0) < ($1.order?.sequence ?? 0, $1.order?.slot ?? 0) }
+            guard hasVisibleItem(in: next) || !needsTrim(next, sizes: sizes) else { return }
+            displayByteSizes.merge(sizes) { _, new in new }
+            for key in removed { expandedBodies[key] = nil }
+            items = next
+            if cursor == nil { scopeKeys[scope] = [] }
             scopeKeys[scope, default: []].formUnion(page.items.map(\.key))
             scopeOlder[scope] = page.older
             if let key = scope.key { bodyErrors[key] = nil }
@@ -1214,7 +1632,7 @@ import UniformTypeIdentifiers
             }
         }
     }
-    func loadOlder(using service: any ConversationServing) async {
+    func loadOlder(using service: any ConversationServing, beforeInsert: () -> Void = {}) async {
         guard !loadingOlder, let id = conversationID, let cursor = older else { return }
         let generation = readerGeneration
         let history = historyGeneration
@@ -1223,22 +1641,42 @@ import UniformTypeIdentifiers
         do {
             let page = try await service.conversationPage(id, cursor: cursor)
             let sizes = await bodySizes(for: page.items)
-            try Task.checkCancellation()
+            try await waitForRest(generation: generation)
             guard generation == readerGeneration, history == historyGeneration, cursor.lens == lens.rawValue, id == conversationID else { return }
-            displayByteSizes.merge(sizes) { _, new in new }
             let keys = Set(items.map(\.key))
             let earlier = page.items.filter { !keys.contains($0.key) }
+            guard hasVisibleItem(in: items) || !needsTrim(earlier + items, sizes: sizes) else { return }
+            displayByteSizes.merge(sizes) { _, new in new }
+            if !earlier.isEmpty { beforeInsert() }
             items.insert(contentsOf: earlier, at: 0)
-            let earlierIDs = earlier.map(\.id).filter { !rowOrder.contains($0) }
-            rowOrder.insert(contentsOf: earlierIDs, at: 0)
             older = page.older
             pageProjectionVersion = page.projectionVersion ?? cursor.projectionVersion
             currentRemoteKeys.formUnion(page.items.map(\.key))
             admitHistoryScope(page.scope ?? cursor.scope, keys: Set(page.items.map(\.key)))
-            retainDisplay(preferOlder: true)
+            retainDisplay()
+            if !earlier.isEmpty { olderPageRevision += 1 }
             saveDisplay()
         } catch { if !Task.isCancelled, generation == readerGeneration, history == historyGeneration { reportReadFailure(error) } }
     }
+    /// Titles of the Tickets this conversation names, read once each. A Ticket the server no
+    /// longer has reads as deleted. The navigation's own Ticket titles come first, so most
+    /// rows never read at all.
+    enum TicketTitle: Equatable { case title(String), deleted }
+    private(set) var ticketTitles: [String: TicketTitle] = [:]
+    @ObservationIgnored private var ticketTitleReads: Set<String> = []
+
+    func readTicketTitle(_ id: String, using client: APIClient) async {
+        guard ticketTitles[id] == nil, ticketTitleReads.insert(id).inserted else { return }
+        do {
+            ticketTitles[id] = .title(try await client.ticket(id).title)
+        } catch let error as APIError where error.status == 404 {
+            ticketTitles[id] = .deleted
+        } catch {
+            // A later appearance reads again.
+            ticketTitleReads.remove(id)
+        }
+    }
+
     func loadBody(_ item: ConversationItem, using service: any ConversationServing) async {
         guard let id = conversationID, let reference = item.body?.reference else { return }
         let generation = readerGeneration
@@ -1248,7 +1686,8 @@ import UniformTypeIdentifiers
             guard !Task.isCancelled, generation == readerGeneration, id == conversationID, requestedLens == lens,
                   items.contains(where: { $0.key == item.key && $0.body?.reference == reference }) else { return }
             let bytes = await Task.detached(priority: .utility) { try? JSONEncoder().encode(body).count }.value
-            guard !Task.isCancelled, generation == readerGeneration, id == conversationID, requestedLens == lens,
+            try await waitForRest(generation: generation)
+            guard generation == readerGeneration, id == conversationID, requestedLens == lens,
                   items.contains(where: { $0.key == item.key && $0.body?.reference == reference }) else { return }
             guard let bytes, bytes <= ConversationRetention.oversizedBodyLimit else {
                 let message = "Message is too large. Open it on the web."
@@ -1272,6 +1711,7 @@ import UniformTypeIdentifiers
     @discardableResult func send(to owner: ConversationOwner, using service: any ConversationServing) async -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sending, !preparingPhoto, !text.isEmpty || !attachments.isEmpty else { return false }
+        sendFailure = nil
         let generation = readerGeneration
         let content: [ConversationSend.Piece]
         do { content = try await preparedContent() }
@@ -1289,7 +1729,7 @@ import UniformTypeIdentifiers
                 let capture = try LocalStore.shared.outgoing.captureDraft(server: server, id: draftKey)
                 try LocalStore.shared.outgoing.enqueue(work, server: server, capturedDraft: capture)
                 restoring = true; draft = ""; attachments = []; restoring = false
-                if content.contains(where: { $0.piece == "image" }) { clearedPhotoDrafts[id] = (composerRevision, draftKey) }
+                clearedMessageDrafts[id] = (composerRevision, draftKey)
                 syncOutbox()
                 Task { await Outbox.shared.drain(api: api); syncOutbox() }
                 return true
@@ -1297,8 +1737,6 @@ import UniformTypeIdentifiers
         }
         let id = UUID().uuidString
         outgoing.append(Outgoing(id: id, text: text, attachments: attachments))
-        pinnedMessageIDs.insert(id)
-        rememberRows([id])
         outgoingText[id] = text
         outgoingAttachments[id] = attachments
         let originalDraft = draft
@@ -1309,7 +1747,12 @@ import UniformTypeIdentifiers
     }
 
     func retry(_ id: String, to owner: ConversationOwner, using service: any ConversationServing) async {
-        if let api = persistenceAPI { await retrySaved(id, api: api); syncOutbox(); return }
+        if let api = persistenceAPI {
+            sendFailure = nil
+            await retrySaved(id, api: api)
+            syncOutbox()
+            return
+        }
         guard !sending, let at = outgoing.firstIndex(where: { $0.id == id && $0.retryable }) else { return }
         let old = outgoing[at]
         // In-memory attempts already captured prepared bytes at their original send.
@@ -1359,26 +1802,13 @@ import UniformTypeIdentifiers
     }
     private func applyDelivery(_ result: ConversationDelivery, id: String) -> Bool {
             switch result.fate {
-            case "accepted", "recorded", "started", "injected", "queued": setNote(id, nil); return true
+            case _ where result.accepted: setNote(id, nil); return true
             case "suppressed": setNote(id, "Not delivered · \(result.reason ?? "no longer applicable")")
             case "refused": setNote(id, "Not delivered · \(ConversationDelivery.refusalText(result.refusalReason))", retryable: true)
             // Uncertain, or a fate this build does not know: never resent, never shown as delivered.
             default: setNote(id, ConversationDelivery.unconfirmedNote)
             }
         return false
-    }
-    private func insertRemoteRows(_ ids: [String]) {
-        var known = Set(rowOrder)
-        for (index, id) in ids.enumerated() where known.insert(id).inserted {
-            if let following = ids.dropFirst(index + 1).first(where: { rowOrder.contains($0) && !pinnedMessageIDs.contains($0) }), let at = rowOrder.firstIndex(of: following) {
-                rowOrder.insert(id, at: at)
-            } else { rowOrder.append(id) }
-        }
-    }
-    private func rememberRows(_ ids: [String]) {
-        var known = Set(rowOrder)
-        let added = ids.filter { known.insert($0).inserted }
-        if !added.isEmpty { rowOrder.append(contentsOf: added) }
     }
     private func setNote(_ id: String, _ note: String?, retryable: Bool = false) {
         if let at = outgoing.firstIndex(where: { $0.id == id }) {

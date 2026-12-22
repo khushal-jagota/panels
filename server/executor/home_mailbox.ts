@@ -17,14 +17,14 @@ import type {
   WireValue,
 } from './contracts.ts';
 import { now_ms } from './clock.ts';
-import { MAX_MAILBOX_WAIT_MS } from './configuration.ts';
+import { MAX_MAILBOX_WAIT_MS, MAX_ENVELOPE_BYTES } from './configuration.ts';
 import * as data from './data/mailbox.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { PlannerError } from '../core/contracts.ts';
 import {
   CommandRunReceiverSlot,
   end_command_run,
-  ended_before_start,
+  ended_without_report,
   read_command_run,
   record_command_run,
 } from '../command_runs/home.ts';
@@ -139,7 +139,8 @@ export class SqliteCommandMailbox {
     'Executor mailbox is closed.',
     'AbortError',
   );
-  private readonly poll_waits = new Set<Deferred<void>>();
+  private readonly poll_waits = new Set<Deferred<string | undefined>>();
+  private local_poll: Deferred<string | undefined> | undefined;
   private high: number | null = null;
   private closed = false;
   private readonly clock: () => number;
@@ -156,6 +157,10 @@ export class SqliteCommandMailbox {
   private admit(signal?: AbortSignal): void {
     if (this.closed) throw new ServerLifecycleError('Executor mailbox is closed.');
     check_aborted(signal);
+  }
+  /** A hint can only wake an outstanding local poll. Never persist one or issue a command. */
+  warm_repository(url: string): void {
+    if (Buffer.byteLength(url) <= MAX_ENVELOPE_BYTES) this.local_poll?.resolve(url);
   }
   private wake_polls(): void {
     for (const wake of this.poll_waits) wake.resolve(undefined);
@@ -342,7 +347,7 @@ export class SqliteCommandMailbox {
           end_command_run(
             tx,
             this.machine_id,
-            ended_before_start(row, 'stopped', detail, now),
+            ended_without_report(row, 'stopped', detail, now),
             this.command_runs,
           );
           return { placed: null, settled };
@@ -366,7 +371,7 @@ export class SqliteCommandMailbox {
     identity: WireValue<'ExecutorIdentity'>,
     after: MailboxCounter,
     wait_seconds: number,
-    options: { signal?: AbortSignal } = {},
+    options: { signal?: AbortSignal; local?: boolean } = {},
   ): Promise<WireValue<'MailboxPollReply'>> {
     this.admit(options.signal);
     validate_wait(wait_seconds);
@@ -375,9 +380,10 @@ export class SqliteCommandMailbox {
       const arrived = this.clock();
       const cursor = after;
       let prepared: data.PreparedFetch | undefined;
+      let warm_repository: string | null | undefined;
       while (!this.closed) {
         check_aborted(options.signal);
-        const wake = deferred<void>();
+        const wake = deferred<string | undefined>();
         this.poll_waits.add(wake);
         try {
           const rows = this.database.write(
@@ -424,13 +430,17 @@ export class SqliteCommandMailbox {
           const remaining = deadline - performance.now() / 1000;
           if (result.reply === null) return { commands: [] };
           if (result.reply.commands.length || remaining <= 0) return result.reply;
+          // Recheck the incarnation and give real commands priority after every wake.
+          if (warm_repository && !this.closed) return { commands: [], warm_repository };
           if (this.closed) break;
-          await this.observe(
+          if (options.local) this.local_poll = wake;
+          warm_repository = await this.observe(
             wake.promise,
             options.signal,
             this.start_admission === null ? remaining : Math.min(remaining, 1),
           );
         } finally {
+          if (this.local_poll === wake) this.local_poll = undefined;
           this.poll_waits.delete(wake);
           wake.resolve(undefined);
         }
@@ -559,25 +569,29 @@ export class SqliteCommandMailbox {
     return settled;
   }
   /**
-   * A withdrawn run command never reached a journal, so no machine will report its run. The run
-   * ends here. Before the core binds its receiver, no run exists to end.
+   * No machine will report the run of a withdrawn command, so the run ends here. A command that no
+   * process fetched is proof that the run never started. A fetched one that the new journal does
+   * not hold is not: a lost journal looks the same. Before the core binds its receiver, no run
+   * exists to end.
    */
   private end_withdrawn_runs(tx: TransactionSql, settled: MailboxSettlements, now: number): void {
     for (const [command] of settled) {
       const request = command.command_run_request;
       if (request == null || this.command_runs.receiver === null) continue;
-      const state = tx.get<{ state: string }>(
-        'SELECT state FROM executor_commands WHERE command_id=?',
+      const stored = tx.get<{ state: string; delivered_at_ms: number | null }>(
+        'SELECT state,delivered_at_ms FROM executor_commands WHERE command_id=?',
         [command.command_id],
-      )?.state;
+      );
       const row = read_command_run(tx, request.attempt_id);
-      if (state !== 'withdrawn' || row === null || row.ended_at_ms !== null) continue;
-      const detail =
-        'Machine code was replaced before it took the run, so the command never started.';
+      if (stored?.state !== 'withdrawn' || row === null || row.ended_at_ms !== null) continue;
+      const fetched = stored.delivered_at_ms !== null;
+      const detail = fetched
+        ? 'Machine code was replaced, and its journal does not hold the run.'
+        : 'Machine code was replaced before it took the run, so the command never started.';
       end_command_run(
         tx,
         this.machine_id,
-        ended_before_start(row, 'interrupted', detail, now),
+        ended_without_report(row, fetched ? 'interrupted' : 'not_started', detail, now),
         this.command_runs,
       );
     }
@@ -610,7 +624,11 @@ export class SqliteCommandMailbox {
     return this.read((sql) => data.late_steers_left_by_a_restart(sql, this.machine_id));
   }
   start_of(child: WireValue<'ChildReference'>): WireValue<'ResolvedConversationStart'> | null {
-    return this.read((sql) => data.start_of(sql, child));
+    const command = this.start_command(child);
+    return command?.arguments.kind === 'start' ? command.arguments.resolved_start : null;
+  }
+  start_command(child: WireValue<'ChildReference'>): WireValue<'ChildCommand'> | null {
+    return this.read((sql) => data.start_command(sql, child));
   }
   command_for_input(command_id: string): WireValue<'ChildCommand'> | null {
     return this.read((sql) => data.command_for_input(sql, command_id, this.machine_id));

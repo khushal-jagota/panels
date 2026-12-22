@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { run } from './main.ts';
 import * as http from './http.ts';
+import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { WORKER_STATUS_LABEL } from '../tickets/logic/status_presentation.ts';
 
 const SERVER = { PLAN_SERVER_URL: 'http://127.0.0.1:19020', PLAN_ACTOR: '' };
@@ -16,6 +17,64 @@ const complete_page = (count: number) => ({
   next_offset: null,
 });
 
+// The CLI transport retains wire numbers as exact markers. A search result must still print
+// a usable UTC time and sequence, and the next page must use the same search options.
+test('conversation search prints a usable message reference and continuation', async () => {
+  const request = vi.spyOn(http, 'send').mockResolvedValue(
+    parse_numeric_json(
+      JSON.stringify({
+        messages: [
+          {
+            conversation_id: 'ticket-session',
+            sequence: 25,
+            created_at: 86400,
+            title: 'Release notes',
+            sender_label: 'owner',
+            excerpt: 'A new release.',
+          },
+        ],
+        next_cursor: 'next-page',
+      }),
+    ),
+  );
+  try {
+    const output = await run(
+      [
+        'conversation',
+        'search',
+        '--query',
+        'release',
+        '--from',
+        'owner',
+        '--sort',
+        'newest',
+        '--cursor',
+        'prior-page',
+      ],
+      SERVER,
+    );
+    expect(request.mock.lastCall?.slice(1)).toEqual([
+      'GET',
+      '/api/conversation/search',
+      {
+        params: {
+          query: 'release',
+          from: 'owner',
+          sort: 'newest',
+          cursor: 'prior-page',
+          limit: 30,
+        },
+      },
+    ]);
+    expect(output).toMatchObject({ exit_code: 0, stderr: '' });
+    expect(output.stdout).toContain('1970-01-02T00:00:00.000Z  Release notes  ·  User');
+    expect(output.stdout).toContain('ticket-session #25');
+    expect(output.stdout).toContain('--cursor next-page');
+  } finally {
+    request.mockRestore();
+  }
+});
+
 // Risk: the list sends a removed filter or the wrong scope, or hides what it left out.
 // Freezing the clock also proves the recap age boundary and the stage-changed marker.
 test('ticket list sends scope, needs, and Manager kind and says what it did not show', async () => {
@@ -25,6 +84,8 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
     id: 't_recap',
     stage: 'needs_implementation',
     title: 'Recap',
+    machine_id: 'mac',
+    blocked: false,
     ticket_status: 'agent_owned',
     agent_state: 'idle',
   };
@@ -63,11 +124,12 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
         },
       },
     ]);
-    expect(output.stdout.split('\n').slice(0, 5)).toEqual([
+    expect(output.stdout.split('\n').slice(0, 6)).toEqual([
       'Recap',
       '  Current recap (recap 0s old, stage changed since)',
-      `  status: ${WORKER_STATUS_LABEL} | Worker: idle`,
-      '  stage: needs_implementation | needs: Chief: approve',
+      `  ticket_status: ${WORKER_STATUS_LABEL} | Worker: idle`,
+      '  machine_id: mac | blocked: false',
+      '  stage: needs_implementation | needs: Needs Manager review',
       '  id: t_recap',
     ]);
     expect(output.stdout).toContain('Current recap (recap 0s old, stage changed since)');
@@ -77,8 +139,16 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
       '3 live Tickets.\nNot shown: 9 in backlog, 104 done. Add --backlog, --done, or --all.\n',
     );
     expect(output.stdout).not.toContain('Returned');
-    await run(['ticket', 'list', '--done', '--manager', 'si_1'], SERVER);
-    expect(request.mock.lastCall?.[3]?.params).toMatchObject({ scope: 'done', manager_id: 'si_1' });
+    await run(
+      ['ticket', 'list', '--done', '--manager', 'si_1', '--machine-id', 'mac', '--unblocked'],
+      SERVER,
+    );
+    expect(request.mock.lastCall?.[3]?.params).toMatchObject({
+      scope: 'done',
+      manager_id: 'si_1',
+      machine_id: 'mac',
+      unblocked: true,
+    });
     expect((await run(['ticket', 'list', '--done', '--all'], SERVER)).exit_code).toBe(1);
   } finally {
     request.mockRestore();
@@ -90,6 +160,10 @@ test('ticket list sends scope, needs, and Manager kind and says what it did not 
 test('CLI validates missing native values and skips an absent optional page continuation', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({});
   try {
+    expect(
+      (await run(['project', 'set', 'project_orchid', 'colour', '--value', '6'], SERVER)).exit_code,
+    ).toBe(2);
+    expect(request).not.toHaveBeenCalled();
     const missing = await run(
       ['project', 'create', '--name', 'Missing wire values', '--json'],
       SERVER,
@@ -124,20 +198,32 @@ test('CLI validates missing native values and skips an absent optional page cont
       id: 't_held',
       title: 'Held step',
       recap: 'Awaiting work',
+      machine_id: 'mac',
+      blocked: true,
       ticket_status: 'agent_owned',
       agent_state: 'idle',
       stage: 'needs_implementation',
-      needs: 'working',
+      needs: 'blocked',
+      awaiting_answer: true,
+      blocker_summary: {
+        blocked_by: [{ title: 'Dependency', ticket_id: 't_dependency', stage: 'plan' }],
+      },
       workflow: { fields: [] },
       field_values: {},
     });
     const held = await run(['ticket', 'show', 't_held', 'recap'], SERVER);
     expect(held.stdout).toContain(
-      `  status: ${WORKER_STATUS_LABEL}\n  worker: idle\n  stage: needs_implementation`,
+      `  ticket_status: ${WORKER_STATUS_LABEL}\n  worker: idle\n  stage: needs_implementation`,
     );
-    expect(held.stdout.indexOf('title: Held step')).toBeLessThan(held.stdout.indexOf('status:'));
+    expect(held.stdout).toContain('  awaiting_answer: true');
+    expect(held.stdout).toContain('  blocked_by: Dependency (t_dependency, plan)');
+    expect(held.stdout).toContain('  machine_id: mac\n  blocked: true');
     const wire = await run(['ticket', 'show', 't_held', '--json'], SERVER);
     expect(JSON.parse(wire.stdout).header).toMatchObject({
+      awaiting_answer: true,
+      needs: 'blocked',
+      machine_id: 'mac',
+      blocked: true,
       ticket_status: 'agent_owned',
       agent_state: 'idle',
     });
@@ -317,50 +403,127 @@ test('recap writes the caller record for each role and refuses without an identi
   }
 });
 
-// Risk: an approval with no --holder names someone other than the caller, the old word
-// "me" (which meant the owner) changes meaning without notice, and the final approval sends
-// onward scope. Both decide the proposal they read, under a named operation.
+// A separate title edit would survive a refused Brief approval.
+// A Chief can approve a Manager's Ticket without being eligible to hold its next review.
 const APPLIED = { receipt_contract: 1, receipt: { outcome: 'applied', error: null } };
-test('approve defaults the holder to the caller, refuses me, and send-back sends its guidance', async () => {
+test('ticket show and approve respect the review assignment, and send-back sends its guidance', async () => {
   const request = vi.spyOn(http, 'send');
-  const detail = (stage: string, field: string, target: string) => ({
+  const assigned = { kind: 'manager', id: 'si_me' };
+  const chief = { ...SERVER, PLAN_ACTOR: 'chief' };
+  const question = 'Do the columns match?';
+  const detail = (field: string, supervisor = assigned) => ({
     id: 't_cli',
-    stage,
+    recap: '',
+    needs: 'agent_approval',
+    stage: 'needs_' + field,
+    manager: supervisor,
+    manager_id: supervisor.kind === 'manager' ? supervisor.id : null,
+    ceiling_holder: assigned,
     pending_proposal: { field, proposal_id: 2 },
-    workflow: { stages: [{ id: stage, gating_field: field }], advance: { [stage]: target } },
+    workflow: {
+      fields: [],
+      stages: [
+        { id: 'needs_brief', gating_field: 'brief', review_questions: ['Other stage?'] },
+        { id: 'needs_what_changes', gating_field: 'what_changes' },
+        {
+          id: 'needs_implementation',
+          gating_field: 'implementation',
+          instructions: 'Export the report.',
+          review_questions: [question],
+        },
+        { id: 'needs_consequences', gating_field: 'consequences' },
+        { id: 'done', is_terminal: true },
+      ],
+      advance: { needs_consequences: 'done' },
+    },
   });
   const manager = { ...SERVER, PLAN_ACTOR: 'manager', PLAN_MANAGER_ID: 'si_me' };
   try {
-    request
-      .mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'needs_consequences'))
-      .mockResolvedValueOnce(APPLIED)
-      .mockResolvedValueOnce({ id: 't_cli' });
+    const blank = await run(
+      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--note', ''],
+      chief,
+    );
+    expect(blank.exit_code).toBe(1);
+    expect(blank.stderr).toContain('--note');
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce(detail('implementation'));
     const refused = await run(
       ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences', '--holder', 'me'],
       manager,
     );
     expect(refused.exit_code).toBe(1);
     expect(refused.stderr).toContain('Use --holder owner, --holder chief, or --holder MANAGER_ID');
-    request.mockReset();
     request
-      .mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'needs_consequences'))
+      .mockResolvedValueOnce(detail('implementation'))
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const approved = await run(
-      ['ticket', 'approve', 't_cli', '--ceiling', 'needs_consequences'],
-      manager,
+      [
+        'ticket',
+        'approve',
+        't_cli',
+        '--ceiling',
+        'needs_consequences',
+        '--note',
+        'Check the merge.\nKeep the branch.',
+      ],
+      chief,
     );
     expect(approved).toMatchObject({ exit_code: 0, stdout: 't_cli approved implementation\n' });
     const post = () => request.mock.calls.findLast((call) => call[1] === 'POST')!;
-    expect((post()[3]?.json_body as { next_holder?: unknown })?.next_holder).toEqual({
-      kind: 'manager',
-      id: 'si_me',
+    expect(post()[3]?.json_body).toEqual({
+      decision: 'approve',
+      field: 'implementation',
+      proposal_id: 2,
+      next_ceiling: 'needs_consequences',
+      message: 'Check the merge.\nKeep the branch.',
     });
-    request.mockResolvedValueOnce(detail('needs_implementation', 'implementation', 'x'));
-    const worker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' };
-    expect((await run(['ticket', 'approve', 't_cli', '--ceiling', 'x'], worker)).exit_code).toBe(1);
+    const onward = [
+      'ticket',
+      'approve',
+      't_cli',
+      '--ceiling',
+      'needs_implementation',
+      '--kickoff-title',
+      'New title',
+    ];
+    request.mockResolvedValueOnce(detail('brief'));
+    const missing = await run(onward, chief);
+    expect(missing.exit_code).toBe(1);
+    expect(missing.stderr).toContain('--holder owner or --holder si_me');
+    expect(request.mock.lastCall?.[1]).toBe('GET');
+    // No further review has no new assignee, even on a Manager's Ticket.
     request
-      .mockResolvedValueOnce(detail('needs_consequences', 'consequences', 'done'))
+      .mockResolvedValueOnce(detail('brief'))
+      .mockResolvedValueOnce(APPLIED)
+      .mockResolvedValueOnce({ id: 't_cli' });
+    expect((await run(['ticket', 'approve', 't_cli', '--ceiling', 'done'], chief)).exit_code).toBe(
+      0,
+    );
+    expect(post()[3]?.json_body).toMatchObject({ next_ceiling: 'done' });
+    for (const [caller, supervisor] of [
+      [manager, assigned],
+      [chief, { kind: 'chief', id: 'chief' }],
+    ] as const) {
+      request
+        .mockResolvedValueOnce({
+          ...detail('brief', supervisor),
+          ceiling_holder: { kind: 'owner', id: 'owner' },
+        })
+        .mockResolvedValueOnce(APPLIED)
+        .mockResolvedValueOnce({ id: 't_cli' });
+      expect((await run(onward, caller)).exit_code).toBe(0);
+      expect(post()[3]?.json_body).toMatchObject({
+        kickoff_title: 'New title',
+        next_holder: supervisor,
+      });
+    }
+    expect(request.mock.calls.some((call) => call[1] === 'PATCH')).toBe(false);
+    request.mockResolvedValueOnce(detail('brief'));
+    const worker = { ...SERVER, PLAN_ACTOR: 'worker', PLAN_TICKET_ID: 't_me' };
+    expect((await run(onward, worker)).exit_code).toBe(1);
+    request
+      .mockResolvedValueOnce(detail('consequences'))
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     expect((await run(['ticket', 'approve', 't_cli'], SERVER)).exit_code).toBe(0);
@@ -372,7 +535,7 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
       json_body: { decision: 'approve', field: 'consequences', proposal_id: 2 },
     });
     request
-      .mockResolvedValueOnce(detail('needs_consequences', 'consequences', 'done'))
+      .mockResolvedValueOnce(detail('consequences'))
       .mockResolvedValueOnce(APPLIED)
       .mockResolvedValueOnce({ id: 't_cli' });
     const sent_back = await run(
@@ -391,6 +554,25 @@ test('approve defaults the holder to the caller, refuses me, and send-back sends
         message: 'Exact stdin guidance.',
       },
     });
+
+    // A Ticket read carries the full workflow. The Reviewer sees just the current questions.
+    const pending = detail('implementation');
+    request.mockResolvedValue(pending);
+    const show = ['ticket', 'show'];
+    const summary = await run([...show, 't_cli'], manager);
+    expect(summary.exit_code, summary.stderr).toBe(0);
+    expect(summary.stdout).toMatch(/\n\nReview questions\n1. Do the columns match\?\n$/);
+    const result = await run([...show, 't_cli', 'proposal', '--json'], manager);
+    const projection = JSON.parse(result.stdout);
+    expect(projection.review_questions).toEqual([question]);
+    expect(projection.parts.proposal.value).toEqual(pending.pending_proposal);
+    expect((await run([...show, 't_cli'], chief)).stdout).not.toContain(question);
+    const ownWorker = { ...worker, PLAN_TICKET_ID: 't_cli' };
+    for (const args of [['workflow'], ['t_cli', 'workflow', 'proposal', '--json']]) {
+      const own = (await run([...show, ...args], ownWorker)).stdout;
+      expect(own).toContain('Export the report.');
+      expect(own).not.toMatch(/review_questions|Review questions|Do the columns|Other stage/);
+    }
   } finally {
     request.mockRestore();
   }
@@ -415,7 +597,9 @@ test('manager show defaults to the caller and names its page commands', async ()
     });
     expect(request.mock.lastCall?.[3]).toEqual({ params: { detail: 'full', id: 'si_me' } });
     expect(own.stdout).toContain('  page_edit: panels page edit --manager si_me\n');
-    expect(own.stdout).toContain(`  tickets: 1 Owner: approve, 2 ${WORKER_STATUS_LABEL}; 4 done\n`);
+    expect(own.stdout).toContain(
+      `  tickets: 1 Needs User review, 2 ${WORKER_STATUS_LABEL}; 4 done\n`,
+    );
     expect(own.stdout).toContain('parts:\n  recap:\n    value: Recap');
     const page = await run(['manager', 'show', 'si_me', 'page'], SERVER);
     expect(page.stderr).toContain('Use: panels page show --manager MANAGER_ID');
@@ -447,7 +631,7 @@ test('each new read refuses an old-server response instead of printing it', asyn
         exit_code: 1,
         stdout: '',
         stderr:
-          'error: The Panels server is older than this command. It is being updated. Run the command again in a few minutes.\n',
+          'error: The Regular Staff server is older than this command. It is being updated. Run the command again in a few minutes.\n',
       });
       const machine = await run([...argv, '--json'], SERVER);
       expect(machine.stdout).toBe('');
@@ -516,7 +700,7 @@ test('manager reset and chief reset post to the app reset routes', async () => {
       '/api/managers/si_x/conversation/reset',
     ]);
     const chief = await run(['chief', 'reset'], SERVER);
-    expect(chief).toMatchObject({ exit_code: 0, stdout: 'Chief has a fresh session\n' });
+    expect(chief).toMatchObject({ exit_code: 0, stdout: 'The Boss has a fresh session\n' });
     expect(request.mock.lastCall?.slice(1)).toEqual(['POST', '/api/chief/conversation/reset']);
   } finally {
     request.mockRestore();
@@ -570,7 +754,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--backend',
         'codex',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
         '--reasoning-effort',
         'high',
       ],
@@ -586,7 +770,7 @@ test('manager create and configure send complete launch choices and reject parti
           project_id: 'project_vylo',
           goal: '',
           employee_backend: 'codex',
-          employee_launch_model: 'gpt-6-luna',
+          employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
         },
       },
@@ -594,7 +778,7 @@ test('manager create and configure send complete launch choices and reject parti
 
     request.mockResolvedValueOnce({
       employee_backend: 'codex',
-      employee_launch_model: 'gpt-6-luna',
+      employee_launch_model: 'sample-secondary',
       employee_launch_reasoning_effort: 'high',
     });
     const configured = await run(
@@ -605,7 +789,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--backend',
         'codex',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
         '--reasoning-effort',
         'high',
       ],
@@ -618,7 +802,7 @@ test('manager create and configure send complete launch choices and reject parti
       {
         json_body: {
           employee_backend: 'codex',
-          employee_launch_model: 'gpt-6-luna',
+          employee_launch_model: 'sample-secondary',
           employee_launch_reasoning_effort: 'high',
         },
       },
@@ -634,7 +818,7 @@ test('manager create and configure send complete launch choices and reject parti
         '--project-id',
         'project_vylo',
         '--model',
-        'gpt-6-luna',
+        'sample-secondary',
       ],
       [
         'manager',
@@ -656,8 +840,19 @@ test('manager create and configure send complete launch choices and reject parti
   }
 });
 
-// Risk: after a restart, --previous reads the new conversation, or nothing at all.
-test('ticket history --previous reads the conversation before the current one', async () => {
+// A refusal in the previous conversation must not disappear or look delivered.
+test('ticket history --previous shows a refused message once in the old conversation', async () => {
+  const refusal = {
+    sequence: 7,
+    created_at: 100,
+    kind: 'prompt_delivery_refused',
+    payload: {
+      sender_label: 'owner',
+      text: 'Check the file',
+      refusal_reason: 'model_resolution_failed',
+      refusal_detail: 'The model is disabled',
+    },
+  };
   const request = vi
     .spyOn(http, 'send')
     .mockResolvedValueOnce({
@@ -666,12 +861,19 @@ test('ticket history --previous reads the conversation before the current one', 
         conversation_id,
       })),
     })
-    .mockResolvedValueOnce({ events: [], has_more: false });
+    .mockResolvedValueOnce({
+      events: [refusal],
+      message_rows: { 7: 'prompt_refused' },
+      has_more: false,
+    });
   try {
-    expect(await run(['ticket', 'history', 't_1', '--previous'], SERVER)).toMatchObject({
+    const result = await run(['ticket', 'history', 't_1', '--previous'], SERVER);
+    expect(result).toMatchObject({
       exit_code: 0,
+      stdout: '#7 1970-01-01 00:01 User [Not delivered · The model is disabled]: Check the file\n',
     });
     expect(request.mock.lastCall?.[2]).toBe('/api/conversation/conversations/conv_old/events');
+    expect(request.mock.lastCall?.[3]?.params).toMatchObject({ message_rows: 1 });
   } finally {
     request.mockRestore();
   }

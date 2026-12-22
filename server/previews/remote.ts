@@ -7,7 +7,7 @@ import type { Database } from '../core/database/contracts.ts';
 import { eligibility } from './data.ts';
 import { PreviewError, type PreviewRecord } from './contracts.ts';
 import { base_path } from './contracts.ts';
-import { PreviewRelay } from './relay.ts';
+import { PreviewRelay, preview_end_reason } from './relay.ts';
 import { CHUNK_BYTES, RESERVED_PANELS_PORT } from './config.ts';
 import { require_port } from './logic/eligibility.ts';
 import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
@@ -17,6 +17,8 @@ export interface PreviewMachine {
   readonly incarnation: string;
   readonly protocol: string;
   readonly require_current: () => void;
+  /** Whether the machine's presence still holds it present. */
+  readonly present: () => boolean;
 }
 interface Entry {
   record: PreviewRecord;
@@ -57,13 +59,13 @@ export class RemotePreviews {
       throw new PreviewError('The Ticket no longer runs on this machine.', 410);
   }
   private end(entry: Entry, reason: string): void {
-    if (this.entries.get(entry.record.generation) === entry)
-      this.entries.delete(entry.record.generation);
+    if (entry.record.state === 'ended') return;
     entry.record.state = 'ended';
     entry.record.ended_reason = reason;
     const relay = entry.relay;
     entry.relay = undefined;
-    relay?.close();
+    console.info('Preview ended on home', entry.record.ticket_id, entry.record.generation, reason);
+    relay?.close(reason);
   }
   private latest(ticket_id: string): Entry | undefined {
     return [...this.entries.values()].reverse().find((e) => e.record.ticket_id === ticket_id);
@@ -72,7 +74,10 @@ export class RemotePreviews {
   prepare(ticket_id: string, machine: PreviewMachine): object {
     this.eligible(ticket_id, machine);
     const previous = this.latest(ticket_id);
-    if (previous) this.end(previous, 'Replaced by a new preparation.');
+    if (previous) {
+      this.end(previous, 'Replaced by a new preparation.');
+      this.entries.delete(previous.record.generation);
+    }
     const record: PreviewRecord = {
       ticket_id,
       generation: randomBytes(16).toString('hex'),
@@ -127,22 +132,23 @@ export class RemotePreviews {
     };
   }
   has(generation: string): boolean {
-    return this.entries.has(generation);
+    const entry = this.entries.get(generation);
+    return entry !== undefined && entry.record.state !== 'ended';
   }
   check(ticket_id: string, generation: string): PreviewRecord {
     const entry = this.entries.get(generation);
-    if (!entry || entry.record.ticket_id !== ticket_id || entry.record.state === 'ended')
-      throw new PreviewError(
-        entry?.record.ended_reason ?? 'This preview address has expired.',
-        410,
-      );
+    if (!entry || entry.record.ticket_id !== ticket_id)
+      throw new PreviewError('This preview address has expired.', 410);
+    if (entry.record.state === 'ended') throw new PreviewError(entry.record.ended_reason!, 410);
     try {
       this.eligible(ticket_id, entry.machine);
       if (entry.record.state !== 'active' || !entry.relay)
         throw new PreviewError('The preview application is not registered.', 410);
     } catch (error) {
-      this.end(entry, 'The preview application or machine is unavailable.');
-      throw error;
+      const reason =
+        error instanceof PreviewError ? error.message : 'The Ticket or machine is unavailable.';
+      this.end(entry, reason);
+      throw new PreviewError(reason, 410, { cause: error });
     }
     return entry.record;
   }
@@ -176,8 +182,32 @@ export class RemotePreviews {
       }
       entry.record.target_port = port;
       entry.record.state = 'active';
-      entry.relay = new PreviewRelay(ws);
-      ws.once('close', () => this.end(entry, 'The preview machine disconnected.'));
+      const relay = new PreviewRelay(ws);
+      entry.relay = relay;
+      ws.once('close', (code, reason) => {
+        const stated = preview_end_reason(code, reason) ?? relay.local_reason;
+        if (stated) return this.end(entry, stated);
+        let present: boolean;
+        try {
+          entry.machine.require_current();
+          present = entry.machine.present();
+        } catch {
+          present = false;
+        }
+        console.info(
+          'Preview channel closed without a reason on home',
+          entry.record.ticket_id,
+          entry.record.generation,
+          { code, machine_present: present },
+        );
+        this.end(
+          entry,
+          // A crashed machine can still look present until its lease expires, so claim only the code.
+          present
+            ? `The preview channel closed without a reason (code ${code}).`
+            : 'The preview machine disconnected.',
+        );
+      });
     });
   }
   recheck(): string[] {
@@ -186,8 +216,11 @@ export class RemotePreviews {
       if (entry.record.state === 'ended') continue;
       try {
         this.eligible(entry.record.ticket_id, entry.machine);
-      } catch {
-        this.end(entry, 'The Ticket or machine is unavailable.');
+      } catch (error) {
+        this.end(
+          entry,
+          error instanceof PreviewError ? error.message : 'The Ticket or machine is unavailable.',
+        );
         ended.push(entry.record.generation);
       }
     }
@@ -196,6 +229,7 @@ export class RemotePreviews {
   close(): void {
     this.closed = true;
     for (const entry of this.entries.values()) this.end(entry, 'Previews stopped.');
+    this.entries.clear();
     this.server.close();
   }
 }

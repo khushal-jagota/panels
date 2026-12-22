@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
   writeSync,
   closeSync,
@@ -61,7 +62,7 @@ test('a staged copy larger than the stopped database shrinks to it', async () =>
 });
 
 test('a damaged image fails the late check and leaves retention and restore', async () => {
-  // Its sha256 matches, so only SQLite's check finds the damage. Then nothing may count it.
+  // Even a replacement with matching metadata differs from the installer journal.
   const { database, backups } = home();
   const older = await create_database_backup(database, backups, 'f'.repeat(40));
   const snapshot = await create_database_backup(database, backups, 'f'.repeat(40), {
@@ -83,6 +84,7 @@ test('a damaged image fails the late check and leaves retention and restore', as
   await expect(
     verify_update_snapshot(snapshot, backups, {
       database,
+      expected_sha256: metadata.sha256,
       timed: (part) => timed.push(part),
       integrity_alarm: async (...args) => {
         alarms.push(args);
@@ -94,12 +96,29 @@ test('a damaged image fails the late check and leaves retention and restore', as
   expect(alarms).toEqual([[database, basename(older)]]);
   expect(JSON.parse(readFileSync(join(snapshot, 'metadata.json'), 'utf8')).verified).toBe(false);
   expect(await verified_snapshots(backups)).toEqual([older]);
+
+  const check = () =>
+    verify_update_snapshot(snapshot, backups, {
+      database,
+      expected_sha256: '0'.repeat(64),
+      integrity_alarm: async (...args) => {
+        alarms.push(args);
+      },
+    });
+  writeFileSync(join(snapshot, 'metadata.json'), Buffer.from([255]));
+  await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
+  expect(alarms.at(-1)).toEqual([database, null]);
+  rmSync(snapshot, { recursive: true });
+  symlinkSync(older, snapshot);
+  await expect(check()).rejects.toBeInstanceOf(UpdateSnapshotCheckFailure);
+  expect(alarms.at(-1)).toEqual([database, basename(older)]);
+  expect(await is_verified_snapshot(older)).toBe(true);
 });
 
-test('a staged copy that fails its check alarms and leaves nothing behind', async () => {
-  // The update ends before the stop, so the owner learns of the damage only from the alarm.
+test('a damaged source alarms before migration and still fails the independent nightly check', async () => {
   const { database, backups } = home();
   const db = new BetterSqlite3(database);
+  const staged = await stage_database_copy(database, backups);
   db.unsafeMode(true);
   db.pragma('writable_schema = ON');
   db.prepare(
@@ -107,8 +126,19 @@ test('a staged copy that fails its check alarms and leaves nothing behind', asyn
   ).run();
   db.close();
   const alarms: string[] = [];
+  // Damage after the offer must stop the installer before it publishes a restore point.
   await expect(
-    stage_database_copy(database, backups, {
+    create_database_backup(database, backups, 'f'.repeat(40), {
+      staged_copy: staged,
+      integrity_alarm: async (source) => {
+        alarms.push(source);
+      },
+    }),
+  ).rejects.toThrow(/integrity check failed/);
+  expect(alarms.splice(0)).toEqual([database]);
+  expect(readdirSync(backups)).toEqual([]);
+  await expect(
+    create_database_backup(database, backups, 'f'.repeat(40), {
       integrity_alarm: async (source) => {
         alarms.push(source);
       },

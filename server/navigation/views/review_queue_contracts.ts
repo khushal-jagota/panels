@@ -59,6 +59,10 @@ export interface ReviewQueueTicketEntry {
   id: string;
   title: string;
   stage: string;
+  /** Null means the Chief, even when the Ticket has a project. */
+  manager_id: string | null;
+  /** The Ticket's project, which is its Manager's. Null for a Chief Ticket with no project. */
+  project_id: string | null;
   waiting_since: number;
   /** True when every waiting part on this Ticket is skipped. */
   skipped: boolean;
@@ -75,6 +79,8 @@ export interface ReviewQueueConversationEntry {
   address_id: string;
   owner_kind: 'manager' | 'chief';
   owner_id: string;
+  /** The Manager's project. Null for the Chief, which belongs to no project. */
+  project_id: string | null;
   title: string;
   waiting_since: number;
   /** True when every waiting part on this conversation is skipped. */
@@ -100,14 +106,12 @@ export type ReviewQueueResponse =
   | {
       available: true;
       installation_id: string | null;
-      running_worker_count: number;
       counts: ReviewQueueCounts;
       entries: ReviewQueueEntry[];
     }
   | {
       available: false;
       installation_id: null;
-      running_worker_count: null;
       counts: null;
       entries: [];
     };

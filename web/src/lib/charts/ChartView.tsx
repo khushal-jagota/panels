@@ -1,3 +1,5 @@
+import { linkLabels, markdownLinks } from '../markdownLinks';
+import { markdownLinkAttributes } from '../markdownPipeline';
 import React, { useState, useMemo, useRef, useLayoutEffect, useEffect } from 'react';
 import type { ChartBlock, MeasureValue, ChartProjection, HeadlineStatus } from '../pageKit/contracts';
 import { LineChart, type LineChartDatum, type LineChartSeries } from './components/line-chart-integrated';
@@ -8,14 +10,19 @@ import { Gauge } from './components/gauge';
 import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor, lineColor } from './components/indicators';
 import { SeriesLegend } from './components/series-legend';
 import { Bars, comparisonColor } from './components/bar-chart';
-import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatAxisTick, hasCountAxis, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
+import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
+import { usePhoneLayout } from './phoneLayout';
 import './theme.css';
 
 const colors = { good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--text-muted)' };
 // A trend line keeps its per-reading status, drawn in calmer tones than the status text.
 const lineColors = { good: 'var(--chart-line-good)', bad: 'var(--chart-line-bad)', attention: 'var(--chart-line-attention)', neutral: colors.neutral };
 const C = { green: colors.good, blue: 'var(--chart-primary)', reference: 'var(--chart-reference)' };
-export type ChartViewProps = { block: ChartBlock; values: MeasureValue[]; projection?: ChartProjection; narrow: boolean; preferenceKey: string; completed?: boolean; status?: HeadlineStatus; compact?: boolean; integrated?: boolean; wide?: boolean; chatSnapshot?: boolean };
+export type ChartViewProps = { block: ChartBlock; values: MeasureValue[]; projection?: ChartProjection; narrow: boolean; preferenceKey: string; completed?: boolean; status?: HeadlineStatus; compact?: boolean; integrated?: boolean; wide?: boolean; chatSnapshot?: boolean;
+  /** The page's date, so the latest reading of a measure can say it is today's. */
+  today?: string;
+  /** The chart's readings have not arrived: the card draws its frame and waits. */
+  loading?: boolean };
 
 /** Plot heights, as staging: a compact preview's and every full chart's. */
 // A compact chart is a glance, not the page's main surface: 120px (a full chart keeps 216).
@@ -24,7 +31,7 @@ const PLOT_HEIGHT = { compact: 120, regular: 216, wide: 216 };
 /** The period switch is the shared segmented control (app.css, .segmented), in React. */
 export function Range({ value, onChange, choices }: { value: string; onChange: (v: string) => void; choices: [string, string][] }) {
   return <div className="ranges segmented" role="group" aria-label="Time range">{choices.map(([key, label]) => <button type="button" className="segmented-option" key={key} aria-pressed={value === key} onClick={() => onChange(key)}>
-    {label}
+    {linkLabels(label)}
   </button>)}</div>;
 }
 
@@ -38,7 +45,7 @@ function Comparison({ block, data, headline, supporting = false }: { block: Char
 }
 
 
-export function ChartView({ block, values, projection, narrow, preferenceKey, completed = false, status = 'neutral', compact: small = false, integrated = false, wide = false, chatSnapshot = false }: ChartViewProps) {
+export function ChartView({ block, values, projection, narrow, preferenceKey, completed = false, status = 'neutral', compact: small = false, integrated = false, wide = false, chatSnapshot = false, today, loading = false }: ChartViewProps) {
   const [preferences, setPreferences] = useState(() => {
     const saved = chatSnapshot ? { range: 'all', expanded: false, hidden: [] } : readChartPreference(preferenceKey);
     return block.ranges?.length && !block.ranges.some(r => r.id === saved.range) ? { ...saved, range: block.ranges[0].id } : saved;
@@ -59,16 +66,22 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const authoredSeries = useMemo(() => selectedSeries(block, drawn, projection), [block, drawn, projection]);
   if (activeKey !== null && !data.some(item => item.key === activeKey)) setActiveKey(null);
   const selectedRange = categoryRange(projection, drawn);
-  const headline = chartHeadline(block, data, activeKey, projection, drawn), summary = chartHeadline(block, data, null, projection, drawn);
+  const named = (reading: ReturnType<typeof chartHeadline>) => reading.figureLabel ? reading : { ...reading, figureLabel: measureHeadlineLabel(block, reading, today) };
+  const headline = named(chartHeadline(block, data, activeKey, projection, drawn)), summary = named(chartHeadline(block, data, null, projection, drawn));
   const { value, target } = headline;
   const displayBlock = useMemo(() => ({ ...block, target: block.binding || block.measure_id || block.expectation ? target : selectedTarget(block, drawn), domain: selectedDomain(block, drawn) }), [block, drawn, target]);
-  const title = block.title ?? 'Reading';
+  // Bars read no target from the block, and an inspected bar changes the headline's target. Their
+  // block keeps one identity while the pointer moves, so inspection never redraws the bars.
+  const barBlock = useMemo(() => ({ ...block, domain: selectedDomain(block, drawn) }), [block, drawn]);
+  const title = linkLabels(block.title ?? 'Reading');
   const hasRange = !chatSnapshot && choices.length > 1;
+  // On a phone the switch sits under the chart, where the thumb can use it while the eye stays on the chart.
+  const rangeBelow = usePhoneLayout();
   const indicator = block.kind === 'allocation' || block.kind === 'time-budget';
-  // A full chart whose range on screen holds no readings, or only zeros, shows one line, not a flat plot.
-  // No readings is missing data; all zeros is a real reading.
-  const readings = data.flatMap(datum => Object.entries(datum.values).filter(([key, reading]) => key !== 'target' && reading !== undefined));
-  const quiet = !chatSnapshot && (block.kind === 'line' || block.kind === 'bar') && readings.every(([, reading]) => reading === 0) ? readings.length ? '0 in this range' : 'No data yet' : null;
+  // A line or bar chart keeps its whole card whatever its readings: no readings draws the empty
+  // plot with "No data yet" inside it, and all zeros draws a real line along zero.
+  const plotted = block.kind === 'line' || block.kind === 'bar';
+  const readingless = plotted && (loading || chartReadings(data).length === 0);
 
   function preference(patch: Partial<typeof preferences>) {
     setActive(null);
@@ -92,18 +105,18 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const latestReading = block.expectation ? undefined : data.at(-1)?.values;
   const datedComparisons = !!block.expectation || !!block.measure_id;
   const actualKey = block.measure_id ? 'actual' : authoredSeries[0] ? seriesKey(authoredSeries[0], 0) : 'actual';
-  const categorySeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: seriesKey(item, index), label: item.name, color: seriesColor(item, index), area: index === 0 }));
+  const categorySeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: seriesKey(item, index), label: linkLabels(item.name), color: seriesColor(item, index), area: index === 0 }));
   // A line chart with a legend draws its lines as peers: each its own hue, none filled, each
   // one the reader can turn off. The other line charts keep the first line's status colour.
-  const legend = block.kind === 'line' && !!block.legend;
+  const legend = block.kind === 'line' && !!block.legend && !(projection?.kind === 'category' && projection.split_by_project);
   // A compact chart (a headline preview) is a glance: it draws every line and offers no switches.
   const toggles = legend && !chatSnapshot && !small;
-  const legendSeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: index === 0 ? actualKey : seriesKey(item, index), label: item.name, color: lineColor(item, index), dashed: item.dashed, area: false }));
+  const legendSeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: index === 0 ? actualKey : seriesKey(item, index), label: linkLabels(item.name), color: lineColor(item, index), dashed: item.dashed, area: false }));
   const series: LineChartSeries[] = [
     ...(legend ? legendSeries : block.binding ? categorySeries : [
-    { key: actualKey, label: authoredSeries[0]?.name ?? 'Current', color: authoredSeries.length > 1 && !block.expectation ? seriesColor(authoredSeries[0], 0) : block.expectation ? lineColors[chartTone(block, summary.value, summary.target, summary.point, summary.categorySummary, summary.coverage_status)] : latestReading?.target === undefined ? C.blue : latestReading[actualKey] === undefined ? badColor : lineColors[chartTone(block, latestReading[actualKey], latestReading.target, undefined, undefined, data.at(-1)?.coverage_status)], area: true,
+    { key: actualKey, label: linkLabels(authoredSeries[0]?.name ?? 'Current'), color: authoredSeries.length > 1 && !block.expectation ? seriesColor(authoredSeries[0], 0) : block.expectation ? lineColors[chartTone(block, summary.value, summary.target, summary.point, summary.categorySummary, summary.coverage_status)] : latestReading?.target === undefined ? C.blue : latestReading[actualKey] === undefined ? badColor : lineColors[chartTone(block, latestReading[actualKey], latestReading.target, undefined, undefined, data.at(-1)?.coverage_status)], area: true,
       datedComparisons, neutralColor: colors.neutral, compareTo: !datedComparisons && data.some(d => d.values.target !== undefined) ? 'target' : undefined, higherIsBetter: block.direction !== 'atmost', goodColor: lineColors.good, badColor },
-    ...authoredSeries.slice(1).map((item, index) => ({ key: seriesKey(item, index + 1), label: item.name, area: false, dashed: item.dashed, color: chatSnapshot ? comparisonColor(item, index + 1) : seriesColor(item, index + 1) })),
+    ...authoredSeries.slice(1).map((item, index) => ({ key: seriesKey(item, index + 1), label: linkLabels(item.name), area: false, dashed: item.dashed, color: chatSnapshot ? comparisonColor(item, index + 1) : seriesColor(item, index + 1) })),
     ]),
     ...(data.some(d => d.values.target !== undefined) ? [{ key: 'target', label: block.expectation ? 'Expected' : block.binding || block.reference?.length || block.aggregate === 'sum' ? 'Target' : `${formatTrimmedReading(block, displayBlock.target!)} ${block.target_label ?? (block.direction === 'atmost' ? 'limit' : 'target')}`, color: C.reference, dashed: true, area: false, curve: block.expectation ? 'linear' as const : undefined }] : []),
   ];
@@ -114,42 +127,42 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   else if (block.kind === 'time-budget') chart = <TimeBudgetCard block={displayBlock} value={value} summary={headline.categorySummary} coverage_status={headline.coverage_status} />;
   else if (block.kind === 'progress') chart = <ProgressCard block={displayBlock} value={value} summary={headline.categorySummary} coverage_status={headline.coverage_status} />;
   else if (block.kind === 'gauge') chart = value === undefined ? <p className="chart-empty-value">{missingReadingText(data, headline.label)}</p> : <Gauge value={value} min={displayBlock.domain?.[0]} max={displayBlock.domain?.[1]} formatValue={v => formatTrimmedReading(block, v)} unit={readingSuffix(block)} label={title}
-    target={displayBlock.target === undefined ? undefined : { value: displayBlock.target, label: `${formatTrimmedReading(block, displayBlock.target)} ${block.target_label ?? 'target'}` }}
+    target={displayBlock.target === undefined ? undefined : { value: displayBlock.target, label: `${formatTrimmedReading(block, displayBlock.target)} ${linkLabels(block.target_label ?? 'target')}` }}
     thresholds={displayBlock.target === undefined || block.binding && headline.categorySummary?.meets_expectation == null ? undefined : [
       { from: Math.min(0, value), tone: block.direction === 'atmost' ? 'success' : 'danger', label: block.direction === 'atmost' ? 'Within limit' : 'Below target' },
       { from: displayBlock.target! + (block.direction === 'atmost' ? .00001 : 0), tone: block.direction === 'atmost' ? 'danger' : 'success', label: block.direction === 'atmost' ? 'Above limit' : 'On target' },
     ]} />;
-  else if (block.kind === 'bar') chart = <Bars showLegend={chatSnapshot} block={displayBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
+  // An empty line or bar chart draws one frame: faint lines, its range's two ends, and the message.
+  else if (readingless && !chatSnapshot) chart = <LineChart data={loading ? [] : frameDays(block, data, projection, drawn, today)} series={[]} label={title} height={block.kind === 'bar' ? (compact ? PLOT_HEIGHT.compact : PLOT_HEIGHT.regular) : block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} loading={loading} emptyLabel="No data yet" />;
+  else if (block.kind === 'bar') chart = <Bars loading={loading} showLegend={chatSnapshot} block={barBlock} data={data} series={authoredSeries} compact={compact} activeKey={activeKey} onActive={setActive} projection={projection} range={drawn} dateAxis={hasDateAxis(block, data, projection, drawn)} />;
   else if (block.kind === 'number') chart = null;
-  else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasCountAxis(block, projection, drawn)} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No readings yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;
-  // The switch has one place on every chart: the title row. A folded supporting chart's
-  // title row is its disclosure button, so its switch opens the chart's body.
+  else chart = <LineChart data={data} series={series} label={title} height={block.plot_height ?? (compact ? PLOT_HEIGHT.compact : wide ? PLOT_HEIGHT.wide : PLOT_HEIGHT.regular)} domain={displayBlock.domain} integerTicks={hasWholeAxis(block, data, projection, drawn)} markers={data.length <= 14} loading={loading} formatValue={v => foldable ? formatTrimmedReading(block, v) : formatReading(block, v)} formatTick={v => formatAxisTick(block, v)} onActiveChange={(_, datum) => setActive(datum)} emptyLabel="No data yet" hiddenSeries={toggles ? preferences.hidden : undefined} />;
+  // The switch stands in the title row, or under the chart on a phone. A folded supporting
+  // chart's title row is its disclosure button, so its switch opens the chart's body there.
   const toggleLine = (key: string) => preference({ hidden: preferences.hidden.includes(key) ? preferences.hidden.filter(item => item !== key) : [...preferences.hidden, key] });
   const plot = <>{chatSnapshot && block.kind === 'line' && <SeriesLegend series={series} />}{chart}
     {toggles && <SeriesLegend series={legendSeries} hidden={preferences.hidden} onToggle={toggleLine} />}</>;
 
-  if (block.kind === 'binary') return <article className={`metric-card indicator-card completion-card ${compact ? 'compact ' : ''}${foldable ? 'completion-summary ' : ''}${integrated ? 'integrated-card' : ''}`}>{block.title && <div className="metric-top"><h2>{block.title}</h2></div>}<CompletionReading done={completed} tone={colors[status]} context={completed ? null : status === 'bad' ? 'Overdue' : status === 'attention' ? 'Due today' : null} /></article>;
+  if (block.kind === 'binary') return <article className={`metric-card indicator-card completion-card ${compact ? 'compact ' : ''}${foldable ? 'completion-summary ' : ''}${integrated ? 'integrated-card' : ''}`}>{block.title && <div className="metric-top"><h2>{title}</h2></div>}<CompletionReading done={completed} tone={colors[status]} context={completed ? null : status === 'bad' ? 'Overdue' : status === 'attention' ? 'Due today' : null} /></article>;
   if (foldable) {
     const visible = preferences.expanded ? headline : summary;
     const allocation = allocationData(data, authoredSeries, block.binding ? selectedRange : undefined, preferences.expanded ? activeKey : null);
     return <section ref={root} {...trackFocus} className={integrated ? 'integrated-supporting' : undefined}><SupportingMetric title={title} reading={block.kind === 'allocation' && visible.value !== undefined ? formatReading(block, visible.value) : counter(visible.value)}
       status={<>{block.kind === 'allocation' && visible.value !== undefined && !block.binding ? <><span style={{ color: 'var(--accent-bright)' }}>{allocationSummary(allocation.series, allocation.reading, allocation.summary)}</span></> : <Comparison block={block} data={data} headline={visible} supporting />}</>}
-      open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{hasRange && <div className="metric-top support-ranges">{range}</div>}{plot}</SupportingMetric></section>;
+      open={preferences.expanded} onToggle={() => preference({ expanded: !preferences.expanded })}>{hasRange && !rangeBelow && <div className="metric-top support-ranges">{range}</div>}{plot}{hasRange && rangeBelow && <div className="range-below">{range}</div>}</SupportingMetric></section>;
   }
-  if (quiet) return <article ref={root} {...trackFocus} className={`metric-card empty-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact' : ''}`}>
-    <div className="metric-top"><h2>{title}</h2>{hasRange && range}</div>
-    {block.binding?.kind === 'dataset' && <div className="headline"><div className="metric-value">{counter(value)}</div><Comparison block={block} data={data} headline={headline} /></div>}
-    <p className="caption chart-empty-note">{quiet}</p>
-  </article>;
   return <article ref={root} {...trackFocus} className={`metric-card ${integrated ? 'integrated-card ' : ''}${compact ? 'compact ' : ''}${block.emphasis === 'hero' ? 'hero-card ' : ''}${block.kind === 'gauge' ? 'gauge-card ' : ''}${indicator || block.kind === 'progress' ? `indicator-card ${block.kind}-card` : ''}`}>
-    <div className="metric-top"><h2>{title}</h2>{hasRange && range}</div>
+    <div className="metric-top"><h2>{title}</h2>{hasRange && !rangeBelow && range}</div>
     {!chatSnapshot && block.kind !== 'gauge' && !indicator && <div className="headline">
       {block.kind === 'progress' && <div className="caption">Completed</div>}
-      <div className={block.kind === 'progress' ? 'meter-value' : 'metric-value'} data-current={value ?? 'missing'}>{counter(value)}{block.kind === 'progress' && displayBlock.target !== undefined && displayBlock.target > 0 && <span className="meter-denominator">of {formatReading(block, displayBlock.target)}</span>}</div>
-      {(!block.stacked || !!block.binding) && <Comparison block={block} data={data} headline={headline} />}
+      <div className={block.kind === 'progress' ? 'meter-value' : 'metric-value'} data-current={loading ? 'loading' : value ?? 'missing'}>{loading ? null : counter(value)}{block.kind === 'progress' && displayBlock.target !== undefined && displayBlock.target > 0 && <span className="meter-denominator">of {formatReading(block, displayBlock.target)}</span>}</div>
+      {(!block.stacked || !!block.binding) && (readingless ? <div className="comparison" /> : <Comparison block={block} data={data} headline={headline} />)}
     </div>}
     {plot}
     {(indicator || block.kind === 'gauge') && <>{block.binding && <Comparison block={block} data={data} headline={headline} />}</>}
-    {block.caption && <div className="caption">{block.caption}</div>}
+    {hasRange && rangeBelow && <div className="range-below">{range}</div>}
+    {block.caption && <div className="caption">{markdownLinks(block.caption).map((part, index) =>
+      part.href ? <a key={index} data-link-hover-on="" href={part.href} title={part.title} {...markdownLinkAttributes(part.href)}>{part.text}</a> : part.text
+    )}</div>}
   </article>;
 }

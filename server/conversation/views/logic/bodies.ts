@@ -1,7 +1,14 @@
 /** Resolve a bounded view row from canonical source and settlement records. */
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { readable_tool_call_detail } from '../../tool_detail.ts';
-import type { ConversationEventPayload, PromptEventPayload } from '../../events.ts';
+import { launches_subagent } from '../../recognized_tool_calls.ts';
+import type { Principal } from '../../../core/contracts.ts';
+import {
+  WORKER_STEP_SENDER_LABEL,
+  type ConversationEventPayload,
+  type PromptEventPayload,
+  type StepDecision,
+} from '../../events.ts';
 import type { MessageContent } from '../../message_content.ts';
 import {
   MessageFile,
@@ -20,6 +27,7 @@ import type {
   UserInputRowBody,
   ViewMessagePiece,
   ViewRowBody,
+  ViewWorkerStepOpener,
 } from '../contracts.ts';
 export function content_pieces(content: MessageContent): ViewMessagePiece[] {
   return content.map((piece) => {
@@ -63,27 +71,83 @@ export function sent_at_milliseconds(payload: PromptEventPayload, created_at: nu
   }
   return minted;
 }
-export function in_focus(payload: ConversationEventPayload, owner_label = 'owner'): boolean {
+/** Whether a decision is one that Focus shows: the owner's, with a note or files. */
+function decision_in_focus(decision: StepDecision): boolean {
+  return (
+    decision.decided_by.kind === 'owner' &&
+    (decision.note !== null || decision.attachment_count > 0)
+  );
+}
+/** A Worker step opener as each of its records keeps it: sent, refused or not confirmed. */
+type StepOpenerRecord = Pick<
+  PromptEventPayload,
+  'content' | 'sender' | 'sender_label' | 'step_decisions'
+>;
+/** A prompt that opens or resumes a Ticket's Worker step. */
+export function is_worker_step_opener(payload: StepOpenerRecord): boolean {
+  return payload.sender === null && payload.sender_label === WORKER_STEP_SENDER_LABEL;
+}
+/** The opener's words, as one text. */
+function opener_words(payload: StepOpenerRecord): string {
+  return content_pieces(payload.content)
+    .flatMap((piece) => (piece.piece === 'text' ? [piece.text] : []))
+    .join('');
+}
+/** The words that an opener's decisions take up at the start of its words. */
+function decisions_prefix(payload: StepOpenerRecord): string {
+  return payload.step_decisions.map((decision) => decision.worker_text + '\n\n').join('');
+}
+/**
+ * The decisions an opener shows. Its words start with each decision's words and a blank line.
+ * An opener whose words do not start that way shows none, and is all brief.
+ */
+function shown_decisions(payload: StepOpenerRecord): readonly StepDecision[] {
+  return opener_words(payload).startsWith(decisions_prefix(payload)) ? payload.step_decisions : [];
+}
+/** The owner's own message, including one recorded before prompts carried their sender. */
+function from_owner(payload: {
+  sender: Principal | null;
+  recipient: Principal | null;
+  sender_label: string;
+}) {
+  return (
+    payload.sender?.kind === 'owner' ||
+    (payload.sender === null && payload.recipient === null && payload.sender_label === 'owner')
+  );
+}
+/**
+ * Whether Focus shows this event. Focus is what the person said and decided, what was said to
+ * them, what needs them, and the work that runs beside the turn: background tasks and subagents.
+ * Messages between agents, steps, working notes, Worker briefs, Panels' own system prompts and
+ * thread changes stay in Full. The page query and the live tail use this rule for every client.
+ */
+export function in_focus(payload: ConversationEventPayload, subagent = false): boolean {
   switch (payload.kind) {
     case 'prompt':
+      // A Worker step opener shows in Focus for the owner's decisions with a note.
+      if (is_worker_step_opener(payload)) return shown_decisions(payload).some(decision_in_focus);
+      return from_owner(payload);
     case 'prompt_delivery_refused':
     case 'prompt_delivery_uncertain':
+      // A Worker step that did not reach the Worker needs a restart, so Focus shows it.
+      return is_worker_step_opener(payload) || from_owner(payload);
     case 'prompt_discarded':
-      return (
-        payload.sender?.kind === 'owner' ||
-        (payload.sender === null &&
-          payload.recipient === null &&
-          payload.sender_label === owner_label)
-      );
+      return from_owner(payload);
     case 'message_to_owner':
       return payload.recipient.kind === 'owner';
     case 'turn_ended':
       return payload.ending !== 'completed';
-    // A command reply answers a command the person typed, so it stays with the prompt
-    // that asked for it. effects.ts and the browser's lens read this same rule.
+    case 'tool_call_started':
+      return subagent;
     case 'agent_turn_started':
+      // Claude's task handback opens a real reply turn. The reason is the
+      // same outcome already drawn on the task, including in older history.
+      return !/^Background task ".*" (completed|failed|stopped|killed)$/s.test(payload.reason);
+    case 'background_task_started':
+    case 'background_task_ended':
     case 'command_reply':
     case 'system_notice':
+    case 'safety_check_refused':
     case 'ticket_created':
     case 'credential_request':
     case 'permission_asked':
@@ -95,6 +159,69 @@ export function in_focus(payload: ConversationEventPayload, owner_label = 'owner
     default:
       return false;
   }
+}
+/** A message from another agent: a Ticket, a Manager or the Chief. Panels' own prompts have no sender. */
+function from_agent(payload: { sender: Principal | null }) {
+  return payload.sender !== null && payload.sender.kind !== 'owner';
+}
+/**
+ * Whether Team shows this event. Team is Focus with the messages between this agent and other
+ * agents, and the proposals and decisions this agent made. Decisions it received keep Focus's rule.
+ */
+export function in_team(payload: ConversationEventPayload, subagent = false): boolean {
+  switch (payload.kind) {
+    case 'prompt':
+      if (is_worker_step_opener(payload)) return in_focus(payload);
+      return from_owner(payload) || from_agent(payload);
+    case 'prompt_delivery_refused':
+    case 'prompt_delivery_uncertain':
+      return in_focus(payload) || from_agent(payload);
+    case 'prompt_discarded':
+      return from_owner(payload) || from_agent(payload);
+    case 'message_to_agent':
+    case 'proposal_filed':
+    case 'proposal_decided':
+      return true;
+    default:
+      return in_focus(payload, subagent);
+  }
+}
+/**
+ * Whether a turn's opening row lets Focus show the turn and its "Worked for" line. This is
+ * the rule Focus used for opening rows before agent messages and decisions had their own
+ * rules, kept so that those rules move no turn line: any message from a person or an agent.
+ */
+export function opens_focus_turn(payload: ConversationEventPayload | undefined): boolean {
+  if (payload?.kind === 'prompt')
+    return (
+      payload.sender !== null || (payload.recipient === null && payload.sender_label === 'owner')
+    );
+  return payload?.kind === 'agent_turn_started' && in_focus(payload);
+}
+/**
+ * An opener's decisions and the brief after them. Its pictures and files belong to the
+ * decisions, in order, by each one's count. An opener recorded before decisions were recorded
+ * is all brief, with all its files.
+ */
+function worker_step_opener(source: StepOpenerRecord): ViewWorkerStepOpener {
+  const shown = shown_decisions(source);
+  const words = opener_words(source);
+  const files = content_pieces(source.content).filter((piece) => piece.piece !== 'text');
+  const decisions = shown.map((decision) => ({
+    decision: decision.decision,
+    field_label: decision.field_label,
+    decided_by: decision.decided_by,
+    decided_by_label: decision.decided_by_label,
+    note: decision.note,
+    attachments: files.splice(0, decision.attachment_count),
+    in_focus: decision_in_focus(decision),
+  }));
+  return {
+    decisions,
+    brief: shown.length ? words.slice(decisions_prefix(source).length) : words,
+    // The files of words that stayed in the brief stay with it.
+    brief_attachments: files,
+  };
 }
 export interface RowBodyOptions {
   created_at: number;
@@ -122,10 +249,13 @@ export function row_body(
     case 'agent_turn_started':
       return { kind: source.kind, reason: source.reason };
     case 'background_task_started':
+      // One row for the task: it runs until its ending settles it.
       return {
         kind: source.kind,
         task_id: source.task_id,
         task_description: source.task_description,
+        task_status: settlement?.kind === 'background_task_ended' ? settlement.task_status : null,
+        launches_subagent: launches_subagent(source, backend_key),
       };
     case 'background_task_ended':
       return {
@@ -139,23 +269,36 @@ export function row_body(
         kind: 'prompt',
         content: content_pieces(source.content),
         sender_label: source.sender_label,
+        sender: source.sender,
         mode: source.mode,
         sent_at_unix_milliseconds: sent_at_milliseconds(source, created_at),
+        ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };
     case 'prompt_delivery_refused':
       return {
         kind: 'prompt_refused',
         content: content_pieces(source.content),
         sender_label: source.sender_label,
+        sender: source.sender,
         reason: source.refusal_reason,
+        ...(source.requested_mode === null ? {} : { requested_mode: source.requested_mode }),
         refusal_detail: source.refusal_detail,
+        ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };
     case 'prompt_delivery_uncertain':
-    case 'prompt_discarded':
       return {
-        kind: source.kind === 'prompt_delivery_uncertain' ? 'prompt_uncertain' : 'prompt_discarded',
+        kind: 'prompt_uncertain',
         content: content_pieces(source.content),
         sender_label: source.sender_label,
+        sender: source.sender,
+        ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
+      };
+    case 'prompt_discarded':
+      return {
+        kind: 'prompt_discarded',
+        content: content_pieces(source.content),
+        sender_label: source.sender_label,
+        sender: source.sender,
       };
     case 'agent_message':
     case 'message_to_owner':
@@ -163,6 +306,13 @@ export function row_body(
         kind: 'agent_message',
         content: content_pieces(source.content),
         to_owner: source.kind === 'message_to_owner',
+      };
+    case 'message_to_agent':
+      return {
+        kind: 'message_to_agent',
+        content: content_pieces(source.content),
+        recipient: source.recipient,
+        delivery_failure: source.delivery_failure,
       };
     case 'tool_call_started':
     case 'tool_call_finished': {
@@ -190,6 +340,7 @@ export function row_body(
         started_detail: start?.detail ?? null,
         capped_detail_sequence: capped ? settlement_sequence : null,
         status: finish?.tool_call_status ?? 'running',
+        launches_subagent: start !== null && launches_subagent(start, backend_key),
       };
     }
     case 'permission_asked': {
@@ -206,13 +357,15 @@ export function row_body(
         answered_option_label:
           answer === null
             ? null
-            : (source.options.find((option) => option.option_id === answer.option_id)?.label ??
-              answer.option_id),
+            : ([...source.options, ...source.withheld_options].find(
+                (option) => option.option_id === answer.option_id,
+              )?.label ?? answer.option_id),
       } as PermissionRowBody;
       if (answer?.answer_id) {
         body.answer_fate =
           answer.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
       }
+      if (answer?.answered_by_dangerous_mode) body.answered_by_dangerous_mode = true;
       return body;
     }
     case 'user_input_requested':
@@ -294,6 +447,21 @@ export function row_body(
       return { kind: 'system_notice', notice_text: source.notice_text };
     case 'ticket_created':
       return { kind: source.kind, ticket_id: source.ticket_id, title: source.title };
+    case 'proposal_filed':
+      return {
+        kind: source.kind,
+        ticket_id: source.ticket_id,
+        ticket_title: source.ticket_title,
+        field_label: source.field_label,
+      };
+    case 'proposal_decided':
+      return {
+        kind: source.kind,
+        ticket_id: source.ticket_id,
+        ticket_title: source.ticket_title,
+        field_label: source.field_label,
+        decision: source.decision,
+      };
     case 'turn_ended':
       return {
         kind: 'turn_ended',

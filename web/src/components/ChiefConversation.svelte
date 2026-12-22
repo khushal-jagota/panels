@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
   /** The Chief of Staff's conversation, wherever the Chief is shown.
    *
@@ -11,7 +12,7 @@
    * It stays separate from the Agents layout because this component owns the canonical
    * Chief conversation while the route owns roster selection and responsive navigation.
    */
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
   import { createQuery } from "@tanstack/svelte-query";
@@ -30,8 +31,8 @@
     type OwnerSendBody
   } from "../lib/conversation/wire";
 
-  import type { ManagedFileTarget } from "../lib/filePreview";
-  let { requestedConversationId = null, openedFile = null, onOpenFile }: { requestedConversationId?: string | null; openedFile?: ManagedFileTarget | null; onOpenFile?: (file: ManagedFileTarget | null) => void } = $props();
+  import type { ViewerTarget } from "../lib/filePreview";
+  let { requestedConversationId = null, openedFile = null, onOpenFile }: { requestedConversationId?: string | null; openedFile?: ViewerTarget | null; onOpenFile?: (file: ViewerTarget | null) => void } = $props();
   const navigation = (() => {
     const value = navigationApplication();
     if (!value) throw new Error("Chief conversation requires the application navigation owner");
@@ -56,7 +57,9 @@
     if (requestedConversationId) conversationState = "opened";
   });
   let observedPointer: string | undefined = $state();
-  let backends = $state<readonly BackendSnapshot[]>([]);
+  const backendCards = createQuery(() => queries.backends());
+  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
+  let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
   // What a conversation for the Chief would start on. It is a query rather than a read on
   // arrival because the owner changes it on the Config screen, and this must not go on
   // showing what the Chief was configured on before they did.
@@ -82,16 +85,15 @@
   }
 
   // The cards follow the change signal, so a usage refresh in progress ends on screen too.
-  const backendCards = createQuery(() => queries.backends());
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 </script>
 
 <div class="chief-workspace-host" bind:this={root}>
 <ManagerFrame class="chief-workspace" bind:conversationState {openedFile} {onOpenFile}>
-  <HolderPageHeader owner={{kind:"chief"}} place="All projects" signal={chief?.conversation_signal} conversationId={chief?.conversation_id}
+  <HolderPageHeader owner={{kind:"chief"}} name="The Boss"
     machineId={chiefSettings.data?.machine_id}
     recap={chiefSettings.data && {text: chiefSettings.data.recap, updatedAt: chiefSettings.data.recap_updated_at, requestedAt: chiefSettings.data.recap_requested_at}}>
-    {#snippet title()}Chief of Staff{/snippet}
+    {#snippet title()}The Boss{/snippet}
   </HolderPageHeader>
   <section class="manager-workers" aria-label="Workers">
     <PageTickets principal={{ kind: "chief", id: "chief" }} />
@@ -104,9 +106,9 @@
     conversationId={shownConversationId}
     bind:selectedPastConversationId
     readOnly={selectedPastConversationId !== null}
-    persistenceKey="owner:chief"
+    persistenceKey={messageDraftKey({ kind: "chief", id: "chief" })}
     uploadOwner={{kind:"chief",id:"chief"}}
-    label="Chief of Staff"
+    label="The Boss"
     bind:backends
     startValues={startValues.data ?? null}
     senderLabel="owner"

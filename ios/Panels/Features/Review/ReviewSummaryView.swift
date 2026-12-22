@@ -4,7 +4,7 @@ import SwiftUI
 /// pass buttons, and Message Chief anchored below. The app opens on it.
 struct ReviewSummaryView: View {
     let summary: ReviewSummary
-    /// Agents working right now; the line is left out at zero, with no layout shift.
+    /// Staff at work; the line is left out at zero, with no layout shift.
     let workingCount: Int
     let isActive: Bool
     /// True when the server reported the Review queue unavailable (fail closed).
@@ -48,7 +48,7 @@ struct ReviewSummaryView: View {
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
             .overlay(alignment: .bottomLeading) {
                 if workingCount > 0 {
-                    Text("\(workingCount) \(workingCount == 1 ? "agent" : "agents") working right now").textSelection(.enabled)
+                    Text("\(workingCount) staff working").textSelection(.enabled)
                         .panelsScaledFont(size: 13.5).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
                         .padding(.leading, 20).padding(.bottom, 12)
                         .accessibilityIdentifier("review.summary.working")
@@ -79,7 +79,7 @@ struct ReviewQuietButtonStyle: ButtonStyle {
             .foregroundStyle(PanelsTheme.strong)
             .padding(.horizontal, 22)
             .frame(minHeight: ReviewStyle.actionHeight)
-            .background(configuration.isPressed ? PanelsTheme.Web.selected : PanelsTheme.Web.hover, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
+            .background(configuration.isPressed ? PanelsTheme.Web.inputHover : PanelsTheme.Web.hover, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }

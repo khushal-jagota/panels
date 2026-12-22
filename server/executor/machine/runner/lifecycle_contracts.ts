@@ -1,4 +1,5 @@
 /** The complete local runner owns command, native and source work. Storage stays with its host. */
+import type { SimulatorClones } from '../simulators/clones.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
 import type {
   BackendEventSink,
@@ -45,6 +46,8 @@ export interface MachineEventsDependencies {
   readonly sources: MachineSourceWorkContract;
   readonly publication: MachineOutputPublication;
   readonly supports_agent_turns?: () => boolean;
+  /** The home decodes `NativeTimersReported` and the timer mark on an agent-started turn. */
+  readonly supports_native_timers?: () => boolean;
   readonly confirm_agent_turn?: (
     submission_id: string,
     signal: AbortSignal,
@@ -60,6 +63,7 @@ export interface MachineRunnerEventsContract {
   ): Promise<void>;
 }
 export interface MachineRunnerOptions {
+  readonly simulators?: Pick<SimulatorClones, 'cleanup'>;
   readonly incarnation: string;
   readonly native: Omit<
     MachineNativeChildrenOptions,
@@ -80,6 +84,7 @@ export interface MachineRunnerOptions {
     child: ChildReference,
     step: WorkerSetupReport['step'],
   ) => Promise<void>;
+  readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,
     workspace: WorkspaceIdentity,
@@ -90,6 +95,7 @@ export interface MachineRunnerOptions {
   readonly journal: MachineCommandDependencies['journal'];
   readonly outbox: OutboxStore;
   readonly supports_agent_turns?: MachineEventsDependencies['supports_agent_turns'];
+  readonly supports_native_timers?: MachineEventsDependencies['supports_native_timers'];
   readonly confirm_agent_turn?: MachineEventsDependencies['confirm_agent_turn'];
   readonly inputs: MachineCommandDependencies['inputs'];
   readonly live: MachineLiveEvents | null;

@@ -9,7 +9,7 @@ function groupsMatch(root: Element,groups: readonly WorkspaceTicketGroup[]) {
   return groups.every((group,index)=>{
     const bucket=buckets[index];
     const rows=[...bucket.querySelectorAll<HTMLElement>('[data-ticket-id]')];
-    return bucket.getAttribute('data-bucket-key')===group.key && bucket.querySelector('.bucket-label')?.textContent===group.label
+    return bucket.getAttribute('data-bucket-key')===group.key && !bucket.querySelector('.bucket-label')
       && rows.length===group.cards.length && group.cards.every((ticket,row)=>ticketMatches(rows[row],ticket));
   });
 }
@@ -28,8 +28,6 @@ export function railDomMatches(root:HTMLElement,rail:WorkspaceRail,chief:Workspa
   if(!head(cards[0],chief?.label ?? 'Chief of Staff',chief?.conversation_signal,chief?.conversation_id)
     || !groupsMatch(cards[0],rail.chiefGroups)) return false;
   if(!rail.items.every((item,index)=>cards[index+1].dataset.manager===item.id
-    && cards[index+1].querySelector('.manager-eyebrow > span')?.textContent===(item.project ?? '')
-    && cards[index+1].querySelector('.settle')?.getAttribute('aria-label')===`Settle ${item.title}`
     && head(cards[index+1],item.title,item.conversationSignal,item.conversationId) && groupsMatch(cards[index+1],item.groups))) return false;
   if(root.querySelector('[data-settled-count]')?.textContent!==`${settledCount}`) return false;
   if(root.querySelector('.settled [data-message-conversation]')) return false;

@@ -14,6 +14,7 @@ import { UsageReadError, UsageServiceStopped } from '../conversation/usage/contr
 export interface BackendRequestOwners {
   readonly signal?: AbortSignal;
   readonly resolve_secret?: (id: string) => Promise<string>;
+  readonly updates?: import('./machine/catalog/backend_updates.ts').BackendUpdates;
   readonly snapshots?: Pick<BackendSnapshotServiceContract, 'update_backend'>;
   /** This machine's own transcript scan. Only aggregated buckets leave the machine. */
   readonly recorded_usage?: Pick<RecordedUsageService, 'readSummary'>;
@@ -21,7 +22,7 @@ export interface BackendRequestOwners {
 export async function run_backend_request(
   request: BackendRequest,
   source: ExecutorCatalogSource | undefined,
-  { signal, resolve_secret, snapshots, recorded_usage }: BackendRequestOwners = {},
+  { signal, resolve_secret, snapshots, recorded_usage, updates }: BackendRequestOwners = {},
 ): Promise<JsonObject> {
   try {
     if (request.operation === 'read_usage_summary') {
@@ -44,19 +45,31 @@ export async function run_backend_request(
     if (request.operation === 'update_backend') {
       if (snapshots === undefined)
         throw new SignInUnavailable('This machine cannot update providers.');
-      return JSON.parse(
-        JSON.stringify(
-          await snapshots.update_backend(parse_backend_instance_id(request.backend_key), {
-            signal,
-          }),
-        ),
-      ) as JsonObject;
+      const key = parse_backend_instance_id(request.backend_key);
+      const perform = (signal?: AbortSignal) => snapshots.update_backend(key, { signal });
+      const result =
+        updates && signal && request.allow_queue
+          ? await updates.start(key, signal, perform)
+          : await perform(signal);
+      return { ...result };
     }
-    if (request.operation === 'capabilities')
+    if (request.operation === 'cancel_update') {
+      if (!request.update_id || !updates?.cancel(request.backend_key, request.update_id))
+        return { error: { status: 409, message: 'That update is no longer waiting.' } };
       return {
+        outcome: 'cancelled',
+        detail: 'Update cancelled. No files changed.',
+        output_tail: '',
+      };
+    }
+    if (request.operation === 'capabilities') {
+      const update = updates?.status(request.backend_key, request.update_id);
+      return {
+        ...(update ? { update: { ...update } } : {}),
         can_sign_in: source?.sign_in !== undefined,
         reports_allowance_usage: source?.allowance_usage !== undefined,
       };
+    }
     if (request.operation === 'refresh_usage') {
       if (source?.allowance_usage === undefined)
         return {
@@ -72,7 +85,7 @@ export async function run_backend_request(
     }
     const service = source?.sign_in;
     if (service === undefined)
-      throw new SignInUnavailable('This backend cannot sign in from Panels.');
+      throw new SignInUnavailable('This backend cannot sign in from Regular Staff.');
     switch (request.operation) {
       case 'sign_in_read': {
         const session = service.read();
@@ -95,7 +108,7 @@ export async function run_backend_request(
         );
       case 'sign_out':
         if (service.sign_out === undefined)
-          throw new SignInUnavailable('This backend cannot sign out from Panels.');
+          throw new SignInUnavailable('This backend cannot sign out from Regular Staff.');
         await service.sign_out();
         return { sign_in: null };
     }

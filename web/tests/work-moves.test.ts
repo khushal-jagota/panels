@@ -5,7 +5,6 @@
  * These gaps use the existing fetch/query fixture, without a browser host. */
 import { afterEach, expect, it, vi } from "vitest";
 import { latestWorkMove, sameWorkMoveOwner, submitWorkMove, workMoveDuration, workMoveFailedRow, workMoveNextStep, workMoveRowOfPhase, workMoveRows } from "../src/lib/machines/workMoves";
-import { queries } from "../src/lib/queryCatalogue";
 import { queryClient } from "../src/lib/queryClient";
 import type { WorkMoveItem, WorkMoveOperation, WorkMoveOwner, WorkMovePhase, WorkMoveResult } from "../../server/work_moves/contracts";
 
@@ -34,7 +33,6 @@ it("preserves selected owner and explicit bulk intent, returning acceptance befo
   expect(invalidate).toHaveBeenCalledOnce();
   expect(await submitWorkMove(null, "second")).toEqual(accepted);
   expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({machine_id: "second"});
-  expect(queries.workMoveOperations().queryKey).toEqual(["work-move-operations"]);
 });
 
 it("recovers the latest owner progress, including its item in a bulk move, from server records", () => {
@@ -89,7 +87,7 @@ it("reads the clock in tenths and says stopped only when the agent was stopped",
   expect(workMoveDuration(64300)).toBe("1m 04.3s");
   expect(workMoveDuration(-500)).toBe("0.0s");
   const reachedStopping = item([["queued", 0, 0], ["stopping", 0, 1], ["failed", 1, 1]], refusal);
-  expect(workMoveNextStep(reachedStopping, ticketKind, "VPS 1")).toBe("Nothing was lost. The agent on VPS 1 is stopped. Fix the problem above, then try again.");
+  expect(workMoveNextStep(reachedStopping, ticketKind, "VPS 1")).toBe("Nothing was lost. The turn on VPS 1 is stopped. Fix the problem above, then try again.");
   expect(workMoveNextStep(item([["queued", 0, 0], ["failed", 0, 0]], refusal), ticketKind, "VPS 1")).toBe("Nothing was lost. Fix the problem above, then try again.");
   expect(workMoveNextStep({...reachedStopping, result: {...refusal, moved: true}}, "manager", "VPS 1")).toBe("Nothing was lost. Fix the problem above, then choose “New conversation” on this Manager.");
   expect(workMoveNextStep({...reachedStopping, result: {...refusal, error: null}}, ticketKind, "VPS 1")).toBe("");

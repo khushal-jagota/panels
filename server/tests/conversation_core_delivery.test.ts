@@ -1,3 +1,4 @@
+import { read_page } from '../conversation/views/data/storage.ts';
 import {
   for_every_built_in_backend,
   registry_of_factories,
@@ -12,7 +13,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { fixture } from './ticket_fixture.ts';
+import { create, fixture } from './ticket_fixture.ts';
+import { OWNER } from '../core/contracts.ts';
+import { TestClock } from '../core/clock.ts';
+import { configure_conversation_start } from '../runtime/conversation_start.ts';
+import { send_message } from '../message_delivery/service.ts';
+import { create_manager } from '../managers/data.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
@@ -53,15 +59,57 @@ import { create_codex_backend_child_factory } from '../drivers/codex/runtime/ada
 import type { CodexClient } from '../drivers/codex/runtime/adapter.ts';
 import { CodexRequestRejected } from '../drivers/codex/runtime/client.ts';
 import { RememberedCodexLoginRejection } from '../drivers/codex/runtime/login.ts';
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import {
+  BackendStateStore,
+  bind_model_source,
+  save_machine_model_list,
+  write_model_enablement,
+} from '../conversation/backend_state.ts';
+import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 
 // Inventory #8: the provider reports news while its prompt receipt is still withheld.
 // The real scripted process and real record together prove the provider/core/store boundary.
-test('Manager role text appears only on the first prompt in the conversation history', async () => {
+test('launch checks the Claude alias and the session default before the first prompt', async () => {
   const f = setup({
-    role_actor: 'manager',
     behavior: { events: [{ event: { kind: 'TurnEnded', values: { ending: 'completed' } } }] },
   });
-  await f.start();
+  const backend = parse_backend_instance_id('claude');
+  const snapshots = new TicketModelSnapshots();
+  snapshots.models = ['north'];
+  const original = await snapshots.snapshot(backend);
+  const snapshot = {
+    ...original,
+    available_models: original.available_models.map((m) => ({
+      ...m,
+      resolved_model_id: 'north-9',
+    })),
+  };
+  f.database.write((tx) => {
+    save_machine_model_list(tx, HOME_MACHINE_ID, snapshot);
+    write_model_enablement(tx, backend, 'north-9', false);
+  });
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'core',
+      backend_key: backend,
+      model: 'north',
+      reasoning_effort: 'high',
+      workspace_folder: '/workspace',
+      role_materials: new ConversationRoleMaterials({
+        role_text: 'Role',
+        identity_environment_variables: [['PLAN_ACTOR', 'manager']],
+      }),
+    }),
+  );
+  expect(await f.send('blocked', 'blocked')).toBeInstanceOf(PromptDeliveryRefused);
+  expect(f.children).toHaveLength(0);
+  new BackendStateStore(f.database).write_model_enablement(
+    backend,
+    snapshot.available_models[0]!,
+    true,
+  );
   expect(await f.send('first', 'first')).toBeInstanceOf(PromptDeliveryStarted);
   await f.core.wait_until_quiescent();
   expect([PromptDeliveryStarted, PromptDeliveryQueued]).toContain(
@@ -69,11 +117,84 @@ test('Manager role text appears only on the first prompt in the conversation his
   );
   await f.core.wait_until_quiescent();
   const child = await f.child;
-  const prompts = (await child.inspect()).calls.filter((call) => call.command === 'write_prompt');
+  const { calls } = await child.inspect();
+  const start = calls.find((call) => call.command === 'start');
+  const expected = { model: 'north', reasoning_effort: 'high' };
+  expect(start?.arguments.resolved_start).toMatchObject(expected);
+  expect(f.store.read_conversation('core')).toMatchObject(expected);
+  const prompts = calls.filter((call) => call.command === 'write_prompt');
   expect(prompts).toHaveLength(2);
   expect(JSON.stringify(prompts[0])).toContain('Role');
   expect(JSON.stringify(prompts[1])).not.toContain('Role');
   expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toContain('prompt');
+
+  // Fresh homes store no preference. The normal session reply is the first place
+  // a default can be checked, and the same reply must reach the conversation record.
+  const db = f.database;
+  configure_conversation_start(db, { db_path: f.database_path, workspace_root: '/synthetic' });
+  const clock = new TestClock('2026-07-04T10:00:00Z');
+  const ticket = create(db);
+  const manager = db.write((tx) => {
+    tx.run('DELETE FROM machine_backend_snapshots');
+    tx.run(
+      "UPDATE chief_settings SET employee_launch_model='',employee_launch_reasoning_effort=NULL",
+    );
+    tx.run(
+      "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",
+      [ticket.id],
+    );
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','',NULL)");
+    return create_manager(tx, { title: 'Fresh', project_id: 'project_other', clock });
+  });
+  const probe = vi.fn(async () => {
+    throw new Error('unexpected launch probe');
+  });
+  bind_model_source(db, () => ({ retained: () => null, snapshot: probe }));
+  const start_child = ScriptedChild.prototype.start;
+  vi.spyOn(ScriptedChild.prototype, 'start').mockImplementation(async function (
+    this: ScriptedChild,
+    start,
+    options,
+  ) {
+    expect(start.model).toBe('');
+    await start_child.call(this, start, options);
+    Object.assign(this, { default_model_ids: ['session-default', 'alias'] });
+  });
+  for (const recipient of [
+    { kind: 'ticket', id: ticket.id },
+    { kind: 'manager', id: manager.id },
+    { kind: 'chief', id: 'chief' },
+  ] as const) {
+    const sent = await send_message(
+      f.core,
+      db,
+      clock,
+      { principal: OWNER, conversationId: null },
+      recipient,
+      'fresh opener',
+    );
+    expect(sent.fate).toBeInstanceOf(PromptDeliveryStarted);
+    await f.core.wait_until_quiescent();
+    expect(f.store.read_conversation(sent.conversation_id!)?.model).toBe('session-default');
+    const { calls } = await f.children.at(-1)!.inspect();
+    expect(calls.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
+  }
+  expect(probe).not.toHaveBeenCalled();
+  db.write((tx) => write_model_enablement(tx, parse_backend_instance_id('codex'), 'alias', false));
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'disabled-default',
+      model: '',
+      workspace_folder: '/workspace',
+    }),
+  );
+  const write = vi.spyOn(ScriptedChild.prototype, 'write_prompt');
+  expect(
+    await f.core.send('disabled-default', text_message_content('blocked'), {
+      sender_label: 'test',
+    }),
+  ).toMatchObject({ refusal_reason: 'model_resolution_failed' });
+  expect(write).not.toHaveBeenCalled();
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
@@ -148,17 +269,14 @@ test('backend news waits for the accepted prompt receipt and each finished reply
         : [],
     ),
   ).toEqual(['before the tool', 'after the tool']);
-  // Full reads these rows on reload. Focus leaves the replies out.
-  expect(
-    f.database.read((sql) =>
-      sql.all(
-        "SELECT row_kind,focus_visible FROM conversation_view_rows WHERE conversation_id='core' AND row_kind='agent_message' ORDER BY sequence",
-      ),
-    ),
-  ).toEqual([
-    { row_kind: 'agent_message', focus_visible: 0 },
-    { row_kind: 'agent_message', focus_visible: 0 },
-  ]);
+  f.database.read((sql) => {
+    const messages = (lens: 'focus' | 'full') =>
+      read_page(sql, 'core', lens).items.filter(
+        (item) => item.kind === 'row' && item.row_kind === 'agent_message',
+      );
+    expect(messages('full')).toHaveLength(2);
+    expect(messages('focus')).toEqual([]);
+  });
   // A recorded reply is not addressed to the owner: no unread mark, so no owner notification.
   expect(
     f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.unread_message),
@@ -338,39 +456,8 @@ test('publication failure after receipt commit does not append or deliver twice'
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
-// Inventory #7: an old turn's terminal event must not end its successor.
-test('a turn ends once and its late terminal event does not end the next turn', async () => {
-  const f = setup();
-  await f.start();
-  await f.send();
-  const child = await f.child;
-  const old = f.core.runtime_turn('core')!.token;
-  await child.finish();
-  await child.flush_events();
-  await f.core.wait_until_quiescent();
-  await f.send('two', 'second');
-  await child.emit(new TurnEnded({ ending: 'completed' }), old);
-  await child.emit(
-    new AgentMessageCompleted({ content: text_message_content('not a notebook message') }),
-    old,
-  );
-  await child.emit(
-    new ToolCallStarted({ tool_call_id: 'stale', title: 'Stale', tool_kind: 'read' }),
-    old,
-  );
-  await child.flush_events();
-  await f.core.wait_until_quiescent();
-  expect(f.core.runtime_turn('core')?.token.turn_number).toBe(2);
-  expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
-    'prompt',
-    'turn_ended',
-    'prompt',
-  ]);
-  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-});
-
 // Inventory #16: the queue entry disappears before its receipt, but sender identity must remain.
-test('dequeued sender identity waits for the receipt instead of crossing the wire again', async () => {
+test('a dequeued sender writes once and late events cannot end its turn', async () => {
   const f = setup();
   await f.start();
   await f.send();
@@ -380,6 +467,7 @@ test('dequeued sender identity waits for the receipt instead of crossing the wir
   );
   const child = await f.child;
   await child.configure('write_prompt', { barrier: 'queued-receipt' });
+  const old = f.core.runtime_turn('core')!.token;
   await child.finish();
   await child.wait_for_barrier('queued-receipt');
   expect(await f.core.held_prompts('core')).toEqual([]);
@@ -393,6 +481,19 @@ test('dequeued sender identity waits for the receipt instead of crossing the wir
   expect(
     (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
   ).toHaveLength(2);
+  // The old turn can still send stale terminal, text and tool events after the receipt.
+  await child.emit(new TurnEnded({ ending: 'completed' }), old);
+  await child.emit(
+    new AgentMessageCompleted({ content: text_message_content('not a notebook message') }),
+    old,
+  );
+  await child.emit(
+    new ToolCallStarted({ tool_call_id: 'stale', title: 'Stale', tool_kind: 'read' }),
+    old,
+  );
+  await child.flush_events();
+  await f.core.wait_until_quiescent();
+  expect(f.core.runtime_turn('core')?.token.turn_number).toBe(2);
   expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
     'prompt',
     'turn_ended',
@@ -540,19 +641,30 @@ test('a failed admission save releases preparation before any provider starts', 
 });
 
 // A too-old CLI is refused before the launch record, so no custody needs proving afterwards.
-test('the CLI floor check refuses a turn before child custody is written', async () => {
+test('a saved session must pass the CLI floor and continuity check before launch', async () => {
   const custody = () =>
     f.database.read((sql) => sql.all('SELECT state FROM conversation_child_custody'));
   const observed: unknown[] = [];
   const start = vi.fn();
+  const checking = new Deferred<void>();
+  const release = new Deferred<void>();
+  const check_resume = vi.fn(async () => {
+    checking.resolve();
+    await release.promise;
+    throw new Error('The saved account changed.');
+  });
+  let compatible = false;
   const factory: BackendChildFactory = () =>
     ({
       stop_outside_lock: false,
       async confirm_cli_compatible() {
+        if (compatible) return;
         observed.push(custody());
         throw new BackendSpawnFailed('Update Codex to at least 0.148.0.');
       },
+      check_resume,
       start,
+      async stop() {},
     }) as unknown as BackendChild;
   const f = setup({
     core: {
@@ -561,6 +673,8 @@ test('the CLI floor check refuses a turn before child custody is written', async
   });
   try {
     await f.start();
+    const state = f.core.conversations.get('core')!;
+    state.record = new ConversationRecord({ ...state.record, vendor_session_cursor: 'saved' });
     const before = custody();
     expect(before).not.toContainEqual({ state: 'launch_pending' });
     expect(await f.send()).toEqual(
@@ -571,7 +685,30 @@ test('the CLI floor check refuses a turn before child custody is written', async
     expect(observed).toEqual([before]);
     expect(custody()).toEqual(before);
     expect(start).not.toHaveBeenCalled();
+    expect(check_resume).not.toHaveBeenCalled();
+
+    // After the CLI update, a message arrives during the check. A failed
+    // check must prevent the ordinary refusal drain from sending it.
+    compatible = true;
+    const sending = f.send('retry', 'retry');
+    await checking.promise;
+    expect(await f.send('later', 'second')).toBeInstanceOf(PromptDeliveryQueued);
+    release.resolve();
+    expect(await sending).toMatchObject({ refusal_reason: 'backend_did_not_start' });
+    await f.core.wait_until_quiescent();
+    expect(start).not.toHaveBeenCalled();
+    expect(check_resume).toHaveBeenCalledOnce();
+    expect(state.held_prompts.map((message) => message.sender_message_id)).toEqual(['second']);
+    expect(f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored)).toBe(
+      true,
+    );
+    expect(f.store.read_events_after('core', 0).at(-1)?.payload).toMatchObject({
+      kind: 'turn_ended',
+      ending: 'failed',
+      error_summary: expect.stringContaining('The saved account changed.'),
+    });
   } finally {
+    release.resolve();
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
 });
@@ -597,6 +734,7 @@ async function refused_resume(factory: BackendChildFactory, sends = 1) {
       fates.push(await f.send('one', `sender-${index}`));
     return {
       fates,
+      errored: f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored),
       refusals: f.store
         .read_events_after('core', 0)
         .filter((row) => row.kind === 'prompt_delivery_refused')
@@ -615,9 +753,11 @@ const SESSION_DID_NOT_LOAD = new PromptDeliveryRefused({
 });
 function expect_session_load_refusal(
   observed: Awaited<ReturnType<typeof refused_resume>>,
+  attempts: number,
   ...texts: string[]
 ): void {
-  expect(observed.fates).toEqual([SESSION_DID_NOT_LOAD]);
+  expect(observed.errored).toBe(false);
+  expect(observed.fates).toEqual(Array(attempts).fill(SESSION_DID_NOT_LOAD));
   expect(observed.refusals).toHaveLength(1);
   expect(observed.refusals[0].refusal_reason).toBe('session_did_not_load');
   expect(observed.logged).toHaveLength(1);
@@ -656,6 +796,9 @@ function failing_claude(): BackendChildFactory {
         user_message_is_settled: () => true,
         wait_for_user_message_settlement: unreachable,
         interrupt_and_cancel_queued: unreachable,
+        interrupt_running_command: unreachable,
+        stop_task: unreachable,
+        task_output_bytes: unreachable,
         apply_reasoning_effort: unreachable,
         async disconnect() {},
       }),
@@ -696,43 +839,35 @@ function failing_codex(standard_error: string): BackendChildFactory {
   );
 }
 
-test("a failed Claude resume records Claude's own error text", async () => {
+test('repeated Claude resume failures record the original error once', async () => {
   expect_session_load_refusal(
-    await refused_resume(failing_claude()),
+    await refused_resume(failing_claude(), 2),
+    2,
     'No conversation found with session ID: lost-session',
     'session file is missing',
   );
 });
 
-test("a failed Codex resume records Codex's own error text", async () => {
-  expect_session_load_refusal(
-    await refused_resume(failing_codex('ERROR codex_core: rollout file is missing\n')),
-    'no rollout found for thread lost-session',
-    'rollout file is missing',
-  );
-});
-
 // A refusal detail is shown in place of the friendly sentence, so it must hold no secret.
-test('a backend failure text is redacted in the record and the log', async () => {
+test('Codex resume errors preserve the cause and redact secrets in the record and log', async () => {
   const observed = await refused_resume(
     failing_codex(
-      'GET https://example.test/v1/models?key=AIzaQUERYSECRET failed\n' +
+      'ERROR codex_core: rollout file is missing\n' +
+        'GET https://example.test/v1/models?key=AIzaQUERYSECRET failed\n' +
         'token rejected: Bearer BEARERSECRET\n' +
         'config api_key=sk-ASSIGNEDSECRET\n',
     ),
   );
-  expect_session_load_refusal(observed, 'no rollout found for thread lost-session', '[redacted]');
+  expect_session_load_refusal(
+    observed,
+    1,
+    'no rollout found for thread lost-session',
+    'rollout file is missing',
+    '[redacted]',
+  );
   const kept = JSON.stringify(observed.refusals) + observed.logged.join('\n');
   for (const secret of ['QUERYSECRET', 'BEARERSECRET', 'ASSIGNEDSECRET'])
     expect(kept).not.toContain(secret);
-});
-
-// A worker step retries a lost session. Each retry must not add another row and log line.
-test('a repeated identical session-load failure is recorded and logged once', async () => {
-  const observed = await refused_resume(failing_claude(), 2);
-  expect(observed.fates).toEqual([SESSION_DID_NOT_LOAD, SESSION_DID_NOT_LOAD]);
-  expect(observed.refusals).toHaveLength(1);
-  expect(observed.logged).toHaveLength(1);
 });
 
 // The selection plan replaced the adapters' own restart throws, and `reject` has no producer
@@ -810,7 +945,13 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     await child.finish();
     await f.core.wait_until_quiescent();
     stub_selection_plan(f, { type: 'reject', reason: 'This session cannot switch models.' });
-    expect(await f.send('two', 'two')).toEqual(
+    expect(
+      await f.core.send('core', text_message_content('two'), {
+        sender_label: 'Owner',
+        sender_message_id: 'two',
+        mode: 'steer',
+      }),
+    ).toEqual(
       new PromptDeliveryRefused({
         refusal_reason: PromptDeliveryRefusalReason.backend_rejected_prompt,
       }),
@@ -823,6 +964,9 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     ).toMatchObject([
       {
         sender_message_id: 'two',
+        // It started a turn, so it was not delivered as a steer. The sender's choice stays.
+        mode: 'queue',
+        requested_mode: 'steer',
         refusal_reason: 'backend_rejected_prompt',
         refusal_detail: 'This session cannot switch models.',
       },

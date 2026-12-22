@@ -1,3 +1,4 @@
+import { is_record } from '../core/records.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { CLIENT_IDENTITY_HEADER } from '../client_versions/contracts.ts';
 import { cli_client_identity } from './client_identity.ts';
@@ -18,7 +19,7 @@ import {
 import type { CommandResult, Invocation } from './contracts.ts';
 import { CliFailure, human_error } from './errors.ts';
 import { ExecutorValidationError } from '../executor/protocol_errors.ts';
-import { executor_client_settings } from '../core/config.ts';
+import { executor_client_settings } from '../core/environment.ts';
 import type { IpcResponse } from '../executor/wire.generated.ts';
 
 /** Role variables remain context. Only the launch credential authenticates transport. */
@@ -68,9 +69,13 @@ export function fail_validation(
     { cause: options.cause },
   );
 }
+// A move result also has an error field, containing text or null.
+export function is_failure_response(data: unknown): boolean {
+  return is_record(data) && is_record(data.error);
+}
 /** The error payload of a failed route response. The executor relay returns the same payload. */
 export function failure_payload(status: number, data: any, text: string): any {
-  return data && typeof data === 'object' && 'error' in data
+  return is_failure_response(data)
     ? data
     : { error: { code: 'http_error', message: `HTTP ${status}`, detail: data ?? text } };
 }
@@ -151,7 +156,9 @@ class ClientConfigurationError extends Error {}
 class ReadTimeoutError extends Error {
   readonly code = 'ETIMEDOUT';
   constructor() {
-    super('The Panels server timed out waiting for a response; the request may still be running.');
+    super(
+      'The Regular Staff server timed out waiting for a response; the request may still be running.',
+    );
   }
 }
 function is_read_timeout(error: unknown): boolean {
@@ -413,10 +420,14 @@ async function request(
       server_origin = new URL(base).origin;
       url = new URL(base.replace(/\/+$/, '') + path);
     } catch (error) {
-      throw new ClientConfigurationError(`Invalid Panels server URL: ${base}`, { cause: error });
+      throw new ClientConfigurationError(`Invalid Regular Staff server URL: ${base}`, {
+        cause: error,
+      });
     }
     if (url.origin !== server_origin)
-      throw new ClientConfigurationError('API request must stay on the configured Panels server');
+      throw new ClientConfigurationError(
+        'API request must stay on the configured Regular Staff server',
+      );
     if (!['http:', 'https:'].includes(url.protocol))
       throw new Error(`Request URL has an unsupported protocol '${url.protocol.slice(0, -1)}://'.`);
     add_params(url, options.params);
@@ -455,12 +466,12 @@ export async function fail_connection(inv: Invocation, error: unknown): Promise<
     });
   if (is_read_timeout(error))
     throw new CliFailure(
-      human_error(inv.command, 'The request to the Panels server timed out.', 2, {
+      human_error(inv.command, 'The request to the Regular Staff server timed out.', 2, {
         no_route: 'The request may still be running on the server.',
       }),
     );
   throw new CliFailure(
-    human_error(inv.command, 'The Panels server is unavailable.', 2, {
+    human_error(inv.command, 'The Regular Staff server is unavailable.', 2, {
       no_route: 'No panels call can work until the server is available.',
     }),
   );
@@ -487,8 +498,7 @@ export function executor_response(inv: Invocation, response: IpcResponse): any {
     });
   }
   if (response.error !== null) fail_response(inv, 400, { error: response.error }, '');
-  if (response.result !== null && 'error' in response.result)
-    fail_response(inv, 400, response.result, '');
+  if (is_failure_response(response.result)) fail_response(inv, 400, response.result, '');
   return response.result;
 }
 export async function executor_request(
@@ -505,6 +515,13 @@ export async function executor_request(
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     return fail_connection(inv, error);
   }
+  if (payload.operation === 'simulator.handoff' && response.unconfirmed != null)
+    fail_validation(inv, 'The Mac did not confirm the handoff. Do not pass on this device yet.');
+  if (payload.operation === 'simulator.clone' && response.unconfirmed != null)
+    fail_validation(
+      inv,
+      'The Mac did not confirm the clone. Check the simulator inventory before you retry.',
+    );
   if (payload.operation === 'message.attach' && response.unconfirmed != null)
     fail_validation(inv, 'Home did not confirm the attachment upload. The message was not sent.');
   return executor_response(inv, response);
@@ -582,7 +599,7 @@ function json_response(
   } catch {
     /* A non-JSON response has no decoded data. */
   }
-  if (response.ok && !(data && typeof data === 'object' && 'error' in data)) return data;
+  if (response.ok && !is_failure_response(data)) return data;
   return fail_response(inv, response.status, data, text);
 }
 export async function upload_attachment(

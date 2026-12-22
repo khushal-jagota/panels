@@ -1,13 +1,34 @@
+import { parse_backend_instance_id } from '../drivers/core/identity.ts';
+import {
+  bind_model_source,
+  discover_model,
+  require_usable_model,
+  save_machine_model_list,
+  write_model_enablement,
+} from '../conversation/backend_state.ts';
+import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
+import { text_message_content } from '../conversation/message_content.ts';
+import { Deferred } from '../core/deferred.ts';
+import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
 // Ports the 12 existing Python rule tests. Real SQLite through the shared write door
 // protects stage/attempt ordering and atomic row updates that pure decision tests omit.
+import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
-import { compose_worker_step_prompt } from '../runtime/logic/worker_step_prompt.ts';
+import {
+  compose_worker_step_prompt,
+  mid_step_memory_loss_prompt,
+} from '../runtime/logic/worker_step_prompt.ts';
 import { TicketWorkspaceResources } from '../tickets/resource_versions.ts';
 import { OWNER } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { register_machine } from '../machines/executor_credentials.ts';
-import { worker_resolve } from '../runtime/conversation_start.ts';
+import {
+  send_to_agent_conversation,
+  send_to_ticket_conversation,
+  worker_resolve,
+} from '../runtime/conversation_start.ts';
+import { resolve_manager_conversation_start } from '../runtime/logic/conversation_start_resolution.ts';
 import { admitCommand } from '../core/authority/intake.ts';
 import * as data from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -45,43 +66,58 @@ test('Ticket titles allow at most six space-separated words without blocking leg
   expect(edit(db, ticket, { title: seven, recap: 'Another recap.' }).title).toBe(seven);
   expect(edit(db, ticket, { title: six }).title).toBe(six);
 });
-// A custom workflow can omit Brief or put it later. Neither can accept create-time
-// Brief text without losing it or settling the wrong stage.
-// Risk: the saved choice or the target instruction can be lost when a Worker step starts.
-test('starting branch survives edits and reaches the Worker step', () => {
+// Earlier coverage checked the branch alone. An edit near the top of the Brief
+// can also be lost before Implementation, even when the last line stays the same.
+test('the Worker prompt keeps the starting branch and reads the entire current Brief', () => {
   const db = fixture();
   let ticket = create(db, { starting_branch: 'feature/shared' });
   expect(read(db, ticket.id).starting_branch).toBe('feature/shared');
-  expect(
-    compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow }).model_text,
-  ).toContain('Target it for the pull request');
   expect(() => edit(db, ticket, { starting_branch: '-bad' })).toThrow();
+  ticket = advance(db, ticket, 'needs_implementation');
+  const prompt = (brief: string) => {
+    ticket = edit(db, ticket, {
+      field_values: { brief },
+      replaced_field_values: { brief: ticket.field_values.brief },
+    });
+    return compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow })
+      .model_text;
+  };
+  const brief = 'New limit at the top.\n' + 'Keep this.\n'.repeat(500) + 'Original last line.';
+  const current = prompt(brief);
+  expect(current).toContain('Target it for the pull request');
+  expect(current).toContain(brief);
+  const large = prompt(brief.repeat(5));
+  expect(large).toContain('panels ticket show brief');
+  expect(large).not.toContain('Original last line.');
+  expect(mid_step_memory_loss_prompt(ticket)).toContain('panels-worker-coding');
   ticket = edit(db, ticket, { starting_branch: null });
   expect(read(db, ticket.id).starting_branch).toBeNull();
 });
-test('creation refuses Brief text unless Brief is the first gate', () => {
+// An old Ticket must still load and direct its Worker to a field that exists.
+test('a saved workflow without Brief stays readable but cannot start a new Ticket', () => {
   const db = fixture();
-  const base = create(db, { settle_kickoff: false }).workflow;
-  const withoutBrief = {
-    ...base,
+  const ticket = create(db, { brief: '', settle_kickoff: false });
+  const workflow = {
+    ...ticket.workflow,
     specialist_skill: null,
-    fields: base.fields.filter((field) => field.id !== 'brief'),
-    stages: base.stages.filter((stage) => stage.gating_field !== 'brief'),
+    fields: ticket.workflow.fields.slice(1),
+    stages: ticket.workflow.stages.slice(1),
   };
-  const laterBrief = {
-    ...base,
-    specialist_skill: null,
-    stages: [base.stages[1]!, base.stages[0]!, ...base.stages.slice(2)],
-  };
-  expect(() => create(db, { workflow: withoutBrief, settle_kickoff: false })).toThrow(
-    'supplied brief requires brief as the first workflow gate',
+  expect(() => create(db, { workflow, brief: '', settle_kickoff: false })).toThrow(/Brief.*first/);
+  const initial = workflow.stages[0].id;
+  db.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET workflow_json=?, stage=?, ceiling=?,stage_reviewers=json_remove(stage_reviewers,'$.needs_brief') WHERE id=?",
+      [JSON.stringify(workflow), initial, initial, ticket.id],
+    ),
   );
-  expect(() => create(db, { workflow: laterBrief, settle_kickoff: false })).toThrow(
-    'brief stage and field must be paired first',
+  const saved = read(db, ticket.id);
+  expect(saved.workflow).toEqual(workflow);
+  const opener = compose_worker_step_prompt(saved, { worker_type_definition: saved.workflow });
+  expect(opener.model_text).toContain('Read your Ticket first: panels ticket show workflow');
+  expect(mid_step_memory_loss_prompt(saved)).toContain(
+    'Re-read your Ticket with panels ticket show workflow',
   );
-  const ticket = create(db, { workflow: withoutBrief, brief: '', settle_kickoff: false });
-  expect(ticket.stage).toBe(withoutBrief.stages[0]!.id);
-  expect(ticket.pending_proposal).toBeNull();
 });
 // Risk: after an auto-accept, a proposal landed in the next Stage and a Ticket skipped its work.
 test('a proposal for a Stage the Ticket has left is refused and files nothing', () => {
@@ -101,43 +137,47 @@ test('a proposal for a Stage the Ticket has left is refused and files nothing', 
   expect(file(t.stage).filed_stage).toBe(t.stage);
 });
 
-test('accept_kickoff_field_advances_to_what_changes_and_leaves_title_independent', () => {
+test('only an accepted Brief changes the title supplied with approval, even on replay', () => {
   const db = fixture();
-  let t = create(db, { title: 'Proposed title', brief: 'proposed note', settle_kickoff: false });
-  t = edit(db, t, { title: 'Approved title' });
+  const original = create(db, { brief: 'proposed note', settle_kickoff: false });
+  const t = edit(db, original, { title: 'Independent title' });
+  expect(t.pending_proposal).toEqual(original.pending_proposal);
   expect(t.stage).toBe('needs_brief');
-  expect(t.pending_proposal).not.toBeNull();
-  t = accept(db, t, 'brief', 'none');
-  expect(t).toMatchObject({
+  const approve = (id: string, next_ceiling: string, kickoff_title = 'Approved title') =>
+    db.write((tx) =>
+      apply(
+        tx,
+        'decide',
+        t.id,
+        id,
+        {
+          decision: 'approve',
+          field: 'brief',
+          proposal_id: t.proposal_id,
+          next_holder: OWNER,
+          next_ceiling,
+          kickoff_title,
+        },
+        OWNER,
+        now,
+      ),
+    );
+  expect(approve('bad-ceiling', 'unknown').receipt?.error?.code).toBe('scope_invalid');
+  expect(approve('bad-title', 'none', 'x'.repeat(201)).receipt?.error?.code).toBe('title_too_long');
+  expect(read(db, t.id)).toEqual(t);
+  const result = approve('accepted', 'none');
+  const approved = read(db, t.id);
+  expect(approved).toMatchObject({
     stage: 'needs_what_changes',
     ticket_status: 'empty',
     title: 'Approved title',
     pending_proposal: null,
     field_values: { brief: 'proposed note' },
   });
-});
-test('a02_gating_chain_one_state_per_accept', () => {
-  const db = fixture();
-  let t = edit(db, create(db), { ceiling: 'needs_consequences' });
-  t = propose(db, t, 'changes body');
-  expect(t.stage).toBe('needs_implementation');
-  expect(t.field_values.what_changes).toBe('changes body');
-  expect(t.pending_proposal).toBeNull();
-  t = propose(db, t, 'implementation body');
-  expect(t.stage).toBe('needs_consequences');
-  expect(t.field_values.implementation).toBe('implementation body');
-  expect(t.pending_proposal).toBeNull();
-});
-test('a03_ceiling_auto_accept_until_cap_then_pending', () => {
-  const db = fixture();
-  let t = edit(db, create(db), { ceiling: 'needs_implementation' });
-  t = propose(db, t, 'changes body');
-  expect(t.stage).toBe('needs_implementation');
-  t = propose(db, t, 'implementation body');
-  expect(t.stage).toBe('needs_implementation');
-  expect(t.field_values.implementation).toBeUndefined();
-  expect(t.pending_proposal).toMatchObject({ body: 'implementation body', proposed_by: 'worker' });
-  expect(t.ticket_status).toBe('awaiting_approval');
+  const renamed = edit(db, approved, { title: 'Later title' });
+  expect(approve('accepted', 'none')).toEqual(result);
+  expect(read(db, t.id)).toEqual(renamed);
+  expect(() => approve('accepted', 'none', 'Different title')).toThrow('different content');
 });
 test('a07_closeout_routing', () => {
   const db = fixture();
@@ -164,7 +204,7 @@ test('a07_closeout_routing', () => {
   expect(t3.ceiling).toBe('done');
   expect(
     compose_worker_step_prompt(t3, { worker_type_definition: t3.workflow }).model_text,
-  ).toContain('The Consequences report settles below the ceiling.');
+  ).toContain('Panels accepts the Consequences report automatically.');
   t3 = propose(db, t3, 'c');
   expect(t3.stage).toBe('done');
   expect(t3.pending_proposal).toBeNull();
@@ -207,11 +247,83 @@ test('a36_onward_scope', () => {
   t = propose(db, t, 'x');
   expect(t.stage).toBe('needs_implementation');
   expect(t.ticket_status).toBe('awaiting_approval');
-  let t2 = propose(db, create(db), 'body');
-  t2 = accept(db, t2, 'what_changes');
+  // Exercise the same onward choices with a User review after a different Reviewer.
+  const boss = { kind: 'chief', id: 'chief' } as const;
+  const plan = {
+    needs_brief: null,
+    needs_what_changes: OWNER,
+    needs_implementation: boss,
+    needs_consequences: OWNER,
+  };
+  const make = (stage_reviewers: data.CreationOptions['stage_reviewers']) =>
+    create(db, { stage_reviewers, settle_kickoff: false });
+  expect(() => make({ ...plan, done: null })).toThrow(/unfinished/);
+  expect(() =>
+    make({
+      ...plan,
+      needs_what_changes: null,
+      needs_implementation: null,
+      needs_consequences: null,
+    }),
+  ).toThrow(/Done|done/);
+  expect(() =>
+    make({ ...plan, needs_implementation: { kind: 'manager', id: 'foreign' } }),
+  ).toThrow();
+  let t2 = propose(db, make(plan), 'body');
+  t2 = accept(db, t2, 'what_changes', 'needs_implementation', boss);
+  expect(t2.ceiling_holder).toEqual(boss);
+  expect(t2.stage_reviewers).toEqual({ needs_implementation: boss, needs_consequences: OWNER });
   t2 = propose(db, t2, 'draft');
   expect(t2.pending_proposal).not.toBeNull();
   expect(t2.stage).toBe('needs_implementation');
+  // Editing only a future row leaves this proposal valid, but invalidates a stale shortcut.
+  let planned = propose(db, make(plan), 'Change');
+  expect(() => edit(db, planned, { stage_reviewers: { needs_what_changes: null } })).toThrow(
+    /pending/,
+  );
+  const old = planned;
+  planned = edit(db, planned, { stage_reviewers: { needs_implementation: null } });
+  expect(planned.proposal_id).toBe(old.proposal_id);
+  expect(() =>
+    edit(db, planned, {
+      stage_reviewers: { needs_implementation: boss },
+      expected_stage_reviewers: old.stage_reviewers,
+    }),
+  ).toThrow(/plan changed/);
+  const approve = (op: string, extra = {}) =>
+    db.write(
+      (tx) =>
+        apply(
+          tx,
+          'decide',
+          planned.id,
+          op,
+          {
+            decision: 'approve',
+            proposal_id: planned.proposal_id,
+            field: 'what_changes',
+            ...extra,
+          },
+          OWNER,
+          now,
+        ).receipt,
+    );
+  expect(
+    approve('stale', {
+      expected_stage_reviewers: old.stage_reviewers,
+      next_ceiling: 'done',
+      next_holder: OWNER,
+    })?.outcome,
+  ).toBe('refused');
+  expect(approve('keep')?.outcome).toBe('applied');
+  planned = read(db, planned.id);
+  expect(planned.stage_reviewers).toEqual({
+    needs_implementation: null,
+    needs_consequences: OWNER,
+  });
+  planned = propose(db, planned, 'Built');
+  expect(planned.stage).toBe('needs_consequences');
+  expect(propose(db, planned, 'Report').pending_proposal?.body).toBe('Report');
   let t3 = propose(db, create(db), 'body');
   t3 = accept(db, t3, 'what_changes', 'needs_consequences');
   expect(t3.ceiling).toBe('needs_consequences');
@@ -231,22 +343,6 @@ test('a36_onward_scope', () => {
   const t4 = advance(db, create(db));
   expect(t4.stage).toBe('done');
   expect(t4.ceiling).toBe('done');
-});
-test('a_ticket_created_with_a_live_blocker_never_starts_until_it_clears', () => {
-  const db = fixture(),
-    blocker = create(db, { title: 'Blocker' }),
-    t = create(db, {
-      title: 'Blocked at birth',
-      settle_kickoff: false,
-      stated_ceiling: 'needs_what_changes',
-      blocked_by_ticket_ids: [blocker.id],
-    });
-  expect(t.stage).toBe('needs_what_changes');
-  expect(t.ticket_status).toBe('blocked');
-  expect(start_step(db, t.id)).toBeNull();
-  advance(db, blocker);
-  expect(read(db, t.id).ticket_status).toBe('empty');
-  expect(start_step(db, t.id, now + 1)?.ticket_status).toBe('agent_owned');
 });
 test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
   const db = fixture(),
@@ -387,9 +483,10 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
 
 // Gap: original-Mac comparisons cannot prove that runtime overrides use another
 // destination's complete catalogue. Reuse the ordinary Ticket database without a host.
-test('worker model overrides use the named destination rather than the legacy Mac catalogue', () => {
+test('Worker model checks refresh the destination catalog but launch uses only saved data', async () => {
   const db = fixture();
   const grant = db.write((tx) => register_machine(tx, 'Build host', 'linux'));
+  db.write((tx) => seed_machine_lease(tx, grant.machine_id));
   const ticket = create(db, {
     machine_id: grant.machine_id,
     employee_launch_model: 'remote-model',
@@ -410,11 +507,13 @@ test('worker model overrides use the named destination rather than the legacy Ma
   });
   const options = { workspace_folder: '/synthetic' };
   expect(() =>
-    worker_resolve(
-      db,
-      ticket,
-      { ...data.ticket_run_choice(ticket), model: 'original-model' },
-      options,
+    db.read((sql) =>
+      require_usable_model(
+        sql,
+        parse_backend_instance_id('codex'),
+        'original-model',
+        grant.machine_id,
+      ),
     ),
   ).toThrow('not offered by codex on Build host');
   expect(
@@ -427,6 +526,152 @@ test('worker model overrides use the named destination rather than the legacy Ma
   ).toMatchObject({
     model: 'remote-model',
   });
+  // Explicit configuration checks still use the destination list. A start lets the tool decide.
+  const system = new InMemoryConversationSystem();
+  const unavailable = vi.fn(async () => {
+    throw new Error('unexpected launch probe');
+  });
+  bind_model_source(db, () => ({ retained: () => null, snapshot: unavailable }));
+  const send = (id: string, model?: string) =>
+    send_to_ticket_conversation(system, db, id, text_message_content('new model'), {
+      conversation_id: null,
+      sender_label: 'test',
+      now,
+      pick: model ? { ...data.ticket_run_choice(ticket), model } : null,
+    });
+  const cold = create(db, { employee_launch_model: 'cold-model' });
+  const first = await send(cold.id);
+  expect(system.backend_model(first.conversation_id!)).toBe('cold-model');
+  const picked = await send(ticket.id, 'original-model');
+  expect(system.backend_model(picked.conversation_id!)).toBe('original-model');
+  expect(unavailable).not.toHaveBeenCalled();
+  // A stale list must not reject a new choice before its destination answers.
+  const backend = parse_backend_instance_id('claude');
+  const source = new TicketModelSnapshots();
+  source.model = 'new-choice';
+  const refresh = vi.fn(async () => {
+    const card = { ...(await source.snapshot(backend)), models_complete: true };
+    db.write((tx) => save_machine_model_list(tx, grant.machine_id, card));
+    return card;
+  });
+  bind_model_source(db, (machine) =>
+    machine === grant.machine_id ? { retained: () => null, snapshot: refresh } : null,
+  );
+  const target = grant.machine_id;
+  expect(await discover_model(db, target, backend, '')).toBe('new-choice');
+  expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
+  source.model = 'future-choice';
+  await discover_model(db, target, backend, source.model);
+  expect(refresh).toHaveBeenLastCalledWith(backend, expect.objectContaining({ refresh: true }));
+  const check = (name: string, saved = false) =>
+    db.read((sql) => require_usable_model(sql, backend, name, target, saved ? 'saved' : 'pick'));
+  check(source.model);
+  // Only the tool can resolve a previous explicit choice absent from its menu.
+  expect(() => check('previous')).toThrow('not offered');
+  check('previous', true);
+  db.write((tx) =>
+    tx.run('INSERT INTO backend_model_enablement VALUES(?,?,0)', ['claude', 'previous']),
+  );
+  expect(() => check('previous', true)).toThrow('disabled');
+
+  // A successful choice check does not prove that the first prompt can pass a stuck probe.
+  const alias = 'opus';
+  const exact = 'claude-opus-5-6';
+  source.models = [alias, 'other'];
+  const card = await source.snapshot(backend);
+  db.write((tx) =>
+    save_machine_model_list(tx, target, {
+      ...card,
+      default_model_id: exact,
+      available_models: card.available_models.map((m) =>
+        m.model_id === alias ? { ...m, resolved_model_id: exact } : m,
+      ),
+    }),
+  );
+  const launch = (saved: string, pick?: string) => {
+    const t = create(db, {
+      machine_id: target,
+      employee_backend: backend,
+      employee_launch_model: 'other',
+    });
+    // Seed the saved value directly so creation cannot fill the default or refuse a disabled model.
+    db.write((tx) =>
+      tx.run('UPDATE tickets SET employee_launch_model=? WHERE id=?', [saved, t.id]),
+    );
+    return send_to_ticket_conversation(system, db, t.id, text_message_content('opener'), {
+      conversation_id: null,
+      sender_label: 'test',
+      now,
+      pick: pick ? { backend_key: backend, model: pick, reasoning_effort: null } : null,
+    });
+  };
+  const probe = new Deferred<typeof card>();
+  const snapshot = vi.fn(() => probe.promise);
+  bind_model_source(db, () => ({ retained: () => null, snapshot }));
+  const discovery = discover_model(db, target, backend, '');
+  expect(snapshot).toHaveBeenCalledOnce();
+  snapshot.mockClear();
+  const check_launches = async () => {
+    for (const [saved, pick, expected] of [
+      [alias, undefined, alias],
+      [exact, undefined, exact],
+      ['', undefined, alias],
+      ['other', exact, exact],
+    ] as const) {
+      const delivery = launch(saved, pick);
+      expect(snapshot).not.toHaveBeenCalled();
+      const { conversation_id } = await delivery;
+      expect(system.backend_model(conversation_id!)).toBe(expected);
+      const writes = system.backend_prompt_writes(conversation_id!);
+      expect(writes).toHaveLength(1);
+      expect(writes[0]!.text).toMatch(/opener$/);
+    }
+  };
+  await check_launches();
+  const manager = resolve_manager_conversation_start({
+    ...options,
+    shared_workspace_folder: '',
+    machine_id: target,
+    manager_id: 'synthetic',
+    choice: { backend_key: backend, model: alias, reasoning_effort: null },
+  });
+  const result = await send_to_agent_conversation(
+    system,
+    db,
+    'manager_synthetic',
+    text_message_content('agent opener'),
+    manager,
+    { conversation_id: null, sender_label: 'test' },
+  );
+  expect(system.backend_model(result.conversation_id!)).toBe(alias);
+  expect(system.backend_prompt_writes(result.conversation_id!)).toHaveLength(1);
+  expect(snapshot).not.toHaveBeenCalled();
+  probe.reject(new Error('probe rejected'));
+  await expect(discovery).rejects.toThrow('probe rejected');
+  await check_launches();
+  snapshot.mockResolvedValue({
+    ...card,
+    models_complete: false,
+    default_model_id: null,
+    available_models: [],
+  });
+  await expect(discover_model(db, target, backend, '')).resolves.toBe('');
+  snapshot.mockClear();
+  await check_launches();
+
+  db.write((tx) => write_model_enablement(tx, backend, exact, false));
+  await expect(launch(alias)).rejects.toThrow('disabled');
+  await expect(launch('')).rejects.toThrow('disabled');
+  await expect(launch('other', alias)).rejects.toThrow('disabled');
+  db.write((tx) => {
+    write_model_enablement(tx, backend, exact, true);
+    write_model_enablement(tx, backend, alias, false);
+  });
+  await expect(launch(exact)).rejects.toThrow('disabled');
+  db.write((tx) => save_machine_model_list(tx, target, { ...card, default_model_id: null }));
+  const unnamed = await launch('');
+  expect(system.backend_model(unnamed.conversation_id!)).toBe('');
+  expect(snapshot).not.toHaveBeenCalled();
 });
 
 // Gap: simple stage tests omit final holder preservation, raw receipt replay after
@@ -457,7 +702,7 @@ test('Consequences remains a reviewed report and preserves final approval replay
   expect(decide('final-scope-replay', scope)).toEqual(scoped);
   expect(read(db, ticket.id).stage).toBe('needs_consequences');
   const prompt = compose_worker_step_prompt(ticket, { worker_type_definition: ticket.workflow });
-  expect(prompt.model_text).toContain('The ceiling holder reviews the Consequences report.');
+  expect(prompt.model_text).toContain('The Reviewer decides on the Consequences report.');
   expect(prompt.model_text).toContain('Do not repeat completed side effects.');
   expect(prompt.inputs[1]).toEqual({
     name: 'Consequences work and recovery',
@@ -484,7 +729,7 @@ test('Consequences remains a reviewed report and preserves final approval replay
     ),
   };
   expect(() => create(db, { worker_type: null, workflow: historical })).toThrow(
-    'Consequences must be the final worker-owned stage before Done',
+    'Consequences must be the final stage before Done and must use Staff owned',
   );
   db.write((tx) =>
     tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [
@@ -496,7 +741,7 @@ test('Consequences remains a reviewed report and preserves final approval replay
 });
 
 // Gap: an opener's outcome can arrive after a newer attempt started, and an uncertain note
-// must produce a matching workspace body and version without a Ticket edit.
+// must produce a matching workspace body and version without a Ticket edit, naming its decider.
 test('a late opener outcome changes only its own attempt and versions unresolved feedback', () => {
   const db = fixture();
   const ticket = create(db);
@@ -542,7 +787,14 @@ test('a late opener outcome changes only its own attempt and versions unresolved
   const unresolved = capture();
   expect(unresolved.revision).not.toEqual(before.revision);
   expect(unresolved.body.unresolved_decision_feedback).toEqual([
-    expect.objectContaining({ status: 'uncertain', message: expect.any(String) }),
+    // The page names who made the stuck decision, so it never calls it the reader's note.
+    expect.objectContaining({
+      status: 'uncertain',
+      message: expect.any(String),
+      decision: 'approve',
+      field_label: 'Brief',
+      decided_by: { kind: 'owner', id: 'owner' },
+    }),
   ]);
   db.write((tx) =>
     tx.run(

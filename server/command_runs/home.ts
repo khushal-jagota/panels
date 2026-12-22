@@ -45,13 +45,26 @@ export function read_command_run(sql: ReadSql, attempt_id: string): CommandRunRo
     ) ?? null
   );
 }
-/** The Ticket's run that has not reported its end, if any. */
-export function live_command_run(sql: ReadSql, ticket_id: string): CommandRunRow | null {
+/**
+ * A command still runs in the Ticket's folder on this machine, or its end is not reported yet.
+ * Another step there would share the checkout with it.
+ */
+export function command_run_is_live(sql: ReadSql, ticket_id: string, machine_id: string): boolean {
   return (
-    sql.get<CommandRunRow>(
-      'SELECT attempt_id,ticket_id,machine_id,command_id,ended_at_ms FROM command_runs WHERE ticket_id=? AND ended_at_ms IS NULL',
-      [ticket_id],
-    ) ?? null
+    sql.get(
+      'SELECT 1 FROM command_runs WHERE ticket_id=? AND machine_id=? AND ended_at_ms IS NULL',
+      [ticket_id, machine_id],
+    ) !== undefined
+  );
+}
+/**
+ * Unfinished runs that no active attempt owns: the work moved on, so the mover stops them. The
+ * rows outlive their Ticket, so a delete needs nothing of its own.
+ */
+export function unowned_command_runs(sql: ReadSql): CommandRunRow[] {
+  return sql.all<CommandRunRow>(
+    'SELECT attempt_id,ticket_id,machine_id,command_id,ended_at_ms FROM command_runs r WHERE ended_at_ms IS NULL AND NOT EXISTS ' +
+      "(SELECT 1 FROM ticket_step_attempts a WHERE a.attempt_id=CAST(r.attempt_id AS INTEGER) AND a.state='active')",
   );
 }
 /** One run for each attempt. The mailbox command and this row commit together. */
@@ -98,10 +111,10 @@ export function end_command_run(
   slot.receive(tx, result);
   return { recorded: true };
 }
-/** The result of a run that no machine process took, so the command never started. */
-export function ended_before_start(
+/** The result of a run that no machine will report, because its mailbox command was withdrawn. */
+export function ended_without_report(
   row: CommandRunRow,
-  ending: 'stopped' | 'interrupted',
+  ending: 'stopped' | 'not_started' | 'interrupted',
   detail: string,
   now_ms: number,
 ): CommandRunEnded {

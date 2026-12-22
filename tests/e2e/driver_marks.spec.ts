@@ -9,8 +9,12 @@
  * image decoding or CSS, and Fastify `inject` proves the bytes and headers but not that
  * Chromium accepts them.
  */
-import { WAIT_MS, api, expect, expectResponse, test } from './support/fixtures.ts';
-import { createTicketConversation, openTicketConversation } from './support/conversation.ts';
+import { save_machine_model_list } from '../../server/conversation/backend_state.ts';
+import { TicketModelSnapshots } from '../../server/conversation/snapshot/testing/ticket_models.ts';
+import { parse_backend_instance_id } from '../../server/drivers/core/identity.ts';
+import { HOME_MACHINE_ID } from '../../server/execution_identity.ts';
+import { WAIT_MS, withDatabase, api, expect, expectResponse, test } from './support/fixtures.ts';
+import { createConversationTicket, openTicketConversation } from './support/conversation.ts';
 
 const PICKER = '[data-conversation-picker-model]';
 const TRIGGER = `${PICKER} [data-conversation-picker-trigger]`;
@@ -23,13 +27,17 @@ interface Driver {
 test('test_driver_marks_load_from_the_live_server_routes', async ({ signalServer, newContext }) => {
   const server = signalServer;
   const drivers: Driver[] = (await api.get(server, '/api/drivers')).drivers;
-  // The seeded conversation runs on codex, so the composer chip draws codex's mark.
+  // Give every driver an installed agent and a model before the conversation locks its agent.
+  const snapshots = new TicketModelSnapshots();
+  snapshots.backend_models = { codex: ["sample-primary"] };
+  for (const driver of drivers) {
+    const card = await snapshots.snapshot(parse_backend_instance_id(driver.driver_kind));
+    withDatabase(server, (db) => db.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card)));
+  }
+  // The Ticket starts on codex, so the composer chip draws codex's mark.
   const codex = drivers.find((driver) => driver.driver_kind === 'codex');
   expect(codex).toBeDefined();
-  const ticketId = await createTicketConversation(server, {
-    conversationId: 'e2e-driver-marks',
-    title: 'Draw the driver marks',
-  });
+  const ticketId = await createConversationTicket(server, 'Draw the driver marks');
   const context = await newContext();
   // The helper opens its own page, so the listener sits on the context, before navigation.
   // Until the picker opens, the chip is the only mark on the page.

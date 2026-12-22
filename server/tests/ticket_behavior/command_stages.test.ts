@@ -206,30 +206,71 @@ test('exit 0 with no output, or with output too large to carry, still files a pr
   });
 });
 
-// Risk: the run's result arrives after the Worker filed the stage, and replaces its proposal.
-test("a Worker can file a command stage's proposal, and the run's late result changes nothing", async () => {
+// Risk: the run's late result replaces the proposal, or lands on the next stage, or the next
+// agent starts in the folder while the command still runs there.
+test("a Worker can file a command stage's proposal, and the next stage opens once the run ends", async () => {
   const world = await open_world();
-  const { ticket } = await at_checks(world);
-  expect(world.command_runs).toHaveLength(1);
+  const { ticket, manager } = await at_checks(world);
   expect((await world.worker(ticket).propose(ticket, 'My own checks.')).status).toBe(200);
   await world.settle();
+  expect(world.command_stops).toEqual([
+    { attempt_id: world.command_runs[0]!.attempt_id, ticket_id: ticket },
+  ]);
+  const { pending_proposal } = await world.ticket(ticket);
+  expect(pending_proposal).toMatchObject({ field: 'checks', body: 'My own checks.' });
+  expect(pending_proposal.proposed_by).not.toBe('command');
+  world.take();
+  expect((await world.manager(manager).approve(ticket)).status).toBe(200);
+  await world.settle();
+  expect(world.take()).toEqual([]);
   world.end_command(ticket, { output: 'All 12 checks pass.\n' });
   await world.settle();
-  const filed = await world.ticket(ticket);
-  expect(filed).toMatchObject({
-    ticket_status: 'awaiting_approval',
-    pending_proposal: { field: 'checks', body: 'My own checks.' },
+  expect(world.take()).toMatchObject([
+    { to: `ticket:${ticket}`, kind: 'step_opener', stage: 'needs_review' },
+  ]);
+  expect(await world.ticket(ticket)).toMatchObject({
+    pending_proposal: null,
+    field_values: { checks: 'My own checks.' },
   });
-  expect(filed.pending_proposal.proposed_by).not.toBe('command');
 });
 
-test('an interruption fails a command that is not safe to rerun', async () => {
+// Risk: a command moves the Ticket to Done, and a Worker's turn from before goes on for good.
+test('a command that completes the Ticket stops the turn that its Worker still runs', async () => {
+  const world = await open_world();
+  const [brief, work, checks, , done] = workflow().stages;
+  const ticket = await world.create({
+    ceiling: 'needs_checks',
+    workflow: {
+      ...workflow(),
+      stages: [brief, work, checks, done],
+      fields: workflow().fields.filter((field) => field.id !== 'review'),
+    },
+  });
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'The work.')).status).toBe(200);
+  await world.settle();
+  world.end_command(ticket);
+  await world.settle();
+  expect(await world.turn_running(ticket)).toBe(true);
+  expect((await world.owner.approve(ticket)).status).toBe(200);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({ stage: 'done' });
+  expect(await world.turn_running(ticket)).toBe(false);
+});
+
+// Risk: a deploy command runs twice, or a run that never started stops the stage.
+test('a run that never started runs again, and an interruption fails a command that is not safe to rerun', async () => {
   const world = await open_world();
   const { ticket } = await at_checks(world);
+  const unread = { exit_status: null, output: null, started_at_ms: null };
+  world.end_command(ticket, { ...unread, ending: 'not_started' });
+  await world.settle();
+  expect(world.command_runs).toHaveLength(2);
+  expect(world.take()).toEqual([]);
+  // No start time is no proof, because a damaged record has none either.
   world.end_command(ticket, {
+    ...unread,
     ending: 'interrupted',
-    exit_status: null,
-    output: null,
     detail: 'Machine code restarted while the command ran.',
   });
   await world.settle();
@@ -237,7 +278,7 @@ test('an interruption fails a command that is not safe to rerun', async () => {
   expect(world.take()[0]!.text).toContain(
     'the command was interrupted: Machine code restarted while the command ran. Run record: ',
   );
-  expect(world.command_runs).toHaveLength(1);
+  expect(world.command_runs).toHaveLength(2);
 });
 
 test('an interruption resumes a command that is safe to rerun, with its notes, up to the core cap', async () => {
@@ -263,9 +304,15 @@ test('an interruption resumes a command that is safe to rerun, with its notes, u
   expect(world.command_runs).toHaveLength(4);
   expect(await world.ticket(ticket)).toMatchObject({ ticket_status: 'errored' });
   expect(world.take().at(-1)!.text).toContain('the step was cut off 3 times in a row');
+  // No run gave its output, so nothing proves that a command had the note. A restart gives it.
+  expect((await world.owner.restart_worker(ticket)).status).toBe(200);
+  await world.settle();
+  expect(world.command_runs[4]!.context).toMatchObject({
+    decision_notes: [expect.stringContaining('Run the slow suite too.')],
+  });
 });
 
-test('a send back runs the command again with its note, and a restart stops a run first', async () => {
+test('a send back runs the command again with its note, and a restart or a send back stops a run first', async () => {
   const world = await open_world();
   const { ticket, manager } = await at_checks(world);
   world.end_command(ticket);
@@ -285,7 +332,7 @@ test('a send back runs the command again with its note, and a restart stops a ru
   // A restart while the run goes on stops it, and the next run waits for its end.
   expect(await world.owner.restart_worker(ticket)).toMatchObject({
     status: 200,
-    body: { reruns_command: true, step_waits_for: 'the last run is still being stopped' },
+    body: { reruns_command: true, step_waits_for: 'the last command is still being stopped' },
   });
   await world.settle();
   expect(world.command_stops).toEqual([
@@ -294,11 +341,28 @@ test('a send back runs the command again with its note, and a restart stops a ru
   expect(world.command_runs).toHaveLength(2);
   world.end_command(ticket, { ending: 'stopped', exit_status: null, output: null });
   await world.settle();
+  // The stopped run gave no output, so the next one gets the note too.
   expect(world.command_runs).toHaveLength(3);
+  expect(world.command_runs[2]!.context).toMatchObject({
+    decision_notes: [expect.stringContaining('Run the slow suite too.')],
+  });
   expect(await world.ticket(ticket)).toMatchObject({ ticket_status: 'agent_owned' });
+
+  // The Worker's own proposal can go back while the run is still being stopped.
+  expect((await world.worker(ticket).propose(ticket, 'My own checks.')).status).toBe(200);
+  expect((await world.manager(manager).send_back(ticket, 'Use the command.')).status).toBe(200);
+  await world.settle();
+  expect(world.command_stops.at(-1)!.attempt_id).toBe(world.command_runs[2]!.attempt_id);
+  expect(world.command_runs).toHaveLength(3);
+  world.end_command(ticket, { ending: 'stopped', exit_status: null, output: null });
+  await world.settle();
+  expect(world.command_runs[3]!.context).toMatchObject({
+    decision_notes: expect.arrayContaining([expect.stringContaining('Use the command.')]),
+  });
 });
 
-test('an approval note before a command reaches the command, and the Worker as a message', async () => {
+// Risk: a command reads an approval's note and marks it read, so the next agent never gets it.
+test('an approval note before a command reaches the command and then the next agent', async () => {
   const world = await open_world();
   const manager = await world.create_manager();
   const ticket = await world.create({
@@ -317,26 +381,26 @@ test('an approval note before a command reaches the command, and the Worker as a
     holder: { manager },
     note: 'Skip the flaky suite.',
   });
-  expect(approved).toMatchObject({
-    status: 200,
-    body: {
-      receipt: {
-        transition: {
-          stage: 'needs_checks',
-          note_delivery:
-            'The next Stage is a command. The note went to the command, and to the Worker as a message.',
-        },
-      },
-    },
-  });
+  expect(approved.status).toBe(200);
   await world.settle();
   expect(world.command_runs[0]!.context).toMatchObject({
     decision_notes: [expect.stringContaining('Skip the flaky suite.')],
   });
-  const told = world.take().filter((delivery) => delivery.to === `ticket:${ticket}`);
-  expect(told).toMatchObject([{ kind: 'notice' }]);
-  expect(told[0]!.text).toContain('Skip the flaky suite.');
-  expect(told[0]!.text).toContain("The next Stage, 'Checks', is a command that Panels runs");
+  world.end_command(ticket);
+  await world.settle();
+  world.take();
+  // The command's send back note is the command's alone. The approval's note goes on.
+  expect((await world.manager(manager).send_back(ticket, 'Run it once more.')).status).toBe(200);
+  await world.settle();
+  world.end_command(ticket);
+  await world.settle();
+  world.take();
+  expect((await world.manager(manager).approve(ticket)).status).toBe(200);
+  await world.settle();
+  const [opener] = world.take().filter((delivery) => delivery.to === `ticket:${ticket}`);
+  expect(opener).toMatchObject({ kind: 'step_opener', stage: 'needs_review' });
+  expect(opener!.text).toContain('Skip the flaky suite.');
+  expect(opener!.text).not.toContain('Run it once more.');
 });
 
 test('a delete while a command runs goes ahead at once, and the mover stops the run', async () => {

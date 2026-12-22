@@ -7,7 +7,7 @@
   import {
     completeUserInputAnswers,
     pendingAnswerAttachments,
-    rememberUserInputDraft, recallUserInputDraft, clearUserInputDraft, initialUserInputDraft,
+    rememberUserInputDraft, recallUserInputDraft, finishUserInputDraft, initialUserInputDraft,
     emptyUserInputDraft,
     toggleUserInputChoice,
     userInputOptionForKey,
@@ -28,6 +28,7 @@
   let {
     request,
     uploadDestination,
+    messageKey,
     busy = false,
     answerAvailable = true,
     note = null,
@@ -45,6 +46,7 @@
     onSubmit
   }: {
     uploadDestination: UploadDestination;
+    messageKey: string;
     request: { requestId: string; questions: readonly UserInputQuestion[] };
     busy?: boolean;
     answerAvailable?: boolean;
@@ -66,8 +68,9 @@
     /** Whether the question on screen takes an own answer, for the composer to say so. */
     acceptsOwnAnswer?: boolean;
     activeQuestionId?: string | null;
-    /** The composer's words were taken as an answer, so the composer can let them go. */
-    onOwnAnswerUsed?: (requestId: string, questionIds: string[]) => void;
+    /** The answer went through, so the composer can let go of what it sent and give back
+     *  the rest of the follow-up it held. */
+    onOwnAnswerUsed?: (requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers) => void;
     /** The person chose "Something else": the composer takes the cursor. */
     onWriteOwnAnswer?: () => void;
     onSubmit?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
@@ -75,6 +78,7 @@
 
   let step = $state(0);
   let draft = $state<UserInputDraft>(emptyUserInputDraft());
+  let inheritedText: string | undefined;
   let rememberedRequestId = $state("");
   let rememberedConversationId = $state("");
   let answerConversationId = $derived(uploadDestination.expected_conversation_id ?? uploadDestination.id);
@@ -96,6 +100,7 @@
     completedRequest = false;
     const saved = untrack(() => recallUserInputDraft(answerConversationId, request));
     const initial = untrack(() => initialUserInputDraft(request, saved, ownAnswer, ownAttachments));
+    inheritedText = initial.inheritedText;
     step = initial.step;
     draft = initial.draft;
     attachmentDrafts = initial.attachmentsByQuestion;
@@ -115,14 +120,14 @@
     question === undefined ? [] : userInputAnswerFor(effectiveDraft, question)
   );
   let allAttachments = $derived(ownAnswer !== null
-    ? { ...attachmentDrafts, ...(question ? { [question.question_id]: ownAttachments } : {}) }
+    ? { ...attachmentDrafts, ...(question?.allow_other ? { [question.question_id]: ownAttachments } : {}) }
     : Object.fromEntries(Object.entries(standaloneDrafts).map(([id, entry]) => [id, pendingAnswerAttachments(entry.images, entry.files, entry.uploads)])));
   $effect(() => {
     const requestId = request.requestId;
     const position = step;
     const currentDraft = effectiveDraft;
     const attached = allAttachments;
-    if (rememberedRequestId === requestId && rememberedConversationId === answerConversationId && !completedRequest) untrack(() => rememberUserInputDraft(answerConversationId, { requestId, step: position, draft: currentDraft, attachmentsByQuestion: attached }));
+    if (rememberedRequestId === requestId && rememberedConversationId === answerConversationId && !completedRequest) untrack(() => rememberUserInputDraft(answerConversationId, { requestId, inheritedText, step: position, draft: currentDraft, attachmentsByQuestion: attached }));
   });
   let currentAttachments = $derived(question ? allAttachments[question.question_id] ?? [] : []);
   let readingAttachments = $derived(Object.values(standaloneDrafts).some((entry) => entry.busy));
@@ -196,7 +201,13 @@
       selected: { ...draft.selected, [question.question_id]: [option] },
       other: { ...draft.other, [question.question_id]: "" }
     };
-    if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", attachmentDrafts[question.question_id] ?? []);
+    // A listed choice sends only the choice. On a question that takes typed answers it
+    // replaces the typed words and the files; the composer gives back the follow-up it held.
+    // A question with listed answers only takes neither, so the composer is left alone.
+    if (question.allow_other) {
+      attachmentDrafts = { ...attachmentDrafts, [question.question_id]: [] };
+      if (composerAnswers) onQuestionDraftChange?.(question.question_id, "", []);
+    }
     void continueOrSubmit();
   }
 
@@ -227,16 +238,19 @@
     if (answers !== null) {
       const submittedRequestId = request.requestId;
       const submittedConversationId = answerConversationId;
+      const submittedKey = messageKey;
       const submittedQuestionIds = request.questions.map((each) => each.question_id);
       const submittedDestinationId = uploadDestination.id;
       const releaseSubmittedDraft = onOwnAnswerUsed;
+      const submittedQuestions = request.questions;
       submitting = true;
       try {
         const accepted = await onSubmit?.(answers);
-        if (accepted === true && (request == null || request.requestId === submittedRequestId) && answerConversationId === submittedConversationId) {
-          releaseSubmittedDraft?.(submittedRequestId, submittedQuestionIds);
+        if (accepted !== true) return;
+        finishUserInputDraft(submittedConversationId, { requestId: submittedRequestId, questions: submittedQuestions }, answers, submittedKey);
+        if ((request == null || request.requestId === submittedRequestId) && answerConversationId === submittedConversationId) {
+          releaseSubmittedDraft?.(submittedRequestId, submittedQuestions, answers);
           completedRequest = true;
-          clearUserInputDraft(submittedConversationId, submittedRequestId);
           for (const questionId of submittedQuestionIds) clearAttachmentDraft(`answer:${submittedDestinationId}:${submittedRequestId}:${questionId}`);
           releaseStandalone();
           attachmentDrafts = {};
@@ -275,7 +289,7 @@
 {#if question}
   <AskShell
     kind="question"
-    eyebrow="Needs your answer"
+    eyebrow="Needs User answer"
     context={position}
     title={question.question}
     titleId={`${uid}-question`}
@@ -286,7 +300,7 @@
     stopDisabled={busy}
     data-user-input-panel
     data-user-input-request-id={request.requestId}
-    aria-label="Questions from the agent"
+    aria-label="Questions"
   >
     <div
       class="cv-ask-rows options"
@@ -339,13 +353,13 @@
 {:else}
   <AskShell
     kind="question"
-    eyebrow="Needs your answer"
+    eyebrow="Needs User answer"
     title="This question request contained no questions."
     {framed}
     {replyStrip}
     data-user-input-panel
     data-user-input-request-id={request.requestId}
-    aria-label="Questions from the agent"
+    aria-label="Questions"
   />
 {/if}
 

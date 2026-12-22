@@ -27,7 +27,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const MODEL = 'anthropic:sonnet';
+const MODEL = 'anthropic:sample-medium';
 const REFUSAL = {
   error: {
     code: 'validation',

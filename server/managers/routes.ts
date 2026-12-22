@@ -1,9 +1,11 @@
+import { discover_model } from '../conversation/backend_state.ts';
+import { agent_machine_id } from '../machines/conversation_machine.ts';
+import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { JsonNumber, parse_numeric_json } from '../core/http/numeric_json.ts';
 /** Manager and Chief document HTTP surface. */
 import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { requireOwnerOrChief } from '../core/authority/identity.ts';
 import { TestClock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
 import {
@@ -15,19 +17,28 @@ import {
 import { parseReadDetail, rejectParameters, requireFullForOne } from '../list_reads/logic/index.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { body_str, body_opt_str } from '../tickets/routes.ts';
+import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 import { order_manager } from './order.ts';
+import { parse_avatar_choice, parse_colour, read_avatars } from './avatars.ts';
 import {
   parse_launch_configuration,
   launch_configuration_json,
   validate_launch_configuration,
 } from './launch_settings.ts';
-import { manager_lifecycle_lock, delete_manager } from './service.ts';
+import { archive_manager, manager_lifecycle_lock, delete_manager } from './service.ts';
+import {
+  CHIEF_HOLDER,
+  type ManagerDeletionPreview,
+  type ManagerTicketFate,
+  type TicketHolder,
+} from './contracts.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
+import { current_manager_id } from './id_replacements.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -46,21 +57,42 @@ function conversations(services: AreaServices): ConversationSystem {
   if (!services.conversationSystem) throw new Error('conversation system is unavailable');
   return services.conversationSystem;
 }
+/** `chief` names The Boss. Any other word is a Manager id. */
+function ticket_holder(value: unknown): TicketHolder {
+  if (typeof value !== 'string' || !value.trim())
+    throw new PlannerError('validation', 'tickets_to must be chief or a Manager id');
+  return value === 'chief' ? CHIEF_HOLDER : { kind: 'manager', id: value };
+}
+function ticket_fate(query: {
+  tickets_to?: string;
+  delete_tickets?: string;
+}): ManagerTicketFate | null {
+  if (query.delete_tickets !== undefined && query.delete_tickets !== 'true')
+    throw new PlannerError('validation', 'delete_tickets accepts only true');
+  if (query.delete_tickets !== undefined && query.tickets_to !== undefined)
+    throw new PlannerError('validation', 'use only one of tickets_to or delete_tickets');
+  if (query.delete_tickets !== undefined) return { kind: 'delete' };
+  return query.tickets_to === undefined
+    ? null
+    : { kind: 'move', to: ticket_holder(query.tickets_to) };
+}
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const files = new ConversationMessageFiles(services.config.db_path);
   app.get('/managers/launch-defaults', async (request) => {
-    requireOwnerOrChief(services.identity(request));
     return database.read((sql) => launch_configuration_json(data.read_launch_defaults(sql)));
   });
   app.put('/managers/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    requireOwnerOrChief(services.identity(request));
     const configuration = parse_launch_configuration(request.body);
+    await discover_model(
+      database,
+      HOME_MACHINE_ID,
+      configuration.employee_backend,
+      configuration.employee_launch_model,
+    );
     return database.write((tx) =>
-      launch_configuration_json(
-        data.update_launch_defaults(tx, configuration, services.identity(request).principal),
-      ),
+      launch_configuration_json(data.update_launch_defaults(tx, configuration)),
     );
   });
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/launch-defaults', async (request) =>
@@ -75,6 +107,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     async (request, reply) => {
       if (!dictionaryBody(request.body, reply)) return;
       const configuration = parse_launch_configuration(request.body);
+      const machine = database.read((sql) =>
+        agent_machine_id(sql, {
+          kind: 'manager',
+          id: data.read_manager(sql, request.params.item_id).item.id,
+        }),
+      );
+      await discover_model(
+        database,
+        machine,
+        configuration.employee_backend,
+        configuration.employee_launch_model,
+      );
       return manager_lifecycle_lock(request.params.item_id).run(async () =>
         database.write((tx) => {
           const item = data.read_manager(tx, request.params.item_id).item;
@@ -128,6 +172,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             employee_launch_model: model,
             employee_launch_reasoning_effort: effort,
           });
+    if (configuration)
+      await discover_model(
+        database,
+        HOME_MACHINE_ID,
+        configuration.employee_backend,
+        configuration.employee_launch_model,
+      );
     const item = database.write((tx) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);
       const resolved = resolveProject(tx, project_id, project, true)!;
@@ -181,6 +232,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     }
     return { ...database.read((sql) => views.manager_detail(sql, item.id)), startup };
   });
+  app.get('/avatars', async () => database.read(read_avatars));
   app.patch<{ Params: { item_id: string } }>('/managers/:item_id/order', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const body = request.body;
@@ -206,23 +258,28 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return reply.code(422).send({ detail: [error.payload()] });
       throw error;
     }
-    let settled: boolean | null = null;
-    const raw = get('settled');
-    if (raw !== undefined) {
-      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw.toLowerCase())) settled = true;
-      else if (['false', 'f', 'no', 'n', 'off', '0'].includes(raw.toLowerCase())) settled = false;
+    const flags: Record<'settled' | 'archived', boolean | null> = { settled: null, archived: null };
+    for (const name of ['settled', 'archived'] as const) {
+      const raw = get(name);
+      if (raw === undefined) continue;
+      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw.toLowerCase())) flags[name] = true;
+      else if (['false', 'f', 'no', 'n', 'off', '0'].includes(raw.toLowerCase()))
+        flags[name] = false;
       else
         return reply.code(422).send({
           detail: [
             {
               type: 'bool_parsing',
-              loc: ['query', 'settled'],
+              loc: ['query', name],
               msg: 'Input should be a valid boolean, unable to interpret input',
               input: raw,
             },
           ],
         });
     }
+    const { settled, archived } = flags;
+    if (archived && settled !== null)
+      throw new PlannerError('validation', 'use only one of settled or archived');
     const level = parseReadDetail(get('detail'));
     const id = get('id');
     const search = get('search');
@@ -231,20 +288,25 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const result = database.read((sql) => {
       if (id !== undefined) {
         requireFullForOne(level);
-        rejectParameters('id', { search, settled, project, project_id, limit, offset });
-        const row = views.manager_detail(sql, id);
+        rejectParameters('id', { search, settled, archived, project, project_id, limit, offset });
+        const row = views.manager_detail(sql, current_manager_id(sql, id));
         return { response: row, rows: [row] };
       }
       const resolved = resolveProject(sql, project_id ?? null, project ?? null)?.id ?? null;
       if (level === 'full') {
         rejectParameters('detail=full', { search, settled, limit, offset });
-        const rows = views.list_managers(sql, resolved);
+        const rows = views.list_managers(sql, resolved, archived ?? false);
         return { response: { managers: rows }, rows };
       }
       const response = views.list_manager_summaries(
         sql,
         { limit: limit ?? DEFAULT_LIST_LIMIT, offset: offset ?? 0 },
-        { project_id: resolved, search: search ?? null, settled },
+        {
+          project_id: resolved,
+          search: search ?? null,
+          settled,
+          archived: archived ?? false,
+        },
       );
       return { response, rows: response.managers };
     });
@@ -353,33 +415,89 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     async (request) =>
       manager_lifecycle_lock(request.params.item_id).run(async () => {
         const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
+        if (item.archived_at !== null) throw data.manager_is_archived(item);
         const conversation_id = await conversation_start.reset_agent_conversation(
           conversations(services),
           database,
           item.manager_agent_key,
+          services.identity(request).principal,
         );
         return { conversation_id };
       }),
   );
-  app.delete<{ Params: { item_id: string } }>('/managers/:item_id', async (request) => ({
+  app.post<{ Params: { item_id: string } }>(
+    '/managers/:item_id/archive',
+    async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const { tickets_to = null, ...rest } = request.body;
+      if (Object.keys(rest).length)
+        throw new PlannerError('validation', 'Only tickets_to is accepted');
+      const { manager, moved_ticket_ids } = await archive_manager(
+        conversations(services),
+        database,
+        request.params.item_id,
+        {
+          tickets_to: tickets_to === null ? null : ticket_holder(tickets_to),
+          principal: services.identity(request).principal,
+          now: () => clock.nowUnix(),
+        },
+      );
+      return {
+        ...database.read((sql) => views.manager_detail(sql, manager.id)),
+        moved_ticket_ids,
+      };
+    },
+  );
+  app.post<{ Params: { item_id: string } }>('/managers/:item_id/restore', async (request) =>
+    manager_lifecycle_lock(request.params.item_id).run(async () =>
+      database.write((tx) => {
+        const { id } = data.restore_manager(tx, request.params.item_id, {
+          principal: services.identity(request).principal,
+          now: clock.nowUnix(),
+        });
+        return views.manager_detail(tx, id);
+      }),
+    ),
+  );
+  app.get<{ Params: { item_id: string } }>(
+    '/managers/:item_id/deletion',
+    async (request, reply): Promise<ManagerDeletionPreview> => {
+      reply.header('Cache-Control', 'no-store');
+      return database.read((sql) => {
+        const { id } = data.read_manager(sql, request.params.item_id).item;
+        return { blocks: manager_deletion_blocks(sql, id) };
+      });
+    },
+  );
+  app.delete<{
+    Params: { item_id: string };
+    Querystring: { tickets_to?: string; delete_tickets?: string };
+  }>('/managers/:item_id', async (request) => ({
     ok: true,
     ...(await delete_manager(
       conversations(services),
       database,
       request.params.item_id,
       services.config.db_path,
+      {
+        principal: services.identity(request).principal,
+        now: () => clock.nowUnix(),
+        tickets: ticket_fate(scalarQueries(request.query)),
+      },
     )),
   }));
   app.patch<{ Params: { item_id: string } }>('/managers/:item_id', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
     const body = request.body;
     for (const key of Object.keys(body))
-      if (!['title', 'goal', 'recap', 'project_id', 'project'].includes(key))
+      if (!['title', 'goal', 'recap', 'project_id', 'project', 'avatar', 'colour'].includes(key))
         throw new PlannerError('validation', 'unknown item field', { field: key });
     if (!Object.keys(body).length)
       throw new PlannerError('validation', 'no item fields to update', {});
     const edits: Record<string, string | null> = {};
     for (const key of ['title', 'goal', 'recap']) if (key in body) edits[key] = body_str(body, key);
+    const colour = 'colour' in body ? parse_colour(body.colour) : undefined;
+    const avatar = 'avatar' in body ? parse_avatar_choice(body.avatar) : undefined;
     return database.write((tx) => {
       if ('project' in body || 'project_id' in body)
         edits.project_id = resolveProject(
@@ -388,7 +506,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           body_opt_str(body, 'project'),
           true,
         )!.id;
-      data.update_manager(tx, request.params.item_id, { edits, clock });
+      data.update_manager(tx, request.params.item_id, { edits, clock, avatar, colour });
       return views.manager_detail(tx, request.params.item_id);
     });
   });

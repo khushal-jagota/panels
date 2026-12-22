@@ -2,8 +2,14 @@
 // retires it while an old local process of that Ticket can still write in it. Gap: no test
 // covers the server's answer to machine code's retirement request. Reuses ticket_fixture and
 // the registry and lease of worker_setup.test.ts; no provider process starts.
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { FifoLock } from '../conversation/runtime/state.ts';
+import { RETENTION_SECONDS } from '../ticket_workspaces/contracts.ts';
+import { ExecutorPaths } from './machine/configuration.ts';
+import { MachineWorkspaceCleanup } from './machine/runner/workspaces.ts';
+import { unexpected_workspaces } from './machine/testing/runner_fixture.ts';
 import { tmpdir } from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { TestClock } from '../core/clock.ts';
@@ -22,6 +28,7 @@ import {
   workspace_identity,
 } from '../ticket_workspaces/filesystem.ts';
 import { create, fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
+import { accept_lease_in_transaction } from './home_presence_store.ts';
 import { HomeExecutorRegistry } from './registry.ts';
 
 const identity = {
@@ -46,7 +53,8 @@ async function machine_code_endpoint() {
   );
   database.read((sql) => registry.load(sql));
   const endpoint = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
-  await endpoint.presence.accept_lease({
+  const lease = {
+    simulator_public_key: 'first public key',
     identity,
     process_id: 123,
     mac_wall_clock_ms: Date.now(),
@@ -58,20 +66,24 @@ async function machine_code_endpoint() {
     admission_stopped: false,
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
-  });
+  };
+  await endpoint.presence.accept_lease(lease);
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
-  return { database, registry, endpoint, ticket };
+  return { database, registry, endpoint, ticket, lease };
 }
 
 test('machine code retires an adopted workspace only after its old process record is retired', async () => {
-  const { database, registry, endpoint, ticket } = await machine_code_endpoint();
+  const { database, registry, endpoint, ticket, lease } = await machine_code_endpoint();
   const workspace = {
     machine_id: '22222222222242228222222222222222',
     workspace_id: '33333333333343338333333333333333',
   };
   try {
+    // A failed trial with no assignments can yield its handoff to the fallback.
+    const fallback = { ...lease, simulator_public_key: 'fallback' };
+    await endpoint.presence.accept_lease(fallback);
     database.write((tx) => {
-      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=0 WHERE ticket_id=?', [ticket.id]);
+      tx.run('UPDATE tickets SET done_at=0 WHERE id=?', [ticket.id]);
       // The server ran this conversation before the switch, and machine code resumed it.
       tx.run(
         "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('resumed','codex','/','full',0)",
@@ -90,6 +102,13 @@ test('machine code retires an adopted workspace only after its old process recor
         [identity.executor_incarnation, ticket.id],
       );
     });
+    // A later lease cannot replace the verification key for the original Worker assignment.
+    await endpoint.presence.accept_lease({ ...lease, simulator_public_key: 'replacement' });
+    const query = { ticket_ids: [ticket.id], simulator_issuer: identity.executor_incarnation };
+    expect(
+      (await endpoint.workspace_states(identity, { ...query, ticket_ids: ['t_aaaaaaaa'] }))
+        .simulator_public_key,
+    ).toBeUndefined();
     const state = database.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id]))[0]!;
     expect(await endpoint.retire_workspace(identity, state, workspace)).toEqual({
       authorized: false,
@@ -99,9 +118,26 @@ test('machine code retires an adopted workspace only after its old process recor
         "UPDATE conversation_child_custody SET state='retired' WHERE conversation_id='resumed'",
       ),
     );
+    database.write((tx) =>
+      tx.run("INSERT INTO conversation_background_tasks VALUES('resumed','job','Work')"),
+    );
+    expect(await endpoint.retire_workspace(identity, state, workspace)).toEqual({
+      authorized: false,
+    });
+    database.write((tx) =>
+      tx.run("DELETE FROM conversation_background_tasks WHERE conversation_id='resumed'"),
+    );
     expect(await endpoint.retire_workspace(identity, state, workspace)).toEqual({
       authorized: true,
     });
+    // The next process must recover the original key, even after the Worker has stopped.
+    const restarted = { ...identity, executor_incarnation: crypto.randomUUID() };
+    database.write((tx) =>
+      accept_lease_in_transaction(tx, { ...lease, identity: restarted }, now * 1000),
+    );
+    expect((await endpoint.workspace_states(restarted, query)).simulator_public_key).toBe(
+      fallback.simulator_public_key,
+    );
   } finally {
     await registry.stop({ deadline: performance.now() / 1000 + 2 });
   }
@@ -120,7 +156,7 @@ test('the seven-day removal is authorized after clearing the checkout changed th
     mkdirSync(join(folder, 'worktree'), { recursive: true });
     const registered = workspace_identity(folder);
     database.write((tx) => {
-      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=0 WHERE ticket_id=?', [ticket.id]);
+      tx.run('UPDATE tickets SET done_at=0 WHERE id=?', [ticket.id]);
       tx.run(
         "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('worker','codex','/','full',0)",
       );
@@ -193,6 +229,7 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
   // stays forever. Another machine's live Ticket stays unanswered.
   const foreign_ended = create(database, { machine_id: HOME_MACHINE_ID });
   const data_tree = '55555555555545558555555555555555';
+  const paths = new ExecutorPaths(mkdtempSync(join(tmpdir(), 'served-copy-')));
   try {
     database.write((tx) => {
       for (const [conversation_id, ticket_id, workspace_id] of [
@@ -215,9 +252,7 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
         [identity.executor_incarnation, ticket.id],
       );
       apply(tx, 'delete', server_era.id, { principal: OWNER, now });
-      tx.run('UPDATE ticket_workspace_lifecycle SET ended_at=0 WHERE ticket_id=?', [
-        foreign_ended.id,
-      ]);
+      tx.run('UPDATE tickets SET done_at=0 WHERE id=?', [foreign_ended.id]);
     });
     const reply = await endpoint.workspace_states(identity, {
       ticket_ids: [foreign.id, foreign_ended.id, server_era.id, ticket.id],
@@ -229,7 +264,48 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
         [ticket.id, false],
       ].sort(),
     );
+    // A served copy has no checkout to lock on the remote machine. Even
+    // after the week expires, a fresh read must withhold it while work runs.
+    database.write((tx) => {
+      tx.run(
+        `INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,identity_environment_variables)
+        VALUES('remote','codex','/','full',0,?)`,
+        [JSON.stringify([['PLAN_TICKET_ID', foreign_ended.id]])],
+      );
+      tx.run("INSERT INTO conversation_background_tasks VALUES('remote','job','Work')");
+    });
+    const check = () => endpoint.workspace_states(identity, { ticket_ids: [foreign_ended.id] });
+    const folder = join(paths.ticket_folders, foreign_ended.id, 'artifacts');
+    mkdirSync(folder, { recursive: true });
+    const evidence = join(folder, 'proof.txt');
+    writeFileSync(evidence, 'proof');
+    const cleanup = new MachineWorkspaceCleanup({
+      ...unexpected_workspaces,
+      paths,
+      workspace_home: paths.root,
+      workspace_lock: new FifoLock(),
+      cleanup_refused: () => false,
+      check_workspace: async (expected) => isDeepStrictEqual((await check()).states, [expected]),
+      native_children: { retained_children: () => [] },
+      sources: { count: () => 0, failed: () => false },
+      commands: { records: () => [] },
+      stop_and_publish: async () => {
+        throw new Error('No local Worker owns the served copy');
+      },
+    });
+    expect((await check()).states).toEqual([]);
+    await cleanup.cleanup(reply.states, RETENTION_SECONDS);
+    expect(readFileSync(evidence, 'utf8')).toBe('proof');
+    database.write((tx) =>
+      tx.run("DELETE FROM conversation_background_tasks WHERE conversation_id='remote'"),
+    );
+    expect((await check()).states).toEqual([
+      { ticket_id: foreign_ended.id, done_at: 0, deleted: false },
+    ]);
+    await cleanup.cleanup(reply.states, RETENTION_SECONDS);
+    expect(() => readFileSync(evidence)).toThrow(/ENOENT/);
     const state = reply.states.find((item) => item.ticket_id === server_era.id)!;
+    expect(state.done_at).toBeNull();
     expect(
       await endpoint.retire_workspace(identity, state, {
         machine_id: data_tree,
@@ -237,6 +313,7 @@ test('a deleted server-era Ticket reads as deleted without stopping the batch, a
       }),
     ).toEqual({ authorized: true });
   } finally {
+    rmSync(paths.root, { recursive: true, force: true });
     await registry.stop({ deadline: performance.now() / 1000 + 2 });
   }
 });

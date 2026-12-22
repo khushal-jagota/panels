@@ -1,55 +1,43 @@
 # Ticket page
 
 The Ticket page reads its full detail and saved workflow. Older records use the
-worker-type manifest. The workflow supplies stage names, completion counts,
-approval limits, and the next stage. The parent name precedes the read-only title.
-The recap shows three lines, with Show more and Show less. The action menu keeps
-recap, backlog/resume, and copy-link actions.
+worker-type manifest. The workflow supplies stage names, completion states,
+and the next stage. The parent name precedes the read-only title.
+The recap shows three lines, with Show more and Show less. The action menu includes
+recap, backlog/resume, Copy link and Delete ticket. Completed Tickets keep Copy
+link and Delete ticket.
 
-Pending proposals use the same recessed card and decision controls as Review.
-The note and actions stay above the conversation line. Approve opens How far,
-then Who reviews. The final stage approves with one tap. The approver control opens
-Who reviews directly and changes only the reviewer. Earlier or current How far
-choices change scope and leave the proposal waiting. Scope and reviewer changes
-send one online-only PATCH, never an Outbox operation. The choice stays visible
-when offline. An unconfirmed answer triggers a fresh Ticket read, which compares
-the absolute ceiling and reviewer. It never triggers an automatic retry. The sheet
-states that nothing was approved. A further check reads settings without another
-PATCH. These changes have no durable operation receipt. Return requires a
-nonempty note and an existing conversation, and does not appear for Brief.
-An empty note focuses the note field. The Ticket has no microphone in this area.
-The note takes pictures and files like Review's, under the same draft identity, and
-a decision carries them in its protected Outbox operation.
+The deletion alert uses a fresh server preview. It names the Ticket and any
+Tickets that lose a block. It warns about permanent loss of artifacts and
+unpushed work. A new Worker or a changed preview requires fresh consent.
+Only **Stop and delete** permits a stop. Deletion never enters the Outbox.
+After a lost reply, the phone checks the result without another delete request.
+A confirmed deletion closes the sheet and returns to the previous screen.
 
-A note belongs to the exact server, Ticket, proposal field, creation time, and
-revision. It survives redraws and relaunch. Approval captures the visible note
-before its sheet opens. A newer draft stays separate from that snapshot. Both
-decisions use the protected Outbox operation, which checks its receipt before every
-submit. A saved decision locks the card at once. A refusal shows its note on the card,
-and a changed proposal needs a fresh read.
-Proposal text is selectable and read-only. The phone never submits edited proposal
-text.
+Each result has one row in the saved workflow. The current row opens first.
+A press lights the stage gray. The separate Reviewer key turns cobalt until its sheet closes.
+A reviewer change, proposal revision or Send back keeps the same row.
+Approval closes the old stage and opens the new one. Done leaves all results available.
 
-Otherwise the stage card shows the stage and its approval limit. The approval-limit
-sheet retains its existing behavior. Done shows only Done. User-owned field values
-remain readable. Worker setup, Artifacts, and the conversation line keep their
-existing actions.
+The status mark stays on the left. A completed row shows its approval label when open.
+Each row opens its Markdown on demand. Edit on a completed result submits the new text and the exact old text.
+A conflict keeps the draft. A successful change clears the old approval.
+Each unfinished row shows its Reviewer on the right, even when closed.
+A choice changes only that stage. A pending proposal requires a Reviewer.
+None leaves Paired work and requests for User permission unchanged.
 
-Steps start collapsed behind a completed-count row. An approved step opens its
-read-only value inline in a recessed well. Values use the shared Markdown renderer,
-including horizontally scrollable code and tables. The phone has no step editor
-or Ticket rename action. Managed artifact links keep their actual owner and use
-the existing in-app viewer.
+A proposal and its note appear inside the stage. The [Review card](../../../Review.md) shares the note and decisions.
+A reviewer-only handoff preserves unsent text for identical content. Each saved operation keeps its original proposal number.
+A file from the proposal opens with its note and decisions. Replacement or approval removes those controls.
+Other files keep their usual conversation controls.
+
+Approve keeps all later choices. Review at a later stage skips earlier reviews and sets that stage’s Reviewer.
+The last proposal takes one tap.
+Reviewer edits and approvals carry the original plan so that the server can refuse stale changes.
+Settings require a connection. The protected Outbox preserves decisions and checks their receipts.
 
 ## Focused checks
 
-`PanelsTests/TicketTests.swift` uses the existing full-ticket fixture and URLProtocol
-stub. It covers workflow ordering, approval limits, retained narrow edit payloads,
-record conflicts, recap delivery, and artifact ownership. The note-state case
-covers the new split between the scrolling proposal and pinned controls: exact
-proposal restoration and a frozen note snapshot with a newer local draft. The
-attachment case covers an approval with a file and no words: the frozen decision
-carries the file and the note's draft identity. It requires no server or browser host. Review decision tests cover protected operation
-bytes and receipts. The one-off Simulator review provides appearance and interaction
-evidence without a permanent layout test. Simulator captures do not prove physical
-haptics or live-server behavior.
+Ticket and Review decision tests use the existing fixtures and URLProtocol stubs.
+They cover stage order, reviewer transfers, stale operations, file-only decisions and edit conflicts.
+The one-off Simulator review checks layout and touch behavior.

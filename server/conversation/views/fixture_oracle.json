@@ -3,160 +3,11 @@
   "fixtures": [
     {
       "name": "owner-visible-turn-work-and-final-answer",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 7,
-            "current_turn_key": null,
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 7,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 6,
-            "latest_focus_happened_sequence": 6
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "agent_message",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 2,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 3,
-            "row_kind": "tool_call",
-            "created_at": 102,
-            "settlement_sequence": 4,
-            "changed_sequence": 4,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": "work:e3",
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 5,
-            "row_kind": "agent_message",
-            "created_at": 104,
-            "settlement_sequence": null,
-            "changed_sequence": 5,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 6,
-            "row_kind": "agent_message",
-            "created_at": 105,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"agent_message\",\"sender_label\":null,\"excerpt\":\"Final answer\",\"_owner_message_preview\":\"Final answer\"}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 7,
-            "row_kind": "turn_ended",
-            "created_at": 106,
-            "settlement_sequence": null,
-            "changed_sequence": 7,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e1",
-            "source_sequence": 1,
-            "created_at": 100,
-            "started_at_milliseconds": 100000,
-            "focus_head": 1,
-            "ending_sequence": 7,
-            "ending": "completed",
-            "ended_at": 106,
-            "full_message_count": 3,
-            "focus_message_count": 2,
-            "latest_full_message_sequence": 6,
-            "latest_focus_message_sequence": 6,
-            "tool_call_count": 1,
-            "changed_sequence": 7
-          }
-        ],
-        "groups": [
-          {
-            "conversation_id": "fixture",
-            "group_key": "work:e3",
-            "source_sequence": 3,
-            "turn_key": "turn:e1",
-            "entry_count": 1,
-            "latest_entry_sequence": 3,
-            "ending_sequence": 7,
-            "changed_sequence": 7
-          }
-        ],
-        "lookups": [
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "tool",
-            "lookup_id": "tool-a",
-            "source_sequence": 3,
-            "turn_key": "turn:e1"
-          }
-        ]
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -189,6 +40,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -271,14 +126,14 @@
               }
             }
           ],
-          "body_bytes": 323,
+          "body_bytes": 362,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -311,6 +166,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -401,7 +260,8 @@
                   "detail": "File contents",
                   "started_detail": "a.txt",
                   "capped_detail_sequence": null,
-                  "status": "completed"
+                  "status": "completed",
+                  "launches_subagent": false
                 }
               }
             },
@@ -489,7 +349,7 @@
               }
             }
           ],
-          "body_bytes": 695,
+          "body_bytes": 760,
           "older": null,
           "newer": null
         }
@@ -497,188 +357,11 @@
     },
     {
       "name": "hidden-prompt-turn-and-owner-steer",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 8,
-            "current_turn_key": null,
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 8,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 7,
-            "latest_focus_happened_sequence": 7
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "agent_message",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 2,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 3,
-            "row_kind": "prompt",
-            "created_at": 102,
-            "settlement_sequence": null,
-            "changed_sequence": 3,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 4,
-            "row_kind": "agent_message",
-            "created_at": 103,
-            "settlement_sequence": null,
-            "changed_sequence": 4,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 5,
-            "row_kind": "turn_ended",
-            "created_at": 104,
-            "settlement_sequence": null,
-            "changed_sequence": 5,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 6,
-            "row_kind": "prompt",
-            "created_at": 105,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 7,
-            "row_kind": "agent_message",
-            "created_at": 106,
-            "settlement_sequence": null,
-            "changed_sequence": 7,
-            "sender_message_id": null,
-            "turn_key": "turn:e6",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"agent_message\",\"sender_label\":null,\"excerpt\":\"Next reply\",\"_owner_message_preview\":\"Next reply\"}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 8,
-            "row_kind": "turn_ended",
-            "created_at": 107,
-            "settlement_sequence": null,
-            "changed_sequence": 8,
-            "sender_message_id": null,
-            "turn_key": "turn:e6",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e1",
-            "source_sequence": 1,
-            "created_at": 100,
-            "started_at_milliseconds": 100000,
-            "focus_head": 1,
-            "ending_sequence": 5,
-            "ending": "completed",
-            "ended_at": 104,
-            "full_message_count": 2,
-            "focus_message_count": 2,
-            "latest_full_message_sequence": 4,
-            "latest_focus_message_sequence": 4,
-            "tool_call_count": 0,
-            "changed_sequence": 5
-          },
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e6",
-            "source_sequence": 6,
-            "created_at": 105,
-            "started_at_milliseconds": 105000,
-            "focus_head": 1,
-            "ending_sequence": 8,
-            "ending": "completed",
-            "ended_at": 107,
-            "full_message_count": 1,
-            "focus_message_count": 1,
-            "latest_full_message_sequence": 7,
-            "latest_focus_message_sequence": 7,
-            "tool_call_count": 0,
-            "changed_sequence": 8
-          }
-        ],
-        "groups": [],
-        "lookups": []
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -758,6 +441,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -818,6 +505,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 105000
                 }
@@ -871,14 +562,14 @@
               }
             }
           ],
-          "body_bytes": 582,
+          "body_bytes": 660,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -911,6 +602,10 @@
                     }
                   ],
                   "sender_label": "worker",
+                  "sender": {
+                    "kind": "ticket",
+                    "id": "fixture-worker"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -989,6 +684,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -1074,6 +773,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 105000
                 }
@@ -1152,7 +855,7 @@
               }
             }
           ],
-          "body_bytes": 926,
+          "body_bytes": 1053,
           "older": null,
           "newer": null
         }
@@ -1160,175 +863,11 @@
     },
     {
       "name": "legacy-owner-and-forged-label",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 6,
-            "current_turn_key": null,
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 6,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 5,
-            "latest_focus_happened_sequence": 4
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "turn_ended",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 2,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 3,
-            "row_kind": "prompt",
-            "created_at": 102,
-            "settlement_sequence": null,
-            "changed_sequence": 3,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 4,
-            "row_kind": "turn_ended",
-            "created_at": 103,
-            "settlement_sequence": null,
-            "changed_sequence": 4,
-            "sender_message_id": null,
-            "turn_key": "turn:e3",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"turn_ended\",\"ending\":\"failed\",\"error_summary\":null,\"automatic_compaction_result\":null}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 5,
-            "row_kind": "prompt",
-            "created_at": 104,
-            "settlement_sequence": null,
-            "changed_sequence": 5,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": "{\"kind\":\"prompt\",\"sender_label\":\"owner\",\"excerpt\":\"Explicit recipient is not legacy\"}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 6,
-            "row_kind": "turn_ended",
-            "created_at": 105,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": null,
-            "turn_key": "turn:e5",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e1",
-            "source_sequence": 1,
-            "created_at": 100,
-            "started_at_milliseconds": 100000,
-            "focus_head": 1,
-            "ending_sequence": 2,
-            "ending": "completed",
-            "ended_at": 101,
-            "full_message_count": 0,
-            "focus_message_count": 0,
-            "latest_full_message_sequence": null,
-            "latest_focus_message_sequence": null,
-            "tool_call_count": 0,
-            "changed_sequence": 2
-          },
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e3",
-            "source_sequence": 3,
-            "created_at": 102,
-            "started_at_milliseconds": 102000,
-            "focus_head": 1,
-            "ending_sequence": 4,
-            "ending": "failed",
-            "ended_at": 103,
-            "full_message_count": 0,
-            "focus_message_count": 0,
-            "latest_full_message_sequence": null,
-            "latest_focus_message_sequence": null,
-            "tool_call_count": 0,
-            "changed_sequence": 4
-          },
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e5",
-            "source_sequence": 5,
-            "created_at": 104,
-            "started_at_milliseconds": 104000,
-            "focus_head": 0,
-            "ending_sequence": 6,
-            "ending": "completed",
-            "ended_at": 105,
-            "full_message_count": 0,
-            "focus_message_count": 0,
-            "latest_full_message_sequence": null,
-            "latest_focus_message_sequence": null,
-            "tool_call_count": 0,
-            "changed_sequence": 6
-          }
-        ],
-        "groups": [],
-        "lookups": []
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -1361,6 +900,7 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": null,
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -1428,14 +968,14 @@
               }
             }
           ],
-          "body_bytes": 236,
+          "body_bytes": 250,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -1468,6 +1008,7 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": null,
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -1542,6 +1083,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "ticket",
+                    "id": "fixture-worker"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -1616,6 +1161,7 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": null,
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 104000
                 }
@@ -1665,7 +1211,7 @@
               }
             }
           ],
-          "body_bytes": 731,
+          "body_bytes": 808,
           "older": null,
           "newer": null
         }
@@ -1673,171 +1219,11 @@
     },
     {
       "name": "settlement-and-reconciliation",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 7,
-            "current_turn_key": null,
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 7,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 6,
-            "latest_focus_happened_sequence": 6
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt_uncertain",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 3,
-            "sender_message_id": "same",
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 1
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "prompt_uncertain",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 4,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 1
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 3,
-            "row_kind": "prompt",
-            "created_at": 102,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": "same",
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 4,
-            "row_kind": "prompt",
-            "created_at": 103,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": null,
-            "turn_key": "turn:e3",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 5,
-            "row_kind": "prompt_refused",
-            "created_at": 104,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": "refused",
-            "turn_key": "turn:e3",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 1
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 6,
-            "row_kind": "prompt_discarded",
-            "created_at": 105,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": "refused",
-            "turn_key": "turn:e3",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"prompt_discarded\",\"sender_label\":\"owner\",\"refusal_reason\":null,\"refusal_detail_excerpt\":null}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 7,
-            "row_kind": "turn_ended",
-            "created_at": 106,
-            "settlement_sequence": null,
-            "changed_sequence": 7,
-            "sender_message_id": null,
-            "turn_key": "turn:e3",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e3",
-            "source_sequence": 3,
-            "created_at": 102,
-            "started_at_milliseconds": 102000,
-            "focus_head": 1,
-            "ending_sequence": 7,
-            "ending": "completed",
-            "ended_at": 106,
-            "full_message_count": 0,
-            "focus_message_count": 0,
-            "latest_full_message_sequence": null,
-            "latest_focus_message_sequence": null,
-            "tool_call_count": 0,
-            "changed_sequence": 7
-          }
-        ],
-        "groups": [],
-        "lookups": [
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "sender_message",
-            "lookup_id": "refused",
-            "source_sequence": 6,
-            "turn_key": "turn:e3"
-          },
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "sender_message",
-            "lookup_id": "same",
-            "source_sequence": 3,
-            "turn_key": null
-          }
-        ]
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -1870,6 +1256,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -1919,6 +1309,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 103000
                 }
@@ -1949,19 +1343,23 @@
                       "text": "Discarded"
                     }
                   ],
-                  "sender_label": "owner"
+                  "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  }
                 }
               }
             }
           ],
-          "body_bytes": 384,
+          "body_bytes": 501,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -1994,6 +1392,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 102000
                 }
@@ -2043,6 +1445,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 103000
                 }
@@ -2073,7 +1479,11 @@
                       "text": "Discarded"
                     }
                   ],
-                  "sender_label": "owner"
+                  "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  }
                 }
               }
             },
@@ -2103,7 +1513,7 @@
               }
             }
           ],
-          "body_bytes": 482,
+          "body_bytes": 599,
           "older": null,
           "newer": null
         }
@@ -2111,141 +1521,11 @@
     },
     {
       "name": "asks-answer-and-turn-expiry",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 8,
-            "current_turn_key": null,
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 8,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 8,
-            "latest_focus_happened_sequence": 8
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "permission_ask",
-            "created_at": 101,
-            "settlement_sequence": 3,
-            "changed_sequence": 3,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": "Continue?",
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 4,
-            "row_kind": "user_input",
-            "created_at": 103,
-            "settlement_sequence": 5,
-            "changed_sequence": 5,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 6,
-            "row_kind": "permission_ask",
-            "created_at": 105,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": "Other?",
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 7,
-            "row_kind": "user_input",
-            "created_at": 106,
-            "settlement_sequence": null,
-            "changed_sequence": 7,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 8,
-            "row_kind": "turn_ended",
-            "created_at": 107,
-            "settlement_sequence": null,
-            "changed_sequence": 8,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"turn_ended\",\"ending\":\"interrupted\",\"error_summary\":null,\"automatic_compaction_result\":null}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e1",
-            "source_sequence": 1,
-            "created_at": 100,
-            "started_at_milliseconds": 100000,
-            "focus_head": 1,
-            "ending_sequence": 8,
-            "ending": "interrupted",
-            "ended_at": 107,
-            "full_message_count": 0,
-            "focus_message_count": 0,
-            "latest_full_message_sequence": null,
-            "latest_focus_message_sequence": null,
-            "tool_call_count": 0,
-            "changed_sequence": 8
-          }
-        ],
-        "groups": [],
-        "lookups": []
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2278,6 +1558,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -2323,6 +1607,7 @@
                   "ask_id": "ask-a",
                   "title": "Continue?",
                   "detail": null,
+                  "reason": null,
                   "options": [
                     {
                       "option_id": "yes",
@@ -2332,8 +1617,7 @@
                   ],
                   "state": "answered",
                   "dead_reason": null,
-                  "answered_option_label": "Yes",
-                  "reason": null
+                  "answered_option_label": "Yes"
                 }
               }
             },
@@ -2408,11 +1692,11 @@
                   "ask_id": "ask-b",
                   "title": "Other?",
                   "detail": "Detail",
+                  "reason": null,
                   "options": [],
                   "state": "dead",
                   "dead_reason": "turn_ended",
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -2470,14 +1754,14 @@
               }
             }
           ],
-          "body_bytes": 1090,
+          "body_bytes": 1129,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2510,6 +1794,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -2555,6 +1843,7 @@
                   "ask_id": "ask-a",
                   "title": "Continue?",
                   "detail": null,
+                  "reason": null,
                   "options": [
                     {
                       "option_id": "yes",
@@ -2564,8 +1853,7 @@
                   ],
                   "state": "answered",
                   "dead_reason": null,
-                  "answered_option_label": "Yes",
-                  "reason": null
+                  "answered_option_label": "Yes"
                 }
               }
             },
@@ -2640,11 +1928,11 @@
                   "ask_id": "ask-b",
                   "title": "Other?",
                   "detail": "Detail",
+                  "reason": null,
                   "options": [],
                   "state": "dead",
                   "dead_reason": "turn_ended",
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -2702,7 +1990,7 @@
               }
             }
           ],
-          "body_bytes": 1090,
+          "body_bytes": 1129,
           "older": null,
           "newer": null
         }
@@ -2710,96 +1998,11 @@
     },
     {
       "name": "failed-input-without-request-and-retired-missing-reply",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 4,
-            "current_turn_key": null,
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 4,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 4,
-            "latest_focus_happened_sequence": 4
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "user_input",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 2,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 4,
-            "row_kind": "turn_ended",
-            "created_at": 103,
-            "settlement_sequence": null,
-            "changed_sequence": 4,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"turn_ended\",\"ending\":\"failed\",\"error_summary\":\"Failed work\",\"automatic_compaction_result\":null}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e1",
-            "source_sequence": 1,
-            "created_at": 100,
-            "started_at_milliseconds": 100000,
-            "focus_head": 1,
-            "ending_sequence": 4,
-            "ending": "failed",
-            "ended_at": 103,
-            "full_message_count": 0,
-            "focus_message_count": 0,
-            "latest_full_message_sequence": null,
-            "latest_focus_message_sequence": null,
-            "tool_call_count": 0,
-            "changed_sequence": 4
-          }
-        ],
-        "groups": [],
-        "lookups": []
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -2832,6 +2035,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -2909,14 +2116,14 @@
               }
             }
           ],
-          "body_bytes": 391,
+          "body_bytes": 430,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -2949,6 +2156,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -3026,7 +2237,7 @@
               }
             }
           ],
-          "body_bytes": 391,
+          "body_bytes": 430,
           "older": null,
           "newer": null
         }
@@ -3034,126 +2245,11 @@
     },
     {
       "name": "stopped-without-ending",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 4,
-            "current_turn_key": "turn:e1",
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 1,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 4,
-            "latest_focus_happened_sequence": 4
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "permission_ask",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 2,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": "Permission",
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 3,
-            "row_kind": "user_input",
-            "created_at": 102,
-            "settlement_sequence": null,
-            "changed_sequence": 3,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 4,
-            "row_kind": "agent_message",
-            "created_at": 103,
-            "settlement_sequence": null,
-            "changed_sequence": 4,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"agent_message\",\"sender_label\":null,\"excerpt\":\"Before stop\",\"_owner_message_preview\":\"Before stop\"}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e1",
-            "source_sequence": 1,
-            "created_at": 100,
-            "started_at_milliseconds": 100000,
-            "focus_head": 1,
-            "ending_sequence": null,
-            "ending": null,
-            "ended_at": null,
-            "full_message_count": 1,
-            "focus_message_count": 1,
-            "latest_full_message_sequence": 4,
-            "latest_focus_message_sequence": 4,
-            "tool_call_count": 0,
-            "changed_sequence": 4
-          }
-        ],
-        "groups": [],
-        "lookups": [
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "permission",
-            "lookup_id": "pending",
-            "source_sequence": 2,
-            "turn_key": "turn:e1"
-          },
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "user_input",
-            "lookup_id": "pending-input",
-            "source_sequence": 3,
-            "turn_key": "turn:e1"
-          }
-        ]
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -3186,6 +2282,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -3231,11 +2331,11 @@
                   "ask_id": "pending",
                   "title": "Permission",
                   "detail": null,
+                  "reason": null,
                   "options": [],
                   "state": "dead",
                   "dead_reason": "no_ending_recorded",
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -3297,14 +2397,14 @@
               }
             }
           ],
-          "body_bytes": 561,
+          "body_bytes": 600,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -3337,6 +2437,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -3382,11 +2486,11 @@
                   "ask_id": "pending",
                   "title": "Permission",
                   "detail": null,
+                  "reason": null,
                   "options": [],
                   "state": "dead",
                   "dead_reason": "no_ending_recorded",
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -3448,7 +2552,7 @@
               }
             }
           ],
-          "body_bytes": 561,
+          "body_bytes": 600,
           "older": null,
           "newer": null
         }
@@ -3456,269 +2560,11 @@
     },
     {
       "name": "tool-orphans-plan-and-work-run-boundaries",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 13,
-            "current_turn_key": null,
-            "current_group_key": null,
-            "plan_sequence": 4,
-            "segment_start_sequence": 13,
-            "plan_summary": "{\"total_count\": 2, \"completed_count\": 1, \"current_position\": 2, \"current_text_excerpt\": \"B\", \"has_unfinished_entry\": true}",
-            "plan_body_bytes": 83,
-            "latest_full_happened_sequence": 12,
-            "latest_focus_happened_sequence": 12
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "tool_call",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": "work:e1",
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "prompt",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 2,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 3,
-            "row_kind": "tool_call",
-            "created_at": 102,
-            "settlement_sequence": 9,
-            "changed_sequence": 9,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": "work:e3",
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 5,
-            "row_kind": "token_usage",
-            "created_at": 104,
-            "settlement_sequence": null,
-            "changed_sequence": 5,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 6,
-            "row_kind": "tool_call",
-            "created_at": 105,
-            "settlement_sequence": null,
-            "changed_sequence": 6,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": "work:e3",
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 7,
-            "row_kind": "agent_message",
-            "created_at": 106,
-            "settlement_sequence": null,
-            "changed_sequence": 7,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 8,
-            "row_kind": "tool_call",
-            "created_at": 107,
-            "settlement_sequence": null,
-            "changed_sequence": 8,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": "work:e8",
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 10,
-            "row_kind": "context_compacted",
-            "created_at": 109,
-            "settlement_sequence": null,
-            "changed_sequence": 10,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 11,
-            "row_kind": "model_changed",
-            "created_at": 110,
-            "settlement_sequence": null,
-            "changed_sequence": 11,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 12,
-            "row_kind": "agent_message",
-            "created_at": 111,
-            "settlement_sequence": null,
-            "changed_sequence": 12,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"agent_message\",\"sender_label\":null,\"excerpt\":\"Answer\",\"_owner_message_preview\":\"Answer\"}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 13,
-            "row_kind": "turn_ended",
-            "created_at": 112,
-            "settlement_sequence": null,
-            "changed_sequence": 13,
-            "sender_message_id": null,
-            "turn_key": "turn:e2",
-            "work_group_key": null,
-            "focus_visible": 0,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e2",
-            "source_sequence": 2,
-            "created_at": 101,
-            "started_at_milliseconds": 101000,
-            "focus_head": 1,
-            "ending_sequence": 13,
-            "ending": "completed",
-            "ended_at": 112,
-            "full_message_count": 2,
-            "focus_message_count": 1,
-            "latest_full_message_sequence": 12,
-            "latest_focus_message_sequence": 12,
-            "tool_call_count": 3,
-            "changed_sequence": 13
-          }
-        ],
-        "groups": [
-          {
-            "conversation_id": "fixture",
-            "group_key": "work:e1",
-            "source_sequence": 1,
-            "turn_key": null,
-            "entry_count": 1,
-            "latest_entry_sequence": 1,
-            "ending_sequence": null,
-            "changed_sequence": 1
-          },
-          {
-            "conversation_id": "fixture",
-            "group_key": "work:e3",
-            "source_sequence": 3,
-            "turn_key": "turn:e2",
-            "entry_count": 2,
-            "latest_entry_sequence": 6,
-            "ending_sequence": 13,
-            "changed_sequence": 13
-          },
-          {
-            "conversation_id": "fixture",
-            "group_key": "work:e8",
-            "source_sequence": 8,
-            "turn_key": "turn:e2",
-            "entry_count": 1,
-            "latest_entry_sequence": 8,
-            "ending_sequence": 13,
-            "changed_sequence": 13
-          }
-        ],
-        "lookups": [
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "tool",
-            "lookup_id": "one",
-            "source_sequence": 3,
-            "turn_key": "turn:e2"
-          },
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "tool",
-            "lookup_id": "three",
-            "source_sequence": 8,
-            "turn_key": "turn:e2"
-          },
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "tool",
-            "lookup_id": "two",
-            "source_sequence": 6,
-            "turn_key": "turn:e2"
-          }
-        ]
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -3751,6 +2597,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 101000
                 }
@@ -3804,14 +2654,14 @@
               }
             }
           ],
-          "body_bytes": 219,
+          "body_bytes": 258,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -3856,7 +2706,8 @@
                   "detail": "No start",
                   "started_detail": null,
                   "capped_detail_sequence": null,
-                  "status": "failed"
+                  "status": "failed",
+                  "launches_subagent": false
                 }
               }
             },
@@ -3886,6 +2737,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 101000
                 }
@@ -4024,7 +2879,8 @@
                   "detail": null,
                   "started_detail": null,
                   "capped_detail_sequence": null,
-                  "status": "running"
+                  "status": "running",
+                  "launches_subagent": false
                 }
               }
             },
@@ -4129,7 +2985,7 @@
               }
             }
           ],
-          "body_bytes": 948,
+          "body_bytes": 1039,
           "older": null,
           "newer": null
         }
@@ -4137,111 +2993,11 @@
     },
     {
       "name": "simultaneous-pending-permission-and-input",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 3,
-            "current_turn_key": "turn:e1",
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 1,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 1,
-            "latest_focus_happened_sequence": 1
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"prompt\",\"sender_label\":\"owner\",\"excerpt\":\"Work\"}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "permission_ask",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 2,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": "Continue?",
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 3,
-            "row_kind": "user_input",
-            "created_at": 102,
-            "settlement_sequence": null,
-            "changed_sequence": 3,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e1",
-            "source_sequence": 1,
-            "created_at": 100,
-            "started_at_milliseconds": 100000,
-            "focus_head": 1,
-            "ending_sequence": null,
-            "ending": null,
-            "ended_at": null,
-            "full_message_count": 0,
-            "focus_message_count": 0,
-            "latest_full_message_sequence": null,
-            "latest_focus_message_sequence": null,
-            "tool_call_count": 0,
-            "changed_sequence": 1
-          }
-        ],
-        "groups": [],
-        "lookups": [
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "permission",
-            "lookup_id": "permission",
-            "source_sequence": 2,
-            "turn_key": "turn:e1"
-          },
-          {
-            "conversation_id": "fixture",
-            "lookup_kind": "user_input",
-            "lookup_id": "question",
-            "source_sequence": 3,
-            "turn_key": "turn:e1"
-          }
-        ]
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -4274,6 +3030,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -4319,11 +3079,11 @@
                   "ask_id": "permission",
                   "title": "Continue?",
                   "detail": null,
+                  "reason": null,
                   "options": [],
                   "state": "live",
                   "dead_reason": null,
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -4356,14 +3116,14 @@
               }
             }
           ],
-          "body_bytes": 435,
+          "body_bytes": 474,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -4396,6 +3156,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -4441,11 +3205,11 @@
                   "ask_id": "permission",
                   "title": "Continue?",
                   "detail": null,
+                  "reason": null,
                   "options": [],
                   "state": "live",
                   "dead_reason": null,
-                  "answered_option_label": null,
-                  "reason": null
+                  "answered_option_label": null
                 }
               }
             },
@@ -4478,7 +3242,7 @@
               }
             }
           ],
-          "body_bytes": 435,
+          "body_bytes": 474,
           "older": null,
           "newer": null
         }
@@ -4486,111 +3250,11 @@
     },
     {
       "name": "running-multiple-owner-messages-and-time-skew",
-      "projection": {
-        "state": [
-          {
-            "conversation_id": "fixture",
-            "projection_version": 6,
-            "through_sequence": 4,
-            "current_turn_key": "turn:e1",
-            "current_group_key": null,
-            "plan_sequence": null,
-            "segment_start_sequence": 1,
-            "plan_summary": null,
-            "plan_body_bytes": 0,
-            "latest_full_happened_sequence": 4,
-            "latest_focus_happened_sequence": 4
-          }
-        ],
-        "rows": [
-          {
-            "conversation_id": "fixture",
-            "sequence": 1,
-            "row_kind": "prompt",
-            "created_at": 100,
-            "settlement_sequence": null,
-            "changed_sequence": 1,
-            "sender_message_id": null,
-            "turn_key": null,
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 2,
-            "row_kind": "agent_message",
-            "created_at": 101,
-            "settlement_sequence": null,
-            "changed_sequence": 2,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": null,
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 3,
-            "row_kind": "agent_message",
-            "created_at": 102,
-            "settlement_sequence": null,
-            "changed_sequence": 3,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"agent_message\",\"sender_label\":null,\"excerpt\":\"Second\",\"_owner_message_preview\":\"Second\"}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          },
-          {
-            "conversation_id": "fixture",
-            "sequence": 4,
-            "row_kind": "prompt",
-            "created_at": 103,
-            "settlement_sequence": null,
-            "changed_sequence": 4,
-            "sender_message_id": null,
-            "turn_key": "turn:e1",
-            "work_group_key": null,
-            "focus_visible": 1,
-            "rest_summary": "{\"kind\":\"prompt\",\"sender_label\":\"owner\",\"excerpt\":\"Steer\"}",
-            "permission_title_excerpt": null,
-            "removed": 0
-          }
-        ],
-        "turns": [
-          {
-            "conversation_id": "fixture",
-            "turn_key": "turn:e1",
-            "source_sequence": 1,
-            "created_at": 100,
-            "started_at_milliseconds": 100000,
-            "focus_head": 1,
-            "ending_sequence": null,
-            "ending": null,
-            "ended_at": null,
-            "full_message_count": 2,
-            "focus_message_count": 2,
-            "latest_full_message_sequence": 3,
-            "latest_focus_message_sequence": 3,
-            "tool_call_count": 0,
-            "changed_sequence": 3
-          }
-        ],
-        "groups": [],
-        "lookups": []
-      },
       "pages": {
         "focus": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "focus",
           "scope": {
             "kind": "timeline",
@@ -4623,6 +3287,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -4730,20 +3398,24 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 0
                 }
               }
             }
           ],
-          "body_bytes": 432,
+          "body_bytes": 510,
           "older": null,
           "newer": null
         },
         "full": {
           "conversation_id": "fixture",
           "protocol_version": 1,
-          "projection_version": 6,
+          "projection_version": 9,
           "lens": "full",
           "scope": {
             "kind": "timeline",
@@ -4776,6 +3448,10 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "queue",
                   "sent_at_unix_milliseconds": 100000
                 }
@@ -4883,13 +3559,17 @@
                     }
                   ],
                   "sender_label": "owner",
+                  "sender": {
+                    "kind": "owner",
+                    "id": "owner"
+                  },
                   "mode": "steer",
                   "sent_at_unix_milliseconds": 0
                 }
               }
             }
           ],
-          "body_bytes": 432,
+          "body_bytes": 510,
           "older": null,
           "newer": null
         }

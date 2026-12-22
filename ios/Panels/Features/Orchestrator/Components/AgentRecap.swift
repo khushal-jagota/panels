@@ -5,6 +5,7 @@ struct AgentRecap: View {
     let recap: String
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
@@ -29,7 +30,7 @@ struct AgentRecap: View {
                         .clipped()
                     if fullHeight > clampedHeight + 1 || expanded {
                         Button(expanded ? "Show less" : "Show more") {
-                            withAnimation(reduceMotion ? nil : PanelsTheme.Motion.disclosure) { expanded.toggle() }
+                            withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { expanded.toggle() }
                         }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                             .frame(minHeight: 44, alignment: .leading).accessibilityIdentifier("recap-disclosure")
                     }
@@ -39,7 +40,7 @@ struct AgentRecap: View {
     }
 
     private func recapText(lineLimit: Int? = nil) -> some View {
-        PanelsSelectableText((try? AttributedString(markdown: recap, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(recap),
+        PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
                              font: .preferredFont(forTextStyle: .body), color: UIColor(PanelsTheme.muted), lineSpacing: PanelsTheme.Space.xs, lineLimit: lineLimit)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

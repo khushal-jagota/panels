@@ -1,3 +1,4 @@
+import { linkLabels } from '../markdownLinks';
 import type { ChartBlock, ChartSeries, MeasureValue, HeadlineStatus, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../pageKit/contracts';
 import type { LineChartDatum } from './components/line-chart-integrated';
 
@@ -68,6 +69,47 @@ export function hasCountAxis(block: ChartBlock, projection?: ChartProjection, ra
   const field = binding.metric.field, selected = categoryRange(projection, range);
   const results = projection.dataset_results.filter(item => item.dataset_id === binding.dataset_id && selected && item.date >= selected.first_date && item.date <= selected.last_date);
   return results.length > 0 && results.every(item => item.output.fields.find(item => item.name === field)?.kind === 'count');
+}
+
+/** The readings a chart draws, without its target. */
+export function chartReadings(data: LineChartDatum[]): number[] {
+  return data.flatMap(datum => Object.entries(datum.values).flatMap(([key, reading]) => key !== 'target' && reading !== undefined ? [reading] : []));
+}
+
+/** Whole-number ticks: for a count field, or when every reading on show is a whole number. */
+export function hasWholeAxis(block: ChartBlock, data: LineChartDatum[], projection?: ChartProjection, range = 'all'): boolean {
+  const readings = chartReadings(data);
+  return hasCountAxis(block, projection, range) || (readings.length > 0 && readings.every(Number.isInteger));
+}
+
+/** What a measure chart's headline number is: the latest day ("Today so far" or its date), or the total of a summed chart. */
+export function measureHeadlineLabel(block: ChartBlock, headline: Pick<ChartHeadline, 'value' | 'label'>, today?: string): string | undefined {
+  if (!block.measure_id || headline.value === undefined) return undefined;
+  if (block.aggregate === 'sum' && headline.label === undefined) return 'Total';
+  if (!headline.label) return undefined;
+  if (headline.label === today) return 'Today so far';
+  const day = new Date(headline.label + 'T12:00:00Z');
+  return Number.isNaN(day.getTime()) ? headline.label : day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+/**
+ * The two ends of an empty chart's frame: where its range starts, at the left, and where it ends,
+ * at the right. A measure's Week and Month end today; its All time has no start until it has a
+ * reading, so it shows only today. A dataset chart's range names both ends.
+ */
+export function frameDays(block: ChartBlock, data: LineChartDatum[], projection: ChartProjection | undefined, range: string, today?: string): LineChartDatum[] {
+  const day = (date: string, position: number): LineChartDatum => ({ key: date, label: date, position, values: {},
+    axisLabel: /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : date });
+  const selected = categoryRange(projection, range);
+  let first = selected?.first_date ?? data[0]?.axisLabel ?? data[0]?.key, last = selected?.last_date ?? data.at(-1)?.axisLabel ?? data.at(-1)?.key;
+  if (block.measure_id && !selected) {
+    last = today ?? data.at(-1)?.key;
+    const back = range === 'week' ? 6 : range === 'month' ? 29 : undefined;
+    if (last && back !== undefined) { const start = new Date(last + 'T12:00:00Z'); start.setUTCDate(start.getUTCDate() - back); first = start.toISOString().slice(0, 10); }
+    else first = data[0]?.key ?? last;
+  }
+  if (!last) return [];
+  return first && first !== last ? [day(first, 0), day(last, 1)] : [day(last, 1)];
 }
 
 /** A saved range a charts read can name. Anything else is no choice. */
@@ -143,7 +185,7 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     for (const series of selected.series) for (const point of series.points) {
       const datum = points.get(point.key) ?? {
         key: point.key,
-        ...(selected.axis === 'date' && point.date ? periodLabels(selected.id, point.date) : { label: point.label, axisLabel: point.label }),
+        ...(selected.axis === 'date' && point.date ? periodLabels(selected.id, point.date) : { label: linkLabels(point.label), axisLabel: linkLabels(point.label) }),
         values: { ...empty },
       };
       datum.values[series.key] = categoryNumber(point.actual);
@@ -190,7 +232,7 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
   } else {
     const points = new Map<string, LineChartDatum>();
     selected.forEach((series, index) => series.points.forEach(p => {
-      const d = points.get(p.label) ?? { key: p.label, label: p.axis ?? p.label, axisLabel: p.axis ?? p.label, values: {} };
+      const d = points.get(p.label) ?? { key: p.label, label: linkLabels(p.axis ?? p.label), axisLabel: linkLabels(p.axis ?? p.label), values: {} };
       d.values[seriesKey(series, index)] = p.value ?? undefined;
       points.set(p.label, d);
     }));
@@ -243,7 +285,7 @@ export function compositionTotal(data: LineChartDatum[], reading: LineChartDatum
 
 /** Whole-percent summaries preserve the total and put the largest category first. */
 export function allocationSummary(series: ChartSeries[], reading: LineChartDatum | undefined, summary?: CategoryChartSummary): string {
-  const values = series.map((item, index) => ({ name: item.name, index, value: reading?.values[seriesKey(item, index)] }));
+  const values = series.map((item, index) => ({ name: linkLabels(item.name), index, value: reading?.values[seriesKey(item, index)] }));
   if (values.some(item => item.value === undefined)) return summary ? 'Some category readings are unavailable' : 'Current reading unavailable';
   const total = summary ? categoryNumber(summary.actual) : values.reduce((sum, item) => sum + item.value!, 0);
   if (total === undefined) return 'Current reading unavailable';

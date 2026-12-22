@@ -108,7 +108,7 @@ test('ticket_cannot_hold_or_decide_its_own_ceiling', () => {
     t = park(db, OWNER),
     self = worker(t.id);
   expect(() => accept_at_writer(db, t, self, now)).toThrow(
-    "ceiling holder must be the user or the Ticket's direct manager",
+    "The Reviewer must be the User or the Ticket's direct supervisor (a Manager or The Boss).",
   );
   expect(() =>
     db.read((sql) =>
@@ -173,6 +173,7 @@ test('the_holder_moves_while_a_proposal_is_parked', () => {
   const handed = edit(db, t, { ceiling_holder: OWNER }, CHIEF, 12);
   expect(handed.ceiling_holder).toEqual(OWNER);
   expect(handed.ceiling).toBe(t.ceiling);
+  expect(handed.proposal_id).toBe(t.proposal_id + 1);
   expect(handed.pending_proposal).toEqual(t.pending_proposal);
 });
 test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
@@ -212,6 +213,7 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
     const moved = read(db, t.id);
     expect(moved.ceiling_holder).toEqual(OWNER);
     expect(moved.pending_proposal).toEqual(t.pending_proposal);
+    expect(moved.proposal_id).toBe(t.proposal_id + 1);
     expect(moved.updated_at).toBe(30);
     expect(moved.ceiling).toBe(t.ceiling);
     expect(
@@ -224,6 +226,8 @@ test('a_move_puts_a_stranded_proposal_back_in_the_user_review', () => {
     ).toBe(1);
     expect(review(db)).toEqual([t.id]);
     expect(guidanceDigest(db, t.id)).toBe(before);
+    // The owner keeps the review on the return trip.
+    expect(edit(db, moved, { manager_id: t.manager_id }).proposal_id).toBe(moved.proposal_id);
   }
 });
 test('a_backlogged_ticket_is_excluded_from_the_review_queue', () => {
@@ -246,7 +250,7 @@ test('invalid_holder_edits_refuse_before_or_after_a_manager_move', () => {
     { ceiling_holder: { kind: 'manager' as const, id: joined } },
     { manager_id: joined, ceiling_holder: t.ceiling_holder },
   ]) {
-    expect(() => edit(db, t, e, OWNER, 30)).toThrow('must be the user or');
+    expect(() => edit(db, t, e, OWNER, 30)).toThrow('must be the User or');
     expect(dump(db)).toEqual(before);
   }
 });
@@ -256,7 +260,10 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
       t = park(db, OWNER),
       stranger: Principal = { kind: 'manager', id: manager(db, 'Unrelated Manager') };
     db.write((tx) =>
-      tx.run('UPDATE tickets SET ceiling_holder=? WHERE id=?', [JSON.stringify(stranger), t.id]),
+      tx.run(
+        "UPDATE tickets SET ceiling_holder=?,stage_reviewers=json_set(stage_reviewers,'$.needs_what_changes',json(?)) WHERE id=?",
+        [JSON.stringify(stranger), JSON.stringify(stranger), t.id],
+      ),
     );
     const historical = read(db, t.id);
     expect(historical.ceiling_holder).toEqual(stranger);
@@ -268,7 +275,7 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
     );
     const before = dump(db);
     expect(() => edit(db, t, { ceiling_holder: stranger }, OWNER, 22)).toThrow(
-      'must be the user or',
+      'must be the User or',
     );
     expect(dump(db)).toEqual(before);
     const repaired =
@@ -283,20 +290,14 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
     expect(repaired.ceiling_holder).toEqual(OWNER);
   }
 });
-test('declared_ticket_authority_never_admits_a_review_holder', () => {
+test('a Worker cannot decide another Ticket or hold a review', () => {
   const db = fixture(),
     reviewer = park(db, OWNER),
     holder = worker(reviewer.id),
-    target = park(db, OWNER, 20); // Python replaces chain_facts. Inject the same declaration at the pure-rule seam.
-  const targetScope = { kind: 'ticket' as const, id: target.id };
-  expect(
-    db.read((sql) =>
-      authority.standsAbove(holder, targetScope, {
-        ...authority.chainFacts(sql, holder, targetScope),
-        callerDeclaredTargets: [{ kind: 'ticket', id: '*' }],
-      }),
-    ),
-  ).toBe(true);
+    target = park(db, OWNER, 20);
+  expect(db.read((sql) => authority.isAbove(sql, holder, { kind: 'ticket', id: target.id }))).toBe(
+    false,
+  );
   const before = dump(db);
   for (const operation of ['create', 'edit', 'accept']) {
     expect(() => {
@@ -310,11 +311,11 @@ test('declared_ticket_authority_never_admits_a_review_holder', () => {
         });
       else if (operation === 'edit') edit(db, target, { ceiling_holder: holder }, OWNER, 30);
       else accept_at_writer(db, target, holder, 30);
-    }).toThrow('must be the user or');
+    }).toThrow('must be the User or');
     expect(dump(db)).toEqual(before);
   }
 });
-test('implicit_creator_holder_is_validated_against_assignment', () => {
+test('creation checks the default holder and limits Worker handoffs to the current supervisor or Chief', () => {
   const db = fixture(),
     id = manager(db, 'Direct Manager'),
     m: Principal = { kind: 'manager', id },
@@ -330,17 +331,19 @@ test('implicit_creator_holder_is_validated_against_assignment', () => {
         title: 'Invalid implicit holder',
         brief: 'Kickoff',
         principal: creator,
+        stated_ceiling: 'needs_what_changes',
         manager_id: assignment,
         now: 30,
         settle_kickoff: false,
       }),
-    ).toThrow('must be the user or');
+    ).toThrow('Set ceiling_holder');
     expect(dump(db)).toEqual(before);
   }
   const t = create(db, {
     title: 'Chief delegates to Manager',
     brief: 'Kickoff',
     principal: CHIEF,
+    stated_ceiling: 'needs_what_changes',
     manager_id: id,
     stated_holder: m,
     now: 31,
@@ -348,4 +351,24 @@ test('implicit_creator_holder_is_validated_against_assignment', () => {
   });
   expect(t.manager_id).toBe(id);
   expect(t.ceiling_holder).toEqual(m);
+
+  // The holder alone cannot tell whether the creator works under this Manager.
+  const handoff = { principal: worker(t.id), manager_id: id, settle_kickoff: false };
+  for (const stated_holder of [m, OWNER]) {
+    const child = create(db, { ...handoff, stated_holder, stated_ceiling: 'brief' });
+    expect(child.ceiling_holder).toEqual(stated_holder);
+    // No automatic step is due, but a message can also start a turn.
+    const contact = () =>
+      db.read((sql) => data.refuse_message_the_ticket_would_drop(sql, child.id, handoff.principal));
+    expect(contact).toThrow('decision on the Brief');
+    accept(db, child, 'brief');
+    expect(contact).not.toThrow();
+    expect(
+      db.read((sql) => authority.isAbove(sql, handoff.principal, { kind: 'ticket', id: child.id })),
+    ).toBe(false);
+  }
+  const other = manager(db, 'Other Manager');
+  expect(() => create(db, { ...handoff, manager_id: other, stated_holder: OWNER })).toThrow(
+    'own Manager',
+  );
 });

@@ -4,6 +4,9 @@ import SwiftUI
 
 @MainActor @Observable final class AppStore {
     var baseURL: URL
+#if canImport(UIKit)
+    let chatPreviews = ChatPreviews()
+#endif
     private let session: URLSession
     /// The one live socket of the selected server. `configure` replaces it with the address.
     @ObservationIgnored private var live: LiveSocket
@@ -11,13 +14,15 @@ import SwiftUI
     @ObservationIgnored lazy var resources = ResourceOwner(api: client)
     /// Unfinished page edits survive route pop/reentry for this app session only.
     let pageEdits = PageSessionRoute()
+    var restartingWorkers: Set<String> = []
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
+    private(set) var homeCompatibility: HomeCompatibility
     var contentCovered: Bool {
-        serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) ||
+        serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) || homeCompatibility.requiresUpdate ||
             updateActions.cover(updateStatus, connected: updateConnected) != nil
     }
-    var client: APIClient { APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, live: live) }
+    var client: APIClient { APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, live: live, homeCompatibility: homeCompatibility) }
     /// Workspace rows from the last view that carried the rail windows. A scope
     /// without them, such as Review alone, keeps the last coherent Workspace.
     var managers: [ManagerSummary] = []
@@ -47,12 +52,23 @@ import SwiftUI
     /// time for a view restored at launch.
     private(set) var viewFreshAt: Date?
     var counts: ViewCounts?
+    /// The Settings page's tab. The store holds it, so the tab lasts while the page is away.
+    /// A server switch returns it to Config.
+    var settingsTab = AppStore.firstSettingsTab
+    static let firstSettingsTab = "Config"
+    /// Workers running now, from the navigation stream's global counts. Nil unless the stream
+    /// is following changes: a count saved with the checkpoint is not shown as current.
+    var runningWorkerCount: Int? { connection == "Following changes" ? counts?.runningConversations : nil }
     /// The last admitted view; screens read window paging facts from it.
     private(set) var view: ViewSnapshot?
     var executorHealth: ExecutorHealth? { healthResource.value }
     var updateStatus: PanelsUpdateStatus? { updateResource.value }
     var updateFailure: ServerReadFailure? { updateResource.failure }
-    var updateConnected: Bool { connection == "Following changes" && updateFailure == nil }
+    var updateConnected: Bool {
+        // Update status is unversioned. A blocked phone uses that answer while the socket is closed.
+        updateFailure == nil && (connection == "Following changes" ||
+            (homeCompatibility.requiresUpdate && updateStatus != nil))
+    }
     var errors: [String: ServerReadFailure] = [:]
     var serverUnreachable: Bool {
         errors.values.contains { $0.isServerUnreachable } || chiefResource.failure?.isServerUnreachable == true ||
@@ -102,10 +118,12 @@ import SwiftUI
 
     init(baseURL: URL, session: URLSession = .shared, serverConnection: ServerConnection? = nil, liveTransport: (any LiveSocketTransport)? = nil) {
         let connection = serverConnection ?? ServerConnection(server: baseURL)
+        let homeCompatibility = HomeCompatibility()
+        self.homeCompatibility = homeCompatibility
         self.session = session
         self.serverConnection = connection
         self.liveTransport = liveTransport
-        self.live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: connection), transport: liveTransport)
+        self.live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: connection, homeCompatibility: homeCompatibility), transport: liveTransport)
         self.baseURL = baseURL
         restore()
     }
@@ -128,17 +146,22 @@ import SwiftUI
     }
 
     func configure(baseURL: URL) {
+#if canImport(UIKit)
+        chatPreviews.reset()
+#endif
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast
         self.baseURL = baseURL
         serverConnection.configure(server: baseURL)
-        live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection), transport: liveTransport)
+        homeCompatibility = HomeCompatibility()
+        live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
         updateActions.reset()
         resources.configure(api: client)
         SettingsServerAddress.save(baseURL)
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
+        settingsTab = AppStore.firstSettingsTab
         errors = [:]
         updateScope(opening: false)
         restore()
@@ -332,6 +355,20 @@ import SwiftUI
 
     func ticketStamp(_ id: String) -> String? { recordStamps[RecordKey(kind: "ticket", id: id)] }
 
+    /// Check facts that arrived while an approval prepared on this phone. An
+    /// offline or partial view can still use the exact saved proposal.
+    func permitsApproval(server: String, ticket: TicketDetail, proposal: TicketProposal) -> Bool {
+        guard LocalStore.server(baseURL) == server else { return false }
+        guard let view, let presentation else { return true }
+        let item = ReviewItem(reviewItemType: "proposal", ticketId: ticket.id, field: proposal.field,
+            title: ticket.title, waitingSince: proposal.createdAt, proposalID: proposal.proposalID)
+        return presentation.proposalWaits(item, in: view) != false &&
+            !view.content.records.contains { record in
+                guard case let .ticket(id, row) = record, id == ticket.id, let holder = row.ceilingHolder else { return false }
+                return row.stage != ticket.stage || holder.kind != ticket.ceilingHolder.kind || holder.id != ticket.ceilingHolder.id
+            }
+    }
+
     /// An orchestrator page: its record, and its children window's members and total.
     func managerStamp(_ id: String) -> String? { ownerStamp(RecordKey(kind: "manager", id: id), children: .manager(id)) }
 
@@ -355,8 +392,10 @@ import SwiftUI
             var row = row
             // The view's group is the server's latest decision, with or without a conversation.
             if let group = live.group { row.group = group }
-            guard let signal = live.signal.conversationSignal else { return row }
-            row.conversationSignal = signal
+            row.stage = live.stage
+            row.awaitingApproval = live.awaitingApproval
+            row.awaitingAgentApproval = live.awaitingAgentApproval
+            if let signal = live.signal.conversationSignal { row.conversationSignal = signal }
             if let state = live.agentState { row.agentState = state }
             return row
         }

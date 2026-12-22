@@ -1,4 +1,4 @@
-import { isAgentOwnedStatus } from "../../../server/tickets/logic/status_presentation";
+import { currentStageMark } from "../../../server/tickets/logic/status_presentation";
 // The per-Worker-type lifecycle: a derived, memoized view over one served manifest.
 // This is frontend behavior derived from the served worker_types manifest.
 // The retired ui.ts lifecycle constants/functions live here as Lifecycle-first-arg
@@ -145,7 +145,7 @@ export function ceilingOptionsFor(
   let start = lc.stageOrder.indexOf(floorStage);
   if (start < 0) start = 0;
   // Leash option labels are the Worker type's own Stage labels, so the control reads
-  // "Until What Changes" and follows a Stage rename without a code change. This
+  // "Review at What Changes" and follows a Stage rename without a code change. This
   // replaces the earlier lowercase stageLabel(id) wording ("needs approach").
   return lc.stageOrder.slice(start).filter((stage) => lc.ceilingRange.includes(stage)).map((stage) => ({
     value: stage,
@@ -153,22 +153,15 @@ export function ceilingOptionsFor(
   }));
 }
 
-/** Rows the ceiling picker renders.
- *
- * The list starts at the stage the ticket is in. Earlier stages are left out
- * of the rows. The current stage stays a choice.
- * Outside approval, "No further" is the first of those same rows.
- */
+/** Both approval and limit edits start with the current Stage. Done takes no review, so it is not a choice. */
 export function ceilingPickerChoices(
   lc: Lifecycle | null,
-  currentStage: string | null,
-  approving: boolean
+  currentStage: string | null
 ): Array<{ value: string; name: string }> {
-  const stages = ceilingOptionsFor(
+  return ceilingOptionsFor(
     lc,
     currentStage || lc?.ceilingRange[0] || "needs_brief"
-  ).map((option) => ({ value: option.value, name: option.label }));
-  return approving ? stages : [{ value: "none", name: "No further" }, ...stages];
+  ).filter((option) => option.value !== "done").map((option) => ({ value: option.value, name: option.label }));
 }
 
 /** The final report advances directly to the terminal stage. */
@@ -217,13 +210,7 @@ export function ticketStageVisualStateFor(
   if (fieldIsPassedFor(lc, fieldName, ticketStage)) return "completed";
 
   if (gatingFieldFor(lc, ticketStage) === fieldName) {
-    if (isAgentOwnedStatus(ticketStatus)) return "current-running";
-    if (ticketStatus === "errored") return "errored";
-    if (ticketStatus === "assigned") return "current-assigned";
-    if (fieldHasProposal || ticketStatus === "awaiting_approval") {
-      return "current-awaiting-approval";
-    }
-    return "current-waiting";
+    return currentStageMark(ticketStatus,fieldHasProposal);
   }
 
   return "upcoming";

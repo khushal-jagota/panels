@@ -40,6 +40,7 @@ export type {
 import { assert_test_database_path } from './test_paths.ts';
 import { ServerServices } from './server_services.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
+import type { HttpExposure } from '../app.ts';
 
 export interface ExecutorCompositionContext {
   readonly database: Database;
@@ -73,6 +74,10 @@ export interface TestCompositionContext extends ConversationCompositionContext {
 }
 /** Shared process lifecycle for the normal entry point and comparison host. */
 export interface ServerOptions {
+  config?: Config;
+  httpExposure?: HttpExposure;
+  /** A socket opened by the entry's own launcher. An exposed home adopts no other listener. */
+  listenerFd?: number;
   /** Actual process entries supply this. Embedded servers never terminate their host. */
   onShutdownComplete?: ShutdownCompletion;
   createExecutor?: (context: ExecutorCompositionContext) => HomeExecutorRegistry | null;
@@ -116,7 +121,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
   const request_lifetime = new HttpRequestScope();
   const child_processes = new ChildProcesses();
   const one_shot_children = new OneShotChildren(child_processes);
-  const config = loadConfig();
+  const config = options.config ?? loadConfig();
   config.db_path = assert_test_database_path(config.db_path);
   const ownership = acquireRuntimeOwnership(config.db_path);
   let stop_options: StopOptions | undefined;
@@ -164,7 +169,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       try {
         writeSync(
           2,
-          `Shutdown grace expired; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}\n`,
+          `Shutdown grace expired; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}; HTTP work: ${JSON.stringify(request_lifetime.pending_summary())}\n`,
         );
       } catch {
         /* A closed log sink must not skip cancellation. */
@@ -180,7 +185,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
         try {
           writeSync(
             2,
-            `Shutdown hard bound; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}\n`,
+            `Shutdown hard bound; pending: ${state.pending.join(', ')}; failed: ${state.failures.map((failure) => failure.name).join(', ')}; HTTP work: ${JSON.stringify(request_lifetime.pending_summary())}\n`,
           );
         } catch {
           /* Attempt force even when stderr is closed. */

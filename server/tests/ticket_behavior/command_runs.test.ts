@@ -216,7 +216,7 @@ test('a machine on previous code refuses only command runs and still gets agent 
 
 // Risk: a new machine process that never journaled a run, or whose code cannot read one, would
 // leave the run with no result for good. The home ends such runs itself.
-test('a run that no machine process will report ends at the home as interrupted', async () => {
+test('a run that no machine process will report ends at the home, as not started only with proof', async () => {
   const { registry, machine, ticket, received } = await home(true);
   registry.bind_command_run_receiver((_tx, ended) => received.push(ended));
   await registry.send_command_run(ORIGINAL_MAC_MACHINE_ID, run_request(ticket.id, 'a_lost'));
@@ -234,7 +234,7 @@ test('a run that no machine process will report ends at the home as interrupted'
   const { commands } = await machine!.mailbox.poll(successor, 0, 0);
   expect(commands.filter((command) => command.command_run_request != null)).toEqual([]);
   expect(received.map((ended) => [ended.attempt_id, ended.ending])).toEqual([
-    ['a_waiting', 'interrupted'],
+    ['a_waiting', 'not_started'],
     ['a_lost', 'interrupted'],
   ]);
 });

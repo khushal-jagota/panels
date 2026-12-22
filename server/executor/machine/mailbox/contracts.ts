@@ -31,6 +31,7 @@ export interface MailboxRunner {
   publish_owed_outputs(command: CanonicalReader, result: CanonicalReader): Promise<void>;
 }
 export interface CanonicalCatalogResult {
+  readonly failure_reason?: string;
   /** Every reader starts at byte zero of the same immutable complete CommandResult. */
   open(): Promise<CanonicalReader>;
   /** A failed close remains retained by the catalog owner until its actual cleanup. */
@@ -56,6 +57,7 @@ export interface MailboxPreviews {
   ): Promise<import('../../wire.generated.ts').PreviewResult>;
 }
 export interface QueueDependencies {
+  readonly report_failure?: import('../../../failure_records/contracts.ts').ReportFailure;
   runner: MailboxRunner;
   catalog: MailboxCatalog;
   previews?: MailboxPreviews;
@@ -68,12 +70,19 @@ export interface ReporterDependencies {
   journal: AsyncCommandJournal;
   on_failure(error: Error): void;
 }
-export interface PollDependencies extends ReporterDependencies {
+interface MirrorWarmup {
+  warm_repository?(url: string, signal: AbortSignal): Promise<void>;
+}
+interface PollDisconnect {
+  on_disconnect?(): void;
+}
+export interface PollDependencies extends ReporterDependencies, MirrorWarmup, PollDisconnect {
   runner: MailboxRunner;
   incarnation: string;
   result_finished(): void;
 }
-export interface MailboxDependencies extends Omit<QueueDependencies, 'result_finished'> {
+export interface MailboxDependencies
+  extends Omit<QueueDependencies, 'result_finished'>, MirrorWarmup, PollDisconnect {
   client: MailboxClient;
   incarnation: string;
 }

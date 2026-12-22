@@ -134,11 +134,7 @@ export function messageContentText(
     .join("\n\n");
 }
 
-/** Where to fetch a file one of this conversation's messages carries. */
-export function conversationFileHref(conversationId: string, storedFileId: string): string {
-  return `${CONVERSATION_BASE}/conversations/${encodeURIComponent(conversationId)}`
-    + `/files/${encodeURIComponent(storedFileId)}`;
-}
+export { conversationFileHref } from "../../../../server/conversation/logic/file_address";
 
 /** Where one step of the agent's plan has got to. */
 export type PlanEntryStatus = "pending" | "in_progress" | "completed";
@@ -374,6 +370,9 @@ export type ConversationEvent =
   | Row<"system_notice", { notice_text: string }>
   /** The agent in this chat created a Ticket. */
   | Row<"ticket_created", { ticket_id: string; title: string }>
+  /** The agent in this chat filed a proposal, or approved or sent one back. */
+  | Row<"proposal_filed", { ticket_id: string; ticket_title: string; field_label: string }>
+  | Row<"proposal_decided", { ticket_id: string; ticket_title: string; field_label: string; decision: "approve" | "send_back" }>
   /** The agent's plan as it stands now. Each row is the whole plan, not a change to it,
    *  so the newest one is the plan and the ones before it are history. */
   | Row<"plan_updated", { entries: PlanEntry[] }>
@@ -462,6 +461,8 @@ export type BackendUpdateAdvisory = {
 };
 
 export type BackendSnapshot = {
+  pending_update?: BackendUpdateResult;
+  machine_agent_name?: string | null;
   backend_key: ConversationBackendKey;
   installed: boolean;
   executable_path: string | null;
@@ -488,7 +489,9 @@ export type BackendSnapshot = {
 };
 
 export type BackendUpdateResult = {
-  outcome: "succeeded" | "unchanged" | "failed";
+  outcome: "succeeded" | "unchanged" | "failed" | "queued" | "cancelled";
+  update_id?: string;
+  workers?: number;
   detail: string;
   output_tail: string;
 };
@@ -825,11 +828,11 @@ export function discardHeldPrompt(
   senderMessageId: string,
   /** The person took the message back into the composer to edit it: the record keeps no
    *  "Discarded" row for it. */
-  forEdit = false
+  operationId?: string
 ): Promise<{ discarded: boolean }> {
   return request<{ discarded: boolean }>(
     `/conversations/${encodeURIComponent(conversationId)}`
-      + `/held-prompts/${encodeURIComponent(senderMessageId)}${forEdit ? "?for=edit" : ""}`,
+      + `/held-prompts/${encodeURIComponent(senderMessageId)}${operationId ? "?for=edit&operation_id=" + encodeURIComponent(operationId) : ""}`,
     { method: "DELETE" }
   );
 }
@@ -875,6 +878,15 @@ export function updateBackend(
   }, BACKEND_UPDATE_LIMIT_MS);
 }
 
+export function queuedBackendUpdate(
+  backendKey: ConversationBackendKey, machineId: string, updateId: string, cancel = false
+): Promise<BackendUpdateResult> {
+  const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
+  return request<BackendUpdateResult>(backendMachinePath(path, machineId), {
+    method: cancel ? "DELETE" : "GET"
+  }, BACKEND_READ_LIMIT_MS);
+}
+
 export type BackendSignInState =
   | "pending"
   | "awaiting_return_url"
@@ -892,6 +904,8 @@ export type BackendSignIn = {
   deadline_at: string;
   detail: string | null;
   account_label: string | null;
+  /** While awaiting_return_url: what the person pastes back. Absent from an older machine: an address. */
+  paste?: "code" | "address" | null;
 };
 
 export function startBackendSignIn(
@@ -935,6 +949,14 @@ export function submitBackendSignInReturnUrl(
   return request<{ sign_in: BackendSignIn }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}/return-url`, machineId),
     postJson({ return_url: returnUrl }), BACKEND_SIGN_IN_LIMIT_MS
+  );
+}
+
+/** Sign the backend out on one machine. */
+export function signOutBackend(backendKey: ConversationBackendKey, machineId?: string): Promise<{ sign_in: null }> {
+  return request<{ sign_in: null }>(
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
+    { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
   );
 }
 

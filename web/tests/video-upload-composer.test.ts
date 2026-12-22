@@ -1,9 +1,12 @@
+import { tabStorage } from "./support/tabStorage";
+import { queuedMessageLabel } from "../src/lib/conversation/heldPrompts";
+import { recordedContent } from "../src/lib/conversation/sentMessages/parts";
 import { describe, expect, it, vi } from "vitest";
 import { beginComposerSend, restoreRefusedComposerSend, type ComposerDraft } from "../src/components/conversation/composer/draftTransaction";
 import { AttachmentTransfers, VideoTransfers, pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, attachmentTransfersFor, liveAttachmentDrafts, clearAttachmentDraft } from "../src/lib/conversation/videoUploads/uploads";
 import type { PendingVideo, UploadDestination, VideoUploadAdapter, VideoUploadStatus } from "../src/lib/conversation/videoUploads/contracts";
 import { SentMessageLedger, BYTE_LIMIT_NOTES, UPLOAD_RETRY_WAITS_MILLISECONDS } from "../src/lib/conversation/sentMessages/ledger.svelte";
-import { recallSentMessages, resetSentMessageBytesForTest, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
+import { recallSentMessages, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import type { OwnerSendBody } from "../src/lib/conversation/wire";
 
@@ -31,14 +34,6 @@ function status(upload_id = "upload-1"): VideoUploadStatus {
 }
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: unknown) => void;
   const promise = new Promise<T>((yes, no) => {resolve = yes; reject = no;}); return {promise, resolve, reject}; }
-function tabStorage(): Map<string, string> {
-  const store = new Map<string, string>();
-  vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key),
-    get length() {return store.size;}, key: (index: number) => [...store.keys()][index] ?? null}});
-  resetSentMessageBytesForTest();
-  return store;
-}
 /** A ledger whose sends are recorded and accepted. */
 function ledgerSending(key: string, answer: (body: OwnerSendBody) => Promise<unknown> = async () => ({fate: "accepted", conversation_id: "c"})) {
   const ledger = new SentMessageLedger(key, null);
@@ -56,6 +51,7 @@ describe("video attachment send intent", () => {
     const {ledger, sent, ids} = ledgerSending("order");
     const first = entry(attachment); const second = entry(undefined, "second", 2);
     await ledger.add(first); await ledger.add(second);
+    expect(queuedMessageLabel(ledger.find(first.messageId)!.content)).toBe("captured words · recording.mp4");
     attachment.uploadId = "ready-token"; attachment.phase = "validating";
     await ledger.pump(); expect(ids()).toEqual([]);
     // Later edits are another draft and cannot change the queued snapshot.
@@ -66,6 +62,13 @@ describe("video attachment send intent", () => {
     expect(ids()).toEqual(["first", "second"]);
     expect(sent[0]?.content).toEqual([{piece: "text", text: "captured words"}, {piece: "attachment_upload", upload_id: "ready-token"}]);
     expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted", "accepted"]);
+    const content = [{piece: "text" as const, text: "captured words"}, {piece: "file" as const, file_name: file.name,
+      stored_file_id: "copy", media_type: file.type, byte_count: file.size}];
+    await ledger.apply({kind: "view", conversationId: "c", pending: [], shownInLenses: () => ["focus"], held: [{
+      held_prompt_id: "held", sender_message_id: first.messageId, sender_label: "owner", content,
+      sent_at_unix_milliseconds: 1, queue_reason: "requested"
+    }]});
+    expect(recordedContent(ledger.find(first.messageId)!)).toEqual(content);
   });
 
   it("upload completion before Send never submits; after Send the ledger tries a dropped upload again by itself", async () => {
@@ -151,6 +154,7 @@ describe("video attachment send intent", () => {
   it("an ambiguous dispatch failure retains its original identity and holds the line until it is known", async () => {
     tabStorage();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    vi.useFakeTimers();
     try {
       // A ledger with an owner can ask home, so the send with no answer holds the line until then.
       const ledger = new SentMessageLedger("ambiguous", {kind: "chief", id: "chief"});
@@ -159,7 +163,7 @@ describe("video attachment send intent", () => {
       await ledger.add(entry(undefined));
       await vi.waitFor(() => expect(ledger.find("first")?.fate.kind).toBe("no_answer"));
       await ledger.add(entry(undefined, "later", 2));
-      await new Promise(done => setTimeout(done, 50));
+      await vi.advanceTimersByTimeAsync(50);
       expect(sent).toEqual(["first"]);
       // Home says it holds the first one: the line moves on.
       await ledger.apply({kind: "owner_send", messageId: "first", outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
@@ -170,7 +174,7 @@ describe("video attachment send intent", () => {
       await vi.waitFor(() => expect(ownerless.find("first")?.fate.kind).toBe("no_answer"));
       await ownerless.add(entry(undefined, "later", 2));
       await vi.waitFor(() => expect(ids()).toEqual(["first", "later"]));
-    } finally { vi.unstubAllGlobals(); }
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 
   it("a removed message releases its image reservation", async () => {
@@ -279,26 +283,7 @@ it("does not race a live validating PUT with a status GET, and deduplicates resu
 it("restores File bytes after screen replacement and resumes only proven refused reservations", async () => {
   const { prepareAttachmentUpdateHandoff, restoreAttachmentUpdateHandoff } = await import("../src/lib/conversation/videoUploads/updateHandoff");
   const { recallDraftVideo, rememberDraftVideo } = await import("../src/lib/conversation/videoUploads/localSends");
-  const rows = new Map<string, unknown>();
-  const memory = new Map<string, string>();
-  vi.stubGlobal("sessionStorage", { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => memory.set(key, value), removeItem: (key: string) => memory.delete(key) });
-  vi.stubGlobal("window", {sessionStorage});
-  vi.stubGlobal("indexedDB", {open: () => {
-    const request: any = {};
-    queueMicrotask(() => {
-      request.result = {close() {}, transaction() {
-        const transaction: any = {objectStore: () => ({
-          put(value: any) {rows.set(value.key, structuredClone(value)); return {result: value.key};},
-          getAll() {return {result: [...rows.values()]};},
-          delete(key: string) {rows.delete(key); return {result: undefined};}
-        })};
-        queueMicrotask(() => transaction.oncomplete());
-        return transaction;
-      }};
-      request.onsuccess();
-    });
-    return request;
-  }});
+  tabStorage();
   const adapter: VideoUploadAdapter = {
     reserve: vi.fn(async () => status("restored-reservation")),
     transfer: vi.fn(async (_id, bytes) => {expect(await bytes.text()).toBe("preserved-file-bytes"); return status("restored-reservation");}),

@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { setContext } from 'svelte';
+  import { messageMedia } from '../../../lib/chatMediaPreview';
   import { DiagnosticExpiredError, DIAGNOSTIC_EXPIRED_MESSAGE } from '../../../lib/conversation/diagnosticExpiry';
   import UserMessage from '../UserMessage.svelte';
+  import WorkerStepMessage from '../WorkerStepMessage.svelte';
   import SkeletonRegion from '../../SkeletonRegion.svelte';
   import { parseDeferredViewBody } from '../../../lib/markdown/workerClient';
   import { rowForBody } from '../../../lib/conversation/view/presentation';
+  import { workerStepRefusal } from '../../../lib/conversation/transcript';
   import type { ConversationViewRow, ViewRowBody } from '../../../lib/conversation/view/contracts';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import type { SentMessage } from '../../../lib/conversation/sentMessages/fate';
@@ -11,6 +15,7 @@
     item: ConversationViewRow | null; local: SentMessage | null; reader: ConversationViewReader; ownSenderLabel: string | null;
     onStopDrawingMessage?: (id:string)=>Promise<void>|void; onSendAgain?: (id:string)=>Promise<void>|void;
   } = $props();
+  setContext(messageMedia, () => item?.linked_media);
   let deferred = $state.raw<{version:string; body:ViewRowBody}|null>(null);
   let error = $state<string|null>(null);
   const presentationAttempt = $derived(item && reader.restorationAnchor?.key === item.key ? reader.restorationAttempt : 0);
@@ -28,7 +33,10 @@
   $effect(()=>{if(item && body) { reader.textBodyReady(item.key, row && 'content' in row ? row.content : []); }});
 </script>
 <SkeletonRegion shape="block" loading={!prompt&&!local&&!error} loadingText="Loading conversation detail…">
-  {#if prompt || local}{#key presentationAttempt}<UserMessage presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
+  {#if prompt?.kind === 'prompt' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id}/>
+  {:else if prompt?.kind === 'prompt_refused' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id} outcome={{ kind: "refused", reason: workerStepRefusal(prompt.reason), detail: prompt.sentence }}/>
+  {:else if prompt?.kind === 'prompt_uncertain' && prompt.workerStep && !local}<WorkerStepMessage opener={prompt.workerStep} lens={reader.lens} conversationId={reader.id} outcome={{ kind: "uncertain" }}/>
+  {:else if prompt || local}{#key presentationAttempt}<UserMessage lens={reader.lens} presentationRowKey={item?.key ?? null} row={prompt} {local} conversationId={reader.id} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>{/key}{:else if error}<p class="c2-message-load-note" role="status">{error}</p>{/if}
 </SkeletonRegion>
 <style>
   /* A message that did not load says so in the quiet note voice, where the message would be. */

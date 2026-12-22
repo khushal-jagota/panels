@@ -1,3 +1,4 @@
+import { senderName } from "../../../../server/conversation/logic/sender_name";
 /** What a transcript row says in one line: the words the conversation status, the dock and
  *  the opened pane use when they name the newest thing that happened, and a tool call's one
  *  sentence. */
@@ -15,10 +16,6 @@ import { presentToolCall, presentTense } from "./toolCallPresentation";
 import { messageContentText } from "./wire";
 
 export { presentTense };
-
-/** What a line calls the person reading it. A line with one thing on it has no sides, so the
- *  person's own message says whose it is. */
-const YOU = "you";
 
 /** How long a line may be before it is cut. A message can be a paragraph its sender never
  *  broke; the line keeps its first line and no more than this. */
@@ -75,6 +72,8 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
       return { who: senderOf(row.senderLabel, ownSenderLabel), text: PROMPT_DISCARDED_SENTENCE };
     case "agent_message":
       return { who: null, text: oneLine(messageContentText(row.content)) };
+    case "message_to_agent":
+      return { who: null, text: oneLine(messageContentText(row.content)) };
     case "streaming_agent_message":
       return { who: null, text: oneLine(row.text) };
     case "tool_call":
@@ -99,12 +98,14 @@ export function whatThisRowSays(row: TranscriptRow, ownSenderLabel: string): Hap
     case "command_reply":
     case "system_notice":
     case "ticket_created":
+    case "proposal_filed":
+    case "proposal_decided":
       return null;
   }
 }
 
-function senderOf(senderLabel: string, ownSenderLabel: string): string {
-  return promptLabelFor(senderLabel, ownSenderLabel) ?? YOU;
+export function senderOf(senderLabel: string, ownSenderLabel: string): string {
+  return senderName(promptLabelFor(senderLabel, ownSenderLabel) ?? "User");
 }
 
 /** A tool call as the one string this line has room for — the same sentence the row in

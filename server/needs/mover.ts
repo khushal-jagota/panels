@@ -1,3 +1,4 @@
+import type { CancellationOrigin } from '../conversation/cancellations.ts';
 /**
  * The mover: the one loop that carries out open needs.
  *
@@ -14,12 +15,11 @@
  * Memory notices: each open memory notice steers into its Ticket's conversation, as that Ticket's
  * one task at a time.
  *
- * Notices: every open notice for one recipient goes in one message, under one submission id. A
- * start that admission refuses returns the notices to open, and the next pass offers them again.
+ * Notices: every open notice for one recipient goes in one message, under one submission id. An
+ * offline destination waits for the retry delay so other recipients get the next pass.
  */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
-import type { Principal } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import {
@@ -42,7 +42,6 @@ import { manager_lifecycle_lock } from '../managers/service.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
-import * as step_attempts from '../tickets/data/step_attempts.ts';
 import * as worker_step_readiness from '../runtime/worker_step_readiness.ts';
 import {
   start_ready_worker_step,
@@ -54,8 +53,8 @@ import {
   start_ready_command_step,
   type CommandRunTransport,
 } from '../runtime/command_step_start.ts';
-import { read_command_run } from '../command_runs/home.ts';
-import { NOTICE_SUBMISSION_PREFIX } from './contracts.ts';
+import { unowned_command_runs } from '../command_runs/home.ts';
+import { NOTICE_SUBMISSION_PREFIX, type NoticeRecipient } from './contracts.ts';
 import * as needs from './data.ts';
 
 export const NOTICE_SENDER_LABEL = 'Panels';
@@ -99,7 +98,7 @@ function owned_database(database: Database, assert_owned: () => void): Database 
   };
 }
 
-const recipient_key = (recipient: Principal) => `${recipient.kind}:${recipient.id}`;
+const recipient_key = (recipient: NoticeRecipient) => `${recipient.kind}:${recipient.id}`;
 
 /** Where one notice submission goes: a Ticket's Worker, a Manager or the Chief. */
 interface NoticeRoute {
@@ -174,6 +173,13 @@ async function deliver_notices(
       let resolved: ReturnType<typeof conversation_start.agent_resolve>;
       if (recipient.kind === 'manager') {
         const item = database.read((sql) => read_manager(sql, recipient.id).item);
+        // An archived Manager hears nothing. Its notices finish, as for one that is gone.
+        if (item.archived_at !== null) {
+          database.write((tx) =>
+            needs.settle_submission(tx, submission.submission_id, 'delivered', now()),
+          );
+          return false;
+        }
         agent_key = item.manager_agent_key;
         resolved = conversation_start.manager_resolve(database, item);
       } else {
@@ -245,7 +251,7 @@ async function deliver_notices(
           check();
           if (running) starts.register_queued(request);
           else if (!starts.try_start(request)) {
-            give_back();
+            give_back(!starts.is_reachable(destination));
             return false;
           }
           admitted_start = true;
@@ -299,7 +305,7 @@ export class Mover {
   private interval = 0;
   /** Deliveries in progress, by recipient. One recipient takes one message at a time. */
   private readonly in_flight = new Map<string, Promise<unknown>>();
-  /** Stops already sent to a running command, by step need. A home restart sends them again. */
+  /** Stops already sent to a command run, by attempt. A home restart sends them again. */
   private readonly command_stops_sent = new Set<string>();
   /** The machine the last step started on, so the next pass starts on another one first. */
   private last_destination: string | null = null;
@@ -344,6 +350,7 @@ export class Mover {
     const started: string[] = [];
     if (this.options.steps) {
       await this.stop_turns();
+      await this.stop_unowned_command_runs();
       await this.drop_dead_held_openers();
       started.push(...this.start_steps());
       try {
@@ -354,56 +361,60 @@ export class Mover {
     }
     return [...started, ...this.send_notices()];
   }
-  /**
-   * A change stopped a live turn: interrupt it if it still runs, then the stop is done. A command
-   * attempt's turn is its run: the mover asks its machine to stop it once, and the run's result
-   * ends the stop, so the next step never shares the checkout with it.
-   */
+  /** A change stopped a live turn: interrupt it if it still runs, then the stop is done. */
   private async stop_turns(): Promise<void> {
     const { database, conversation_system } = this.options;
-    const stops = database.read(needs.stopping_turns);
-    const waiting = new Set(stops.map((stop) => stop.need_key));
-    for (const key of this.command_stops_sent)
-      if (!waiting.has(key)) this.command_stops_sent.delete(key);
-    for (const stop of stops) {
+    for (const stop of database.read(needs.stopping_turns)) {
       if (this.stopped) return;
       // One stop that fails stays for the next pass, and holds up only its own Ticket.
       try {
-        const run = database.read((sql) => read_command_run(sql, String(stop.attempt_id)));
-        if (run !== null) {
-          if (run.ended_at_ms !== null)
-            database.write((tx) => needs.turn_stopped(tx, stop.need_key));
-          else if (!this.command_stops_sent.has(stop.need_key)) {
-            const transport = this.options.steps?.command_runs;
-            if (!transport) continue;
-            await transport.stop_command_run(run.machine_id, {
-              attempt_id: run.attempt_id,
-              ticket_id: run.ticket_id,
-            });
-            this.command_stops_sent.add(stop.need_key);
-          }
-          continue;
-        }
-        // A command attempt that never started has no run to stop, and the Worker's turn is not
-        // its turn.
-        if (database.read((sql) => step_attempts.is_command_attempt(sql, stop.attempt_id))) {
-          database.write((tx) => needs.turn_stopped(tx, stop.need_key));
-          continue;
-        }
-        // Only the stopped attempt's own turn ends. The next step's opener can go before the stop
-        // is done, and a turn that it started is left running. An attempt whose opener never
-        // started a turn has nothing to stop: delivery drops its held opener.
+        const origin: CancellationOrigin =
+          stop.turn_stop_origin === null
+            ? { reason: 'ticket_step_stopped', subsystem: 'worker_mover' }
+            : (JSON.parse(stop.turn_stop_origin) as CancellationOrigin);
+        // Done ends the work, so it stops whatever turn runs. Any other stop ends only its own
+        // attempt's turn: the next step's opener can go before the stop is done, and a turn that
+        // it started is left running. An attempt that never had a turn has nothing to stop.
+        const done = origin.reason === 'ticket_completed';
         if (
-          stop.turn_number !== null &&
+          (done || stop.turn_number !== null) &&
           stop.conversation_id !== null &&
           (await conversation_system.is_running(stop.conversation_id))
         )
-          await conversation_system.interrupt(stop.conversation_id, {
-            turn_number: stop.turn_number,
-          });
+          await conversation_system.interrupt(
+            stop.conversation_id,
+            origin,
+            done ? undefined : stop.turn_number!,
+          );
         database.write((tx) => needs.turn_stopped(tx, stop.need_key));
       } catch (error) {
         console.error(`a turn could not be stopped (ticket=${stop.ticket_id})`, error);
+      }
+    }
+  }
+  /**
+   * Stop every run whose attempt is no longer active, whatever ended the attempt: a send back, a
+   * restart, a move, a delete or a proposal that the Worker filed. The run's row stays unfinished
+   * until its machine reports the end, and the next step waits for that.
+   */
+  private async stop_unowned_command_runs(): Promise<void> {
+    const transport = this.options.steps?.command_runs;
+    if (!transport) return;
+    const runs = this.options.database.read(unowned_command_runs);
+    const unowned = new Set(runs.map((run) => run.attempt_id));
+    for (const attempt_id of this.command_stops_sent)
+      if (!unowned.has(attempt_id)) this.command_stops_sent.delete(attempt_id);
+    for (const run of runs) {
+      if (this.stopped) return;
+      if (this.command_stops_sent.has(run.attempt_id)) continue;
+      try {
+        await transport.stop_command_run(run.machine_id, {
+          attempt_id: run.attempt_id,
+          ticket_id: run.ticket_id,
+        });
+        this.command_stops_sent.add(run.attempt_id);
+      } catch (error) {
+        console.error(`a command run could not be stopped (ticket=${run.ticket_id})`, error);
       }
     }
   }
@@ -416,9 +427,13 @@ export class Mover {
     for (const held of database.read(needs.dead_held_step_openers)) {
       if (this.stopped) return;
       try {
-        await conversation_system.discard_held_prompt(held.conversation_id, held.held_prompt_id, {
-          suppression_reason: held.reason,
-        });
+        await conversation_system.discard_held_prompt(
+          held.conversation_id,
+          held.held_prompt_id,
+          false,
+          undefined,
+          held.reason,
+        );
       } catch (error) {
         console.error(
           `a held step opener could not be dropped (conversation=${held.conversation_id})`,
@@ -572,17 +587,19 @@ export class Mover {
         this.options.workspace_context.automatic_tickets_created_after,
     };
     const starts = conversation_system.start_admission;
+    const sending = [...this.in_flight.keys()].filter((key) => !key.startsWith('ticket:')).length;
+    let remaining_starts = (starts?.limit ?? Infinity) - sending;
     const submissions: needs.NoticeSubmission[] = [];
     for (const recipient of database.read((sql) => needs.notice_recipients(sql, read_options))) {
-      if (this.stopped) break;
+      if (this.stopped || remaining_starts <= 0) break;
       if (this.in_flight.has(recipient_key(recipient))) continue;
-      const sending = [...this.in_flight.keys()].filter((key) => !key.startsWith('ticket:')).length;
-      if (starts !== undefined && sending + submissions.length >= starts.limit) break;
       const submission = database.write(
         (tx) => needs.claim_notice_submission(tx, recipient, read_options),
         { changeSignal: 'silent' },
       );
-      if (submission !== null) submissions.push(submission);
+      if (submission === null) continue;
+      submissions.push(submission);
+      remaining_starts -= 1;
     }
     starts?.retain_deferred(
       NOTICE_SUBMISSION_PREFIX,

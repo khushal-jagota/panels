@@ -111,33 +111,6 @@ test('the screens reach the server through the app, and links leave it', async (
     await connectLocal(page, server.base);
     await waitForScreens(page, WORKSPACE);
 
-    await test.step('the Manager card Settle action stays quiet until pointer or keyboard focus', async () => {
-      const project = await api.post(server, '/api/projects', { name: 'Desktop settle proof' });
-      const item = await api.post(server, '/api/managers', { title: 'Desktop settle visibility', project_id: project.id });
-      await page.evaluate((id) => (location.hash = `#/workspace/item/${id}`), item.id);
-      const card = page.locator(`.manager-card[data-manager="${item.id}"]`);
-      const railSettle = card.getByRole('button', { name: 'Settle Desktop settle visibility' });
-      const pageActions = page.locator('[data-page-actions]').first();
-      await page.mouse.move(-5, -5);
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-      await expect(pageActions).toBeVisible({ timeout: WAIT_MS });
-      await expect(railSettle).toBeAttached();
-      expect(await railSettle.evaluate((element) => getComputedStyle(element).opacity)).toBe('0');
-      await captureSuccess(page, 'desktop-manager-settle-rest.png');
-
-      await card.locator('.identity').hover();
-      await expect(railSettle).toBeVisible();
-      await captureSuccess(page, 'desktop-manager-settle-hover.png');
-
-      await page.mouse.move(-5, -5);
-      await page.waitForTimeout(600);
-      await card.locator('.item-head').focus();
-      await page.keyboard.press('Shift+Tab');
-      await expect(railSettle).toBeVisible();
-      await expect(railSettle).toBeFocused();
-      await captureSuccess(page, 'desktop-manager-settle-focus.png');
-    }, { timeout: WAIT_MS * 3 });
-
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);
     const preferences = await desktop.app.evaluate(({ BrowserWindow }) => {
       const { sandbox, contextIsolation, nodeIntegration } = BrowserWindow.getAllWindows()[0]!.webContents.getLastWebPreferences()!;
@@ -184,6 +157,21 @@ test('the screens reach the server through the app, and links leave it', async (
     // Live: a change made elsewhere reaches the open screen without a reload.
     await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Desktop ticket after the change' });
     await expect(title).toHaveText('Desktop ticket after the change', { timeout: WAIT_MS });
+
+    await test.step('native resume opens a fresh live socket through the sandboxed preload', async () => {
+      const liveOpens = () => page.evaluate(() =>
+        (window as unknown as { __plannerDebug: { sseOpens: number } }).__plannerDebug.sseOpens);
+      const before = await liveOpens();
+      const liveUrl = new URL('/api/live', server.base);
+      liveUrl.protocol = 'ws:';
+      const started = performance.now();
+      await Promise.all([
+        page.waitForEvent('websocket', { predicate: socket => socket.url() === liveUrl.href, timeout: WAIT_MS }),
+        desktop.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('resume'); }),
+      ]);
+      await expect.poll(liveOpens, { timeout: WAIT_MS }).toBe(before + 1);
+      console.log(`DESKTOP_WAKE_RECONNECT_MS ${Math.round(performance.now() - started)}`);
+    });
 
     // Write: a write from the screens' own relative path passes the server's rules.
     const write = await page.evaluate(async (ticket) => {
@@ -241,9 +229,8 @@ test('the screens reach the server through the app, and links leave it', async (
     }, { timeout: WAIT_MS * 3 });
 
     // Links that leave the app go to the browser, and the app stays on its screens.
-    await page.locator('details[data-stage-fold]').evaluate(node => { (node as HTMLDetailsElement).open = true; });
-    const brief = page.locator('details[data-field="brief"]').first();
-    await brief.evaluate(node => { (node as HTMLDetailsElement).open = true; });
+    const brief = page.locator('[data-stage-state][data-field="brief"]');
+    await brief.locator('.step').click();
     await brief.locator('[data-markdown-inline-edit] a').click();
     await page.evaluate(() => {
       const link = Object.assign(document.createElement('a'), { href: 'https://example.org/plain-link' });
@@ -498,7 +485,7 @@ test('setup works offline, and the app keeps an address and window place', async
   const place = { x: 120, y: 80, width: 1000, height: 700 };
   try {
     const page = first.window;
-    await expect(page.getByRole('heading', { name: 'Where does Panels run?' })).toBeVisible({ timeout: WAIT_MS });
+    await expect(page.getByRole('heading', { name: 'Where does Regular Staff run?' })).toBeVisible({ timeout: WAIT_MS });
     await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
@@ -508,7 +495,7 @@ test('setup works offline, and the app keeps an address and window place', async
 
     await page.fill('#address', nothing);
     await page.click('#connect');
-    await expect(page.locator('#problem')).toContainText('No Panels server answered', { timeout: WAIT_MS });
+    await expect(page.locator('#problem')).toContainText('No Regular Staff server answered', { timeout: WAIT_MS });
     await captureSuccess(page, 'desktop-address-page.png');
 
     await page.fill('#address', server.base);
@@ -575,7 +562,7 @@ test('the native side shows a notification from the server, and a click opens it
         ),
       );
     await expect.poll(shown, { timeout: WAIT_MS }).toEqual([
-      { title: 'Ticket that waits on Khushal', body: expect.stringContaining('waits for your approval') },
+      { title: 'Ticket that waits on Khushal', body: expect.stringContaining('needs User review') },
     ]);
 
     await desktop.app.evaluate(() =>
@@ -610,6 +597,13 @@ test('the app reopens with the last session, marks it until the server replaces 
     await first.window.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
     await expect(title(first.window)).toHaveText('Saved ticket before the change', { timeout: WAIT_MS });
     await expect.poll(() => savedSession(first.window), { timeout: WAIT_MS }).toContain('Saved ticket before the change');
+    // Risk: session storage ends with the process, so an update restart loses an unsaved draft.
+    // The app asks the screens to keep their edits before a restart, as an update does.
+    expect(await first.window.evaluate(async () => {
+      sessionStorage.setItem('panels:composer-draft:owner:chief', 'draft kept across the restart');
+      const screens = window as unknown as { __panelsPrepareScreenReplacement?: (options: { restart: boolean }) => Promise<boolean> };
+      return screens.__panelsPrepareScreenReplacement?.({ restart: true });
+    })).toBe(true);
   } finally {
     await first.app.close();
   }
@@ -621,6 +615,8 @@ test('the app reopens with the last session, marks it until the server replaces 
   try {
     const page = second.window;
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
+    expect(await page.evaluate(() => sessionStorage.getItem('panels:composer-draft:owner:chief')))
+      .toBe('draft kept across the restart');
     expect(await pageUrl(page)).toBe(`panels://app/#/workspace/${ticketId}`);
     await expect(savedMark(page)).toHaveCount(0, { timeout: WAIT_MS });
     await expect.poll(() => savedSession(page), { timeout: WAIT_MS }).toContain('Saved ticket after the change');
@@ -636,7 +632,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     const page = third.window;
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
     await expect(railRow(page)).toBeVisible();
-    await expect(page.locator('[data-shell-status]:visible')).toContainText("Can't reach Panels", { timeout: WAIT_MS });
+    await expect(page.locator('[data-shell-status]:visible')).toContainText("Can't reach Regular Staff", { timeout: WAIT_MS });
     // The desktop warning replaces the navigation detail in this state.
     await expect(page.locator('[data-shell-status]:visible [data-out]')).toHaveCount(0);
     await captureSuccess(page, 'desktop-last-session-offline.png');
@@ -645,7 +641,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await third.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'));
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
-    await page.getByRole('button', { name: 'Server connection details' }).click();
+    await page.getByRole('button', { name: "Can't reach Regular Staff" }).click();
     await expect(page.getByRole('dialog')).toContainText(server.base);
     await captureSuccess(page, 'desktop-cannot-reach-server.png');
     await page.getByRole('link', { name: 'Change server…', exact: true }).click();

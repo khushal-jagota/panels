@@ -1,3 +1,10 @@
+import { append_facts, fact_progress } from './facts.ts';
+import { sender_event } from './sender.ts';
+import {
+  record_cancellation,
+  finish_cancellation,
+  type CancellationOrigin,
+} from '../../cancellations.ts';
 import { settle_recipient_event } from '../../../message_delivery/data/recipient_deliveries.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 import { settle_held_prompt } from '../held_prompts.ts';
@@ -22,7 +29,6 @@ import {
   new_memory_notice_message_id,
 } from '../../../runtime/worker_memory.ts';
 import { worker_step_memory_loss_prompt } from '../../../runtime/logic/worker_step_prompt.ts';
-/** Durable record primitives. Event append is completed with its projection in PR2. */
 import { randomUUID } from 'node:crypto';
 import { capture_savepoint_rollback } from '../../../core/database/index.ts';
 import type {
@@ -66,20 +72,26 @@ import type {
   ConversationAttentionFacts,
   WorkerStepMemoryNote,
   PromptAdmission,
+  DeliveryEvidence,
 } from '../contracts.ts';
 import {
   LIFECYCLE_CONTRACT_VERSION,
   LifecycleKind as K,
   LifecycleOperation as O,
   LifecycleStatus as S,
+  recovery_refusal,
 } from '../lifecycle.ts';
 import type { ConversationTransactionParticipant, LifecycleFact } from '../lifecycle.ts';
-import { apply_facts, participate, read_facts } from './lifecycle.ts';
+import {
+  apply_facts,
+  participate,
+  read_fact,
+  read_facts,
+  read_open_requests,
+} from './lifecycle.ts';
 import { RecordSettlement } from '../settlement.ts';
 import type { RecordingSettlementOptions } from '../settlement.ts';
 import { facts_after_restart } from '../../logic/retained_turn.ts';
-import { VIEW_PROJECTION_VERSION } from '../../views/contracts.ts';
-import { append_projection } from '../../views/data/writer.ts';
 import {
   conversation_event_kinds_need_the_change_signal,
   PromptDiscardedEventPayload,
@@ -267,15 +279,18 @@ export class ConversationStorePrimitives {
     }));
   }
   reserve_turn_number_in_transaction(tx: TransactionSql, conversation_id: string): number {
-    const facts = tx.get<{ maximum: number }>(
-      'SELECT COALESCE(MAX(turn_number),0) AS maximum FROM conversation_lifecycle_facts WHERE conversation_id=?',
-      [conversation_id],
-    )!;
-    const occurrence = tx.get<{ maximum: number }>(
-      'SELECT COALESCE(MAX(turn_number),0) AS maximum FROM conversation_turn_occurrences WHERE conversation_id=?',
-      [conversation_id],
-    )!;
-    const number = Math.max(facts.maximum, occurrence.maximum) + 1;
+    // Each number is reserved here above every earlier one, so the latest occurrence is the
+    // maximum. Only a conversation from before occurrences needs its facts.
+    const latest =
+      tx.get<{ maximum: number | null }>(
+        'SELECT MAX(turn_number) AS maximum FROM conversation_turn_occurrences WHERE conversation_id=?',
+        [conversation_id],
+      )!.maximum ??
+      tx.get<{ maximum: number | null }>(
+        'SELECT MAX(turn_number) AS maximum FROM conversation_lifecycle_facts WHERE conversation_id=?',
+        [conversation_id],
+      )!.maximum;
+    const number = (latest ?? 0) + 1;
     const epoch = tx.get<{ epoch: string }>(
       'SELECT epoch FROM conversation_runtime_epoch WHERE singleton=1',
     );
@@ -313,7 +328,6 @@ export class ConversationStorePrimitives {
         ]);
         participate(tx, this.transaction_participant, {
           conversation_id,
-          facts: read_facts(tx, conversation_id),
           receipt_sequences: [],
           contract_version: LIFECYCLE_CONTRACT_VERSION,
         });
@@ -324,6 +338,14 @@ export class ConversationStorePrimitives {
   }
   lifecycle_facts(conversation_id: string): readonly LifecycleFact[] {
     return this.database.read((sql) => read_facts(sql, conversation_id));
+  }
+  open_requests(conversation_id: string): readonly LifecycleFact[] {
+    return this.database.read((sql) => read_open_requests(sql, conversation_id));
+  }
+  has_request(conversation_id: string, identity: string): boolean {
+    return this.database.read(
+      (sql) => read_fact(sql, conversation_id, K.request, identity) !== undefined,
+    );
   }
   read_events_after(
     conversation_id: string,
@@ -384,15 +406,19 @@ export class ConversationStorePrimitives {
     sender_message_id: string,
   ): StoredConversationEvent | null {
     return this.database.read((sql) => {
-      const row = sql.get<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
-          "WHERE conversation_id=? AND json_extract(payload,'$.sender_message_id')=? " +
-          "AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded','message_to_owner') " +
-          'ORDER BY sequence DESC LIMIT 1',
-        [conversation_id, sender_message_id],
-      );
+      const row = sender_event(sql, conversation_id, sender_message_id, 'DESC');
       return row === undefined ? null : stored_event(row);
     });
+  }
+  withdrew_for_edit(conversation_id: string, edit_request: string): boolean {
+    return this.database.read(
+      (sql) =>
+        sql.get(
+          `SELECT 1 FROM conversation_events WHERE conversation_id=? AND kind='prompt_discarded'
+           AND json_extract(payload,'$.edit_request')=? LIMIT 1`,
+          [conversation_id, edit_request],
+        ) !== undefined,
+    );
   }
   /** The saved answer row that carries this operation ID, if any. */
   answer_operation_outcome(
@@ -408,6 +434,51 @@ export class ConversationStorePrimitives {
       );
       return row === undefined ? null : stored_event(row);
     });
+  }
+  /** Conversations with a permission ask that waits for an answer. */
+  conversations_with_waiting_permission_asks(): readonly string[] {
+    return this.database.read((sql) =>
+      sql
+        .all<{ conversation_id: string }>(
+          'SELECT DISTINCT conversation_id FROM conversation_lifecycle_facts ' +
+            "WHERE kind='request' AND operation='permission' AND status='pending' " +
+            'ORDER BY conversation_id',
+        )
+        .map((row) => row.conversation_id),
+    );
+  }
+  /** The recorded permission ask with this Panels ask ID, if any. */
+  permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null {
+    return this.newest_question(conversation_id, 'permission_asked', [ask_id]);
+  }
+  /** The newest recorded question with one of these identities, if any. */
+  newest_question(
+    conversation_id: string,
+    kind: 'permission_asked' | 'user_input_requested',
+    identities: Iterable<string>,
+  ): StoredConversationEvent | null {
+    const field = kind === 'permission_asked' ? '$.ask_id' : '$.request_id';
+    return this.database.read((sql) => {
+      const row = sql.get<EventRow>(
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? AND kind=? ` +
+          'AND json_extract(payload,?) IN (SELECT value FROM json_each(?)) ' +
+          'ORDER BY sequence DESC LIMIT 1',
+        [conversation_id, kind, field, JSON.stringify([...identities])],
+      );
+      return row === undefined ? null : stored_event(row);
+    });
+  }
+  /** Whether Dangerous mode already gave this ask back to people. */
+  dangerous_mode_released(conversation_id: string, ask_id: string): boolean {
+    return this.database.read(
+      (sql) =>
+        sql.get(
+          'SELECT 1 FROM conversation_events ' +
+            "WHERE conversation_id=? AND kind='dangerous_mode_released' " +
+            "AND json_extract(payload,'$.ask_id')=? LIMIT 1",
+          [conversation_id, ask_id],
+        ) !== undefined,
+    );
   }
   latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number> {
     const ids = [...new Set(conversation_ids)];
@@ -567,7 +638,7 @@ export class ConversationStore
       );
     });
     return needs_reboot
-      ? "The home stopped before it saved the agent's process identity. Your conversation is safe: a second agent cannot start. Reboot this same host, reopen Headroom, select Stop, then send your message again. A restart of Headroom alone does not clear this block."
+      ? "The home stopped before it saved the agent's process identity. Your conversation is safe: a second agent cannot start. Reboot this same host, reopen Regular Staff, select Stop, then send your message again. A restart of Regular Staff alone does not clear this block."
       : 'The home stopped during agent startup. A second agent cannot start. Select Stop to end the previous agent before another can start. If Stop fails, the previous process still needs cleanup.';
   }
   settled_recorded_turn(conversation_id: string): TurnToken | null {
@@ -613,9 +684,45 @@ export class ConversationStore
       })(),
     );
   }
+  async #stop_recorded_turn(
+    source: LocalChildCustodyRow,
+    origin: CancellationOrigin | undefined,
+    stop: () => Promise<boolean | undefined> | undefined,
+  ): Promise<boolean | undefined> {
+    if (!origin) return stop();
+    const conversation_id = source.conversation_id;
+    const turn = this.database.read((sql) =>
+      sql.get<{ turn_number: number }>(
+        'SELECT turn_number FROM conversation_turn_occurrences WHERE conversation_id=? AND occurrence_id=? AND runtime_epoch=?',
+        [conversation_id, source.occurrence_id, source.runtime_epoch],
+      ),
+    );
+    if (!turn) return stop();
+    const cancellation = await this.#settlement.write_recording(() =>
+      record_cancellation(
+        this.database,
+        { conversation_id, turn_number: turn.turn_number },
+        { child_id: source.generation },
+        'stop',
+        origin,
+        this.integer_now() * 1000,
+      ),
+    );
+    const proven = await stop();
+    await this.#settlement.write_recording(() =>
+      finish_cancellation(
+        this.database,
+        cancellation,
+        proven ? 'succeeded' : 'uncertain',
+        this.integer_now() * 1000,
+      ),
+    );
+    return proven;
+  }
+
   async settle_recorded_source(
     conversation_id: string,
-    options: { inspect_only?: boolean; deadline?: number } = {},
+    options: { inspect_only?: boolean; deadline?: number; origin?: CancellationOrigin } = {},
   ): Promise<RecordedSourceSettlement | null> {
     return this.#settlement.retain_recording(
       (async () => {
@@ -626,13 +733,16 @@ export class ConversationStore
         const stop = options.deadline === undefined ? undefined : { deadline: options.deadline };
         if (source === undefined) return null;
         const inspector = this.#participants.local_child_custody;
+        if (!inspector && source.state !== 'retired') return null;
         let result: RecordedSourceSettlement;
         if (source.state === 'launch_pending') {
           const proven =
             source.supervision_record !== null
               ? options.inspect_only
                 ? await inspector?.inspect_supervision(source.supervision_record, undefined, stop)
-                : await inspector?.stop_supervision(source.supervision_record, undefined, stop)
+                : await this.#stop_recorded_turn(source, options.origin, () =>
+                    inspector?.stop_supervision(source.supervision_record!, undefined, stop),
+                  )
               : await inspector?.retirement_row_proven(source, stop, ticket_worker);
           if (proven !== true) return null;
           result = 'undelivered';
@@ -642,7 +752,9 @@ export class ConversationStore
           if (identity === null) return null;
           const proven = options.inspect_only
             ? await inspector?.retirement_row_proven(source, stop, ticket_worker)
-            : await inspector?.stop_recorded_child(identity, source.host, stop, ticket_worker);
+            : await this.#stop_recorded_turn(source, options.origin, () =>
+                inspector?.stop_recorded_child(identity, source.host, stop, ticket_worker),
+              );
           if (proven !== true) return null;
           result = 'retired';
         }
@@ -724,19 +836,28 @@ export class ConversationStore
             })),
         );
         const inspector = this.#participants.local_child_custody;
+        const origin: CancellationOrigin = {
+          reason: 'home_startup_cleanup',
+          subsystem: 'home_lifecycle',
+        };
         for (const { row, ticket_worker } of legacy) {
           let proven =
             (await inspector?.retirement_row_proven(row, undefined, ticket_worker)) === true;
-          if (!proven && row.state === 'launch_pending' && row.supervision_record !== null)
-            proven = (await inspector?.stop_supervision(row.supervision_record)) === true;
-          const identity = custody.identity(row);
-          if (!proven && row.state === 'started' && identity !== null)
+          if (
+            !proven &&
+            inspector &&
+            row.state === 'launch_pending' &&
+            row.supervision_record !== null
+          )
             proven =
-              (await inspector?.stop_recorded_child(
-                identity,
-                row.host,
-                undefined,
-                ticket_worker,
+              (await this.#stop_recorded_turn(row, origin, () =>
+                inspector.stop_supervision(row.supervision_record!),
+              )) === true;
+          const identity = custody.identity(row);
+          if (!proven && inspector && row.state === 'started' && identity !== null)
+            proven =
+              (await this.#stop_recorded_turn(row, origin, () =>
+                inspector.stop_recorded_child(identity, row.host, undefined, ticket_worker),
               )) === true;
           if (proven)
             this.#write_custody((tx) => {
@@ -778,12 +899,20 @@ export class ConversationStore
     turn_number: number,
     references: readonly DeploymentRecoveryReference[] | null = null,
     recovery_sender_message_ids: ReadonlyMap<string, string> | null = null,
+    sender_message_ids: readonly (string | null)[] = [],
   ): void {
     this.#write((tx) => {
       const bind = this.#participants.bind_interruption_delivery;
       if (bind !== undefined)
         synchronously(() =>
-          bind(tx, conversation_id, turn_number, references, recovery_sender_message_ids),
+          bind(
+            tx,
+            conversation_id,
+            turn_number,
+            references,
+            recovery_sender_message_ids,
+            sender_message_ids,
+          ),
         );
       return { value: undefined, payloads: [] };
     });
@@ -850,7 +979,6 @@ export class ConversationStore
   ): void {
     participate(tx, this.transaction_participant, {
       conversation_id,
-      facts: read_facts(tx, conversation_id),
       receipt_sequences: written.map((event) => event.sequence),
       contract_version: LIFECYCLE_CONTRACT_VERSION,
     });
@@ -860,7 +988,7 @@ export class ConversationStore
     tx: TransactionSql,
     conversation_id: string,
     facts: readonly LifecycleFact[],
-    composed_content_delivered?: boolean,
+    options: DeliveryEvidence = {},
   ): void {
     const settle = this.#participants.settle_delivery;
     if (settle !== undefined) {
@@ -868,7 +996,7 @@ export class ConversationStore
         settle(tx, conversation_id, {
           facts,
           now: this.integer_now(),
-          ...(composed_content_delivered === undefined ? {} : { composed_content_delivered }),
+          ...options,
         }),
       );
     }
@@ -887,6 +1015,13 @@ export class ConversationStore
         : [...payloads, ...synchronously(() => expand(tx, conversation_id, payloads))];
     const created_at = this.integer_now();
     const latest = this.#require_record(tx, conversation_id).latest_sequence;
+    const lifecycle = options.lifecycle ?? [];
+    // Release suppressed interruption reservations before a discarded opener can queue its retry.
+    this.#settle_delivery(
+      tx,
+      conversation_id,
+      lifecycle.filter((fact) => fact.status === S.suppressed),
+    );
     const operations = [
       ...(options.recording_receipt == null ? [] : [options.recording_receipt]),
       ...(options.extra_recording_receipts ?? []),
@@ -928,26 +1063,24 @@ export class ConversationStore
       latest + all_payloads.length,
       conversation_id,
     ]);
-    const lifecycle = options.lifecycle ?? [];
+    const progress = fact_progress(tx, conversation_id);
+    if (latest === 0 || progress?.through_sequence === latest)
+      append_facts(tx, conversation_id, written, progress);
     apply_facts(tx, conversation_id, lifecycle);
+    const refusal = payloads.find((payload) => payload.kind === 'prompt_delivery_refused');
+    const uncertain = payloads.find((payload) => payload.kind === 'prompt_delivery_uncertain');
     this.#settle_delivery(
       tx,
       conversation_id,
-      lifecycle.filter(
-        (fact) =>
-          fact.status === S.refused || fact.status === S.unknown || fact.status === S.suppressed,
-      ),
+      lifecycle.filter((fact) => fact.status === S.refused || fact.status === S.unknown),
+      {
+        failure_reason: refusal
+          ? recovery_refusal(refusal.refusal_reason, refusal.refusal_detail)
+          : uncertain?.failure_detail
+            ? `Recovery delivery is uncertain. ${uncertain.failure_detail}`
+            : null,
+      },
     );
-    // While an old view replays, its events stay canonical. The rebuilder appends the
-    // tail under the same write lock before it installs the complete projection.
-    if (
-      latest === 0 ||
-      tx.get(
-        'SELECT 1 FROM conversation_view_state WHERE conversation_id=? AND projection_version=? AND through_sequence=?',
-        [conversation_id, VIEW_PROJECTION_VERSION, latest],
-      )
-    )
-      append_projection(tx, written);
     return written;
   }
 
@@ -1065,12 +1198,10 @@ export class ConversationStore
         extra_recording_receipts: options.extra_recording_receipts,
         native_message_admission: { fate: new PromptDeliveryStarted() },
       });
-      this.#settle_delivery(
-        tx,
-        conversation_id,
-        options.lifecycle ?? [],
-        options.composed_content_delivered ?? true,
-      );
+      this.#settle_delivery(tx, conversation_id, options.lifecycle ?? [], {
+        composed_content_delivered: options.composed_content_delivered ?? true,
+        sender_message_ids: prompts.map((prompt) => prompt.sender_message_id),
+      });
       if (options.model_change !== null) {
         tx.run('UPDATE conversations SET model=?,reasoning_effort=? WHERE conversation_id=?', [
           options.model_change.model,
@@ -1100,12 +1231,16 @@ export class ConversationStore
     });
   }
 
-  transition_lifecycle(conversation_id: string, facts: readonly LifecycleFact[]): void {
+  transition_lifecycle(
+    conversation_id: string,
+    facts: readonly LifecycleFact[],
+    delivery?: DeliveryEvidence,
+  ): void {
     this.#write((tx) => {
       apply_facts(tx, conversation_id, facts);
-      this.#settle_delivery(tx, conversation_id, facts);
+      this.#settle_delivery(tx, conversation_id, facts, delivery);
       this.#participate(tx, conversation_id, []);
-      return { value: undefined, payloads: [] };
+      return { value: undefined, payloads: [], always_announce: delivery !== undefined };
     });
   }
 
@@ -1312,7 +1447,9 @@ export class ConversationStore
                         : [],
                     )
                   : null,
-                this.integer_now(),
+                messages.flatMap((message, index) =>
+                  decisions[index].suppression_reason === null ? [message.sender_message_id] : [],
+                ),
               ),
             );
       const lifecycle =
@@ -1379,7 +1516,23 @@ export class ConversationStore
     tx: TransactionSql,
     conversation_id: string,
     task_id: string,
+    run_id?: string,
   ): string | null {
+    if (run_id !== undefined) {
+      // A late outcome can settle an unreported removal, never a resumed task.
+      const last = tx.get<{ run_id: string; task_status: string | null; task_description: string }>(
+        `SELECT json_extract(payload,'$.run_id') AS run_id,
+          json_extract(payload,'$.task_status') AS task_status,
+          json_extract(payload,'$.task_description') AS task_description
+         FROM conversation_events WHERE conversation_id=?
+         AND kind IN ('background_task_started','background_task_ended')
+         AND json_extract(payload,'$.task_id')=? ORDER BY sequence DESC LIMIT 1`,
+        [conversation_id, task_id],
+      );
+      if (last?.run_id !== run_id) return null;
+      if (last.task_status !== null)
+        return last.task_status === 'unreported' ? last.task_description : null;
+    }
     return (
       tx.get<{ task_description: string }>(
         'DELETE FROM conversation_background_tasks WHERE conversation_id=? AND task_id=? RETURNING task_description',
@@ -1465,6 +1618,52 @@ export class ConversationStore
 
   conversation_ids_with_live_background_tasks(): ReadonlySet<string> {
     return new Set(this.read_live_background_task_ids().keys());
+  }
+
+  /** Why the Ticket rule refuses Panels' own work here, such as a timer turn, or null. */
+  native_timer_turn_refusal(tx: ReadSql, conversation_id: string): string | null {
+    return this.#participants.may_start_turn?.(tx, conversation_id, null, 'native_timer') ?? null;
+  }
+
+  /** One record keeps the child past the idle stop while any of its timers can fire. */
+  reserve_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void {
+    if (this.native_timer_turn_refusal(tx, conversation_id) !== null) return;
+    tx.run(
+      'INSERT INTO conversation_native_timer_slots (conversation_id,machine_id,reserved_at) ' +
+        'SELECT conversation_id,machine_id,? FROM conversations WHERE conversation_id=? ' +
+        'ON CONFLICT(conversation_id) DO NOTHING',
+      [this.integer_now(), conversation_id],
+    );
+  }
+
+  release_native_timer_slot_in_transaction(tx: TransactionSql, conversation_id: string): void {
+    tx.run('DELETE FROM conversation_native_timer_slots WHERE conversation_id=?', [
+      conversation_id,
+    ]);
+  }
+
+  release_native_timer_slot(conversation_id: string): void {
+    this.#write((tx) => {
+      this.release_native_timer_slot_in_transaction(tx, conversation_id);
+      return { value: undefined, payloads: [] };
+    });
+  }
+
+  /** Each slot, with the Ticket rule's refusal of timer turns there, or null. */
+  read_native_timer_slots(): ReadonlyMap<string, string | null> {
+    return this.database.read(
+      (sql) =>
+        new Map(
+          sql
+            .all<{ conversation_id: string }>(
+              'SELECT conversation_id FROM conversation_native_timer_slots ORDER BY conversation_id',
+            )
+            .map(({ conversation_id }) => [
+              conversation_id,
+              this.native_timer_turn_refusal(sql, conversation_id),
+            ]),
+        ),
+    );
   }
 
   attention_facts(
@@ -1579,7 +1778,6 @@ export class ConversationStore
   reconcile_in_transaction(tx: TransactionSql, open_runs: ReadonlyMap<string, OpenRunTurn>): void {
     if (this.#participants.local_child_custody !== undefined && !this.#reconciliation_prepared)
       throw new Error('Local custody proofs must be prepared before reconciliation');
-    apply(tx, 'unsent_openers_released', this.integer_now());
     const unresolved = read_unresolved_turns(tx, { include_custody_unavailable: true }).filter(
       (turn) =>
         !open_runs.has(turn.conversation_id) &&
@@ -1606,6 +1804,7 @@ export class ConversationStore
     if (reconcile !== undefined) {
       synchronously(() =>
         reconcile(tx, this.integer_now(), {
+          open_runs,
           blocked: unresolved.filter((turn) =>
             this.blocked_local_conversations.has(turn.conversation_id),
           ),
@@ -1623,6 +1822,7 @@ export class ConversationStore
         [randomUUID().replaceAll('-', '')],
       );
     }
+    apply(tx, 'unsent_openers_released', this.integer_now());
     const ids = tx.all<{ conversation_id: string }>(
       'SELECT DISTINCT conversation_id FROM conversation_lifecycle_facts ' +
         "WHERE status IN ('intent','running','pending','answering') ORDER BY conversation_id",

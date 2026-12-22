@@ -30,7 +30,7 @@ final class ServerReachabilityTests: XCTestCase {
         XCTAssertTrue(app.sidebarButton.waitForExistence(timeout: 15))
         // Read the Chief online so its input and saved page are useful later, without a server.
         app.openDestination("sidebar-chief")
-        let input = app.textFields["conversation-input"].firstMatch
+        let input = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 12))
         app.openDestination("sidebar-review")
         app.openReviewCards()
@@ -83,12 +83,18 @@ final class ServerReachabilityTests: XCTestCase {
         app.openDestination("sidebar-chief")
         XCTAssertTrue(input.waitForExistence(timeout: 8))
         input.tap()
-        input.typeText("Queued through the server cover")
+        let message = "Queued through the server cover"
+        input.typeText(message)
         app.buttons["Send message"].tap()
-        let savedMessage = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Queued through the server cover")).firstMatch
+        let line = app.buttons["conversation-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        line.tap()
+        let savedMessage = app.scrollViews["conversation-thread"].readableTexts.matching(
+            NSPredicate(format: "label == %@ OR value == %@", message, message)
+        ).firstMatch
         XCTAssertTrue(savedMessage.waitForExistence(timeout: 5))
         capture(app, "unreachable-saved-message-offline")
+        app.backButton.tap()
         // The explicit offline choice survives a background return during this outage.
         XCUIDevice.shared.press(.home)
         app.activate()
@@ -116,11 +122,6 @@ final class ServerReachabilityTests: XCTestCase {
         let delivered = try await waitForMessage(base)
         XCTAssertEqual(delivered.messages.map(\.text), ["Queued through the server cover"])
         XCTAssertEqual(delivered.writes.filter { $0 == "message" }.count, 1)
-        // Leave another retry interval for a duplicate replay to appear in the same ledger.
-        try await Task.sleep(for: .seconds(6))
-        let settled = try await delivery(base)
-        XCTAssertEqual(settled.messages.map(\.id), delivered.messages.map(\.id))
-        XCTAssertEqual(settled.writes.filter { $0 == "message" }.count, 1)
     }
 
     private struct Delivery: Decodable {

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { MessageExits } from '../../../lib/conversation/messageExits';
-  import { reconcileDisplaySlots, isMessageRow, viewSlotItem, type MessageDisplaySlot } from '../../../lib/conversation/displaySlots';
+  import { isMessageRow, type ThreadController } from '../viewport/threadController.svelte';
   import type { SentMessage } from '../../../lib/conversation/sentMessages/fate';
   import ProjectedMessage from './ProjectedMessage.svelte';
   import { transcriptHistoryEdges, rowForBody } from '../../../lib/conversation/view/presentation';
@@ -8,21 +7,22 @@
   import type { ToolRunCounts } from '../../../lib/conversation/toolRunKind';
   import type { ToolCallRow as ToolCallRowType } from '../../../lib/conversation/transcript';
   import ToolRunSummary from '../ToolRunSummary.svelte';
-  import { getContext, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { ConversationViewReader } from '../../../lib/conversation/view/reader.svelte';
   import { compareItems } from '../../../lib/conversation/view/reader.svelte';
-  import type { ConversationViewItem, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
+  import type { ConversationViewItem, ConversationViewRow, ViewHistoryScope, ViewPageCursor } from '../../../lib/conversation/view/contracts';
   import type { BackendModel } from '../../../lib/conversation/wire';
   import TurnAnchor from '../TurnAnchor.svelte';
-  import { askWaitingFor } from '../../../lib/conversation/dockPresentation';
   import ProjectedRow from './ProjectedRow.svelte';
   import ViewItem from './ViewItem.svelte';
   import LiveOutput from './LiveOutput.svelte';
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
-  import { TURN_STOPPED_STATUS, ASK_CARD_CONTEXT, askShownByItsCard, backgroundTasksAfterTheTurn, backgroundWorkSentence, type AskCardReading } from '../../../lib/conversation/transcript';
+  import SystemLine from '../SystemLine.svelte';
+  import { isOwnMessage, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
   let { activityUncertain = false,
-    destinationName, reader, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
+    destinationName, reader, controller, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
+      controller: ThreadController;
       outgoingMessages?: readonly SentMessage[];
       withdrawnDisplayIds?: ReadonlySet<string>;
       onStopDrawingMessage?: (id:string)=>Promise<void>|void;
@@ -33,7 +33,6 @@
       models: readonly BackendModel[];
       ownSenderLabel: string | null;
   } = $props();
-  const askCard = getContext<AskCardReading | undefined>(ASK_CARD_CONTEXT);
   let openRows = $derived(reader.openTools);
   let wholeDetails = new SvelteMap<string, string>();
   // Only a deferred ending needs a body read to discover that it has no visual
@@ -41,20 +40,12 @@
   let emptyEndings = new SvelteMap<string, string>();
   // Which runs of tool calls the reader opened in Full. Every run starts closed.
   let openRuns = new SvelteSet<string>();
-  const everyItem = $derived.by(() => { const map = new Map<string, ConversationViewItem>(); for (const page of reader.pages)
-      for (const item of page.items)
-          map.set(item.key, item); return map; });
-  /** A run of more than one call stands behind its summary; a run of one is its own row. */
-  function summarized(group: ConversationViewItem | undefined): boolean {
-      return group?.kind === 'work_group' && group.entry_count > 1;
-  }
-  const items = $derived.by(() => { const map = everyItem; return [...map.values()].filter(item => {
-      const isWork = item.kind === 'work_group' || item.kind === 'row' && item.row_kind === 'tool_call';
-      // Focus is focus: no tool call, no run and no count of them is drawn there.
-      if (reader.lens === 'focus' && isWork) return false;
-      if (reader.lens === 'full' && item.kind === 'row' && item.row_kind === 'tool_call' && item.work_group_key !== null && summarized(map.get(item.work_group_key)) && !openRuns.has(item.work_group_key)) return false;
-      if (reader.lens === 'full' || item.kind !== 'row' || item.fold_rule !== 'earlier_message' || item.turn_key === null)
-      return true; const turn = map.get(item.turn_key); return turn?.kind !== 'turn' || !turn.settled || turn.latest_message_key === item.key || reader.isExpanded({ kind: 'turn', key: turn.key }); }).sort(compareItems); });
+  const frame = $derived(controller.project(reader, outgoingMessages, withdrawnDisplayIds));
+  const everyItem = $derived(frame.everyItem);
+  const items = $derived(frame.items);
+  const drawnSlots = $derived(frame.slots);
+  const liveOutput = $derived(frame.liveOutput);
+  const runSteps = $derived(frame.runSteps);
   /** What the server counted of a closed run's calls, for its line before they are at hand. */
   function countedRun(group: ConversationViewItem & { kind: 'work_group' }): ToolRunCounts | null {
       const counted = group.call_summary;
@@ -79,45 +70,41 @@
       return rows;
   });
   const historyEdges = $derived(transcriptHistoryEdges(reader.pages, items));
-  const exits = new MessageExits<MessageDisplaySlot>();
-  let exitRevision = $state(0);
-  let previousDisplay: MessageDisplaySlot[] = [];
-  let ledger: MessageDisplaySlot[] = [];
-  let ledgerConversation: string | null = null;
-  const displaySlots = $derived.by(() => {
-    exitRevision;
-    if (ledgerConversation !== reader.id) { ledger = []; previousDisplay = []; ledgerConversation = reader.id; }
-    const next = reconcileDisplaySlots(ledger, items, viewSlotItem, outgoingMessages, withdrawnDisplayIds, reader.coverage);
-    // A confirmed queue destination transfers the display slot immediately. It is
-    // not a dismissal, so retaining a fading transcript copy would draw it twice.
-    const previous = previousDisplay.filter(slot => !withdrawnDisplayIds.has(slot.key));
-    const retained = exits.retain(next, previous, () => { exitRevision += 1; });
-    ledger = retained.filter(slot => slot.local !== null);
-    previousDisplay = retained;
-    return retained;
+  const focus = $derived(reader.lens === 'focus');
+  const workTurn = $derived(reader.status?.rest.background_work);
+  const background = $derived(reader.status?.activity === 'background');
+  /** The newest turn held: the one the dock's row speaks for. */
+  const newestTurnKey = $derived.by(() => {
+      let newest: ConversationViewItem | null = null;
+      for (const item of everyItem.values())
+          if (item.kind === 'turn' && (newest === null || compareItems(item, newest) > 0)) newest = item;
+      return newest?.key ?? null;
   });
-  /** Turn timing has one place, the top of the turn. A running turn's head ("Working for
-   *  2m 14s" with its spinner) stands where "Worked for 7m" stands on a finished one, a pending
-   *  ask included; nothing counts at the tail of the transcript. */
-  const drawnSlots = $derived(displaySlots);
-  /** A turn the person stopped ends with its one line ("Stopped after 8m 45s"). Focus shows
-   *  only that line; Full also heads the turn with "Worked for …", as it does every turn. */
-  function headDrawn(item: ConversationViewItem & { kind: 'turn' }): boolean {
-      return reader.lens === 'full' || !(item.settled && item.ending === 'interrupted');
+  /** The turn line follows the last row, including any steer. Earlier turns
+   * with active background tasks count at their own end. The newest turn
+   * uses the dock and the Focus bubble until the work ends. */
+  function turnLineDrawn(item: ConversationViewItem & { kind: 'turn' }): boolean {
+      // A failure has its own end line, with the reason and backend details.
+      if (focus && item.ending === 'failed') return false;
+      const running = !item.settled || (stillWorking(item) && item.key === newestTurnKey);
+      return !running && !item.stopped && item.ending !== 'interrupted';
+  }
+  /** The live bubble follows the same activity as the dock. A question replaces it. */
+  const showWorking = $derived(focus && !activityUncertain &&
+      (reader.status?.activity === 'working' || background && workTurn?.key === newestTurnKey) &&
+      !reader.pages.some(page => page.scope.kind === 'timeline' && page.newer));
+  /** Whether this settled turn's background work still runs. */
+  function stillWorking(item: ConversationViewItem & { kind: 'turn' }): boolean {
+      return background && workTurn?.key === item.key;
   }
   function hasPresentation(item: ConversationViewItem): boolean {
       if (item.kind === 'turn')
-          return headDrawn(item)
-              && (!item.settled || !item.stopped || item.tool_call_count > 0 || item.folded_message_count > 0);
+          return turnLineDrawn(item);
       // In Full a run of more than one call is drawn as its summary line.
       if (item.kind === 'work_group')
           return reader.lens === 'full' && item.entry_count > 1;
       if (item.row_kind === 'token_usage')
           return false;
-      if (item.body.kind === 'inline' && item.body.value.kind === 'permission_ask')
-          return !askShownByItsCard({ state: item.body.value.state, answerFate: item.body.value.answer_fate }, activityUncertain, askCard?.saysAvailabilityUnknown('permission', item.body.value.ask_id) ?? false);
-      if (item.body.kind === 'inline' && item.body.value.kind === 'user_input')
-          return !askShownByItsCard({ state: item.body.value.state, answerFate: item.body.value.answer_fate }, activityUncertain, askCard?.saysAvailabilityUnknown('user_input', item.body.value.request_id) ?? false);
       if (item.row_kind !== 'turn_ended')
           return true;
       if (item.body.kind === 'deferred')
@@ -128,10 +115,24 @@
   function endingVersion(reference: { body_id: string; version: string }): string {
       return JSON.stringify([reference.body_id, reference.version]);
   }
-  /** Where each drawn item stands in the thread's rhythm (design direction 2.5), from what
-   *  it is and what was drawn before it. Items that draw nothing take no space. */
-  type Rhythm = 'first' | 'turn' | 'break' | 'meta' | 'block' | 'row' | 'none';
-  type Beat = 'prompt' | 'head' | 'work' | 'prose' | 'other';
+  /** Where each drawn item stands in the thread's rhythm (design direction 2.5). The server's
+   *  turn is the one boundary of a piece of work: "Worked for" ends it, and the turn's gap
+   *  marks where it starts and where it ends. Inside one turn, rows stay together. Apart from
+   *  that, only the person's own message stands a turn's gap from what is around it, and a
+   *  message keeps its hover row's room under it. Items that draw nothing take no space. */
+  type Rhythm = 'first' | 'turn' | 'break' | 'same' | 'item' | 'meta' | 'block' | 'row' | 'none';
+  type Beat = 'own' | 'end' | 'work' | 'prose' | 'other';
+  /** The record kinds drawn as one conversation item row (icon · label · preview). A message
+   *  from another agent or from Panels is one too, and so is an agent-started turn's line. */
+  const ITEM_ROWS: ReadonlySet<string> = new Set(['tool_call', 'background_task_started', 'background_task_ended', 'message_to_agent', 'safety_check_refused', 'system_notice', 'command_reply', 'ticket_created', 'proposal_filed', 'proposal_decided', 'permission_ask', 'user_input', 'credential_request', 'agent_turn_started']);
+  /** Whether a message row is the person's own: the same check that draws it as their bubble.
+   *  A body too large to arrive with the page is taken to be theirs until it is read, as before.
+   *  A refused, uncertain or discarded message can carry no sender; its label decides. */
+  function ownMessage(item: ConversationViewItem & { kind: 'row' }): boolean {
+      const body = item.body.kind === 'inline' ? item.body.value : null;
+      if (body === null || (body.kind !== 'prompt' && body.kind !== 'prompt_refused' && body.kind !== 'prompt_uncertain' && body.kind !== 'prompt_discarded')) return true;
+      return isOwnMessage(body.sender ?? null, body.sender_label, ownSenderLabel);
+  }
   const presentation = $derived.by(() => {
       const result = new Set<string>();
       for (const item of items)
@@ -139,6 +140,21 @@
               result.add(item.key);
       return result;
   });
+  /** The turn each row that opens one opens: the server places a turn at its opening row. */
+  const openedTurns = $derived.by(() => {
+      const result = new Map<number, string>();
+      for (const item of everyItem.values())
+          if (item.kind === 'turn')
+              result.set(item.order.sequence, item.key);
+      return result;
+  });
+  /** The server's turn an item belongs to. A row that opens a turn belongs to that turn. */
+  function turnOf(item: ConversationViewItem | null): string | null {
+      if (item === null) return null;
+      if (item.kind === 'turn') return item.key;
+      if (item.kind === 'row') return openedTurns.get(item.order.sequence) ?? item.turn_key;
+      return item.turn_key;
+  }
   const layout = $derived.by(() => {
       const result = new Map<string, Rhythm>();
       const before = new Set<string>();
@@ -146,52 +162,63 @@
           if (boundary.anchorKey !== null && boundary.direction === 'older')
               before.add(boundary.anchorKey);
       let previous: Beat | null = null;
-      // A turn whose head draws nothing still starts a turn: what comes first in it takes
-      // the turn gap.
-      let turnOpens = false;
+      let previousTurn: string | null = null;
       for (const slot of drawnSlots) {
           const item = slot.item;
           // A held page edge does not establish who is adjacent across the gap.
           if (item !== null && before.has(item.key)) previous = null;
-          if (item !== null && item.kind === 'turn' && !presentation.has(item.key)) { turnOpens = true; result.set(slot.key, 'none'); continue; }
           let beat: Beat | null;
-          if (slot.local !== null || item !== null && (isMessageRow(item) || item.kind === 'row' && item.row_kind === 'agent_turn_started')) beat = 'prompt';
-          else if (item === null || !presentation.has(item.key)) beat = null;
-          else if (item.kind === 'turn') beat = 'head';
-          else if (item.kind === 'work_group' || item.row_kind === 'tool_call') beat = 'work';
+          if (slot.local !== null) beat = 'own';
+          else if (item === null || !presentation.has(item.key) && !isMessageRow(item)) beat = null;
+          else if (isMessageRow(item)) beat = item.kind === 'row' && ownMessage(item) ? 'own' : 'work';
+          else if (item.kind === 'turn' || focus && item.kind === 'row' && item.row_kind === 'turn_ended') beat = 'end';
+          // Steps and every other one-row item stack as one list, row on row.
+          else if (item.kind === 'work_group' || ITEM_ROWS.has(item.row_kind)) beat = 'work';
           else if (item.row_kind === 'agent_message') beat = 'prose';
           else beat = 'other';
           if (beat === null) { result.set(slot.key, 'none'); continue; }
-          const opens = turnOpens; turnOpens = false;
-          // An agent message, or an agent-started turn, straight after an agent message (no
-          // prompt or turn break between them) is set off by a short break, not a bare gap.
-          const agentStarted = item !== null && item.kind === 'row' && item.row_kind === 'agent_turn_started';
+          // A row the server keeps outside every turn (a line between turns, a message still being
+          // sent) stands with the rows around it: only a turn that changes sets work apart.
+          const turn: string | null = (slot.local !== null ? null : turnOf(item)) ?? previousTurn;
           result.set(slot.key,
               previous === null ? 'first'
-              : previous === 'prose' && (beat === 'prose' || agentStarted) ? 'break'
+              : focus ? focusGap(previous, beat)
+              // An agent message straight after an agent message in the same turn is set off by
+              // a short break, not a bare gap.
+              : previous === 'prose' && beat === 'prose' && turn === previousTurn ? 'break'
               // A message keeps its hover row's room under it (4 + 24, and 4 clear): what
               // follows it stands a turn's gap below, whatever it is.
-              : beat === 'prompt' || beat === 'head' || opens || messageBeat(previous) ? 'turn'
-              : previous === 'head' ? 'meta'
+              // After a turn's line, and wherever the turn changes, a new piece of work begins.
+              : beat === 'own' || messageBeat(previous) || previous === 'end' || turn !== previousTurn ? 'turn'
               : beat === 'work' && previous === 'work' ? 'row'
               : 'block');
           previous = beat;
+          previousTurn = turn;
       }
-      return { rhythm: result, endsWithMessage: messageBeat(previous) };
+      return { rhythm: result, endsWithMessage: messageBeat(previous), last: previous };
+  });
+  function focusGap(previous: Beat, beat: Beat): Rhythm {
+      if (previous === 'end' || beat === 'end') return 'meta';
+      if (previous === beat && messageBeat(beat)) return 'same';
+      if ((previous === 'work' || beat === 'work') && previous !== 'own' && beat !== 'own') return 'item';
+      return 'block';
+  }
+  const clockGap = $derived.by(() => {
+      const previous = layout.last;
+      return previous === null ? 'first' : focusGap(previous, 'prose');
   });
   const rhythm = $derived(layout.rhythm);
   /** A message (the person's or the agent's) carries the time-and-Copy row under it. */
   function messageBeat(beat: Beat | null): boolean {
-      return beat === 'prompt' || beat === 'prose';
+      return beat === 'own' || beat === 'prose';
   }
   /** A line drawn after the last item (live output, the stopped line, the stopped line) keeps
    *  the turn gap under a message too. */
   const endsWithMessage = $derived(layout.endsWithMessage);
-  const liveOutputDrawn = $derived(reader.lens === 'full' && (reader.status?.live_output?.byte_count ?? 0) > 0);
+  const liveOutputDrawn = $derived(liveOutput !== null);
   const stoppedLineDrawn = $derived(reader.status?.stopped_without_ending === true);
-  const backgroundTasks = $derived(activityUncertain ? [] : backgroundTasksAfterTheTurn(reader.status));
   /** The first line drawn after the items, if any, takes the turn gap under a message. */
-  const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : backgroundTasks.length > 0 ? 'background' : null);
+  const trailing = $derived(liveOutputDrawn ? 'live-output' : stoppedLineDrawn ? 'stopped' : null);
   // Bodies that stopped being true are dropped where they are held, so the rows that
   // read them read again. Nothing is unmounted to achieve it.
   $effect(() => { reader.discardedBodies; untrack(() => { wholeDetails.clear(); emptyEndings.clear(); }); });
@@ -248,8 +275,20 @@
       return { destroy: () => observer.disconnect() };
   }
 </script>
+{#snippet activityRow(item: ConversationViewRow, nested: boolean)}
+  {@const tasks = runSteps.get(item.key)}
+  {#snippet children()}
+    <div class="task-children">
+      {#each tasks ?? [] as child (child.key)}
+        {@render activityRow(child, true)}
+      {/each}
+    </div>
+  {/snippet}
+  <ProjectedRow {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails}
+    {nested} taskDetails={tasks ? children : undefined} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
+{/snippet}
 <div class="c2-transcript" data-conversation-transcript>
-  {#if reader.status?.diagnostics_expired}<p class="diagnostic-expiry-notice" data-conversation-diagnostics-expired>Some diagnostic history expired.</p>{/if}
+  {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if page.scope.kind==='timeline'&&page.older}<div use:edge={{scope:page.scope,cursor:page.older,direction:'older'}} data-conversation-history-edge="older" aria-hidden="true"></div>{/if}
   {/each}
@@ -259,7 +298,7 @@
       <div use:edge={boundary} data-conversation-history-edge="older" aria-hidden="true"></div>
     {/each}
     {#if slot.local !== null || item !== null && isMessageRow(item)}
-      <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={exits.register} rhythm={rhythm.get(slot.key) ?? 'block'}>
+      <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={controller.exits.register} rhythm={rhythm.get(slot.key) ?? 'block'}>
         <ProjectedMessage item={item?.kind === 'row' ? item : null} local={slot.local} {reader} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
       </ViewItem>
     {:else if item !== null}
@@ -267,19 +306,25 @@
     <ViewItem itemKey={item.key} rhythm={rhythm.get(slot.key) ?? 'block'}>
       {#if item.kind==='turn'}
         <div use:demand={item}>
-          {#if headDrawn(item)}
-          <TurnAnchor {activityUncertain} activity={reader.status?.activity ?? null} waitingFor={askWaitingFor(reader.status)} {destinationName} settled={item.settled} stopped={item.stopped} startedAtUnixMilliseconds={item.started_at_unix_milliseconds} durationSeconds={item.duration_seconds} toolCallCount={item.tool_call_count} foldedMessageCount={item.folded_message_count} expanded={reader.lens==='full'||reader.isExpanded({kind:'turn',key:item.key})} onToggle={reader.lens==='full'?undefined:()=>void reader.expand({kind:'turn',key:item.key},!reader.isExpanded({kind:'turn',key:item.key}))}/>
+          {#if turnLineDrawn(item)}
+          <TurnAnchor {focus} {activityUncertain} durationSeconds={workTurn?.key === item.key ? workTurn.duration_seconds : item.duration_seconds} workingSinceUnixMilliseconds={stillWorking(item) ? item.started_at_unix_milliseconds : null}/>
           {/if}
         </div>
       {:else if item.kind==='work_group'}
         {@const groupKey = item.key}
         <div use:demand={item} data-conversation-work-group data-conversation-work-expanded={openRuns.has(groupKey) ? 'true' : 'false'}>
           {#if presentation.has(groupKey)}
-            <ToolRunSummary summary={summarizeToolRun(runRows.get(groupKey) ?? [], item.entry_count, countedRun(item))} callCount={item.entry_count} open={openRuns.has(groupKey)} {activityUncertain} onToggle={() => toggleRun(groupKey)}/>
+            <ToolRunSummary summary={summarizeToolRun(runRows.get(groupKey) ?? [], item.entry_count, countedRun(item))} open={openRuns.has(groupKey)} {activityUncertain} onToggle={() => toggleRun(groupKey)}>
+              {#snippet steps()}
+                {#each runSteps.get(groupKey) ?? [] as step (step.key)}
+                  <ProjectedRow {activityUncertain} {destinationName} item={step} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails} nested onEmptyEnding={() => {}}/>
+                {/each}
+              {/snippet}
+            </ToolRunSummary>
           {/if}
         </div>
       {:else}
-        <ProjectedRow {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
+        {@render activityRow(item, false)}
       {/if}
     </ViewItem>
     {/if}
@@ -291,19 +336,20 @@
   {#each historyEdges.filter(boundary => boundary.anchorKey === null) as boundary (`${boundary.direction}:${boundary.scope.kind}:${boundary.scope.key}`)}
     <div use:edge={boundary} data-conversation-history-edge={boundary.direction} aria-hidden="true"></div>
   {/each}
-  {#if reader.lens==='full'&&reader.status?.live_output}
-    <ViewItem itemKey="live-output" rhythm={reader.status.live_output.byte_count===0 ? 'none' : endsWithMessage ? 'turn' : 'block'}><LiveOutput {reader}/></ViewItem>
+  {#if showWorking}
+    <ViewItem itemKey="working" rhythm={clockGap}>
+      <TurnAnchor focus active workingSinceUnixMilliseconds={reader.workStartedAt} />
+    </ViewItem>
+  {/if}
+  {#if liveOutput}
+    <ViewItem itemKey="live-output" rhythm={endsWithMessage ? 'turn' : 'block'}>
+      {#key liveOutput.generation}<LiveOutput {reader} output={liveOutput}/>{/key}
+    </ViewItem>
   {/if}
   {#if stoppedLineDrawn}<TranscriptStatusRow status={TURN_STOPPED_STATUS} role="status" data-conversation-row="turn_stopped" data-rhythm={endsWithMessage && trailing === 'stopped' ? 'turn' : undefined}/>{/if}
-  <!-- The turn has ended but work it started is still live: say so, one line per task,
-       from the record the sidebar spinner reads, until that task ends. -->
-  {#each backgroundTasks as task, index (task.task_id)}
-      <div class="c2-background-work" role="status" data-conversation-background-task data-rhythm={index === 0 && endsWithMessage && trailing === 'background' ? 'turn' : undefined}>
-        <span class="live-text-shimmer">{backgroundWorkSentence([task.task_description])}</span>
-      </div>
-  {/each}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
     {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
   {/each}
 </div>
-<style>.c2-background-work{align-self:flex-start;color:var(--cv-t3);font-family:var(--cv-font);font-size:var(--cv-type-meta);line-height:var(--cv-leading-meta)}.diagnostic-expiry-notice{color:var(--cv-t3);font-family:var(--cv-font);font-size:var(--cv-type-caption);line-height:var(--cv-leading-caption);margin:0}.c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>
+<style>.task-children { padding: var(--cv-s1) 0 var(--cv-s1) var(--cv-s6); }
+.c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>

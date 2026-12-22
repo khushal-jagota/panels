@@ -1,3 +1,4 @@
+import type { ExecutorCancellation } from '../conversation/cancellations.ts';
 /** VPS backend adapter. The Mac retains native process ownership; calls create mailbox rows. */
 import { randomUUID } from 'node:crypto';
 import * as backend from '../conversation/backends/contracts.ts';
@@ -6,6 +7,7 @@ import type {
   BackendChild,
   BackendEventSink,
   ChildReference,
+  SteerFilePreparation,
   TurnToken,
 } from '../conversation/backends/contracts.ts';
 import {
@@ -20,6 +22,7 @@ import { recorded_failure_detail } from '../conversation/logic/backend_events.ts
 import { pure_posix_path } from '../core/python_path.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
+import { stored_file_ids } from './input_files.ts';
 import { now_ms } from './clock.ts';
 import { ProtocolRefused, ExecutorValidationError } from './protocol.ts';
 import { inspect } from 'node:util';
@@ -40,6 +43,7 @@ export class LateSteer {
   }
 }
 export interface RemoteChildCommands {
+  start_command(child: ChildReference): WireTypes['ChildCommand'] | null;
   put(command: WireTypes['ChildCommand']): Promise<boolean>;
   /** Observe the exact durable native result after placement, outside receipt locks. */
   wait_prompt_result(
@@ -47,6 +51,10 @@ export interface RemoteChildCommands {
     options: { signal: AbortSignal },
   ): Promise<WireTypes['CommandOutcome']>;
   machine_is_present(): boolean;
+  supports_steer_file_preparation?(child: ChildReference): boolean;
+  prepare_steer_files?(
+    command: WireTypes['ChildCommand'],
+  ): Promise<WireTypes['CommandOutcome'] | null>;
   deliver_steer(
     command: WireTypes['ChildCommand'],
   ): Promise<WireTypes['CommandOutcome'] | LateSteer | null>;
@@ -75,6 +83,7 @@ function raise_for(outcome: WireTypes['CommandOutcome']): void {
     });
   const errors: Record<string, new (message: string) => backend.BackendAdapterError> = {
     BackendSpawnFailed: backend.BackendSpawnFailed,
+    SessionContinuityFailed: backend.SessionContinuityFailed,
     SessionLoadFailed: backend.SessionLoadFailed,
     PromptWriteFailed: backend.PromptWriteFailed,
     PromptWriteRefused: backend.PromptWriteRefused,
@@ -97,6 +106,8 @@ export class MachineRemoteChild implements BackendChild {
   readonly event_sink: BackendEventSink | null;
   readonly initial_history_complete: boolean;
   readonly stop_outside_lock = true;
+  process_session_identity?: string;
+  default_model_ids?: string[];
   initial_delivery_cancelled = false;
   private readonly commands: RemoteChildCommands;
   private readonly skill_snapshot_supplier: SkillSnapshotSupplier;
@@ -105,6 +116,7 @@ export class MachineRemoteChild implements BackendChild {
   private readonly initial_puts = new Set<Promise<boolean>>();
   private readonly delivery_cancellation = new AbortController();
   private readonly pending_prompt: WireTypes['ChildCommand'] | null;
+  private readonly previous_manager_id: string | null;
   private stop_task: Promise<void> | null = null;
   private stop_settlement: Promise<void> = Promise.resolve();
   constructor(
@@ -116,9 +128,11 @@ export class MachineRemoteChild implements BackendChild {
       initial_history_complete?: boolean;
       pending_prompt?: WireTypes['ChildCommand'] | null;
       workspace_repository_supplier?: WorkspaceRepositorySupplier;
+      previous_manager_id?: string | null;
     } = {},
   ) {
     this.pending_prompt = options.pending_prompt ?? null;
+    this.previous_manager_id = options.previous_manager_id ?? null;
     if (this.pending_prompt !== null) this.delivery_commands.push(this.pending_prompt);
     this.reference = reference;
     this.commands = commands;
@@ -174,7 +188,7 @@ export class MachineRemoteChild implements BackendChild {
   }
   async start(
     start: ResolvedConversationStart,
-    options: { vendor_session_cursor: string | null },
+    options: { vendor_session_cursor: string | null; require_session_load?: boolean },
   ): Promise<void> {
     let snapshot: WireTypes['CanonicalSkillSnapshot'];
     try {
@@ -202,6 +216,9 @@ export class MachineRemoteChild implements BackendChild {
     }
     const command = this.command({
       kind: 'start',
+      ...(this.previous_manager_id === null
+        ? {}
+        : { previous_manager_id: this.previous_manager_id }),
       canonical_skill_snapshot: snapshot,
       resolved_start: {
         ...start,
@@ -230,6 +247,21 @@ export class MachineRemoteChild implements BackendChild {
       throw error;
     }
     if (!placed) throw new backend.BackendSpawnFailed(REPLACED_MESSAGE);
+    if (options.require_session_load) await this.observe_session_load(command);
+  }
+  async observe_session_load(command = this.commands.start_command(this.reference)): Promise<void> {
+    if (!command) throw new backend.SessionLoadFailed('The original start command is missing.');
+    const outcome = await this.commands.wait_prompt_result(command, {
+      signal: this.delivery_cancellation.signal,
+    });
+    raise_for(outcome);
+    const ids = outcome.result.default_model_ids;
+    if (Array.isArray(ids))
+      this.default_model_ids = ids.filter(
+        (id): id is string => typeof id === 'string' && !!id.trim(),
+      );
+    if (typeof outcome.result.process_session_identity === 'string')
+      this.process_session_identity = outcome.result.process_session_identity;
   }
   async write_prompt(
     turn: TurnToken,
@@ -283,6 +315,42 @@ export class MachineRemoteChild implements BackendChild {
       agent_acceptance_proven: outcome.result.agent_acceptance_proven === true,
     });
   }
+  supports_steer_file_preparation(): boolean {
+    return this.commands.supports_steer_file_preparation?.(this.reference) === true;
+  }
+  async prepare_steer_files(
+    turn: TurnToken,
+    content: MessageContent,
+    existing_command_id?: string,
+  ): Promise<SteerFilePreparation> {
+    if (!this.supports_steer_file_preparation() || !this.commands.prepare_steer_files)
+      return { kind: 'unavailable' };
+    const command = this.command(
+      { kind: 'prepare_steer_files', stored_file_ids: stored_file_ids(content) },
+      turn,
+    );
+    let outcome: WireTypes['CommandOutcome'] | null;
+    try {
+      outcome = await this.commands.prepare_steer_files(
+        existing_command_id === undefined
+          ? command
+          : { ...command, command_id: existing_command_id },
+      );
+    } catch (error) {
+      if (error instanceof ProtocolRefused) return { kind: 'unavailable' };
+      throw error;
+    }
+    if (outcome === null || !this.supports_steer_file_preparation()) return { kind: 'unavailable' };
+    if (outcome.disposition === 'succeeded')
+      return { kind: 'ready', command_id: outcome.command_id };
+    if (
+      outcome.disposition === 'refused' &&
+      outcome.result.error_type === 'PromptWriteRefused' &&
+      typeof outcome.result.error_message === 'string'
+    )
+      return { kind: 'refused', reason: outcome.result.error_message };
+    return { kind: 'unavailable' };
+  }
   async steer(
     turn: TurnToken,
     content: MessageContent,
@@ -298,6 +366,7 @@ export class MachineRemoteChild implements BackendChild {
         this.command(
           {
             kind: 'steer',
+            prepared_files_command_id: options.prepared_files_command_id,
             content: [...content],
             sender_content: options.sender_content == null ? null : [...options.sender_content],
             sender_label: options.sender_label,
@@ -355,8 +424,29 @@ export class MachineRemoteChild implements BackendChild {
         : true,
     });
   }
-  async cancel_running_turn(): Promise<void> {
-    await this.commands.put(this.command({ kind: 'cancel_running_turn' }));
+  async cancel_running_turn(cancellation?: ExecutorCancellation): Promise<boolean> {
+    const command = this.command({ kind: 'cancel_running_turn' }, cancellation?.turn);
+    return this.commands.put(
+      cancellation ? { ...command, command_id: cancellation.command_id } : command,
+    );
+  }
+  async observe_cancellation(
+    cancellation: ExecutorCancellation,
+  ): Promise<backend.CancellationResult> {
+    const command = this.command({ kind: 'cancel_running_turn' }, cancellation.turn);
+    const outcome = await this.commands.wait_prompt_result(
+      { ...command, command_id: cancellation.command_id },
+      { signal: this.delivery_cancellation.signal },
+    );
+    if (outcome.disposition === 'succeeded' && outcome.result.cancellation === 'published')
+      return 'published';
+    if (outcome.result.cancellation === 'publication_failed') return 'publication_failed';
+    this.process_session_identity =
+      outcome.result.cancellation === 'unconfirmed' &&
+      typeof outcome.result.process_session_identity === 'string'
+        ? outcome.result.process_session_identity
+        : undefined;
+    return 'unconfirmed';
   }
   private async save_answer(answer: WireTypes['DurableAnswer']): Promise<AnswerFate> {
     const arguments_: ChildCommandArguments & { kind: ChildOperation } =
@@ -435,10 +525,15 @@ export class MachineRemoteChild implements BackendChild {
   private observe_stop(task: Promise<void>, options?: StopOptions): Promise<void> {
     return options === undefined ? task : observe_shutdown(task, options, 'remote child stop');
   }
-  stop(options?: StopOptions): Promise<void> {
+  stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void> {
     if (this.stop_task === null) {
       const task = (async () => {
-        raise_for(await this.commands.stop(this.command({ kind: 'stop' })));
+        const command = this.command({ kind: 'stop' }, cancellation?.turn);
+        raise_for(
+          await this.commands.stop(
+            cancellation ? { ...command, command_id: cancellation.command_id } : command,
+          ),
+        );
       })();
       this.stop_task = task;
       this.stop_settlement = task;

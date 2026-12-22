@@ -1,11 +1,14 @@
 import SwiftUI
 
 @main struct PanelsApp: App {
+    @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     @UIApplicationDelegateAdaptor(PanelsNotificationDelegate.self) private var notificationDelegate
     @State private var notifications = NotificationController.shared
     @State private var store = AppStore.configuredBaseURL.map { AppStore(baseURL: $0) }
     @Environment(\.scenePhase) private var scenePhase
     @State private var dictation = DictationAwake()
+    /// Conversation composers read whether the keyboard is up from their first frame.
+    init() { _ = ConversationKeyboard.shared }
     var body: some Scene {
         WindowGroup {
             Group {
@@ -24,7 +27,8 @@ import SwiftUI
 #endif
             }
                 .environment(notifications)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(appearance.scheme)
+                .onChange(of: appearance, initial: true) { _, choice in choice.publish() }
                 .tint(PanelsTheme.accent)
                 .onChange(of: scenePhase, initial: true) { _, phase in KeepAwake.shared.foreground = phase == .active }
                 // The share sheet reads the home address that this app last used.

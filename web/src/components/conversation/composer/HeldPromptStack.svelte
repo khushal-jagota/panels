@@ -1,10 +1,11 @@
 <script lang="ts">
+  import QueuedMessageActions from "./QueuedMessageActions.svelte";
   import { conversationHeight } from "../../../lib/conversation/surfaceMotion";
   import { getContext } from "svelte";
   import { MACHINE_WAITING_REASON, queuedMessageLabel, type MachineWaitingReason } from "../../../lib/conversation/heldPrompts";
   import { promptLabelFor } from "../../../lib/conversation/transcript";
   import { uploadPresentation, type TranscriptSendActions } from "../../../lib/conversation/sentMessages/display";
-  import { editableWords, type SentMessage } from "../../../lib/conversation/sentMessages/fate";
+  import type { SentMessage } from "../../../lib/conversation/sentMessages/fate";
 
   let { messages, actions, ownSenderLabel }: {
     /** The messages waiting for the agent, in the order it will take them. */
@@ -26,15 +27,6 @@
     try { await action(); }
     finally { actionInFlight = null; }
   }
-
-  function queueReason(message: SentMessage): string | undefined {
-    const reason = message.fate.kind === "held" ? message.fate.queueReason : null;
-    if (reason === "attachment") return "Queued because attachments cannot join the running turn";
-    if (reason === "run_change") return "Queued to apply the run change";
-    if (reason === "steer_refused") return "Queued because the running turn could not take it";
-    if (reason === "command_needs_its_own_turn") return "Queued because a command runs as its own turn";
-    return undefined;
-  }
 </script>
 
 <!-- The messages waiting for the agent: one quiet tray on the composer's top edge, one line
@@ -50,10 +42,9 @@
       {@const heldPromptId = message.fate.kind === "held" ? message.fate.heldPromptId : null}
       {@const upload = uploadPresentation(message)}
       {@const from = promptLabelFor(message.senderLabel, ownSenderLabel)}
-      {@const editable = heldPromptId ? editableWords(message) : null}
       {@const idle = actionInFlight === null}
       {@const actionable = heldPromptId !== null}
-      <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined} title={queueReason(message)}>
+      <li class="chat-qrow" data-conversation-held-row={message.messageId} data-open={openLine === message.messageId || undefined}>
         {#snippet words()}{#if from}<span class="chat-qrow-from">{from}{" · "}</span>{/if}{queuedMessageLabel(message.content)}{/snippet}
         {#if actionable}
           <button type="button" class="chat-qrow-txt" aria-expanded={openLine === message.messageId}
@@ -62,27 +53,32 @@
           <span class="chat-qrow-txt">{@render words()}</span>
         {/if}
         {#if heldPromptId !== null}
+          {@const promote = (mode: "send_now" | "steer") => act(message.messageId, () => actions.promote(heldPromptId, mode))}
+          {@const discard = () => act(message.messageId, () => actions.discard(heldPromptId))}
+          {@const edit = actions.canEditHeld() ? () => act(message.messageId, () => actions.editHeld(message)) : undefined}
+          <QueuedMessageActions contextOnly disabled={!idle} {heldPromptId} showSteer={actions.canSteer()} running={actions.running()}
+            onPromote={promote} onDiscard={discard} onEdit={edit} />
           <span class="chat-qrow-acts">
           {#if actions.canSteer()}
             <button type="button" class="chat-qrow-act" data-conversation-held-promote="steer" data-held-prompt-id={heldPromptId}
               title="Put this into the turn that is already running" disabled={!idle || !actions.running()}
-              onclick={() => void act(message.messageId, () => actions.promote(heldPromptId, "steer"))}>Steer</button>
+              onclick={() => void promote("steer")}>Steer</button>
           {/if}
           <button type="button" class="chat-qrow-act" data-conversation-held-promote="send_now" data-held-prompt-id={heldPromptId}
             title={actions.running() ? "Stop the running turn and run this next" : "Run this next"} disabled={!idle}
-            onclick={() => void act(message.messageId, () => actions.promote(heldPromptId, "send_now"))}>Send now</button>
-          {#if editable !== null && actions.canEditHeld()}
+            onclick={() => void promote("send_now")}>Send now</button>
+          {#if edit}
             <button type="button" class="chat-qrow-act" data-conversation-held-edit={heldPromptId}
               title="Take this message out of the queue and back into the composer" disabled={!idle}
-              onclick={() => void act(message.messageId, () => actions.editHeld(heldPromptId, editable))}>Edit</button>
+              onclick={edit}>Edit</button>
           {/if}
           </span>
           <button type="button" class="chat-qrow-x" data-conversation-held-discard={heldPromptId}
             aria-label="Remove this message from the queue" title="Remove from the queue" disabled={!idle}
-            onclick={() => void act(message.messageId, () => actions.discard(heldPromptId))}
+            onclick={discard}
           ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg></button>
-        {:else}
-          <span class="chat-qrow-state" role="status">{upload?.note ?? (message.fate.kind === "accepted" ? "Accepted for delivery" : "Sending…")}</span>
+        {:else if upload?.failed}
+          <span class="chat-qrow-state" role="status">{upload.note}</span>
         {/if}
       </li>
     {/each}

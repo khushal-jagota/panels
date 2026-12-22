@@ -2,6 +2,8 @@
 export const REQUEST_LIMIT_MS = 25_000;
 /** A message send: a cold backend starts, or a running turn confirms that it stopped. */
 export const SEND_REQUEST_LIMIT_MS = 30_000;
+/** Give the socket this long to acknowledge an identified text send before HTTP takes over. */
+export const SEND_SOCKET_WAIT_MS = 750;
 /**
  * A read of the agent backends asks each CLI for its version, identity and models. The
  * server allows 20 s, 30 s and 30 s for those, and 35 s for the models of a remote machine.
@@ -17,6 +19,8 @@ export const USAGE_SCAN_LIMIT_MS = 120_000;
 export const VOICE_TRANSCRIPTION_LIMIT_MS = 120_000;
 /** The server waits up to 30 s for the Ticket's machine before it answers. */
 export const WORKER_CLEANUP_RECHECK_LIMIT_MS = 60_000;
+/** Archive and delete stop a Manager. Delete can also stop each of its Workers in turn. */
+export const MANAGER_RETIREMENT_LIMIT_MS = 300_000;
 /**
  * A work move stops the source conversation, waits up to 60 s for the source machine
  * to prove that the work stopped, and starts a conversation on the destination.

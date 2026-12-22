@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { arrive, leave } from "../../lib/motion/presence";
   import type { UploadDestination, ComposerSendContext } from "../../lib/conversation/videoUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
+  import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
   /** One composer and viewport survive movement between the reserved dock and full conversation. */
@@ -12,6 +14,7 @@
   import { CREDENTIAL_REQUEST_READ_ONLY, CREDENTIAL_REQUEST_DRAFTS, type CredentialRequestDrafts } from '../../lib/conversation/credentialRequest.svelte';
   import { AskEntranceTracker } from "../../lib/conversation/askEntrance";
   import ConversationComposer from "./ConversationComposer.svelte";
+  import "./focus.css";
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
@@ -20,7 +23,8 @@
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
   import { TRANSCRIPT_SEND_ACTIONS, type TranscriptSendActions } from "../../lib/conversation/sentMessages/display";
-  import { belongsInQueueTray, queuePosition, type SentMessage } from "../../lib/conversation/sentMessages/fate";
+  import { ThreadController } from "./viewport/threadController.svelte";
+  import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import ConversationViewport from "./viewport/ConversationViewport.svelte";
   import { transcriptHidden as hiddenTranscript } from "./viewport/placement";
@@ -28,6 +32,7 @@
   import type { ConversationState } from "../../lib/conversation/conversationState";
   import {
     conversationThreadItemsForLens,
+    nextConversationLens,
     type ConversationLens
   } from "../../lib/conversation/lens";
   import { askWaitingFor, copyText, dockPreviewText, dockStatusFrom, interruptedFrom, latestUnreadReply, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../../lib/conversation/dockPresentation";
@@ -57,6 +62,7 @@
     workerSetup = null,
     roleLabel = "Worker",
     backendKey = null,
+    machineId = null,
     conversationExists = false,
     workspaceFolder = null,
     rows = [],
@@ -89,11 +95,12 @@
     errorNote = null,
     undeliveredReason = null,
     connectionTrouble = false,
-    composerPlaceholder = "Message the agent...",
+    composerPlaceholder = "Write a message…",
     composerDisabled = false,
     sendAvailable = true,
     showRunPicker = true,
     readOnly = false,
+    readOnlyNotice,
     historyOwner,
     pastConversations = [],
     pastConversationsLabel = "Conversation",
@@ -138,6 +145,8 @@
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
     roleLabel?: "Worker" | "Manager" | "Chief";
     backendKey?: ConversationBackendKey | null;
+    /** The machine the conversation runs on, for a Sign in pressed in a failed turn. Null: the home. */
+    machineId?: string | null;
     /** Whether there is a conversation yet, which is what fixes its backend. Holding an id
      *  is not one existing, so only whoever has read the record can say. */
     conversationExists?: boolean;
@@ -197,6 +206,8 @@
     /** A historical transcript is visible through this single boundary. No mutation
      *  control is rendered inside it. */
     readOnly?: boolean;
+    /** Why this conversation takes no message, when it is not a past one. */
+    readOnlyNotice?: Snippet;
     /** The owner's earlier conversations, for the options menu to offer beside its own
      *  actions. Empty for an owner that keeps one, and then no picker is drawn. */
     historyOwner?: {kind:HistoryOwnerKind;id:string};
@@ -230,7 +241,7 @@
     /** Throw away one message that is still waiting for the agent, by its own id. */
     /** ``forEdit``: Edit took the message back to the composer (no "Discarded" row). */
     /** Resolves with false when the server did not discard the message. */
-    onDiscardHeldPrompt?: (messageId: string, forEdit?: boolean) => Promise<boolean | void> | void;
+    onDiscardHeldPrompt?: (messageId: string, operationId?: string) => Promise<boolean | void> | void;
     onStopDrawingHeldPrompt?: (senderMessageId: string) => Promise<void> | void;
     onSendHeldPromptAgain?: (senderMessageId: string) => Promise<void> | void;
     onPromoteHeldPrompt?: (
@@ -258,6 +269,7 @@
   let placementReady = $state(false);
   let entryPresentationPending = $state(true);
   let paneElement = $state<HTMLDivElement | null>(null);
+  let point = $state<MenuPoint | null>(null);
   let menuOpen = $state(false);
   let confirmArmed = $state(false);
   let menuElement = $state<HTMLDivElement | null>(null);
@@ -271,21 +283,19 @@
   let rowsForLens = $derived(visibleRows ?? rows);
 
   let turnStartedAt = $derived(reader?.status
-    ? reader.status.rest.latest_turn?.started_at_unix_milliseconds ?? null
+    ? reader.workStartedAt
     : conversationThreadItemsForLens(rows, rowsForLens, lens).filter(item => item.kind === "turn").at(-1)?.startedAtUnixMilliseconds ?? null);
 
   // The opened pane's top bar says who the conversation is with and what it is doing. At rest
   // the bar is not drawn: the dock's status line says the same there.
   let headTitle = $derived(paneTitleFor(title, roleLabel));
-    /** v5: the header carries the title alone, in every state. The composer's placeholder
-   *  ("Message <role>") already names who does the work. */
-  const headElapsed = elapsedTurnTime(() => running && !activityUncertain ? turnStartedAt : null);
+  const headElapsed = elapsedTurnTime(() => (running || activity === "background") && !activityUncertain ? turnStartedAt : null);
   // A turn that failed, or a message that was not delivered, is said in the bar until the
   // person sends something after it: the same facts the dock's line and the error rows use.
   let headFailure = $derived(outgoingMessages.length > 0 ? null : paneFailureFrom(reader?.status
     ? { lastBoundaryFailed: reader.status.rest.last_boundary_failed, latestKind: reader.status.rest.latest_happened?.kind ?? null }
     : { lastBoundaryFailed: lastTurnFailedFrom(rows), latestKind: rows.at(-1)?.kind ?? null }));
-  // The newest thing that happened is the turn being stopped: "Interrupted" until the next turn.
+  // The newest thing that happened is the turn being stopped: "Stopped" until the next turn.
   let headInterrupted = $derived(outgoingMessages.length > 0 ? false : interruptedFrom(reader?.status
     ? reader.status.rest.latest_happened as { kind: string; ending?: string } | null
     : rows.findLast(row => row.kind === "turn_ended" || row.kind === "turn_stopped" || row.kind === "prompt") as { kind: string; ending?: string } | undefined));
@@ -305,7 +315,6 @@
       interrupted: headInterrupted
     };
   }
-  // Said once: the top bar carries only the states the thread has no place for.
   let headStatus = $derived(paneHeadStatus(stateFacts()));
   /** The dock's line: setting up, working, waiting on the person, idle or machine offline. */
   let dockStatus = $derived(dockStatusFrom({
@@ -328,10 +337,11 @@
   /** v11 (4): Edit on a queued message: it leaves the queue, and its words come back to the
    *  composer (after anything already written there). */
   let composerHandle = $state<ReturnType<typeof ConversationComposer> | null>(null);
-  const outgoing = $derived([...outgoingMessages].sort((left, right) => left.sentAtUnixMilliseconds - right.sentAtUnixMilliseconds));
-  const transcriptMessages = $derived(outgoing.filter(message => !belongsInQueueTray(message)));
-  const queuedMessages = $derived(outgoing.filter(belongsInQueueTray).sort((left, right) => queuePosition(left) - queuePosition(right)));
-  const hasNewOutgoing = $derived(outgoing.some(message => !message.restored));
+  const controller = new ThreadController(() => lens === "focus");
+  let viewport = $state<ReturnType<typeof ConversationViewport>>();
+  const messages = $derived(controller.messages(outgoingMessages, withdrawnDisplayIds));
+  const queuedMessages = $derived(messages.queue);
+  const hasNewOutgoing = $derived(messages.transcript.some(message => !message.restored));
   /** Whether the conversation is known to hold anything before the new sends. */
   const hasHistory = $derived(reader === null ? rows.length > 0 : reader.entryPhase === 'loading' || reader.pages.some(page => page.items.length > 0));
   const transcriptHidden = $derived(hiddenTranscript({ placementReady, entryPhase: reader?.entryPhase ?? null, newOutgoing: hasNewOutgoing, history: hasHistory }));
@@ -340,7 +350,7 @@
     canSteer: () => supportsSteer && ask === null && userInput === null,
     discard: heldPromptId => onDiscardHeldPrompt?.(heldPromptId),
     promote: (heldPromptId, mode) => onPromoteHeldPrompt?.(heldPromptId, mode),
-    editHeld: (heldPromptId, words) => editHeldPrompt(heldPromptId, words),
+    editHeld: message => composerHandle?.editHeld(message),
     canEditHeld: () => !readOnly && !!onDiscardHeldPrompt,
     editUpload: id => composerHandle?.editPendingSend(id),
     retryUpload: id => composerHandle?.retryPendingSend(id),
@@ -348,18 +358,11 @@
   };
   setContext<TranscriptSendActions>(TRANSCRIPT_SEND_ACTIONS, sendActions);
 
+  export function editPendingSend(id: string): Promise<boolean> {
+    return composerHandle?.editPendingSend(id) ?? Promise.resolve(false);
+  }
   export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
     return composerHandle?.takeBackUnsentMessage(content) ?? false;
-  }
-  async function editHeldPrompt(heldPromptId: string, words: string): Promise<void> {
-    const composer = composerHandle;
-    const origin = conversationId;
-    if (!onDiscardHeldPrompt || composer === null) return;
-    // The write's own answer says whether the message left the queue. A message that
-    // already ran keeps its words in the thread, so they do not come back here.
-    if (await onDiscardHeldPrompt(heldPromptId, true) === false) return;
-    if (composer !== composerHandle || origin !== conversationId || readOnly) return;
-    composer.takeBackQueuedWords(words);
   }
   let composerErrorNote = $derived(activityUncertain && errorNote !== null && errorNote === readError ? null : errorNote);
 
@@ -405,6 +408,7 @@
     : latestUnreadReply(rows, ownerReadThroughSequence)));
 
   function closeMenu(): void {
+    point = null;
     menuOpen = false;
     confirmArmed = false;
   }
@@ -434,7 +438,7 @@
   $effect(() => registerShortcut({
     id: "lens",
     available: () => conversationState !== "rest" && paneOnScreen(),
-    run: () => { lens = lens === "focus" ? "full" : "focus"; },
+    run: () => { lens = nextConversationLens(lens); },
   }));
 
   function onWindowKeydown(event: KeyboardEvent): void {
@@ -505,9 +509,7 @@
 />
 
 {#snippet notices()}
-  {#if reader?.preparingHistory}
-    <span class="cv-state" role="status"><SystemLine mark="spinner">Preparing conversation history</SystemLine></span>
-  {:else if connectionTrouble}
+  {#if connectionTrouble}
     <span class="cv-state" data-conversation-connection role="img" aria-label="Connection trouble" title="Connection trouble">
       <svg class="cv-glyph cv-glyph--danger" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2a8 8 0 0 1 11 0" /><path d="M4.6 8.6a5 5 0 0 1 6.8 0" /><path d="M8 11.6v.1" /><path d="m3 3 10 10" /></svg>
     </span>
@@ -517,7 +519,7 @@
      page's ••• menu (stageOptions). -->
 {#snippet optionsMenu()}
   {#if !readOnly || historyOwner || pastConversations.length > 0 || workspaceFolder}
-    <div class="chat-overflow" bind:this={menuElement}>
+    <div class="chat-overflow" bind:this={menuElement} {@attach contextMenu("[data-conversation-pane]", (at) => { point = at; menuOpen = true; })}>
       <button
         type="button"
         class="cv-icon-button"
@@ -535,7 +537,7 @@
         </svg>
       </button>
       {#if menuOpen}
-        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(menuButton, "bottom-end")}>
+        <div class="chat-overflow-menu" data-conversation-options-menu popover="manual" {@attach floatingPanel(point ? pointerAnchor(point) : menuButton, point ? "bottom-start" : "bottom-end")} in:arrive={{ from: { opacity: 0, y: -4 }, timing: "state" }} out:leave={{ to: { opacity: 0, y: -4 } }}>
           {#if !readOnly}
             <div class="chat-overflow-actions" role="menu" aria-label="Conversation">
               {#if running && onStop}
@@ -548,7 +550,7 @@
                   data-conversation-stop={true}
                   data-conversation-menu-stop
                   onclick={stopFromTheMenu}
-                >Stop the agent</button>
+                >Stop the turn</button>
               {/if}
               {#if confirmArmed}
                 <button
@@ -626,6 +628,8 @@
   class="chat-panel"
   data-conversation-pane
   data-conversation-id={conversationId}
+  data-conversation-backend={backendKey ?? undefined}
+  data-conversation-machine={machineId ?? undefined}
   data-conversation-read-only={readOnly ? "true" : undefined}
   data-conversation-read-only-boundary={readOnly ? "true" : undefined}
   data-conversation-state={conversationState}
@@ -675,7 +679,7 @@
   <!-- The conversation is never taken off the screen to say that it is loading. A
        region that removes its children while it waits removes the transcript the
        reader is in, and with it everything the viewport knows about where they were. -->
-  {#if reader?.entryPhase === 'error' && !reader.preparingHistory}
+  {#if reader?.entryPhase === 'error'}
     <div class="chat-receipt" role="status" data-conversation-entry-status="error">The conversation did not load.
       <button type="button" class="chat-qrow-act" onclick={() => { void reader?.connect().catch(() => undefined); }}>Retry conversation</button>
     </div>
@@ -692,6 +696,8 @@
     style:visibility={transcriptHidden ? 'hidden' : undefined}
     aria-busy={reader?.entryPhase !== 'error' && (!placementReady || entryPresentationPending || transcriptLoading || reader?.entryPhase === 'loading' || reader?.entryPhase === 'placing')}>
   <ConversationViewport
+    bind:this={viewport}
+    {controller}
     bind:placementReady
     bind:entryPresentationPending
     {ownerReadThroughSequence}
@@ -703,8 +709,8 @@
     {rows}
     visibleRows={rowsForLens}
     {lens}
-    outgoingMessages={transcriptMessages}
-    {withdrawnDisplayIds}
+    outgoingMessages={messages.transcript}
+    withdrawnDisplayIds={messages.hidden}
     {models}
     {ownSenderLabel}
     {activityUncertain}
@@ -737,6 +743,11 @@
         data-conversation-jump
         aria-label={jump.label === "Jump to latest" ? "Jump to latest message" : `Jump to latest message (${jump.label})`}
         title={jump.label}
+        onpointerdown={(event) => {
+          // Keep the composer focused until activation. Otherwise the narrow bar
+          // returns under the pointer and the release hits another control.
+          if (event.isPrimary && event.button === 0) event.preventDefault();
+        }}
         onclick={(event) => jump?.go(event.currentTarget)}
       ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" /></svg></button>
   </div>
@@ -747,7 +758,7 @@
   {/snippet}
   {#if readOnly}
     <div class="conversation-read-only" data-conversation-read-only-notice>
-      Past conversation · read only
+      {#if readOnlyNotice}{@render readOnlyNotice()}{:else}Past conversation · read only{/if}
     </div>
   {:else}
     <ConversationComposer
@@ -785,7 +796,14 @@
       {showRunPicker}
       {queue}
       {onSend}
-      onMessageComposed={() => { if (conversationState === "rest") conversationState = "opened"; }}
+      preparePlacement={(id) => {
+        const current = controller.captureIntent();
+        return () => {
+          if (!current()) return;
+          if (messages.transcript.some(message => message.messageId === id)) viewport?.composed(id);
+          if (conversationState === "rest") conversationState = "opened";
+        };
+      }}
       {onStop}
       {onAnswer}
       {userInput}
@@ -860,6 +878,18 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  .cv-state[data-conversation-head-status="working"] { flex-shrink: 0; }
+  @container conversation-pane (max-width: 540px) {
+    /* Not at rest: this rule outranked the rest rule's display:none and drew the head over the dock. */
+    .chat-panel:not([data-conversation-state="rest"]) .chat-head:has([data-conversation-head-status="working"]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-rows: 32px 24px;
+      row-gap: 0;
+    }
+    .chat-head-identity:has([data-conversation-head-status="working"]) { display: contents; }
+    .cv-state[data-conversation-head-status="working"] { grid-area: 2 / 1 / 3 / -1; }
+  }
   .cv-state :global(.cv-system-line-words) { overflow: hidden; text-overflow: ellipsis; }
 
   /* "Close" is the dock's "Open" without the arrow: a quiet text control, 32 high, no fill and
@@ -874,7 +904,7 @@
     border: 0;
     border-radius: var(--cv-r-pill);
     background: transparent;
-    color: #d0d0d0;
+    color: var(--cv-system-action-ink);
     font: var(--cv-weight-label) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
     cursor: pointer;
     transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);

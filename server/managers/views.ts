@@ -4,6 +4,7 @@ import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Manager } from './contracts.ts';
 import { read_manager } from './data.ts';
+import { previous_manager_id } from './id_replacements.ts';
 import { page_json } from './pages.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { blocked_ticket_ids } from '../tickets/data/blocks.ts';
@@ -16,6 +17,7 @@ export function manager_json(item: Manager): Record<string, unknown> {
     id: item.id,
     title: item.title,
     settled: item.settled,
+    archived_at: item.archived_at,
     goal: item.goal,
     recap: item.recap,
     recap_updated_at: item.recap_updated_at,
@@ -41,12 +43,17 @@ export function manager_detail(sql: ReadSql, id: string): Record<string, unknown
     )?.conversation_id ?? null;
   return result;
 }
-export function list_managers(sql: ReadSql, project_id: string | null): Record<string, unknown>[] {
+/** Every Manager in use. The archived ones come only from a read that asks for them. */
+export function list_managers(
+  sql: ReadSql,
+  project_id: string | null,
+  archived = false,
+): Record<string, unknown>[] {
   return sql
     .all<{ id: string }>(
-      'SELECT id FROM managers' +
-        (project_id === null ? '' : ' WHERE project_id=?') +
-        ' ORDER BY sidebar_position,id',
+      `SELECT id FROM managers WHERE archived_at IS ${archived ? 'NOT NULL' : 'NULL'}` +
+        (project_id === null ? '' : ' AND project_id=?') +
+        ` ORDER BY ${archived ? 'archived_at DESC' : 'sidebar_position'},id`,
       project_id === null ? [] : [project_id],
     )
     .map((row) => manager_detail(sql, row.id));
@@ -54,31 +61,39 @@ export function list_managers(sql: ReadSql, project_id: string | null): Record<s
 export function list_manager_summaries(
   sql: ReadSql,
   page: ListPageRequest,
-  filters: { project_id: string | null; search: string | null; settled: boolean | null },
+  filters: {
+    project_id: string | null;
+    search: string | null;
+    settled: boolean | null;
+    archived?: boolean;
+  },
 ) {
   checkPage(page);
+  const archived = filters.archived ?? false;
   const clauses: string[] = [];
   const values: (string | number)[] = [];
   if (filters.project_id !== null) {
     clauses.push('project_id=?');
     values.push(filters.project_id);
   }
-  if (filters.settled !== null) {
-    clauses.push('settled=?');
-    values.push(Number(filters.settled));
-  }
   if (filters.search) {
     clauses.push('instr(lower(title), lower(?)) > 0');
     values.push(filters.search);
   }
-  const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : '';
-  const count = sql.get<{ count: number }>(
-    'SELECT count(*) AS count FROM managers' + where,
-    values,
-  )!.count;
+  const matching = clauses.map((clause) => ` AND ${clause}`).join('');
+  const count_where = (state: string) =>
+    sql.get<{ count: number }>(
+      `SELECT count(*) AS count FROM managers WHERE ${state}${matching}`,
+      values,
+    )!.count;
+  const state = archived
+    ? 'archived_at IS NOT NULL'
+    : 'archived_at IS NULL' +
+      (filters.settled === null ? '' : ` AND settled=${Number(filters.settled)}`);
+  const count = count_where(state);
   const rows = sql
     .all<{ id: string }>(
-      'SELECT id FROM managers' + where + ' ORDER BY sidebar_position,id LIMIT ? OFFSET ?',
+      `SELECT id FROM managers WHERE ${state}${matching} ORDER BY ${archived ? 'archived_at DESC' : 'sidebar_position'},id LIMIT ? OFFSET ?`,
       [...values, page.limit, page.offset],
     )
     .map((row) => {
@@ -87,6 +102,7 @@ export function list_manager_summaries(
         id: item.id,
         title: item.title,
         settled: item.settled,
+        archived_at: item.archived_at,
         project_id: item.project_id,
         project: item.project_name,
         created_at: item.created_at,
@@ -97,19 +113,25 @@ export function list_manager_summaries(
       };
     });
   const facts = pageFacts(count, rows.length, page);
-  if (filters.settled !== false) return { managers: rows, page: facts };
-  // Active Managers are the default read, so say how many settled ones it leaves out.
-  const settled = sql.get<{ count: number }>(
-    'SELECT count(*) AS count FROM managers' +
-      (clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''),
-    values.map((value, index) => (clauses[index] === 'settled=?' ? 1 : value)),
-  )!.count;
-  return { managers: rows, page: { ...facts, not_shown: { settled } } };
+  if (archived || filters.settled === true) return { managers: rows, page: facts };
+  // Active Managers are the default read, so say how many others it leaves out.
+  const not_shown: { settled?: number; archived?: number } = {};
+  if (filters.settled === false)
+    not_shown.settled = count_where('archived_at IS NULL AND settled=1');
+  const hidden = count_where('archived_at IS NOT NULL');
+  if (hidden) not_shown.archived = hidden;
+  return {
+    managers: rows,
+    page: Object.keys(not_shown).length ? { ...facts, not_shown } : facts,
+  };
 }
 export function manager_tickets(sql: ReadSql, id: string): Record<string, unknown>[] {
   const blocked = blocked_ticket_ids(sql);
   return sql
-    .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY created_at,id', [id])
+    .all<{ id: string; done_at: number | null }>(
+      'SELECT id,done_at FROM tickets WHERE manager_id=? ORDER BY done_at IS NOT NULL,done_at DESC,created_at,id',
+      [id],
+    )
     .map((row) => {
       const ticket = read_ticket(sql, row.id);
       const field = gating_field(ticket.workflow, ticket.stage);
@@ -124,9 +146,10 @@ export function manager_tickets(sql: ReadSql, id: string): Record<string, unknow
         manager_id: ticket.manager_id,
         stage: ticket.stage,
         is_backlogged: ticket.is_backlogged,
-        activity_at: ticket.updated_at,
+        activity_at: row.done_at ?? ticket.updated_at,
         conversation_id: ticket.conversation_id,
         has_pending_proposal: ticket.pending_proposal !== null,
+        stage_reviewers: ticket.stage_reviewers,
         ceiling_holder:
           ticket.ceiling_holder === null
             ? null
@@ -150,5 +173,11 @@ export function manager_workspace_document(sql: ReadSql, id: string) {
     recap_requested_at: number | null;
   }>('SELECT goal,recap,recap_updated_at,recap_requested_at FROM managers WHERE id=?', [id]);
   if (!row) throw new PlannerError('not_found', 'manager not found', { id });
-  return { ...row, machine_id: agent_machine_id(sql, { kind: 'manager', id }) };
+  const previous = previous_manager_id(sql, id);
+  return {
+    ...row,
+    id,
+    ...(previous === null ? {} : { previous_manager_id: previous }),
+    machine_id: agent_machine_id(sql, { kind: 'manager', id }),
+  };
 }

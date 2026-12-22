@@ -1,26 +1,30 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { ConversationSignal } from "../lib/conversationSignal";
-  import ConversationSignalMark from "./ConversationSignalMark.svelte";
 
-  let { title, line, children, signal, conversationId = null }: {
+  // The title carries no status mark: the conversation dock shows working and unread.
+  let { title, avatar, line, children }: {
     title: Snippet;
+    /** What leads the title, outside the heading: the owner's avatar and its editor. */
+    avatar?: Snippet;
     /** The page's top line (PageLine). */
     line: Snippet;
     /** What stands under the title. */
     children?: Snippet;
-    signal?: Partial<ConversationSignal>;
-    conversationId?: string | null;
   } = $props();
 </script>
 
 <header class="manager-workspace-head">
   {@render line()}
-  <h1 class="manager-workspace-title" data-page-title>
-    {@render title()}
-    <!-- The title shows the unread dot, never the working spinner: the status line says Working. -->
-    <ConversationSignalMark signal={signal && {...signal, working:false}} {conversationId} class="manager-workspace-title-mark" />
-  </h1>
+  {#if avatar}
+    <div class="manager-workspace-title-row">
+      {@render avatar()}
+      <h1 class="manager-workspace-title" data-page-title>{@render title()}</h1>
+    </div>
+  {:else}
+    <h1 class="manager-workspace-title" data-page-title>
+      {@render title()}
+    </h1>
+  {/if}
   {@render children?.()}
 </header>
 

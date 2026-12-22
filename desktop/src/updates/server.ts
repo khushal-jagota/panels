@@ -1,13 +1,18 @@
+import { reporter } from '../failures/report';
 import { net } from 'electron';
 import { desktopIdentityHeaders } from '../client_identity';
 import { UpdateConnectionError, type DesktopUpdateServer, type DesktopServerStatus } from './contracts';
 
 // The native run uses the same owner endpoints and targets as the browser.
-export function desktopUpdateServer(address: string): DesktopUpdateServer {
+export function desktopUpdateServer(address: string, probe = false): DesktopUpdateServer {
   async function request(path: string, signal: AbortSignal, method = 'GET', body?: object, sha?: string) {
+    const report = reporter();
     let response: Response;
     try {
-      response = await net.fetch(`${address}/api/updates${path}`, {
+      // Isolate the install POST from Chromium's connection retries. Other
+      // requests keep Electron's system proxy and certificate settings.
+      const send = path === '/install' ? fetch : net.fetch.bind(net);
+      response = await send(`${address}/api/updates${path}`, {
         method,
         cache: 'no-store',
         redirect: 'error',
@@ -19,16 +24,18 @@ export function desktopUpdateServer(address: string): DesktopUpdateServer {
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
+      // A connection can close after the headers but before the receipt arrives.
+      if (response.ok) return await response.json();
     } catch (cause) {
-      throw new UpdateConnectionError('Panels cannot reach its server.', { cause });
+      throw new UpdateConnectionError('Regular Staff cannot reach its server.', { cause });
     }
     if (response.status === 502 || response.status === 503 || response.status === 504)
-      throw new UpdateConnectionError('Panels cannot reach its server.');
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      throw new Error(body?.detail ?? body?.error?.message ?? `The server refused the update (${response.status}).`);
-    }
-    return response.json();
+      throw new UpdateConnectionError('Regular Staff cannot reach its server.');
+    const refusal = await response.json().catch(() => null);
+    // Conflict and precondition replies also cover superseded offers.
+    if (!probe && refusal && !signal.aborted && ![408, 409, 412].includes(response.status))
+      report(method === 'GET' ? 'status' : 'request');
+    throw new Error(refusal?.detail ?? refusal?.error?.message ?? `The server refused the update (${response.status}).`);
   }
   return {
     status: (signal) => request('', signal) as Promise<DesktopServerStatus>,

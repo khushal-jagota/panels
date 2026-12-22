@@ -1,6 +1,6 @@
 # Run an isolated server with an explicit workspace
 
-Use this to run a second Headroom server on one machine with its own state and its
+Use this to run a second Regular Staff server on one machine with its own state and its
 own default workspace for new agent conversations. The design is in
 [docs/environments.md](../../docs/environments.md). Worktree setup for agents is in
 the root `AGENTS.md`.
@@ -9,7 +9,7 @@ the root `AGENTS.md`.
 
 Use separate absolute paths for the server's state and its workspace. Create the
 workspace before startup. Select an available local port. Start from a shell without
-inherited Panels settings.
+inherited Regular Staff settings.
 
 `PLAN_WORKSPACE_ROOT` (YAML key `workspace_root`; the environment value wins) must be
 an existing absolute directory. An absent value or YAML null keeps the usual workspace

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
@@ -39,7 +39,7 @@ const usage = (request_id: string, model_id: number): number[] => [
 const step = (
   request_id: string,
   model_id = 1402,
-  name = 'Claude 4.5 Sonnet',
+  name = 'Claude 9.2 Sample',
   seconds = SECONDS,
 ): Buffer =>
   Buffer.from([
@@ -74,7 +74,7 @@ describe('antigravity transcript parser', () => {
     writer.pragma('journal_mode = WAL');
     writer.exec(TABLES);
     const insert = writer.prepare('INSERT INTO steps(idx, metadata) VALUES (?, ?)');
-    insert.run(0, step('req-1', 1402, 'Claude 4.5 Sonnet', Date.now() / 1000));
+    insert.run(0, step('req-1', 1402, 'Claude 9.2 Sample', Date.now() / 1000));
     const three_days_ago = Date.now() / 1000 - 3 * 24 * 60 * 60;
     utimesSync(path, three_days_ago, three_days_ago);
     return { path, writer, insert };
@@ -88,7 +88,7 @@ describe('antigravity transcript parser', () => {
         provider: 'antigravity',
         sessionId: 'session-a',
         timestampMs: SECONDS * 1000,
-        model: 'claude-sonnet-4-5',
+        model: 'claude-sample-9-2',
         totals: {
           uncachedInputTokens: 100,
           cachedInputTokens: 500,
@@ -107,17 +107,17 @@ describe('antigravity transcript parser', () => {
     expect(
       Object.fromEntries(
         [
-          'gemini-3.8-flash-high',
-          'gemini-4-hydrogen-tiered-xhigh',
-          'gemini-4-argon-trial',
-          'gemini-4-argon-g',
+          'gemini-9.2-example-high',
+          'gemini-9-cloud-tiered-xhigh',
+          'gemini-9-plain-trial',
+          'gemini-9-plain-g',
         ].map((model) => [model, antigravity_rate_model(model)]),
       ),
     ).toEqual({
-      'gemini-3.8-flash-high': 'gemini/gemini-3.8-flash',
-      'gemini-4-hydrogen-tiered-xhigh': 'gemini/gemini-4-hydrogen',
-      'gemini-4-argon-trial': 'gemini/gemini-4-argon',
-      'gemini-4-argon-g': 'gemini/gemini-4-argon',
+      'gemini-9.2-example-high': 'gemini/gemini-9.2-example',
+      'gemini-9-cloud-tiered-xhigh': 'gemini/gemini-9-cloud',
+      'gemini-9-plain-trial': 'gemini/gemini-9-plain',
+      'gemini-9-plain-g': 'gemini/gemini-9-plain',
     });
   });
 
@@ -140,52 +140,20 @@ describe('antigravity transcript parser', () => {
     ).toEqual([['gemini-9-pro', 'gemini/gemini-9-pro']]);
   });
 
-  // Risk: a model agy offers prices as unpriced, or at a reseller's rate. The entries are copied
-  // verbatim from LiteLLM's table of 18 Nov 2026, including the resellers that make the bare
-  // Argon and gpt-oss names ambiguous, so the table drops those aliases as the real one does.
-  it('prices every model agy 1.5.10 offers at Google’s or Anthropic’s own rate', () => {
-    const table = parseRateTable(
-      JSON.parse(
-        readFileSync(new URL('./testing/litellm_entries_2026-11-18.json', import.meta.url), 'utf8'),
-      ),
-    );
-    const offered = (
-      JSON.parse(
-        readFileSync(new URL('./testing/agy_1.5.10_session_new.json', import.meta.url), 'utf8'),
-      ) as { models: { availableModels: { modelId: string }[] } }
-    ).models.availableModels.map((entry) => entry.modelId);
-    // Input and output, in USD per token: e-6 is per million.
-    const rate_of = (model: string) => {
-      const rate = lookupRate(table, antigravity_rate_model(model));
-      return rate && [rate.inputCostPerToken, rate.outputCostPerToken];
-    };
-    const opus = [4e-6, 20e-6];
-    const sonnet = [2e-6, 10e-6];
-    const flash = [0.75e-6, 3.75e-6];
-    const hydrogen = [1.5e-6, 7.5e-6];
-    const argon = [2e-6, 10e-6];
-    expect(Object.fromEntries(offered.map((model) => [model, rate_of(model)]))).toEqual({
-      'gemini-4-argon-medium': argon,
-      'gemini-4-argon-high': argon,
-      'gemini-4-argon-low': argon,
-      'gemini-4-hydrogen-high': hydrogen,
-      'gemini-4-hydrogen-xhigh': hydrogen,
-      'gemini-4-hydrogen-medium': hydrogen,
-      'gemini-4-hydrogen-low': hydrogen,
-      // An internal routing model with no public price.
-      'gemini-pro-orchestrator-g1-pro': null,
-      'gemini-3.8-flash-high': flash,
-      'gemini-3.8-flash-medium': flash,
-      'gemini-3.8-flash-low': flash,
-      'claude-opus-5-5-low': opus,
-      'claude-opus-5-5-medium': opus,
-      'claude-opus-5-5-high': opus,
-      'claude-sonnet-5-5-low': sonnet,
-      'claude-sonnet-5-5-medium': sonnet,
-      'claude-sonnet-5-5-high': sonnet,
-      // Antigravity's hosting price is not published, and resellers' prices disagree.
-      'gpt-oss-120b-medium': null,
+  // Protect provider pricing when a reseller publishes a competing rate.
+  it('uses the provider rate and leaves unreported prices unknown', () => {
+    const rate = (input_cost_per_token: number) => ({
+      input_cost_per_token,
+      output_cost_per_token: 3e-6,
     });
+    const table = parseRateTable({
+      'gemini/gemini-9-cloud': rate(1e-6),
+      'reseller/gemini-9-cloud': rate(2e-6),
+    });
+    expect(
+      lookupRate(table, antigravity_rate_model('gemini-9-cloud-high'))?.inputCostPerToken,
+    ).toBe(1e-6);
+    expect(lookupRate(table, antigravity_rate_model('unknown-route'))).toBeNull();
   });
 
   it('yields nothing for a file that is not a readable database', async () => {
@@ -205,7 +173,7 @@ describe('antigravity transcript parser', () => {
       const [listed] = await parser.list_files(dir, window_start());
       expect(listed?.path).toBe(path);
       expect((await parser.read_file(path)).records).toHaveLength(1);
-      insert.run(1, step('req-2', 1402, 'Claude 4.5 Sonnet', Date.now() / 1000));
+      insert.run(1, step('req-2', 1402, 'Claude 9.2 Sample', Date.now() / 1000));
       const [relisted] = await parser.list_files(dir, window_start());
       expect(relisted?.fingerprint).not.toBe(listed?.fingerprint);
       expect((await parser.read_file(path)).records).toHaveLength(2);

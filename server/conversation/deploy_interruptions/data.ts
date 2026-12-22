@@ -1,15 +1,22 @@
 /**
  * Deployment attribution and factual receipts use the caller's write door. The Ticket core resumes
- * a Ticket's interrupted step from the turn's own report, so the recovery prompt goes only to
- * Manager and Chief conversations. A Ticket's interruption is context only: it rides on the next
- * prompt to its conversation, which is normally the resume opener.
+ * a Ticket's interrupted step from the turn's own report, so only non-Ticket conversations receive
+ * the recovery prompt. A Ticket's interruption notice can ride on its resume opener or on an
+ * ordinary prompt that takes up that same attempt.
  */
 import { randomUUID } from 'node:crypto';
 import { manager_agent_key } from '../../managers/data.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
+import {
+  read_workspace_states_for_tickets,
+  ticket_id_for_conversation,
+} from '../../ticket_workspaces/data.ts';
 import type { DeploymentRecoveryReference } from '../contracts.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
+import type { DeliverySettlement, OpenRunTurn } from '../record/contracts.ts';
+import { apply } from '../../tickets/core/apply.ts';
+import { has_undelivered_notes, read_resume_attempt } from '../../tickets/data/step_attempts.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
 import { combine_capture_states, matches_occurrence } from './logic/rules.ts';
 import { interruption_identity } from './identity.ts';
@@ -35,6 +42,7 @@ interface InterruptionRow {
   recovery_state: RecoveryState;
   detail: string;
   exact_match: number;
+  resume_attempt_id: number | null;
 }
 export function runtime_epoch(sql: ReadSql): string | null {
   const row = sql.get<{ epoch: string }>(
@@ -48,7 +56,12 @@ export function runtime_epoch(sql: ReadSql): string | null {
     )?.runtime_epoch ?? null
   );
 }
-export function reconcile(tx: TransactionSql, manifests: readonly CaptureManifest[]): void {
+export function reconcile(
+  tx: TransactionSql,
+  manifests: readonly CaptureManifest[],
+  now: number,
+  open_runs?: ReadonlyMap<string, OpenRunTurn>,
+): void {
   for (const manifest of manifests)
     import_captured_turns(tx, manifest, { ended_by: 'A deployment' });
   tx.run(
@@ -56,14 +69,50 @@ export function reconcile(tx: TransactionSql, manifests: readonly CaptureManifes
       'UPDATE SET epoch=excluded.epoch',
     [randomUUID().replaceAll('-', '')],
   );
-  tx.run(
-    "UPDATE deploy_interruptions SET recovery_state='unable_to_resume',detail=detail " +
-      "|| ' Recovery delivery outcome is unknown. Inspect current work before another " +
-      "action.' WHERE interruption_id IN (SELECT interruption_id FROM " +
-      "deploy_interruption_deliveries WHERE status='intent') AND " +
-      "recovery_state='awaiting_action'",
-  );
-  tx.run("UPDATE deploy_interruption_deliveries SET status='unknown' WHERE status='intent'");
+  for (const { conversation_id, turn_number } of tx.all<{
+    conversation_id: string;
+    turn_number: number;
+  }>(
+    'SELECT DISTINCT conversation_id,turn_number FROM deploy_interruption_deliveries ' +
+      "WHERE status='intent'",
+  )) {
+    const retained = open_runs?.get(conversation_id);
+    if (
+      retained?.prompt_admission_pending &&
+      retained.executor_process_current &&
+      retained.turn_number === turn_number
+    )
+      continue;
+    settle_delivery(
+      tx,
+      conversation_id,
+      [
+        {
+          kind: 'attempt',
+          identity: `prompt:${turn_number}`,
+          operation: 'prompt',
+          turn_number,
+          status: 'unknown',
+          provider_identity: null,
+        },
+      ],
+      {
+        now,
+        failure_reason:
+          'Recovery delivery outcome is unknown. Inspect current work before another action.',
+      },
+    );
+  }
+  for (const row of tx.all<InterruptionRow>(
+    "SELECT * FROM deploy_interruptions WHERE recovery_state IN ('awaiting_action','unable_to_resume') " +
+      "AND owner_kind IN ('ticket','unknown')",
+  )) {
+    if (ticket_was_deleted(tx, interruption_ticket_id(tx, row)))
+      tx.run(
+        "UPDATE deploy_interruptions SET recovery_state='closed',detail=detail || ? WHERE interruption_id=?",
+        [' The Ticket was deleted.', row.interruption_id],
+      );
+  }
 }
 export function import_captured_turns(
   tx: TransactionSql,
@@ -130,22 +179,27 @@ export function import_captured_turns(
     else if (!matched)
       detail +=
         ' This historical account does not match an unresolved turn in the current database.';
-    tx.run('INSERT INTO deploy_interruptions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
-      id,
-      manifest.capture_id,
-      manifest.deployment_id,
-      turn.conversation_id,
-      turn.turn_number,
-      turn.occurrence_id,
-      turn.runtime_epoch,
-      turn.display_name,
-      turn.owner_kind,
-      turn.owner_id,
-      turn.original_status,
-      state,
-      detail,
-      Number(matched),
-    ]);
+    tx.run(
+      'INSERT INTO deploy_interruptions (interruption_id,capture_id,deployment_id,source_conversation_id,' +
+        'turn_number,occurrence_id,runtime_epoch,display_name,owner_kind,owner_id,original_status,' +
+        'recovery_state,detail,exact_match) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [
+        id,
+        manifest.capture_id,
+        manifest.deployment_id,
+        turn.conversation_id,
+        turn.turn_number,
+        turn.occurrence_id,
+        turn.runtime_epoch,
+        turn.display_name,
+        turn.owner_kind,
+        turn.owner_id,
+        turn.original_status,
+        state,
+        detail,
+        Number(matched),
+      ],
+    );
   }
 }
 export function read_summary(sql: ReadSql): InterruptionSummary {
@@ -210,17 +264,13 @@ export function bind_delivery(
   turn_number: number,
   references?: readonly DeploymentRecoveryReference[] | null,
   recovery_sender_message_ids?: ReadonlyMap<string, string>,
+  sender_message_ids: readonly (string | null)[] = [],
 ): void {
   record_delivery_intents(
     tx,
     conversation_id,
     turn_number,
-    eligible_references(
-      tx,
-      conversation_id,
-      turn_number,
-      references ?? recovery_candidates(tx, conversation_id),
-    ),
+    eligible_references(tx, conversation_id, turn_number, references ?? null, sender_message_ids),
     recovery_sender_message_ids,
   );
 }
@@ -228,12 +278,16 @@ function eligible_references(
   tx: TransactionSql,
   conversation_id: string,
   turn_number: number,
-  references: readonly DeploymentRecoveryReference[],
+  references: readonly DeploymentRecoveryReference[] | null,
+  sender_message_ids: readonly (string | null)[],
 ): readonly DeploymentRecoveryReference[] {
-  return references.filter(
+  return (references ?? recovery_candidates(tx, conversation_id)).filter(
     (reference) =>
-      recovery_blocker(tx, conversation_id, reference, { delivery_turn_number: turn_number }) ===
-      null,
+      recovery_blocker(tx, conversation_id, reference, {
+        delivery_turn_number: turn_number,
+        automatic: references !== null,
+        sender_message_ids,
+      }) === null,
   );
 }
 function record_delivery_intents(
@@ -273,12 +327,13 @@ export function admit_bound_delivery(
   conversation_id: string,
   turn_number: number,
   explicit_admissions: readonly DeploymentRecoveryReference[] | null,
-  now: number,
+  sender_message_ids: readonly (string | null)[] = [],
 ): string | null {
   const admitted =
     explicit_admissions ??
-    eligible_references(tx, conversation_id, turn_number, recovery_candidates(tx, conversation_id));
-  if (explicit_admissions === null) admit_recovery(tx, conversation_id, admitted, now, turn_number);
+    eligible_references(tx, conversation_id, turn_number, null, sender_message_ids);
+  if (explicit_admissions === null)
+    record_delivery_intents(tx, conversation_id, turn_number, admitted);
   const admitted_ids = new Set(admitted.map((reference) => reference.interruption_id));
   const details: string[] = [];
   for (const row of tx.all<{ interruption_id: string; detail: string }>(
@@ -304,46 +359,138 @@ export function settle_delivery(
   tx: TransactionSql,
   conversation_id: string,
   facts: readonly LifecycleFact[],
-  options: { composed_content_delivered?: boolean },
+  options: Omit<DeliverySettlement, 'facts'>,
 ): void {
   for (const fact of facts) {
     if (fact.kind !== 'attempt' || fact.operation !== 'prompt') continue;
-    if (fact.status === 'suppressed') {
-      tx.run(
-        'DELETE FROM deploy_interruption_deliveries WHERE conversation_id=? AND ' +
-          "turn_number=? AND status='intent'",
-        [conversation_id, fact.turn_number],
-      );
+    if (
+      fact.status !== 'suppressed' &&
+      fact.status !== 'started' &&
+      fact.status !== 'refused' &&
+      fact.status !== 'unknown'
+    )
       continue;
-    }
-    if (!['started', 'refused', 'unknown'].includes(fact.status)) continue;
-    for (const delivery of tx.all<{ interruption_id: string }>(
-      'SELECT interruption_id FROM deploy_interruption_deliveries ' +
-        "WHERE conversation_id=? AND turn_number=? AND status='intent'",
-      [conversation_id, fact.turn_number],
-    )) {
-      const status =
-        options.composed_content_delivered === false ? 'context_not_delivered' : fact.status;
-      const detail =
+    const turn_number = fact.turn_number;
+    const key = [conversation_id, turn_number];
+    const deliveries = tx.all<
+      Pick<InterruptionRow, 'interruption_id' | 'resume_attempt_id' | 'recovery_state'>
+    >(
+      'SELECT d.interruption_id,d.resume_attempt_id,d.recovery_state ' +
+        'FROM deploy_interruption_deliveries x JOIN deploy_interruptions d USING(interruption_id) ' +
+        "WHERE x.conversation_id=? AND x.turn_number=? AND x.status='intent'",
+      key,
+    );
+    if (deliveries.length === 0) continue;
+    const status =
+      fact.status === 'started' && options.composed_content_delivered === false
+        ? 'context_not_delivered'
+        : fact.status;
+    if (status === 'suppressed')
+      tx.run(
+        "DELETE FROM deploy_interruption_deliveries WHERE conversation_id=? AND turn_number=? AND status='intent'",
+        key,
+      );
+    else
+      tx.run(
+        "UPDATE deploy_interruption_deliveries SET status=? WHERE conversation_id=? AND turn_number=? AND status='intent'",
+        [status, ...key],
+      );
+
+    const settled_attempts = new Map<number, string | null>();
+    for (const delivery of deliveries) {
+      if (delivery.recovery_state !== 'awaiting_action') continue;
+      const attempt_id =
+        delivery.resume_attempt_id === null ? null : Number(delivery.resume_attempt_id);
+      if (status === 'suppressed' || (status === 'context_not_delivered' && attempt_id !== null)) {
+        // A native command may start without the composed notice. Like suppression, this
+        // leaves the resume available. Release an opener whose preparation never reached send.
+        if (attempt_id !== null) {
+          const attempt = read_resume_attempt(tx, attempt_id, conversation_id);
+          if (attempt?.opener_dispatch === 'prepared')
+            apply(tx, 'opener_not_sent', attempt_id, options.now);
+        }
+        continue;
+      }
+      let reason =
         status === 'started'
-          ? ' Recovery started with this notice in its backend prompt.'
-          : ` Recovery delivery: ${status}. No automatic retry occurred.`;
+          ? null
+          : status === 'context_not_delivered'
+            ? 'The backend did not receive the recovery notice.'
+            : (options.failure_reason ??
+              (status === 'unknown'
+                ? 'Recovery delivery is uncertain.'
+                : 'The recovery prompt was refused.'));
+      if (attempt_id !== null) {
+        if (!settled_attempts.has(attempt_id)) {
+          if (status === 'started') {
+            const blocker = recovery_blocker(tx, conversation_id, delivery, {
+              delivery_turn_number: turn_number,
+              sender_message_ids: options.sender_message_ids,
+              settling: true,
+            });
+            if (blocker !== null) reason = `Recovery stopped because ${blocker}.`;
+          }
+          if (status !== 'started' || reason === null) {
+            const attempt = read_resume_attempt(tx, attempt_id, conversation_id);
+            const opener_delivered =
+              status === 'started' &&
+              attempt?.opener_message_id != null &&
+              options.sender_message_ids?.includes(attempt.opener_message_id);
+            if (attempt !== null && !opener_delivered)
+              apply(
+                tx,
+                'resume_delivery_settled',
+                attempt_id,
+                conversation_id,
+                turn_number,
+                reason,
+                options.now,
+              );
+          }
+          settled_attempts.set(attempt_id, reason);
+        }
+        reason = settled_attempts.get(attempt_id)!;
+      }
       tx.run(
         'UPDATE deploy_interruptions SET recovery_state=?,detail=detail || ? WHERE interruption_id=?',
-        [status === 'started' ? 'resumed' : 'unable_to_resume', detail, delivery.interruption_id],
-      );
-      tx.run(
-        'UPDATE deploy_interruption_deliveries SET status=? WHERE interruption_id=? AND conversation_id=? AND turn_number=?',
-        [status, delivery.interruption_id, conversation_id, fact.turn_number],
+        [
+          reason === null ? 'resumed' : 'unable_to_resume',
+          ' ' + (reason ?? 'Recovery started with this notice in its backend prompt.'),
+          delivery.interruption_id,
+        ],
       );
     }
   }
 }
-function owner_blocker(sql: ReadSql, row: InterruptionRow): string | null {
+function interruption_ticket_id(sql: ReadSql, row: InterruptionRow): string | null {
+  if (row.owner_kind === 'ticket' && row.owner_id !== null) return row.owner_id;
+  if (row.owner_kind !== 'ticket' && row.owner_kind !== 'unknown') return null;
+  // A Worker from before workspace registration can still have its recorded launch identity.
+  return (
+    ticket_id_for_conversation(sql, row.source_conversation_id) ??
+    sql.get<{ ticket_id: string }>(
+      "SELECT json_extract(owner.value,'$[1]') AS ticket_id FROM conversations c " +
+        'JOIN json_each(c.identity_environment_variables) owner ' +
+        "ON json_extract(owner.value,'$[0]')='PLAN_TICKET_ID' WHERE c.conversation_id=? LIMIT 1",
+      [row.source_conversation_id],
+    )?.ticket_id ??
+    null
+  );
+}
+function ticket_was_deleted(sql: ReadSql, ticket_id: string | null): boolean {
+  return (
+    ticket_id !== null && read_workspace_states_for_tickets(sql, [ticket_id])[0]?.deleted === true
+  );
+}
+function owner_blocker(sql: ReadSql, row: InterruptionRow, automatic: boolean): string | null {
   const conversation_id = row.source_conversation_id;
   if (!sql.get('SELECT 1 FROM conversations WHERE conversation_id=?', [conversation_id]))
     return 'the captured conversation is unavailable';
-  if (row.owner_kind === 'ticket') return null;
+  const ticket_id = interruption_ticket_id(sql, row);
+  if (row.owner_kind === 'ticket' || ticket_id !== null) {
+    if (ticket_was_deleted(sql, ticket_id)) return 'the Ticket was deleted';
+    return automatic ? 'the Ticket resumes through its step' : null;
+  }
   if (row.owner_kind === 'chief' || row.owner_kind === 'manager') {
     let key: string;
     try {
@@ -358,13 +505,7 @@ function owner_blocker(sql: ReadSql, row: InterruptionRow): string | null {
     );
     if (!agent || agent.conversation_id !== conversation_id)
       return 'the owner conversation link changed';
-  } else if (
-    sql.get(
-      'SELECT 1 FROM tickets WHERE conversation_id=? UNION ALL SELECT 1 FROM agents ' +
-        'WHERE conversation_id=?',
-      [conversation_id, conversation_id],
-    )
-  )
+  } else if (sql.get('SELECT 1 FROM agents WHERE conversation_id=?', [conversation_id]))
     return 'the conversation now has a different owner';
   return null;
 }
@@ -372,7 +513,12 @@ export function recovery_blocker(
   sql: ReadSql,
   conversation_id: string,
   reference: DeploymentRecoveryReference,
-  options: { delivery_turn_number?: number } = {},
+  options: {
+    delivery_turn_number?: number;
+    automatic?: boolean;
+    sender_message_ids?: readonly (string | null)[];
+    settling?: boolean;
+  } = {},
 ): string | null {
   if (
     retained_run_is_unresolved(sql, conversation_id) &&
@@ -394,8 +540,31 @@ export function recovery_blocker(
   if (!row || row.source_conversation_id !== conversation_id || !row.exact_match)
     return 'the interruption identity does not match';
   if (row.recovery_state !== 'awaiting_action') return 'the interruption is no longer eligible';
-  const blocker = owner_blocker(sql, row);
-  if (blocker !== null) return blocker;
+  const reason = owner_blocker(sql, row, options.automatic ?? false);
+  if (reason !== null) return reason;
+  if (
+    options.delivery_turn_number !== undefined &&
+    sql.get(
+      'SELECT 1 FROM deploy_interruption_deliveries WHERE interruption_id=? ' +
+        "AND status='intent' AND turn_number<>?",
+      [row.interruption_id, options.delivery_turn_number],
+    )
+  )
+    return 'another delivery holds the interruption';
+  if (row.resume_attempt_id !== null) {
+    const attempt = read_resume_attempt(
+      sql,
+      Number(row.resume_attempt_id),
+      conversation_id,
+      !options.settling,
+    );
+    if (attempt === null) return 'the Ticket no longer holds the eligible resume attempt';
+    const carries_opener =
+      attempt.opener_message_id !== null &&
+      options.sender_message_ids?.includes(attempt.opener_message_id);
+    if (!carries_opener && has_undelivered_notes(sql, attempt.ticket_id))
+      return 'the resume opener carries undelivered decision notes';
+  }
   return null;
 }
 export function select_recoveries(
@@ -407,7 +576,9 @@ export function select_recoveries(
       "recovery_state='awaiting_action' AND owner_kind!='ticket' ORDER BY interruption_id",
   )) {
     const reference = { interruption_id: row.interruption_id };
-    if (recovery_blocker(sql, row.source_conversation_id, reference) === null) {
+    if (
+      recovery_blocker(sql, row.source_conversation_id, reference, { automatic: true }) === null
+    ) {
       const group = selected.get(row.source_conversation_id) ?? [];
       group.push(reference);
       selected.set(row.source_conversation_id, group);
@@ -419,13 +590,14 @@ export function admit_recovery(
   tx: TransactionSql,
   conversation_id: string,
   references: readonly DeploymentRecoveryReference[],
-  now: number,
+  _now: number,
   turn_number?: number,
   sender_message_id?: string | null,
 ): string | null {
   for (const reference of references) {
     const reason = recovery_blocker(tx, conversation_id, reference, {
       delivery_turn_number: turn_number,
+      automatic: true,
     });
     if (reason !== null) {
       tx.run('UPDATE deploy_interruptions SET detail=detail || ? WHERE interruption_id=?', [

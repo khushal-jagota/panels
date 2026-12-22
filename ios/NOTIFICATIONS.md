@@ -1,10 +1,10 @@
 # Native notifications
 
-Official iPhone builds can connect to any configured Panels home.
+Official iPhone builds can connect to any configured Regular Staff home.
 Native push for other homes is future work. These signing and delivery steps apply
 to the official publisher's test and live deployments.
 
-## What Panels does today
+## What Regular Staff does today
 
 The backend has durable attention edges and a Web Push delivery queue. There is
 no notification history/feed API. An APNs sender now shares those attention edges
@@ -25,10 +25,10 @@ browser endpoint nor the browser encryption keys.
 | Event | Lock-screen example | Needed from the owner |
 | --- | --- | --- |
 | awaiting_reply | Chief of Staff / The revised proposal is ready for review. | Read or reply |
-| awaiting_answer | iOS app · Needs an answer / A worker is waiting. Open Panels to answer the question. | Answer |
+| awaiting_answer | iOS app · Needs an answer / A worker is waiting. Open Regular Staff to answer the question. | Answer |
 | awaiting_approval | iOS app / What Changes waits for your approval. | Decide on the proposal |
-| assigned | iOS app · Assigned / The next stage is yours. Open Panels to complete it. | Complete the stage |
-| errored | iOS launch · Error / Something failed. Open Panels to inspect the error. | Inspect and decide what to do |
+| assigned | Regular Staff / iOS app has a Paired stage. | Work with the Worker |
+| errored | iOS launch · Error / Something failed. Open Regular Staff to inspect the error. | Inspect and decide what to do |
 
 These are payload examples, not generated claims about a live ticket. The sender
 must use the real subject label and only assert details established by the edge.
@@ -37,7 +37,7 @@ subject names have a 60-character limit. Attachment-only messages say “Sent an
 Approval alerts preserve the saved workflow stage sentence when a name is long.
 The server captures this content and the original conversation when the attention
 edge arises. Native and web push share the visible content. These previews leave
-Panels through the notification provider. Use the system notification preview
+Regular Staff through the notification provider. Use the system notification preview
 settings to control what appears on the lock screen.
 
 ## App implementation
@@ -61,7 +61,7 @@ iOS launches the app in the background for this action, including after terminat
 The delegate reads the selected server without a SwiftUI scene. It refuses a reply
 for another server or a payload without its original conversation and recipient.
 If the app refuses a reply or cannot save it, a local alert says that the reply
-was not sent and asks the user to open Panels.
+was not sent and asks the user to open Regular Staff.
 
 The app saves the reply through the ordinary durable outbox before it sends or
 completes the action. The notification identity, original message, recipient,
@@ -210,7 +210,7 @@ changing credentials or allowed topics, so its connection and JWT cache are rene
 Owner authentication and the payload origin use the existing
 `PLAN_TRUSTED_INGRESS_PROVIDER=tailscale`, `PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN`, and
 `PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN` settings. The origin must exactly identify
-the HTTPS Panels server selected in the app, without user credentials, a path,
+the HTTPS Regular Staff server selected in the app, without user credentials, a path,
 query or fragment. The endpoint must sit behind the verified owner access boundary.
 
 ### Official publisher's live server credentials
@@ -222,7 +222,7 @@ updates must not replace it. Only the service account needs read access.
 
 1. Open Apple Developer → Certificates, Identifiers & Profiles → Identifiers.
 2. Select `com.khushaljagota.panels` in team `FB99BBDJBA` and check that Push Notifications is enabled.
-3. Open Keys, select **+**, and name the key **Panels native push**.
+3. Open Keys, select **+**, and name the key **Regular Staff native push**.
 4. Enable Apple Push Notification service, then select **Configure**.
 5. Choose the environment for the signed app: production for TestFlight, sandbox for a development profile.
 6. Choose a key scope that permits `com.khushaljagota.panels`, then confirm and register the key.
@@ -306,12 +306,12 @@ No `.p8` key belongs in the archive, project, or build inputs.
 
 1. Check that the server release with the launcher fix is live after Chief coordinates the restart.
 2. Open the signed app against the canonical server through Tailscale.
-3. Allow notifications under Settings (the gear in the Sidebar) → Notifications.
+3. Allow notifications under the Sidebar's Settings icon → Notifications.
 4. Check that the app reports **This device is registered for notifications**.
 5. Check the server's device count, bundle ID, and environment without printing its token.
 6. Enable the notification preference for the chosen attention event.
 7. Put the app in the background and lock the phone.
-8. Trigger one new, permitted attention edge through its normal Panels action.
+8. Trigger one new, permitted attention edge through its normal Regular Staff action.
 9. Check the matching APNs delivery record without printing tokens or provider credentials.
 10. Ask the owner to confirm that the alert arrived and its tap opened the correct destination.
 
@@ -352,7 +352,7 @@ The DEBUG `--conversation-stub` launch option selects and saves the loopback ser
 through the ordinary `panels.baseURL` preference. A later SpringBoard launch uses
 that saved selection because it does not retain XCTest launch arguments. DEBUG
 notification parsing permits HTTP only for a loopback origin that exactly matches
-the selected server. Release notification parsing requires HTTPS. The Panels unit
+the selected server. Release notification parsing requires HTTPS. The Regular Staff unit
 scheme also selects an unreachable loopback address to prevent live host reads.
 
 ```sh

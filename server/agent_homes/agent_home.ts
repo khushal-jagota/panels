@@ -37,18 +37,18 @@ const SUPERVISOR_PARTS: Record<'manager' | 'chief', SupervisorParts> = {
 
 \`artifacts/\` holds the files that a reviewer needs. Panels sends everything in it to the home server. Put build output under TMPDIR, not here.`,
     page_section: '',
-    rules_lines: `- \`rules/\`: how you work. Write here what the owner tells you, in his own words, and your own lessons that hold beyond one case.`,
+    rules_lines: `- \`rules/\`: how you work. Write here what the User tells you, in his own words, and your own lessons that hold beyond one case.`,
   },
   chief: {
-    who: `- You are the Chief of Staff in Panels. You talk with the owner and turn their direction into Tickets and Managers. You review and approve work at the stages that you hold.
+    who: `- You are The Boss in Panels. You talk with the User and turn their direction into Tickets and Managers. You review and approve work at the stages that you hold.
 - You do not do the work of Tickets or Managers yourself. A Worker does one Ticket. A Manager runs one domain. When a Manager finds that Panels cannot do something, it tells you.`,
     served_files: '',
     page_section: `## Your page
 
-The owner sees your Chief page. It shows your recap, your Tickets and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show --chief\` and \`panels page edit --chief\`. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`panels measure-source schema\` and \`docs/measures.md\`.
+The User sees the page for The Boss. It shows your recap, your Tickets and a page document that you keep: text, checklists, tables, charts and layouts. Edit it with \`panels page show --chief\` and \`panels page edit --chief\`. A chart can read a measure or a dataset that updates itself, fed by a measure source that you own (\`panels measure-source\`). Do not paste numbers into it. The full rules are in \`panels page schema\`, \`panels measure-source schema\` and \`docs/measures.md\`.
 
 `,
-    rules_lines: `- \`rules/\`: how you work. The rules come from the owner or from your own lessons. Add a rule when a lesson holds beyond one case.
+    rules_lines: `- \`rules/\`: how you work. The rules come from the User or from your own lessons. Add a rule when a lesson holds beyond one case.
 - Any other file in this folder, for example \`notes.md\`, when it applies to the work.`,
   },
 };
@@ -109,7 +109,7 @@ Panels keeps \`logs/\` when it cleans up the rest of this home.
 
 ## Build output
 
-Put build output in \`build-cache/\` in this folder, for example xcodebuild -derivedDataPath build-cache/DerivedData. It lasts across sessions, and Panels does not send it to the home. Build output that the repo reads in place, such as \`web/dist\`, stays in the worktree. Never link a worktree path into TMPDIR. Never put build output in artifacts/. Panels sends everything in artifacts/ to the home server. Use TMPDIR only for files that you can lose.${zsh}
+Put build output in \`build-cache/\` in this folder, for example xcodebuild -derivedDataPath build-cache/DerivedData. Keep only rebuildable output there. Panels can clear the cache on backlog, Done or deletion. Rebuild missing output on resume or reopen. Build output that the repo reads in place, such as \`web/dist\`, stays in the worktree. Never link a worktree path into TMPDIR. Never put build output in artifacts/. Panels sends everything in artifacts/ to the home server. Use TMPDIR only for files that you can lose.${zsh}
 `;
 }
 
