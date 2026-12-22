@@ -199,7 +199,8 @@
   .stage-top-line-more:not(.stage-top-line-more--shown) { display:inline-flex; position:absolute; right:0; visibility:hidden; }
   .stage-top-line-menu { min-width:200px; padding:var(--space-1); border-radius:var(--radius-md); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .stage-top-line-menu-item { display:block; width:100%; padding:6px 10px; border:0; border-radius:6px; background:transparent; color:var(--tone-primary); font:inherit; font-size:var(--type-row); text-align:left; cursor:pointer; white-space:nowrap; }
-  .stage-top-line-menu-item:hover:not(:disabled), .stage-top-line-menu-item:focus-visible { background:var(--surface-hover); }
+  .stage-top-line-menu-item:focus-visible { background:var(--surface-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .stage-top-line-menu-item:hover:not(:disabled) { background:var(--surface-hover); } }
   .stage-top-line-menu-item:disabled { color:var(--tone-faint); cursor:default; }
 
   /* The lifted line, laid on one 28px row: the place one line with an ellipsis, the actions

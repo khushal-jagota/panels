@@ -6,7 +6,7 @@ import { notificationTestArea } from './notifications/testing.ts';
 import { moverTestArea } from './needs/testing.ts';
 import type { Area } from './core/authority/register.ts';
 import { startServer } from './core/start.ts';
-import { remember_ticket_choice } from './runtime/conversation_start.ts';
+import { remember_ticket_choice, replace_saved_model } from './runtime/conversation_start.ts';
 import { SqliteProcessConversationSystem } from './conversation/system.ts';
 import { WAITS } from './stalls/registry.ts';
 import { ConversationMessageFiles } from './conversation/record/message_files.ts';
@@ -90,6 +90,14 @@ await startServer({
                 clock.nowUnix(),
               ),
           ),
+          on_model_replaced: (conversation_id, previous_model, selection) =>
+            replace_saved_model(
+              database,
+              conversation_id,
+              previous_model,
+              selection,
+              clock.nowUnix(),
+            ),
           delivery_model_refusal: (backend_key, model_id, conversation_id) =>
             new BackendStateStore(database).delivery_model_refusal(
               backend_key,

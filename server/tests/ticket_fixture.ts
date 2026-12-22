@@ -127,7 +127,7 @@ export function accept(
   t: Ticket,
   field: string,
   next_ceiling: string | null = 'none',
-  next_holder: Principal = OWNER,
+  next_holder: Principal | null = OWNER,
   time = now,
 ): Ticket {
   return db.write((tx) => {

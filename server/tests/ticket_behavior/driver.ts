@@ -16,7 +16,9 @@ import { expect, onTestFinished, vi } from 'vitest';
 import { startServer, type StartedServer, type TestCompositionContext } from '../../core/start.ts';
 import { SqliteProcessConversationSystem } from '../../conversation/system.ts';
 import { ConversationMessageFiles } from '../../conversation/record/message_files.ts';
-import { BackendStateStore } from '../../conversation/backend_state.ts';
+import { BackendStateStore, save_machine_model_list } from '../../conversation/backend_state.ts';
+import { TicketModelSnapshots } from '../../conversation/snapshot/testing/ticket_models.ts';
+import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { ScriptedBackendRegistry } from '../../conversation/testing/scripted_registry.ts';
 import { ScriptedChild } from '../../conversation/testing/scripted_child.ts';
 import { create_backend_runtime } from '../../conversation/snapshot/composition.ts';
@@ -34,7 +36,11 @@ import { configured_worker_type_registry } from '../../worker_types/configuratio
 import { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
-import { BackendPromptRejected, ContextCompacted } from '../../conversation/backends/contracts.ts';
+import {
+  BackendPromptRejected,
+  ContextCompacted,
+  TurnEnded,
+} from '../../conversation/backends/contracts.ts';
 import type { BackendChild } from '../../conversation/backends/contracts.ts';
 import { run as run_cli } from '../../cli/main.ts';
 import type { SentPiece } from '../../conversation/http.ts';
@@ -126,6 +132,8 @@ export interface CreateOptions {
   stage_review_questions?: Record<string, string[]>;
   blocked_by?: string[];
   title?: string;
+  /** A model of the scripted Codex, by name. */
+  model?: string;
 }
 
 export interface Attention {
@@ -165,6 +173,8 @@ export interface World {
   attention(ticket: string): Attention;
   /** End the Worker's running turn. A late outcome is an end after the step moved on. */
   end_turn(ticket: string, ending?: 'completed' | 'failed'): Promise<void>;
+  /** The Worker's tool says that it cannot use the model. The machine lists only these. */
+  refuse_model(ticket: string, listed: string[]): Promise<void>;
   /** End the running turn of a supervisor. */
   end_supervisor_turn(supervisor: Supervisor): Promise<void>;
   turn_running(ticket: string): Promise<boolean>;
@@ -659,6 +669,9 @@ export async function open_world(): Promise<World> {
             brief: 'Agreed brief.',
             worker_type: options.worker_type ?? 'coding',
             stage_review_questions: options.stage_review_questions,
+            ...(options.model
+              ? { employee_backend: 'codex', employee_launch_model: options.model }
+              : {}),
             ...(options.supervisor ? { manager: supervisor_body(options.supervisor) } : {}),
             ...(options.ceiling ? { ceiling: options.ceiling } : {}),
             ...(options.holder ? { ceiling_holder: holder_body(options.holder) } : {}),
@@ -715,6 +728,15 @@ export async function open_world(): Promise<World> {
         ),
       })),
     end_turn: (ticket, ending = 'completed') => end(ticket_conversation(ticket), ending),
+    async refuse_model(ticket, listed) {
+      const source = new TicketModelSnapshots();
+      source.models = listed;
+      const card = await source.snapshot(parse_backend_instance_id('codex'));
+      current.context.database.write((tx) => save_machine_model_list(tx, HOME_MACHINE_ID, card));
+      const child = current.registry.child(ticket_conversation(ticket)!);
+      await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
+      await child.flush_events();
+    },
     end_supervisor_turn: (supervisor) => end(supervisor_conversation(supervisor), 'completed'),
     turn_running: (ticket) => running(ticket_conversation(ticket)),
     async compact(ticket) {

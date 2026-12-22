@@ -909,7 +909,8 @@
     cursor: pointer;
     transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .chat-head-collapse:hover, .chat-head-collapse:focus-visible { color: var(--cv-ink); background-color: var(--cv-control); }
+  .chat-head-collapse:focus-visible { color: var(--cv-ink); background-color: var(--cv-control); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-head-collapse:hover { color: var(--cv-ink); background-color: var(--cv-control); } }
   .chat-head-collapse:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
 
   .conversation-read-only {

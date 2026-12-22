@@ -52,8 +52,8 @@
 /* A row that opens a card or a folder is a disclosure row: app.css lights it. */
 @media (hover:hover) {
   .page-list .page-line:hover { color:var(--cv-t2); }
-  .page-list .page-line:not(.disclosure-row):hover { background-color:var(--cv-well); }
-  .page-list .list-card .page-line:not(.disclosure-row):hover { background-image:var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .page-list .page-line:not(.disclosure-row):hover { background-color:var(--cv-well); } }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .page-list .list-card .page-line:not(.disclosure-row):hover { background-image:var(--interaction-hover); } }
 }
 @media (max-width:720px) {
   .page-list { --list-pad:var(--cv-s3); }
