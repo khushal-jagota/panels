@@ -58,6 +58,7 @@ const DATA_READS = new Set([
   'resolve_ticket_creation_context',
   'resolve_ticket_draft_context',
   'resume_reason',
+  'ticket_files_await_machine',
   'ticket_record_sha256',
   'ticket_run_choice',
   'unresolved_notes',
