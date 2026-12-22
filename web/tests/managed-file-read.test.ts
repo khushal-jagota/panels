@@ -1,9 +1,3 @@
-/** One read of a managed file, shared — and let go of the moment it settles.
- *
- * These are the rules the previews depend on. The fetch is stubbed, because what is
- * under test is when a read is started, shared, abandoned and forgotten, not what the
- * network does.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readManagedFile } from "../src/lib/managedFileRead";
 
@@ -72,7 +66,6 @@ describe("reading a managed file", () => {
     expect(await first).toBe("before the rewrite");
     departing.abort();
 
-    // Nothing was kept: the next reader has to go and ask again.
     const later = readManagedFile("/f/a.md", reader().signal);
     expect(calls).toHaveLength(2);
     gates[1].settle(answer("after the rewrite"));
@@ -121,8 +114,6 @@ describe("reading a managed file", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // The read that replaced it is still the one on offer: a third preview joins it
-    // rather than starting a fourth request.
     const third = readManagedFile("/f/h.md", reader().signal);
     expect(gates).toHaveLength(2);
 

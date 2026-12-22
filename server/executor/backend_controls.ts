@@ -1,7 +1,11 @@
 /** Only display state crosses this boundary. Provider credentials stay on the machine. */
+import { randomUUID } from 'node:crypto';
 import type { BackendRequest, JsonObject } from './wire.generated.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
-import type { BackendSnapshotServiceContract } from '../conversation/snapshot/contracts.ts';
+import type {
+  BackendInstaller,
+  BackendSnapshotServiceContract,
+} from '../conversation/snapshot/contracts.ts';
 import type { ExecutorCatalogSource } from '../drivers/core/executor.ts';
 import {
   SignInReturnUrlRefused,
@@ -15,7 +19,8 @@ export interface BackendRequestOwners {
   readonly signal?: AbortSignal;
   readonly resolve_secret?: (id: string) => Promise<string>;
   readonly updates?: import('./machine/catalog/backend_updates.ts').BackendUpdates;
-  readonly snapshots?: Pick<BackendSnapshotServiceContract, 'update_backend'>;
+  readonly snapshots?: Pick<BackendSnapshotServiceContract, 'update_backend'> &
+    Partial<BackendInstaller>;
   /** This machine's own transcript scan. Only aggregated buckets leave the machine. */
   readonly recorded_usage?: Pick<RecordedUsageService, 'readSummary'>;
 }
@@ -53,6 +58,19 @@ export async function run_backend_request(
           : await perform(signal);
       return { ...result };
     }
+    if (request.operation === 'install_backend') {
+      const install = snapshots?.install_backend?.bind(snapshots);
+      if (install === undefined) throw new SignInUnavailable('This machine cannot install agents.');
+      const key = parse_backend_instance_id(request.backend_key);
+      const perform = (signal?: AbortSignal) => install(key, { signal });
+      // The same job list as updates: the install goes on when the asker leaves, and an install
+      // and an update of one agent never run together.
+      const result =
+        updates && signal
+          ? await updates.start(key, signal, perform, request.update_id ?? randomUUID())
+          : await perform(signal);
+      return { ...result };
+    }
     if (request.operation === 'cancel_update') {
       if (!request.update_id || !updates?.cancel(request.backend_key, request.update_id))
         return { error: { status: 409, message: 'That update is no longer waiting.' } };
@@ -64,8 +82,10 @@ export async function run_backend_request(
     }
     if (request.operation === 'capabilities') {
       const update = updates?.status(request.backend_key, request.update_id);
+      const install_failure = updates?.install_failure(request.backend_key);
       return {
         ...(update ? { update: { ...update } } : {}),
+        ...(install_failure ? { install_failure } : {}),
         can_sign_in: source?.sign_in !== undefined,
         reports_allowance_usage: source?.allowance_usage !== undefined,
       };

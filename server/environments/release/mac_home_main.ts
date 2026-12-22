@@ -1,4 +1,3 @@
-/** Hosted build entry. GitHub artifact identities belong to the publishing workflow. */
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { with_publication_entry } from './publication_entry.ts';

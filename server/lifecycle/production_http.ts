@@ -1,16 +1,17 @@
 import { decode_machine_update } from '../conversation/snapshot/machine.ts';
-/** The server reads catalogs and provider controls from machine code only. */
 import { BackendStateStore } from '../conversation/backend_state.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
 import type { ProductionBindingContext } from './production_bindings.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { HttpError } from '../core/http/errors.ts';
 
 export function create_production_backend_http(
   context: ProductionBindingContext,
 ): BackendHttpRuntime {
+  // The mark can change while the server runs, so each request reads it.
+  const home = () => context.database.read(home_machine_id);
   const catalog = () => {
-    const source = context.executor?.catalog_for(HOME_MACHINE_ID);
+    const source = context.executor?.catalog_for(home());
     if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
     return source;
   };
@@ -19,7 +20,7 @@ export function create_production_backend_http(
     database: context.database,
     backend_state: new BackendStateStore(context.database),
     backend_snapshots: {
-      retained: (key) => context.executor?.catalog_for(HOME_MACHINE_ID)?.retained(key) ?? null,
+      retained: (key) => context.executor?.catalog_for(home())?.retained(key) ?? null,
       snapshot: (key, options) => catalog().snapshot(key, options),
       snapshots: async (options) =>
         Promise.all(
@@ -33,7 +34,7 @@ export function create_production_backend_http(
             ),
         ),
       update_backend: async (key, options) => {
-        const controls = context.executor?.backend_controls_for(HOME_MACHINE_ID);
+        const controls = context.executor?.backend_controls_for(home());
         if (!controls) throw new HttpError(503, 'The selected machine is unavailable.');
         return decode_machine_update(
           await controls.request({ backend_key: key, operation: 'update_backend' }, options),

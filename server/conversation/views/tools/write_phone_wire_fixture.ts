@@ -1,7 +1,3 @@
-/**
- * Writes `ios/PanelsTests/Fixtures/conversation-wire.json` from the server's current code.
- * Run it when `tests/phone_wire_corpus.test.ts` says that the file is out of date.
- */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -20,7 +16,6 @@ const schema = JSON.parse(
 const folder = mkdtempSync(join(tmpdir(), 'panels-phone-wire-'));
 try {
   const path = join(folder, 'corpus.sqlite');
-  // A conversation belongs to a machine, so the home machine's row comes first.
   createDatabaseFromSeed(path, schema, seed_home_machine_row).close();
   const database = createDatabase(path);
   try {

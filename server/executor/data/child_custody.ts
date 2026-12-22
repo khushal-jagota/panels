@@ -1,5 +1,5 @@
 import { counter } from '../logic/counters.ts';
-/** The mailbox's three run-custody participants. The caller owns their transaction. */
+/** The caller owns their transaction. */
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
 import type { WireValue } from '../contracts.ts';
@@ -27,9 +27,8 @@ export function acting_child_owner(
   return is_revoked(sql, child) ? null : open_child_assignment(sql, child);
 }
 /**
- * The owner that an agent request acts for. A local agent's launch token is revoked when its
- * owner moves to a new conversation. So a child acts for its owner only while the child's
- * conversation is still that owner's current conversation.
+ * A local agent's launch token is revoked when its owner changes conversation, so a child acts
+ * only while its conversation is still current.
  */
 export function current_agent_owner(
   sql: ReadSql,
@@ -51,7 +50,6 @@ export function current_agent_owner(
     );
   return { kind, id };
 }
-/** An accepted native turn becomes the run that restart recovery retains. */
 export function record_agent_turn_in_transaction(
   tx: TransactionSql,
   child: ChildReference,

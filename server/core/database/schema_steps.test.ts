@@ -58,7 +58,7 @@ function state(path: string) {
 }
 
 it('a failing step rolls back only itself; a drifted baseline runs no step', () => {
-  // Partial DDL must never commit. Real SQLite on the baseline seed.
+  // Partial DDL must never commit.
   for (const broken of [failing_step, dangling_fk_step]) {
     const path = baseline_database();
     assert.throws(
@@ -79,7 +79,6 @@ it('a failing step rolls back only itself; a drifted baseline runs no step', () 
       'the broken step left its DDL',
     );
   }
-  // A baseline-revision database whose schema text differs from the baseline: no step runs.
   const root = mkdtempSync(join(tmpdir(), 'panels-schema-steps-'));
   roots.push(root);
   const drifted = join(root, 'drifted.db');
@@ -103,9 +102,6 @@ it('a failing step rolls back only itself; a drifted baseline runs no step', () 
   assert.deepEqual(state(drifted), before);
 });
 
-// Gap: the step checks read only what the step touched. They must still find writes made
-// through a trigger, a changed schema, and an untouched child of a changed parent, and must
-// not re-read an untouched table. Real SQLite with one deliberately damaged index.
 it('the step checks cover the tables a step touched and nothing else', () => {
   const steps = {
     trigger_write: "INSERT INTO trigger_source VALUES ('a')",
@@ -133,7 +129,6 @@ it('the step checks cover the tables a step touched and nothing else', () => {
       CREATE TABLE parent (parent_id TEXT PRIMARY KEY);
       CREATE TABLE child (parent_id TEXT REFERENCES parent(parent_id));
       INSERT INTO parent VALUES ('p'); INSERT INTO child VALUES ('p');`);
-    // The index's stored definition no longer matches its entries.
     setup.unsafeMode(true);
     setup.pragma('writable_schema = ON');
     setup
@@ -167,7 +162,7 @@ it('the step checks cover the tables a step touched and nothing else', () => {
 });
 
 it('migrated database equals the generated seed; a one-character difference refuses and rolls back the last step', async () => {
-  // Fresh and migrated databases must not drift apart. The generator builds the expected seed.
+  // Fresh and migrated databases must not drift apart.
   const repository = resolve(import.meta.dirname, '../../..');
   const seed = JSON.parse(
     (await build_schema_artifacts(repository, TEST_SCHEMA_STEPS)).seed,
@@ -192,7 +187,6 @@ it('migrated database equals the generated seed; a one-character difference refu
     revision: [rebuild_step.revision],
     statements: seed.statements,
   });
-  // The rebuild kept the rows and dropped the CHECK.
   const reader = createReadAccess(migrated);
   try {
     assert.deepEqual(
@@ -222,7 +216,6 @@ it('migrated database equals the generated seed; a one-character difference refu
   assert(after.statements.some((sql) => sql.includes("CHECK (kind IN ('a', 'b'))")));
 });
 
-/** The release chain, exactly as the installer's child runs it. */
 const HEAD_REVISION = SCHEMA_STEPS.at(-1)!.revision;
 
 // Live databases store these names, so they must never change. New steps go after them.
@@ -266,8 +259,8 @@ const release_steps = (path: string) =>
     baseline: BASELINE_SEED,
   });
 it('a database at the last numbered step upgrades through a date-named step', () => {
-  // A new step has no number and no written predecessor. A database already at the last
-  // numbered step must find it by the link the chain adds. Real SQLite, the release steps.
+  // A new step has no number or written predecessor, so a database at the last numbered step must
+  // find it by the chain's added link.
   const numbered = SCHEMA_STEPS.slice(
     0,
     SCHEMA_STEPS.findIndex((step) => step.revision === 'ts_0027_dataset_reports_every') + 1,
@@ -338,7 +331,6 @@ it('release upgrades preserve source ownership, Manager order, recipient fences 
     release_steps(path).applied,
     SCHEMA_STEPS.slice(recovery_index).map((step) => step.revision),
   );
-  // A fresh seed cannot prove that the rebuild keeps a Manager and a pending run linked.
   const db = createDatabase(path);
   try {
     assert.deepEqual(
@@ -379,7 +371,6 @@ it('release upgrades preserve source ownership, Manager order, recipient fences 
       ),
       { generation: 7, retiring: 1 },
     );
-    // A previous renewal can leave a recipient fence. A later restart owns its own fence.
     assert.deepEqual(
       reader.read((sql) =>
         sql.all(
@@ -391,8 +382,6 @@ it('release upgrades preserve source ownership, Manager order, recipient fences 
         { recipient_id: 'later-restart', retiring: 1 },
       ],
     );
-    // Distinct gap: a fresh schema cannot prove that upgrade preserves creation order,
-    // including tied timestamps, or that migration leaves ordinary recency facts intact.
     assert.deepEqual(
       reader.read((sql) =>
         sql.all(`SELECT legacy_id AS id,sidebar_position,updated_at
@@ -442,7 +431,6 @@ const write = (path: string, statements: readonly string[]) => {
     database.close();
   }
 };
-/** One row per formerly checked column, keyed by a backend kind. */
 const keyed_rows = (kind: string) => [
   `INSERT INTO backend_model_enablement (backend_key, model_id, enabled) VALUES ('${kind}', 'model', 1)`,
   `INSERT INTO backend_usage_snapshots (backend_key, observed_at) VALUES ('${kind}', 1)`,
@@ -476,7 +464,6 @@ function foreign_key_violations(path: string): unknown[] {
     connection.close();
   }
 }
-/** The statement the server ran at startup before step 1 took the table over. */
 const RUNTIME_NAVIGATION_VIEW_ORDERED = LIVE_NAVIGATION_VIEW_ORDERED_TABLE.replace(
   'CREATE TABLE ',
   'CREATE TABLE IF NOT EXISTS ',
@@ -540,8 +527,6 @@ it('step 1 gives every accepted baseline the same schema and preserves navigatio
 });
 
 it('the release chain brings a used database to the exact seed and preserves its rows', () => {
-  // All supported baseline schemas converge at step 1. One used database then
-  // exercises the whole release chain, including rows that later steps change.
   const statements = live_baseline_variant(BASELINE_SEED.statements);
   assert(statements !== null);
   const path = baseline_database({ ...BASELINE_SEED, statements });
@@ -550,13 +535,11 @@ it('the release chain brings a used database to the exact seed and preserves its
     "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project', 'Project', 0, 0)",
     "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('project_panels', 'Panels', 0, 0), ('project_wren', 'Wren', 0, 0), ('project_rewire', 'Rewire', 0, 0), ('project_vylo', 'Vylo', 0, 0), ('project_personal', 'Personal', 0, 0)",
     ...keyed_rows('codex'),
-    // Step 1 rebuilds goals with an open backend key. The goals step later drops it.
     "INSERT INTO goals (id, project_id, title, why, kind, active, completed, page, revision, created_at, updated_at, employee_backend, employee_launch_model) VALUES ('goal_codex', 'project', 'Goal', 'Why', 'binary', 1, 0, '{}', 1, 0, 0, 'codex', 'model')",
     "INSERT INTO backend_usage_windows (backend_key, window_kind, model_id, used_percent, resets_at) VALUES ('codex', 'five_hour', '', 40, 2)",
     "INSERT INTO measure_sources (id, name, project_id, account, responsible_kind, responsible_goal_id, responsibility_revision, source_revision, created_at, updated_at) VALUES ('source', 'Source', 'project', 'account', 'goal', 'goal_codex', 1, 1, 0, 0)",
     "INSERT INTO notification_preferences VALUES ('panels', 'stall_alarm', 0, 5)",
   ]);
-  // The baseline refuses a new backend key in every one of these columns.
   for (const statement of keyed_rows('acme'))
     assert.throws(() => write(path, [statement]), /CHECK constraint failed/);
   const before = rows(path);
@@ -608,7 +591,6 @@ it('the release chain brings a used database to the exact seed and preserves its
   } finally {
     project_reader.close();
   }
-  // The goals step hands the goal's source to its holder, the Chief, and drops its column.
   const [measure_sources_before] = before.splice(
     REBUILT_AND_REFERENCING.indexOf('measure_sources'),
     1,
@@ -624,18 +606,13 @@ it('the release chain brings a used database to the exact seed and preserves its
   assert.deepEqual(measure_sources_after, [
     { ...kept, responsible_kind: 'chief', responsible_ticket_id: null, responsibility_revision: 2 },
   ]);
-  // The rest of the chain must also keep the navigation rows.
   assert.deepEqual(ordered_rows(path), ordered_before);
   assert.deepEqual(foreign_key_violations(path), []);
-  // Every formerly checked column now stores a new backend key.
   write(path, keyed_rows('acme'));
-  // The Panels subject now accepts its Backup failed switch.
   write(path, ["INSERT INTO notification_preferences VALUES ('panels', 'backup_failed', 1, 6)"]);
 });
 
 it('the answer receipt step indexes the receipt lookup', () => {
-  // Without the index, every answer with an operation ID scans the conversation's whole event log.
-  // Real SQLite, the release chain from the baseline, and the store's exact lookup.
   const path = baseline_database();
   release_steps(path);
   const connection = new BetterSqlite3(path, { readonly: true, fileMustExist: true });
@@ -665,7 +642,7 @@ it('the answer receipt step indexes the receipt lookup', () => {
 });
 
 it('step 1 refuses before writing on any baseline difference but the recorded live ones', () => {
-  // The variant acceptance must not widen into accepting drift. Real SQLite.
+  // Accepting the live baseline variant must not widen into accepting drift.
   const live_variant = live_baseline_variant(BASELINE_SEED.statements)!;
   const [insert_trigger] = Object.values(LIVE_SIGNAL_SOURCE_AGENTS_TRIGGERS);
   const partial = BASELINE_SEED.statements.map((statement) =>
@@ -677,7 +654,6 @@ it('step 1 refuses before writing on any baseline difference but the recorded li
   for (const statements of [
     partial,
     [first!.replace('(', '(  '), ...rest],
-    // The navigation table is accepted only with its exact stored text.
     [...live_variant, LIVE_NAVIGATION_VIEW_ORDERED_TABLE.replace(',UNIQUE', ', UNIQUE')],
   ]) {
     const path = baseline_database({ ...BASELINE_SEED, statements });
@@ -690,8 +666,8 @@ it('step 1 refuses before writing on any baseline difference but the recorded li
   }
 });
 
-// Gap: the attachment table rebuild must preserve accepted and uncertain upload identities,
-// which a fresh seed cannot prove. Reuse the existing full-chain SQLite fixture.
+// The attachment table rebuild must preserve accepted and uncertain upload identities, which a
+// fresh seed cannot prove.
 it('the empty-attachment step preserves every upload field and only relaxes the byte minimum', () => {
   const path = baseline_database();
   const old_steps = SCHEMA_STEPS.slice(
@@ -825,9 +801,8 @@ it('removes nested Tickets blocks without changing other document data or exact 
 });
 
 it('the machine names step rewrites stored Mac names and keeps every row', () => {
-  // Distinct risk: the step's data rewrites name the old values in SQL text, so a step that
-  // matches no rows still succeeds and the chain test above, which holds no such rows, passes.
-  // The touched tables only, with old rows. Real SQLite, the step's own statements.
+  // The step's SQL names old values, so a step that matches no rows still succeeds, and the chain
+  // test holds no such rows.
   const connection = new BetterSqlite3(':memory:');
   try {
     connection.exec(`

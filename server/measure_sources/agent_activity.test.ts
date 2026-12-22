@@ -290,8 +290,6 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
     await dispatcher.stop({ deadline: performance.now() / 1000 + 5 });
   }
 
-  // The same Ticket has two sessions, and the Manager received a batch. Distinct
-  // agents and elapsed hours cannot prove the number of work turns started.
   event('older-worker', '2026-10-08T03:00:00Z', start());
   event(
     'older-worker',

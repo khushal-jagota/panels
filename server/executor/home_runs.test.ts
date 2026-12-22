@@ -1,7 +1,19 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import BetterSqlite3 from 'better-sqlite3';
 import { dirname } from 'node:path';
-import { fixture, fixture_path, create, read } from '../tests/ticket_fixture.ts';
+import {
+  accept,
+  create,
+  fixture,
+  fixture_path,
+  propose,
+  read,
+  start_step,
+} from '../tests/ticket_fixture.ts';
+import { is_notice_submission, pre_dispatch_validate } from '../needs/data.ts';
+import { report_ticket_turns } from '../tickets/turn_reports.ts';
+import { decision_notes } from '../tickets/data/step_attempts.ts';
+import { PromptDispatchDecision } from '../conversation/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { executor_remote_recovery } from '../lifecycle/production.ts';
@@ -21,6 +33,7 @@ import { for_every_built_in_backend, registry_of_factories } from '../drivers/te
 import type {
   BackendChildFactory,
   BackendEventSink,
+  BackendEventValue,
   ChildReference,
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
@@ -278,6 +291,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const placed = new Deferred<WireValue<'ChildCommand'>>();
   const put_released = new Deferred<void>();
   const prompts: WireValue<'ChildCommand'>[] = [];
+  const cancels: WireValue<'ChildCommand'>[] = [];
   let steer = async (
     _command: WireValue<'ChildCommand'>,
   ): Promise<WireValue<'CommandOutcome'> | import('./home_remote_child.ts').LateSteer | null> => {
@@ -293,6 +307,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         placed.resolve(command);
         if (early_result) await put_released.promise;
       }
+      if (command.operation === 'cancel_running_turn') cancels.push(command);
       return true;
     },
     wait_prompt_result(command, options) {
@@ -362,6 +377,16 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   const f = setup({
     core: {
       backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
+    },
+    // As `areas.ts` joins the record to Tickets.
+    record: {
+      transaction_participant: (tx, transition) => report_ticket_turns(tx, transition, 100),
+      pre_dispatch_validate: (tx, sender_message_id, now) =>
+        new PromptDispatchDecision({
+          sender_message_id,
+          is_manager_notice: is_notice_submission(sender_message_id),
+          suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
+        }),
     },
   });
   const mailbox = new SqliteCommandMailbox(f.database);
@@ -493,6 +518,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
     close,
     mailbox,
     prompts,
+    cancels,
     offline: () => {
       present = false;
     },
@@ -754,135 +780,131 @@ test('a native no-turn refusal crosses the steer barrier and leaves a newer turn
 // Risk: a steer refusal can reach the core before the turn's real ending, which travels the ordered
 // outbox. The refusal alone must not end the turn as failed. After the 60-second wait the core ends
 // it as completed, and the turn's late closing events must still be kept. Existing coverage only
-// proves that a refusal leaves a newer turn intact. The sender varies as in the incident (an owner
-// steer and a system notice); the branch reads no backend identity, so Codex and Claude share it.
-test.each([['Owner'], ['Panels notice']] as const)(
-  'a no-turn steer refusal from %s waits for the real ending before the core ends the turn',
-  async (sender_label) => {
-    const { AgentMessageCompleted, TokenUsageReported, TurnEnded } =
-      await import('../conversation/backends/contracts.ts');
-    const { NO_TURN_STEER_FALLBACK_SECONDS } = await import('../conversation/runtime/remote.ts');
-    const { text_message_content } = await import('../conversation/message_content.ts');
-    const prompt_accepted: WireValue<'CommandOutcome'> = {
-      command_id: '',
-      child: undefined as never,
-      disposition: 'succeeded',
-      result: {
-        kind: 'prompt_accepted',
-        composed_content_delivered: true,
-        agent_acceptance_proven: true,
-      },
-    };
-    const run = async (
-      work: (
-        f: Awaited<ReturnType<typeof remote_fixture>>,
-        refuse: () => Promise<void>,
-      ) => Promise<void>,
-    ) => {
-      const f = await remote_fixture();
-      try {
-        await f.finish({
-          ...prompt_accepted,
-          command_id: f.command.command_id,
-          child: f.reference,
-        });
-        const steer: WireValue<'ChildCommand'> = {
-          command_id: 'no-turn-steer',
-          child: f.reference,
-          turn: f.state.running_turn!.token,
-          operation: 'steer',
-          arguments: {
-            kind: 'steer',
-            sender_label,
-            content: [{ text: 'more' }],
-            sender_content: null,
-          },
-        };
-        const refusal: WireValue<'CommandOutcome'> = {
-          command_id: steer.command_id,
-          child: f.reference,
-          disposition: 'succeeded',
-          result: { kind: 'steer_refused', refusal_reason: 'no_running_turn_to_steer_into' },
-        };
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        await work(f, () => f.core.reconcile_remote_command(steer, refusal));
-      } finally {
-        vi.useRealTimers();
-        await f.close();
-      }
-    };
-    const endings = (f: Awaited<ReturnType<typeof remote_fixture>>) =>
+// proves that a refusal leaves a newer turn intact. The branch reads no sender and no backend identity.
+test('a no-turn steer refusal waits for the real ending before the core ends the turn', async () => {
+  const { AgentMessageCompleted, TokenUsageReported, TurnEnded } =
+    await import('../conversation/backends/contracts.ts');
+  const { NO_TURN_STEER_FALLBACK_SECONDS } = await import('../conversation/runtime/remote.ts');
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const prompt_accepted: WireValue<'CommandOutcome'> = {
+    command_id: '',
+    child: undefined as never,
+    disposition: 'succeeded',
+    result: {
+      kind: 'prompt_accepted',
+      composed_content_delivered: true,
+      agent_acceptance_proven: true,
+    },
+  };
+  const run = async (
+    work: (
+      f: Awaited<ReturnType<typeof remote_fixture>>,
+      refuse: () => Promise<void>,
+    ) => Promise<void>,
+  ) => {
+    const f = await remote_fixture();
+    try {
+      await f.finish({
+        ...prompt_accepted,
+        command_id: f.command.command_id,
+        child: f.reference,
+      });
+      const steer: WireValue<'ChildCommand'> = {
+        command_id: 'no-turn-steer',
+        child: f.reference,
+        turn: f.state.running_turn!.token,
+        operation: 'steer',
+        arguments: {
+          kind: 'steer',
+          sender_label: 'Owner',
+          content: [{ text: 'more' }],
+          sender_content: null,
+        },
+      };
+      const refusal: WireValue<'CommandOutcome'> = {
+        command_id: steer.command_id,
+        child: f.reference,
+        disposition: 'succeeded',
+        result: { kind: 'steer_refused', refusal_reason: 'no_running_turn_to_steer_into' },
+      };
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await work(f, () => f.core.reconcile_remote_command(steer, refusal));
+    } finally {
+      vi.useRealTimers();
+      await f.close();
+    }
+  };
+  const endings = (f: Awaited<ReturnType<typeof remote_fixture>>) =>
+    f.store
+      .read_events_after('core', 0)
+      .flatMap((row) =>
+        row.payload.kind === 'turn_ended'
+          ? [{ ending: row.payload.ending, error: row.payload.error_summary }]
+          : [],
+      );
+  const queue_message = async (f: Awaited<ReturnType<typeof remote_fixture>>) =>
+    expect((await f.send('queued', 'queued')).constructor.name).toBe('PromptDeliveryQueued');
+  const wait = () => vi.advanceTimersByTimeAsync(NO_TURN_STEER_FALLBACK_SECONDS * 1000 + 1);
+
+  // The real ending arrives inside the limit: one completed ending, the message once.
+  await run(async (f, refuse) => {
+    const token = f.state.running_turn!.token;
+    await queue_message(f);
+    await refuse();
+    expect(f.state.running_turn).not.toBe(null);
+    expect(endings(f)).toEqual([]);
+    await f.core.take_backend_event(token, new TurnEnded({ ending: 'completed' }));
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    await wait();
+    expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
+    expect(f.prompts).toHaveLength(2);
+  });
+
+  // No ending arrives: the core ends the turn as completed, and late closing events are kept.
+  await run(async (f, refuse) => {
+    const token = f.state.running_turn!.token;
+    await queue_message(f);
+    await refuse();
+    await wait();
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
+    const count = () => f.store.read_events_after('core', 0).length;
+    await f.core.take_backend_event(
+      token,
+      new AgentMessageCompleted({ content: text_message_content('closing words') }),
+    );
+    await f.core.take_backend_event(token, new TokenUsageReported({ output_tokens: 7 }));
+    expect(
       f.store
         .read_events_after('core', 0)
-        .flatMap((row) =>
-          row.payload.kind === 'turn_ended'
-            ? [{ ending: row.payload.ending, error: row.payload.error_summary }]
-            : [],
-        );
-    const queue_message = async (f: Awaited<ReturnType<typeof remote_fixture>>) =>
-      expect((await f.send('queued', 'queued')).constructor.name).toBe('PromptDeliveryQueued');
-    const wait = () => vi.advanceTimersByTimeAsync(NO_TURN_STEER_FALLBACK_SECONDS * 1000 + 1);
+        .map((row) => row.payload.kind)
+        .slice(-2),
+    ).toEqual(['agent_message', 'token_usage']);
+    const kept = count();
+    await f.core.take_backend_event(
+      token,
+      new TurnEnded({ ending: 'failed', error_summary: 'late' }),
+    );
+    expect(count()).toBe(kept);
+    expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
+    expect(f.prompts).toHaveLength(2);
+  });
 
-    // The real ending arrives inside the limit: one completed ending, the message once.
-    await run(async (f, refuse) => {
-      const token = f.state.running_turn!.token;
-      await queue_message(f);
-      await refuse();
-      expect(f.state.running_turn).not.toBe(null);
-      expect(endings(f)).toEqual([]);
-      await f.core.take_backend_event(token, new TurnEnded({ ending: 'completed' }));
-      await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-      await wait();
-      expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
-      expect(f.prompts).toHaveLength(2);
-    });
-
-    // No ending arrives: the core ends the turn as completed, and late closing events are kept.
-    await run(async (f, refuse) => {
-      const token = f.state.running_turn!.token;
-      await queue_message(f);
-      await refuse();
-      await wait();
-      await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-      expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
-      const count = () => f.store.read_events_after('core', 0).length;
-      await f.core.take_backend_event(
-        token,
-        new AgentMessageCompleted({ content: text_message_content('closing words') }),
-      );
-      await f.core.take_backend_event(token, new TokenUsageReported({ output_tokens: 7 }));
-      expect(
-        f.store
-          .read_events_after('core', 0)
-          .map((row) => row.payload.kind)
-          .slice(-2),
-      ).toEqual(['agent_message', 'token_usage']);
-      const kept = count();
-      await f.core.take_backend_event(
-        token,
-        new TurnEnded({ ending: 'failed', error_summary: 'late' }),
-      );
-      expect(count()).toBe(kept);
-      expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
-      expect(f.prompts).toHaveLength(2);
-    });
-
-    // The real ending came first: the later refusal changes nothing.
-    await run(async (f, refuse) => {
-      await queue_message(f);
-      await f.core.take_backend_event(
-        f.state.running_turn!.token,
-        new TurnEnded({ ending: 'completed' }),
-      );
-      await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-      const count = f.store.read_events_after('core', 0).length;
-      await refuse();
-      await wait();
-      expect(f.store.read_events_after('core', 0)).toHaveLength(count);
-      expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
-    });
-  },
-);
+  // The real ending came first: the later refusal changes nothing.
+  await run(async (f, refuse) => {
+    await queue_message(f);
+    await f.core.take_backend_event(
+      f.state.running_turn!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+    const count = f.store.read_events_after('core', 0).length;
+    await refuse();
+    await wait();
+    expect(f.store.read_events_after('core', 0)).toHaveLength(count);
+    expect(endings(f)).toEqual([{ ending: 'completed', error: null }]);
+  });
+});
 
 // The fixture has no artifact transport, so artifact delivery stays blocked throughout.
 // The Mac's prompt failed before its native send while the home still showed that turn
@@ -1240,7 +1262,6 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     runs.revoked_agent_gone = gone;
     await delete_ticket(
       { database: f.database, conversations: f.core, principal: OWNER, id: ticket.id },
-      true,
       null,
       () => 102,
     );
@@ -1388,7 +1409,7 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
       // The deadline of a cleanup check on the Mac is 30 seconds. No delete waits for one.
       limits.wait = 0.2;
       const began = performance.now();
-      for (const id of alone) await delete_ticket({ ...target, id }, true, null, () => 102);
+      for (const id of alone) await delete_ticket({ ...target, id }, null, () => 102);
       const deleted = await delete_manager(f.core, f.database, manager_id, f.database_path, {
         principal: OWNER,
         now: () => 102,
@@ -2194,6 +2215,221 @@ test('a recovered steer settles from its exact late native result without resend
     expect(f.prompts).toHaveLength(1);
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+test('an interrupt returns each steer that the agent did not read, one time and in order', async () => {
+  const { link_recipient_command } =
+    await import('../message_delivery/data/recipient_deliveries.ts');
+  const { text_message_content, message_content_text } =
+    await import('../conversation/message_content.ts');
+  const { AgentMessageCompleted, ToolCallFinished, ToolCallStarted, TurnEnded } =
+    await import('../conversation/backends/contracts.ts');
+  const { read_page } = await import('../conversation/views/data/storage.ts');
+  const f = await remote_fixture();
+  const accepted = (command: WireValue<'ChildCommand'>): WireValue<'CommandOutcome'> => ({
+    command_id: command.command_id,
+    child: f.reference,
+    disposition: 'succeeded',
+    result: {
+      kind: command.operation === 'steer' ? 'steer_accepted' : 'prompt_accepted',
+      composed_content_delivered: true,
+      agent_acceptance_proven: true,
+    },
+  });
+  const steers = new Map<string, string>();
+  f.on_steer(async (command) => {
+    f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id) VALUES(?,?,'steer','core',?,?,?,'finished',2,?)",
+        [
+          command.command_id,
+          f.reference.executor_incarnation,
+          f.reference.child_id,
+          command.turn!.turn_number,
+          JSON.stringify(command),
+          ORIGINAL_MAC_MACHINE_ID,
+        ],
+      );
+      link_recipient_command(tx, command.command_id, 'steer');
+    });
+    steers.set(message_content_text((command.arguments as never)['content']), command.command_id);
+    return accepted(command);
+  });
+  const send = (text: string, mode: 'steer' | 'queue' | 'send_now', id = text) =>
+    f.core.send('core', text_message_content(text), {
+      sender_label: 'Owner',
+      sender_message_id: id,
+      mode,
+    });
+  let ticket = create(f.database);
+  f.database.write((tx) =>
+    tx.run("UPDATE tickets SET conversation_id='core' WHERE id=?", [ticket.id]),
+  );
+  /** The mover starts the next step while the turn runs, so its message joins as a steer. */
+  const steer_opener = async (text: string) => {
+    ticket = start_step(f.database, ticket.id)!;
+    const { opener_message_id } = f.database.read((sql) =>
+      sql.get<{ opener_message_id: string }>(
+        'SELECT opener_message_id FROM ticket_step_attempts WHERE attempt_id=?',
+        [ticket.step_attempt!.attempt_id],
+      ),
+    )!;
+    f.database.write((tx) =>
+      tx.run(
+        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=? WHERE attempt_id=?",
+        [JSON.stringify([{ operation_id: text, text }]), ticket.step_attempt!.attempt_id],
+      ),
+    );
+    await send(text, 'steer', opener_message_id);
+    return opener_message_id;
+  };
+  /** The next step carries each note that is not marked received and not delivered. */
+  const note_received = () =>
+    f.database.read((sql) =>
+      sql.get<{ received: number | null }>(
+        "SELECT json_extract(decision_notes,'$[0].received') AS received FROM ticket_step_attempts WHERE attempt_id=?",
+        [ticket.step_attempt!.attempt_id],
+      ),
+    )!.received === 1;
+  const step_goes_on = () =>
+    expect(read(f.database, ticket.id).step_attempt).toMatchObject({
+      attempt_id: ticket.step_attempt!.attempt_id,
+      state: 'active',
+    });
+  const answer_cancel = async (result: Record<string, unknown>, cancel = f.cancels.at(-1)!) => {
+    const outcome = {
+      command_id: cancel.command_id,
+      child: f.reference,
+      disposition: 'succeeded' as const,
+      result: result as never,
+    };
+    await f.mailbox.publish_settlements([
+      [
+        {
+          command_id: cancel.command_id,
+          command_sequence: 9,
+          created_at_vps_ms: 9,
+          child_command: cancel,
+        },
+        { command_id: cancel.command_id, child_outcome: outcome, model_list: null },
+      ],
+    ]);
+  };
+  const prompt_texts = () =>
+    f.prompts.slice(1).map((prompt) => JSON.stringify((prompt.arguments as never)['content']));
+  const waiting = async () =>
+    (await f.core.held_prompts('core')).map((held) => held.sender_message_id);
+  const rows = () =>
+    f.database.read((sql) =>
+      read_page(sql, 'core', 'full').items.flatMap((item) =>
+        item.kind === 'row' && ['prompt', 'prompt_uncertain'].includes(item.row_kind)
+          ? [`${item.row_kind}:${/"text":"([^"]*)"/.exec(JSON.stringify(item))?.[1]}`]
+          : [],
+      ),
+    );
+  const start_next = async (count: number) => {
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(count));
+    await vi.waitFor(() => expect(f.mailbox.has_waiter(f.prompts.at(-1)!.command_id)).toBe(true));
+    await f.finish(accepted(f.prompts.at(-1)!), f.prompts.at(-1)!);
+    await vi.waitFor(() => expect(f.state.phase).toBe('running'));
+  };
+  try {
+    await f.finish(accepted(f.command));
+    // Stop. The answer names one of two steers. A message queued later must not pass it.
+    await steer_opener('unread, with note one');
+    await send('read', 'steer');
+    await send('later', 'queue');
+    const stopping = f.core.interrupt('core');
+    await vi.waitFor(() => expect(f.cancels).toHaveLength(1));
+    const stop = f.cancels.at(-1)!;
+    await answer_cancel({ unread_steers: [steers.get('unread, with note one')] });
+    await start_next(2);
+    await stopping;
+    expect(prompt_texts()[0]).toMatch(/note one[\s\S]*later/);
+    step_goes_on();
+    // The same answer a second time changes nothing.
+    await answer_cancel({ unread_steers: [steers.get('unread, with note one')] }, stop);
+
+    // Send now goes first. The returned steer waits, and the chat does not show it as delivered.
+    ticket = accept(
+      f.database,
+      propose(f.database, read(f.database, ticket.id), 'Plan.'),
+      'what_changes',
+    );
+    const returned = await steer_opener('returned, with note two');
+    expect(note_received()).toBe(true);
+    const sending = send('urgent', 'send_now');
+    await vi.waitFor(() => expect(f.cancels).toHaveLength(2));
+    await answer_cancel({ unread_steers: [steers.get('returned, with note two')] });
+    await start_next(3);
+    await sending;
+    expect(prompt_texts()[1]).toContain('urgent');
+    await vi.waitFor(async () => expect(await waiting()).toEqual([returned]));
+    expect(note_received()).toBe(false);
+    expect(rows().filter((row) => row.endsWith('note two'))).toEqual([]);
+    await f.core.take_backend_event(
+      f.state.running_turn!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await start_next(4);
+    expect(prompt_texts()[2]).toContain('note two');
+    expect(rows().filter((row) => row.endsWith('note two'))).toEqual([
+      'prompt:returned, with note two',
+    ]);
+    step_goes_on();
+    ticket = accept(
+      f.database,
+      propose(f.database, read(f.database, ticket.id), 'Built.'),
+      'implementation',
+    );
+    expect(
+      f.database
+        .read((sql) => decision_notes(sql, ticket.step_attempt!.attempt_id))
+        .map((note) => note.text),
+    ).toEqual(['User approved the Implementation proposal.']);
+
+    // No list. A message after the end of a tool call proves that the agent read the steer. Words
+    // before that end and a call after it do not.
+    const agent_does = async (...events: BackendEventValue[]) => {
+      for (const event of events)
+        await f.core.take_backend_event(f.state.running_turn!.token, event);
+    };
+    const said = () => new AgentMessageCompleted({ content: text_message_content('done') });
+    const started = (tool_call_id: string) =>
+      new ToolCallStarted({ tool_call_id, title: 'Read', tool_kind: 'read' });
+    const finished = (tool_call_id: string) =>
+      new ToolCallFinished({ tool_call_id, tool_call_status: 'completed' });
+    await agent_does(started('first'));
+    await send('answered', 'steer');
+    await agent_does(finished('first'), said());
+    await send('doubtful', 'steer');
+    await agent_does(said(), started('second'), finished('second'), started('third'));
+    await f.core.interrupt('core');
+    await answer_cancel({});
+    await vi.waitFor(() => expect(rows()).toContain('prompt_uncertain:doubtful'));
+    expect(rows()).toContain('prompt:answered');
+    expect(await waiting()).toEqual([]);
+    expect(f.prompts).toHaveLength(4);
+
+    // The machine goes away, so nobody can ask. The resumed step carries the note again.
+    void send('go on', 'queue');
+    await start_next(5);
+    await steer_opener('cut off, with note three');
+    expect(note_received()).toBe(true);
+    await f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
+    const resumed = read(f.database, ticket.id).step_attempt!;
+    expect(resumed.attempt_id).not.toBe(ticket.step_attempt!.attempt_id);
+    expect(f.database.read((sql) => decision_notes(sql, resumed.attempt_id))).toEqual([
+      { operation_id: 'cut off, with note three', text: 'cut off, with note three' },
+    ]);
+    expect(
+      prompt_texts()
+        .join()
+        .match(/unread, with note one/g),
+    ).toHaveLength(1);
+  } finally {
     await f.close();
   }
 });

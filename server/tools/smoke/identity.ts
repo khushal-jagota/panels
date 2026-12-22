@@ -1,4 +1,3 @@
-/** The private smoke fixture gives its Worker a real canonical conversation credential. */
 import { apply } from '../../tickets/core/apply.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import assert from 'node:assert/strict';

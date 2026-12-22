@@ -1,10 +1,10 @@
-/** The move runner over this invocation's client, files worker and process owner. */
 import { homedir } from 'node:os';
 import { extract_app_archive } from '../../../environments/release/archive.ts';
 import { MAC_HOME } from '../../../environments/release/contracts.ts';
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { ServerMovePlatform } from '../../../server_move/contracts.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
+import type { ServerFolders } from '../configuration.ts';
 import type { FilesService } from '../files.ts';
 import type { MachineHttpClient } from '../transport/http.ts';
 import { CONNECTORS } from '../transport/http.ts';
@@ -18,11 +18,11 @@ import { MachineServerMove } from './runner.ts';
 export interface ProductionServerMoveOptions {
   readonly root: string;
   readonly machine_id: string;
-  /** The launch address, which the saved server address replaces. */
   readonly panels_server_url: string;
   readonly http: MachineHttpOptions | undefined;
   readonly client: MachineHttpClient;
   readonly files: FilesService;
+  readonly saved_folders: ServerFolders | null;
   readonly child_processes: OwnedChildProcesses;
 }
 export function production_server_move(options: ProductionServerMoveOptions): MachineServerMove {
@@ -35,6 +35,7 @@ export function production_server_move(options: ProductionServerMoveOptions): Ma
     machine_id: options.machine_id,
     platform,
     home: homedir(),
+    saved_folders: options.saved_folders,
     files: options.files,
     authentication_headers: () => client.authentication_headers(),
     server_address: () => client.server_url,

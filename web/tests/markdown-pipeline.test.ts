@@ -21,11 +21,9 @@ describe("file references in plain words are code in the conversation", () => {
 
 describe("inline code spacing", () => {
   it("marks a code span followed by closing punctuation, and one that opens a list item", () => {
-    // "at `batcher.go:97`, read" — the comma sits against the chip.
     expect(inlineCodeSpacing("P", ["at ", null, ", read"], 1)).toEqual(["cv-code-before-punctuation"]);
     expect(inlineCodeSpacing("P", ["at ", null, "."], 1)).toEqual(["cv-code-before-punctuation"]);
     expect(inlineCodeSpacing("P", ["at ", null, " while"], 1)).toEqual([]);
-    // "- `flush()` swaps" — the chip opens the item, so its pad hangs outside the text edge.
     expect(inlineCodeSpacing("LI", [null, " swaps"], 0)).toEqual(["cv-code-leads"]);
     expect(inlineCodeSpacing("LI", ["\n", null, ")"], 1)).toEqual(["cv-code-before-punctuation", "cv-code-leads"]);
     expect(inlineCodeSpacing("LI", ["read ", null], 1)).toEqual([]);

@@ -5,7 +5,6 @@ import type { ClientIdentity } from '../client_versions/contracts.ts';
 import { raw_header_map } from '../core/http/middleware.ts';
 import { live_method, live_report, type LiveRequest, type LiveResponse } from './contracts.ts';
 
-/** Use only the admitted browser upgrade. Never accept credentials or a method from a frame. */
 export function live_requests(app: FastifyInstance, upgrade: IncomingMessage) {
   const headers = raw_header_map(upgrade);
   const origin = upgrade.headers.origin;
@@ -26,13 +25,9 @@ export function live_requests(app: FastifyInstance, upgrade: IncomingMessage) {
       (sha !== undefined && typeof sha !== 'string')
     )
       throw new Error('Invalid live request');
-    // Dispatch in process through the same admission, identity, validation, write
-    // leases and message receipts as the HTTP route. No second write implementation.
     const response = await app.inject({
       method,
       url: path,
-      // The artifact catalog resolves absolute links against the HTTP host
-      // and the scheme from a loopback proxy, just as on the upgrade.
       remoteAddress: upgrade.socket.remoteAddress,
       headers: {
         host: upgrade.headers.host,
@@ -45,8 +40,7 @@ export function live_requests(app: FastifyInstance, upgrade: IncomingMessage) {
       },
       payload: body,
     });
-    // Runtime reports can change independently of database revisions. Always ask
-    // the service, but let a matching client keep the bytes it already received.
+    // Runtime reports can change independently of database revisions, so always ask the service.
     if (response.statusCode === 200 && live_report(path)) {
       const digest = createHash('sha256').update(response.rawPayload).digest('base64url');
       if (request.known === digest) return { id, status: 304, body: '' };

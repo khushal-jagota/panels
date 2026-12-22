@@ -7,13 +7,15 @@
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { recoverSavedReviewDecisions } from "./lib/review/decision";
+  import { returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
+  import { waitingLine } from "./lib/review/decisionWords";
+  import { returnSign } from "./lib/review/returnSign";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
   import { shownConnection } from "./lib/connectionSign";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
-  import type { WorkspaceAddress } from "./lib/workspaceAddress";
+  import { workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
@@ -65,8 +67,17 @@
   const navigation = provideNavigationApplication();
   let displayed = $state.raw<import("./lib/navigation/knowledge").EffectiveNavigationView | null>(null);
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
-  // The server's Review count. The queue's own window holds the same members.
-  let reviewCount = $derived(displayed ? navigation.presentationFor(displayed).globalCounts?.review ?? 0 : 0);
+  const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
+  // The server's Review count, less the cards that left with a decision the server does not have yet.
+  // The queue's own window holds the same members.
+  let reviewCount = $derived.by(() => {
+    const decided = new Set($waitingDecisions.map(decision => decision.ticketId));
+    const left = [...decided].filter(id => {
+      const ticket = presented?.ticketsById.get(id);
+      return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
+    });
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length);
+  });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
   let desktopResult = $state.raw<import("../../desktop/src/updates/contracts").DesktopUpdateResult | null>();
@@ -207,17 +218,40 @@
     macAvailable, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
   const sidebar = sidebarQueue();
   onDestroy(sidebar.destroy);
+  let route = $state<ShellDestination>(parseRoute());
+  let reviewTicket = $state<string | null>(null);
+  const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
   let connectionCard: SidebarCard | null = null;
+  /** Review shows this Ticket's card. `at` makes each press a new request. */
+  let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
+  let signDraws = $state(0);
+  const decisions = returnSign(async (decision, inReview) => {
+    const { ticketId } = decision;
+    if (!inReview && await returnedTicket(decision) === "deleted") return;
+    if (inReview) reviewRequest = { ticketId, at: Date.now() };
+    window.location.hash = inReview ? "#/review" : workspaceAddress({ kind: "ticket", id: ticketId });
+  }, () => { signDraws += 1; });
+  /** The sidebar view leaves out Tickets past its row limit, blocked ones and those of settled Managers. */
+  function waitsForDecision(ticketId: string): boolean | "not_shown" | null {
+    if (!navigation.selectors.effective?.runtimeCurrent) return null;
+    const ticket = presented?.ticketsById.get(ticketId);
+    return ticket ? ticket.awaiting_approval || ticket.awaiting_agent_approval : "not_shown";
+  }
   $effect(() => {
     const cards: SidebarCard[] = [];
     const state = update.state;
     const health = navigation.state.health?.state ?? ($savedSessionOnScreen ? "saved_session" : null);
     if (state === "unreachable" || state === "offline") {
       connectionCard = updateCard(state, updates.data);
+      if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
+      decisions.dropped($waitingDecisions);
     } else if (shellBlocked || (state && state !== "check_unavailable")) {
       connectionCard = null;
-    } else if (connectionCard && connectionCard.phase !== "done" && $shownConnection === "connected") {
-      connectionCard = { ...connectionCard, id: "back", phase: "done", statusAction: undefined };
+    } else if ($shownConnection === "connected") {
+      signDraws;
+      connectionCard = decisions.card(connectionCard, updateCard("unreachable", updates.data), {
+        waiting: $waitingDecisions, returned: $returnedDecisions, waits: waitsForDecision, review: reviewTicket, page: ticketPage,
+      });
     }
     if (connectionCard) cards.push(connectionCard);
     if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));
@@ -225,7 +259,6 @@
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
     sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
   });
-  let route = $state<ShellDestination>(parseRoute());
   let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
     switch (route.name) {
@@ -327,7 +360,7 @@
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
     }
-    void recoverSavedReviewDecisions();
+    const stopDecisions = startDecisionSending();
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;
@@ -355,6 +388,8 @@
     media.addEventListener("change", syncCompact);
     const onHash = () => {
       route = parseRoute();
+      // "Open it" is for one visit. The next one opens on the summary.
+      if (route.name !== "review") reviewRequest = null;
       closeMore();
     };
     window.addEventListener("hashchange", onHash);
@@ -363,6 +398,7 @@
     return () => {
       window.clearInterval(macOfferTimer);
       stopHandoff();
+      stopDecisions();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("hashchange", onHash);
       stopChangeStream();
@@ -429,7 +465,7 @@
     <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
-          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} />{:catch error}<ErrorLine {error} />{/await}
+          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings"}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if compact && route.params.chosen !== "true"}<SettingsSectionList section={null} page />

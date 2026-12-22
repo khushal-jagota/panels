@@ -1,7 +1,6 @@
-/** Machine identity changes never move a Ticket or change executor authority. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from './home.ts';
 import type { BackendInstanceId } from '../drivers/core/identity.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
 import type { TicketLocale } from '../tickets/contracts.ts';
@@ -24,18 +23,17 @@ export function list_machines(sql: ReadSql): Machine[] {
     .map(({ machine_id }) => read_machine(sql, machine_id));
 }
 
-/** The stored locale is derived from the machine. Installed iPhone builds still read it. */
-export function ticket_locale(machine_id: string): TicketLocale {
-  return machine_id === HOME_MACHINE_ID ? 'vps' : 'external';
+/** The stored locale tells whether a Ticket runs on the home. The apps still read it. */
+export function ticket_locale(sql: ReadSql, machine_id: string): TicketLocale {
+  return machine_id === home_machine_id(sql) ? 'vps' : 'external';
 }
 
-/** Where a new Ticket runs: the named machine, or the home. */
 export function resolve_destination(
   sql: ReadSql,
   machine_id: string | null,
   backend: BackendInstanceId,
 ): { machine_id: string; locale: TicketLocale } {
-  const selected = machine_id ?? HOME_MACHINE_ID;
+  const selected = machine_id ?? home_machine_id(sql);
   const machine = read_machine(sql, selected);
   if (!machine_can_run(machine_driver_kinds(sql, selected), backend))
     throw new PlannerError(
@@ -46,7 +44,7 @@ export function resolve_destination(
         employee_backend: backend,
       },
     );
-  return { machine_id: selected, locale: ticket_locale(selected) };
+  return { machine_id: selected, locale: ticket_locale(sql, selected) };
 }
 
 export function edit_machine(
@@ -76,7 +74,6 @@ export function edit_machine(
 }
 
 export function validated_machine_name(value: unknown): string {
-  // Match the stored label from its first through its last non-whitespace character.
   const name =
     typeof value === 'string'
       ? (value.match(

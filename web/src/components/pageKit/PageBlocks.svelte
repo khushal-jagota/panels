@@ -104,7 +104,6 @@
 </div>
 
 <style>
-  /* Blocks of one page keep the block rhythm: 32px between them, except consecutive text. */
   .blocks {
     display: flex;
     flex-direction: column;
@@ -120,7 +119,6 @@
     font-weight: var(--weight-body);
     line-height: var(--leading-body);
   }
-  /* A text block that follows a text block sits 8px below it, so a list reads as a list. */
   .text + .text {
     margin-top: calc(var(--space-2) - var(--page-block-gap));
   }
@@ -218,7 +216,6 @@
     background: var(--accent-surface);
     color: var(--accent-bright);
   }
-  /* A number reads as a chart's reading does: clearly under the page title, never level with it. */
   .metric-value {
     margin: var(--space-4) 0 0;
     color: var(--text-strong);
@@ -278,10 +275,8 @@
     min-width: 0;
   }
   .grid[data-align="stretch"] { align-items: stretch; }
-  /* A chart stops being readable before it stops fitting. Its date axis carries one label
-     per 76px and needs three to say anything, so the plot needs 228px and the value gutter
-     the rest. Below that a cell wraps to the next row: two charts and one beats three thin
-     ones. The authored count stays the ceiling, and min() keeps a narrow page from overflowing. */
+  /* A chart's date axis needs three 76px labels, so below 228px of plot plus the value gutter, a
+   * cell wraps. */
   .grid[data-columns] {
     --grid-min: 280px;
     --grid-gap: var(--space-6);
@@ -290,13 +285,11 @@
   .grid[data-columns="2"] { --grid-columns: 2; }
   .grid[data-columns="3"] { --grid-columns: 3; }
   .grid[data-columns="4"] { --grid-columns: 4; }
-  /* A joined grid draws its own dividers from the column count, so it keeps that count. */
   .grid[data-joined="true"] { --grid-gap: 0px; }
   .grid[data-joined="true"][data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid[data-joined="true"][data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grid[data-joined="true"][data-columns="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .grid-cell { min-width: 0; }
-  /* A joined grid is one card: its fill, no outer edge; hairlines only between its cells. */
   .grid[data-joined="true"] {
     gap: 0;
     background: var(--page-card-fill);

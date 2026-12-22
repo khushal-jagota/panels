@@ -73,6 +73,7 @@ import {
 } from './state.ts';
 import { session_ended_with_child } from './maintenance.ts';
 import { acquire_after_steers, contention_only_write } from './synchronization.ts';
+import { settle_cancelled_steers } from './interrupted_steers.ts';
 import {
   child_dangerous_mode,
   write_replayed_prompt,
@@ -192,6 +193,8 @@ export async function reconcile_remote_command(
     !same_reference(command.child, outcome.child)
   )
     return;
+  if (command.operation === 'cancel_running_turn')
+    return settle_cancelled_steers(host, command, outcome);
   if (command.operation === 'steer') await reconcile_recipient_native_result(host, command);
   const failed_prompt =
     command.operation === 'write_prompt' &&

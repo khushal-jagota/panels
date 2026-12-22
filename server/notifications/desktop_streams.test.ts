@@ -5,8 +5,6 @@ import { initialize_notifications, set_preference } from './data.ts';
 import { desktop_notification_streams, type DesktopNotification } from './desktop_streams.ts';
 import { NotificationLoop } from './runtime.ts';
 
-// The desktop path has no delivery table, so only this proves that it sits behind the
-// same policy door: an allowed edge reaches an open stream once, a switched-off one never.
 test('the delivery pass hands each allowed notification to open desktop streams once', async () => {
   const database = fixture();
   database.write((sql) => initialize_notifications(sql, now));

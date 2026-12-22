@@ -7,7 +7,6 @@
 </script>
 
 <div class="header" class:small={presentation==='small'} class:reduced>
- <!-- How far the checklist has come: the ring, as on staging. -->
  <span class="ring" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={checked} aria-valuetext="{checked} of {total} done">
   <svg class="ring-arc" viewBox="0 0 40 40" aria-hidden="true">
    <circle class="ring-track" cx="20" cy="20" r="16"/>
@@ -32,9 +31,6 @@
 </div>
 
 <style>
- /* The checklist's line: the progress ring (staging's: 40px, a 3px stroke in the strong tone
-    on a 10% track), then its name in body text over its count in small print, and the fold's
-    chevron at the right. */
  .header{display:grid;grid-template-columns:var(--page-ring-size) minmax(0,1fr) auto;align-items:center;column-gap:var(--space-3);padding:var(--page-card-pad)}
  .header.small{padding:var(--space-4)}
  .heading{display:grid;min-width:0;gap:0}

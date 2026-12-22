@@ -319,7 +319,10 @@ export interface ConversationRecordStore {
     conversation_ids: readonly string[],
   ): ReadonlyMap<string, readonly [string, string]>;
   /** `machine_id` defaults to the server's own machine. */
-  create_conversation(start: ResolvedConversationStart, machine_id?: string): ConversationRecord;
+  create_conversation(
+    start: ResolvedConversationStart,
+    machine_id?: string | null,
+  ): ConversationRecord;
   read_conversation(conversation_id: string): ConversationRecord | null;
   read_conversation_records(conversation_ids: readonly string[]): readonly ConversationRecord[];
   read_events_after(

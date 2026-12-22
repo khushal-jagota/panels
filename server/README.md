@@ -4,8 +4,6 @@ This package is the Regular Staff backend. The home server and the machine code 
 
 `server/main.ts` selects the production entry in normal mode. Normal startup requires real backend and environment bindings, and it fails clearly when one is missing. The test-mode switch selects the bare fixture entry in the same file. A test-mode entry does not establish production composition.
 
-Accepted design decisions and their reasons live in [DEVIATIONS.md](DEVIATIONS.md).
-
 `ios_compatibility/check.ts` hashes the accepted production TypeScript inventory, eight fixed JSON inputs and any Python script a built-in driver ships (none today). It includes raw comments and sorts paths component by component. The checker and HTTP middleware share `ios_compatibility/policy.ts` for the native build floor. The agent doing a release writes and commits `ios_compatibility/review.json` after it checks iOS compatibility. Its `contract_sha256` must match the current contract, so any change to these inputs needs a new review. With `server/node_modules` installed, print the current value with `node -e "import('./server/ios_compatibility/check.ts').then(async (m) => console.log(await m.contract_digest('.')))"` from the repository root. Missing fixed inputs, including the generated migration graph, fail the check. The main-only publication workflow reads that review from HEAD in a clean tree and records its commit author. Signed-device evidence remains a separate requirement.
 The source CLI at `server/cli/main.ts` connects all seventeen operator commands.
 `environment app-build` uses the release builder. `environment run` replaces its process
@@ -76,6 +74,8 @@ Add its import and one entry to `areas` in `server/areas.ts`. The shared registr
 An area that owns a commit projection exports a synchronous `CommitStep` from its data layer. Add that function to `commitSteps` in `server/areas.ts`. Keep the global order: signal publication, artifact links, navigation. `startServer` supplies the real publication, artifact-link, and navigation steps to the database before it accepts requests.
 
 A step receives the same transaction capability as a state transition. It must not commit, open another writer, retain SQL access, or return a promise. Any step failure rolls back the entire transaction. A successful transaction emits one contentless signal if rows changed. Use `{ changeSignal: 'silent' }` only for the existing cases that do not invalidate screens.
+
+`database_readers/` owns the reader threads. Add a read to its table in `reads.ts`, and answer the route with `read_answer`. Such a read is a plain function of the connection and its input. Resolve the caller, the clock and the parameters on the main line and pass them in. Load everything else inside the read. Without readers, `read_answer` runs the same function on the main line, so a route test needs no thread.
 
 `createReadAccess(path)` supplies read-only connections for worker threads. It cannot create another writer. A future write-heavy rebuild needs exclusive writer transfer and all commit steps before it can run in a worker.
 
@@ -246,7 +246,7 @@ and drops. Session, turn, outcome, permission, and numeric-kind checks remain st
 Usage reads consume parsed JSON values without retaining numeric token spelling.
 
 The adapter bounds ask withdrawal to two seconds before child shutdown, then always
-invokes client cleanup. `DEVIATIONS.md` records the reason.
+invokes client cleanup.
 
 ### Codex process lifetime and wire limits
 

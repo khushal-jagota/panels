@@ -9,6 +9,7 @@ import type { RunningTurn, StoredConversationEvent } from '../record/contracts.t
 import { interpret_backend_event } from '../logic/backend_events.ts';
 import { TurnEnded } from '../backends/contracts.ts';
 import { field_mutation } from './save_attempt.ts';
+import { doubt_unproven_steers } from './interrupted_steers.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export async function begin_attempt(
@@ -69,6 +70,10 @@ export async function end_turn(
     K.turn,
     String(running.token.turn_number),
   );
+  // Before the ending: it can open the next attempt of a step, which takes the unread notes. An
+  // accepted cancel brings the agent's own answer later.
+  if (ending === 'interrupted' && cancel_fact?.status !== S.accepted)
+    await doubt_unproven_steers(host, state, running.token);
   const interpreted = interpret_backend_event(
     running.token,
     new TurnEnded({ ending, error_summary: error }),

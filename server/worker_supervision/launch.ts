@@ -52,7 +52,6 @@ export async function prepare_launch(
             }
             await records.write(path, record);
           }
-          // Only a Worker yields CPU and memory; an older record without the field is a Worker's.
           runtime.primitives.prepare_launch({ lower_priority: record.worker_priority !== false });
           root = await read_launch_process(runtime.primitives, process.pid, deadline);
           if (!root) throw new Error('Worker bootstrap process identity is unavailable');
@@ -83,7 +82,6 @@ async function main(): Promise<void> {
     throw new Error('Worker bootstrap requires a journal and backend command');
   if (process.platform !== 'linux' && process.platform !== 'darwin')
     throw new Error('Worker supervision requires Linux or macOS');
-  // This bootstrap is a separate invocation. Its probes use the existing native owner.
   const children = new ChildProcesses();
   const probes = new OneShotChildren(children);
   const runtime = new WorkerSupervisionRuntime({

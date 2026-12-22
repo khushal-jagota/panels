@@ -1,4 +1,3 @@
-/** Lists that cannot come from a driver still hold every driver. (T3 ManagedPolicy.test.ts pattern) */
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { shipped_worker_types } from '../../worker_types/shipped.ts';
@@ -8,7 +7,6 @@ import { default_instance_configs } from '../core/registry.ts';
 
 interface EveryDriverList {
   readonly name: string;
-  /** True, or why the list misses the driver. */
   covers(driver: AnyAgentDriver): true | string;
 }
 const agent_backend_packages = Object.keys(
@@ -18,7 +16,6 @@ const agent_backend_packages = Object.keys(
     ) as { dependencies: Record<string, string> }
   ).dependencies,
 );
-/** Every CHECK expression in the release seed, parentheses balanced, quoted text skipped. */
 const seed_checks = (
   JSON.parse(
     readFileSync(new URL('../../core/database/application_schema.json', import.meta.url), 'utf8'),
@@ -50,7 +47,6 @@ const EVERY_DRIVER_LISTS: readonly EveryDriverList[] = [
       ),
   },
   {
-    // Backend keys are open strings since schema step ts_0001_open_backend_keys.
     name: 'application_schema.json names the driver kind in no CHECK',
     covers: (driver) => {
       const closed = seed_checks.filter((check) => check.includes(`'${driver.driver_kind}'`));
@@ -58,7 +54,6 @@ const EVERY_DRIVER_LISTS: readonly EveryDriverList[] = [
     },
   },
   {
-    // GET /api/drivers takes the media type from the extension and throws on any other.
     name: 'the driver package holds its icon, an SVG or a PNG',
     covers: (driver) => {
       const file = driver.client.icon.file;

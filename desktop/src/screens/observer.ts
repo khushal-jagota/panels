@@ -15,8 +15,7 @@ export function isScreensDocument(address: string): boolean {
   } catch { return false; }
 }
 
-// Keep native evidence even when the next document opens successfully.
-// Do not include the route, server address or artifact contents.
+// The failure log must omit the route, the server address and artifact contents.
 function logScreenFailure(folder: string, screens: ScreenController, failure: ScreenFailure): void {
   try {
     mkdirSync(folder, { recursive: true });
@@ -31,7 +30,6 @@ function logScreenFailure(folder: string, screens: ScreenController, failure: Sc
   }
 }
 
-// A passive marker proves that the main document mounted the screens, not just HTML.
 export function observeScreenStart(window: BrowserWindow, screens: ScreenController, logFolder: string): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watchdog: ReturnType<typeof setTimeout> | undefined;

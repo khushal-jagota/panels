@@ -1,4 +1,3 @@
-/** Moved-home entry: check an existing database with this admitted application. It never writes. */
 import { isAbsolute } from 'node:path';
 import { verifyDatabaseIntegrity } from '../core/database/index.ts';
 import { require_application_schema } from '../core/database/admission.ts';

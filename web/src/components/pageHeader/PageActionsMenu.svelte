@@ -1,11 +1,5 @@
 <script lang="ts">
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
-  /** A page's ••• button and its menu. The groups are separated by a line. An open
-   *  conversation's options lead the menu as their own group (stageConversation), and the
-   *  button is drawn only while the menu has a row.
-   *
-   *  Given `at`, the same menu is a right-click menu instead: no button, open at that point
-   *  while `at` is set, without the conversation's options, which belong to the page. */
   import { tick } from "svelte";
   import Button from "../Button.svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
@@ -15,13 +9,9 @@
 
   let { groups, menuState = $bindable(false), at = undefined, onclose = undefined, label = undefined }: {
     groups: PageMenuEntry[][];
-    /** Names a row's own menu, such as one backend's sign-in actions. A row menu does not
-     *  lead with the open conversation's options, which belong to the page. */
     label?: string;
     menuState?: boolean | MenuPoint;
-    /** Where a right-click menu opens, or null while it is closed. */
     at?: { x: number; y: number } | null;
-    /** A right-click menu closed. `returnFocus` is true when it closed from the keyboard or a choice. */
     onclose?: (returnFocus: boolean) => void;
   } = $props();
 
@@ -29,13 +19,10 @@
   let anchor = $state<HTMLElement | null>(null);
   let menu = $state<HTMLElement | null>(null);
   const open = $derived(pointMenu ? at != null : Boolean(menuState));
-  /** The pointer's place, as Floating UI measures a trigger. */
   const position = $derived(typeof menuState === "object" ? menuState : at);
   const point = $derived(position ? pointerAnchor(position) : null);
-  /** The field row that is being edited, and what is typed in it. */
   let editing = $state<string | null>(null);
   let draft = $state("");
-  /** The row that asks its confirm question, waiting for a second press. */
   let armed = $state<string | null>(null);
   const shown = $derived((pointMenu || label !== undefined ? groups : [stageConversation.options, ...groups]).filter(group => group.length > 0));
   const id = $props.id();
@@ -148,7 +135,7 @@
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .item:hover:not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; } }
   .destructive .label { color:var(--accent-error); }
   .item:disabled { color:var(--tone-faint); cursor:default; }
-  .label { flex:none; }
+  .label { flex:none; max-width:100%; }
   .value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-tertiary); font-size:var(--type-small); }
   hr { border:0; border-top:var(--border-hairline) solid var(--border-color); margin:var(--space-1) 10px; }
   form { padding:6px 10px var(--space-2); }

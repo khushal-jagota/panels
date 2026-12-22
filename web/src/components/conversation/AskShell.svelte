@@ -1,17 +1,5 @@
 <script lang="ts">
   import LinkedText from "../LinkedText.svelte";
-  /** The one shell every blocking ask wears: a question, a permission ask, a key request and
-   * a proposal. An accent eyebrow says what it needs from the person, the title says what,
-   * the content is the thing to decide on, and the footer ends in the one action that
-   * commits. Meaning is carried by place, weight and tone, never by a coloured rule.
-   *
-   * It draws its own raised plane. Docked in the composer's place, the composer's box gives
-   * up its own fill and edge for it (data-ask-shell), so the two never nest.
-   *
-   * Every ask answers with one kind of tile (.cv-ask-row, styled here for all of them): a
-   * number chip on the left, a label, an optional line under it. While the turn waits on the
-   * person, stopping it is "Stop turn": v10 (3) the composer draws it in the ask's footer, on
-   * the left, for every ask; a shell standing alone keeps it in its header (onStop). */
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
 
@@ -32,22 +20,15 @@
     ...rest
   }: {
     kind: "question" | "permission" | "credential" | "proposal";
-    /** What it needs: "Needs User review", "Needs User answer", "Needs a key". */
     eyebrow: string;
-    /** Quiet facts on the eyebrow's right ("1 of 2", "Implementation · approver You"). */
     context?: Snippet;
     title: string;
     titleId?: string;
     description?: string | null;
     children?: Snippet;
-    /** Anything on the left of the footer (none of the asks draws one: the turn is stopped
-     *  from the composer's own stop button). */
     footerStart?: Snippet;
-    /** The answers, ending in the one primary, on the right. */
     footerEnd?: Snippet;
-    /** The composer's one-line reply, under the ask, when it docks in the composer's place. */
     replyStrip?: Snippet;
-    /** Ends the turn that waits on this ask: drawn as the quiet last row of the answers. */
     onStop?: () => void;
     stopDisabled?: boolean;
     framed?: boolean;
@@ -57,14 +38,11 @@
 <section class="cv-ask" class:is-framed={framed} data-ask-shell data-ask-kind={kind} {...rest}>
   <div class="cv-ask-body">
     <div class="cv-ask-eyebrow">
-      <!-- v16 (2): every waiting ask (permission, question, proposal) leads with the same 8px accent dot. -->
       <span class="cv-ask-dot" aria-hidden="true"></span>
       <span class="cv-ask-need">{eyebrow}</span>
       {#if onStop || context}
         <span class="cv-ask-context">
           {#if onStop}
-            <!-- v4.1: while the turn waits on the person, stopping it is a small real button in
-                 the ask's own header (stop square + "Stop turn"), the one way to stop there is. -->
             <button type="button" class="cv-ask-stop" data-conversation-stop={true} data-conversation-ask-stop
               title="Stop turn" disabled={stopDisabled} onclick={() => onStop?.()}><svg class="cv-ask-stop-mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="2" /></svg>Stop turn</button>
           {/if}
@@ -86,9 +64,6 @@
 </section>
 
 <style>
-  /* An ask is a Surface: the composer's fill and edge, radius 20. Its eyebrow is a status line
-     (the 8px accent dot in a 16px slot, the label in the accent); its title and description
-     are the question; the answers are tiles; the footer holds the decision. */
   .cv-ask {
     min-width: 0;
     width: 100%;
@@ -115,8 +90,6 @@
   }
   .cv-ask-dot { flex: none; width: 8px; height: 8px; margin-inline: var(--cv-s1); border-radius: var(--cv-r-pill); background: var(--cv-accent); }
   .cv-ask-need { flex: none; }
-  /* The pager: "1 of 2" is status detail; its arrows are the pane's quiet icon buttons. An
-     arrow that cannot go further takes no pointer at all. */
   .cv-ask-context {
     display: inline-flex;
     align-items: center;
@@ -141,7 +114,6 @@
     font: var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
   }
   .cv-ask-content { margin-block-start: var(--cv-s4); min-width: 0; }
-  /* The ghost on the left lines its words up with the body's 20px edge (8 + its 12). */
   .cv-ask-footer {
     display: flex;
     flex-wrap: wrap;
@@ -160,9 +132,6 @@
     margin-inline-start: auto;
   }
   .cv-ask-reply { padding: 0 var(--cv-s2) var(--cv-s2); }
-  /* Stop turn, while the turn waits on the person: a secondary button, a 32 tall pill with a
-     16px stop mark 6px before its word, 8px before the pager. Its pill's right edge stands on
-     the option rows' right edge when nothing follows it. */
   .cv-ask-stop {
     display: inline-flex;
     align-items: center;
@@ -184,12 +153,6 @@
   .cv-ask-stop:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 1px; }
   .cv-ask-stop:disabled { cursor: default; }
 
-  /* --- the one answer tile every ask uses ------------------------------------------------ */
-  /* Rows 48 tall at least, 8px apart, radius 12, padding 12 16, on the control fill with a 1px
-     inner edge (drawn inside, so the row keeps its size); a 24px keycap and the label in the
-     ink, its description a step quieter. A row is the action: under the pointer or
-     keyboard focus, and once chosen, it is a step lighter with the accent edge and an accent
-     keycap. Nothing is lit when the pointer is not on it; the accent edge is the focus mark. */
   :global([data-conversation-pane] .cv-ask-rows) { display: grid; gap: var(--cv-s2); }
   :global([data-conversation-pane] .cv-ask-row) {
     display: flex;

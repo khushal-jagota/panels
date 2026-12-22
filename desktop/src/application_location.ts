@@ -2,11 +2,10 @@ import { app, dialog } from 'electron';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-// ShipIt relaunches at the old path. Electron then waits for this process to
-// exit before the move, so the Dock cannot drop the pin of a running app.
+// ShipIt relaunches at the old path; Electron then waits for this process to exit before the
+// move, so the Dock cannot drop the pin.
 function renameInstalledApp(): boolean {
   const bundle = resolve(process.execPath, '../../..');
-  // Only migrate known install names. Leave a user's custom filename alone.
   if (!['Panels.app', 'Personnel.app'].includes(basename(bundle))) return true;
   const destination = join(dirname(bundle), app.name + '.app');
   if (destination === bundle || existsSync(destination)) return true;
@@ -17,7 +16,6 @@ function renameInstalledApp(): boolean {
   return false;
 }
 
-/** False means Electron will quit this copy and relaunch the app from Applications. */
 export async function prepareApplicationLocation(): Promise<boolean> {
   if (process.platform !== 'darwin' || !app.isPackaged) return true;
   if (app.isInApplicationsFolder()) return renameInstalledApp();
@@ -33,7 +31,6 @@ export async function prepareApplicationLocation(): Promise<boolean> {
   if (response !== 0) return true;
 
   try {
-    // Electron copies, quits, and relaunches on success. A canceled authorization returns false.
     return !app.moveToApplicationsFolder();
   } catch (error) {
     await dialog.showMessageBox({

@@ -185,7 +185,6 @@ test('a Manager delete removes the agreed Tickets in one write, and nothing else
   expect(await f.core.is_running(workers[0]!)).toBe(true);
   await delete_ticket(
     { database: db, conversations: f.core, principal: OWNER, id: extra },
-    true,
     null,
     time,
   );
@@ -482,9 +481,9 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
   expect(readdirSync(quarantine)).toEqual(['saved']);
 }, 20_000);
 
-// Distinct risk: a delete without force ends the work that must hold it back, or a forced one is
-// refused. The other delete tests force each stop, and in them no Worker gets another conversation.
-test('a Ticket with running work stays without force, and a forced delete goes through', async () => {
+// Distinct risk: a background task, a step or a new conversation of the Worker holds a delete back.
+// In the other delete tests no Worker gets another conversation.
+test('a delete goes through whatever its Worker is doing', async () => {
   const { f, db, garden, orchard, folder, quarantine, say, remove } = home();
   const start = async (title: string) => {
     const { id } = create(db, { title });
@@ -496,10 +495,10 @@ test('a Ticket with running work stays without force, and a forced delete goes t
     const ended = new TurnEnded({ ending: 'completed' });
     await f.core.take_backend_event(state.running_turn!.token, ended);
   };
-  const remove_ticket = (id: string, force: boolean) =>
-    delete_ticket({ database: db, conversations: f.core, principal: OWNER, id }, force, null, time);
+  const remove_ticket = (id: string) =>
+    delete_ticket({ database: db, conversations: f.core, principal: OWNER, id }, null, time);
 
-  // No turn runs, but a background task or a step does. The refusal leaves both as they are.
+  // No turn runs, but a background task or a step does.
   const [builds, steps, other] = [
     await start('Builds'),
     await start('Steps'),
@@ -518,11 +517,6 @@ test('a Ticket with running work stays without force, and a forced delete goes t
     tx.run("UPDATE ticket_step_attempts SET state='active' WHERE ticket_id=?", [steps.id]),
   );
   const stops = vi.spyOn(f.core, 'force_stop');
-  for (const { id, conversation_id } of [builds, steps]) {
-    await expect(remove_ticket(id, false)).rejects.toMatchObject({ code: 'already_running' });
-    expect(agent(conversation_id).child).not.toBeNull();
-  }
-  expect(stops).not.toHaveBeenCalled();
   expect(db.read((sql) => sql.all('SELECT task_id FROM conversation_background_tasks'))).toEqual([
     { task_id: 'build' },
   ]);
@@ -542,7 +536,7 @@ test('a Ticket with running work stays without force, and a forced delete goes t
     expect(read(db, builds.id).conversation_id).toBeNull();
     return stop(id, origin);
   });
-  await remove_ticket(builds.id, true);
+  await remove_ticket(builds.id);
 
   // Another conversation is linked at the save. Its agent stops too.
   stops.mockImplementationOnce(async (id, origin) => {
@@ -553,7 +547,7 @@ test('a Ticket with running work stays without force, and a forced delete goes t
     return stop(id, origin);
   });
   expect(await f.core.is_running(other.conversation_id)).toBe(true);
-  await remove_ticket(steps.id, true);
+  await remove_ticket(steps.id);
   await vi.waitFor(() => expect(agent(other.conversation_id).child === null).toBe(true));
   expect(ids(db, 'tickets')).toEqual([other.id]);
 

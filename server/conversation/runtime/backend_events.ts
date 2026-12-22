@@ -1,4 +1,5 @@
 /** Backend news from the machine, serialized behind accepted prompt and steer receipts. */
+import { doubt_unproven_steers } from './interrupted_steers.ts';
 import {
   AgentTurnStarted,
   BackendStreamEnded,
@@ -521,6 +522,8 @@ export async function take_backend_event_with_receipt(
       host.options.emit_change?.();
       drain = true;
     }
+    if (predicted?.ended && event instanceof TurnEnded && event.child_disposition === 'broken')
+      await doubt_unproven_steers(host, state, predicted.token);
     if (live && event instanceof TurnEnded && event.ending === 'failed') {
       const sequence = result.written.at(-1)?.sequence ?? null;
       console.error(

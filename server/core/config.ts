@@ -34,6 +34,7 @@ export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'PLAN_DISPATCH_ENABLED',
   'PLAN_AUTOMATIC_TICKETS_CREATED_AFTER',
   'PLAN_NOTIFICATIONS_ENABLED',
+  'PLAN_READ_THREADS_LISTS',
   'PLAN_DISPATCHER_LOCK_PATH',
   'PLAN_LOGS_DIR',
   'PLAN_BACKUP_DIR',
@@ -65,6 +66,8 @@ export interface Config {
   port: number;
   tick_seconds: number;
   dispatch_enabled: boolean;
+  /** Ticket lists and Ticket search read on their own threads. Off sends them to the main line. */
+  read_threads_lists?: boolean;
   automatic_tickets_created_after?: number;
   notifications_enabled?: boolean;
   dispatcher_lock_path: string;
@@ -368,6 +371,10 @@ export function loadConfig(
     dispatch_enabled: parseConfigBoolean(
       raw('dispatch_enabled', 'PLAN_DISPATCH_ENABLED', true),
       'dispatch_enabled',
+    ),
+    read_threads_lists: parseConfigBoolean(
+      raw('read_threads_lists', 'PLAN_READ_THREADS_LISTS', true),
+      'read_threads_lists',
     ),
     notifications_enabled:
       raw('notifications_enabled', 'PLAN_NOTIFICATIONS_ENABLED') == null

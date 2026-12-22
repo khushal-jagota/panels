@@ -1,14 +1,6 @@
 /** Adapted from T3 Code b79d277cddaf65858418f29d73b87fcc3d1a19c5 (apps/server/scripts/acp-replay-agent.ts).
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: server/conversation/usage/T3-LICENSE.
  */
-/**
- * One replay process standing in for a vendor executable. It reads one transcript, expects
- * the driver's frames in order, and writes the recorded replies.
- *
- * Environment: `REPLAY_TRANSCRIPT_PATH`, `REPLAY_STATUS_PATH`, and `REPLAY_WORKSPACE` for the
- * `<workspace>` placeholder. The wire comes from the transcript. `--version` prints the
- * transcript's version line. The status file holds the cursor and the first failure.
- */
 import { renameSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { ReplayBindings, match_frame, materialize_frame } from './frame_match.ts';
@@ -48,7 +40,6 @@ let failure: string | null = null;
 let emitting = false;
 let exiting = false;
 
-// The harness reads this file after the process ends. Rename keeps each write whole.
 function write_status(): void {
   const status: PeerStatus = { cursor, total: entries.length, failure };
   const temporary = `${status_path}.${process.pid}.tmp`;
@@ -82,7 +73,6 @@ function materialized(frame: unknown): unknown {
   }
 }
 
-/** Write every inbound entry up to the next expected outbound frame, in order. */
 async function emit_inbound(): Promise<void> {
   if (emitting) return;
   emitting = true;
@@ -145,7 +135,6 @@ function take_outbound(line: string): void {
 
 write_status();
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-// One line at a time, so an inbound batch that waits on `after_ms` keeps the order.
 let taken: Promise<void> = Promise.resolve();
 input.on('line', (line) => {
   taken = taken.then(async () => {

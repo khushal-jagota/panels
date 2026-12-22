@@ -1,4 +1,3 @@
-/** Account skill publication has no database, lock, or native workspace imports. */
 import {
   existsSync,
   lstatSync,
@@ -64,8 +63,6 @@ function publish_server_skills(
     ...RETIRED_PANELS_SKILL_NAMES,
     ...[...WORKER_ONLY_SKILL_NAMES].filter((n) => !options.required_skill_names?.includes(n)),
   ]);
-  // Only Panels' own projection home is published here. Machine code links the driver homes
-  // in its own installation, with each manifest's skills folder.
   const target = join(home, 'skills');
   if (options.test_home) require_synthetic_destination(options.test_home, target);
   mkdirSync(dirname(target), { recursive: true });
@@ -110,7 +107,6 @@ function publish_server_skills(
   return source;
 }
 
-/** The server retains Python replacement semantics. The Mac can mutate only its own links. */
 export interface NativePublicationDirectory {
   list(): { name: string; target: string | null }[];
   read(name: string): string | null | undefined;
@@ -124,7 +120,6 @@ export type NativePublicationPolicy =
   | {
       kind: 'mac-owned';
       state_root: string;
-      /** The provider's skills folder inside home: a relative path of one or more components. */
       skills_directory: string;
       source_names: readonly string[];
       directory: NativePublicationDirectory;

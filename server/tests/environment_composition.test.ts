@@ -4,7 +4,6 @@ import type { TestCompositionContext } from '../core/start.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { ConversationStartRequest, ConversationRoleMaterials } from '../conversation/contracts.ts';
-/** The loop tests do not cover environment setup or its separate drain. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -165,7 +164,6 @@ test('environment providers and poll hooks share the server, and both producer g
     });
     expect(declaration.status).toBe(200);
     await declaration.text();
-    // An iPhone below the running floor cannot be affected by an update, so the offer omits it.
     const stale_declaration = await fetch(server.address + '/api/meta', {
       headers: {
         'X-Panels-Client': JSON.stringify({
@@ -176,7 +174,6 @@ test('environment providers and poll hooks share the server, and both producer g
       },
     });
     await stale_declaration.text();
-    // This installation has no release provider. It still reports the registered device.
     const updates = await fetch(server.address + '/api/updates');
     expect(updates.status).toBe(200);
     expect(await updates.json()).toMatchObject({
@@ -187,7 +184,6 @@ test('environment providers and poll hooks share the server, and both producer g
     const metrics = await fetch(server.address + '/api/vps-metrics/latest');
     expect(metrics.status).toBe(200);
     expect(await metrics.json()).toMatchObject({ sequence: null, sample: null });
-    // A supported build reads the update status, and a build below the floor is refused.
     const supported_settings = await fetch(server.address + '/api/updates', {
       headers: { 'X-Panels-iOS-Build': String(CLIENT_COMPATIBILITY.ios.minimum_build) },
     });
@@ -270,7 +266,6 @@ test('shutdown during environment setup retains ownership and prevents later pro
     async createEnvironments(context) {
       const stop = process.listeners('SIGTERM').find((handler) => !priorHandlers.includes(handler));
       expect(stop).toBeDefined();
-      // Stop while the asynchronous constructor has not returned any runtime yet.
       stop!('SIGTERM');
       entered.resolve();
       await finish.promise;
@@ -297,7 +292,6 @@ test('shutdown during environment setup retains ownership and prevents later pro
       };
     },
   });
-  // Observe early setup errors too, rather than waiting for a barrier never reached.
   const outcome = starting.then(
     (server) => ({ server }),
     (error: unknown) => ({ error }),

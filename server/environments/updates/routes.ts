@@ -1,4 +1,3 @@
-/** Owner update actions use the same truthful principal as the other areas. */
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { HttpError } from '../../core/http/errors.ts';
@@ -35,21 +34,15 @@ export function attempt_body(attempt: UpdateAttempt): UpdateAttemptView {
   };
 }
 
-/** A historical attempt has no confirmation, so no Mac app acts on it. */
 function confirmation(value: unknown): UpdateConfirmation | null {
   if (!is_object(value) || value.mac !== true || typeof value.expires_at !== 'string') return null;
   return value as unknown as UpdateConfirmation;
 }
-/** The header was checked before the route. It names the device and grants nothing. */
+/** The header was checked before the route, and it names the device but grants nothing. */
 function pressing_client(request: FastifyRequest): ClientIdentity | null {
   const header = request.headers['x-panels-client'];
   return header === undefined ? null : parse_client_identity([header].flat());
 }
-/**
- * The step comes from the record the attempt already keeps. Preparing checks the release and
- * copies the database. Installing freezes writes, so agents pause, until the installer stops
- * the service. A status read during the restart comes from the new server.
- */
 function server_update_step(attempt: UpdateAttempt): ServerUpdateStep | null {
   if (attempt.state === 'preparing') return 'backup';
   if (attempt.state !== 'installing') return null;
@@ -69,7 +62,6 @@ function body(raw: unknown): Record<string, unknown> {
     },
   ]);
 }
-/** Only the release is read. Other fields in the body are ignored. */
 function install_body(value: unknown): { app_sha: string } {
   const raw = body(value);
   if (!('app_sha' in raw))
@@ -110,7 +102,6 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
         return { attempt: attempt === undefined ? null : attempt_body(attempt) };
       } catch (error) {
         if (error instanceof UpdateConflict) {
-          // The browser is not the only reader of a refusal.
           console.warn(`Update action refused: ${error.message}`);
           throw new HttpError(409, error.message);
         }

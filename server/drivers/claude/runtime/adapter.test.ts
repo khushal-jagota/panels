@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setup } from '../../../tests/conversation_core_fixture.ts';
 import { attachment_cases, attachment_inputs } from '../../testing/attachment_inputs.ts';
 import { parse_safety_refusal } from '../../../conversation/safety_refusal.ts';
@@ -650,10 +651,14 @@ it('keeps a turn open across an error result for no prompt, and fails it when th
 });
 
 // Risk: a turn whose prompt has no id, or a cancelled turn, stops ending on a result that names no
-// prompt. A steer into a compaction turn, or a cancel, would then leave the turn open.
+// prompt. A steer into a compaction turn, or a cancel, would then leave the turn open. The cancel
+// also names the steers that Claude dropped unread, and only from its answer to the interrupt.
 it('ends a turn without a prompt id, and a cancelled turn, on a result that names no prompt', async () => {
-  const { child, content, prompt, turn_endings, result } =
-    await child_with_named_results('old-endings');
+  let dropped: string[] = [];
+  const { child, content, prompt, turn_endings, result } = await child_with_named_results(
+    'old-endings',
+    { interrupt_and_cancel_queued: async () => [new Set(dropped), new Set()] },
+  );
   const token = { conversation_id: 'old-endings', turn_number: 1 };
   await child.write_prompt(token, content, {
     sender_label: 'Owner',
@@ -667,9 +672,14 @@ it('ends a turn without a prompt id, and a cancelled turn, on a result that name
   await vi.waitFor(() => expect(turn_endings).toHaveLength(1));
   expect(turn_endings[0]).toMatchObject({ ending: 'completed' });
   await prompt(2, 'low');
+  const [read, unread] = [randomUUID(), randomUUID()];
+  for (const message_id of [read, unread])
+    await child.steer({ ...token, turn_number: 2 }, content, { sender_label: 'Owner', message_id });
+  // Claude can also name a message that this turn does not own.
+  dropped = [unread, randomUUID()];
   const cancelled = child.cancel_running_turn();
   result('interrupted-result', [], { terminal_reason: 'aborted_streaming' });
-  await cancelled;
+  expect(await cancelled).toEqual({ unread_steers: [unread] });
   expect(turn_endings[1]).toMatchObject({ ending: 'interrupted', child_disposition: 'reusable' });
   await child.stop();
 });

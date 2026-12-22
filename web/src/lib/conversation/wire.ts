@@ -484,6 +484,13 @@ export type BackendSnapshot = {
   refresh_failure?: BackendCardRefreshFailure | null;
   /** Panels can sign this backend in. The server always sends it. */
   can_sign_in?: boolean;
+  /** The machine has no such agent, and Regular Staff can install it there. */
+  can_install?: boolean;
+  /** What to do before this machine can install the agent. */
+  install_note?: string;
+  /** Why the last install on this machine failed. Null: none did. Absent: this read did not ask the
+   *  machine. It forgets the reason when it restarts. */
+  install_failure?: string | null;
   /** This backend reports allowance usage. The server always sends it. */
   reports_allowance_usage?: boolean;
 };
@@ -682,7 +689,8 @@ async function request<T>(path: string, init?: RequestInit, limitMs?: number): P
   throw new ConversationWireError(detailSentence(raw, response.status), response.status);
 }
 
-function detailSentence(raw: string, status: number): string {
+/** The sentence a refusal carries, in either error shape, or null when it has none. */
+export function refusalSentence(raw: string): string | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && "detail" in parsed) {
@@ -697,9 +705,12 @@ function detailSentence(raw: string, status: number): string {
       if (typeof message === "string" && message !== "") return message;
     }
   } catch {
-    // Not JSON. The status is all the server said.
+    // Not JSON.
   }
-  return `The server answered ${status}.`;
+  return null;
+}
+function detailSentence(raw: string, status: number): string {
+  return refusalSentence(raw) ?? `The server answered ${status}.`;
 }
 
 function postJson(body: unknown): RequestInit {
@@ -869,6 +880,14 @@ export function updateBackend(
   return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/update`, machineId), {
     method: "POST"
   }, BACKEND_UPDATE_LIMIT_MS);
+}
+
+/** Installs the agent for the machine's account, or says how the install with this number goes. */
+export function installBackend(
+  backendKey: ConversationBackendKey, machineId: string, installId: string
+): Promise<BackendUpdateResult> {
+  return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/install`, machineId),
+    postJson({ install_id: installId }), QUEUED_BACKEND_UPDATE_LIMIT_MS);
 }
 
 export function queuedBackendUpdate(

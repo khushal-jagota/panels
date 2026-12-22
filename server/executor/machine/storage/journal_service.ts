@@ -1,4 +1,3 @@
-/** Internal owned service. Public construction binds the shared codec and worker entry. */
 import { Worker } from 'node:worker_threads';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError } from '../../../lifecycle/contracts.ts';
@@ -333,8 +332,8 @@ export class CommandJournal implements AsyncCommandJournal {
   }
   private transport_failure(worker: Worker, error: unknown): void {
     this.fail(error instanceof Error ? error : new Error(String(error)), true);
-    // A broken callback transport cannot drain its waiter. This is a fatal transport
-    // failure, not normal close: native addon cleanup runs before actual worker exit.
+    // Fatal transport failure, not a normal close: native addon cleanup runs before actual worker
+    // exit.
     void worker
       .terminate()
       .catch((error: unknown) =>
@@ -503,8 +502,8 @@ export class CommandJournal implements AsyncCommandJournal {
   private call_cleanup<T>(
     action: JournalAction & { operation: 'report_feedback' | 'reader_close' },
   ): Promise<T> {
-    // These capabilities already belong to bounded selections and readers.
-    // Queue their release behind ordinary work without refusing cleanup for its count.
+    // Queue this release behind ordinary work without refusing the cleanup because of the
+    // operation count.
     return this.enqueue(() => this.raw(action) as Promise<T>, true);
   }
   private enqueue<T>(work: () => Promise<T>, owned_cleanup = false): Promise<T> {
@@ -801,7 +800,6 @@ export class CommandJournal implements AsyncCommandJournal {
               }
             });
           } catch (error) {
-            // Worker loss rejects pending requests and must join actual exit.
             if (!this.failure) throw error;
           }
           // A real close-error reply proves a live retry port, even after an

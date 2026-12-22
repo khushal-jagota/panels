@@ -1,4 +1,3 @@
-/** What the apps show for Codex. */
 import type { DriverClientDefinition } from '../core/client.ts';
 
 export const codex_client: DriverClientDefinition = {

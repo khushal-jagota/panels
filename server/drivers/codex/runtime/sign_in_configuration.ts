@@ -1,4 +1,3 @@
-/** Panels policy bounds, independent of the upstream code's expiry. */
 export interface SignInBounds {
   readonly child_startup_seconds: number;
   readonly session_seconds: number;

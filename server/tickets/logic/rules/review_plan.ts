@@ -8,7 +8,6 @@ function remaining(d: WorkflowDefinition, stage: string) {
   return d.stages.slice(stage_index(d, stage)).filter((s) => !s.is_terminal);
 }
 
-/** Only this summary is materialized for old clients and indexed reads. */
 export function review_plan(d: WorkflowDefinition, stage: string, reviewers: StageReviewers) {
   const stages = remaining(d, stage);
   if (
@@ -31,7 +30,6 @@ export function initial_reviews(d: WorkflowDefinition, ceiling: string, holder: 
   );
 }
 
-/** A shortcut changes only the interval through its target, inclusive. */
 export function shortcut(
   d: WorkflowDefinition,
   stage: string,

@@ -34,8 +34,6 @@ async function fixture() {
   return { root, paths, put };
 }
 
-// Gap: backup proves only its small scope. A move must include secrets and served files,
-// exclude machine custody, and detect complete-set changes after relocation.
 test('the full inventory covers the five state classes and verifies the same bytes at another root', async () => {
   const f = await fixture();
   for (const excluded of [
@@ -96,8 +94,8 @@ test('the full inventory covers the five state classes and verifies the same byt
   expect(await server_state_valid(moved, manifest)).toBe(false);
 });
 
-// Gap: backup-v2 ignores links, but a full proof must refuse incomplete inventory.
-// SQLite WAL and external configured paths otherwise silently omit required state.
+// A full proof must refuse incomplete inventory, because SQLite WAL and external configured paths
+// otherwise silently omit required state.
 test('a full inventory refuses links, live WAL, and secrets outside its explicit folder', async () => {
   const f = await fixture();
   await symlink(f.paths.update_token_path!, join(f.root, 'skills/example/linked'));
@@ -128,8 +126,8 @@ async function rename_key_directory(root: string) {
   await symlink(join(root, 'elsewhere'), join(root, 'credential-secrets'));
 }
 
-// Gap: a move lists a running server. Its live WAL is expected, and the database entry
-// must come from the checked copy under the database's own name, or be absent.
+// A running server's live WAL is expected, and the database entry must come from the checked copy
+// under the database's own name, or be absent.
 test('a running inventory takes the database entry from its copy, or omits it', async () => {
   const f = await fixture();
   await f.put('record.sqlite-wal', 'live pages');

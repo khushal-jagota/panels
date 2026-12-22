@@ -2,8 +2,6 @@ import { expect, test } from 'vitest';
 import { fixture, fixture_path } from './ticket_fixture.ts';
 import { createDatabase } from '../core/database/index.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
-// Preview writes have a shorter existing lock budget. A rejected write must not
-// leave that budget on the shared writer used by another domain.
 test('preview write timeout restores the shared writer after success and failure', () => {
   const database = fixture();
   const timeout = (sql: ReadSql) =>

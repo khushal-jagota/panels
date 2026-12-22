@@ -17,6 +17,15 @@ function ticket_name(ticket_id: string): RegExp {
   if (!/^[A-Za-z0-9_-]+$/.test(ticket_id)) throw new Error('Invalid owner identity for scratch');
   return new RegExp(`^${ticket_id}-[0-9a-f]{6}$`);
 }
+/** A Ticket's command runs keep their own folder, so a Worker's start never removes a live one. */
+export function command_run_scratch_owner(ticket_id: string): string {
+  return `${ticket_id}_run`;
+}
+/** Every scratch folder of a Ticket: its Worker's and its command runs'. */
+function all_ticket_names(ticket_id: string): RegExp {
+  const patterns = [ticket_name(ticket_id), ticket_name(command_run_scratch_owner(ticket_id))];
+  return new RegExp(patterns.map((pattern) => pattern.source).join('|'));
+}
 async function prepare_root(home: string): Promise<string> {
   const root = join(home, '.pw');
   await mkdir(root, { recursive: true, mode: 0o700 });
@@ -161,7 +170,7 @@ export async function snapshot_ticket_scratch(
   ticket_id: string,
   home = homedir(),
 ): Promise<string[]> {
-  const pattern = ticket_name(ticket_id);
+  const pattern = all_ticket_names(ticket_id);
   if (!(await root_exists(home))) return [];
   return (await readdir(await prepare_root(home))).filter((name) => pattern.test(name)).sort();
 }
@@ -170,7 +179,7 @@ export async function prune_ticket_scratch(
   names: readonly string[],
   home = homedir(),
 ): Promise<boolean> {
-  const pattern = ticket_name(ticket_id);
+  const pattern = all_ticket_names(ticket_id);
   if (names.some((name) => !pattern.test(name))) return false;
   if (!(await root_exists(home))) return true;
   return prune(await prepare_root(home), pattern, names);

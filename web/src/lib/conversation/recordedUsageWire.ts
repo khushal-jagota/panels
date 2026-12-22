@@ -1,4 +1,3 @@
-/** Thin HTTP transport for the copied T3 usage contracts. */
 import { fetchJson } from "../api";
 import type { UsageSource, UsageSummary, UsageSummaryInput } from "../usage/contracts";
 export type { UsageSummaryInput, UsageSummary, UsageProviderKind as UsageProvider } from "../usage/contracts";

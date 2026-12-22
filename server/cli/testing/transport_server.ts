@@ -1,4 +1,3 @@
-/** Owned native HTTP/TLS/proxy fixture. No command, address or environment protocol. */
 import { readFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
@@ -36,7 +35,6 @@ const answer = (req: IncomingMessage, res: ServerResponse) => {
     return;
   }
   if (req.url === '/headers') {
-    // Write actual incomplete header bytes: response is not emitted until400ms.
     const socket = req.socket;
     socket.write('HTTP/1.1 200 OK\r\nContent-Type: application/');
     const first = setTimeout(() => socket.write('json\r\nContent-Length: 14\r\n'), 200);

@@ -1,11 +1,11 @@
-import { tabStorage } from "./support/tabStorage";
+import { refuseDatabase, tabStorage } from "./support/tabStorage";
 import { queuedMessageLabel } from "../src/lib/conversation/heldPrompts";
 import { recordedContent } from "../src/lib/conversation/sentMessages/parts";
 import { describe, expect, it, vi } from "vitest";
 import { beginComposerSend, restoreRefusedComposerSend, type ComposerDraft } from "../src/components/conversation/composer/draftTransaction";
 import { AttachmentTransfers, pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, attachmentTransfersFor, liveAttachmentDrafts, clearAttachmentDraft } from "../src/lib/conversation/attachmentUploads/uploads";
 import type { PendingAttachment, UploadDestination, AttachmentUploadAdapter, AttachmentUploadStatus } from "../src/lib/conversation/attachmentUploads/contracts";
-import { SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from "../src/lib/conversation/sentMessages/ledger.svelte";
+import { ASK_FIRST_WAIT_MILLISECONDS, ASK_LONGEST_WAIT_MILLISECONDS, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from "../src/lib/conversation/sentMessages/ledger.svelte";
 import { recallSentMessages, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
 import type { SentMessage } from "../src/lib/conversation/sentMessages/fate";
 import type { OwnerSendBody } from "../src/lib/conversation/wire";
@@ -64,7 +64,7 @@ describe("video attachment send intent", () => {
     expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted", "accepted"]);
     const content = [{piece: "text" as const, text: "captured words"}, {piece: "file" as const, file_name: file.name,
       stored_file_id: "copy", media_type: file.type, byte_count: file.size}];
-    await ledger.apply({kind: "view", conversationId: "c", pending: [], shownInLenses: () => ["focus"], held: [{
+    await ledger.apply({kind: "view", conversationId: "c", drawn: new Set(), pending: [], shownInLenses: () => ["focus"], held: [{
       held_prompt_id: "held", sender_message_id: first.messageId, sender_label: "owner", content,
       sent_at_unix_milliseconds: 1, queue_reason: "requested"
     }]});
@@ -153,7 +153,13 @@ describe("video attachment send intent", () => {
 
   it("an ambiguous dispatch failure retains its original identity and holds the line until it is known", async () => {
     tabStorage();
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    // Home is out of reach for the first two questions. Then it says it holds the message.
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+      asked.push(input);
+      if (asked.length < 3) throw new Error("offline");
+      return Response.json({outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
+    }));
     vi.useFakeTimers();
     try {
       // A ledger with an owner can ask home, so the send with no answer holds the line until then.
@@ -163,11 +169,18 @@ describe("video attachment send intent", () => {
       await ledger.add(entry(undefined));
       await vi.waitFor(() => expect(ledger.find("first")?.fate.kind).toBe("no_answer"));
       await ledger.add(entry(undefined, "later", 2));
-      await vi.advanceTimersByTimeAsync(50);
+      await vi.advanceTimersByTimeAsync(ASK_FIRST_WAIT_MILLISECONDS);
+      expect(asked).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(2 * ASK_FIRST_WAIT_MILLISECONDS);
+      expect(asked).toHaveLength(2);
       expect(sent).toEqual(["first"]);
-      // Home says it holds the first one: the line moves on.
-      await ledger.apply({kind: "owner_send", messageId: "first", outcome: {message_id: "first", conversation_id: "c", outcome: "pending", refusal_reason: null, reason: null}});
+      // The third question gets the answer: the line moves on, and nothing is asked or sent again.
+      await vi.advanceTimersByTimeAsync(4 * ASK_FIRST_WAIT_MILLISECONDS);
       await vi.waitFor(() => expect(sent).toEqual(["first", "later"]));
+      await vi.advanceTimersByTimeAsync(10 * ASK_LONGEST_WAIT_MILLISECONDS);
+      expect(asked).toHaveLength(3);
+      expect(asked.every(path => path.startsWith("/api/conversation/owner-sends/first?"))).toBe(true);
+      expect(sent).toEqual(["first", "later"]);
       // A ledger with no owner cannot ask, so such a send never holds its line.
       const {ledger: ownerless, ids} = ledgerSending("ownerless", async body => { if (body.sender_message_id === "first") throw new Error("connection lost"); return {fate: "accepted", conversation_id: "c"}; });
       await ownerless.add(entry(undefined));
@@ -200,7 +213,7 @@ it("accepts arbitrary and empty files under one cap, and restores ready refs wit
   expect(empty.byteCount).toBe(0);
   const selected = transfers.create({ name: "archive.bin", size: 24 * 1024 * 1024, type: "application/octet-stream" } as File, 2, destination);
   selected.phase = "ready"; selected.uploadId = "binary-token";
-  expect(() => transfers.create({ name: "too-large.bin", size: 250 * 1024 * 1024 + 1 } as File, 3, destination)).toThrow("250 MiB");
+  expect(() => transfers.create({ name: "too-large.bin", size: 250 * 1024 * 1024 + 1 } as File, 3, destination)).toThrow("Choose a file up to 262 MB.");
   const pieces = pendingUploadsAsPieces([selected]);
   expect(pieces).toEqual([{ piece: "attachment_upload", upload_id: "binary-token" }]);
   const [restored] = restoredPendingUploads(pieces, destination);
@@ -301,6 +314,32 @@ it("restores File bytes after screen replacement and resumes only proven refused
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenLastCalledWith("reserved-before-update", expect.any(File), expect.any(AbortSignal), expect.any(Function));
   owner.dispose();
+});
+
+// An update replaces the page, so a file whose only bytes are here must be saved first. A saved
+// file, a finished upload or a removed file has nothing left to lose.
+it("holds an update only while a file still needs a save that fails", async () => {
+  vi.resetModules();
+  const { AttachmentTransfers } = await import("../src/lib/conversation/attachmentUploads/uploads");
+  const { prepareAttachmentUpdateHandoff } = await import("../src/lib/conversation/attachmentUploads/updateHandoff");
+  tabStorage();
+  const transfers = new AttachmentTransfers({ reserve: vi.fn(async () => status()), transfer: vi.fn(async () => status()),
+    status: vi.fn(), copy: vi.fn(), cancel: vi.fn(async () => undefined) }, () => undefined);
+  let allow = refuseDatabase();
+  transfers.create(new File(["one"], "saved.txt"), 1, destination);
+  await expect(prepareAttachmentUpdateHandoff()).rejects.toThrow("refused");
+  allow();
+  await expect(prepareAttachmentUpdateHandoff()).resolves.toBeUndefined();
+  allow = refuseDatabase();
+  await expect(prepareAttachmentUpdateHandoff()).resolves.toBeUndefined();
+  const uploaded = transfers.create(new File(["two"], "uploaded.txt"), 2, destination);
+  const removed = transfers.create(new File(["three"], "removed.txt"), 3, destination);
+  await transfers.start(uploaded);
+  expect(uploaded.phase).toBe("ready");
+  await expect(prepareAttachmentUpdateHandoff()).rejects.toThrow("refused");
+  transfers.remove(removed);
+  await expect(prepareAttachmentUpdateHandoff()).resolves.toBeUndefined();
+  allow();
 });
 
 // A reload stops every transfer. A sent file whose bytes this tab kept starts again from them;

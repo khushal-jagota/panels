@@ -1,7 +1,6 @@
 export type Point = [x: number, value: number];
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-/** The line through every value, sampled densely on x from 0 to 1 in data units. Monotone cubic tangents keep a smooth curve from swinging past the data. */
 export function curveFor(values: number[], smooth: boolean): Point[] {
   if (values.some(value => !Number.isFinite(value))) {
     const result: Point[] = []; let start = 0;
@@ -37,7 +36,6 @@ export function curveFor(values: number[], smooth: boolean): Point[] {
   return points;
 }
 
-/** Value of a sampled line at x, straight between samples. */
 export function valueAt(shape: Point[], x: number) {
   if (!shape.length) return NaN;
   let low = 0, high = shape.length - 1;
@@ -50,7 +48,6 @@ export function valueAt(shape: Point[], x: number) {
   return x1 === x0 ? y1 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
 }
 
-/** Sample each phase separately. A nonfinite marker also stops crosshair interpolation. */
 export function segmentedCurve(values: number[], positions: number[], breaks: boolean[], smooth: boolean): Point[] {
   if (values.length === 1) return curveFor(values, smooth);
   const result: Point[] = [];
@@ -74,7 +71,6 @@ export function segmentedCurve(values: number[], positions: number[], breaks: bo
   return result;
 }
 
-/** Morph only the next shape's finite segments, including every explicit gap marker. */
 export function morphShape(from: Point[], target: Point[], xs: number[], progress: number): Point[] {
   return xs.map(x => {
     const next = valueAt(target, x), previous = valueAt(from, x);
@@ -82,7 +78,6 @@ export function morphShape(from: Point[], target: Point[], xs: number[], progres
   });
 }
 
-/** Backend comparison samples own formula colors. Missing comparisons are neutral. */
 export function comparisonAt(samples: Array<[number, boolean | null]>, x: number): boolean | null {
   if (!samples.length) return null;
   let low = 0, high = samples.length - 1;

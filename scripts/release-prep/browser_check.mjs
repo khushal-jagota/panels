@@ -21,8 +21,6 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 await restrict_to_rehearsal_origin(context, base);
 await context.addInitScript(() => {
   const log = (window.__streams = []);
-  // The page's one live socket. `snapshots` holds the time of the latest conversation_view snapshot
-  // for each conversation, found through the subscribe frame that the page sent.
   const Native = window.WebSocket;
   window.WebSocket = class extends Native {
     constructor(url, protocols) {
@@ -51,8 +49,6 @@ await context.addInitScript(() => {
       window.__sources.push(this);
     }
   };
-  // Shell monitor: every 100 ms, keep each change of the status card, navigation-health line
-  // and any conversation connection mark, with the route at that moment.
   const shell = (window.__shell = []);
   let last = null;
   setInterval(() => {
@@ -97,7 +93,6 @@ for (const t of targets) {
     } else {
       const pane = page.locator(`[data-conversation-pane][data-conversation-id="${t.conversation_id}"]`);
       await pane.waitFor({ state: 'attached', timeout: 60000 });
-      // Chief and Manager pages show the conversation collapsed ('rest'); open it as the owner would.
       const expand = pane.locator('[data-conversation-expand]');
       r.opened_from_rest = (await pane.getAttribute('data-conversation-state')) === 'rest' && (await expand.count()) > 0;
       if (r.opened_from_rest) await expand.first().click();
@@ -136,7 +131,6 @@ for (const t of targets) {
   results.push(r);
   console.log(JSON.stringify({ kind: r.kind, id: r.id, pass: r.pass, complete: r.complete_seconds, snapshot: r.stream_snapshot_seconds, error: r.error, stream_after_2s: r.stream_after_2s, connection_trouble: r.connection_trouble, load_error: r.load_error, upgrading_409: r.upgrading_409, other_api_failures: r.other_api_failures }));
 }
-// Every distinct stream route the app opened (one URL per path): re-open it from the page and read its first bytes.
 const retry_frames = await page.evaluate(async () => {
   const seen = new Map();
   // A WebSocket route (/api/live) has no event-stream retry frame, and fetch cannot open it.

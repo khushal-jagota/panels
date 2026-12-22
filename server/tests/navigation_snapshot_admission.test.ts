@@ -5,7 +5,17 @@ import { WriteAdmission } from '../environments/write_admission.ts';
 import { createDemoExposure } from '../demo/exposure.ts';
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
-import { accept, advance, create, edit, fixture, manager, now, propose } from './ticket_fixture.ts';
+import {
+  accept,
+  advance,
+  create,
+  edit,
+  fixture,
+  manager,
+  now,
+  propose,
+  read,
+} from './ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { set_manager_settled } from '../managers/data.ts';
@@ -72,7 +82,6 @@ async function setup(
         JSON.stringify(keyRequest),
       ]);
   });
-  // A Ticket whose own conversation waits on an ask, for the Review member keyed by the Ticket.
   let ticketId: string | null = null;
   if (ticketEvents) {
     ticketId = create(database).id;
@@ -150,9 +159,6 @@ async function setup(
   };
 }
 
-// Distinct gap: ordinary requests cannot force revocation inside an asynchronous
-// send hook. Reuse the original Fastify proof with the real producer, attachment,
-// navigation installer, view rebuild, and routes. No separate server host runs.
 test('navigation_snapshot_admission', async () => {
   const f = await setup();
   try {
@@ -178,7 +184,6 @@ test('navigation_snapshot_admission', async () => {
   }
 });
 
-// Reuse the snapshot's loopback server to exercise CLI transport, numbers and JSON.
 async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string) {
   const parent = manager(f.database, 'Design');
   const other = manager(f.database, 'Research');
@@ -199,7 +204,6 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES(?,'research')", [
       'manager_' + other,
     ]);
-    // Both the Manager and Chief refer to the same working conversation.
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES(?,'actual')", [
       'manager_' + parent,
     ]);
@@ -214,7 +218,6 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
     );
   });
   expect(advance(f.database, ticket).stage).toBe('done');
-  // Lose one conversation record while its working pointer and owner remain.
   f.database.write((tx) =>
     tx.run("DELETE FROM navigation_records WHERE kind='conversation' AND id='research'"),
   );
@@ -259,8 +262,8 @@ async function checkAgentList(f: Awaited<ReturnType<typeof setup>>, base: string
   expect(human).toContain(preview.slice(0, 119) + '… · age unknown');
 }
 
-// Distinct risk: inject bypasses Node's header parser. Reuse this fixture over loopback
-// to prove a large body survives the real HTTP boundary and both read admission gates.
+// Inject bypasses Node's header parser, so this fixture goes over loopback to prove a large body
+// survives the real HTTP boundary.
 test('agent list agrees with navigation and large POST snapshots remain reads during update pauses', async () => {
   const f = await setup();
   const scope = {
@@ -311,9 +314,6 @@ test('agent list agrees with navigation and large POST snapshots remain reads du
   }
 });
 
-// Distinct gap: nothing admitted an ask to the Review queue before. Only the real projection
-// can show that it holds the Chief's card, keeps the unread list as it was, and drops the card
-// when the ask is gone. Reuses this fixture: no Ticket, browser or second host.
 test('a Chief with an open ask joins Review and not the unread list', async () => {
   const unreadMembers = async (f: Awaited<ReturnType<typeof setup>>) => {
     const request = encodeURIComponent(
@@ -402,7 +402,6 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     expect(chiefEntry(f)?.ask?.skipped).toBe(true);
   };
   try {
-    // The turn takes priority over an earlier key request. Its skip must not hide that key.
     expect(chiefEntry(keyed)?.ask).toMatchObject({
       waiting_since: 20,
       pending_ask: { kind: 'permission' },
@@ -422,9 +421,8 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       new_cards: 1,
       skipped_cards: 0,
     });
-    // Distinct risk: an offline Review card has only the server queue. It must carry the read
-    // bound (the newest owner message, not the newest event) and the waiting ask in the
-    // conversation route's shape, only while it waits, and never an ask over the cap.
+    // Risk: A Review card's read bound is the newest owner message, not the newest event, and its
+    // ask shows only while waiting and within the cap.
     expect(chiefEntry(answerable)).toMatchObject({
       message: { latest_sequence: 1 },
       ask: { pending_ask: { kind: 'permission', ...permission('ls') } },
@@ -433,7 +431,6 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       message: { latest_sequence: 1 },
       ask: null,
     });
-    // Both asks exceed the cap and share a timestamp. Only the first was skipped.
     expect(chiefEntry(oversized)?.ask?.pending_ask).toBeNull();
     skipAsk(oversized);
     oversized.held.permissions.add('another');
@@ -447,7 +444,6 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     expect(chiefEntry(superseded)).toMatchObject({
       ask: { pending_ask: { kind: 'credential_request', request: keyRequest } },
     });
-    // Navigation snapshots never spend their record budget on pending_ask.
     const outside = (await answerable.app.inject(snapshotPath)).json() as CurrentViewSnapshot;
     const plain = outside.content.records.find(
       (record) => record.kind === 'conversation' && record.id === 'actual',
@@ -465,8 +461,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       counts: { new_entries: 0, skipped_entries: 0, new_cards: 0, skipped_cards: 0 },
       entries: [],
     });
-    // Distinct risk: GET /api/review rebuilt on this queue must show the same ask-only card,
-    // say why it waits, and refuse to read an unprojected index as an empty queue.
+    // Risk: GET /api/review must refuse to read an unprojected index as an empty queue.
     expect(asking.database.read(review_body)).toMatchObject({
       available: true,
       total: 1,
@@ -492,8 +487,6 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   }
 });
 
-// Distinct gap: a Ticket waiting on an ask must carry its pending_ask directly on the server
-// Review queue entry so both Web and iPhone can answer it without navigation-record coupling.
 test('a Ticket waiting on an ask carries its pending_ask on the server Review queue', async () => {
   const ask = {
     request_id: 'request-1',
@@ -541,10 +534,9 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
   }
 });
 
-// Distinct risk: the Review queue is a stored projection, so only the real projection can show
-// that a parked proposal on a Ticket behind an unfinished blocker is left out of the queue and its
-// count, and that finishing the blocker brings it in again. Reuses this fixture: no browser or
-// second host. The Ticket read, the notification flag and the Review member share one blocker rule.
+// Risk: the Review queue is a stored projection, so only the real projection can show that a
+// parked proposal on a Ticket behind an unfinished blocker is left out of the queue and its
+// count, and that finishing the blocker brings it in again.
 test('a blocker holds proposals, messages and assignments until it is done', async () => {
   const f = await setup();
   try {
@@ -561,8 +553,6 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     );
     expect(blocked.pending_proposal).not.toBeNull();
     expect(blocked.ticket_status).toBe('blocked');
-    // The Chief's proposal alone cannot expose a stage that leaks into Paired.
-    // Use the same blocker and snapshot to check the Manager's group and sidebar totals.
     const parent = { kind: 'manager', id: manager(f.database, 'Example') };
     const reaction = create(f.database, {
       manager_id: parent.id,
@@ -656,7 +646,6 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     expect(flag(blocked.id, 'awaiting_approval')).toBe(1);
     expect(flag(reaction.id, 'assigned')).toBe(1);
 
-    // Writing skips elsewhere must not discard a skipped message during a temporary block.
     const queue = f.database.read(read_review_queue);
     if (!queue.available) throw new Error('Review unavailable');
     const card = queue.entries.find((entry) => entry.id === reaction.id)!;
@@ -673,7 +662,6 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
       restored.available && restored.entries.find((entry) => entry.id === reaction.id)?.skipped,
     ).toBe(true);
 
-    // A block preserves a skip only while the message still belongs to the current conversation.
     f.database.write((tx) => apply(tx, 'block', blocked.id, reaction.id, now));
     f.database.write((tx) =>
       apply(tx, 'conversation_link_cleared', reaction.id, {
@@ -684,7 +672,6 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     f.database.write((tx) => write_review_skips(tx, []));
     expect(f.database.read(read_review_skips)).toEqual([]);
 
-    // A one-row Done window must select the last completion before it cuts the page.
     const later = advance(
       f.database,
       create(f.database, { title: 'Zulu', now: now + 1 }),
@@ -705,9 +692,9 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
   }
 });
 
-// Distinct risk: the Live Activity's count is read from this stored queue, so only the real
-// projection shows that it holds one entry per card (a proposal and an ask are two) and that an
-// unreadable queue reads as unknown, never as an empty one that would push "All clear.".
+// Risk: the Live Activity's count is read from this stored queue, so only the real projection
+// shows that it holds one entry per card (a proposal and an ask are two) and that an unreadable
+// queue reads as unknown, never as an empty one that would push "All clear.".
 test('the Live Activity counts one entry per Review card and treats an unavailable queue as unknown', async () => {
   const f = await setup(true);
   try {
@@ -735,9 +722,8 @@ test('the Live Activity counts one entry per Review card and treats an unavailab
   }
 });
 
-// Distinct risk: every screen shows the group the view sends with a Ticket, so that group must
-// follow the Ticket's conversation in the same read. Only the real projection and route join the
-// Ticket record with its conversation's attention. Reuses this fixture: no browser or second host.
+// Risk: every screen shows the group the view sends with a Ticket, so that group must follow the
+// Ticket's conversation in the same read.
 test('a Ticket goes out with the group its conversation decides in the same read', async () => {
   const question = {
     request_id: 'request-1',
@@ -777,13 +763,12 @@ test('a Ticket goes out with the group its conversation decides in the same read
     }
   };
   expect(await sent(true)).toMatchObject({ group: 'awaiting_answer', needs: 'owner_answer' });
-  // The same Ticket ready for its next step, with no ask: it is its Worker's, never Empty.
   expect(await sent(false)).toMatchObject({ group: 'agent', needs: 'working' });
 });
 
-// Distinct risk: the activity marks each card from the stored queue, so only the real projection
-// proves that its parts (proposal place, message sequence, ask identity) match what Review stores
-// when the owner skips, per card: a partly skipped entry is part new, and a newer part is new.
+// Risk: the activity marks each card from the stored queue, so only the real projection proves
+// that its parts (proposal place, message sequence, ask identity) match what Review stores when
+// the owner skips, per card: a partly skipped entry is part new, and a newer part is new.
 test('the Live Activity counts each Review card new or skipped by the shared skips', async () => {
   const f = await setup(true, [
     [1, 'message_to_owner', { text: 'Done' }, 10],
@@ -822,15 +807,12 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
     });
     const placed: [number, number] = [ticket.pending_proposal!.created_at, ticket.proposal_id];
     const proposalKey = `ticket:${ticket.id}:proposal`;
-    // No skips: every card is new.
     expect(state()).toEqual({
       [proposalKey]: false,
       'chief:chief:message:': false,
       'chief:chief:question': false,
     });
-    // One device skips the Chief's message only: that entry is part new, part skipped.
     skip([chief({ messages: { actual: 1 } }, 2)]);
-    // A skip leaves the badge and CLI total intact. The proposal separates the two Chief cards.
     const snapshot = (await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot;
     expect(snapshot.content.counts.review).toBe(3);
     expect(f.database.read(review_body)).toMatchObject({
@@ -842,8 +824,6 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
       ],
     });
     expect(state()).toMatchObject({ 'chief:chief:message:': true, 'chief:chief:question': false });
-    // Another device skips the ask and an older proposal. The skips converge, and the proposal
-    // that arrived since is new.
     const ask = f.database
       .read(read_review_queue)
       .entries.find((entry) => entry.id === 'actual')!.ask!;
@@ -853,10 +833,8 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
       'chief:chief:message:': true,
       'chief:chief:question': true,
     });
-    // The proposal skipped where it stands: everything is skipped.
     skip([proposal(placed)]);
     expect(Object.values(state())).toEqual([true, true, true]);
-    // A newer message to the owner makes its card new again; the others stay skipped.
     f.database.write((tx) =>
       tx.run(
         "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',9,'message_to_owner','{}',0)",
@@ -873,13 +851,12 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
   }
 });
 
-// Distinct risk: settling a Manager previously left its child Tickets' unread messages and asks in
-// Review (the production stale-item bug). This proves the real projection, Review queue, CLI body,
-// navigation count, and Live Activity all agree through settle, reopen, and reparenting.
+// Risk: settling a Manager previously left its child Tickets' unread messages and asks in Review
+// (the production stale-item bug).
 test('settling a Manager drops child Ticket messages and asks from Review while keeping parked proposals', async () => {
   const f = await setup(true);
   try {
-    const createConversation = (id: string, text: string) =>
+    const createConversation = (id: string, text: string, asks = true) =>
       f.database.write((tx) => {
         tx.run(
           `INSERT INTO conversations
@@ -891,6 +868,7 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
           "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES(?,1,'message_to_owner',?,10)",
           [id, JSON.stringify({ text })],
         );
+        if (!asks) return;
         tx.run(
           "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES(?,2,'permission_asked',?,11)",
           [id, JSON.stringify({ ask_id: 'ask', title: 'Run', detail: 'ls', options: [] })],
@@ -939,7 +917,6 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     const reviewCount = async () =>
       ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.counts.review;
 
-    // Before settle: both child Tickets appear with their unread messages and asks; childProp also has its proposal.
     expect(
       ticketEntries()
         .map((entry) => entry.id)
@@ -955,9 +932,8 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       messages: [{ conversation_id: 'conv-child-prop' }],
       ask: { conversation_id: 'conv-child-prop' },
     });
-    expect(await reviewCount()).toBe(3); // Chief ask + 2 child Tickets
+    expect(await reviewCount()).toBe(3);
 
-    // A block hides the message even if a permission keeps the same Ticket in Review.
     f.database.write((tx) => apply(tx, 'block', childProp.id, childMsg.id, now));
     expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
       messages: [],
@@ -974,8 +950,24 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
           )?.active,
       );
     expect(answerAlert()).toBe(1);
+    const crew = async () =>
+      ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.working_tickets;
+    const atWork = (id: string) => ({ id, parent_kind: 'manager', parent_id: 'm-settled' });
+    expect(await crew()).toMatchObject([childMsg.id, childProp.id].sort().map(atWork));
+    const everySidebarIsTold = () =>
+      f.database.read(
+        (sql) =>
+          JSON.parse(
+            sql.get<{ footprint: string }>(
+              'SELECT footprint FROM navigation_view_changes ORDER BY revision DESC LIMIT 1',
+            )!.footprint,
+          ).globals,
+      );
+    f.database.write((tx) => assign(tx, childMsg.id, 'm-live'));
+    expect((await crew()).find(({ id }) => id === childMsg.id)?.parent_id).toBe('m-live');
+    expect(everySidebarIsTold()).toBe(true);
+    f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
     f.database.write((tx) => apply(tx, 'unblock', childProp.id, childMsg.id, now));
-    // Settle the Manager: childMsg leaves Review completely; childProp keeps only its parked proposal.
     const settle = (settled: boolean) =>
       f.database.write((tx) =>
         set_manager_settled(tx, 'm-settled', {
@@ -985,7 +977,6 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
         }),
       );
     settle(true);
-    // The global working count still includes both hidden Tickets and the Chief.
     const active = (await f.app.inject('/api/navigation/view/working-agents')).json();
     const counts = (await f.app.inject(snapshotPath)).json().content.counts;
     expect(active.running_conversations).toBe(counts.running_conversations);
@@ -1015,7 +1006,6 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     ]);
     expect(answerAlert()).toBe(0);
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
-    // Review needs the assignment even after settlement, so it can resolve the avatar and gutter.
     expect(ticketEntries()[0]).toMatchObject({
       id: childProp.id,
       manager_id: 'm-settled',
@@ -1029,21 +1019,19 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       owner_kind: 'chief',
       project_id: null,
     });
-    expect(await reviewCount()).toBe(2); // Chief ask + childProp proposal
+    expect(await reviewCount()).toBe(2);
     expect(f.database.read(review_body).cards.map((c) => c.id)).not.toContain(childMsg.id);
     expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:message:conv-child-msg`);
     expect(liveCardKeys()).not.toContain(`ticket:${childMsg.id}:question`);
     expect(liveCardKeys()).toContain(`ticket:${childProp.id}:proposal`);
     expect(liveCardKeys()).not.toContain(`ticket:${childProp.id}:message:conv-child-prop`);
 
-    // Moving childMsg to a live Manager restores its unread message and ask in Review.
     f.database.write((tx) => assign(tx, childMsg.id, 'm-live'));
     expect(ticketEntries().find((e) => e.id === childMsg.id)).toMatchObject({
       messages: [{ conversation_id: 'conv-child-msg' }],
       ask: { conversation_id: 'conv-child-msg' },
     });
 
-    // Moving childMsg back into the settled Manager drops it again, and reopening the Manager restores both.
     f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
     expect(ticketEntries().map((entry) => entry.id)).toEqual([childProp.id]);
     settle(false);
@@ -1055,7 +1043,6 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     ).toEqual([childMsg.id, childProp.id].sort());
     expect(ticketEntries().find((e) => e.id === childProp.id)?.messages).toHaveLength(1);
 
-    // A restart clears the link before a replacement exists. The proposal keeps its own place.
     f.database.write((tx) => {
       apply(tx, 'worker_restarted', childMsg.id, { killed_conversation_id: 'conv-child-msg', now });
       apply(tx, 'worker_restarted', childProp.id, {
@@ -1071,15 +1058,27 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
         ask: null,
       },
     ]);
-    expect(await reviewCount()).toBe(2); // Chief ask + childProp proposal
+    expect(await reviewCount()).toBe(2);
+    expect(await crew()).toEqual([]);
+
+    // A conversation with a question changes the Review count, and that tells every sidebar too.
+    createConversation('conv-child-last', 'Child message 3', false);
+    f.database.write((tx) => {
+      start_conversation(tx, childMsg.id, 'conv-child-last');
+      apply(tx, 'block', childProp.id, childMsg.id, now);
+    });
+    expect(await crew()).toMatchObject([atWork(childMsg.id)]);
+    expect(advance(f.database, read(f.database, childMsg.id)).stage).toBe('done');
+    expect(await crew()).toEqual([]);
+    expect(everySidebarIsTold()).toBe(true);
   } finally {
     await f.app.close();
     f.navigation.close();
   }
 });
 
-// Distinct risk: clients previously loaded only a 60-card Review window and guessed counts for
-// skipped entries beyond 60. This proves the server evaluates skips across all entries with no cap.
+// Risk: clients previously loaded only a 60-card Review window and guessed counts for skipped
+// entries beyond 60.
 test('server-evaluated skips stay exact beyond 60 Review entries when an item past 60 changes', async () => {
   const f = await setup(false);
   try {
@@ -1104,7 +1103,6 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       new_cards: 65,
       skipped_cards: 0,
     });
-    // Skip all 65 using the server's stamped marks.
     const skips: ReviewSkipEntry[] = before.entries.map((entry) => ({
       kind: entry.kind,
       id: entry.id,
@@ -1120,7 +1118,6 @@ test('server-evaluated skips stay exact beyond 60 Review entries when an item pa
       new_cards: 0,
       skipped_cards: 65,
     });
-    // Replace the proposal on the 65th item (past the old 60-card window cap).
     const lastId = ids[64];
     propose(
       f.database,
