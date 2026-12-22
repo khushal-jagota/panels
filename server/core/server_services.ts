@@ -235,9 +235,13 @@ export class ServerServices {
       this.readers = new DatabaseReaders(config.db_path, () =>
         checkpointDatabase(database, 'PASSIVE'),
       );
-      // They load while the rest starts. `create_http` waits for them.
-      this.#readers_ready = this.readers.start();
-      void this.#readers_ready.catch(() => {});
+      // They load while the rest starts, and `create_http` waits for them. So an update with a
+      // broken reader fails its start. A test server starts each one with its first read, because
+      // their code takes about a second to load.
+      if (!config.test_mode) {
+        this.#readers_ready = this.readers.start();
+        void this.#readers_ready.catch(() => {});
+      }
     }
     initialize_server_location(database);
     const publication = new SignalPublicationCoordinator({

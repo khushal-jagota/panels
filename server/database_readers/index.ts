@@ -127,8 +127,9 @@ class Reader {
 export class DatabaseReaders {
   readonly #lanes: Record<ReadLane, Reader>;
   readonly #checkpoint: () => CheckpointResult;
-  #log_check: ReturnType<typeof setInterval> | undefined;
+  #log_check: ReturnType<typeof setTimeout> | undefined;
   #gap: Promise<void> | undefined;
+  #closing = false;
 
   /** `checkpoint` is the PASSIVE one of the writer. It waits for no reader. */
   constructor(path: string, checkpoint: () => CheckpointResult) {
@@ -139,13 +140,17 @@ export class DatabaseReaders {
     this.#checkpoint = checkpoint;
   }
   async start(): Promise<void> {
-    this.#log_check = setInterval(() => {
-      this.#gap ??= this.leave_log_gap()
+    this.#check_log_later();
+    await Promise.all([this.#lanes.short.start(), this.#lanes.long.start()]);
+  }
+  #check_log_later(): void {
+    if (this.#closing) return;
+    this.#log_check = setTimeout(() => {
+      this.#gap = this.leave_log_gap()
         .catch((error: unknown) => console.error('The database log check failed', error))
-        .finally(() => (this.#gap = undefined));
+        .finally(() => this.#check_log_later());
     }, LOG_CHECK_INTERVAL_MS);
     this.#log_check.unref();
-    await Promise.all([this.#lanes.short.start(), this.#lanes.long.start()]);
   }
   run<Name extends ReadName>(name: Name, input: ReadInput<Name>, lane: ReadLane): Promise<Buffer> {
     return this.#lanes[lane].run({ name, input });
@@ -180,7 +185,8 @@ export class DatabaseReaders {
     });
   }
   async close(): Promise<void> {
-    clearInterval(this.#log_check);
+    this.#closing = true;
+    clearTimeout(this.#log_check);
     await this.#gap;
     await Promise.all([this.#lanes.short.close(), this.#lanes.long.close()]);
   }
