@@ -474,7 +474,7 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     // Risk: an old process writes over a Ticket that moved. An earlier assignment is no authority.
     expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     database.write((tx) => {
-      tx.run("INSERT INTO executor_child_assignments VALUES (?,'old','old','ticket',?,1,2)", [
+      tx.run("INSERT INTO executor_child_assignments VALUES (?,'old','old','ticket',?,1,2,NULL)", [
         identity.executor_incarnation,
         own.id,
       ]);
