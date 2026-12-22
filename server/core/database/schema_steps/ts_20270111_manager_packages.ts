@@ -5,7 +5,7 @@ import type { SchemaStepBody } from './contracts.ts';
  * this home publish that package again. The key is here so that every backup and move carries it.
  */
 export const manager_packages_step: SchemaStepBody = {
-  revision: 'ts_20270110_manager_packages',
+  revision: 'ts_20270111_manager_packages',
   apply(tx) {
     tx.run(`CREATE TABLE manager_packages (
       manager_id TEXT PRIMARY KEY REFERENCES managers(id) ON DELETE CASCADE,

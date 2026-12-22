@@ -250,7 +250,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
 
     // A file that cannot be written leaves no Manager. The next Add uses the types that are here.
     const remove = (manager_id: string) =>
-      database.write((tx) => delete_manager_rows(tx, manager_id));
+      database.write((tx) => delete_manager_rows(tx, manager_id, now));
     remove(added.manager.id);
     const managers = () => database.read((sql) => sql.all('SELECT id FROM managers'));
     const before = managers();
