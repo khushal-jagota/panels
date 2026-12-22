@@ -88,9 +88,11 @@ The picker uses the tool’s names. A new choice outside the last list triggers 
 
 In Settings → Backends, select a machine. Choose Update beside the tool. The User and The Boss can update one tool at a time on the home or a connected machine.
 
-The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools in the sealed release or a read-only global npm folder, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact.
+The machine uses the updater for its installed copy. Native Claude Code, standalone Codex and native Antigravity can update while Workers use the old files. New Workers use the new version. For tools in the sealed release or a read-only global npm folder, Regular Staff installs a separate copy under `~/.local/share/panels/backends/`. It checks the version before it switches the link. The original files stay intact. The machine keeps the current copy and each copy that a Worker or command still uses. It removes an old copy after its last process exits.
 
-When an update changes files in place, the machine waits for the processes that use that installation to exit. If the tool stays busy, the update stops without a write. New starts for that tool wait during the write.
+When an update changes files in place, the machine queues it and holds new starts for that installation. Settings shows how many Workers still use it. The last exit starts the update. Other tools stay available.
+
+To release new starts without an update, choose Cancel update before the write starts. An update that already writes files must finish. The queue stays on the machine when Settings closes. If the executor stops before the write, it drops the queued request.
 
 The machine checks the version after each attempt. It also checks the affected tool when its files change or a new process starts. When the version changes, open model pickers receive fresh choices without a restart.
 

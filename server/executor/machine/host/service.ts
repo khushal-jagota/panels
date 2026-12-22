@@ -225,7 +225,7 @@ export class MachineHostService {
         on_backend_launch: (backend: string) => this.catalog.launched(backend),
         paths: configuration.paths,
         workspace_home: expand_executor_path('~', adapters.environment),
-        factory: (start) => adapters.factory(start),
+        factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
         files: this.files,
         skills: this.skills,

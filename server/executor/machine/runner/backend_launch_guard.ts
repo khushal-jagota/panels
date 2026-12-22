@@ -7,9 +7,15 @@ import type {
 } from 'node:child_process';
 import { observe_promise } from '../../../core/promise_observer.ts';
 import { BackendSpawnFailed } from '../../../conversation/backends/contracts.ts';
-import { UPDATE_COMMAND_TIMEOUT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
+import { retain_release } from '../../../conversation/snapshot/releases.ts';
 import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import { child_lifetime } from '../../../lifecycle/owned_processes.ts';
+
+export interface LaunchLease {
+  (): void;
+  select(executable: string): void;
+  child(): () => void;
+}
 
 export class BackendLaunchGuard {
   private readonly readers = new Map<string, { count: number; idle: PromiseWithResolvers<void> }>();
@@ -17,8 +23,7 @@ export class BackendLaunchGuard {
   register(backend: string, resolve: () => string | null) {
     this.executables.set(backend, resolve);
   }
-  private aliases(backend: string) {
-    const path = this.executables.get(backend)?.();
+  private aliases(backend: string, path: string | null | undefined) {
     const keys = [backend];
     if (path)
       for (const [key, resolve] of this.executables) {
@@ -40,25 +45,41 @@ export class BackendLaunchGuard {
     };
   }
 
-  /** Reserve before the factory resolves an executable. A pending update never blocks a launch. */
-  async begin_launch(backend: string, cancelled: AbortSignal): Promise<() => void> {
-    let signal: AbortSignal | undefined;
+  /** Count one Worker from admission to final child closure, even during startup. */
+  async begin_launch(backend: string, cancelled: AbortSignal): Promise<LaunchLease> {
     for (;;) {
       cancelled.throwIfAborted();
-      if (signal?.aborted) throw new BackendSpawnFailed('Backend update did not finish in time.');
       const writing = this.writes.get(backend);
-      if (!writing) return this.retain(backend);
-      signal ??= AbortSignal.any([
-        cancelled,
-        AbortSignal.timeout(UPDATE_COMMAND_TIMEOUT_SECONDS * 1000),
-      ]);
-      await observe_promise(writing, signal);
+      if (!writing) break;
+      await observe_promise(writing, cancelled);
     }
+    const finish = this.retain(backend);
+    let release: (() => void) | undefined;
+    let refs = 1;
+    const drop = () => {
+      if (--refs) return;
+      release?.();
+      finish();
+    };
+    return Object.assign(drop, {
+      select(executable: string) {
+        release = retain_release(executable);
+      },
+      child() {
+        if (!refs) throw new BackendSpawnFailed('The launch has already finished.');
+        refs++;
+        return drop;
+      },
+    });
   }
 
   /** Keep the invocation's own child handles. A failed start can outlive its result, and a
    * retained conversation can outlive its process. Neither result proves process closure. */
-  launch_processes(backend: string, owner: OwnedChildProcesses): OwnedChildProcesses {
+  launch_processes(
+    backend: string,
+    owner: OwnedChildProcesses,
+    launch?: LaunchLease,
+  ): OwnedChildProcesses {
     const guard = this;
     function spawn(
       command: string,
@@ -67,10 +88,17 @@ export class BackendLaunchGuard {
     ): ChildProcessWithoutNullStreams;
     function spawn(command: string, args: readonly string[], options: SpawnOptions): ChildProcess;
     function spawn(command: string, args: readonly string[], options: SpawnOptions): ChildProcess {
-      if (guard.writes.has(backend)) throw new BackendSpawnFailed('Backend update in progress.');
-      const child = owner.spawn(command, args, options);
-      void child_lifetime(child).closed.then(guard.retain(backend));
-      return child;
+      if (!launch && guard.writes.has(backend))
+        throw new BackendSpawnFailed('Backend update in progress.');
+      const release = launch?.child() ?? guard.retain(backend);
+      try {
+        const child = owner.spawn(command, args, options);
+        void child_lifetime(child).closed.then(release);
+        return child;
+      } catch (error) {
+        release();
+        throw error;
+      }
     }
     return {
       spawn,
@@ -81,27 +109,38 @@ export class BackendLaunchGuard {
     };
   }
 
-  /** The caller supplies the update deadline and cancellation. Once admitted, the write must
-   * settle before another launch can resolve its path, even if cancellation arrives first. */
+  /** Close admission for all aliases before the first wait. Already admitted
+   * Workers can still spawn and exit. Cancellation cannot interrupt a write. */
   async write_when_idle<T>(
     backend: string,
     signal: AbortSignal,
     write: () => Promise<T>,
+    waiting?: (count: () => number) => void,
   ): Promise<T> {
-    // A custom ACP agent can use the same installation as a named driver.
-    let keys: string[];
-    for (;;) {
-      signal.throwIfAborted();
-      keys = this.aliases(backend);
-      const busy = keys
-        .map((key) => this.writes.get(key) ?? this.readers.get(key)?.idle.promise)
-        .find(Boolean);
-      if (!busy) break;
-      await observe_promise(busy, signal);
-    }
+    signal.throwIfAborted();
+    const installation = this.executables.get(backend)?.();
+    const keys = this.aliases(backend, installation);
+    if (keys.some((key) => this.writes.has(key)))
+      throw new BackendSpawnFailed('This installation already has an update.');
     const done = Promise.withResolvers<void>();
     for (const key of keys) this.writes.set(key, done.promise);
     try {
+      const count = () => keys.reduce((n, key) => n + (this.readers.get(key)?.count ?? 0), 0);
+      if (count()) {
+        waiting?.(count);
+        await observe_promise(
+          Promise.all(keys.map((key) => this.readers.get(key)?.idle.promise)),
+          signal,
+        );
+      }
+      signal.throwIfAborted();
+      // The wait can last hours. Do not write to a replacement installation or
+      // bypass a new alias that acquired users during the wait.
+      if (
+        this.executables.get(backend)?.() !== installation ||
+        this.aliases(backend, installation).some((key) => !keys.includes(key))
+      )
+        throw new BackendSpawnFailed('The installation changed before the update.');
       return await write();
     } finally {
       for (const key of keys) this.writes.delete(key);

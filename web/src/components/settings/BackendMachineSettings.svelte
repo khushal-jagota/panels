@@ -22,6 +22,8 @@
   import {
     readBackends,
     updateBackend,
+    queuedBackendUpdate,
+    ConversationWireError,
     type BackendSnapshot,
     type BackendUpdateResult,
     type ConversationBackendKey
@@ -116,36 +118,83 @@
     try {
       const result = await loadBackendPageSnapshots(value => { snapshots = value; },
         () => readBackends(false, machineId), () => readBackends(true, machineId));
-      if (result.snapshots) snapshots = result.snapshots;
+      if (result.snapshots) {
+        snapshots = result.snapshots;
+        for (const card of snapshots) {
+          if (card.pending_update?.outcome === "queued" && !updating[card.backend_key])
+            follow(card.backend_key, card.pending_update);
+        }
+      }
       refreshError = result.error;
     } finally {
       refreshing = false;
     }
   }
 
+  // The machine owns the queue. An open page reads the count for active jobs only.
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  let closed = false;
+  let queueErrors = $state<Record<string, string>>({});
+  function follow(key: string, result: BackendUpdateResult) {
+    if (closed) return;
+    results[key] = result;
+    updating[key] = true;
+    clearTimeout(timers.get(key));
+    timers.set(key, setTimeout(() => void checkQueue(key), 5000));
+  }
+  async function finish(key: string, result: BackendUpdateResult) {
+    if (closed) return;
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+    delete queueErrors[key];
+    results[key] = result;
+    // A failed command can still change the installation.
+    if (result.outcome !== "cancelled") await withinScreenWait(refresh());
+    updating[key] = false;
+  }
+  async function checkQueue(key: string, cancel = false) {
+    const current = results[key];
+    if (!current?.update_id || current.outcome !== "queued") return;
+    clearTimeout(timers.get(key));
+    try {
+      const result = await queuedBackendUpdate(key, machineId, current.update_id, cancel);
+      if (results[key] !== current) return;
+      delete queueErrors[key];
+      if (result.outcome === "queued") follow(key, result);
+      else await finish(key, result);
+    } catch (problem) {
+      if (results[key] !== current) return;
+      if (!cancel && problem instanceof ConversationWireError && problem.status === 409) {
+        await finish(key, { outcome: "failed", detail: problem.message, output_tail: "" });
+        return;
+      }
+      queueErrors[key] = cancel ? "Could not confirm cancellation. Checking again…" : "Could not read the queue. Checking again…";
+      follow(key, current);
+    }
+  }
   async function update(key: ConversationBackendKey) {
     if (updating[key]) return;
     updating[key] = true;
     delete results[key];
     try {
-      results[key] = await updateBackend(key, machineId);
+      const result = await updateBackend(key, machineId);
+      if (result.outcome === "queued") follow(key, result);
+      else await finish(key, result);
     } catch (problem) {
-      results[key] = {
+      await finish(key, {
         outcome: "failed",
         detail: problem instanceof Error ? problem.message : "The update request did not succeed.",
         output_tail: ""
-      };
-    } finally {
-      // An unsuccessful command can still change the installation. The row offers Update
-      // until the read shows the new version, so the control waits for that read for a
-      // short, limited time. A second press would run the install again.
-      await withinScreenWait(refresh());
-      updating[key] = false;
+      });
     }
   }
 
   onMount(() => {
     void refresh();
+    return () => {
+      closed = true;
+      for (const timer of timers.values()) clearTimeout(timer);
+    };
   });
 
   /** The Update button shows whenever Panels can run the update, as before the redesign:
@@ -181,12 +230,16 @@
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}
         {@const result = updating[backend.key] ? undefined : results[backend.key]}
         {@const failed = result?.outcome === "failed"}
+        {@const pending = results[backend.key]?.outcome === "queued" ? results[backend.key] : undefined}
         <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
           error={failed ? `${backend.label} update failed on ${machineName}. ${result.detail}` : null}>
           {#snippet control()}
             {@const { signIn: needs, menu } = rowActions(backend)}
             <div class="backend-controls" data-backend={backend.key} aria-busy={!!updating[backend.key]}>
-              {#if offersUpdate(snapshot) || updating[backend.key]}
+              {#if pending?.workers}
+                <Button variant="secondary" disabled={!machine?.available} onclick={() => void checkQueue(backend.key, true)}
+                  aria-label={`Cancel ${backend.label} update on ${machineName}`}>Cancel update</Button>
+              {:else if offersUpdate(snapshot) || updating[backend.key]}
                 <Button disabled={!machine?.available || !!updating[backend.key] || refreshing} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
                   {updating[backend.key] ? "Updating…" : "Update"}
                 </Button>
@@ -209,6 +262,10 @@
             {#if snapshot?.refresh_failure && !refreshing}
               <p class="backend-card-failure" role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</p>
             {/if}
+            {#if pending?.workers}
+              <p class="backend-after backend-result" role="status">{pending.detail}. New starts wait. Cancel to let them start without the update.</p>
+            {/if}
+            {#if queueErrors[backend.key]}<p role="alert">{queueErrors[backend.key]}</p>{/if}
             {#if failed && result.output_tail}
               <details class="backend-after backend-output"><summary>Update output</summary><pre class="backend-codebox">{result.output_tail}</pre></details>
             {:else if result && !failed}

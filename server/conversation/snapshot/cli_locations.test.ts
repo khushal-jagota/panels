@@ -1,9 +1,18 @@
+import { BackendLaunchGuard } from '../../executor/machine/runner/backend_launch_guard.ts';
 import { install_bundled } from './bundled.ts';
 import { RecordingBackendProbeEnvironment } from './recording_environment.ts';
-import { rmSync, readFileSync, chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  rmSync,
+  readFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { backend_executable_path } from './environment.ts';
 
 function account() {
@@ -91,13 +100,25 @@ test('PATH wins over the folder scan and only a verified upgrade replaces a bund
     version = 'unreadable';
     expect((await publish()).exit_code).not.toBe(0);
     expect(executable()).toBe(active);
+    const guard = new BackendLaunchGuard();
+    const launch = await guard.begin_launch('claude', new AbortController().signal);
+    launch.select(active);
+    const close = launch.child();
+    launch();
     version = '2.0.0';
     expect((await publish()).exit_code).toBe(0);
     expect(readFileSync(executable(), 'utf8')).toBe('2.0.0');
     expect(backend_executable_path('claude', { HOME: home, PATH: join(home, 'bin') })).toBe(
       on_path,
     );
+    const second = executable();
+    version = '3.0.0';
+    expect((await publish()).exit_code).toBe(0);
+    expect(existsSync(second)).toBe(false);
     expect(readFileSync(active, 'utf8')).toBe('1.0.0');
+    close();
+    await vi.waitFor(() => expect(existsSync(active)).toBe(false));
+    expect(readFileSync(executable(), 'utf8')).toBe('3.0.0');
     expect(readFileSync(original, 'utf8')).toBe('#!/bin/sh\n');
   } finally {
     rmSync(home, { recursive: true, force: true });

@@ -185,7 +185,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     input: StartRun,
     invoking: () => void,
   ): Promise<MachineRunningChild> {
-    let release_launch: (() => void) | undefined;
+    let release_launch: import('./backend_launch_guard.ts').LaunchLease | undefined;
     const capability = randomBytes(32).toString('base64url');
     const ticket_id = child_ticket_id(entry.owner);
     // This machine declares a Worker's setup to the home server. Reports go in order and never hold
@@ -287,7 +287,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         const workspace = managed
           ? workspace_identity(ticket_folder(this.options.paths.ticket_folders, ticket_id))
           : null;
-        const factory = this.options.factory(localized_start);
+        const factory = this.options.factory(localized_start, release_launch);
         if (pending.clone && !factory.can_overlap_checkout) {
           await this.finish_checkout(entry, pending.clone);
           delete pending.clone;

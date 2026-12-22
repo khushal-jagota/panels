@@ -1,3 +1,4 @@
+import { BackendUpdates } from './backend_updates.ts';
 import { VersionWatch } from './version_watch.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { run_backend_request } from '../../backend_controls.ts';
@@ -155,8 +156,9 @@ export function create_machine_catalog(options: {
       const file = source.status.local_executable ?? environment.executable_path(executable_name);
       return file && environment.real_path(file);
     });
+  const updates = guard ? new BackendUpdates(guard, changed) : undefined;
   const snapshots = new BackendSnapshotService({
-    write_when_idle: guard?.write_when_idle.bind(guard),
+    write_when_idle: updates?.write_when_idle.bind(updates),
     observed: (source, card) =>
       versions?.observe(source, card, (path) => environment.real_path(path)),
     environment,
@@ -188,6 +190,7 @@ export function create_machine_catalog(options: {
           signal,
           resolve_secret: options.resolve_backend_secret,
           snapshots,
+          updates,
           recorded_usage: options.recorded_usage,
         },
       ),
@@ -213,6 +216,7 @@ export function create_machine_catalog(options: {
         Promise.resolve().then(() => environment.shutdown?.()),
       ]);
       const shutdowns = [
+        updates?.settled(),
         versions?.stop(),
         ...sources.map(({ instance_id, source }) =>
           release(instance_id, () => source.shutdown?.()),

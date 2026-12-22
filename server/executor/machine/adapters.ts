@@ -15,7 +15,7 @@ import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { AccountSkillHome } from './skills/legacy_server_links.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
-import type { BackendLaunchGuard } from './runner/backend_launch_guard.ts';
+import type { BackendLaunchGuard, LaunchLease } from './runner/backend_launch_guard.ts';
 import { expand_executor_path } from './platform.ts';
 
 /** A driver this build can run on an executor machine, with its executor half loaded. */
@@ -63,7 +63,7 @@ export interface MachineAdapterHost {
   /** In BUILT_IN_DRIVERS order. Each lease advertises their kinds. */
   readonly drivers: readonly MachineDriver[];
   /** Refuses a backend this machine does not run. */
-  factory(start: ResolvedConversationStart): BackendChildFactory;
+  factory(start: ResolvedConversationStart, launch?: LaunchLease): BackendChildFactory;
   /** Refuses a backend this machine does not run, or one without a home. */
   native_skill_home(backend: string): AccountSkillHome;
 }
@@ -116,15 +116,19 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
     environment,
     executable_path: (name) => options.executable_path(name),
     drivers,
-    factory(start) {
+    factory(start, launch) {
       const driver = driver_of(start.backend_key);
       const host = driver.host;
+      const executable = host.executable;
+      launch?.select(executable);
       return driver.executor.child_factory({
         ...host,
+        executable,
         child_processes:
           options.backend_launch_guard?.launch_processes(
             driver.instance_id,
             host.child_processes,
+            launch,
           ) ?? host.child_processes,
       });
     },

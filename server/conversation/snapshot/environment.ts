@@ -1,3 +1,4 @@
+import { retain_release } from './releases.ts';
 import { local_command, machine_configuration } from '../../drivers/core/machine_configuration.ts';
 import { is_record } from '../../core/records.ts';
 /** Production machine I/O stays outside card and route policy. */
@@ -208,11 +209,16 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
   }
   async run(argv: readonly string[], options: ProbeCommandOptions): Promise<CommandOutcome> {
     require_production_io();
-    return this.commands.run(
-      argv,
-      { timeout_seconds: options.timeout_seconds, signal: options.signal },
-      driver_environment(this.environment, options.home),
-    );
+    const release = retain_release(argv[0] ?? '');
+    try {
+      return await this.commands.run(
+        argv,
+        { timeout_seconds: options.timeout_seconds, signal: options.signal },
+        driver_environment(this.environment, options.home),
+      );
+    } finally {
+      release();
+    }
   }
   async latest_released_version(
     package_name: string,

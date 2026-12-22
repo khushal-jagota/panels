@@ -97,7 +97,7 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           on_failure: (error) => {
             throw error;
           },
-          factory: () => () => {
+          factory: (_start, launch) => () => {
             const attempt = ++attempts;
             return {
               stop_outside_lock: false,
@@ -121,7 +121,7 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
                   throw new BackendInitializationTimeout('initialize');
                 const processes = new ChildProcesses();
                 vi.spyOn(processes, 'spawn').mockReturnValue(recovered_process);
-                guard.launch_processes('claude', processes).spawn('synthetic', [], {});
+                guard.launch_processes('claude', processes, launch).spawn('synthetic', [], {});
               },
               async stop() {
                 events.push(`stop${attempt}`);
@@ -185,12 +185,7 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           writing.resolve();
           await finish.promise;
         });
-        // Launches can still proceed until the update actually writes.
-        const release = await guard.begin_launch('claude', signal);
-        release();
-        expect(writing.settled).toBe(false);
-        recovered_process.emit('close', 0);
-        await writing.promise;
+        // A queued update blocks only this installation, including its aliases.
         const resumed = vi.fn();
         const blocked = guard.begin_launch('claude', signal).then((release) => {
           resumed();
@@ -198,9 +193,19 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
         });
         await guard.write_when_idle('other', signal, write);
         expect(resumed).not.toHaveBeenCalled();
+        expect(writing.settled).toBe(false);
+        recovered_process.emit('close', 0);
+        await writing.promise;
+        expect(resumed).not.toHaveBeenCalled();
         finish.resolve();
         await Promise.all([update, blocked]);
         expect(resumed).toHaveBeenCalledOnce();
+        const active = await guard.begin_launch('claude', signal);
+        const stale = guard.write_when_idle('claude', signal, write);
+        guard.register('claude', () => '/another/installation');
+        active();
+        await expect(stale).rejects.toThrow('installation changed');
+        expect(write).toHaveBeenCalledOnce();
       }
       await owner.stop({ deadline: performance.now() / 1000 + 2 });
       await owner.settled();

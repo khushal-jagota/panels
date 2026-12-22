@@ -27,17 +27,21 @@ that each driver's `runtime/status.ts` calls with its manifest recipe, identity 
 and catalog reader. A driver with a minimum protocol version can reuse the probe verdict.
 
 Production uses the machine catalog on the home and each joined machine.
-The machine watches the launcher, its target and the package manifest. File events and
+The machine watches the executable and package manifest directly for writes.
+Parent watches cover file replacement and switches of intermediate links. File events and
 new launches trigger a version check for one backend. A change sends an authenticated
 notice to the home. The home requests a fresh card through the normal relay and saves
 it for open pickers. A read that started before the change cannot satisfy that request.
 
-The machine selects the updater from the current installation. It reserves in-place
-writes against active child processes. A managed npm copy uses a fresh directory
-and a link switch after the version check. Only the machine reads administrator
+The machine selects the updater from the current installation. An in-place update
+holds new starts on that installation and its aliases until the last Worker exits
+and the update finishes. Cancel releases held starts before the write.
+A managed npm copy uses a fresh directory and a link switch after the version check.
+The machine removes old releases after the last launch or command releases them. Only the machine reads administrator
 commands. No request supplies an executable or arguments.
 
-Each HTTP operation supplies its cancellation signal to probes and update commands.
+The HTTP signal stops the request. The executor owns an admitted update.
+The installer timeout starts when the command starts, independent of the queue.
 `commands.ts` owns each detached command group. Abort, timeout, and shutdown kill
 that group and wait for its direct child's exit. Completion does not wait for a
 descendant to close inherited pipes. Server shutdown stops commands before record

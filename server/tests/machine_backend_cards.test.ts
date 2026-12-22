@@ -117,6 +117,14 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     const operations: string[] = [];
     let available = true;
     let sign_in_state = 'pending';
+    let queued = false;
+    const queue_entry = {
+      outcome: 'queued',
+      update_id: 'sample',
+      workers: 2,
+      detail: 'Update waiting for 2 Workers',
+      output_tail: '',
+    };
     const catalog_snapshot = vi.fn(async (_key: unknown, _options: unknown) => snapshot);
     const runtime: BackendHttpRuntime = {
       database: backend_database,
@@ -151,7 +159,21 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
             operations.push(request.operation);
             if (!available) throw new Error('machine absent');
             if (request.operation === 'capabilities')
-              return { can_sign_in: true, reports_allowance_usage: true };
+              return {
+                can_sign_in: true,
+                reports_allowance_usage: true,
+                ...(queued ? { update: queue_entry } : {}),
+              };
+            if (request.operation === 'update_backend') {
+              expect(request.allow_queue).toBe(true);
+              queued = true;
+              return queue_entry;
+            }
+            if (request.operation === 'cancel_update') {
+              expect(request.update_id).toBe('sample');
+              queued = false;
+              return { outcome: 'cancelled', detail: 'Cancelled', output_tail: '' };
+            }
             if (request.operation === 'refresh_usage') return JSON.parse(JSON.stringify(usage(23)));
             if (request.operation === 'sign_in_read') return { sign_in: { state: sign_in_state } };
             return { sign_in: null };
@@ -227,6 +249,22 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect(home_sign_in).not.toHaveBeenCalled();
       if (machine_id !== HOME_MACHINE_ID)
         expect(state.read_usage(key, HOME_MACHINE_ID)?.windows[0]?.used_percent).toBe(91);
+      const update = '/api/conversation/backends/codex/update';
+      const selection = '?machine_id=' + machine_id;
+      const count = catalog_snapshot.mock.calls.length;
+      expect((await app.inject({ method: 'POST', url: update + selection })).json()).toEqual(
+        queue_entry,
+      );
+      expect(
+        (await app.inject({ method: 'GET', url: update + '/sample' + selection })).json(),
+      ).toEqual(queue_entry);
+      expect(catalog_snapshot.mock.calls).toHaveLength(count);
+      const refreshed = (await app.inject({ method: 'GET', url: path + '&refresh=true' })).json();
+      expect(refreshed.backends[0].pending_update).toEqual(queue_entry);
+      const cancel = { method: 'DELETE', url: update + '/sample' + selection } as const;
+      expect((await app.inject(cancel)).json().outcome).toBe('cancelled');
+      expect((await app.inject(cancel)).statusCode).toBe(409);
+      expect(operations.filter((operation) => operation === 'cancel_update')).toHaveLength(1);
       available = false;
       const cached = (await app.inject({ method: 'GET', url: path })).json().backends[0];
       expect(cached.cached_usage.windows[0].used_percent).toBe(17);

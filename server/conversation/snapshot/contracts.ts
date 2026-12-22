@@ -59,7 +59,9 @@ export interface BackendCardRead {
   readonly refresh_failure: { readonly failed_at: Date; readonly reason: string } | null;
 }
 export interface BackendUpdateResult {
-  readonly outcome: 'succeeded' | 'unchanged' | 'failed';
+  readonly outcome: 'succeeded' | 'unchanged' | 'failed' | 'queued' | 'cancelled';
+  readonly update_id?: string;
+  readonly workers?: number;
   readonly detail: string;
   readonly output_tail: string;
 }

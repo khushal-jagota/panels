@@ -60,10 +60,29 @@ export class VersionWatch {
       files.add(pkg);
       files.add(join(pkg, 'package.json'));
     }
+    const event = (kind: string) => {
+      // A replacement can keep the same version. Move direct watches to the new
+      // inode even if the version comparison does not request another snapshot.
+      if (kind === 'rename' && this.paths.get(key) === watchers) {
+        this.observe(source, card, resolve);
+      }
+      this.schedule(key);
+    };
+    // kqueue can miss in-place writes when only the parent is watched. Watch the
+    // file inode too. Its parent still reports replacements and lets us reattach.
+    for (const file of [resolved, ...(pkg ? [join(pkg, 'package.json')] : [])]) {
+      try {
+        const watcher = watch(file, { persistent: false }, event);
+        watcher.on('error', () => watcher.close());
+        watchers.push(watcher);
+      } catch {
+        // The parent watch below covers a temporary removal.
+      }
+    }
     for (const file of files) {
       try {
-        const watcher = watch(dirname(file), { persistent: false }, (_, name) => {
-          if (!name || name === basename(file)) this.schedule(key);
+        const watcher = watch(dirname(file), { persistent: false }, (kind, name) => {
+          if (!name || name === basename(file)) event(kind);
         });
         watcher.on('error', () => watcher.close());
         watchers.push(watcher);

@@ -74,6 +74,7 @@ async function machine_cards(
   const controls = runtime.machine_backends?.(machine_id);
   return Promise.all(
     snapshots.map(async (snapshot) => {
+      let update;
       let capabilities = runtime.backend_state?.read_machine_capabilities(
         machine_id,
         snapshot.backend_key,
@@ -89,6 +90,7 @@ async function machine_cards(
           { backend_key: snapshot.backend_key, operation: 'capabilities' },
           { signal },
         );
+        if (value.update) update = decode_machine_update(value.update);
         capabilities = {
           can_sign_in: value.can_sign_in === true,
           reports_allowance_usage: value.reports_allowance_usage === true,
@@ -102,12 +104,15 @@ async function machine_cards(
         if (kept === false)
           throw new HttpError(409, 'The selected machine changed. Read its models again.');
       }
-      return snapshot_json(
-        snapshot,
-        runtime.backend_state,
-        { driver: runtime.driver_of(snapshot.backend_key), ...capabilities },
-        machine_id,
-      );
+      return {
+        ...(update ? { pending_update: update } : {}),
+        ...snapshot_json(
+          snapshot,
+          runtime.backend_state,
+          { driver: runtime.driver_of(snapshot.backend_key), ...capabilities },
+          machine_id,
+        ),
+      };
     }),
   );
 }
@@ -227,6 +232,7 @@ async function refresh_changed_provider(
   result: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (result.outcome === 'queued') return;
   const session = result.sign_in;
   const confirmed = object(session) && session.state === 'confirmed';
   if (request.operation === 'sign_out' || confirmed || request.operation === 'update_backend') {
@@ -480,12 +486,45 @@ export function createBackendRoutes(
           await remote_action(
             runtime,
             machine_id,
-            { backend_key: key, operation: 'update_backend' },
+            { backend_key: key, operation: 'update_backend', allow_queue: true },
             signal_of(request),
           ),
         );
       return runtime.backend_snapshots.update_backend(key, { signal: signal_of(request) });
     });
+    for (const method of ['GET', 'DELETE'] as const) {
+      app.route({
+        method,
+        url: '/backends/:backend_key/update/:update_id',
+        async handler(request) {
+          const { backend_key, update_id } = request.params as {
+            backend_key: string;
+            update_id: string;
+          };
+          const key = backend(runtime, { backend_key });
+          const machine_id = selected_machine(runtime, request.query);
+          const signal = signal_of(request);
+          // Only a peer that reported this exact queue entry accepts the new operation.
+          const state = await remote_action(
+            runtime,
+            machine_id,
+            { operation: 'capabilities', backend_key: key, update_id },
+            signal,
+          );
+          if (!state.update) throw new HttpError(409, 'This update is no longer on the machine.');
+          const current = decode_machine_update(state.update);
+          if (method === 'GET' || current.outcome !== 'queued' || !current.workers) return current;
+          return decode_machine_update(
+            await remote_action(
+              runtime,
+              machine_id,
+              { operation: 'cancel_update', backend_key: key, update_id },
+              signal,
+            ),
+          );
+        },
+      });
+    }
     app.post('/backends/:backend_key/sign-in', async (request) => {
       const machine_id = selected_machine(runtime, request.query);
       if (runtime.machine_backends !== undefined)

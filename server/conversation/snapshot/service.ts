@@ -19,7 +19,6 @@ import { parse_version } from './logic/versions.ts';
 import {
   MACHINE_CATALOG_BACKSTOP_SECONDS,
   UPDATE_COMMAND_TIMEOUT_SECONDS,
-  UPDATE_IDLE_WAIT_MS,
   UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS,
   VERSION_PROBE_TIMEOUT_SECONDS,
 } from './configuration.ts';
@@ -224,8 +223,6 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       };
       const command = local ?? advisory.update_command;
       const run = () => environment.run(command, run_options);
-      const wait = AbortSignal.timeout(UPDATE_IDLE_WAIT_MS);
-      const wait_signal = options.signal ? AbortSignal.any([options.signal, wait]) : wait;
       let result: CommandOutcome;
       try {
         if (action && 'pkg' in action) {
@@ -238,17 +235,14 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
             run_options,
           );
         } else if (this.options.write_when_idle && !updates_beside_active_files(advisory)) {
-          result = await this.options.write_when_idle(backend_key, wait_signal, run);
+          result = await this.options.write_when_idle(
+            backend_key,
+            options.signal ?? new AbortController().signal,
+            run,
+          );
         } else result = await run();
       } catch (error) {
         options.signal?.throwIfAborted();
-        if (wait.aborted && error === wait.reason)
-          return {
-            outcome: 'failed',
-            detail:
-              'This installation is busy. No files changed. Try again after active conversations exit.',
-            output_tail: '',
-          };
         result = {
           exit_code: -1,
           standard_output: '',

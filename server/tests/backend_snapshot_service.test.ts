@@ -1,3 +1,6 @@
+import { BackendLaunchGuard } from '../executor/machine/runner/backend_launch_guard.ts';
+import { BackendUpdates } from '../executor/machine/catalog/backend_updates.ts';
+import { run_backend_request } from '../executor/backend_controls.ts';
 import { VersionWatch } from '../executor/machine/catalog/version_watch.ts';
 import { with_previous_catalog } from '../conversation/snapshot/logic/catalog.ts';
 /** Snapshot service ordering does not need a provider process or an HTTP host. */
@@ -5,6 +8,7 @@ import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { expect, test, vi } from 'vitest';
 import {
   mkdirSync,
+  linkSync,
   mkdtempSync,
   realpathSync,
   renameSync,
@@ -357,7 +361,11 @@ test('an update uses only its recording environment and distinguishes changed, u
   const environment = machine();
   let version = '1.0.0';
   const options: StatusProbeContext[] = [];
+  const guard = new BackendLaunchGuard();
+  const changed = vi.fn(async () => {});
+  const updates = new BackendUpdates(guard, changed);
   const service = new BackendSnapshotService({
+    write_when_idle: updates.write_when_idle.bind(updates),
     environment,
     sources: sources_of(async (_backend, option) => {
       options.push(option);
@@ -392,6 +400,43 @@ test('an update uses only its recording environment and distinguishes changed, u
   });
   expect(service.retained(parse_backend_instance_id('codex'))?.version).toBe('3.0.0');
   expect(environment.calls).toEqual(Array.from({ length: 3 }, () => ['synthetic-cli', 'update']));
+  const signal = AbortSignal.timeout(5000);
+  const control = (
+    operation: 'update_backend' | 'capabilities' | 'cancel_update',
+    update_id?: string,
+  ) =>
+    run_backend_request(
+      { operation, backend_key: 'codex', allow_queue: true, update_id },
+      undefined,
+      { signal, updates, snapshots: service },
+    );
+  const first = await guard.begin_launch('codex', signal);
+  const second = await guard.begin_launch('codex', signal);
+  const queued = await control('update_backend');
+  expect(queued).toMatchObject({ outcome: 'queued', workers: 2 });
+  const held = guard.begin_launch('codex', signal);
+  first();
+  expect(await control('capabilities')).toMatchObject({ update: { workers: 1 } });
+  expect(await control('cancel_update', String(queued.update_id))).toMatchObject({
+    outcome: 'cancelled',
+  });
+  const resumed = await held;
+  await updates.settled();
+  expect(environment.calls).toHaveLength(3);
+  resumed();
+  const next = await control('update_backend');
+  expect(next).toMatchObject({ outcome: 'queued', workers: 1 });
+  expect(await control('update_backend')).toEqual(next);
+  expect(await control('cancel_update', String(queued.update_id))).toMatchObject({
+    error: { status: 409 },
+  });
+  second();
+  await updates.settled();
+  expect(environment.calls).toHaveLength(4);
+  expect(changed).toHaveBeenCalledOnce();
+  expect(await control('capabilities', String(next.update_id))).toMatchObject({
+    update: { outcome: 'failed' },
+  });
   expect(options.every((option) => option.refresh && option.discover_update_advisory)).toBe(true);
 });
 // Distinct gap: successful route comparisons cannot prove cleanup after catalog failure.
@@ -1122,7 +1167,12 @@ test('machine catalogs notice account changes and same-timestamp upgrades before
     environment.commands.length = 0;
     version = '2.0.0';
     environment.outcomes.set(JSON.stringify([path, '--version']), recorded(version));
-    write('new');
+    // A write via another hard link does not touch the watched directory entry.
+    // Only the file watch can see this change.
+    const alias = join(folder, 'second/alias');
+    linkSync(realpathSync(path), alias);
+    writeFileSync(alias, 'new');
+    utimesSync(alias, 1000, 1000);
     await vi.waitFor(
       () => expect(service.retained(codex)?.available_models[0]?.model_id).toBe('choice-2.0.0'),
       { timeout: 4000 },

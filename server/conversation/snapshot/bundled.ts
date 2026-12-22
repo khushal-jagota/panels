@@ -1,4 +1,5 @@
 /** A release is immutable. Each upgrade gets its own npm prefix in the machine account. */
+import { prune_releases } from './releases.ts';
 import { join, basename } from 'node:path';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile, readFile } from 'node:fs/promises';
 import { local_action, type BackendUpdateAdvisory } from './contracts.ts';
@@ -83,5 +84,9 @@ export async function install_bundled(
       await rm(link, { force: true });
       await rm(prefix, { recursive: true, force: true });
     }
+    if (published || managed)
+      await prune_releases(root).catch(() =>
+        console.warn('Could not check previous backend releases.'),
+      );
   }
 }
