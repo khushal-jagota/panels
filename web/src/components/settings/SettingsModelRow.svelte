@@ -21,7 +21,6 @@
   let original: EmployeeConfigurationSnapshot;
   const editor = createEmployeeConfigurationEditor(() => saved, async (next) => {
     saved = await onSave(next, original);
-    original = saved;
     return saved;
   });
   const failure = "Could not save. Regular Staff did not change the model.";
