@@ -10,7 +10,7 @@ After the server and Playwright dependencies are installed, check discovery from
 
 ## Running
 
-The `browser` job in `.github/workflows/typescript-backend.yml` runs these tests on its schedule and on manual runs. Run them on hosted CI, not on the VPS. To run them on a development machine:
+The `browser` job in `.github/workflows/typescript-backend.yml` runs these tests on each merge into `staging`, on its schedule and on manual runs. It does not run on pull requests. Run them on hosted CI, not on the VPS. To run them on a development machine:
 
 ```sh
 npm ci --prefix server

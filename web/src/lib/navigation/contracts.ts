@@ -357,7 +357,7 @@ export interface ReplayPage {
   has_more: boolean;
 }
 
-export type ViewSection = "rail_parents" | "rail_tickets" | "children" | "settled" | "unread";
+export type ViewSection = "rail_parents" | "rail_tickets" | "active_tickets" | "children" | "settled" | "unread";
 
 export type ViewGroup = "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
 
@@ -367,7 +367,7 @@ export interface ViewOwner {
 }
 
 export interface ViewWindowRequest {
-  section: "rail_parents" | "rail_tickets" | "children" | "settled" | "unread";
+  section: "rail_parents" | "rail_tickets" | "active_tickets" | "children" | "settled" | "unread";
   owner: ViewOwner | null;
   group: "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
   child_filter: "all" | "active" | "backlogged" | "done";

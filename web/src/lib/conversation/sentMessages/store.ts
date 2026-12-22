@@ -11,6 +11,7 @@ import { randomClientId } from "../../clientIdentity";
 import { completeMessage, messageUploads, type MessagePart } from "./parts";
 import type { SentMessage, SentMessageFate } from "./fate";
 import type { RunSelection } from "../composer";
+import type { VoiceRecording } from "../voiceCapture";
 
 const LEDGER_PREFIX = "panels.sent-messages.";
 /** Review drafts keep their attachments in this store too, under their own keys. */
@@ -330,4 +331,47 @@ export async function readDraftPieces(key: string): Promise<SentMessagePiece[]> 
   const [first] = await readStored(DRAFT_PREFIX + key);
   const content = (first as { content?: unknown } | undefined)?.content;
   return Array.isArray(content) ? content.flatMap(piece => { const read = sentMessagePieceFrom(piece); return read ? [read] : []; }) : [];
+}
+
+// --- Voice recordings that wait for their words ----------------------------------------------
+
+const voiceKey = (draftKey: string) => `${DRAFT_PREFIX}voice:${draftKey}`;
+
+/** Only one tab shows a recording. A duplicated tab copies the pointer, and it waits here until
+ *  the tab that recorded has gone. */
+function holdInThisTab(storeKey: string): Promise<void> {
+  if (typeof navigator === "undefined" || !navigator.locks) return Promise.resolve();
+  return new Promise(held => {
+    void navigator.locks.request(storeKey, () => { held(); return new Promise<never>(() => {}); }).catch(() => held());
+  });
+}
+
+/** Keep a draft's recording for this tab. The answer says whether it held. */
+export async function saveVoiceRecording(draftKey: string, recording: VoiceRecording): Promise<boolean> {
+  const storeKey = `voice:${draftKey}:${randomClientId()}`;
+  try {
+    void holdInThisTab(storeKey);
+    await fileStore.write(storeKey, recording);
+    const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: [] };
+    window.sessionStorage.setItem(voiceKey(draftKey), JSON.stringify(pointer));
+    return true;
+  } catch {
+    await fileStore.remove(storeKey).catch(() => undefined);
+    return false;
+  }
+}
+
+export async function forgetVoiceRecording(draftKey: string): Promise<void> {
+  const pointer = pointerFrom(readSession(voiceKey(draftKey)));
+  if (!pointer) return;
+  window.sessionStorage.removeItem(voiceKey(draftKey));
+  await fileStore.remove(pointer.store_key).catch(() => undefined);
+}
+
+/** The recording that a reload of this tab left behind. */
+export async function recallVoiceRecording(draftKey: string): Promise<VoiceRecording | null> {
+  const pointer = pointerFrom(readSession(voiceKey(draftKey)));
+  if (!pointer) return null;
+  await holdInThisTab(pointer.store_key);
+  return await fileStore.read(pointer.store_key).catch(() => null) as VoiceRecording | undefined ?? null;
 }

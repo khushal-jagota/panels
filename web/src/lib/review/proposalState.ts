@@ -9,8 +9,12 @@ export function proposalContentIdentity(
   return JSON.stringify([proposal.field, proposal.created_at, proposal.proposed_by, proposal.body]);
 }
 
+export function proposalNoteKey(ticketId: string, proposal: PendingTicketProposal): string {
+  return `proposal:${ticketId}:${proposalContentIdentity(proposal)}`;
+}
+
 export function proposalNote(ticketId: string, proposal: PendingTicketProposal) {
-  return textDraft(`proposal:${ticketId}:${proposalContentIdentity(proposal)}`);
+  return textDraft(proposalNoteKey(ticketId, proposal));
 }
 
 export function buildProposalApproveDecision(input: {

@@ -4,7 +4,7 @@ import { installMiddleware } from '../core/http/middleware.ts';
 import { WriteAdmission } from '../environments/write_admission.ts';
 import { createDemoExposure } from '../demo/exposure.ts';
 import Fastify from 'fastify';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
   accept,
   advance,
@@ -605,8 +605,9 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
       window(parent, 'children', 'blocked'),
       window(parent, 'rail_tickets', 'assigned'),
       window(parent, 'rail_tickets', 'all'),
+      { ...window(chief, 'active_tickets', 'all'), owner: null, limit: 0 },
     ];
-    const memberships = async () => {
+    const content = async () => {
       const request = encodeURIComponent(
         JSON.stringify({
           projection_version: 8,
@@ -619,12 +620,17 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
       );
       const response = await f.app.inject(`/api/navigation/view/snapshot?view=${request}`);
       expect(response.statusCode).toBe(200);
-      return (response.json() as CurrentViewSnapshot).content.windows;
+      return (response.json() as CurrentViewSnapshot).content;
     };
+    const memberships = async () => (await content()).windows;
     const reactionRow = { total: 1, members: [{ kind: 'ticket', id: reaction.id }] };
     const empty = { total: 0, members: [] };
     const before = await memberships();
-    expect(before.slice(2)).toMatchObject([empty, reactionRow, empty, empty]);
+    const listed = (...ids: string[]) => ({
+      total: ids.length,
+      members: ids.sort().map((id) => ({ kind: 'ticket', id })),
+    });
+    expect(before.slice(2)).toMatchObject([empty, reactionRow, empty, empty, listed(blocker.id)]);
     expect(before[0].total).toBe(1);
     expect(before[0].members).not.toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(before[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
@@ -642,7 +648,13 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     expect(flag(reaction.id, 'awaiting_reply')).toBe(1);
     advance(f.database, blocker);
     const after = await memberships();
-    expect(after.slice(2)).toMatchObject([reactionRow, empty, reactionRow, reactionRow]);
+    expect(after.slice(2)).toMatchObject([
+      reactionRow,
+      empty,
+      reactionRow,
+      reactionRow,
+      listed(blocked.id, reaction.id),
+    ]);
     expect(after[0].total).toBe(1);
     expect(after[0].members).toContainEqual({ kind: 'ticket', id: blocked.id });
     expect(after[1].members).toContainEqual({ kind: 'ticket', id: blocked.id });
@@ -656,6 +668,54 @@ test('a blocker holds proposals, messages and assignments until it is done', asy
     });
     expect(flag(blocked.id, 'awaiting_approval')).toBe(1);
     expect(flag(reaction.id, 'assigned')).toBe(1);
+
+    // The server sorts a list only when the change names its section.
+    const revision = () =>
+      f.database.read((sql) =>
+        sql.get<{ revision: number }>('SELECT revision FROM navigation_view_meta')!,
+      ).revision;
+    const turn = async (sequence: number, running: boolean) => {
+      const from = revision();
+      if (running) f.running.add('react');
+      else f.running.delete('react');
+      f.database.write((tx) =>
+        tx.run("INSERT INTO conversation_events VALUES('react',?,'agent_message','{}',11)", [
+          sequence,
+        ]),
+      );
+      const changes = f.database.read((sql) =>
+        sql.all<{ footprint: string }>(
+          'SELECT footprint FROM navigation_view_changes WHERE revision>?',
+          [from],
+        ),
+      );
+      expect(changes).not.toEqual([]);
+      expect(changes.filter(({ footprint }) => footprint.includes('rail_tickets'))).toEqual([]);
+      const row = (await content()).records.find(
+        (record) => record.kind === 'conversation' && record.id === 'react',
+      );
+      return (row?.value as { attention: { current: { signal: { working: boolean } } } }).attention
+        .current.signal.working;
+    };
+    expect(await turn(2, true)).toBe(true);
+    expect(await turn(3, false)).toBe(false);
+
+    const store = (manager_kind: string) =>
+      f.database.write((tx) =>
+        tx.run(
+          "UPDATE navigation_records SET value=json_set(value,'$.manager_kind',?) WHERE kind='ticket' AND id=?",
+          [manager_kind, blocked.id],
+        ),
+      );
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const pages = windows.splice(0, windows.length - 1);
+    store('manager');
+    for (const _read of [1, 2])
+      expect((await memberships()).at(-1)).toMatchObject(listed(reaction.id));
+    expect(log.mock.calls).toEqual([[expect.stringContaining(blocked.id)]]);
+    log.mockRestore();
+    store('chief');
+    windows.unshift(...pages);
 
     const queue = f.database.read(read_review_queue);
     if (!queue.available) throw new Error('Review unavailable');
