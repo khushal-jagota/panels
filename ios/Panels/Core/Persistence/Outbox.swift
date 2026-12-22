@@ -58,6 +58,11 @@ import os
     func work(_ server: String, id: String) -> PendingWork? { try? store.outgoing.work(server: server, id: id) }
     func reviewSummaries(_ server: String) -> [OutgoingStore.Summary] { (try? store.outgoing.reviewSummaries(server: server)) ?? [] }
 
+    /// Messages that go by themselves. One that needs a tap does not count.
+    func waitingMessages(_ server: String) -> Int {
+        ((try? store.outgoing.allSummaries(server: server)) ?? []).count { $0.kind == "message" && $0.state == "waiting" }
+    }
+
     // MARK: Saving
 
     func save(_ work: PendingWork, server: String) throws { try store.outgoing.save(work, server: server) }
