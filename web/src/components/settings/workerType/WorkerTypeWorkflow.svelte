@@ -212,7 +212,7 @@
       </div>
     {/each}
   </div>
-  <ProposalBar bind:this={bar} {talk} hasProposal={proposalStage !== null} hasShapes={proposalStage !== null && htmlOf(editor.proposal) === null} settled={() => boxMoved}
+  <ProposalBar bind:this={bar} {saves} {talk} stage={proposalStage} hasShapes={proposalStage !== null && htmlOf(editor.proposal) === null} settled={() => boxMoved}
     cardBox={() => part?.box() ?? null} onadd={(kind) => part?.openNew(editor.add(kind))} ontake={(event, kind) => part?.takeShape(event, kind)} onundo={undoProposal} />
   </div>
 </div>

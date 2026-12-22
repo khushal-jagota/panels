@@ -78,23 +78,23 @@
 <div class="popover-panel details" popover="manual" role="dialog" tabindex="-1" aria-label={`Details of ${part.label}`} data-part-details={path}
   bind:this={panel} onkeydown={key} onfocusout={leave} {@attach floatingPanel(trigger, "bottom")}>
   <div class="head">
-    <input class="field name" type="text" aria-label="Name" placeholder="Name" autocomplete="off" value={now.label} bind:this={name} oninput={(event) => editor.put({ label: typed(event) })} />
+    <input class="part-field name" type="text" aria-label="Name" placeholder="Name" autocomplete="off" value={now.label} bind:this={name} oninput={(event) => editor.put({ label: typed(event) })} />
     <span>{KIND_NAMES[part.kind]}</span>
   </div>
   <textarea class="words" rows="2" aria-label="What the Worker must write here" placeholder="What must the Worker write here?" value={now.guidance as string} bind:this={guidance} oninput={(event) => editor.put({ guidance: typed(event) })}></textarea>
   {#if part.kind === "text"}
-    <div class="set"><span>Limit</span><div><input class="field number" inputmode="numeric" aria-label="Limit in characters" placeholder="None" value={now.max_characters ?? ""} oninput={(event) => editor.put({ max_characters: count(event) })} /><i>characters</i></div></div>
+    <div class="set"><span>Limit</span><div><input class="part-field number" inputmode="numeric" aria-label="Limit in characters" placeholder="None" value={now.max_characters ?? ""} oninput={(event) => editor.put({ max_characters: count(event) })} /><i>characters</i></div></div>
   {:else if part.kind === "number"}
-    <div class="set"><span>Unit</span><div><input class="field fill" type="text" aria-label="Unit" placeholder="None" autocomplete="off" value={now.unit ?? ""} oninput={(event) => editor.put({ unit: typed(event) })} /></div></div>
+    <div class="set"><span>Unit</span><div><input class="part-field fill" type="text" aria-label="Unit" placeholder="None" autocomplete="off" value={now.unit ?? ""} oninput={(event) => editor.put({ unit: typed(event) })} /></div></div>
   {:else if part.kind === "images" || part.kind === "items"}
     <div class="set"><span>How many</span><div>
-      <input class="field number" inputmode="numeric" aria-label="At least" placeholder="0" value={now.min ?? ""} oninput={(event) => editor.put({ min: count(event) })} /><i>to</i>
-      <input class="field number" inputmode="numeric" aria-label="At most" placeholder="Any" value={now.max ?? ""} oninput={(event) => editor.put({ max: count(event) })} />
+      <input class="part-field number" inputmode="numeric" aria-label="At least" placeholder="0" value={now.min ?? ""} oninput={(event) => editor.put({ min: count(event) })} /><i>to</i>
+      <input class="part-field number" inputmode="numeric" aria-label="At most" placeholder="Any" value={now.max ?? ""} oninput={(event) => editor.put({ max: count(event) })} />
     </div></div>
   {:else if listKey}
     <div class="set set--list"><span>{listKey === "options" ? "Answers" : "Columns"}</span><div>
       {#each list as word, at}
-        <input class="field fill" type="text" data-list-name={at} aria-label={listKey === "options" ? "Answer" : "Column"} placeholder={listKey === "options" ? "Answer" : "Column"} autocomplete="off" value={word}
+        <input class="part-field fill" type="text" data-list-name={at} aria-label={listKey === "options" ? "Answer" : "Column"} placeholder={listKey === "options" ? "Answer" : "Column"} autocomplete="off" value={word}
           oninput={(event) => editor.put({ [listKey]: list.map((other, index) => (index === at ? typed(event) : other)) })} />
       {/each}
       <Button variant="ghost" class="details-add" aria-label={listKey === "options" ? "Add an answer" : "Add a column"} onclick={() => void putList([...list, ""], list.length)}>
@@ -116,10 +116,10 @@
   @media (max-width: 720px) { .details { border:0; border-radius:var(--radius-lg); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); } }
   .head { display:flex; align-items:center; gap:var(--space-2); margin-bottom:6px; }
   .head span { padding-right:4px; color:var(--tone-tertiary); font-size:var(--type-small); }
-  .field { min-width:0; height:28px; margin:0; padding:0 8px; border:0; border-radius:6px; outline:0; background:none; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-small); caret-color:var(--accent-bright); transition:background-color var(--motion-fast) var(--motion-ease); }
-  @media (hover:hover) { .field:hover { background:var(--state-step); } }
-  .field:focus { box-shadow:inset 0 0 0 var(--border-hairline) var(--border-hover); }
-  .field::placeholder, .words::placeholder { color:var(--tone-tertiary); }
+  .part-field { min-width:0; height:28px; margin:0; padding:0 8px; border:0; border-radius:6px; outline:0; background:none; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-small); caret-color:var(--accent-bright); transition:background-color var(--motion-fast) var(--motion-ease); }
+  @media (hover:hover) { .part-field:hover { background:var(--state-step); } }
+  .part-field:focus { box-shadow:inset 0 0 0 var(--border-hairline) var(--border-hover); }
+  .part-field::placeholder, .words::placeholder { color:var(--tone-tertiary); }
   .name { flex:1; font-size:var(--type-body); font-weight:var(--weight-needs-you); }
   .number { width:56px; background:var(--state-step); text-align:center; font-variant-numeric:tabular-nums; }
   .fill { field-sizing:content; min-width:44px; max-width:150px; background:var(--state-step); }
@@ -138,5 +138,5 @@
   .end :global(.details-remove:not(:disabled)) { color:var(--accent-error); }
   .set :global(.details-add) { width:28px; height:28px; padding:0; }
   .set :global(.details-add svg) { width:16px; height:16px; }
-  @media (max-width: 720px) { .field, .words { font-size:var(--type-input); } }
+  @media (max-width: 720px) { .part-field, .words { font-size:var(--type-input); } }
 </style>

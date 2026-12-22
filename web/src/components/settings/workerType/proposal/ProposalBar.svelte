@@ -6,19 +6,22 @@
   import { fold } from "../../../../lib/motion/fold";
   import { MAKE_ROOM_MS } from "../../../../lib/motion/timings";
   import { KIND_NAMES, type PartKind } from "../../../../lib/settings/proposalShapes";
+  import { proposalNote, type WorkflowSaves } from "../../../../lib/settings/workflowSaves.svelte";
   import type { ProposalTalk, TalkLine } from "../../../../lib/settings/proposalTalk.svelte";
   import { workspaceAddress } from "../../../../lib/workspaceAddress";
   import FeltAvatar from "../../../avatars/FeltAvatar.svelte";
   import Button from "../../../Button.svelte";
   import DraftComposer from "../../../conversation/DraftComposer.svelte";
+  import NotSaved from "../NotSaved.svelte";
   import ShapeDrawing from "./ShapeDrawing.svelte";
 
   /* The shapes and the message to The Boss. They belong to the page and not to one stage, so they
      stand still while the stages change above them. */
-  let { talk, hasProposal, hasShapes, cardBox, settled, onadd, ontake, onundo }: {
+  let { saves, stage, talk, hasShapes, cardBox, settled, onadd, ontake, onundo }: {
+    saves: WorkflowSaves;
+    /** The open stage, when it has a proposal. */
+    stage: string | null;
     talk: ProposalTalk;
-    /** The open stage has a card. */
-    hasProposal: boolean;
     /** A card with its own HTML has no shapes. */
     hasShapes: boolean;
     cardBox: () => DOMRect | null;
@@ -49,7 +52,7 @@
 
   function look(): void {
     if (!bar || !hasRoom) return;
-    const card = hasProposal ? cardBox() : null;
+    const card = stage !== null ? cardBox() : null;
     const end = Math.min(window.innerHeight, scroller.getBoundingClientRect().bottom) - bar.offsetHeight;
     stuck = card !== null && card.bottom > end + 4;
     const isAway = card === null || (card.top > end - (away ? ARRIVE_PX : LEAVE_PX) && !bar.contains(document.activeElement));
@@ -62,7 +65,7 @@
   /** The room opens and closes after the stage above took its height. */
   let turn = 0;
   $effect(() => {
-    const wanted = hasProposal;
+    const wanted = stage !== null;
     untrack(() => void changeRoom(wanted));
   });
   async function changeRoom(wanted: boolean): Promise<void> {
@@ -123,10 +126,12 @@
 
 <div class="bar" class:bar--none={!hasRoom} data-proposal-bar data-stuck={stuck && !away ? "" : undefined} data-away={away ? "" : undefined} inert={away} role="group" aria-label="Change the proposal" bind:this={bar}>
   <div bind:this={content}>
+    <!-- A card can be longer than the window, so what did not save shows here and not under it. -->
+    {#if stage !== null}{#key stage}<NotSaved {saves} edit={saves.proposalProblem(stage)} note={saves.notes.get(proposalNote(stage))} head />{/key}{/if}
     <div class="shapes-fold" inert={!hasShapes} use:fold={{ open: hasShapes }}>
       <div class="shapes">
         {#each KINDS as kind (kind)}
-          <button type="button" class="shape" data-shape={kind} aria-label={`Add ${KIND_NAMES[kind]}`} onclick={() => onadd(kind)} onpointerdown={(event) => ontake(event, kind)}>
+          <button type="button" class="proposal-shape" data-shape={kind} aria-label={`Add ${KIND_NAMES[kind]}`} onclick={() => onadd(kind)} onpointerdown={(event) => ontake(event, kind)}>
             <ShapeDrawing {kind} /><span>{KIND_NAMES[kind]}</span>
           </button>
         {/each}
@@ -182,12 +187,15 @@
   .bar[data-away] { pointer-events:none; }
   .bar[data-away]::before, .bar[data-away]::after { opacity:0; transition-delay:var(--timing-make-room); }
   .shapes-fold, .talk { overflow:hidden; }
-  .shapes { display:grid; grid-template-columns:repeat(8, 1fr); margin:0 -6px; }
-  .shape { display:grid; justify-items:center; gap:2px; min-width:0; padding:10px 0 7px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); font-family:var(--font-ui); font-size:var(--type-small); cursor:grab; touch-action:pan-x pan-y; transition:background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); --focus-offset:calc(-1 * var(--focus-width)); }
-  .shape :global(svg) { width:50px; height:28px; transition:transform var(--motion-base) var(--motion-ease); }
-  .shape :global(svg text) { font-family:var(--font-ui); }
-  @media (hover:hover) { .shape:hover { background:var(--wash-selected); color:var(--tone-strong); } .shape:hover :global(svg) { transform:translateY(-2px); } }
-  .shape:active { cursor:grabbing; }
+  /* A shape rises under the pointer, and its edge must not be cut. */
+  .shapes-fold { margin:-2px -8px -4px; }
+  .shapes { display:grid; grid-template-columns:repeat(8, 1fr); padding:2px 2px 4px; }
+  .proposal-shape { position:relative; display:grid; justify-items:center; gap:2px; min-width:0; padding:10px 0 7px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-secondary); font-family:var(--font-ui); font-size:var(--type-small); cursor:grab; touch-action:pan-x pan-y; transition:background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease); --focus-offset:calc(-1 * var(--focus-width)); }
+  .proposal-shape :global(svg) { width:50px; height:28px; transition:transform var(--motion-base) var(--motion-ease); }
+  .proposal-shape :global(svg text) { font-family:var(--font-ui); }
+  @media (hover:hover) { .proposal-shape:hover :global(svg) { transform:translateY(-2px); } }
+  @media (hover:hover) and (max-width:720px) { .proposal-shape:hover { background:var(--wash-selected); color:var(--tone-strong); } }
+  .proposal-shape:active { cursor:grabbing; }
   .field { margin-top:6px; }
 
   .line { display:flex; flex-wrap:wrap; align-items:center; gap:2px var(--space-2); min-height:28px; padding:2px 14px 6px; color:var(--tone-secondary); font-size:var(--type-row); line-height:20px; }
@@ -199,15 +207,15 @@
   .line--failed .words { flex-basis:100%; }
   .line :global(.button) { height:26px; padding:0 7px; font-size:var(--type-small); }
   .line :global(.button:last-child) { margin-right:-7px; }
-  .spinner { flex:none; box-sizing:border-box; width:13px; height:13px; border:1.5px solid var(--border-hover); border-top-color:var(--tone-primary); border-radius:50%; animation:talk-turn 0.8s linear infinite; }
-  @keyframes talk-turn { to { transform:rotate(1turn); } }
+  .spinner { flex:none; box-sizing:border-box; width:13px; height:13px; border:1.5px solid var(--border-hover); border-top-color:var(--tone-primary); border-radius:50%; animation:panels-spin var(--motion-loop-spin) linear infinite; }
   .answer { display:flex; align-items:flex-start; gap:var(--space-2); padding:0 0 8px 8px; color:var(--tone-primary); font-size:var(--type-row); line-height:20px; }
   .answer p { flex:1; min-width:0; margin:2px 0; text-wrap:pretty; overflow-wrap:anywhere; }
   .answer :global(.button) { height:24px; }
   .error { margin:0; padding:2px 14px 8px; color:var(--accent-error); font-size:var(--type-small); }
   @media (max-width: 720px) {
-    .shapes { display:flex; overflow-x:auto; margin-inline:-16px; padding:0 12px; scrollbar-width:none; }
-    .shape { flex:none; width:72px; }
+    .shapes-fold { margin-inline:-16px; }
+    .shapes { display:flex; overflow-x:auto; padding-inline:12px; scrollbar-width:none; }
+    .proposal-shape { flex:none; width:72px; }
   }
   @media (prefers-reduced-motion: reduce) { .spinner { animation:none; } .bar[data-away]::before, .bar[data-away]::after { transition-delay:0s; } }
 </style>

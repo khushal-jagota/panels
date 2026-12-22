@@ -12,11 +12,10 @@
   import { htmlOf } from "../../../../lib/settings/proposalEdits";
   import type { PartKind } from "../../../../lib/settings/proposalShapes";
   import { proposalOf, stageOf } from "../../../../lib/settings/workflowEdits";
-  import { proposalNote, type WorkflowSaves } from "../../../../lib/settings/workflowSaves.svelte";
+  import type { WorkflowSaves } from "../../../../lib/settings/workflowSaves.svelte";
   import Button from "../../../Button.svelte";
   import MarkdownBlock from "../../../MarkdownBlock.svelte";
   import ProposalCard from "../../../proposalCard/ProposalCard.svelte";
-  import NotSaved from "../NotSaved.svelte";
   import PartDetails from "./PartDetails.svelte";
 
   /* The proposal of a stage: the card that Review shows, with an example in it. A person presses
@@ -257,7 +256,6 @@
     {:else if html !== null}{#key card}<ProposalCard {card} />{/key}
     {:else}<ProposalCard {card} editing />{/if}
   </div>
-  <NotSaved {saves} edit={saves.proposalProblem(stage)} note={saves.notes.get(proposalNote(stage))} />
 </section>
 {#if editor.details}{#key editor.details}<PartDetails {editor} details={editor.details} {trigger} onclose={closeDetails} />{/key}{/if}
 
@@ -269,7 +267,7 @@
   .prose { color:var(--tone-primary); font-size:var(--type-body); line-height:var(--leading-body); }
 
   /* The fill of a part is the hover of Panels, one step stronger. It takes no room. */
-  .paper :global([data-path]) { position:relative; isolation:isolate; outline-offset:8px; cursor:grab; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
+  .paper :global([data-path]) { position:relative; isolation:isolate; border-radius:var(--radius-md); --focus-offset:8px; cursor:grab; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
   .paper :global([data-path]:active) { cursor:grabbing; }
   .paper :global([data-path]::before), .paper :global([data-path]::after) { content:""; position:absolute; z-index:-1; inset:-8px -11px; border-radius:var(--radius-md); pointer-events:none; }
   .paper :global([data-path]::before) { transition:background-color var(--motion-fast) var(--motion-ease); }
