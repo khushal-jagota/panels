@@ -6,21 +6,14 @@ struct TicketWorkerSetup: View {
     let refresh: () async -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    private var backends: [TicketBackend] { loaded ? catalog.value?.pickerChoices() ?? [] : [] }
-    @State private var choice: ModelChoice
+    private var backends: [TicketBackend] { read.loaded ? catalog.value?.pickerChoices() ?? [] : [] }
+    @State private var choice = ModelChoice()
     @State private var action = SheetAction()
-    @State private var loaded = false
-    @State private var openingReadFailed = false
-    /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
-    private var shownError: String? { loaded && (openingReadFailed || catalog.value == nil) ? catalog.failure?.message : nil }
+    @State private var read = ModelListRead()
     private var selected: TicketBackend? { backends.first { $0.id == choice.backend } }
     private var efforts: [String] { choice.efforts(in: selected) }
     private var canSave: Bool { choice.picked(in: selected) != nil }
 
-    init(ticket: TicketDetail, refresh: @escaping () async -> Void) {
-        self.ticket = ticket; self.refresh = refresh
-        _choice = State(initialValue: Self.saved(ticket))
-    }
     // An effort-only edit must preserve the original ID or inherited default.
     private var savedModel: String? {
         if choice.backend == ticket.employeeBackend, selected?.keeps(ticket.employeeLaunchModel, picked: choice.model) == true {
@@ -29,11 +22,8 @@ struct TicketWorkerSetup: View {
         return choice.model
     }
 
-    private static func saved(_ ticket: TicketDetail) -> ModelChoice {
+    private var saved: ModelChoice {
         ModelChoice(backend: ticket.employeeBackend, model: ticket.employeeLaunchModel ?? "", effort: ticket.employeeLaunchReasoningEffort ?? "")
-    }
-    private func seed() {
-        if loaded { choice.fill(from: Self.saved(ticket), in: backends) }
     }
 
     var body: some View {
@@ -46,11 +36,7 @@ struct TicketWorkerSetup: View {
             }
         }) {
             TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId, selectable: true)
-            switch ModelListNote.of(loaded: loaded && catalog.value != nil, failed: shownError != nil, selected: selected) {
-            case .loading: RingSpinner("Loading models…")
-            case .unavailable: Text("\(store.backendLabel(choice.backend)) is unavailable on this machine.")
-            case nil: EmptyView()
-            }
+            ModelListStatus(catalog: catalog, read: read, backend: choice.backend, selected: selected)
             if !backends.isEmpty {
                 Picker("Backend", selection: Binding(get: { choice.backend }, set: { choice.selectBackend($0, in: backends) })) {
                     if selected == nil { Text("Choose a backend").tag(choice.backend) }
@@ -64,28 +50,24 @@ struct TicketWorkerSetup: View {
                 }
             }
             if !efforts.isEmpty {
-                Picker("Reasoning", selection: $choice.effort) {
-                    Text("Backend default").tag("")
-                    ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                if choice.effort.isEmpty {
+                    Menu {
+                        ForEach(efforts, id: \.self) { effort in
+                            Button(effort.capitalized) { choice.effort = effort }
+                        }
+                    } label: {
+                        LabeledContent("Reasoning") {
+                            Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                        }
+                    }
+                } else {
+                    Picker("Reasoning", selection: $choice.effort) {
+                        ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                    }
                 }
             }
-            if let shownError { Text(shownError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
+            if let shownError = read.error(catalog) { Text(shownError).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
         }
-            .resourceDemand(catalog)
-            .task(id: catalog.entry.server + catalog.key) {
-                loaded = false; choice = Self.saved(ticket)
-                let catalog = catalog
-                await catalog.refresh()
-                guard !Task.isCancelled else { return }
-                openingReadFailed = catalog.failure != nil
-                loaded = true
-                seed()
-            }
-            .onChange(of: catalog.entry.publication) { _, _ in seed() }
-            .onChange(of: catalog.failure == nil) { _, recovered in
-                if recovered { openingReadFailed = false }
-            }
-            .onChange(of: choice.model) { _, _ in choice.dropMissingEffort(in: backends) }
-            .onChange(of: efforts) { _, _ in choice.dropMissingEffort(in: backends) }
+        .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $choice) { _ in saved })
     }
 }

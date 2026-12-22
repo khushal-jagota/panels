@@ -10,6 +10,22 @@ struct ModelListRead {
     }
 }
 
+struct ModelListStatus: View {
+    let catalog: ResourceHandle<TicketBackendCatalog>
+    let read: ModelListRead
+    let backend: String
+    let selected: TicketBackend?
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        switch ModelListNote.of(loaded: read.loaded && catalog.value != nil, failed: read.error(catalog) != nil, selected: selected) {
+        case .loading: RingSpinner("Loading models…")
+        case .unavailable: Text(backend.isEmpty ? "No backends available on this machine." : "\(store.backendLabel(backend)) is unavailable on this machine.")
+        case nil: EmptyView()
+        }
+    }
+}
+
 /// The inside of a model sheet: the backend, the model, the reasoning and the button that uses
 /// them. A tap on a choice stays in the sheet. Only `use` writes.
 struct ModelChoiceSections: View {
@@ -28,11 +44,7 @@ struct ModelChoiceSections: View {
         let selected = backends.first { $0.id == picks.backend }, efforts = picks.efforts(in: selected)
         let choice = picks.picked(in: selected), error = read.error(catalog)
         Section {
-            switch ModelListNote.of(loaded: read.loaded && catalog.value != nil, failed: error != nil, selected: selected) {
-            case .loading: RingSpinner("Loading models…")
-            case .unavailable: Text(picks.backend.isEmpty ? "No backends available on this machine." : "\(store.backendLabel(picks.backend)) is unavailable on this machine.")
-            case nil: EmptyView()
-            }
+            ModelListStatus(catalog: catalog, read: read, backend: picks.backend, selected: selected)
             if read.loaded && !backends.isEmpty {
                 Picker("Backend", selection: Binding(get: { picks.backend }, set: { picks.selectBackend($0, in: backends); Haptics.play(.selection) })) {
                     if selected == nil { Text("Choose a backend").tag(picks.backend) }

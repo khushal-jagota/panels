@@ -1271,8 +1271,15 @@ import XCTest
         let message = try XCTUnwrap(outbox.work(server, id: id)?.message)
         XCTAssertNil(message.model)
         XCTAssertEqual(message.reasoningEffort, "high")
-        model.choose(ModelChoice(backend: "claude", model: "other", effort: "high"), on: card)
-        XCTAssertEqual(model.selectedModel, "other", "A real choice is still named")
+        // The other model only offers low. The next request must clear high, not pick low.
+        var picks = ModelChoice(backend: "claude", model: "alias", effort: "high")
+        picks.model = "other"
+        picks.dropMissingEffort(in: [card])
+        model.choose(picks, on: card)
+        _ = try await send("Change model", from: model)
+        let body = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
+        XCTAssertEqual(body["model"] as? String, "other", "A real choice is still named")
+        XCTAssertTrue(body["reasoning_effort"] is NSNull)
     }
 
     func testPhotoPreparationRunsOffMainActorAndAcceptedPhotosAreNotPreparedAgain() async throws {
