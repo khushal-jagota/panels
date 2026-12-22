@@ -159,7 +159,9 @@ test('runtime, asks, background work, unread, and a failure share committed fact
   // A later question must not rename an alert already raised for a permission.
   const alerts: Parameters<typeof queue_deliveries>[2] = [];
   f.saved((tx) => queue_deliveries(tx, 0, alerts));
-  expect(alerts.map(({ intent }) => intent.body)).toEqual(['Needs User permission']);
+  expect(alerts.map(({ intent }) => intent)).toMatchObject([
+    { title: 'Regular Staff', body: 'The Boss needs User permission.' },
+  ]);
   f.producer.save_attempt(
     'c',
     () =>
