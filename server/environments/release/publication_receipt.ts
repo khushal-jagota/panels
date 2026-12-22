@@ -333,10 +333,7 @@ export async function write_publication_receipt(
       throw new Error('Receipt requires the Node runtime contract');
     const manifest = { ...identity, runtime_contract },
       frontier = [...migration_frontier(await read_migration_graph(source))].sort();
-    if (
-      build.schema_floor !== SUPPORTED_UPDATE_SCHEMA_FLOOR ||
-      !isDeepStrictEqual(build.schema_frontier, frontier)
-    )
+    if (!isDeepStrictEqual(build.schema_frontier, frontier))
       throw new Error('Publication schema evidence differs from the selected source');
     const admission = record(build.admission),
       seconds = admission.seconds;

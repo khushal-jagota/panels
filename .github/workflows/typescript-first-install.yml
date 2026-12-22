@@ -6,7 +6,7 @@ on:
       use_release_packages: {type: boolean, default: false}
   workflow_dispatch:
     inputs:
-      replay_from: {description: "Earlier native release build run ID (optional)", type: string}
+      replay_from: {description: "Earlier native release build run ID, or a published server- release tag (optional)", type: string}
       replay_to: {description: "Candidate native release build run ID (optional)", type: string}
       replay_system:
         description: "Native system for a manual replay"

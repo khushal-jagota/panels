@@ -50,7 +50,6 @@ import {
   HOME_CLEANUP_TIMEOUT_SECONDS,
   HOME_COMMAND,
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
-  HOME_UPDATE_TOKEN_FILE,
 } from './configuration.ts';
 import type {
   HomeInstallDependencies,
@@ -535,7 +534,7 @@ export async function install_home(
   input: HomeInstallSubmission,
   deps: HomeInstallDependencies,
 ): Promise<string> {
-  const { update_token, remove_unfinished, ...validated } = home_install_request(input);
+  const { remove_unfinished, ...validated } = home_install_request(input);
   let request: HomeInstallRequest = validated;
   validate_home_host(request, deps);
   const command_link = join(deps.account_home, HOME_COMMAND);
@@ -554,7 +553,16 @@ export async function install_home(
     if (!request.skip_command_link) await require_absent_command(command_link);
     await check_home_port(request.port);
     assert_release_execution(deps.execution);
-    if (exists) remove_unfinished_home(root_path, request.service, deps.execution);
+    if (exists)
+      remove_unfinished_home(
+        {
+          system: deps.system,
+          account_home: deps.account_home,
+          root: root_path,
+          service: request.service,
+        },
+        deps.execution,
+      );
     deps.report_step?.('Checking the release.');
     const temporary = (attempt.temporary = await admission_directory(files, root_path));
     await admit_release(request, temporary, deps);
@@ -574,8 +582,6 @@ export async function install_home(
             join(root_path, 'machine/providers', manifest.home.isolated_directory_name),
           );
     await files.file(join(root_path, 'data/config.yaml'), home_settings(root_path), 0o600);
-    if (update_token !== undefined)
-      await files.file(join(root_path, HOME_UPDATE_TOKEN_FILE), update_token + '\n', 0o600);
     await write_service_files(service, files, deps);
     current_directory(root);
     const data = files.directory(join(root_path, 'data'));

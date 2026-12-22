@@ -4,7 +4,11 @@ import {
   recipient_lifecycle,
   require_recipient_available,
 } from './lifecycles.ts';
-import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
+import {
+  notice_excerpt,
+  settle_submission,
+  write_delivery_failure_notice,
+} from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { DeploymentRecoveryReference } from '../../conversation/contracts.ts';
@@ -197,36 +201,6 @@ export function accepted_unplaced_messages(
       ];
     });
 }
-/**
- * The settled outcome of one prompt: the ledger's row, or after the ledger dropped a settled
- * row, the conversation's own receipt event. Null while the prompt has no outcome yet.
- */
-export type RecipientOutcome = 'delivered' | 'refused' | 'discarded' | 'uncertain';
-const RECEIPT_OUTCOMES: Readonly<Record<string, RecipientOutcome>> = {
-  prompt: 'delivered',
-  prompt_delivery_refused: 'refused',
-  prompt_discarded: 'discarded',
-  prompt_delivery_uncertain: 'uncertain',
-};
-export function recipient_outcome(
-  sql: ReadSql,
-  conversation_id: string,
-  sender_message_id: string,
-): RecipientOutcome | null {
-  const row = sql.get<{ state: string }>(
-    'SELECT state FROM recipient_deliveries WHERE submission_id=?',
-    [`${conversation_id}:${sender_message_id}`],
-  );
-  if (row !== undefined)
-    return ['delivered', 'refused', 'discarded', 'uncertain'].includes(row.state)
-      ? (row.state as RecipientOutcome)
-      : null;
-  const receipt = sql.get<{ kind: string }>(
-    "SELECT kind FROM conversation_events WHERE json_extract(payload,'$.sender_message_id')=? AND conversation_id=? AND kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') ORDER BY sequence DESC LIMIT 1",
-    [sender_message_id, conversation_id],
-  );
-  return receipt === undefined ? null : RECEIPT_OUTCOMES[receipt.kind]!;
-}
 export function mark_recipient_attempt(
   database: Database,
   conversation_id: string,
@@ -356,14 +330,14 @@ function tell_the_sender_it_failed(
       : row.recipient_kind === 'manager'
         ? `Manager ${title('managers') ?? row.recipient_id}`
         : row.recipient_kind === 'chief'
-          ? 'the Chief'
+          ? 'The Boss'
           : 'its recipient';
   const why =
     reason !== null && reason in TURN_REFUSAL_TEXT
       ? `the Ticket ${TURN_REFUSAL_TEXT[reason as TurnRefusal]}`
       : (reason ?? (state === 'refused' ? 'its backend refused it' : 'it was dropped'));
   const text = message_content_text(message_content_from_stored(stored)).trim();
-  const excerpt = text.length > 100 ? `${text.slice(0, 100)}…` : text;
+  const excerpt = notice_excerpt(text);
   write_delivery_failure_notice(tx, {
     submission_id,
     sender,

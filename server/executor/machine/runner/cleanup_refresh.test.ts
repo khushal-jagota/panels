@@ -29,7 +29,7 @@ test('refresh capture and publication share the same owner', async () => {
       entered.resolve();
       return release.promise;
     })
-    .mockResolvedValue({ uncertainties: [], sources: [], notice: 'fresh' });
+    .mockResolvedValue({ uncertainties: [], sources: [], stopped: [], notice: 'fresh' });
   const unexpected = async (): Promise<never> => {
     throw new Error('No operational work belongs to refresh');
   };
@@ -46,7 +46,6 @@ test('refresh capture and publication share the same owner', async () => {
     outbox: {} as OutboxStore,
     cleanup: {} as CleanupReconciliationDependencies,
     now_ms: () => 0,
-    live: null,
     inputs: { download_inputs: unexpected },
     native: native_fixture_options({
       paths: new ExecutorPaths('/synthetic/state'),
@@ -66,7 +65,7 @@ test('refresh capture and publication share the same owner', async () => {
   const second = runner.refresh_worker_cleanup();
   await Promise.resolve();
   expect(mocks.snapshot).toHaveBeenCalledTimes(1);
-  release.resolve({ uncertainties: [], sources: [], notice: 'old' });
+  release.resolve({ uncertainties: [], sources: [], stopped: [], notice: 'old' });
   await Promise.all([first, second]);
   expect(runner.legacy_cleanup_notice).toBe('fresh');
   // Files that did not go refuse the move, and the question about files alone reads no Worker.

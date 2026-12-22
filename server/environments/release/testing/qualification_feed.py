@@ -34,7 +34,7 @@ class Feed(http.server.BaseHTTPRequestHandler):
         self.close_connection = False
 
     def do_GET(self):
-        prefix = "/repos/qualification/panels/"
+        prefix = "/repositories/1308911820/"
         path = urlsplit(self.path).path
         if (not isinstance(self.connection, ssl.SSLSocket)
                 or self.headers.get("Authorization") != "Bearer local-qualification"

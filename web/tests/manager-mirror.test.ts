@@ -7,7 +7,6 @@ import type {
   ManagerWorkspaceTicket
 } from "../src/lib/types";
 import {
-  workItemWorkGroups,
   type WorkItemTicketFacts
 } from "../src/lib/workItemPresentation";
 import { buildWorkspaceRail } from "../src/lib/workspaceRail";
@@ -100,42 +99,6 @@ function boardItem(rows: ManagerWorkspaceTicket[]): BoardManager {
 }
 
 describe("the shared Item and Ticket presentation", () => {
-  it("places each row in the group the server sent, in the shared order", () => {
-    const keys = ["done", "blocked", "empty", "status_awaiting_approval", "agent", "backlog", "errored",
-      "assigned", "awaiting_answer", "awaiting_approval"] as const;
-    const rows = keys.map((group) => ticket(group, { group }));
-    const original = rows.map((row) => ({ ...row }));
-    expect(workItemWorkGroups(rows).map((group) => [group.key, group.tickets.map((row) => row.id)])).toEqual(
-      [...keys].reverse().map((key) => [key, [key]]));
-    expect(rows).toEqual(original);
-    expect(workItemWorkGroups(rows).filter((group) => group.quiet).map((group) => group.key))
-      .toEqual(["status_awaiting_approval", "empty", "blocked", "done"]);
-  });
-
-  it("returns identical groups, counts, marks, and activity order for both payload shapes", () => {
-    const rows = [
-      ticket("older", { group: "assigned", assigned: true, agent_state: "working", activity_at: 10 }),
-      ticket("newer", { group: "assigned", assigned: true, agent_state: "working", activity_at: 20 }),
-      ticket("reply", { group: "agent", awaiting_reply: true, activity_at: 30 })
-    ];
-    const fromWorkspace = workItemWorkGroups(rows);
-    const fromBoard = workItemWorkGroups(rows.map((row) => boardCard(row)));
-    const reading = (groups: readonly {
-      key: string;
-      label: string;
-      tickets: readonly WorkItemTicketFacts[];
-    }[]) => groups.map((group) => ({
-      key: group.key,
-      label: group.label,
-      count: group.tickets.length,
-      tickets: group.tickets.map((row) => ({ id: row.id, signal: row.conversation_signal }))
-    }));
-    expect(reading(fromWorkspace)).toEqual(reading(fromBoard));
-    expect(fromWorkspace.find((group) => group.key === "assigned")?.tickets.map((row) => row.id))
-      .toEqual(["newer", "older"]);
-    expect(fromWorkspace.map((group) => group.label)).toEqual(["Paired", "Staff owned"]);
-  });
-
   it("uses complete board Item tickets even when Today has a different classification", () => {
     const today = ticket("same", { group: "assigned", assigned: true, activity_at: 1 });
     const full = ticket("same", { group: "awaiting_approval", awaiting_approval: true, activity_at: 2 });

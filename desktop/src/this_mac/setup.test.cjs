@@ -57,14 +57,15 @@ function fixture(t) {
   const release = {
     tag_name: `server-${sha}-123-1`, target_commitish: sha, draft: false, prerelease: false,
     published_at: '2026-01-01T00:00:00Z',
-    assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }],
+    assets: [{ id: 7, name: 'publication.json' }, { id: 42, name: 'mac-home.zip', size: readFileSync(zip).length }, { id: 43, name: 'app.zip' }],
   };
   const publication = {
     source_run: {
       repository: 'khushal-jagota/panels', event: 'push', ref: 'refs/heads/main', workflow_path: workflow,
       workflow_ref: `khushal-jagota/panels/${workflow}@refs/heads/main`, source_sha: sha, run_id: '123', run_attempt: '1',
     },
-    publication_run_id: 123, artifact_source: 'github-release', expires_at: null,
+    publication_run_id: 123, artifact_source: 'github-release', artifact_id: 43, archive_sha256: 'c'.repeat(64),
+    manifest: { app_sha: sha }, expires_at: null,
     mac_home: {
       artifact_source: 'github-release', artifact_id: 42,
       archive_sha256: createHash('sha256').update(readFileSync(archive)).digest('hex'),
@@ -72,14 +73,18 @@ function fixture(t) {
     },
   };
   let requests = 0;
+  let answer = null;
+  let store = 'https://store.example/mac-home.zip';
   const setup = new ThisMacSetup({
     localAddress: () => 'http://127.0.0.1:45678',
     answers: async () => false,
     fetch: async (url) => {
       requests++;
+      if (answer) return answer;
       if (url.includes('releases?')) return Response.json([release]);
       if (url.endsWith('assets/7')) return Response.json(publication);
-      assert(url.endsWith('assets/42'), url);
+      if (url.endsWith('assets/42')) return new Response(null, { status: 302, headers: { location: store } });
+      assert.equal(url, 'https://store.example/mac-home.zip');
       return new Response(readFileSync(zip));
     },
     changed: () => {},
@@ -87,6 +92,8 @@ function fixture(t) {
   return {
     root, setup, sha,
     requests: () => requests,
+    githubAnswers: (response) => { answer = response; },
+    storeAt: (address) => { store = address; },
     refuse: (text) => writeFileSync(join(folder, 'refusal'), text),
     installed: () => existsSync(join(folder, 'request.json')) ? JSON.parse(readFileSync(join(folder, 'request.json'), 'utf8')) : null,
   };
@@ -106,6 +113,10 @@ test('setup hands the checked release to its installer, and shows what the insta
   const refused = await mac.setup.start();
   assert.equal(refused.phase, 'failed');
   assert.equal(refused.problem, 'Port 45678 is busy or unavailable.');
+  mac.githubAnswers(new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }));
+  assert.match((await mac.setup.start()).problem, /Try again in an hour/);
+  mac.githubAnswers(new Response('', { status: 403 }));
+  assert.match((await mac.setup.start()).problem, /\(403\)/);
 });
 
 test('setup offers to remove only a folder with the mark of an unfinished setup, and only after a new press', async (t) => {
@@ -145,4 +156,31 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
     assert.equal((await mac.setup.start()).problem, 'The last setup is still running. Wait for it to finish, then try again.');
   assert.equal(mac.requests(), before);
   assert.deepEqual(readdirSync(mac.root).sort(), [MARK, 'work'].sort(), 'the app itself removes nothing');
+});
+
+test('setup refuses a download that a redirect takes off HTTPS', async (t) => {
+  const mac = fixture(t);
+  mac.storeAt('http://store.example/mac-home.zip');
+  assert.equal((await mac.setup.start()).problem, 'The release download redirect must use HTTPS.');
+  assert.equal(mac.installed(), null);
+});
+
+test('a panels command that is already there stays, and setup says so', async (t) => {
+  const mac = fixture(t);
+  const home = process.env.HOME;
+  process.env.HOME = join(mac.root, '..', 'account');
+  t.after(() => { process.env.HOME = home; });
+  assert.equal((await mac.setup.start()).kept_command_note, null);
+  const command = join(process.env.HOME, '.local/bin/panels');
+  mkdirSync(join(command, '..'), { recursive: true });
+  writeFileSync(command, "the person's own command");
+  for (const refusal of ['', 'Port 45678 is busy or unavailable.']) {
+    mac.refuse(refusal);
+    const view = await mac.setup.start();
+    assert.equal(view.phase, refusal ? 'failed' : 'done');
+    assert.equal(view.kept_command_note,
+      `This Mac already has a panels command, and it stays. This home's own command is ${join(mac.root, 'app/bin/panels')}.`);
+    assert.equal(mac.installed().skip_command_link, true);
+    assert.equal(readFileSync(command, 'utf8'), "the person's own command");
+  }
 });

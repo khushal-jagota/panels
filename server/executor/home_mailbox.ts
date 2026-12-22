@@ -391,41 +391,39 @@ export class SqliteCommandMailbox {
         const wake = deferred<string | undefined>();
         this.poll_waits.add(wake);
         try {
-          const rows = this.database.write(
-            (sql) =>
-              data.read_fetch_rows(sql, identity.executor_incarnation, cursor, this.machine_id),
-            { changeSignal: 'silent' },
+          const rows = this.database.read((sql) =>
+            data.read_fetch_rows(sql, identity.executor_incarnation, cursor, this.machine_id),
           );
-          if (this.closed) break;
-          check_aborted(options.signal);
-          prepared = await data.prepare_fetch(rows, prepared?.held);
-          if (this.closed) break;
-          check_aborted(options.signal);
-          let result;
-          try {
-            const ready = prepared;
-            result = this.database.write(
-              (tx) => {
-                const now = this.clock();
-                const fetched = data.fetch(
-                  tx,
-                  identity.executor_incarnation,
-                  cursor,
-                  now,
-                  arrived,
-                  ready,
-                  this.machine_id,
-                  this.start_admission,
-                );
-                if (fetched !== null) this.end_withdrawn_runs(tx, fetched.settled, now);
-                return fetched;
-              },
-              { changeSignal: 'silent' },
-            );
-          } catch (error) {
-            if (!(error instanceof data.MailboxPreparationRequired)) throw error;
-            await data.prepare_held_fetch(prepared, error);
-            continue;
+          let result = data.idle_fetch(rows, this.clock(), arrived);
+          if (result === null) {
+            prepared = await data.prepare_fetch(rows, prepared?.held);
+            if (this.closed) break;
+            check_aborted(options.signal);
+            try {
+              const ready = prepared;
+              result = this.database.write(
+                (tx) => {
+                  const now = this.clock();
+                  const fetched = data.fetch(
+                    tx,
+                    identity.executor_incarnation,
+                    cursor,
+                    now,
+                    arrived,
+                    ready,
+                    this.machine_id,
+                    this.start_admission,
+                  );
+                  if (fetched !== null) this.end_withdrawn_runs(tx, fetched.settled, now);
+                  return fetched;
+                },
+                { changeSignal: 'silent' },
+              );
+            } catch (error) {
+              if (!(error instanceof data.MailboxPreparationRequired)) throw error;
+              await data.prepare_held_fetch(prepared, error);
+              continue;
+            }
           }
           if (result === null) continue;
           if (result.high_sequence !== undefined)

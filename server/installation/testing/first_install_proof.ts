@@ -22,10 +22,7 @@ import { LinuxWorkerProcesses } from '../../platform_runtime/linux/worker_proces
 import type { WorkerProcess } from '../../worker_supervision/contracts.ts';
 import { record_native_processes } from './native_process_births.ts';
 import { check_home_port } from '../home.ts';
-import {
-  PREVIOUS_RELEASE_REPOSITORY,
-  RELEASE_REPOSITORY,
-} from '../../environments/release/source.ts';
+import { RELEASE_REPOSITORY } from '../../environments/release/source.ts';
 import { run_release_command } from '../../environments/release/process.ts';
 import type { ReleaseExecution } from '../../environments/release/contracts.ts';
 import { shell_quote } from '../../conversation/worker_unit/logic.ts';
@@ -364,19 +361,11 @@ try {
   const credential = output.split('\n').find((line) => /^[A-Za-z0-9_-]{43}$/.test(line));
   assert.ok(command && credential, 'The actual join command must supply a private credential');
   const historical_api = qualifying && command.includes(' && gh api ');
-  const repositories = qualifying
-    ? [RELEASE_REPOSITORY, PREVIOUS_RELEASE_REPOSITORY]
-    : [RELEASE_REPOSITORY];
-  const script_source = (repository: string) =>
-    historical_api
-      ? `repos/${repository}/contents/scripts/panels_install.py?ref=${revision}`
-      : `https://raw.githubusercontent.com/${repository}/${revision}/scripts/panels_install.py`;
+  const script_source = historical_api
+    ? `repos/${RELEASE_REPOSITORY}/contents/scripts/panels_install.py?ref=${revision}`
+    : `https://raw.githubusercontent.com/${RELEASE_REPOSITORY}/${revision}/scripts/panels_install.py`;
   assert.ok(
-    repositories.some((repository) =>
-      command.includes(
-        shell_quote(script_source(repository)) + (historical_api ? ' > ' : ' && python3 '),
-      ),
-    ),
+    command.includes(shell_quote(script_source) + (historical_api ? ' > ' : ' && python3 ')),
     'The join command must fetch the installer pinned to the installed revision',
   );
   if (!historical_api) assert.match(command, / && curl /);

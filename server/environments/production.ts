@@ -9,7 +9,6 @@ import { create_installer_operations } from './updates/installation.ts';
 import { GitHubUpdateProvider } from './updates/provider.ts';
 import { create_machine_update_composition } from './updates/machine/composition.ts';
 import { assert_installer_path, installer_test_mode } from './updates/installer/configuration.ts';
-import { collect_vps_status } from './vps_status/collect.ts';
 import { MAC_HOME } from './release/contracts.ts';
 import { GitHubReleaseServerPackages } from '../server_move/packages/github_releases.ts';
 
@@ -128,6 +127,5 @@ export const create_production_environment_operations: ProductionEnvironmentFact
       module_url: new URL('./vps_metrics/collectors/index.ts', import.meta.url).href,
       export_name: 'build_home_collector',
     },
-    collect_status: collect_vps_status,
   };
 };

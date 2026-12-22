@@ -138,6 +138,10 @@ test('late unit collision preserves foreign files, restores empty data, and perm
     expect(await readFile(unit, 'utf8')).toContain(
       'UnsetEnvironment=NODE_OPTIONS NODE_PATH LD_PRELOAD LD_LIBRARY_PATH\n',
     );
+    // A planned stop of a joined machine stays stopped.
+    expect(await readFile(unit, 'utf8')).toContain(
+      'Restart=on-failure\nRestartSec=10\nTimeoutStopSec=90\n',
+    );
     const credential = join(config.data, 'machine-credential.json');
     expect((await stat(credential)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(await readFile(credential, 'utf8')).credential).toBe('a'.repeat(43));

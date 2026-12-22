@@ -610,6 +610,45 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270202_homes_await_machine(tx) {
+    // An agent from before the update has its home on its machine already.
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_m_fern','fern-chat')");
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT conversation_id,awaited_home_json FROM agents WHERE agent_key='manager_m_fern'",
+        ),
+      expected: { conversation_id: 'fern-chat', awaited_home_json: null },
+    };
+  },
+  ts_20270203_ticket_known_stages(tx) {
+    // A Worker from before the update keeps its conversation, and gets no note about its stages.
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('rowan','codex','garden','full',0,'[]',1)`);
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,conversation_id)
+      VALUES ('rowan','Rowan','codex','needs_brief','none','{}',1,30,
+      '{"stages":[{"id":"needs_brief","gating_field":"brief"},{"id":"done"}]}','rowan')`);
+    tx.run("INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES('rowan','rowan')");
+    return {
+      read: (sql) =>
+        sql.get(
+          "SELECT c.ticket_id,c.known_stages,t.conversation_id,t.workflow_json,t.updated_at FROM ticket_conversations c JOIN tickets t ON t.id=c.ticket_id WHERE c.conversation_id='rowan'",
+        ),
+      expected: {
+        ticket_id: 'rowan',
+        known_stages: null,
+        conversation_id: 'rowan',
+        workflow_json: '{"stages":[{"id":"needs_brief","gating_field":"brief"},{"id":"done"}]}',
+        updated_at: 30,
+      },
+    };
+  },
+  ts_20270204_proposal_messages() {
+    return {
+      read: (sql) => sql.all('SELECT * FROM proposal_messages'),
+      expected: [],
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);

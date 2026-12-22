@@ -10,6 +10,7 @@
    * action's outcome stays shown. */
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
+  import { copyToClipboard } from "../lib/clipboard";
   import { panelsOrigin } from "../lib/appPreview";
   import type { PageMenuEntry } from "../lib/pageHeader/contracts";
   import TicketLifecycleControls from "./TicketLifecycleControls.svelte";
@@ -25,15 +26,16 @@
   let error = $state<unknown>(null);
   let note = $state<string | null>(null);
 
-  const ticket = createQuery(() => ({ ...queries.ticket(target.kind === "ticket" ? target.id : ""), enabled: target.kind === "ticket" }));
+  const ticket = createQuery(() => ({ ...queries.workspaceTicket(target.kind === "ticket" ? target.id : ""), enabled: target.kind === "ticket" }));
   const manager = createQuery(() => ({ ...queries.managerWorkspaceContent(target.kind === "manager" ? target.id : ""), enabled: target.kind === "manager" }));
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: target.kind === "chief" }));
   $effect(() => { if (ticket.error || manager.error || chief.error) { error = ticket.error ?? manager.error ?? chief.error; onclose(false); } });
 
   async function copyLink(href: string): Promise<void> {
     error = null;
-    try { await navigator.clipboard.writeText(new URL(href, `${panelsOrigin()}/`).href); }
-    catch { error = new Error("The link could not be copied."); }
+    if (!await copyToClipboard(new URL(href, `${panelsOrigin()}/`).href)) {
+      error = new Error("The link could not be copied.");
+    }
   }
   const lead = $derived<PageMenuEntry[]>([
     ...(location.protocol === "panels:" ? [] : [{ id: "open-new-tab", label: "Open in new tab", run: () => void window.open(target.href, "_blank", "noopener") }]),

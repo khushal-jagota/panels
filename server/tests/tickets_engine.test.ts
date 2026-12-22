@@ -15,6 +15,8 @@ import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_mo
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
+import { link_ticket_conversation } from '../tickets/testing/conversation_link.ts';
+import { ticket_json } from '../tickets/views.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import {
   compose_worker_step_prompt,
@@ -117,6 +119,12 @@ test('a saved workflow without Brief stays readable but cannot start a new Ticke
   );
   const saved = read(db, ticket.id);
   expect(saved.workflow).toEqual(workflow);
+  const added = { before: 'needs_consequences', label: 'Security check' };
+  expect(edit(db, saved, { add_stages: [added] }).workflow.stages).toHaveLength(
+    workflow.stages.length + 1,
+  );
+  const brief = { id: 'needs_brief', label: 'Brief', before: 'needs_consequences' };
+  expect(() => edit(db, saved, { add_stages: [brief] })).toThrow(/Brief.*first/);
   const opener = compose_worker_step_prompt(saved, { worker_type_definition: saved.workflow });
   expect(opener.model_text).toContain('Read your Ticket first: panels ticket show workflow');
   expect(mid_step_memory_loss_prompt(saved)).toContain(
@@ -220,7 +228,7 @@ test('a07_closeout_routing', () => {
   expect(t3.ceiling).toBe('done');
   expect(
     compose_worker_step_prompt(t3, { worker_type_definition: t3.workflow }).model_text,
-  ).toContain('Panels accepts the proposal automatically.');
+  ).toContain('Regular Staff accepts the proposal automatically.');
   t3 = propose(db, t3, 'c');
   expect(t3.stage).toBe('done');
   expect(t3.pending_proposal).toBeNull();
@@ -295,6 +303,137 @@ test('a36_onward_scope', () => {
   expect(() => edit(db, planned, { stage_reviewers: { needs_what_changes: null } })).toThrow(
     /pending/,
   );
+  const stages = (t: Ticket) => t.workflow.stages.map((s) => s.id.replace('needs_', '')).join(' ');
+  const note = { before: 'done', label: 'Release note', instructions: 'Write it.' };
+  // The review of the User moves on, over the review of The Boss, and never disappears.
+  const at_brief = { ...plan, needs_brief: OWNER };
+  const dropped = edit(db, make(at_brief), {
+    remove_stages: ['needs_what_changes'],
+    add_stages: [note],
+    stage_reviewers: { needs_what_changes: null },
+    expected_stage_reviewers: at_brief,
+  });
+  expect(stages(dropped)).toBe('brief implementation consequences release_note done');
+  expect(dropped.workflow.fields.map((f) => f.id)).toEqual([
+    'brief',
+    'implementation',
+    'consequences',
+    'release_note',
+  ]);
+  expect(dropped.stage_reviewers).toEqual({
+    needs_brief: OWNER,
+    needs_implementation: OWNER,
+    needs_consequences: OWNER,
+    needs_release_note: boss,
+  });
+  // It stays through a plain approval, and a new stage in the same place can take it.
+  let swapped = edit(db, make(at_brief), {
+    remove_stages: ['needs_what_changes'],
+    add_stages: [{ before: 'needs_implementation', label: 'Sketch', reviewer: OWNER }],
+  });
+  swapped = accept(db, swapped, 'brief', null, null);
+  expect(swapped).toMatchObject({
+    stage: 'needs_sketch',
+    stage_reviewers: { needs_sketch: OWNER, needs_implementation: boss, needs_consequences: OWNER },
+  });
+  // With no stage left ahead, the review comes to the current stage, also under a proposal.
+  const last = edit(db, planned, {
+    remove_stages: ['needs_implementation', 'needs_consequences'],
+  });
+  expect(last).toMatchObject({
+    stage_reviewers: { needs_what_changes: OWNER },
+    ceiling: last.stage,
+  });
+  expect(accept(db, last, 'what_changes', null, null).stage).toBe('done');
+  planned = propose(db, make(plan), 'Change');
+  // A move gives only the place. The stage keeps its Reviewer, its command and its instructions.
+  const command = {
+    text: 'npm test',
+    time_limit_seconds: 9,
+    secret_names: [],
+    safe_to_rerun: true,
+  };
+  const checks = { before: 'done', label: 'Checks', ownership_mode: 'command', command };
+  let moved = edit(db, make(plan), { add_stages: [{ ...checks, reviewer: OWNER }] });
+  const kept = moved.workflow.stages.at(-2);
+  moved = edit(db, moved, {
+    remove_stages: ['needs_checks'],
+    add_stages: [{ before: 'needs_consequences', id: 'needs_checks' }],
+  });
+  expect(stages(moved)).toBe('brief what_changes implementation checks consequences done');
+  expect(moved.workflow.stages[3]).toEqual(kept);
+  expect(moved.stage_reviewers.needs_checks).toEqual(OWNER);
+  moved = edit(db, moved, {
+    remove_stages: ['needs_checks'],
+    add_stages: [{ before: 'done', id: 'needs_checks', ownership_mode: 'worker' }],
+  });
+  expect(moved.workflow.stages.at(-2)).not.toHaveProperty('command');
+  // A move that changes which review is next. The field name of a stage names the same stage.
+  const turned = edit(
+    db,
+    make({
+      ...plan,
+      needs_what_changes: null,
+      needs_implementation: OWNER,
+      needs_consequences: boss,
+    }),
+    {
+      remove_stages: ['implementation'],
+      add_stages: [{ before: 'done', id: 'implementation' }],
+    },
+  );
+  expect(turned).toMatchObject({
+    ceiling: 'needs_consequences',
+    ceiling_holder: boss,
+    stage_reviewers: { needs_consequences: boss, needs_implementation: OWNER },
+  });
+  expect(stages(turned)).toBe('brief what_changes consequences implementation done');
+  // The same label is the same stage, so it is not emptied.
+  const relabeled = edit(db, turned, {
+    remove_stages: ['needs_implementation'],
+    add_stages: [{ before: 'needs_consequences', label: 'Implementation' }],
+  });
+  expect(relabeled.workflow.stages[2]).toEqual(turned.workflow.stages[3]);
+  // A second change while the note is on its way stays untold.
+  db.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,identity_environment_variables,created_at) VALUES('told','codex','/w','full',0,'[]',0)",
+    );
+    link_ticket_conversation(tx, moved.id, 'told', now);
+  });
+  const known = () => db.read((sql) => data.read_known_stages(sql, 'told')?.known.map((s) => s.id));
+  const tell = (told: string) =>
+    db.write((tx) => apply(tx, 'stages_told', moved.id, { conversation_id: 'told', told, now }));
+  expect(known()).toBeUndefined();
+  const first = edit(db, moved, { add_stages: [note] });
+  expect(known()).not.toContain('needs_release_note');
+  const second = edit(db, first, { remove_stages: ['needs_consequences'] });
+  tell(data.stages_for_worker(first.workflow));
+  expect(known()).toContain('needs_consequences');
+  tell(data.stages_for_worker(second.workflow));
+  expect(known()).toBeUndefined();
+  // One refusal names each wrong stage, and changes nothing.
+  const unchanged = read(db, planned.id);
+  expect(() =>
+    edit(db, planned, {
+      title: 'Not saved',
+      remove_stages: ['needs_brief', 'needs_what_changes', 'nothing', 'done'],
+      add_stages: [
+        { ...note, before: 'needs_what_changes' },
+        { ...checks, command: undefined },
+        { ...note, reviewer: { kind: 'manager', id: 'foreign' } },
+      ],
+    }),
+  ).toThrow(
+    /7 problems:(.|\n)*needs_brief is finished(.|\n)*needs_what_changes is the current stage(.|\n)*nothing(.|\n)*done always stays(.|\n)*add_stages\[0\] \(Release note\)(.|\n)*add_stages\[1\] \(Checks\)(.|\n)*add_stages\[2\](.|\n)*Now: Brief → \[What Changes\] → Implementation/,
+  );
+  expect(() => edit(db, planned, { add_stages: [{ ...note, label: 'Brief' }] })).toThrow(
+    /duplicate stage id/,
+  );
+  expect(() =>
+    edit(db, planned, { remove_stages: ['needs_consequences'], expected_stage_reviewers: {} }),
+  ).toThrow(/plan changed/);
+  expect(read(db, planned.id)).toEqual(unchanged);
   const old = planned;
   planned = edit(db, planned, { stage_reviewers: { needs_implementation: null } });
   expect(planned.proposal_id).toBe(old.proposal_id);
@@ -357,6 +496,7 @@ test('a36_onward_scope', () => {
   const t4 = advance(db, create(db));
   expect(t4.stage).toBe('done');
   expect(t4.ceiling).toBe('done');
+  expect(() => edit(db, t4, { add_stages: [note] })).toThrow(/at its end/);
 });
 test('every_creation_blocker_holds_until_the_last_one_is_done', () => {
   const db = fixture(),
@@ -523,6 +663,19 @@ test('auto_approval_old_data_and_multi_field_edit', () => {
   expect(Object.values(t.field_approvals).every((a) => a.method === 'unknown')).toBe(true);
   db.write((tx) => tx.run("UPDATE tickets SET field_approvals='{}' WHERE id=?", [t.id]));
   const old = read(db, t.id);
+  const receipts = JSON.stringify({
+    brief: { method: 'explicit_accept', principal: OWNER, display_label: 'Approved by Owner' },
+    what_changes: {
+      method: 'explicit_accept',
+      principal: CHIEF,
+      display_label: 'Approved by Chief',
+    },
+  });
+  db.write((tx) => tx.run('UPDATE tickets SET field_approvals=? WHERE id=?', [receipts, t.id]));
+  expect(ticket_json(read(db, t.id)).field_approvals).toMatchObject({
+    brief: { display_label: 'Approved by User' },
+    what_changes: { display_label: 'Approved by The Boss' },
+  });
   expect(Object.keys(old.field_approvals).sort()).toEqual(Object.keys(old.field_values).sort());
   expect(
     Object.values(old.field_approvals).every(

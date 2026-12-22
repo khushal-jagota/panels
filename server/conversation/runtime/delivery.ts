@@ -47,6 +47,7 @@ import {
   MessageText,
   prefix_message_content_text,
   text_message_content,
+  message_content_starts_with_slash_token,
 } from '../message_content.ts';
 import { MessageFileMissing } from '../record/message_files.ts';
 import { error_text, log_backend_failure } from '../backends/failure_summary.ts';
@@ -264,7 +265,7 @@ export async function deliver_prompt(
   batch: readonly Message[],
   queued: boolean,
 ): Promise<DeliveryAttempt> {
-  batch = batch.filter((message) => !message.dispatch_memory_note);
+  batch = batch.filter((message) => !message.dispatch_note);
   const requested = batch[0].selection_change?.model ?? state.record.model;
   const refusal =
     requested === null
@@ -437,17 +438,28 @@ export async function deliver_prompt(
           reference,
         ),
       );
-    survivors = survivors.filter((message) => !message.dispatch_memory_note);
-    const note = host.options.store.worker_step_memory_note(
-      state.record.conversation_id,
-      survivors.flatMap((message) =>
-        message.sender_message_id === null ? [] : [message.sender_message_id],
-      ),
-    );
+    survivors = survivors.filter((message) => !message.dispatch_note);
+    // The agent reads its own command, such as /compact, only from a message that stands alone.
+    const stands_alone =
+      reservation.automatic_compaction ||
+      survivors.some((message) => message_content_starts_with_slash_token(message.content));
+    const note =
+      host.options.store.worker_step_memory_note(
+        state.record.conversation_id,
+        survivors.flatMap((message) =>
+          message.sender_message_id === null ? [] : [message.sender_message_id],
+        ),
+      ) ??
+      (stands_alone ? null : host.options.store.stage_change_note(state.record.conversation_id));
     let note_added = false;
     if (note !== null)
-      survivors = survivors.flatMap((message): Message[] => {
-        if (note_added || message.sender_message_id !== note.after_sender_message_id)
+      survivors = survivors.flatMap((message, index): Message[] => {
+        if (
+          note_added ||
+          (note.after_sender_message_id === null
+            ? index !== survivors.length - 1
+            : message.sender_message_id !== note.after_sender_message_id)
+        )
           return [message];
         note_added = true;
         return [
@@ -456,7 +468,7 @@ export async function deliver_prompt(
             ...message,
             held_prompt_id: '',
             content: text_message_content(note.text),
-            sender_label: 'Panels',
+            sender_label: 'Regular Staff',
             sender_message_id: note.sender_message_id,
             sent_at_unix_milliseconds: null,
             sender: null,
@@ -466,7 +478,8 @@ export async function deliver_prompt(
             recovery_references: [],
             selection_change: null,
             system_generated: true,
-            dispatch_memory_note: true,
+            dispatch_note: true,
+            told_stages: note.told_stages,
             step_decisions: [],
           },
         ];
@@ -725,6 +738,7 @@ async function save_started_turn(
           message.recording_receipt ? [message.recording_receipt] : [],
         ),
         owner_read_through_sequence: boundary,
+        told_stages: messages.find((message) => message.told_stages)?.told_stages,
       }),
     [field_mutation(state, 'running_turn', running)],
   );
@@ -1158,7 +1172,7 @@ async function deliver_and_record(
         host.note_written(state, rows);
         if (session_missing && !session_returned) await tell_missing_session_once(host, state);
         for (const message of [...batch].reverse())
-          if (!message.dispatch_memory_note) host.hold_prompt(state, message, 0);
+          if (!message.dispatch_note) host.hold_prompt(state, message, 0);
         if (session_returned && !drain_continues) host.schedule_drain(state);
         return new PromptDeliveryQueued({ queue_position: 1 });
       });
@@ -1200,7 +1214,7 @@ async function deliver_and_record(
       if (queued) {
         state.child_is_quarantined = true;
         for (const message of [...attempted].reverse())
-          if (!message.dispatch_memory_note)
+          if (!message.dispatch_note)
             state.held_prompts.unshift({ ...message, delivery_uncertain: true });
         host.finish_held_deliveries(state, batch);
       }
@@ -1410,7 +1424,7 @@ async function record_delivery_uncertainty(
     host.finish_held_deliveries(state, settle_messages);
     const present = new Set(state.held_prompts.map((message) => message.held_prompt_id));
     for (const message of [...batch].reverse()) {
-      if (message.dispatch_memory_note) continue;
+      if (message.dispatch_note) continue;
       if (message.held_prompt_id && !present.has(message.held_prompt_id))
         state.held_prompts.unshift({ ...message, delivery_uncertain: true });
     }

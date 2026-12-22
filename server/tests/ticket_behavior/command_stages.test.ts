@@ -139,7 +139,7 @@ test('a command starts while the Worker is in a turn, and its output is the prop
   const [opener] = world.take().filter((delivery) => delivery.kind === 'step_opener');
   expect(opener).toMatchObject({ to: `ticket:${ticket}`, stage: 'needs_review' });
   expect(opener!.text).toContain(
-    `The Stage before this one, 'Checks', was a command that Panels ran. ` +
+    `The Stage before this one, 'Checks', was a command that Regular Staff ran. ` +
       `Its run record is in your Ticket folder at artifacts/command-runs/${attempt}/`,
   );
   expect(opener!.text).toContain('The checkout changed during that run.');
@@ -433,6 +433,22 @@ test('a send back runs the command again with its note, and a restart, a send ba
   world.end_command(ticket);
   await world.settle();
   world.take();
+  // A command stage refuses a send back with files, with or without text, and keeps the proposal.
+  const picture = {
+    piece: 'image' as const,
+    file_name: 'error.png',
+    media_type: 'image/png',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  };
+  for (const note of [null, 'Look at this screenshot.']) {
+    expect(await world.manager(manager).send_back(ticket, note, [picture])).toMatchObject({
+      status: 400,
+      body: { error: { code: 'validation', message: 'A command gets only the text, not files.' } },
+    });
+  }
+  await world.settle();
+  expect(world.command_runs).toHaveLength(1);
+  expect((await world.ticket(ticket)).pending_proposal).not.toBeNull();
   expect((await world.manager(manager).send_back(ticket, 'Run the slow suite too.')).status).toBe(
     200,
   );

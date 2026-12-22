@@ -76,9 +76,14 @@ function claude_launch(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform
   };
 }
 
-test('an unconfigured Mac Claude launch omits CLAUDE_CONFIG_DIR but publishes to ~/.claude', () => {
-  for (const environment of [{}, { CLAUDE_CONFIG_DIR: '' }]) {
-    const launch = claude_launch(environment);
+test('a Claude launch in the default folder omits CLAUDE_CONFIG_DIR but publishes to ~/.claude', () => {
+  for (const [platform, environment] of [
+    ['darwin', {}],
+    ['darwin', { CLAUDE_CONFIG_DIR: '' }],
+    ['linux', {}],
+    ['linux', { CLAUDE_CONFIG_DIR: join(home, '.claude') }],
+  ] as const) {
+    const launch = claude_launch(environment, platform);
     expect(launch.environment.has('CLAUDE_CONFIG_DIR')).toBe(false);
     expect(launch.environment.get('PLAN_SERVER_URL')).toBe('http://127.0.0.1:9');
     expect('CLAUDE_CONFIG_DIR' in launch.host.environment).toBe(false);
@@ -104,10 +109,15 @@ test('an explicit Mac CLAUDE_CONFIG_DIR is passed through unchanged', () => {
   expect(launch.host.native_skill_home('claude').path).toBe(configured);
 });
 
-test('the shared Linux executor host still names the resolved Claude folder', () => {
-  const launch = claude_launch({}, 'linux');
-  expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(join(home, '.claude'));
-  expect(launch.host.native_skill_home('claude').path).toBe(join(home, '.claude'));
+test('a Linux provider folder, and the default folder that a Mac names, keep CLAUDE_CONFIG_DIR', () => {
+  for (const [platform, configured] of [
+    ['linux', '/synthetic/configured-claude'],
+    ['darwin', join(home, '.claude')],
+  ] as const) {
+    const launch = claude_launch({ CLAUDE_CONFIG_DIR: configured }, platform);
+    expect(launch.environment.get('CLAUDE_CONFIG_DIR')).toBe(configured);
+    expect(launch.host.native_skill_home('claude').path).toBe(configured);
+  }
 });
 
 test('a backend this build has no driver for is refused, not launched as another', () => {

@@ -14,8 +14,8 @@ export const claude_manifest: DriverManifest = {
     environment_name: 'CLAUDE_CONFIG_DIR',
     default_path: '~/.claude',
     isolated_directory_name: 'claude',
-    // A set CLAUDE_CONFIG_DIR makes macOS Claude read a suffixed Keychain item.
-    leave_unset_on_macos: true,
+    // With CLAUDE_CONFIG_DIR set, Claude reads its account from another file than a terminal does.
+    leave_default_unset: true,
   },
   launcher_environment_names: ['PLAN_CLAUDE_EXECUTABLE', 'ANTHROPIC_API_KEY'],
   install: {

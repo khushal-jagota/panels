@@ -74,7 +74,7 @@ function applied_decision(
     field_label: field_label(ticket, row.field),
     proposal_id: Number(row.proposal_id),
     actor,
-    actor_label: actor.kind === 'chief' ? 'The Boss' : actor_name(sql, actor),
+    actor_label: actor_name(sql, actor),
     message: row.message || null,
     attachment_count: row.attachment_count ?? 0,
   };
@@ -136,7 +136,7 @@ export function not_filed_text(options: {
       `Ask your supervisor for panels ticket restart-worker ${ticket_id}. It brings the note again.`
     );
   return files > 0
-    ? `${notes}\nThe note has ${files_text(files)}, which ${files === 1 ? 'comes' : 'come'} in a message from Panels. ` +
+    ? `${notes}\nThe note has ${files_text(files)}, which ${files === 1 ? 'comes' : 'come'} in a message from Regular Staff. ` +
         'If it does not come, end your turn. The message then starts the next one.'
     : `${notes}\nEnd your turn. The message with this note then starts the next one.`;
 }

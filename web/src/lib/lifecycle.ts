@@ -193,25 +193,6 @@ export function ticketStageVisualStateFor(
   return "upcoming";
 }
 
-const lifecycleMemo = new WeakMap<WorkerTypesResponse, Map<string, Lifecycle | null>>();
-
-export function lifecycleFor(
-  response: WorkerTypesResponse | undefined,
-  workerType: string | undefined | null
-): Lifecycle | null {
-  if (!response || !workerType) return null;
-  let byType = lifecycleMemo.get(response);
-  if (!byType) {
-    byType = new Map<string, Lifecycle | null>();
-    lifecycleMemo.set(response, byType);
-  }
-  if (byType.has(workerType)) return byType.get(workerType) ?? null;
-  const entry = response.worker_types.find((item) => item.worker_type === workerType);
-  const lc = entry ? buildLifecycle(entry) : null;
-  byType.set(workerType, lc);
-  return lc;
-}
-
 /** The Ticket is at a stage whose step is a command, not a Worker's turn. */
 export function isCommandStage(detail: Pick<TicketDetail, "stage" | "workflow"> | undefined): boolean {
   return detail?.workflow?.stages.find(stage => stage.id === detail.stage)?.ownership_mode === "command";

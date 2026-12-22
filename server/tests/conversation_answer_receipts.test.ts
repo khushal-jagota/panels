@@ -148,7 +148,9 @@ test('a repeat with a saved receipt gets its fate after the Ticket moved to a ne
         `INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at)
         VALUES('restarted','codex','model','/workspace','full',0)`,
       );
-      tx.run("INSERT INTO ticket_conversations VALUES('core',?)", [ticket.id]);
+      tx.run("INSERT INTO ticket_conversations(conversation_id,ticket_id) VALUES('core',?)", [
+        ticket.id,
+      ]);
       tx.run("UPDATE tickets SET conversation_id='restarted' WHERE id=?", [ticket.id]);
     });
     const repeat = await answer('op-1');

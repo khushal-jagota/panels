@@ -6,7 +6,7 @@ import type { NavigationReviewItem } from "../src/lib/types";
 const mastheads = new Map([["t1", { manager: "Atlas Harbour" }]]);
 const ticketCard = { review_item_type: "ticket", ticket_id: "t1", title: "Survey the pier", waiting_since: 1, proposal: null, messages: [], ask: null } as NavigationReviewItem;
 const conversation = (owner_kind: "ticket" | "manager" | "chief", owner_id: string, title: string) =>
-  ({ review_item_type: "message", owner_kind, owner_id, title, conversation_id: "c", address_id: "a", waiting_since: 1, owner_read_through_sequence: 0, recap: "", recap_reference: null }) as NavigationReviewItem;
+  ({ review_item_type: "message", owner_kind, owner_id, title, conversation_id: "c", address_id: "a", waiting_since: 1, owner_read_through_sequence: 0, recap: "" }) as NavigationReviewItem;
 
 it("identifies each Review card owner and shows only active Managers or the Chief on the final page", () => {
   expect(reviewPlaceFacts(ticketCard, mastheads)).toEqual(["Atlas Harbour"]);

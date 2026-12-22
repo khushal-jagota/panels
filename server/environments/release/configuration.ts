@@ -36,6 +36,7 @@ export const NODE_RUNTIME_FILES = [
   'server/environments/updates/interruption_capture_main.ts',
   'server/environments/updates/restore_main.ts',
   'server/environments/updates/schema_step_main.ts',
+  'server/environments/updates/service_files_main.ts',
   'server/environments/backup/stopped_check.ts',
   'server/server_move/state_copy_main.ts',
   'server/environments/updates/snapshot_main.ts',
