@@ -83,7 +83,7 @@ struct SettingsView: View {
                         SettingsAgentDetail(title: InlineMarkdown.label(workers.chiefOfStaff.label), configuration: workers.chiefOfStaff.launchDefaults, skill: workers.chiefOfStaff.skill).modifier(ServerConnectionBannerInset())
                     } label: { Text(InlineMarkdown.label(workers.chiefOfStaff.label)) }.systemCopyText(InlineMarkdown.label(workers.chiefOfStaff.label))
                     ForEach(skills.filter { ["panels-manager", "panels-worker"].contains($0.name) }, id: \.name) { skill in
-                        NavigationLink(skill.name == "panels-manager" ? "Manager" : "Worker skill") { SettingsSkillDetail(skill: skill) }.systemCopyText(skill.name)
+                        NavigationLink(skill.name == "panels-manager" ? "Manager" : "Worker skill") { SettingsSkillDetail(skill: skill).modifier(ServerConnectionBannerInset()) }.systemCopyText(skill.name)
                     }
                 } header: { MoreSelectableText("Staff", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
                 Section {

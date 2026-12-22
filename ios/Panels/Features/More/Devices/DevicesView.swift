@@ -45,6 +45,7 @@ struct DevicesView: View {
                 list = list?.without(removed)
                 Task { await load() }
             }
+            .modifier(ServerConnectionBannerInset())
         }
         .task(id: "\(store.baseURL):\(scenePhase == .active)") {
             guard scenePhase == .active else { return }

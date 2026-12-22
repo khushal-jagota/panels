@@ -236,7 +236,7 @@ private struct TailscaleOffView: View {
                 MoreUnavailableText(text: "Tailscale is off")
             } icon: { Image(systemName: "network.slash") }
         } description: {
-            MoreUnavailableText(text: "This iPhone reaches Regular Staff through Tailscale. Turn it on to carry on.", secondary: true)
+            MoreUnavailableText(text: "This iPhone reaches your Regular Staff through Tailscale. Turn it on to carry on.", secondary: true)
         } actions: {
             VStack(spacing: 12) {
                 Button(action: TailscaleApp.open) {

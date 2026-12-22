@@ -1237,7 +1237,7 @@ struct ConversationSmokeView: View {
                     ForEach(0..<12) { Text("Worker \($0 + 1)").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading); Divider() }
                     NavigationLink("Worker details") {
                         Text("Worker details").frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .panelsScreen().navigationTitle("Worker details")
+                            .panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Worker details")
                     }
                 }.padding(.horizontal, 20)
             }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)
