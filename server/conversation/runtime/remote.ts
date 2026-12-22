@@ -28,6 +28,7 @@ import {
   PromptWriteRefused,
   BackendPromptRejected,
   BackendSpawnFailed,
+  SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
   NeedsRebind,
@@ -77,7 +78,6 @@ import {
   child_dangerous_mode,
   write_replayed_prompt,
   missing_saved_session_identifier,
-  LOST_BINDING_REFUSAL,
 } from './delivery.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import { take_backend_event_with_receipt } from './backend_events.ts';
@@ -864,14 +864,10 @@ async function interrupt_rewritten(
           fact.turn_number === running.token.turn_number &&
           fact.status === S.intent,
       );
-    await host.end_turn(
-      state,
-      running,
-      failure ? 'failed' : 'interrupted',
-      failure,
-      null,
+    await host.end_turn(state, running, failure ? 'failed' : 'interrupted', failure, null, {
       start_never_recorded,
-    );
+      saved_session_missing: error instanceof SavedSessionMissing,
+    });
     if (failure) {
       if (state.held_prompts.length) state.stop_hold = 'load_failed';
       if (state.child) await host.discard_child(state, state.child);
@@ -964,7 +960,7 @@ export async function resume_undelivered_prompt(
           // A machine restart would start a fresh session here. Recognize a prior binding first, so
           // a lost identifier ends this turn through the failure branch instead of binding anew.
           if (missing_saved_session_identifier(host.options.store, state.record))
-            throw new SessionContinuityFailed(LOST_BINDING_REFUSAL);
+            throw new SavedSessionMissing();
           const previous = state.record.resolved_start();
           const { ResolvedConversationStart } = await import('../contracts.ts');
           const resolved = new ResolvedConversationStart({

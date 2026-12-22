@@ -74,6 +74,8 @@ export type TranscriptRow =
       sender?: ViewPrincipal | null;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
+      /** Only a new conversation can continue. Sending again or another model cannot help. */
+      savedSessionMissing?: boolean;
       /** Present when the refused prompt opened a Ticket's Worker step. */
       workerStep?: ViewWorkerStepOpener | null;
     }
@@ -213,6 +215,8 @@ export type TranscriptRow =
       ending: ConversationTurnEnding;
       errorSummary: string | null;
       automaticCompactionResult: AutomaticCompactionResult | null;
+      /** Only a new conversation can continue. Sending again or another model cannot help. */
+      savedSessionMissing?: boolean;
     }
   /** The agent's plan as of this row. It is never drawn as a line of its own — the plan
    *  strip is its rendering — so it exists here only to reach the turn it belongs to. */
@@ -302,9 +306,16 @@ export type TranscriptStatus = {
    *  could not name a cause, so the words are the only explanation there is. */
   detailOpen?: boolean;
   /** The one real next step the status offers as a control, when there is one the person
-   *  can take from the thread. "choose-model" opens the composer's model picker. */
-  action?: "choose-model" | null;
+   *  can take from the thread. "choose-model" opens the composer's model picker.
+   *  "new-conversation" is in the conversation's own menu, so a failed turn says `next` under
+   *  its line instead of drawing a second control. */
+  action?: "choose-model" | "new-conversation" | null;
 };
+
+/** The saved session is gone for good. New conversation discards the queue and does not carry
+ *  this history over, so the step says both before the person takes it. */
+const SAVED_SESSION_MISSING = "the saved session is missing";
+const SAVED_SESSION_MISSING_NEXT = "Copy any queued messages you still need, then choose New conversation. It discards queued messages and starts without this history.";
 
 /** The plain reason a turn failed, read from the backend's own words, and what the person
  *  can do about it. Only causes those words name are said; anything else is said as an
@@ -349,8 +360,13 @@ export function turnEndingStatus(
   errorSummary: string | null,
   /** How long the turn ran, when its head is known. A stopped turn then says it in its one
    *  line ("Stopped after 8m 45s"), and no head says it again above. */
-  durationSeconds: number | null = null
+  durationSeconds: number | null = null,
+  savedSessionMissing = false
 ): TranscriptStatus | null {
+  if (ending === "failed" && savedSessionMissing) {
+    return { tone: "error", title: "The saved session is missing.", detail: errorSummary?.trim() || null,
+      next: SAVED_SESSION_MISSING_NEXT, action: "new-conversation" };
+  }
   if (ending === "failed") {
     const said = errorSummary?.trim() || null;
     const cause = TURN_FAILURE_CAUSES.find(([pattern]) => pattern.test(said ?? ""));
@@ -429,8 +445,8 @@ const RESEND_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> = 
 };
 
 /** Whether a message refused for this reason offers Resend. */
-export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolean {
-  return RESEND_NEXT_STEPS[reason] !== undefined;
+export function refusalOffersResend(reason: PromptDeliveryRefusalReason, savedSessionMissing = false): boolean {
+  return !savedSessionMissing && RESEND_NEXT_STEPS[reason] !== undefined;
 }
 
 /** What became of a message the person sent, under the message rather than inside it: the
@@ -438,11 +454,15 @@ export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolea
  *  that offers Resend says so in its next step; one that cannot (its reason, or an
  *  attachment that cannot go out again) keeps the step that asks the person to send it. */
 export function promptOutcomeStatus(
-  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_discarded" },
+  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string; savedSessionMissing?: boolean } | { kind: "prompt_discarded" },
   resendable = false
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
     return { tone: "neutral", title: "Discarded without being delivered", detail: null };
+  }
+  if (row.savedSessionMissing) {
+    return { tone: "error", title: messageNotDelivered(SAVED_SESSION_MISSING), detail: row.sentence.trim() || null,
+      next: SAVED_SESSION_MISSING_NEXT, action: "new-conversation" };
   }
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {

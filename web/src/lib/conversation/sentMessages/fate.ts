@@ -29,7 +29,7 @@ export type SentMessageFate =
   | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
   | { kind: "delivered" }
   /** Not sent. `local` is a refusal this browser made, such as a failed upload. */
-  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
+  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; savedSessionMissing?: boolean }
   | { kind: "uncertain"; heldPromptId?: string };
 
 export type SentMessage = {
@@ -141,7 +141,7 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     // accepted and then dropped on purpose, and its row says so.
     case "suppressed": if (laterRead) return null;
     // falls through
-    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED };
+    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.saved_session_missing ? { savedSessionMissing: true } : {}) };
   }
 }
 
@@ -152,7 +152,7 @@ export function fateOfOwnerSend(outcome: OwnerSendOutcome): SentMessageFate | nu
     case "delivered": return { kind: "delivered" };
     case "uncertain": return { kind: "uncertain" };
     case "discarded": return null;
-    case "refused": return fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason });
+    case "refused": return fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason, saved_session_missing: outcome.saved_session_missing });
   }
 }
 

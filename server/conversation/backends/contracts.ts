@@ -59,6 +59,17 @@ export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */
 export class SessionContinuityFailed extends SessionLoadFailed {}
+/**
+ * The conversation's saved session identifier is gone. No retry and no other model can help, so
+ * clients must not offer either. A failed continuity check can pass later and stays its parent.
+ */
+export class SavedSessionMissing extends SessionContinuityFailed {
+  constructor() {
+    super(
+      'The saved session identifier is missing, so this conversation cannot resume and will not start a replacement session.',
+    );
+  }
+}
 export class PromptWriteRefused extends BackendAdapterError {}
 /**
  * A pre-send refusal for a message the agent cannot read: it carries a file attachment, and the

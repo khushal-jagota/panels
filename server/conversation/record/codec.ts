@@ -305,6 +305,7 @@ export function conversation_event_payload_from_canonical_json(
           'PromptDeliveryRefusalReason',
         ),
         refusal_detail: optionalText(stored, 'refusal_detail'),
+        saved_session_missing: stored.saved_session_missing === true,
         step_decisions: step_decisions(stored),
       });
     case 'prompt_delivery_uncertain':
@@ -525,6 +526,7 @@ export function conversation_event_payload_from_canonical_json(
           result === null
             ? null
             : choice(result, E.AutomaticCompactionResult, 'AutomaticCompactionResult'),
+        saved_session_missing: stored.saved_session_missing === true,
       });
     }
   }
@@ -614,7 +616,11 @@ export function conversation_event_payload_json_object(
             }
           : {}),
         ...(payload.kind === 'prompt_delivery_refused'
-          ? { refusal_reason: payload.refusal_reason, refusal_detail: payload.refusal_detail }
+          ? {
+              refusal_reason: payload.refusal_reason,
+              refusal_detail: payload.refusal_detail,
+              ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
+            }
           : {}),
         ...(payload.kind === 'prompt_delivery_uncertain'
           ? minted('failure_detail', payload.failure_detail)
@@ -754,6 +760,7 @@ export function conversation_event_payload_json_object(
         ending: payload.ending,
         error_summary: payload.error_summary,
         ...minted('automatic_compaction_result', payload.automatic_compaction_result),
+        ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
       };
   }
 }

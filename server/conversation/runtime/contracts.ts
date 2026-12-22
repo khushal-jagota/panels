@@ -65,6 +65,7 @@ export interface ReservedTurn {
 }
 export interface DeliveryAttempt {
   readonly continuity_failed?: boolean;
+  readonly saved_session_missing?: boolean;
   readonly refusal_reason: PromptDeliveryRefusalReason | null;
   readonly refusal_detail: string | null;
   readonly record_refusal: boolean;

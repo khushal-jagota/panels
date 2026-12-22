@@ -42,6 +42,7 @@ import {
   type BackendChild,
 } from '../conversation/backends/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
+import { row_body } from '../conversation/views/logic/bodies.ts';
 
 test('a definite synthetic refusal receives a receipt while its prompt is reserved', async () => {
   const f = setup({ behavior: { barrier: 'native' } });
@@ -318,6 +319,13 @@ test('restart restores held prompts in order and delivers their real content onc
       expect((failed[0].payload as { error_summary: string }).error_summary).toContain(
         'saved session identifier is missing',
       );
+      // Both rows tell clients, by type, that no retry and no other model can help.
+      const refused_rows = events.filter((row) => row.kind === 'prompt_delivery_refused');
+      expect(refused_rows).toHaveLength(2);
+      for (const row of [...failed, ...refused_rows])
+        expect(row_body(row.payload, { created_at: row.created_at })).toMatchObject({
+          saved_session_missing: true,
+        });
     } finally {
       await lost.core.shutdown({ deadline: performance.now() / 1000 + 10 });
       logged.mockRestore();

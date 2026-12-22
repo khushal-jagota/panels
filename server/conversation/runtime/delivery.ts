@@ -16,6 +16,7 @@ import {
   PromptAttachmentUnsupported,
   PromptWriteRefused,
   PromptWriteFailed,
+  SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
   BackendAdapterError,
@@ -112,18 +113,12 @@ async function retire_recorded_source(
     state.local_child_retirement_proven = true;
 }
 /**
- * A refusal that keeps the history and holds queued messages when the saved session identifier is
- * gone. SessionContinuityFailed is the one failure that holds the queue on every path and every
- * driver, including an optional-resume driver whose plain load failure would settle the queue rows.
- */
-export const LOST_BINDING_REFUSAL =
-  'The saved session identifier is missing, so this conversation cannot resume and will not start a replacement session.';
-
-/**
  * A conversation with a delivered-prompt record bound a session before. If its saved identifier is
  * now missing, a start would create a new session and silently replace that binding. The signal is
  * protective: a delivery record proves a prior binding, not that the agent executed the prompt. Its
- * absence is not proof that no session ever bound.
+ * absence is not proof that no session ever bound. SavedSessionMissing is a SessionContinuityFailed,
+ * the one failure that holds the queue on every path and every driver, including an optional-resume
+ * driver whose plain load failure would settle the queue rows.
  */
 export function missing_saved_session_identifier(
   store: { has_delivered_prompt(conversation_id: string): boolean },
@@ -166,7 +161,7 @@ async function ensure_child(
   // returned above; a retained reference alone is not that child (restore_retained_run keeps the
   // reference for an unadopted or quarantined run), so it must not exempt this start.
   if (missing_saved_session_identifier(host.options.store, state.record))
-    throw new SessionContinuityFailed(LOST_BINDING_REFUSAL);
+    throw new SavedSessionMissing();
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
     ...previous,
@@ -664,6 +659,7 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
     return {
       ...backend_refusal(state, R.backend_did_not_start, error, true),
       continuity_failed: true,
+      saved_session_missing: error instanceof SavedSessionMissing,
     };
   if (error instanceof BackendSpawnFailed)
     return backend_refusal(state, R.backend_did_not_start, error, true);
@@ -994,6 +990,7 @@ async function deliver_and_record(
             ? new TurnEndedEventPayload({
                 ending: 'failed',
                 error_summary: 'Messages remain queued. ' + detail,
+                saved_session_missing: error instanceof SavedSessionMissing,
               })
             : new SystemNoticeEventPayload({
                 notice_text:
@@ -1109,12 +1106,14 @@ async function deliver_and_record(
                     reservation.mode,
                     delivery.refusal_reason!,
                     delivery.refusal_detail,
+                    delivery.saved_session_missing,
                   ),
                   ...(index === 0 && delivery.continuity_failed
                     ? [
                         new TurnEndedEventPayload({
                           ending: 'failed',
                           error_summary: delivery.refusal_detail,
+                          saved_session_missing: delivery.saved_session_missing,
                         }),
                       ]
                     : []),

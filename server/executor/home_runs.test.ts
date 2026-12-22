@@ -1354,12 +1354,14 @@ test('a retained admission after Stop releases the next queued message without r
         kind: 'turn_ended',
         ending: 'failed',
         error_summary: reason,
+        saved_session_missing: true,
       });
       // The next attempt is refused with the same reason. It is not blocked by a stuck turn.
       expect((await lost.send('again', 'again')).constructor.name).toBe('PromptDeliveryRefused');
       expect(lost.store.sender_message_outcome('core', 'again')!.payload).toMatchObject({
         kind: 'prompt_delivery_refused',
         refusal_detail: reason,
+        saved_session_missing: true,
       });
       expect(f.prompts).toHaveLength(3);
       expect(recover).not.toHaveBeenCalled();

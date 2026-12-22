@@ -409,7 +409,7 @@ export type PromptDeliveryFate =
   | { fate: "started" }
   | { fate: "queued"; queue_position: number }
   | { fate: "injected" }
-  | { fate: "refused"; refusal_reason: PromptDeliveryRefusalReason; reason?: string | null }
+  | { fate: "refused"; refusal_reason: PromptDeliveryRefusalReason; reason?: string | null; saved_session_missing?: true }
   | { fate: "uncertain" }
   | { fate: "suppressed"; reason: string };
 
@@ -605,6 +605,8 @@ export type OwnerSendOutcome = {
   outcome: "pending" | "delivered" | "refused" | "discarded" | "uncertain";
   refusal_reason: PromptDeliveryRefusalReason | null;
   reason: string | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  saved_session_missing?: true;
 };
 
 /** A request the server answered with a refusal of the request itself.
