@@ -99,7 +99,7 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(meta.headers['cache-control']).toBe('no-store');
     expect(meta.json()).toEqual({
       test_mode: true,
-      ios_home_compatibility_level: 1,
+      ios_home_compatibility_level: 2,
       app_sha: 'a'.repeat(40),
       compatibility: CLIENT_COMPATIBILITY,
       screens: null,

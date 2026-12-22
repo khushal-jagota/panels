@@ -186,7 +186,7 @@
   .well {
     margin:var(--cv-s1) var(--cv-s2) var(--cv-s2) var(--list-pad); padding:var(--cv-s3) var(--cv-s4);
     height:var(--file-preview-markdown-max-height); overflow:auto;
-    border-radius:var(--cv-r-md); background:var(--surface-recessed);
+    border-radius:var(--cv-r-md); background:var(--surface-recessed); --file-wait-fill:var(--surface-recessed);
   }
   .well.prose { height:auto; min-height:var(--cv-s6); max-height:var(--file-preview-markdown-max-height); }
   .well.prose :global(.visible-file-document), .well :global(.file-preview-markdown-document) { height:auto; padding:0; overflow:visible; }

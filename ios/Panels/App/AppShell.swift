@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 /// One destination is on screen and mounted at a time, in its own NavigationStack.
 /// The shell keeps every destination's page path, so a return shows the page left.
@@ -21,6 +22,9 @@ struct AppShell: View {
     @State private var arrivals = 0
     /// The last card close. A later destination drops its page switch.
     @State private var cardClose: SidebarCardClose?
+    /// Screen tests only: the network path that `ConnectionTestHooks` fakes.
+    @State private var fakeNetwork = ConnectionTestHooks.networkAvailable
+    private var networkAvailable: Bool { fakeNetwork ?? Outbox.shared.networkAvailable }
 
     private var currentPath: [AppRoute] { paths[destination] ?? [] }
     /// The server-owned Review queue. Version probing refreshes it on every change signal.
@@ -122,7 +126,14 @@ struct AppShell: View {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }
         .modifier(SharePortraits())
-        .onChange(of: Outbox.shared.networkAvailable) { _, available in
+        .onReceive(NotificationCenter.default.publisher(for: ConnectionTestHooks.changed)) { _ in
+            fakeNetwork = ConnectionTestHooks.networkAvailable
+        }
+        .onChange(of: store.serverConnection.banner) { _, banner in
+            if banner == .homeBack { tellHomeIsBack() }
+        }
+        .onChange(of: networkAvailable, initial: true) { _, available in
+            store.serverConnection.networkAvailable = available
             if available, scenePhase == .active {
                 store.resources.resumeActiveReads()
                 Task { await store.refresh() }
@@ -136,6 +147,20 @@ struct AppShell: View {
         .task(id: "\(store.baseURL.absoluteString):\(AppStore.follows(scenePhase))") {
             store.setNavigationDemand("sidebar", [ViewWindowRequest(section: "rail_parents", limit: NavigationScope.maximumWindowRows)])
             if AppStore.follows(scenePhase) { await store.run() }
+        }
+    }
+
+    /// "Tell me when it's back" outside the app: a local notification, only while the app is
+    /// still running but not on screen, and only when notifications are already allowed.
+    private func tellHomeIsBack() {
+        guard UIApplication.shared.applicationState != .active else { return }
+        let name = ServerConnectionBanner.serverName(store.baseURL)
+        Task {
+            let center = UNUserNotificationCenter.current()
+            guard [.authorized, .provisional, .ephemeral].contains(await center.notificationSettings().authorizationStatus) else { return }
+            let content = UNMutableNotificationContent()
+            content.body = "\(name) is back."
+            try? await center.add(UNNotificationRequest(identifier: "connection-home-back", content: content, trigger: nil))
         }
     }
 
