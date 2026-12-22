@@ -77,8 +77,6 @@ export function ticketPageMark(facts: TicketFacts): FieldStageVisualState {
     ceiling_holder: facts.ceiling_holder, ticket_status: facts.ticket_status, is_backlogged: facts.is_backlogged,
     blocked: facts.blocked, conversation_id: null, pending_proposal: null } as unknown as TicketDetail;
   const section = ticketSection(detail, MANIFEST)!;
-  const view = { publication: { records: [{ kind: "ticket", id: "t_reading", value: decided(facts) }] },
-    conversations: new Map() } as unknown as EffectiveNavigationView;
   const field = MANIFEST.stages.find((entry) => entry.id === facts.stage)?.gating_field ?? "brief";
-  return ticketSectionFieldState(section, view, field);
+  return ticketSectionFieldState(section, decided(facts), field);
 }

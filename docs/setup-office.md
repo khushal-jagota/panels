@@ -24,6 +24,8 @@ Every setup step stands in one picture: the office with The Boss. `Office` draws
 - The title takes the focus when the step arrives.
 - `onback` shows Back, and moves the steps the other way. Leave it out while the step cannot go back. If another button also goes back, wrap its change in `goBack` from `stepBack.ts`.
 - `wide` is for cards and lists. They then stand partly over the glass in a small window.
+- `after` stands under the buttons, for a line that waits and the help for it.
+- `OfficeCards` shows cards side by side, one for each answer. A press on a card is the answer.
 - `OfficeLine` is one line of work: waits, runs, done or stopped. `office-link` is the quiet underlined button, and `office-problem` is an error.
 - Text on the wall uses the usual `--tone-*` tokens, which the office sets for its wall. A card uses `--surface-1`, with `--office-card-secondary` for its small text.
 

@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from datetime import datetime
-from http.client import HTTPMessage
+from http.client import HTTPException, HTTPMessage
 from pathlib import Path
 from types import FrameType
 from typing import IO, Any, NoReturn
@@ -90,10 +90,13 @@ def preflight(args: argparse.Namespace, target: str) -> None:
             raise ValueError(
                 "The executor socket path exceeds 103 UTF-8 bytes. Choose a shorter --root."
             )
-        command_link = Path.home() / ".local/bin/panels"
-        if not getattr(args, "skip_command_link", False) and (command_link.exists() or command_link.is_symlink()):
+        # Two machine codes in one account would both claim the agents' account skill links. A test
+        # home has its own agent folders.
+        joined = Path.home() / "Library/Application Support/Panels/executor-typescript"
+        if target == "darwin" and not args.isolated_providers and os.path.lexists(joined):
             raise ValueError(
-                f"The panels command already exists: {command_link}. It will not be replaced."
+                "This Mac already does work for another Regular Staff home. One macOS account "
+                "can serve one home. Use another macOS account for this one."
             )
         with socket.socket() as listener:
             try:
@@ -176,11 +179,15 @@ def preflight(args: argparse.Namespace, target: str) -> None:
 
 # --- Release source --------------------------------------------------------------------
 # The only part of this script that knows where releases come from: the official
-# public GitHub Releases. The rest of the script uses find_release() and download_release().
+# public GitHub Releases. The rest of the script uses fetch_newest_release().
 
 REPOSITORY = "khushal-jagota/panels"
 # GitHub keeps the repository ID through a rename.
 REPOSITORY_API = "https://api.github.com/repositories/1308911820"
+# Release files have fixed addresses here, which need no API. The publisher keeps the files that
+# start an install in INSTALLATION_FILES: server/environments/release/installation_files.ts.
+RELEASE_FILES = f"https://github.com/{REPOSITORY}/releases/download"
+INSTALLATION_FILES = f"{RELEASE_FILES}/installation-files"
 PUBLICATION_WORKFLOW = ".github/workflows/publish-typescript-release.yml"
 PACKAGE_FILES = {
     None: "app.zip", "mac_home": "mac-home.zip", "mac": "mac.zip",
@@ -202,7 +209,11 @@ def _copy_limited(source: IO[bytes], destination: IO[bytes], limit: int) -> None
         destination.write(chunk)
 
 
-class DownloadLimit(Exception):
+class NotGiven(ValueError):
+    """GitHub gave no answer or refused. It did not give wrong content."""
+
+
+class DownloadLimit(NotGiven):
     """GitHub's hourly limit for one internet address."""
 
 
@@ -231,17 +242,18 @@ def _api(
     path: str, destination: Path | None = None, accept: str = "application/vnd.github+json",
     limit: int = 0,
 ) -> Any:
+    return _get(f"{REPOSITORY_API}/{path}", destination, accept, limit)
+
+
+def _get(
+    address: str, destination: Path | None = None, accept: str = "application/octet-stream",
+    limit: int = 0,
+) -> Any:
     headers = {"Accept": accept, "User-Agent": "panels-install"}
-    request = urllib.request.Request(
-        f"{REPOSITORY_API}/{path}", headers=headers
-    )
+    request = urllib.request.Request(address, headers=headers)
     opener = urllib.request.build_opener(DownloadRedirect())
     try:
-        with opener.open(request, timeout=60) as response:
-            if destination is None:
-                return json.load(response)
-            with destination.open("xb") as stream:
-                _copy_limited(response, stream, limit)
+        response = opener.open(request, timeout=60)
     except urllib.error.HTTPError as error:
         # GitHub answers 403 or 429 when one internet address asks too often in an hour.
         if error.code == 429 or (
@@ -250,9 +262,16 @@ def _api(
             raise DownloadLimit(
                 "GitHub stopped the download, because this network asked too often. Try again in an hour."
             ) from None
-        raise ValueError(
+        raise NotGiven(
             f"GitHub refused the public release request ({error.code})."
         ) from None
+    except (OSError, HTTPException) as error:
+        raise NotGiven(f"GitHub did not answer the public release request: {error}") from error
+    with response:
+        if destination is None:
+            return json.load(response)
+        with destination.open("xb") as stream:
+            _copy_limited(response, stream, limit)
     return None
 
 
@@ -290,11 +309,17 @@ def _matches(value: Any, pattern: str) -> bool:
 
 
 def _trusted_receipt(
-    release: dict[str, Any], original: dict[str, Any], target: str, command: str
+    release: dict[str, Any] | None, original: dict[str, Any], target: str, command: str
 ) -> dict[str, Any] | None:
-    """The package of this release for this system, or None when the release has none."""
+    """The package of this release for this system, or None when the release has none.
+
+    An install from a fixed address has no release record. The address holds the tag and the file
+    name, so GitHub can give only that file of that release.
+    """
     source = original.get("source_run") or {}
     sha, run_id, attempt = (source.get(key) for key in ("source_sha", "run_id", "run_attempt"))
+    tag = f"server-{sha}-{run_id}-{attempt}"
+    named = release or {"tag_name": tag}
     if (
         source.get("repository") != REPOSITORY
         or source.get("event") != "push"
@@ -304,23 +329,25 @@ def _trusted_receipt(
         or not _matches(sha, r"[0-9a-f]{40}")
         or not _matches(run_id, r"[1-9][0-9]*")
         or not _matches(attempt, r"[1-9][0-9]*")
-        or release["tag_name"] != f"server-{sha}-{run_id}-{attempt}"
-        or release.get("target_commitish") != sha
+        or (
+            release is not None
+            and (release["tag_name"] != tag or release.get("target_commitish") != sha)
+        )
         or original.get("publication_run_id") != int(run_id)
         or original.get("expires_at", "missing") is not None
         or (original.get("manifest") or {}).get("app_sha") != sha
     ):
-        _refuse_release(release, "its publication does not prove its source")
-    files = {(item["id"], item["name"]) for item in release["assets"]}
+        _refuse_release(named, "its publication does not prove its source")
+    files = None if release is None else {(item["id"], item["name"]) for item in release["assets"]}
     for key, name in PACKAGE_FILES.items():
         package = original if key is None else original.get(key)
         if package is not None and (
             package.get("artifact_source") != "github-release"
             or type(package.get("artifact_id")) is not int
-            or (package["artifact_id"], name) not in files
+            or (files is not None and (package["artifact_id"], name) not in files)
             or not _matches(package.get("archive_sha256"), r"[0-9a-f]{64}")
         ):
-            _refuse_release(release, f"its publication names another file as {name}")
+            _refuse_release(named, f"its publication names another file as {name}")
     if command == "join":
         selected = original.get("mac" if target == "darwin" else "linux_executor")
         return None if selected is None else {**selected, "revision": sha}
@@ -338,8 +365,40 @@ def _trusted_receipt(
         or (target == "darwin" and contract.get("role") != "home")
         or manifest.get("app_sha") != sha
     ):
-        _refuse_release(release, "its server package is for another system or version")
+        _refuse_release(named, "its server package is for another system or version")
     return {**selected, "revision": sha}
+
+
+def find_fixed_release(
+    target: str, command: str, revision: str | None
+) -> dict[str, Any] | None:
+    """The release that the file at a fixed address names, or None when only the list can tell.
+
+    A file that fails a check stops the install. It never leads to the list.
+    """
+    try:
+        original = _get(f"{INSTALLATION_FILES}/{revision or 'newest'}.json")
+    except (NotGiven, OSError, HTTPException):
+        return None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        original = None
+    try:
+        receipt = _trusted_receipt(None, original, target, command)
+    except (AttributeError, TypeError):
+        raise ValueError(
+            "The file for first installs failed its trust check: it is not readable."
+        ) from None
+    source = original["source_run"]
+    if revision is not None and source["source_sha"] != revision:
+        raise ValueError(
+            "The file for first installs failed its trust check: it names another version."
+        )
+    if receipt is None:
+        return None
+    key = {"home": {"linux": None, "darwin": "mac_home"},
+           "join": {"linux": "linux_executor", "darwin": "mac"}}[command][target]
+    tag = f"server-{source['source_sha']}-{source['run_id']}-{source['run_attempt']}"
+    return {**receipt, "address": f"{RELEASE_FILES}/{tag}/{PACKAGE_FILES[key]}"}
 
 
 def find_release(target: str, command: str, revision: str | None) -> dict[str, Any]:
@@ -362,12 +421,11 @@ def find_release(target: str, command: str, revision: str | None) -> dict[str, A
 
 
 def download_release(receipt: dict[str, Any], command: str, work: Path) -> Path:
-    """Fetch the sealed archive that a receipt from find_release() names."""
+    """Fetch the sealed archive that a receipt from one of the two ways names."""
     artifact_zip = work / "artifact.zip"
-    _api(
-        f"releases/assets/{receipt['artifact_id']}",
+    _get(
+        receipt.get("address") or f"{REPOSITORY_API}/releases/assets/{receipt['artifact_id']}",
         artifact_zip,
-        accept="application/octet-stream",
         limit=ARCHIVE_LIMITS[command][0],
     )
     with zipfile.ZipFile(artifact_zip) as zipped:
@@ -378,6 +436,20 @@ def download_release(receipt: dict[str, Any], command: str, work: Path) -> Path:
         with zipped.open(candidates[0]) as source, archive.open("xb") as stream:
             _copy_limited(source, stream, ARCHIVE_LIMITS[command][0])
     return archive
+
+
+def fetch_newest_release(
+    target: str, command: str, revision: str | None, work: Path
+) -> tuple[Path, dict[str, Any]]:
+    """The fixed address first. GitHub's list, with all its checks, when GitHub gives nothing there."""
+    receipt = find_fixed_release(target, command, revision)
+    if receipt is not None:
+        try:
+            return download_release(receipt, command, work), receipt
+        except NotGiven:
+            pass
+    receipt = find_release(target, command, revision)
+    return download_release(receipt, command, work), receipt
 
 
 # --- End of release source ---------------------------------------------------------------
@@ -396,8 +468,7 @@ def select_publication(
         return args.archive, select_receipt(receipt, target, args.command)
     if args.receipt is not None:
         raise ValueError("Supply --archive with --receipt.")
-    receipt = find_release(target, args.command, args.revision)
-    return download_release(receipt, args.command, work), receipt
+    return fetch_newest_release(target, args.command, args.revision, work)
 
 
 def select_receipt(receipt: dict[str, Any], target: str, command: str) -> dict[str, Any]:
@@ -688,6 +759,14 @@ def main() -> None:
                 args.service = "panels-executor-typescript.service"
         args.root = (args.root or default_root).expanduser().absolute()
         preflight(args, target)
+        command_link = Path.home() / ".local/bin/panels"
+        if args.command == "home" and not args.skip_command_link and os.path.lexists(command_link):
+            args.skip_command_link = True
+            print(
+                f"There is already a panels command, and it stays: {command_link}. "
+                f"This home's own command is {args.root / 'app/bin/panels'}.",
+                flush=True,
+            )
         print("Host prerequisites passed. Select and check the release.", flush=True)
         with tempfile.TemporaryDirectory(prefix="panels-install-") as temporary:
             # Node resolves the entry module. Keep argv on that same path even
@@ -708,7 +787,10 @@ def main() -> None:
                     linux_node = linux_executor_node(payload, receipt["revision"])
                 check_linux_contract(payload)
             environment = {
-                key: value for key, value in os.environ.items() if not key.startswith("PLAN_")
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith(("PLAN_", "LD_", "DYLD_"))
+                and key not in ("NODE_OPTIONS", "NODE_PATH")
             }
             if args.command == "home":
                 node = payload / "node/bin/node"
@@ -741,9 +823,6 @@ def main() -> None:
                     "credential": getpass.getpass("Private machine credential: "),
                     "home": str(Path.home()),
                 }
-                for variable in list(environment):
-                    if variable in ("NODE_OPTIONS", "NODE_PATH") or variable.startswith("DYLD_"):
-                        environment.pop(variable)
             else:
                 assert linux_node is not None
                 command = [
@@ -763,8 +842,6 @@ def main() -> None:
                     "home": str(Path.home()),
                     "node_executable": str(linux_node),
                 }
-                for variable in ("NODE_OPTIONS", "NODE_PATH", "LD_PRELOAD", "LD_LIBRARY_PATH"):
-                    environment.pop(variable, None)
             print(
                 "Release checksum passed. Install the server and machine code."
                 if args.command == "home"
