@@ -32,6 +32,24 @@ export interface BackendModel {
 }
 // Local execution details never enter the JSON card, mailbox or HTTP result.
 export const local_action = Symbol('local backend update');
+/** What a model read proved. A hidden ID stays on the machine, because JSON has no symbol keys. */
+export const model_read_facts = Symbol('model read facts');
+export interface ModelReadFacts {
+  /** Named by the agent, with no good answer about its reasoning levels. */
+  readonly unread: ReadonlySet<string>;
+  /** Named by the agent, which then said that the choice is not valid. */
+  readonly hidden: ReadonlySet<string>;
+  /** The fixed diagnosis, when the agent refused to open a model. */
+  readonly refusal: string | null;
+  /** The rest of a pending read, on the same agent process. */
+  readonly later?: { readonly finished: Promise<CatalogAnswer>; stop(): void };
+}
+/**
+ * Absent: nothing is missing, or the reader does not say. `pending`: the names came first and their
+ * read goes on. `levels_missing`: a model gave no reasoning levels in time. `model_refused`: the
+ * agent refused to open a model, and a fixed diagnosis says so.
+ */
+export type ModelRead = 'pending' | 'levels_missing' | 'model_refused';
 export interface BackendUpdateAdvisory {
   readonly [local_action]?:
     { beside: true } | { source: AccountInstall } | { command: readonly string[] };
@@ -54,6 +72,8 @@ export interface BackendSnapshot {
   readonly update_advisory: BackendUpdateAdvisory | null;
   readonly diagnoses: readonly string[];
   readonly models_complete: boolean;
+  readonly model_read?: ModelRead;
+  readonly [model_read_facts]?: ModelReadFacts;
 }
 /** When a card's machine last answered, and the last read that failed since then. */
 export interface BackendCardRead {
@@ -111,7 +131,11 @@ export interface BackendProbeEnvironment {
 export interface SnapshotOptions {
   /** An earlier read can predate the change, even if it was a forced read. */
   readonly after_change?: boolean;
+  /** The change is not a sign-in, so what earlier reads proved about each model still holds. */
+  readonly same_login?: boolean;
   readonly signal?: AbortSignal;
+  /** When a limited read must be over, on the `performance.now()` clock. */
+  readonly deadline_ms?: number;
   readonly refresh?: boolean;
   readonly discover_update_advisory?: boolean;
 }
@@ -198,6 +222,8 @@ export interface CatalogAnswer {
   readonly default_reasoning_effort: string | null;
   readonly diagnoses: readonly string[];
   readonly complete: boolean;
+  readonly model_read?: ModelRead;
+  readonly [model_read_facts]?: ModelReadFacts;
   /**
    * Who the catalog read found signed in, for a driver with no identity command; the card
    * uses it when the recipe reads no identity, and words its sign-in diagnosis as for any
@@ -212,4 +238,5 @@ export type CatalogReader = (options: {
   readonly refresh: boolean;
   /** Aborts when the card's reader stops, or when the time of an app read is over. */
   readonly signal?: AbortSignal;
+  readonly deadline_ms?: number;
 }) => Promise<CatalogAnswer>;

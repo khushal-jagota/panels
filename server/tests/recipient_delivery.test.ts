@@ -2,6 +2,7 @@
 import { expect, test, vi } from 'vitest';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { setup } from './conversation_core_fixture.ts';
+import { OUTPUT_LINE_LIMIT_REASON } from '../conversation/backends/safe_failures.ts';
 import {
   ConversationLinkLock,
   configure_conversation_start,
@@ -40,16 +41,19 @@ import {
   queue_message,
   with_message_attempts,
 } from '../message_delivery/data/messages.ts';
+import { confirm_remote_child_termination } from '../conversation/runtime/remote.ts';
 import { fixture } from './ticket_fixture.ts';
 import {
   BackendSteerAccepted,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
+  NeedsRebind,
   TurnEnded,
   type BackendChild,
   VendorSessionCursorRebound,
 } from '../conversation/backends/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
+import { row_body } from '../conversation/views/logic/bodies.ts';
 
 test('a definite synthetic refusal receives a receipt while its prompt is reserved', async () => {
   const f = setup({ behavior: { barrier: 'native' } });
@@ -242,6 +246,108 @@ test('a normal Manager reset still starts a new conversation during prompt admis
   }
 });
 
+async function first_manager_reset_after_a_recovery(path: 'direct' | 'queued' | 'healthy') {
+  const f = setup();
+  await f.start();
+  const key = 'manager_recovered';
+  f.database.write((tx) =>
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [key, 'core']),
+  );
+  try {
+    const sending = f.send('first', 'first');
+    const broken: BackendChild = await f.child;
+    vi.spyOn(broken, 'write_prompt').mockRejectedValueOnce(
+      new NeedsRebind('The agent process ended.', { failed_child_recovery: true }),
+    );
+    expect((await sending).constructor.name).toBe('PromptDeliveryStarted');
+    expect(f.children).toHaveLength(2);
+    const recovered = f.children[1] as BackendChild & (typeof f.children)[number];
+    if (path === 'healthy') {
+      expect(await reset_agent_conversation(f.core, f.database, key)).toBe('core');
+      // A fixed cause that ends each agent before the prompt is refused as a failed start. A Worker
+      // step stops on that reason, where a plain write refusal opens the next attempt.
+      for (const [name, agents, retires] of [
+        ['NeedsRebind', 2, true],
+        ['NeedsRebind', 1, false],
+        ['PromptWriteRefused', 1, true],
+      ] as const) {
+        const g = setup({ behavior: { error: { name, message: OUTPUT_LINE_LIMIT_REASON } } });
+        if (!retires) vi.spyOn(g.core, 'retire_child_for_rebind').mockResolvedValueOnce(false);
+        try {
+          await g.start();
+          expect(await g.send('unsent', 'unsent')).toMatchObject({
+            refusal_reason: 'backend_did_not_start',
+          });
+          expect(g.store.sender_message_outcome('core', 'unsent')!.payload).toMatchObject({
+            kind: 'prompt_delivery_refused',
+            refusal_detail: OUTPUT_LINE_LIMIT_REASON,
+          });
+          expect(g.children).toHaveLength(agents);
+        } finally {
+          await g.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+        }
+      }
+      return;
+    }
+    if (path === 'queued')
+      expect(await f.send('again', 'again')).toBeInstanceOf(PromptDeliveryQueued);
+    else {
+      await recovered.finish();
+      await vi.waitFor(() => expect(f.core.runtime_turn('core')).toBeNull());
+    }
+    await recovered.stop();
+    await confirm_remote_child_termination(f.core, recovered.reference!);
+    if (path === 'direct') await f.send('again', 'again');
+    await f.core.wait_until_quiescent();
+    const events = f.store.read_events_after('core', 0).map(({ payload }) => payload);
+    expect(events).toContainEqual(
+      expect.objectContaining(
+        path === 'direct'
+          ? { kind: 'prompt_delivery_refused', saved_session_missing: true }
+          : {
+              kind: 'system_notice',
+              notice_text: expect.stringMatching(/saved session.*missing/),
+            },
+      ),
+    );
+    expect(f.children).toHaveLength(2);
+    // Both rows tell clients that no retry and no other model can help.
+    if (path === 'direct')
+      for (const kind of ['prompt_delivery_refused', 'turn_ended'])
+        expect(
+          row_body(
+            events.findLast((event) => event.kind === kind)!,
+            { created_at: 1 },
+          ),
+        ).toMatchObject({ kind: expect.any(String), saved_session_missing: true });
+    expect(await reset_agent_conversation(f.core, f.database, key)).toBeNull();
+    await f.core.start_conversation(
+      new ConversationStartRequest({
+        conversation_id: 'fresh',
+        model: 'model',
+        workspace_folder: '/workspace',
+      }),
+    );
+    await f.core.send('fresh', text_message_content('hello'), {
+      sender_label: 'Owner',
+      sender_message_id: 'hello',
+    });
+    expect(f.children).toHaveLength(3);
+    expect((await f.children[2].inspect()).delivered_text).toEqual(['hello']);
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+}
+// Risk: an agent recovers, then loses its session before its ID is saved. The mark of the healthy
+// recovery then keeps the lost conversation, and New conversation needs a second press.
+// The 'healthy' case proves that the mark still protects a recovered conversation.
+test('the first Manager reset after a recovery starts anew only without a session', async () => {
+  for (const path of ['direct', 'queued', 'healthy'] as const)
+    await first_manager_reset_after_a_recovery(path).catch((cause: unknown) => {
+      throw new Error(`${path} failed`, { cause });
+    });
+});
+
 // Existing native-receipt tests do not interleave two producers through the admission lock.
 // Reuse their scripted process. The second conversation proves the absence of a global wait.
 test('durable admission releases two senders and another recipient before a native receipt', async () => {
@@ -288,7 +394,9 @@ test('durable admission releases two senders and another recipient before a nati
 
 // Previous restart tests prove uncertainty, but do not restore the held line for every sender.
 test('restart restores held prompts in order and delivers their real content once', async () => {
-  const f = setup();
+  // A cursor-resuming driver reports a cursor on its first start, so the restart resumes that saved
+  // session rather than looking like a conversation that lost its binding.
+  const f = setup({ binds_session_cursor: true });
   await f.start();
   await f.send('running');
   await (

@@ -777,6 +777,8 @@ test('a saved session must pass its continuity check before launch', async () =>
       kind: 'turn_ended',
       ending: 'failed',
       error_summary: expect.stringContaining('The saved account changed.'),
+      // Only a missing saved ID rules out a retry. The account can change back.
+      saved_session_missing: false,
     });
   } finally {
     release.resolve();
@@ -843,6 +845,8 @@ function expect_session_load_refusal(
   expect(observed.fates).toEqual(Array(attempts).fill(SESSION_DID_NOT_LOAD));
   expect(observed.refusals).toHaveLength(1);
   expect(observed.refusals[0].refusal_reason).toBe('session_did_not_load');
+  // A session that did not load can load later, so clients still offer a retry.
+  expect(observed.refusals[0]).toMatchObject({ saved_session_missing: false });
   expect(observed.logged).toHaveLength(1);
   expect(observed.logged[0]).toContain('conversation_id=core');
   expect(observed.logged[0]).toContain('error_class=SessionLoadFailed');

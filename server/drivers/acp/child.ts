@@ -5,8 +5,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk/unstable';
 import type {
   ContentBlock,
+  CreateElicitationResponse,
   LoadSessionResponse,
-  InitializeResponse,
   NewSessionResponse,
   PromptResponse,
   SessionNotification,
@@ -20,6 +20,7 @@ import {
   NativeTimersReported,
   NeedsRebind,
   PermissionAnswerWriteFailed,
+  PromptAttachmentUnsupported,
   PromptWriteFailed,
   PromptWriteRefused,
   SessionLoadFailed,
@@ -44,12 +45,15 @@ import {
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import {
   ComposedMessageDoesNotContainSenderContent,
+  MessageFile,
+  MessageImage,
   MessageText,
   message_content_starts_with_command,
   sender_labeled_composed_message_content,
   text_message_content,
 } from '../../conversation/message_content.ts';
 import type { MessageContent } from '../../conversation/message_content.ts';
+import type { UserInputAnswer } from '../../conversation/events.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
 import type { LocalChildIdentity } from '../../conversation/local_child_contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
@@ -58,11 +62,14 @@ import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from '../../conversation/runtim
 import { observe_promise } from '../../core/promise_observer.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { AcpLauncher } from './client.ts';
-import type { AcpClient } from './client.ts';
-import { AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS } from './configuration.ts';
+import type { AcpClient, AcpInitializeResponse } from './client.ts';
+import {
+  AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS,
+  EARLY_COMMAND_UPDATE_SESSION_LIMIT,
+} from './configuration.ts';
 import { acp_child_environment } from './environment.ts';
-import { AcpEvents } from './events.ts';
-import type { AcpTurn } from './events.ts';
+import { AcpEvents, is_empty_text_chunk } from './events.ts';
+import type { AcpTurn, ParkedElicitation } from './events.ts';
 import { signed_out_text, type AcpFlavor, type AcpLaunch } from './flavor.ts';
 import { AcpMessages } from './messages.ts';
 import {
@@ -80,6 +87,14 @@ interface PromptReceipt {
 type PromptOptions = Parameters<BackendChild['write_prompt']>[2];
 /** The core's canonical automatic compaction request, sent as the agent's own command. */
 const COMPACT_COMMAND = 'compact';
+/**
+ * The refusal text for an image or a file that the agent cannot read. It is fixed and names no
+ * file, so it is safe on every path that may surface it: the server log, the executor relay
+ * status, and a remote machine's turn-failed summary. The web shows the same instruction from the
+ * `attachment_not_supported` reason code.
+ */
+const ATTACHMENT_NOT_SUPPORTED =
+  'This agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again.';
 
 export interface AcpChildDependencies {
   readonly child_processes: OwnedChildProcesses;
@@ -102,6 +117,19 @@ export class AcpBackendChild implements BackendChild {
   // The reporter clears events.turn before its final writes. Keep the receipt through Stop.
   private last_prompt: PromptReceipt | null = null;
   private quarantined = false;
+  private images_unsupported = false;
+  /**
+   * The session whose inbound updates and permission requests are this child's. For a resume it is
+   * the requested cursor, known before the agent speaks; for a fresh session it stays null until
+   * session/new binds its returned id. An update or ask for any other session is not this child's.
+   */
+  private inbound_session_id: string | null = null;
+  /**
+   * The latest command snapshot per session id seen while a fresh session is still unbound, kept so
+   * the returned session's snapshot can publish after the bind. Bounded; cleared on bind, failure
+   * or shutdown.
+   */
+  private readonly early_command_updates = new Map<string, SessionNotification>();
   private readonly shutdown = new AbortController();
   constructor(
     flavor: AcpFlavor,
@@ -143,6 +171,8 @@ export class AcpBackendChild implements BackendChild {
       launch.inherited_environment,
     );
     const cursor = options.vendor_session_cursor;
+    // A resume routes by the exact requested cursor from the first update, before the agent speaks.
+    if (cursor !== null) this.inbound_session_id = cursor;
     if (cursor !== null && this.flavor.check_resume)
       await check_session_continuity(() =>
         this.flavor.check_resume!(cursor, environment, resolved_start),
@@ -151,17 +181,43 @@ export class AcpBackendChild implements BackendChild {
       const client = await this.launcher.start({ argv: launch.argv, environment }, resolved_start, {
         session_update: async (params) => {
           if (this.quarantined || this.stopped) return;
+          // Only the bound session's news reaches the turn, catalog, timers and background tasks.
+          if (!this.is_bound_session(params.sessionId))
+            return this.hold_unbound_session_update(params);
           // session/load replays old schedule calls. Their timers died with the old process.
           if (this.ready && (await this.events.take_native_timer_update(params.update))) return;
           if (await this.events.take_background_update(params.update)) return;
-          await this.admit_agent_activity(params.update.sessionUpdate);
+          await this.admit_agent_activity(params.update);
           await this.events.session_update(params);
         },
         request_permission: async (params, id) => {
-          if (this.quarantined || this.stopped)
+          // An ask for any other session, or before a fresh session binds, is unverified: answer it
+          // cancelled exactly once, so it reaches no automatic or user approval and holds nothing.
+          if (this.quarantined || this.stopped || !this.is_bound_session(params.sessionId))
             return { answer: Promise.resolve({ outcome: { outcome: 'cancelled' as const } }) };
           await this.admit_agent_activity('permission');
           return this.events.request_permission(params, id);
+        },
+        request_input: async (params, id) => {
+          // A question is admitted only when it is verified, the flavor advertised forms, and a
+          // live, not-stopping turn already owns it. An unverified session, a flavor that never
+          // advertised forms, or the absence of a live turn is cancelled exactly once before any
+          // admission: such a request must never open a phantom turn or strand a question, and it
+          // is never a permission. A supported but undecodable form passes here and is reported
+          // as a failed question within its turn.
+          const session_id = (params as { sessionId?: string }).sessionId ?? null;
+          const turn = this.events.turn;
+          if (
+            this.quarantined ||
+            this.stopped ||
+            session_id === null ||
+            !this.is_bound_session(session_id) ||
+            !this.flavor.elicitation?.advertise_form ||
+            turn === null ||
+            turn.stopping
+          )
+            return { answer: Promise.resolve({ action: 'cancel' as const }) };
+          return this.events.request_input(params, id);
         },
         log: (error) => this.log(error),
       });
@@ -175,16 +231,22 @@ export class AcpBackendChild implements BackendChild {
           if (!this.stopped) await this.sink.report(null, new BackendStreamEnded());
         })
         .catch((error) => this.log(error));
-      let initialized: InitializeResponse;
+      let initialized: AcpInitializeResponse;
       try {
         initialized = await client.request('initialize', {
           protocolVersion: PROTOCOL_VERSION,
           clientInfo: { name: 'panels', title: 'Panels', version: '2.0.0' },
+          // Advertise interactive forms only for an agent whose flavor supports them. The model
+          // probe never advertises, so discovery stays off.
+          ...(this.flavor.elicitation?.advertise_form
+            ? { clientCapabilities: { elicitation: { form: {} } } }
+            : {}),
         });
       } catch (error) {
         throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
       }
       this.require_running();
+      this.images_unsupported = initialized.declares_images_unsupported;
       const notice = options.notice;
       const session = {
         cwd: resolved_start.workspace_folder,
@@ -215,6 +277,7 @@ export class AcpBackendChild implements BackendChild {
             null,
             new VendorSessionCursorRebound({ vendor_session_cursor: session_id }),
           );
+          await this.adopt_new_session(session_id);
         } else config.bind(cursor, response);
       } finally {
         binding.resolve();
@@ -263,11 +326,42 @@ export class AcpBackendChild implements BackendChild {
   private require_running(): void {
     if (this.stopped) throw new PromptWriteFailed('this child is being shut down');
   }
+  /** Whether an inbound session id is this child's. Before a fresh session binds, none is. */
+  private is_bound_session(session_id: string): boolean {
+    return this.inbound_session_id !== null && session_id === this.inbound_session_id;
+  }
+  /**
+   * An update whose session is not this child's bound session. While a fresh session is still
+   * unbound, keep the latest command snapshot for each session id, so the one for the session that
+   * session/new returns can publish after it binds. A different bound session, and every non-command
+   * update, affect nothing: no turn, no catalog, no timer, no background task, no reply.
+   */
+  private hold_unbound_session_update(params: SessionNotification): void {
+    if (this.inbound_session_id !== null) return;
+    if (params.update.sessionUpdate !== 'available_commands_update') return;
+    const held = this.early_command_updates;
+    // Beyond the session limit a further session's snapshot is dropped (bounded overflow). If the
+    // returned session's snapshot was the one dropped, its catalog arrives with the agent's next
+    // advertisement.
+    if (held.has(params.sessionId) || held.size < EARLY_COMMAND_UPDATE_SESSION_LIMIT)
+      held.set(params.sessionId, params);
+  }
+  /**
+   * A fresh session/new bound. Route its inbound news from now on, publish the early command
+   * snapshot that was waiting for exactly this session, and discard every other held snapshot.
+   */
+  private async adopt_new_session(session_id: string): Promise<void> {
+    this.inbound_session_id = session_id;
+    const held = this.early_command_updates.get(session_id);
+    this.early_command_updates.clear();
+    if (held) await this.events.session_update(held);
+  }
   /** Session metadata and session/load replay are not fresh agent activity. */
   private async admit_agent_activity(
-    kind: SessionNotification['update']['sessionUpdate'] | 'permission',
+    activity: SessionNotification['update'] | 'permission',
   ): Promise<void> {
     if (!this.ready || this.stopped || this.quarantined || this.events.turn !== null) return;
+    const kind = activity === 'permission' ? 'permission' : activity.sessionUpdate;
     if (
       ![
         'agent_message_chunk',
@@ -279,6 +373,8 @@ export class AcpBackendChild implements BackendChild {
       ].includes(kind)
     )
       return;
+    // A zero-length text chunk is metadata, not agent activity: it opens no turn.
+    if (activity !== 'permission' && is_empty_text_chunk(activity)) return;
     const client = this.client;
     const config = this.configuration;
     if (!client || !config || config.wire_ended) return;
@@ -413,6 +509,15 @@ export class AcpBackendChild implements BackendChild {
         throw new PromptWriteRefused(error.message, { cause: error });
       }
     }
+    // Refuse before any file read, model change or wire write, so nothing is sent in part.
+    if (
+      content.some(
+        (piece) =>
+          (this.flavor.ignores_file_links && piece instanceof MessageFile) ||
+          (this.images_unsupported && piece instanceof MessageImage),
+      )
+    )
+      throw new PromptAttachmentUnsupported(ATTACHMENT_NOT_SUPPORTED);
     // Composed before the selection changes, so a message that cannot be sent changes nothing.
     const prompt = await this.messages.prompt_blocks(content);
     const { config } = this.bound();
@@ -540,6 +645,10 @@ export class AcpBackendChild implements BackendChild {
     const turn = this.events.turn;
     const receipt = this.last_prompt;
     const limit = CANCELLED_TURN_ENDING_TIMEOUT_SECONDS * 1000;
+    // Mark this exact turn stopping and answer its open asks cancelled before the first await. The
+    // agent will not reply to the prompt while an ask is open, so Stop must unblock it while the
+    // wire is open. This runs before `session/cancel`, so an answer that races it grants nothing.
+    if (turn) this.events.start_stop(turn);
     if (turn?.agent_outcome || !receipt) {
       config.require_wire();
       await config.guarded(() => client.notify('session/cancel', { sessionId }));
@@ -586,7 +695,8 @@ export class AcpBackendChild implements BackendChild {
   async answer_permission_ask(ask_id: string, option_id: string): Promise<AnswerFate> {
     const turn = this.events.turn;
     const parked = turn?.parked_asks.get(ask_id);
-    if (!turn || !parked || parked.answer.settled || parked.request_id === null)
+    // A turn that Stop is settling grants nothing more: its asks are already cancelled.
+    if (!turn || !parked || parked.answer.settled || parked.request_id === null || turn.stopping)
       throw new PermissionAnswerWriteFailed(ask_id);
     if (!parked.options.some((option) => option.optionId === option_id)) return AnswerFate.refused;
     let client: AcpClient;
@@ -612,9 +722,54 @@ export class AcpBackendChild implements BackendChild {
     this.events.answered(turn, ask_id, option_id);
     return AnswerFate.applied;
   }
-  /** No ACP agent of this base raises a structured question, so there is none to answer. */
-  async answer_user_input(request_id: string): Promise<AnswerFate> {
-    throw new UserInputAnswerWriteFailed(request_id);
+  async answer_user_input(
+    request_id: string,
+    answers: readonly UserInputAnswer[],
+  ): Promise<AnswerFate> {
+    return this.resolve_user_input(request_id, (parked) => {
+      // A null means the answer does not fit the form. Refuse it, so the question stays open and
+      // correctable; never guess, and never send a partial answer.
+      const content = parked.form.encode(answers);
+      return content === null ? null : { action: 'accept', content };
+    });
+  }
+  /** Decline the whole question. The turn continues. Distinct from Stop, which cancels. */
+  async decline_user_input(request_id: string): Promise<AnswerFate> {
+    return this.resolve_user_input(request_id, () => ({ action: 'decline' }));
+  }
+  private async resolve_user_input(
+    request_id: string,
+    reply: (parked: ParkedElicitation) => CreateElicitationResponse | null,
+  ): Promise<AnswerFate> {
+    const turn = this.events.turn;
+    const parked = turn?.parked_user_inputs.get(request_id);
+    // A turn that Stop is settling grants nothing more: its questions are already cancelled.
+    if (!turn || !parked || parked.answer.settled || turn.stopping)
+      throw new UserInputAnswerWriteFailed(request_id);
+    const response = reply(parked);
+    if (response === null) return AnswerFate.refused;
+    let client: AcpClient;
+    try {
+      const bound = this.bound();
+      bound.config.require_wire();
+      client = bound.client;
+    } catch (error) {
+      if (!(error instanceof PromptWriteFailed) && !(error instanceof PromptWriteRefused))
+        throw error;
+      throw new UserInputAnswerWriteFailed(`${request_id}: ${error.message}`, { cause: error });
+    }
+    const reached_wire = client.response_written(parked.request_id);
+    parked.answer.resolve(response);
+    try {
+      await reached_wire;
+    } catch (error) {
+      turn.parked_user_inputs.delete(request_id);
+      throw new UserInputAnswerWriteFailed(`${request_id}: ${acp_error_text(error)}`, {
+        cause: error,
+      });
+    }
+    this.events.settled_user_input(turn, request_id);
+    return AnswerFate.applied;
   }
   async withdraw_delivery(): Promise<boolean> {
     return true;
@@ -630,6 +785,7 @@ export class AcpBackendChild implements BackendChild {
   }
   async stop(options?: StopOptions): Promise<void> {
     this.stopped = true;
+    this.early_command_updates.clear();
     this.shutdown.abort(new Error('this child is being shut down'));
     const turn = this.events.turn;
     this.events.turn = null;

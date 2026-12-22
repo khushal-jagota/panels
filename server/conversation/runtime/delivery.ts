@@ -18,8 +18,10 @@ import {
   DeliveryCancelled,
   MachineProcessReplaced,
   NeedsRebind,
+  PromptAttachmentUnsupported,
   PromptWriteRefused,
   PromptWriteFailed,
+  RemoteCommandUncertain,
   SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
@@ -53,6 +55,7 @@ import {
 } from '../message_content.ts';
 import { MessageFileMissing } from '../record/message_files.ts';
 import { error_text, log_backend_failure } from '../backends/failure_summary.ts';
+import { read_safe_backend_failure } from '../backends/safe_failures.ts';
 import { recorded_failure_detail } from '../logic/backend_events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type { DeliveryAttempt, DeliveryServices, Message, ReservedTurn } from './contracts.ts';
@@ -139,8 +142,11 @@ async function ensure_child(
   }
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
-  if (missing_saved_session_identifier(host.options.store, state.record))
+  if (missing_saved_session_identifier(host.options.store, state.record)) {
+    // No session was left to recover, so an explicit New conversation must not keep this one.
+    if (state.reserved_turn === reservation) state.recovered_failed_child = false;
     throw new SavedSessionMissing();
+  }
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
     ...previous,
@@ -575,25 +581,19 @@ export async function deliver_prompt(
     host.start_admission.bind_source(reservation.token, null);
     host.start_admission.count_replaced_program(reservation.token);
     rebound = true;
+    // Until ensure_child returns, `child` still names the retired child. Never discard that one again.
+    let replacement: BackendChild | null = null;
     await state.lock.run(() => {
       owned(host, state, reservation);
       if (state.child !== child) throw new DeliveryCancelled();
       state.child_is_quarantined = true;
     });
-    if (!(await host.retire_child_for_rebind(state, child)))
-      return result({
-        refusal_reason: R.write_to_backend_failed,
-        refusal_detail: recorded_failure_detail(error.message),
-      });
+    if (!(await host.retire_child_for_rebind(state, child))) return unwritten_refusal(error);
     const ready = await state.lock.run(() => {
       owned(host, state, reservation);
       return state.child === null && !state.child_is_quarantined;
     });
-    if (!ready)
-      return result({
-        refusal_reason: R.write_to_backend_failed,
-        refusal_detail: recorded_failure_detail(error.message),
-      });
+    if (!ready) return unwritten_refusal(error);
     try {
       // The refused write began a new attempt. The replacement start must
       // bind to those current attempts, not the pre-write async context.
@@ -605,6 +605,7 @@ export async function deliver_prompt(
         ),
         () => ensure_child(host, state, reservation, first),
       );
+      replacement = child;
       owned(host, state, reservation);
       // Preparation can outlive an owner decision. Recheck the original envelopes.
       ({ decisions, interruption_notice } = await decide(recovery_turn_number));
@@ -626,11 +627,21 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
-      // No agent started, so nothing recovered and there is no replacement to discard.
-      const session_missing = next instanceof SavedSessionMissing;
-      if (session_missing) state.recovered_failed_child = false;
       if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
-      if (!session_missing) drop_child(host, state, child);
+      // A refused ensure_child built no replacement, or already quarantined and discarded it. The
+      // exception is a remote child whose start failed: it stays assigned in state.child.
+      if (
+        replacement === null &&
+        !host.shutting_down &&
+        state.reserved_turn === reservation &&
+        !state.child_is_quarantined
+      )
+        replacement = state.child;
+      if (replacement !== null) drop_child(host, state, replacement);
+      if (next instanceof NeedsRebind && read_safe_backend_failure(next.message) !== null) {
+        log_backend_failure(state.record.conversation_id, state.record.backend_key, next);
+        return unwritten_refusal(next);
+      }
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -644,12 +655,25 @@ export async function deliver_prompt(
       const attempt = refusal_or_throw(state, next);
       return { ...attempt, record_refusal: attempt.record_refusal || error.failed_child_recovery };
     } finally {
-      if (rebound && !same_turn(state.reserved_turn?.token ?? null, reservation.token)) {
+      if (
+        rebound &&
+        replacement !== null &&
+        !same_turn(state.reserved_turn?.token ?? null, reservation.token)
+      ) {
         // The replacement belongs only to this exact admitted delivery.
-        drop_child(host, state, child);
+        drop_child(host, state, replacement);
       }
     }
   }
+}
+/** The agent ended before it took the prompt. A fixed cause stops a Worker step, so it is recorded. */
+function unwritten_refusal(error: Error): DeliveryAttempt {
+  const known = read_safe_backend_failure(error.message) !== null;
+  return result({
+    refusal_reason: known ? R.backend_did_not_start : R.write_to_backend_failed,
+    refusal_detail: recorded_failure_detail(error.message),
+    record_refusal: known,
+  });
 }
 /** A backend refusal keeps the backend's own text, redacted, as its detail, and is logged once here. */
 function backend_refusal(
@@ -670,9 +694,18 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
       refusal_detail: error.message,
       record_refusal: true,
     });
+  // An unsupported attachment refusal carries only its reason, which the client turns into a
+  // fixed actionable sentence. The backend text is logged but never becomes refusal_detail, so no
+  // file name or backend detail reaches the client on the direct, queued or executor path.
+  if (error instanceof PromptAttachmentUnsupported) {
+    log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+    return result({ refusal_reason: R.attachment_not_supported, record_refusal: false });
+  }
   // A direct send's caller decides whether to record this refusal. The log keeps its text.
-  if (error instanceof PromptWriteRefused)
-    return backend_refusal(state, R.write_to_backend_failed, error, false);
+  if (error instanceof PromptWriteRefused) {
+    log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
+    return unwritten_refusal(error);
+  }
   if (error instanceof BackendPromptRejected)
     return backend_refusal(state, R.backend_rejected_prompt, error, true);
   if (error instanceof SessionContinuityFailed)
@@ -751,11 +784,11 @@ async function save_started_turn(
     });
   state.has_delivered_prompt = true;
   state.delivery_uncertain = false;
-  // A Stop can wait for its result while a replay is accepted. It stays the owner of the ending.
+  // A Stop can wait for its result while the prompt is accepted. It stays the owner of the ending.
   if (state.phase !== 'ending') set_phase(state, 'running');
   return change;
 }
-/** The sender of a queued or replayed message is gone, so its choice is remembered here. */
+/** The sender of a queued message is gone, so its choice is remembered here. */
 async function announce_started_turn(
   host: DeliveryServices,
   state: ConversationState,
@@ -830,6 +863,7 @@ export function new_running_turn(
     permission_provider_ids: new Map(),
     user_input_provider_ids: new Map(),
     pending_user_input_questions: new Map(),
+    pending_user_input_can_decline: new Set(),
     answering_request_ids: new Set(),
     ended: false,
     callbacks_revoked: false,
@@ -1001,7 +1035,11 @@ async function deliver_and_record(
         reservation,
         attempted,
         batch,
-        error instanceof BackendAdapterError ? recorded_failure_detail(error.message) : null,
+        error instanceof RemoteCommandUncertain
+          ? (error.safe_failure_reason ?? recorded_failure_detail(error.message))
+          : error instanceof BackendAdapterError
+            ? recorded_failure_detail(error.message)
+            : null,
       );
       return new PromptDeliveryUncertain();
     }
@@ -1153,6 +1191,7 @@ async function deliver_and_record(
                 reservation.mode,
                 delivery.refusal_reason!,
                 delivery.refusal_detail,
+                delivery.saved_session_missing,
               ),
               {
                 lifecycle: index === 0 ? lifecycle : [],
@@ -1170,6 +1209,7 @@ async function deliver_and_record(
                 ? new TurnEndedEventPayload({
                     ending: 'failed',
                     error_summary: delivery.refusal_detail,
+                    saved_session_missing: delivery.saved_session_missing,
                   })
                 : null,
             );
@@ -1177,7 +1217,8 @@ async function deliver_and_record(
         } else {
           await host.persist(state, () =>
             host.options.store.transition_lifecycle(state.record.conversation_id, lifecycle, {
-              failure_reason: recovery_refusal(delivery.refusal_reason!, delivery.refusal_detail),
+              failure_reason: recovery_refusal(delivery.refusal_reason!),
+              failure_detail: delivery.refusal_detail,
             }),
           );
         }

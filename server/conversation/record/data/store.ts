@@ -65,6 +65,7 @@ import {
   LifecycleKind as K,
   LifecycleOperation as O,
   LifecycleStatus as S,
+  RECOVERY_UNCERTAIN,
   recovery_refusal,
 } from '../lifecycle.ts';
 import type { ConversationTransactionParticipant, LifecycleFact } from '../lifecycle.ts';
@@ -735,10 +736,11 @@ export class ConversationStore
       lifecycle.filter((fact) => fact.status === S.refused || fact.status === S.unknown),
       {
         failure_reason: refusal
-          ? recovery_refusal(refusal.refusal_reason, refusal.refusal_detail)
-          : uncertain?.failure_detail
-            ? `Recovery delivery is uncertain. ${uncertain.failure_detail}`
+          ? recovery_refusal(refusal.refusal_reason)
+          : uncertain
+            ? RECOVERY_UNCERTAIN
             : null,
+        failure_detail: refusal?.refusal_detail ?? uncertain?.failure_detail,
       },
     );
     return written;
