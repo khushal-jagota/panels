@@ -10,7 +10,9 @@
   /* An agent's skill: its name, its description, and its instructions. Description and
      instructions each open an editor with Save and Cancel. A failed save keeps the editor
      open with the text and says why. The instructions are edited without the copies of
-     frontmatter some stored bodies begin with; those are written back as they were. */
+     frontmatter some stored bodies begin with; those are written back as they were.
+     `original` is the stored text that the editor opened. Save sends it, so the server refuses
+     a save made over a newer one. */
   let { skill, first = false, rowIdPrefix, descriptionAriaLabel, bodyAriaLabel, bodyPlaceholder, onSave }: {
     skill: ManagedSkill;
     first?: boolean;
@@ -19,15 +21,15 @@
     descriptionAriaLabel: string;
     bodyAriaLabel: string;
     bodyPlaceholder: string;
-    onSave: (field: ManagedSkillField, raw: string) => Promise<void>;
+    onSave: (field: ManagedSkillField, raw: string, original: string) => Promise<void>;
   } = $props();
 
-  type Editor = { draft: string | null; saving: boolean; error: unknown };
-  const description = $state<Editor>({ draft: null, saving: false, error: null });
-  const body = $state<Editor>({ draft: null, saving: false, error: null });
-  let split = $derived(splitSkillFrontmatter(skill.markdown_body));
+  type Editor = { draft: string | null; original: string; saving: boolean; error: unknown };
+  const description = $state<Editor>({ draft: null, original: "", saving: false, error: null });
+  const body = $state<Editor>({ draft: null, original: "", saving: false, error: null });
 
-  function open(editor: Editor, text: string): void {
+  function open(editor: Editor, stored: string, text = stored): void {
+    editor.original = stored;
     editor.draft = text;
     editor.error = null;
   }
@@ -38,13 +40,14 @@
     editor.error = null;
   }
 
-  async function save(editor: Editor, field: ManagedSkillField, shown: string, toStored: (text: string) => string): Promise<void> {
+  async function save(editor: Editor, field: ManagedSkillField, frontmatter = ""): Promise<void> {
     if (editor.draft === null || editor.saving) return;
-    if (editor.draft === shown) { cancel(editor); return; }
+    const next = frontmatter + editor.draft;
+    if (next === editor.original) { cancel(editor); return; }
     editor.saving = true;
     editor.error = null;
     try {
-      await onSave(field, toStored(editor.draft));
+      await onSave(field, next, editor.original);
       editor.draft = null;
     } catch (error) {
       editor.error = error;
@@ -54,11 +57,11 @@
   }
 
   function saveDescription(): Promise<void> {
-    return save(description, "description", skill.description, (text) => text);
+    return save(description, "description");
   }
 
   function saveBody(): Promise<void> {
-    return save(body, "markdown_body", split.body, (text) => split.frontmatter + text);
+    return save(body, "markdown_body", splitSkillFrontmatter(body.original).frontmatter);
   }
 
   function keys(event: KeyboardEvent, editor: Editor, commit: () => Promise<void>): void {
@@ -107,7 +110,7 @@
 
 <SettingsSection title="Instructions" rows={false}>
   {#snippet action()}
-    {#if body.draft === null}<Button variant="ghost" onclick={() => open(body, split.body)}>Edit</Button>{/if}
+    {#if body.draft === null}<Button variant="ghost" onclick={() => open(body, skill.markdown_body, splitSkillFrontmatter(skill.markdown_body).body)}>Edit</Button>{/if}
   {/snippet}
   {#if body.draft === null}
     <SettingsMarkdownWell markdown={skill.markdown_body} />

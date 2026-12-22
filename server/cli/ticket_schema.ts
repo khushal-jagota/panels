@@ -11,7 +11,7 @@ const CREATE: Record<TicketCreateKey, string> = {
   stage_review_questions:
     'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
   workflow:
-    'For presets and custom workflows, needs_brief must come first and gate the first field, brief. Consequences is optional. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.',
+    'For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage can also set structure, the parts of its proposal, and design, how its card looks. A design can name an HTML file beside this JSON file: {"html": "@card.html"}.',
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model: 'Model on that backend.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',

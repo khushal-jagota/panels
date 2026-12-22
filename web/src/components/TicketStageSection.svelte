@@ -19,7 +19,7 @@
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
   import type { TicketFieldApproval } from "../lib/types";
   import type { FieldStageVisualState } from "../lib/ui";
-  import { fieldIsPassedFor, fieldLabelFor, gatingFieldFor, type Lifecycle } from "../lib/lifecycle";
+  import { fieldIsPassedFor, fieldLabelFor, finalApprovalFor, gatingFieldFor, type Lifecycle } from "../lib/lifecycle";
 
   let {
     name, value, ticketId, draft, ticketStage, approval, lifecycle = null, stageState = "upcoming",
@@ -45,7 +45,7 @@
   const proposal = $derived(proposalCard?.proposal);
   const proposalKey = $derived(proposal ? proposalContentIdentity(proposal) : null);
   let card = $state<ReturnType<typeof WorkerProposalCard>>();
-  const approvalLabel = $derived(approval ? labelForApproval(approval) : null);
+  const approvalLabel = $derived(approval ? labelForApproval(approval, finalApprovalFor(lifecycle, lifecycle?.gatedStage[name] ?? "")) : null);
   const approvedBy = $derived(approval?.method === "auto_accept" ? "None" : approval?.principal ? reviewerLabel(approval.principal) : approval ? "Unknown" : null);
   const current = $derived(gatingFieldFor(lifecycle, ticketStage) === name);
   const passed = $derived(stageState === "completed" || fieldIsPassedFor(lifecycle, name, ticketStage));

@@ -6,7 +6,6 @@ import { capped_failure_text } from '../conversation/logic/backend_events.ts';
 import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
-import { approval_keeps_holder, eligible_holder } from '../tickets/logic/rules/review.ts';
 import { upload_message_files } from './message_attachments.ts';
 import { send_proposal_files } from './proposal_files.ts';
 import { read_design_files } from './stage_designs.ts';
@@ -26,7 +25,10 @@ import { recap_preview } from '../tickets/logic/recap.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { need_counts_display, need_display } from './needs.ts';
 import { senderName } from '../conversation/logic/sender_name.ts';
-import { ticketStatusLabel as ticket_status_label } from '../tickets/logic/status_presentation.ts';
+import {
+  approvalEndsTicket,
+  ticketStatusLabel as ticket_status_label,
+} from '../tickets/logic/status_presentation.ts';
 import { response_field } from './response_field.ts';
 import { CliFailure } from './errors.ts';
 import { require_current_server } from './current_server.ts';
@@ -141,8 +143,8 @@ function own_ticket(inv: Invocation): string {
     no_route: 'Only the Worker of a Ticket can do this, from its own conversation.',
   });
 }
-function approval_holder(inv: Invocation, detail: Body, value: string | null): Principal | null {
-  const word = value?.trim().toLowerCase();
+function approval_holder(inv: Invocation, value: string): Principal {
+  const word = value.trim().toLowerCase();
   if (word === 'owner') return OWNER;
   if (word === 'chief') return CHIEF;
   // Older commands used "me" for the owner. Never silently reinterpret it as the caller.
@@ -151,19 +153,7 @@ function approval_holder(inv: Invocation, detail: Body, value: string | null): P
       no_route:
         'Use --holder owner, --holder chief, or --holder MANAGER_ID for an eligible reviewer.',
     });
-  if (value != null) return { kind: 'manager', id: value.trim() };
-  const self = caller(inv);
-  if (self?.kind === 'ticket') return fail_validation(inv, 'a Worker cannot hold a ceiling');
-  const eligible = (p: Principal) => eligible_holder(p, detail.manager.kind, detail.manager_id);
-  // Let the server retain the current reviewer without requesting a handoff.
-  if (approval_keeps_holder(detail.stage, detail.workflow) && eligible(detail.ceiling_holder))
-    return null;
-  const approver = self === null ? OWNER : self.kind === 'chief' ? CHIEF : self;
-  if (eligible(approver)) return approver;
-  return fail_validation(
-    inv,
-    `Choose the User or the direct supervisor with --holder owner or --holder ${scalar(detail.manager.id)}.`,
-  );
+  return { kind: 'manager', id: value.trim() };
 }
 const principal_text = (value: Body | null | undefined): string =>
   value == null
@@ -210,6 +200,7 @@ function emit_record(
   names: readonly string[],
   human_header: Body = header,
   review_questions: readonly string[] = [],
+  last_field?: string,
 ): CommandResult {
   let projection: Body;
   const requested = record_parts(inv, names);
@@ -237,6 +228,7 @@ function emit_record(
             : human_header,
       },
       requested ?? [...parts.keys()],
+      last_field,
     ),
   );
 }
@@ -408,6 +400,8 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     positional,
     human,
     reviewing ? questions_for_review(data.workflow, data.stage, data.review_note) : [],
+    data.workflow.stages?.find((s: Body) => approvalEndsTicket(data.workflow.stages, s.id))
+      ?.gating_field,
   );
 }
 /** skill edit and worker-type skill: a description, a body, or both. */
@@ -467,12 +461,9 @@ async function approve(inv: Invocation): Promise<CommandResult> {
   if (v.ceiling == null && v.holder != null) fail_validation(inv, '--holder requires --ceiling');
   if (v.kickoff_title != null && field !== 'brief')
     fail_validation(inv, '--kickoff-title only applies while approving the brief');
+  // With no --holder, the server keeps the Reviewer.
   const next_holder =
-    final_approval || v.ceiling == null
-      ? null
-      : v.ceiling === 'done' && v.holder == null
-        ? OWNER
-        : approval_holder(inv, detail, v.holder ?? null);
+    final_approval || v.holder == null ? undefined : approval_holder(inv, v.holder);
   const ticket = await decide(inv, tid, {
     decision: 'approve',
     field,

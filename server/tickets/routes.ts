@@ -228,7 +228,6 @@ export function write_create_ticket(
     ...options,
     workflow: options.workflow && keep_stage_designs(sql, options.workflow),
     saved_preset,
-    saved_model: saved_preset !== undefined,
   });
   return ticket_creation_json(sql, ticket, now);
 }

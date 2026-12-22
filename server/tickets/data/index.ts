@@ -311,8 +311,6 @@ export interface CreationOptions {
   workflow?: TicketWorkflowDefinition | null;
   /** Trusted preset copy from the schedule, never a request field. */
   saved_preset?: TicketWorkflowDefinition;
-  /** A schedule can reuse a saved launch choice. Never accepted from the request body. */
-  saved_model?: boolean;
   brief?: string | null;
   starting_branch?: string | null;
   project_id?: string | null;
@@ -396,13 +394,7 @@ export function resolve_ticket_draft_context(
   const launch_configuration = requested_ticket_launch_configuration(o.worker_type, o);
   const backend = require_conversation_backend_key(launch_configuration.employee_backend);
   const { machine_id, locale } = resolve_destination(sql, o.machine_id ?? null, backend);
-  require_usable_model(
-    sql,
-    backend,
-    launch_configuration.employee_launch_model!,
-    machine_id,
-    o.employee_launch_model && !o.saved_model ? 'pick' : 'saved',
-  );
+  require_usable_model(sql, backend, launch_configuration.employee_launch_model!, machine_id);
   let p = o.project_id ?? null;
   const m = o.manager_id ?? null;
   if (m !== null && p === null)

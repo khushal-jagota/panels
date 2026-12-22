@@ -142,6 +142,12 @@ function opener_outcome(fate: PromptDeliveryFate): step_attempts.StepOpenerOutco
     return { kind: 'delivered' };
   return { kind: 'accepted' };
 }
+/** The last failure logged for each Ticket. The same one is not logged again until a start. */
+const logged_failures = new Map<string, string>();
+function log_failure(ticket_id: string, failure: string, ...line: unknown[]): void {
+  if (logged_failures.get(ticket_id) !== failure) console.error(...line);
+  logged_failures.set(ticket_id, failure);
+}
 export async function start_ready_worker_step(
   ticket_id: string,
   options: WorkerStepStartOptions,
@@ -244,10 +250,8 @@ async function _admitted_start_ready_worker_step(
         dispatch_admitted = starts.transfer(automatic_identity, request);
         automatic_identity = sender_message_id;
       }
-      const opener_not_sent = () =>
-        database.write((sql) => apply(sql, 'opener_not_sent', attempt_id, options.now()));
       if (!dispatch_admitted) {
-        opener_not_sent();
+        database.write((sql) => apply(sql, 'opener_not_sent', attempt_id, options.now()));
         return new WorkerStepStartResult({ started: false });
       }
       let fate: PromptDeliveryFate;
@@ -358,13 +362,20 @@ async function _admitted_start_ready_worker_step(
         for (const checked of upload_checks) options.upload_service!.finish(checked, 'uncertain');
         if (error instanceof ConversationStartAborted || is_shutdown_business_cancellation(error))
           throw error;
-        console.error(
+        log_failure(
+          ticket_id,
+          String(error),
           `worker step could not be started (ticket=${ticket_id} conversation=${conversation_id})`,
           error,
         );
         // Once admitted, the recipient ledger owns the opener and settles its outcome, which
         // reaches the step owner from there. Before admission, nothing was sent.
-        if (!admitted) opener_not_sent();
+        if (!admitted)
+          database.write((sql) =>
+            needs.settle_opener_or_wait(sql, ticket_id, options.now(), () =>
+              apply(sql, 'opener_not_sent', attempt_id, options.now()),
+            ),
+          );
         return new WorkerStepStartResult({ started: false });
       }
       if (starts && automatic_identity !== null) {
@@ -373,7 +384,9 @@ async function _admitted_start_ready_worker_step(
         else if (fate instanceof PromptDeliveryUncertain) starts.uncertain(automatic_identity);
       }
       if (fate instanceof PromptDeliveryRefused)
-        console.error(
+        log_failure(
+          ticket_id,
+          fate.refusal_reason,
           `worker step send was refused (ticket=${ticket_id} conversation=${conversation_id} reason=${fate.refusal_reason})`,
         );
       if (fate instanceof PromptDeliveryUncertain)
@@ -381,9 +394,13 @@ async function _admitted_start_ready_worker_step(
           `worker step delivery was uncertain (ticket=${ticket_id} conversation=${conversation_id})`,
         );
       database.write((sql) =>
-        apply(sql, 'opener_outcome', attempt_id, opener_outcome(fate), options.now()),
+        needs.settle_opener_or_wait(sql, ticket_id, options.now(), () =>
+          apply(sql, 'opener_outcome', attempt_id, opener_outcome(fate), options.now()),
+        ),
       );
-      return WorkerStepStartResult.from_delivery_fate(fate);
+      const result = WorkerStepStartResult.from_delivery_fate(fate);
+      if (result.started) logged_failures.delete(ticket_id);
+      return result;
     }, options.signal);
   } finally {
     if (starts && automatic_identity !== null && !automatic_sent)
