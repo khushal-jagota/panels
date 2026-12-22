@@ -244,6 +244,21 @@ test('the screens reach the server through the app, and links leave it', async (
     await expect(title).toHaveText('Desktop ticket before the change', { timeout: WAIT_MS });
     await captureSuccess(page, 'desktop-ticket.png');
 
+    // The hidden sidebar preview stays open, and a backdrop is as large as the window. If either one is
+    // `no-drag`, a Mac window cannot be moved by its top strip. Only a menu on screen can be.
+    await test.step('only a menu on screen stops the window drag', async () => {
+      const popovers = () => page.evaluate(() => [...document.querySelectorAll('.popover-panel:popover-open')].map((panel) => [
+        panel.getAttribute('role') ?? 'preview',
+        ...[undefined, '::backdrop'].map((part) => getComputedStyle(panel, part).getPropertyValue('-webkit-app-region')),
+      ]));
+      await expect.poll(popovers).toEqual([['preview', 'none', 'none']]);
+      const actions = page.locator('[data-page-actions]').first();
+      await actions.click();
+      await expect.poll(popovers).toEqual(expect.arrayContaining([['menu', 'no-drag', 'none'], ['preview', 'none', 'none']]));
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-page-actions-menu]')).toHaveCount(0);
+    });
+
     // Live: a change made elsewhere reaches the open screen without a reload.
     await api.patch(server, `/api/tickets/${ticketId}`, { title: 'Desktop ticket after the change' });
     await expect(title).toHaveText('Desktop ticket after the change', { timeout: WAIT_MS });

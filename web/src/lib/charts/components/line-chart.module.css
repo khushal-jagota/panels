@@ -25,11 +25,6 @@
 /* The tooltip floats over the plot, so it is the one layer here with a shadow. Springs carry its position; opacity and a small scale bring it in. */
 .tooltip { position: absolute; top: 0; left: 0; z-index: 1; display: grid; min-width: 140px; max-width: min(220px, 100%); gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-floating); opacity: 0; pointer-events: none; scale: .96; transition: opacity var(--duration-fast) var(--ease-standard), scale var(--duration-fast) var(--ease-standard); }
 .chart[data-scrubbing] .tooltip { opacity: 1; scale: 1; }
-/* On desktop it opens and goes like every popover (app.css): it only fades, and goes faster. */
-@media (hover:hover) and (pointer:fine) and (min-width:721px) {
-  .tooltip { scale: 1; transition: opacity var(--motion-fast) var(--timing-ease); }
-  .chart[data-scrubbing] .tooltip { transition-duration: var(--timing-state-duration); }
-}
 .tipTitle { margin: 0 0 2px; color: var(--text-secondary); font-size: var(--text-xs); line-height: var(--leading-body); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tipRow { display: flex; min-width: 0; align-items: center; gap: 8px; margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); }
 .tipSwatch { width: 10px; height: 2.5px; flex: none; border-radius: 2px; background: var(--series); }
@@ -61,4 +56,9 @@
 @media (prefers-reduced-motion: reduce) {
   .line, .tooltip, .crosshair, .dot, .series { transition: none; }
   .chart[data-loading] .series, .skeleton { animation: none; }
+}
+/* On desktop it opens and goes like every popover (app.css): it only fades, and goes faster. */
+@media (hover:hover) and (pointer:fine) and (min-width:721px) {
+  .tooltip { scale: 1; transition: opacity var(--motion-fast) var(--timing-ease); }
+  .chart[data-scrubbing] .tooltip { transition-duration: var(--timing-state-duration); }
 }

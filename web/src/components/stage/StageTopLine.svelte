@@ -140,7 +140,8 @@
   }
 
   function choose(control: HTMLElement): void {
-    closeMenu();
+    // Focus goes back first, so what the action opens can return it here too.
+    closeMenu(true);
     control.click();
   }
 

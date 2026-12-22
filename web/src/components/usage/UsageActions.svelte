@@ -17,10 +17,18 @@
   let open = $state(false);
   let filter = $state<HTMLElement>();
   let trigger = $state<HTMLButtonElement>();
+  let menu = $state<HTMLElement>();
+  /** What Escape gives the focus back to. In a narrow top line the button is folded away, so this is the "•••". */
+  let opener: HTMLElement | undefined;
+  function toggleOpen(): void {
+    open = !open;
+    if (open) opener = trigger!.getClientRects().length > 0 ? trigger : document.activeElement as HTMLElement;
+  }
+  function close(): void { open = false; opener?.focus(); }
   function onkeydown(event: KeyboardEvent): void {
     if (!open) return;
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); open = false; trigger?.focus(); }
-    else if (event.key === "Tab") { open = false; trigger?.focus(); }
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+    else if (event.key === "Tab") close();
     else moveMenuFocus(event, [...filter?.querySelectorAll<HTMLElement>("input") ?? []]);
   }
   function toggle(provider: string, checked: boolean): void {
@@ -31,9 +39,9 @@
 {#if tab !== "limits"}
 <span class="provider-filter" bind:this={filter}>
   <button type="button" class="provider-filter-key" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} bind:this={trigger}
-    {onkeydown} onclick={() => (open = !open)}>{selectedProviders.length === providerKeys.length ? "All providers" : `${selectedProviders.length} providers`} <span aria-hidden="true">⌄</span></button>
+    {onkeydown} onclick={toggleOpen}>{selectedProviders.length === providerKeys.length ? "All providers" : `${selectedProviders.length} providers`} <span aria-hidden="true">⌄</span></button>
   {#if open}
-    <div {id} class="provider-popup popover-panel" role="menu" aria-label="Providers" tabindex="-1" popover="manual" in:popoverIn out:popoverOut {@attach floatingPanel(filter, "bottom-end")} {onkeydown}>
+    <div {id} class="provider-popup popover-panel" role="menu" aria-label="Providers" tabindex="-1" popover="manual" in:popoverIn out:popoverOut bind:this={menu} {@attach floatingPanel(filter, "bottom-end", () => { if (opener !== trigger) menu?.focus({ preventScroll: true }); })} {onkeydown}>
       {#each providerKeys as provider (provider)}
         <label><input type="checkbox" role="menuitemcheckbox" aria-checked={selectedProviders.includes(provider)} checked={selectedProviders.includes(provider)} onchange={event => toggle(provider, event.currentTarget.checked)} />{usageSourceLabel(provider, drivers)}</label>
       {/each}

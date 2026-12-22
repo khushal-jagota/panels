@@ -39,10 +39,12 @@
     const control = over?.control;
     if (!control?.isConnected || !tip) return;
     const next = tooltipWords(control, over!.title.text());
-    // A link has its own pop-up. An open menu speaks only through its rows.
-    const menu = control.closest<HTMLElement>(".popover-panel:not(.rail-hover-panel)");
+    // A link has its own pop-up. An open popover speaks only through what is in it.
+    const panel = control.closest<HTMLElement>(".popover-panel:not(.rail-hover-panel)");
+    // Beside a menu, so that it covers no row. In any other popover it stands at its control.
+    const menu = panel?.matches('[role="menu"], .listbox-picker-panel') ? panel : null;
     const open = document.querySelector(".popover-panel:popover-open:not(.rail-hover-panel, .link-hover)");
-    if (!next || linkHover.link || (open && !menu)) return hide();
+    if (!next || linkHover.link || (open && !panel)) return hide();
     const moves = !shown && performance.now() - hiddenAt >= SWITCH_GRACE_MS;
     clearTimeout(closing);
     words = next;
@@ -105,11 +107,13 @@
   });
 </script>
 
-<div class="tooltip" popover="manual" bind:this={tip} aria-hidden="true" data-tooltip>{words?.label}{#if words?.keys}<kbd>{words.keys}</kbd>{/if}</div>
+<div class="tooltip" popover="manual" bind:this={tip} aria-hidden="true" data-tooltip><span class:long={!words?.keys}>{words?.label}</span>{#if words?.keys}<kbd>{words.keys}</kbd>{/if}</div>
 
 <style>
-  .tooltip { position:fixed; inset:auto; box-sizing:border-box; width:max-content; max-width:min(var(--tooltip-width), calc(100vw - 16px)); max-height:calc(100vh - 16px); margin:0; padding:4px 8px; border:0; border-radius:var(--tooltip-radius); background:var(--popover-fill); box-shadow:var(--tooltip-shadow);
+  .tooltip { position:fixed; inset:auto; box-sizing:border-box; width:max-content; max-width:min(var(--tooltip-width), calc(100vw - 16px)); margin:0; padding:4px 8px; border:0; border-radius:var(--tooltip-radius); background:var(--popover-fill); box-shadow:var(--tooltip-shadow);
     color:var(--tone-primary); font:var(--weight-small) var(--type-small)/18px var(--font-ui); text-align:start; text-wrap:balance; white-space:pre-line; overflow-wrap:anywhere; overflow:hidden; pointer-events:none; }
+  /* A title can hold a whole command. Six lines are enough to know it by. */
+  .long { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; line-clamp:6; overflow:hidden; }
   .tooltip:has(kbd) { padding-right:4px; }
   kbd { display:inline-block; margin-left:8px; padding:0 6px; border-radius:var(--radius-sm); background:var(--popover-well); color:var(--tone-secondary); font:inherit; white-space:nowrap; }
 </style>

@@ -4803,6 +4803,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
      while they are open. A hover preview stays open while it is hidden, and a chart pop-up stays in its
      page, so neither has this: a hidden one would stop the whole strip from dragging. */
   :is(#popover, .popover-panel):is([role="menu"], [role="dialog"], .listbox-picker-panel) { -webkit-app-region:no-drag; }
+  /* The backdrop is as large as the window, and it would take that from its popover. */
+  :is(#popover, .popover-panel)::backdrop { -webkit-app-region:initial; }
   :is(#popover, .popover-panel):is([role="menu"], .compact) { padding:var(--popover-pad); }
   :is(#popover, .popover-panel).rail :is(.listbox-picker-list, .picker-rail) { padding:var(--popover-pad); }
   :is(#popover, .popover-panel).compact .listbox-picker-list { padding:0; }
