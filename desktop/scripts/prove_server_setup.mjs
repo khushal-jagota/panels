@@ -1,5 +1,5 @@
 // Sets up a throwaway Ubuntu 24.04 runner over SSH, as the Mac app does a person's server.
-// Real: the setup script, the public release, OpenSSH, sudo, systemd, apt and Tailscale's
+// Real: the setup script, the public release, OpenSSH, sudo, systemd, apt, git and Tailscale's
 // install script. Private and fictional: the accounts, on a Headscale server in this runner.
 // Never run it on a machine that you keep. It adds users, services and packages.
 import assert from 'node:assert/strict';
@@ -107,6 +107,11 @@ rootInput('PasswordAuthentication yes\nKbdInteractiveAuthentication no\nPermitRo
   'tee', '/etc/ssh/sshd_config.d/00-server-setup-proof.conf');
 root('mkdir', '-p', '/run/sshd');
 root('systemctl', 'restart', 'ssh');
+
+// An empty server has no git and no package lists. The runner's own git is from another source.
+root('sh', '-c', `rm -f /etc/apt/sources.list.d/*git-core*; DEBIAN_FRONTEND=noninteractive apt-get purge --yes --quiet git git-man git-lfs
+  rm -rf /var/lib/apt/lists/*`);
+assert.ok(!succeeds('sh', '-c', 'command -v git'), 'no git');
 
 let tries = 0;
 async function setUp(expected, { key = false, timeZone = 'Europe/Berlin', onEvent, signal, cancelInUpload, ...more } = {}) {
@@ -243,7 +248,15 @@ const continues = async () => {
   const { events } = await setUp('tailscale-not-installed');
   assert.ok(events.some((event) => event.line === 'Continue a setup that did not finish.'));
   assert.ok(succeeds('test', '-e', `${HOME}/data/config.yaml`));
+  return events.some((event) => event.line === 'Install git.');
 };
+/** As the home's account, with the PATH that its machine service really has. */
+const asService = (...command) => {
+  const pid = root('systemctl', '--user', '-M', 'panels@', 'show', '--property=MainPID', '--value', 'com.panels.home.machine.service');
+  const path = root('cat', `/proc/${pid}/environ`).split('\0').find((entry) => entry.startsWith('PATH='));
+  return root('runuser', '-u', 'panels', '--', 'env', '-i', '-C', '/home/panels', 'HOME=/home/panels', path, ...command);
+};
+const APT_SLEEP = '/etc/apt/apt.conf.d/99-server-setup-proof';
 root('install', '-m', '644', join(desktop, '../scripts/panels_server_setup.sh'), '/srv/setup.sh');
 const dropped = spawn('ssh', ['-tt', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
   '-o', 'IdentitiesOnly=yes', '-i', join(sshFolder, 'id_ed25519'), 'debian@127.0.0.1', "sudo -p 'sudo asks' sh /srv/setup.sh"]);
@@ -258,7 +271,40 @@ root('pkill', '-KILL', '-u', 'debian', 'sshd');
 await droppedEnded;
 assert.ok(installerRuns(), 'the installer outlives the terminal');
 await until('the setup of the dropped terminal ended', () => !succeeds('pgrep', '-f', '[/]srv/setup.sh') && !installerRuns(), 300);
-await continues();
+
+say('Without git: a failed install ends with its own result and keeps the home');
+const homeKept = () => root('stat', '-c', '%i %w', HOME);
+const homeWithoutGit = homeKept();
+root('mv', '/etc/apt/sources.list.d/ubuntu.sources', '/srv/ubuntu.sources');
+const failed = await setUp('git-not-installed');
+assert.ok(failed.events.some((event) => event.line === 'The install of git failed on try 2.'));
+root('mv', '/srv/ubuntu.sources', '/etc/apt/sources.list.d/ubuntu.sources');
+
+say('A cancel lets the install of git finish');
+rootInput('DPkg::Pre-Invoke {"sleep 20";};\n', 'tee', APT_SLEEP);
+const cancelGit = new AbortController();
+await setUp('canceled', {
+  signal: cancelGit.signal,
+  onEvent: (event) => {
+    if (event.kind === 'output' && event.line.startsWith('The following NEW packages')) setTimeout(() => cancelGit.abort(), 5_000);
+  },
+});
+assert.equal(jobState(), 'deactivating');
+assert.ok(succeeds('pgrep', '-x', 'apt-get'), 'the install of git still runs after the cancel');
+await jobEnds();
+root('rm', APT_SLEEP);
+assert.equal(root('dpkg', '--audit'), '');
+assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
+say(`${asService('git', '--version')} from Ubuntu's own packages: ${root('dpkg-query', '--show', 'git')}`);
+asService('git', 'clone', '--quiet', 'https://github.com/octocat/Hello-World.git', 'cloned');
+assert.ok(succeeds('test', '-f', '/home/panels/cloned/README'));
+
+say("A git that only root can run counts as missing, and the next try repairs it");
+root('chmod', '700', '/usr/bin/git');
+assert.throws(() => asService('git', '--version'));
+assert.equal(await continues(), true);
+asService('git', '--version');
+assert.equal(homeKept(), homeWithoutGit);
 
 say('An install that ends without its script still belongs to the setup: a stop just after the home is ready');
 const homeUser = root('id', '-u', 'panels');
@@ -284,7 +330,13 @@ await setUp('canceled', {
 });
 await jobEnds();
 assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
-await continues();
+// Only the service's PATH finds this git. It stays as it is, and no other one is installed.
+root('mv', '/usr/bin/git', '/srv/git');
+root('ln', '-s', '/srv/git', '/home/panels/.local/bin/git');
+assert.equal(await continues(), false);
+assert.ok(!succeeds('test', '-e', '/usr/bin/git'));
+root('rm', '/home/panels/.local/bin/git');
+root('mv', '/srv/git', '/usr/bin/git');
 clearInterval(measure);
 root('mv', '/etc/hosts.proof', '/etc/hosts');
 
@@ -320,7 +372,7 @@ const HOLD = 'import fcntl,time; f=open("/var/lib/dpkg/lock-frontend","r+b"); fc
 spawn('sudo', ['python3', '-c', HOLD], { stdio: 'ignore' });
 await delay(1000);
 // apt waits here before it unpacks, and a stop signal must not reach this wait.
-rootInput('DPkg::Pre-Invoke {"sleep 20";};\n', 'tee', '/etc/apt/apt.conf.d/99-server-setup-proof');
+rootInput('DPkg::Pre-Invoke {"sleep 20";};\n', 'tee', APT_SLEEP);
 const cancelPackages = new AbortController();
 const packagesBegan = Date.now();
 await setUp('canceled', {
@@ -337,7 +389,7 @@ await jobEnds();
 assert.equal(root('dpkg-query', '--show', '--showformat=${Status}', 'tailscale'), 'install ok installed');
 assert.equal(root('dpkg', '--audit'), '');
 assert.match(root('cat', `${RUN}/result`), /refused stopped The setup on the server was stopped/);
-root('rm', '/etc/apt/apt.conf.d/99-server-setup-proof');
+root('rm', APT_SLEEP);
 
 say('The next try continues, and refuses another account');
 const signInAs = (user) => (event) => {
