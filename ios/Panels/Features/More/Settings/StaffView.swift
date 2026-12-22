@@ -167,7 +167,7 @@ struct StaffMemberView: View {
             }
         }
         // The open text belongs to the home that it came from.
-        .onChange(of: store.baseURL) { _, _ in edit = nil }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in edit = nil }
         .panelsNavigationTitle(title).panelsScreen()
         .resourceDemand(workersResource, active: member == .boss)
         .resourceDemand(skillsResource, active: member != .boss)

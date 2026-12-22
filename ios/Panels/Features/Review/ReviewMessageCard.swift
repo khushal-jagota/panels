@@ -138,11 +138,11 @@ struct ReviewMessageDock: View {
         ReviewDock {
             if live.addressCurrent, let owner = item.owner {
                 let attempt = decision.attempt
-                let server = store.baseURL
+                let server = LocalStore.server(store.baseURL)
                 ConversationComposer(model: decision.composer, owner: owner, reviewReply: true, placeholder: "Reply…",
                                      sendReply: {
                                          actions.send(decision, destinationIsCurrent: {
-                                             store.baseURL == server && store.reviewMessageFacts(item).addressCurrent
+                                             LocalStore.server(store.baseURL) == server && store.reviewMessageFacts(item).addressCurrent
                                          }, onResolve: onResolve)
                                      }, replySendError: decision.sendError, statusNote: attempt?.state == .failed ? attempt?.note : nil,
                                      retryReply: attempt?.state == .failed, onCaptureChanged: { actions.capturing = $0 })

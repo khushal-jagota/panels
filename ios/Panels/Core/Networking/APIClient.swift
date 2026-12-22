@@ -215,7 +215,8 @@ struct APIClient: MessageTransport {
             let result: (Data, URLResponse)
             do { result = try await session.data(for: request, delegate: DirectRequest.shared) }
             catch {
-                if request.httpBody != nil { try await checkInterruptedWrite(error, saved: saved) }
+                // The move check cannot tell whether the home already applied this action.
+                if request.httpBody != nil { try? await checkInterruptedWrite(error, saved: saved) }
                 throw error
             }
             try await checkResponse(result.1, saved: saved)

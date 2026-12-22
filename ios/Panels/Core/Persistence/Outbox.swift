@@ -344,8 +344,9 @@ import os
     /// A task owns one lane until its request settles. Other lanes can use the second slot.
     func drain(api: APIClient, wakeForeground: Bool = true) async {
         let server = LocalStore.server(api.baseURL)
-        guard SettingsServerAddress.latest(api.baseURL) == api.baseURL else { return }
+        // An open sheet can still hold the old client. Wake this home's current sender first.
         if wakeForeground { foregroundWakes[server]?.continuation.yield(()) }
+        guard SettingsServerAddress.latest(api.baseURL) == api.baseURL else { return }
         guard !draining.contains(server) else { drainWakes[server]?.yield(.changed); return }
         draining.insert(server)
         let (wakes, continuation) = AsyncStream<DrainWake>.makeStream()

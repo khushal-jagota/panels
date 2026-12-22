@@ -316,7 +316,7 @@ private struct ConversationSurface: View {
     /// The conversation that the home named as the owner's current one. It stays through a new
     /// check of the same conversation, so the composer does not leave and come back.
     @State private var confirmedConversation: String?
-    private var conversationKey: String { "\(store.baseURL)|\(conversationID ?? "")" }
+    private var conversationKey: String { "\(LocalStore.server(store.baseURL))|\(conversationID ?? "")" }
     private var currentReference: String?? {
         if let current = store.currentConversationID(owner) { return .some(current) }
         return conversationID.map { .some($0) }

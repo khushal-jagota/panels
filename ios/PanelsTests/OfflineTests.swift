@@ -883,6 +883,26 @@ import XCTest
         XCTAssertEqual(LocalStore.server(question.destination), server, "Background photo preparation keeps its original key")
     }
 
+    func testMoveAfterALostWriteReplyKeepsTheActionUnconfirmed() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
+        let app = AppStore(baseURL: proof.address, session: api.session)
+        OfflineProtocol.state.moveOnDrop = true
+        OfflineProtocol.state.loseResponse = true
+        let body = try XCTUnwrap(message("accepted").message)
+        do {
+            _ = try await app.client.sendConversation(.ticket("ticket"), message: body)
+            XCTFail("The reply was lost")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+            XCTAssertTrue(ServerActionFailure.mayBeDone(error))
+        }
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["accepted"])
+        XCTAssertEqual(app.baseURL.host, "offline-test-renamed.invalid")
+    }
+
     func testMoveAfterAcceptanceRetriesTheSameMessageOnlyAtTheNewHome() async throws {
         let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
         defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
@@ -2210,6 +2230,34 @@ import XCTest
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: original.id)?.state, .failed)
         XCTAssertTrue(OfflineProtocol.state.decisionBodies.isEmpty)
+    }
+
+    func testApprovalFromAnOldSheetWakesTheMovedHomesSender() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let old = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        let next = HomeLocation(address: URL(string: "https://offline-test-renamed.invalid")!, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: old.address, location: old))
+        let sheet = try XCTUnwrap(api)
+        try SettingsServerAddress.select(SavedHome(address: next.address, location: next))
+        let current = APIClient(baseURL: next.address, session: sheet.session)
+        let outbox = Outbox(store: store)
+        // Let the current sender finish its first pass. Its five-second timer must not wake it.
+        try store.outgoing.enqueue(message("busy"), server: server)
+        OfflineProtocol.state.messageStatus = 503
+        let loop = Task { await outbox.run(api: current) }
+        defer { loop.cancel() }
+        for _ in 0..<200 where (outbox.retryDelay(server: server) ?? 0) <= 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertGreaterThan(outbox.retryDelay(server: server) ?? 0, 2)
+        let approval = try decision("open-sheet")
+        try outbox.enqueue(approval, api: sheet)
+        for _ in 0..<200 where outbox.work(server, id: approval.id)?.state != .sent {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(outbox.work(server, id: approval.id)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.decisionBodies.map { $0.0 }, [approval.id])
     }
 
     func testDecisionLostAfterCommitRelaunchesFromItsReceiptWithoutAnotherSubmit() async throws {
