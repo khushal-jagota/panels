@@ -90,9 +90,9 @@ struct ReviewView: View {
                 TicketActionsSheet(ticket: detail, canChange: !terminal, client: store.client,
                     onDeleted: {
                         actionItem = nil
-                        Task { await store.reviewQueueResource.refresh() }
+                        Task { await store.reviewQueueResource.refreshNow() }
                     },
-                    refresh: { await store.reviewQueueResource.refresh() })
+                    refresh: { await store.reviewQueueResource.refreshNow() })
             } else {
                 Color.clear
             }

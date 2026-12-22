@@ -269,7 +269,7 @@ struct WorkerRestartButton: View {
                 let ticket = try await store.client.ticket(ticketID)
                 return ticket.workerErrorReason == nil || ticket.conversationId != conversation
             }, send: { try await store.client.restartWorker(ticketID) })
-            await resource.refresh()
+            await resource.refreshNow()
             await store.refresh()
         } catch { failure = ServerActionFailure.message(error) }
     }

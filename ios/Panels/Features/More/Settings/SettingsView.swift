@@ -167,11 +167,11 @@ struct SettingsView: View {
     @MainActor private func load() async {
         switch section {
         case "Config":
-            async let workers: Void = workerResource.refresh()
-            async let skills: Void = skillResource.refresh()
-            async let dangerousMode: Void = dangerousModeResource.refresh()
+            async let workers: Void = workerResource.refreshNow()
+            async let skills: Void = skillResource.refreshNow()
+            async let dangerousMode: Void = dangerousModeResource.refreshNow()
             _ = await (workers, skills, dangerousMode)
-        default: await notificationResource.refresh()
+        default: await notificationResource.refreshNow()
         }
     }
 

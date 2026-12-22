@@ -86,13 +86,16 @@ import Observation
         })
         manualEditors[key] = editor; return editor
     }
-    func refresh() async {
-        async let detail: () = holderHandle.refresh()
-        async let observations: () = readingsHandle.refresh()
+    func refresh(afterServerChange: Bool = false) async {
+        async let detail: () = read(holderHandle, afterServerChange)
+        async let observations: () = read(readingsHandle, afterServerChange)
         _ = await (detail, observations)
         // Let the first view draw, then read the rest of the page.
         await Task.yield()
-        await refreshParts()
+        await refreshParts(afterServerChange: afterServerChange)
+    }
+    private func read<Value>(_ handle: ResourceHandle<Value>, _ afterServerChange: Bool) async {
+        if afterServerChange { await handle.refreshAfterServerChange() } else { await handle.refresh() }
     }
     /// For content whose page already holds the first reads: waits for any that have no answer
     /// yet, a read still running included, and then reads the other chart parts.
@@ -105,9 +108,11 @@ import Observation
         await Task.yield()
         await refreshParts()
     }
-    func refreshParts() async {
+    func refreshParts(afterServerChange: Bool = false) async {
+        // A part added now starts its first read after the change.
+        let held = partHandles.count
         addParts()
-        for handle in partHandles { await handle.refresh() }
+        for (index, handle) in partHandles.enumerated() { await read(handle, afterServerChange && index < held) }
     }
     private func addParts() {
         guard let count = readingsHandle.value?.parts, partHandles.count < count - 1 else { return }
