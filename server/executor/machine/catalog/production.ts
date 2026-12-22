@@ -113,7 +113,12 @@ export function create_machine_catalog(options: {
     instance_id: BackendInstanceId,
     signal: AbortSignal,
   ): Promise<SignInReading> => {
-    const card: BackendSnapshot = await snapshots.snapshot(instance_id, { refresh: true, signal });
+    // The read that holds the card can end without an answer. Its older card says nothing here.
+    const card: BackendSnapshot = await snapshots.snapshot(instance_id, {
+      refresh: true,
+      after_change: true,
+      signal,
+    });
     const identity = card.identity;
     // An ACP agent's card names no account. A clean model list is the sign that its login works.
     const works = card.available_models.length > 0 && card.diagnoses.length === 0;

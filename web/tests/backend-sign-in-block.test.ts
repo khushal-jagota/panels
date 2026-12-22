@@ -32,7 +32,7 @@ function signIn(overrides: Partial<BackendSignIn>): BackendSignIn {
 
 function draw(state: SignInPageState): string {
   return render(BackendSignInBlock, { props: {
-    label: "Codex", backendKey: "codex", state, onCancel: () => {}, onSubmit: () => {}
+    label: "Scripted Agent", backendKey: "scripted-agent", state, onCancel: () => {}, onSubmit: () => {}
   } }).body;
 }
 
@@ -73,9 +73,9 @@ describe("the sign-in block", () => {
     expect(body).toContain("that sign-in is not the one in force any more");
   });
 
-  it("reports a settled sign-in that could not be confirmed", () => {
+  it("reports a settled sign-in that could not be confirmed, naming the backend", () => {
     const body = draw({ ...idle, signIn: signIn({ state: "unconfirmed", user_code: null }) });
-    expect(body).toContain("Codex reported a sign-in and Regular Staff could not confirm a usable credential.");
+    expect(body).toContain("Scripted Agent reported a sign-in and Regular Staff could not confirm a usable credential.");
     expect(body).not.toContain("data-backend-sign-in-code");
   });
 });

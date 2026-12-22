@@ -10,22 +10,21 @@ transcript without a provider request. A missing, failed, timed-out, or empty tr
 preserves the original audio. Whole-transcript silence phrases are filtered after
 the provider answers. Real messages that contain those phrases remain intact.
 
-The production adapter owns the ffmpeg process group, bounds it to 30 seconds,
+The production adapter owns the ffmpeg process group, bounds it to 5 seconds,
 and waits for the parent exit after timeout or cancellation. It closes inherited
 pipes after exit, so a descendant cannot keep the request open. Timeout preserves
 the original clip. Caller or server cancellation stops the group and propagates
-the cancellation reason before any provider request. The HTTP transport uses
-a 60-second phase and inactivity policy, rather than a total request limit:
-DNS/TCP connect and TLS connect each receive their own budget, each outgoing write
-progress wait receives a budget, and received header/body chunks reset the read
-budget. Each request owns a new connection, so there is no connection-pool wait.
+the cancellation reason before any provider request. The route gives the whole
+transcription 20 seconds from the arrival of the request, its upload included. Then it
+stops ffmpeg or the provider request and answers 504. The apps wait 25 seconds, so they
+receive that answer. Each request owns a new connection, so there is no connection-pool wait.
 Caller cancellation closes and joins the request and response. Redirect answers
 return to the service without a second request or bearer-header replay. Both
 production doors refuse test environments before process or network activity.
 Provider errors keep their existing diagnostics.
 
 If the provider answers before the upload ends, a genuine socket or stream write
-error does not discard that received HTTP answer. Write timeout and caller abort
+error does not discard that received HTTP answer. Caller abort and the time limit
 still stop the request. Response content uses gzip and deflate decoding,
 including raw deflate. Brotli and Zstandard encodings stay undecoded. JSON bytes
 select UTF-8, UTF-16, or UTF-32 from their BOM or leading-byte pattern. Malformed

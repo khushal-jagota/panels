@@ -31,7 +31,8 @@ export const STOP_REPEAT_SECONDS = 60;
 export const CLEANUP_RECHECK_TIMEOUT_SECONDS = 30;
 export const DRAIN_RETRY_INITIAL_SECONDS = 1;
 export const DRAIN_RETRY_MAX_SECONDS = 60;
-export const MODEL_LIST_LIMIT_SECONDS = 35;
+/** After the machine's 18 s for one card, and before the 20 s at which the home answers the app. */
+export const MODEL_LIST_LIMIT_SECONDS = 19;
 export const BACKEND_CONTROL_LIMIT_SECONDS = 60;
 /** The Ticket's machine fetches the request, finds the listener and opens the relay. This
  * stays under the CLI's 30-second limits, so the Chief hears the outcome. */

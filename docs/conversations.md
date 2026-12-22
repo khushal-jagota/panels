@@ -149,7 +149,7 @@ A Manager can give one Worker a readable copy with `panels send-message --ticket
 
 The CLI returns the message ID and any wait reason that Home knows at acceptance. The sender can run `panels message status MESSAGE_ID` to see a machine wait, file preparation, a held message, or its outcome. A failed transfer gives a refusal with its reason. Use `--json` for structured output.
 
-A Home artifact link such as `/files/managers/<manager-id>/artifacts/report.html` points to the served copy. Paste the link for someone who needs to open the artifact in Regular Staff. Use `--file` when the Worker needs a local copy. During a Home-first update, an older sending machine can return an update error for attachments. Text sends still work.
+A Home artifact link such as `/files/managers/<manager-id>/artifacts/report.html` points to the served copy. Paste the link for someone who needs to open the artifact in Regular Staff. A Worker opens a link to a Ticket's artifact, or to an artifact of its own Manager, with [`panels file get`](cli.md). Use `--file` for any other file. During a Home-first update, an older sending machine can return an update error for attachments. Text sends still work.
 
 Claude and Codex free-text question answers can carry attachments. The files reach the agent's machine before the answer supplies their readable references. They belong to that answer and do not become a separate queued message. Questions that accept only listed choices retain that restriction and explain it beside the answer controls. While a question waits, the conversation composer is its typed-answer field. An unsent follow-up in the composer, its words and its files, is offered as the first question's answer when that question takes typed answers. A listed choice sends only the choice, in every question, and leaves the follow-up in the composer. After the answer, the follow-up comes back, except typed words that went out as the first answer and files that went out with any answer. Antigravity's current integration has no structured-question channel; its ordinary messages accept attachments.
 
@@ -362,4 +362,4 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.
 - `web/src/components/conversation/` and `web/src/lib/conversation/`: the pane and composer.
 
-_Last verified: 2026-12-21._
+_Last verified: 2026-12-22._

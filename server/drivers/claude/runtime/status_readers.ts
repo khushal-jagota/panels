@@ -35,7 +35,7 @@ export function claude_catalog_reader(source: ClaudeModelCatalogSource | null): 
   return async (request) => {
     try {
       if (source === null) throw new ClaudeModelCatalogUnavailable();
-      const catalog = await source(request.executable_path);
+      const catalog = await source(request.executable_path, request.signal);
       return answer({
         complete: true,
         models: catalog.models.map((value) =>

@@ -31,7 +31,7 @@ function sign_in_error(error: unknown) {
 }
 
 // A version number alone cannot identify the coding agent. Check the command list away from the project and user settings.
-async function check_agent(host: Host) {
+async function check_agent(host: Host, signal?: AbortSignal) {
   const cwd = await mkdtemp(join(tmpdir(), 'panels-fx-'));
   try {
     const child = host.one_shot_children.spawn(host.executable, ['--help'], {
@@ -39,6 +39,7 @@ async function check_agent(host: Host) {
       env: { HOME: cwd, PATH: host.environment.PATH },
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: VERSION_PROBE_TIMEOUT_SECONDS * 1000,
+      signal,
       killSignal: 'SIGKILL',
     });
     let help = '';
@@ -57,8 +58,8 @@ async function check_agent(host: Host) {
 
 function source(host: Host): AcpCatalog {
   return {
-    async environment(env) {
-      await check_agent(host);
+    async environment(env, _cwd, signal) {
+      await check_agent(host, signal);
       return env.FX_HOME ? [['FX_HOME', env.FX_HOME]] : [];
     },
     driver,
