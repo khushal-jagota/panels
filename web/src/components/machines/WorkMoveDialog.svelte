@@ -320,7 +320,7 @@
   .m :global(svg) { width:var(--button-icon); height:var(--button-icon); }
   .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pick { background:var(--surface-input); }
-  .pick:hover:not(.locked) { background:var(--surface-input-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .pick:hover:not(.locked) { background:var(--surface-input-hover); } }
   .pick.locked { background:var(--surface-recessed); }
   .chev { margin-left:auto; width:var(--space-3); height:var(--space-3); color:var(--tone-tertiary); flex:none; }
   select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
