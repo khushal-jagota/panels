@@ -18,8 +18,9 @@ on:
         default: http://127.0.0.1:18769/
         type: string
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Pushes do not cancel each other, so that a slow notarization can finish.
+  # Each push to staging gets its own group, so that a later merge never cancels its run.
+  # Pushes to main share one group and publish their releases one after the other.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/staging' && github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
