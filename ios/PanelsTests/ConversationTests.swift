@@ -943,22 +943,6 @@ import UniformTypeIdentifiers
         let continued = await model.applyTail(try changes(from: 5), using: service)
         XCTAssertTrue(continued)
     }
-    /// F8 of "Find iPhone regressions and faults". Risk: the User's own send leaves them where they
-    /// were reading, so the message lands out of sight. Each send that draws a message is a move
-    /// to the end, as on the web, including one whose delivery is not yet known.
-    func testEachOwnSendThatDrawsAMessageIsAMoveToTheEnd() async {
-        let model = ConversationModel()
-        model.draft = " \n "
-        _ = await model.send(to: .chief, using: ConversationStub(fate: "started"))
-        XCTAssertEqual(model.ownSends, 0, "A send that draws nothing moves nothing")
-        model.draft = "First"
-        _ = await model.send(to: .chief, using: ConversationStub(fate: "started"))
-        XCTAssertEqual(model.ownSends, 1)
-        model.draft = "Second"
-        let accepted = await model.send(to: .chief, using: ConversationStub(fate: "uncertain"))
-        XCTAssertFalse(accepted)
-        XCTAssertEqual(model.ownSends, 2, "An uncertain send drew its message too")
-    }
 
     /// The User's rule (21 Dec): an update that clears on its own in about a second leaves no line
     /// and no gap under the message, and does not mark Latest. Failures and longer waits stay.
@@ -985,49 +969,6 @@ import UniformTypeIdentifiers
         XCTAssertNil(ConversationRow(id: "r", text: "Done", own: false, note: "Delivery unconfirmed").drawnNote, "Only the User's messages and steps carry notes")
     }
 
-    /// Uncertain, and a fate this build does not know, keep the outcome without a caption or retry.
-    func testUncertainOrUnknownSendShowsUnconfirmedAndDoesNotRetry() async {
-        let blankModel = ConversationModel()
-        blankModel.draft = " \n "
-        let blank = await blankModel.send(to: .chief, using: ConversationStub(fate: "uncertain"))
-        XCTAssertFalse(blank)
-        for fate in ["uncertain", "handed_to_a_future_relay"] {
-            let model = ConversationModel()
-            let service = ConversationStub(fate: fate)
-            model.draft = "Keep my words"
-            let result = await model.send(to: .chief, using: service)
-            XCTAssertFalse(result, fate)
-            XCTAssertEqual(model.outgoing.first?.text, "Keep my words")
-            XCTAssertEqual(model.outgoing.first?.note, "Delivery unconfirmed", fate)
-            XCTAssertFalse(model.outgoing.first?.retryable ?? true, fate)
-            XCTAssertEqual(model.draft, "")
-            let calls = await service.calls
-            XCTAssertEqual(calls, 1, fate)
-        }
-    }
-    func testSuppressedDeliveryIsExplicitAndDoesNotRetry() async {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "suppressed")
-        model.draft = "Stale notice"
-        let sent = await model.send(to: .chief, using: service)
-        XCTAssertFalse(sent)
-        XCTAssertEqual(model.outgoing.first?.note, "Not delivered · no longer current")
-        let calls = await service.calls
-        XCTAssertEqual(calls, 1)
-    }
-    func testAcceptedMessageReconcilesBySenderIDWithoutDuplicate() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "accepted")
-        model.draft = "Hello"
-        let sent = await model.send(to: .ticket("t_1"), using: service)
-        XCTAssertTrue(sent)
-        XCTAssertEqual(model.conversationID, "conv_1")
-        let localID = try XCTUnwrap(model.outgoing.first?.id)
-        await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.items.first?.id, localID)
-        XCTAssertTrue(model.outgoing.isEmpty)
-        XCTAssertEqual(model.status?.line, "Reading the code")
-    }
     func testSendAdapterEncodesOwnerDoorAndStableIdentityUsingStubOnly() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ConversationRequestStub.self]
@@ -1285,69 +1226,7 @@ import UniformTypeIdentifiers
         _ = try Self.readJPEG(picture)
     }
 
-    func testPhotoPreparationRunsOffMainActorAndAcceptedPhotosAreNotPreparedAgain() async throws {
-        let probe = PhotoPreparationProbe()
-        let model = ConversationModel(imageWorkStarted: { probe.observe() })
-        let photo = try Self.heicPhoto()
-        let attachment = Task {
-            await model.attachPhoto(fileName: "Picture.heic") {
-                XCTAssertFalse(Thread.isMainThread, "Camera encoding must use the same background intake boundary")
-                return photo
-            }
-        }
-        await fulfillment(of: [probe.started], timeout: 3)
-        defer { probe.release() }
-        XCTAssertTrue(model.preparingPhoto)
-        XCTAssertEqual(Array(model.preparingPhotos.values), ["Picture.heic"])
-        model.draft = "The main actor remains available"
-        let service = ConversationStub(fate: "queued")
-        let sentDuringPreparation = await model.send(to: .chief, using: service)
-        XCTAssertFalse(sentDuringPreparation)
-        let callsDuringPreparation = await service.calls
-        XCTAssertEqual(callsDuringPreparation, 0)
-        probe.release()
-        let attached = await attachment.value
-        XCTAssertTrue(attached)
-        XCTAssertFalse(model.preparingPhoto)
-        XCTAssertFalse(probe.usedMainThread)
-        XCTAssertEqual(probe.count, 1)
-        let second = await model.attach(try Self.jpegPhoto(size: 16), type: .jpeg, fileName: "Normal.jpg")
-        XCTAssertTrue(second)
-        XCTAssertEqual(probe.count, 2, "Adding a photo must not decode the accepted first photo again")
-        _ = try await model.preparedContent()
-        _ = try await model.preparedContent()
-        XCTAssertEqual(probe.count, 2, "Send capture must reuse accepted photo preparation")
-        XCTAssertEqual(model.draft, "The main actor remains available")
-    }
-
-    func testRestoredPhotoPreparationCannotSendAfterDraftOrDestinationChanges() async throws {
-        for change in ["draft", "destination"] {
-            let probe = PhotoPreparationProbe()
-            let model = ConversationModel(imageWorkStarted: { probe.observe() })
-            model.conversationID = "original"
-            model.attachments = [.init(piece: "image", data: try Self.heicPhoto().base64EncodedString(),
-                mediaType: "image/heic", fileName: "Restored.heic")]
-            model.draft = "Original"
-            let original = model.attachments
-            let service = ConversationStub(fate: "queued")
-            let send = Task { await model.send(to: .chief, using: service) }
-            await fulfillment(of: [probe.started], timeout: 3)
-            defer { probe.release() }
-            XCTAssertTrue(model.preparingPhoto)
-            if change == "draft" { model.draft = "New words" }
-            else { model.selectConversation("new-destination") }
-            probe.release()
-            let accepted = await send.value
-            XCTAssertFalse(accepted)
-            XCTAssertEqual(model.draft, change == "draft" ? "New words" : "Original")
-            if change == "draft" { XCTAssertEqual(model.attachments, original) }
-            XCTAssertFalse(model.preparingPhoto)
-            let calls = await service.calls
-            XCTAssertEqual(calls, 0)
-        }
-    }
-
-    private static func heicPhoto() throws -> Data {
+    static func heicPhoto() throws -> Data {
         #if SWIFT_PACKAGE
         let url = Bundle.module.url(forResource: "photo", withExtension: "heic", subdirectory: "Fixtures")
         #else
@@ -1357,7 +1236,7 @@ import UniformTypeIdentifiers
     }
 
     /// Real deterministic pixel noise prevents a flat-color JPEG from missing the size boundary.
-    private static func jpegPhoto(size: Int) throws -> Data {
+    static func jpegPhoto(size: Int) throws -> Data {
         var pixels = [UInt32](repeating: 0, count: size * size)
         var noise: UInt32 = 0x6a09e667
         for index in pixels.indices {
@@ -1385,55 +1264,6 @@ import UniformTypeIdentifiers
         XCTAssertGreaterThan(image.width, 0)
         XCTAssertGreaterThan(image.height, 0)
         return image
-    }
-    func testQueueKeepsOneVisualIdentityThroughDeliveryAndLatestLine() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "queued")
-        model.draft = "Hello"
-        model.deliveryMode = "queue"
-        _ = await model.send(to: .chief, using: service)
-        let rowID = try XCTUnwrap(model.rows.first?.id)
-        XCTAssertNil(model.rows.first?.note)
-        XCTAssertEqual(model.latestLine, "User: Hello")
-        await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.rows.count, 1)
-        XCTAssertEqual(model.rows.first?.id, rowID)
-        XCTAssertNil(model.rows.first?.note)
-        XCTAssertEqual(model.latestLine, "User: Hello")
-    }
-
-    func testExplicitRefusalRetriesInPlaceWithNewDeliveryIdentity() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "refused")
-        model.draft = "Hello"
-        _ = await model.send(to: .chief, using: service)
-        let original = try XCTUnwrap(model.outgoing.first?.id)
-        XCTAssertEqual(model.rows.first?.retryID, original)
-        await service.setFate("started")
-        await model.retry(original, to: .chief, using: service)
-        XCTAssertNotEqual(model.outgoing.first?.id, original)
-        XCTAssertEqual(model.rows.first?.id, original)
-        await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.rows.count, 1)
-        XCTAssertEqual(model.rows.first?.id, original)
-        let calls = await service.calls
-        XCTAssertEqual(calls, 2)
-    }
-
-    func testOfflineIsRetryableButLostResponseIsNot() async throws {
-        for (code, retryable) in [(URLError.notConnectedToInternet, true), (.timedOut, false)] {
-            let model = ConversationModel()
-            let service = ConversationStub(fate: "started", failure: code)
-            model.draft = "Keep this"
-            _ = await model.send(to: .chief, using: service)
-            let id = try XCTUnwrap(model.outgoing.first?.id)
-            XCTAssertEqual(model.outgoing.first?.retryable, retryable)
-            if !retryable {
-                await model.retry(id, to: .chief, using: service)
-                let calls = await service.calls
-                XCTAssertEqual(calls, 1)
-            }
-        }
     }
 
     func testConnectionErrorShowsOnlyWhileTheConversationHasNothingLoaded() throws {
@@ -1508,100 +1338,7 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.deliveryMode, "queue", "Steer is not offered, so it is not the kept choice")
     }
 
-    func testRequestKeepsQueueModeUntilCurrentStatusClearsIt() async throws {
-        let model = ConversationModel()
-        model.selectConversation("conv_1")
-        let service = ConversationStub(fate: "held")
-        let current = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
-            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p","row_key":"row","source_sequence":1}}"#.utf8))
-        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
-        model.status = current
-        XCTAssertEqual(model.effectiveDeliveryMode, "queue")
-        model.endTail(generation: model.beginTail())
-        XCTAssertEqual(model.status?.authority, "stale")
-        model.draft = "After the turn"
-        _ = await model.send(to: .chief, using: service)
-        let message = await service.lastMessage
-        XCTAssertEqual(message?.mode, "queue")
-        model.status = current
-        model.deliveryMode = "send_now"
-        XCTAssertEqual(model.effectiveDeliveryMode, "send_now")
-        model.deliveryMode = "steer"
-        model.status?.pendingPermission = nil
-        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
-    }
-
-    // The server holds any message that names a model until a new turn, so an unchanged
-    // selection must not ride along or a steer becomes a wait for the turn to end.
-    func testSendCarriesOnlyARealModelChange() async throws {
-        func configuration(_ model: String) throws -> ConversationConfiguration {
-            try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(#"{"backend_key":"claude","model":"MODEL","reasoning_effort":"medium"}"#.replacingOccurrences(of: "MODEL", with: model).utf8))
-        }
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "injected")
-        model.conversationID = "conv_1"
-        model.applyConfiguration(try configuration("opus"))
-        model.applyConfiguration(try configuration("opus-next"))
-        XCTAssertEqual(model.selectedModel, "opus-next")
-        model.draft = "Steer this"
-        _ = await model.send(to: .chief, using: service)
-        let first = await service.lastMessage
-        var message = try XCTUnwrap(first)
-        XCTAssertEqual(message.mode, "steer")
-        XCTAssertNil(message.model)
-        XCTAssertNil(message.reasoningEffort)
-        model.selectedModel = "sonnet"
-        model.draft = "Switch"
-        _ = await model.send(to: .chief, using: service)
-        let second = await service.lastMessage
-        message = try XCTUnwrap(second)
-        XCTAssertEqual(message.model, "sonnet")
-        XCTAssertNil(message.reasoningEffort)
-        XCTAssertNil(message.backendKey)
-        let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
-        let unchanged = try JSONSerialization.jsonObject(with: encoder.encode(message)) as! [String: Any]
-        XCTAssertNil(unchanged["reasoning_effort"])
-        XCTAssertNil(unchanged["backend_key"])
-        model.reasoningEffort = nil
-        model.draft = "Reset effort"
-        _ = await model.send(to: .chief, using: service)
-        let resetMessage = await service.lastMessage
-        let reset = try XCTUnwrap(resetMessage)
-        let resetBody = try JSONSerialization.jsonObject(with: encoder.encode(reset)) as! [String: Any]
-        XCTAssertTrue(resetBody["reasoning_effort"] is NSNull)
-        let restored = try JSONDecoder().decode(ConversationSend.self, from: JSONEncoder().encode(reset))
-        XCTAssertTrue(restored.reasoningEffortIsSet)
-        XCTAssertTrue((try JSONSerialization.jsonObject(with: encoder.encode(restored)) as! [String: Any])["reasoning_effort"] is NSNull)
-        let creation = ConversationModel()
-        creation.applyConfiguration(try configuration("opus"))
-        creation.draft = "Start"
-        _ = await creation.send(to: .chief, using: service)
-        let creationMessage = await service.lastMessage
-        let start = try XCTUnwrap(creationMessage)
-        XCTAssertEqual(start.backendKey, "claude")
-        XCTAssertEqual(start.model, "opus")
-        XCTAssertEqual(start.reasoningEffort, "medium")
-    }
-
-    // Risk: a new reasoning level alone names the default model, which pins a chat that runs
-    // on no named model and holds the message until a new turn.
-    func testReasoningChangeKeepsAnUnnamedModelUnnamed() async throws {
-        let card = try modelCard()
-        let model = ConversationModel(), service = ConversationStub(fate: "injected")
-        model.conversationID = "conv_1"
-        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(#"{"backend_key":"claude","reasoning_effort":"low"}"#.utf8)))
-        model.choose(ModelChoice(backend: "claude", model: "alias", effort: "high"), on: card)
-        model.draft = "Think harder"
-        _ = await model.send(to: .chief, using: service)
-        let sent = await service.lastMessage
-        let message = try XCTUnwrap(sent)
-        XCTAssertNil(message.model)
-        XCTAssertEqual(message.reasoningEffort, "high")
-        model.choose(ModelChoice(backend: "claude", model: "other", effort: "high"), on: card)
-        XCTAssertEqual(model.selectedModel, "other", "A real choice is still named")
-    }
-
-    private func modelCard() throws -> TicketBackend {
+    static func modelCard() throws -> TicketBackend {
         try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true}]}"#.utf8))
     }
 
@@ -1611,67 +1348,10 @@ import UniformTypeIdentifiers
             let body = try APIClient.decoder().decode(ConversationBody.self, from: Data(json.utf8))
             return ConversationItemPresentation.statusLine(body, turnDuration: nil, backend: card)?.words
         }
-        let card = try modelCard()
+        let card = try Self.modelCard()
         XCTAssertEqual(try words(#"{"kind":"model_changed","model":"family-9-1","reasoning_effort":"high"}"#, card), "Model changed to Family 9.1 · High")
         XCTAssertEqual(try words(#"{"kind":"model_changed","model":"claude-opus-5-6"}"#, nil), "Model changed to Claude Opus 5.6")
         XCTAssertEqual(try words(#"{"kind":"model_changed"}"#, card), "Model changed to the backend's own model", "The line does not name a default that the server did not name")
-    }
-
-    func testRetryKeepsAttachmentBytesWithoutDuplicatingFilenameInText() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "refused")
-        model.draft = "Read this"
-        model.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
-        _ = await model.send(to: .chief, using: service)
-        let id = try XCTUnwrap(model.outgoing.first?.id)
-        await model.retry(id, to: .chief, using: service)
-        let message = await service.lastMessage
-        XCTAssertEqual(message?.content.count, 2)
-        XCTAssertEqual(message?.content.first?.text, "Read this")
-        XCTAssertEqual(message?.content.last?.data, "YQ==")
-        XCTAssertTrue(model.attachments.isEmpty)
-    }
-
-    func testUnresolvedMessageDoesNotStayAboveNewerReplyAndRetryDoesNotDuplicateOldReceipt() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "refused")
-        model.draft = "Hello"
-        _ = await model.send(to: .chief, using: service)
-        let original = try XCTUnwrap(model.outgoing.first?.id)
-        await service.setFate("started")
-        await model.retry(original, to: .chief, using: service)
-        let retry = try XCTUnwrap(model.outgoing.first?.id)
-        let data = Self.snapshot([
-            Self.item(original, kind: "prompt_refused", text: "Hello", sender: original),
-            Self.item("reply-before-delivery", kind: "agent_message", text: "A new reply"),
-            Self.item("delivered", kind: "prompt", text: "Hello", sender: retry)
-        ])
-        await service.setSnapshot(data)
-        await model.refresh(using: service, transcript: true)
-        // The resend keeps its bubble's identity and draws where the server recorded it, as on the web.
-        XCTAssertEqual(model.rows.map(\.id), ["reply-before-delivery", original])
-        XCTAssertEqual(model.latestLine, "User: Hello")
-    }
-
-    /// A send answers at acceptance; its later outcome arrives as a receipt, even outside the loaded window.
-    func testReceiptSettlesAcceptedMessageEvenOutsideLoadedWindow() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "accepted")
-        model.draft = "Hello"
-        let sent = await model.send(to: .chief, using: service)
-        XCTAssertTrue(sent)
-        XCTAssertNil(model.rows.first?.note, "Acceptance shows no status")
-        let id = try XCTUnwrap(model.outgoing.first?.id)
-        await service.setSnapshot(Self.snapshot([]))
-        for (receipt, note, retry) in [("prompt_uncertain", "Delivery unconfirmed", nil), ("prompt_refused", "Not delivered", id),
-                                       ("prompt_discarded", "discarded without being delivered", nil)] as [(String, String, String?)] {
-            await service.setReceipt(receipt)
-            await model.refresh(using: service, transcript: true)
-            XCTAssertEqual(model.rows.first?.note, note, receipt)
-            XCTAssertEqual(model.rows.first?.retryID, retry, receipt)
-        }
-        let calls = await service.calls
-        XCTAssertEqual(calls, 1, "A receipt never resends by itself")
     }
 
     func testLiveBodyBecomesRecordedReplyWithoutChangingIdentity() async throws {
@@ -1757,26 +1437,6 @@ import UniformTypeIdentifiers
     // This is the only check that a steer refusal says what to do instead of its raw code.
     func testRefusalReasonUsesReadableCopy() {
         XCTAssertEqual(ConversationDelivery.refusalText("backend_cannot_steer"), "try Queue instead")
-    }
-
-    func testQueuePromotionSuppressionIsShownWithoutUnsafeRetry() async throws {
-        let model = ConversationModel()
-        let service = ConversationStub(fate: "queued")
-        model.draft = "Hello"
-        _ = await model.send(to: .chief, using: service)
-        let id = try XCTUnwrap(model.outgoing.first?.id)
-        func change(_ json: String) throws -> ConversationHeldChange {
-            try APIClient.decoder().decode(ConversationHeldChange.self, from: Data(json.utf8))
-        }
-        // A successful HTTP response can still leave the message in the queue.
-        XCTAssertFalse(try change(#"{"promoted":true,"fate":"queued"}"#).succeeded)
-        XCTAssertFalse(try change(#"{"promoted":false}"#).succeeded)
-        XCTAssertTrue(try change(#"{"promoted":true,"fate":"injected"}"#).succeeded)
-        let suppressed = try change(#"{"promoted":true,"fate":"suppressed","reason":"no longer current"}"#)
-        XCTAssertFalse(suppressed.succeeded)
-        model.applyHeldChange(suppressed, senderID: id)
-        XCTAssertEqual(model.rows.first?.note, "Not delivered · no longer current")
-        XCTAssertNil(model.rows.first?.retryID)
     }
 
     func testQueueActionsUseExistingPromotionAndDiscardDoors() async throws {

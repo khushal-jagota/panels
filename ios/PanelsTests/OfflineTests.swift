@@ -929,13 +929,311 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: "after")?.state, .sent)
         XCTAssertEqual(outbox.work(server, id: "after")?.note, "", "An accepted message carries no note")
     }
+    // MARK: The message box
+
+    /// A chat's message box over this test's saved outbox, as every screen has it.
+    private func chat(_ conversation: String? = "conversation",
+                      imageWorkStarted: @escaping @Sendable () -> Void = {}) -> (model: ConversationModel, outbox: Outbox) {
+        let outbox = Outbox(store: store)
+        let model = ConversationModel(outbox: outbox, imageWorkStarted: imageWorkStarted)
+        model.conversationID = conversation
+        model.restore(owner: .ticket("ticket"), api: api)
+        return (model, outbox)
+    }
+    private func configuration(_ json: String) throws -> ConversationConfiguration {
+        try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(json.utf8))
+    }
+    /// Waits until the outbox has nothing left to send.
+    private func settle(_ model: ConversationModel) async throws {
+        for _ in 0..<500 {
+            if try store.outgoing.runnable(server: server).isEmpty { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(try store.outgoing.runnable(server: server).isEmpty, "Every saved message has an answer")
+        model.syncOutbox()
+    }
+    /// Sends what the box holds, waits for the server's answer, and gives the bubble's ID.
+    private func send(_ words: String, from model: ConversationModel) async throws -> String {
+        model.draft = words
+        let sent = await model.send(to: .ticket("ticket"), using: api)
+        XCTAssertTrue(sent, "A send succeeds when it is saved")
+        let id = try XCTUnwrap(model.outgoing.last?.id)
+        try await settle(model)
+        return id
+    }
+    private func row(_ key: String, _ sequence: Int, kind: String = "prompt", text: String = "Hello", sender: String? = nil) -> [String: Any] {
+        var row: [String: Any] = ["kind": "row", "key": key, "source_sequence": sequence, "order": ["sequence": sequence, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": kind, "content": [["piece": "text", "text": text]]]]]
+        if let sender { row["sender_message_id"] = sender }
+        return row
+    }
+
+    func testAcceptedMessageReconcilesBySenderIDWithoutDuplicate() async throws {
+        let (model, _) = chat(nil)
+        OfflineProtocol.state.createdConversation = "created"
+        let id = try await send("Hello", from: model)
+        XCTAssertEqual(model.conversationID, "created")
+        XCTAssertEqual(model.outgoing.map(\.id), [id])
+        OfflineProtocol.state.viewItems = [row("e1", 1, sender: id)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.items.first?.id, id)
+        XCTAssertTrue(model.outgoing.isEmpty)
+    }
+
+    /// F8 of "Find iPhone regressions and faults". Risk: the User's own send leaves them where they
+    /// were reading, so the message lands out of sight. Each send that draws a message is a move
+    /// to the end, as on the web, including one whose delivery is not yet known.
+    func testEachOwnSendThatDrawsAMessageIsAMoveToTheEnd() async throws {
+        let (model, _) = chat()
+        model.draft = " \n "
+        let blank = await model.send(to: .ticket("ticket"), using: api)
+        XCTAssertFalse(blank)
+        XCTAssertEqual(model.ownSends, 0, "A send that draws nothing moves nothing")
+        model.draft = "First"
+        _ = await model.send(to: .ticket("ticket"), using: api)
+        XCTAssertEqual(model.ownSends, 1, "A saved send counts at once")
+        XCTAssertEqual(model.rows.map(\.text), ["First"])
+        try await settle(model)
+        OfflineProtocol.state.messageAnswer = ["fate": "uncertain"]
+        _ = try await send("Second", from: model)
+        XCTAssertEqual(model.ownSends, 2, "An uncertain send drew its message too")
+        XCTAssertEqual(model.rows.last?.note, "Delivery unconfirmed")
+    }
+
+    func testExplicitRefusalRetriesInPlaceWithNewDeliveryIdentity() async throws {
+        let (model, _) = chat()
+        OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        let original = try await send("Hello", from: model)
+        XCTAssertEqual(model.rows.first?.retryID, original)
+        XCTAssertEqual(model.draft, "Hello", "Refused words go back to the box")
+        OfflineProtocol.state.messageAnswer = nil
+        await model.retry(original, to: .ticket("ticket"), using: api)
+        try await settle(model)
+        let next = try XCTUnwrap(model.outgoing.first?.id)
+        XCTAssertNotEqual(next, original)
+        XCTAssertEqual(model.rows.map(\.id), [original], "The bubble keeps its place")
+        XCTAssertEqual(OfflineProtocol.state.writes, [original, next])
+        // Another agent replied before the resend landed, and the refused row is still in the history.
+        OfflineProtocol.state.viewItems = [row("e1", 1, kind: "prompt_refused", sender: original),
+            row("e2", 2, kind: "agent_message", text: "A new reply"), row("e3", 3, sender: next)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), ["e2", original],
+                       "The resend keeps its bubble's identity and draws where the server recorded it, as on the web")
+        XCTAssertEqual(model.latestMessage?.text, "Hello")
+    }
+
+    func testRetryKeepsAttachmentBytesWithoutDuplicatingFilenameInText() async throws {
+        let (model, _) = chat()
+        model.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
+        OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        let id = try await send("Read this", from: model)
+        OfflineProtocol.state.messageAnswer = nil
+        await model.retry(id, to: .ticket("ticket"), using: api)
+        try await settle(model)
+        XCTAssertEqual(OfflineProtocol.state.messageBodies.count, 2)
+        let body = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
+        let content = try XCTUnwrap(body["content"] as? [[String: Any]])
+        XCTAssertEqual(content.count, 2)
+        XCTAssertEqual(content.first?["text"] as? String, "Read this")
+        XCTAssertEqual(content.last?["data"] as? String, "YQ==")
+        XCTAssertTrue(model.attachments.isEmpty)
+    }
+
+    /// The server dropped a message that was out of date. The outbox never sends it again by
+    /// itself. The User can.
+    func testSuppressedDeliveryIsExplicitAndDoesNotRetry() async throws {
+        let (model, outbox) = chat()
+        OfflineProtocol.state.messageAnswer = ["fate": "suppressed", "reason": "no longer current"]
+        let id = try await send("Stale notice", from: model)
+        XCTAssertEqual(model.rows.first?.note, "Not delivered · no longer current")
+        XCTAssertEqual(model.rows.first?.retryID, id)
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.writes, [id])
+    }
+
+    /// A send answers at acceptance; its later outcome arrives as a receipt, even outside the loaded window.
+    func testReceiptSettlesAcceptedMessageEvenOutsideLoadedWindow() async throws {
+        let (model, _) = chat()
+        let id = try await send("Hello", from: model)
+        XCTAssertNil(model.rows.first?.note, "Acceptance shows no status")
+        for (receipt, note, retry) in [("prompt_uncertain", "Delivery unconfirmed", nil), ("prompt_refused", "Not delivered", id),
+                                       ("prompt_discarded", "discarded without being delivered", nil)] as [(String, String, String?)] {
+            OfflineProtocol.state.viewReceipts = [id: receipt]
+            await model.refresh(using: api, transcript: true)
+            XCTAssertEqual(model.rows.first?.note, note, receipt)
+            XCTAssertEqual(model.rows.first?.retryID, retry, receipt)
+        }
+        XCTAssertEqual(OfflineProtocol.state.writes, [id], "A receipt never resends by itself")
+    }
+
+    func testQueueKeepsOneVisualIdentityThroughDeliveryAndLatestLine() async throws {
+        let (model, _) = chat()
+        model.deliveryMode = "queue"
+        let id = try await send("Hello", from: model)
+        XCTAssertEqual(try json(XCTUnwrap(OfflineProtocol.state.messageBodies.first?.1))["mode"] as? String, "queue")
+        XCTAssertNil(model.rows.first?.note)
+        XCTAssertEqual(model.latestMessage?.id, id)
+        OfflineProtocol.state.viewItems = [row("e1", 1, sender: id)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), [id])
+        XCTAssertNil(model.rows.first?.note)
+        XCTAssertEqual(model.latestMessage?.text, "Hello")
+    }
+
+    func testQueuePromotionSuppressionIsShownWithoutUnsafeRetry() async throws {
+        let (model, _) = chat()
+        let id = try await send("Hello", from: model)
+        func change(_ json: String) throws -> ConversationHeldChange {
+            try APIClient.decoder().decode(ConversationHeldChange.self, from: Data(json.utf8))
+        }
+        // A successful HTTP response can still leave the message in the queue.
+        XCTAssertFalse(try change(#"{"promoted":true,"fate":"queued"}"#).succeeded)
+        XCTAssertFalse(try change(#"{"promoted":false}"#).succeeded)
+        XCTAssertTrue(try change(#"{"promoted":true,"fate":"injected"}"#).succeeded)
+        let suppressed = try change(#"{"promoted":true,"fate":"suppressed","reason":"no longer current"}"#)
+        XCTAssertFalse(suppressed.succeeded)
+        model.applyHeldChange(suppressed, senderID: id)
+        XCTAssertEqual(model.rows.first?.note, "Not delivered · no longer current")
+        XCTAssertNil(model.rows.first?.retryID)
+    }
+
+    func testRequestKeepsQueueModeUntilCurrentStatusClearsIt() async throws {
+        let (model, _) = chat()
+        let current = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_permission":{"kind":"permission","request_id":"p","row_key":"row","source_sequence":1}}"#.utf8))
+        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
+        model.status = current
+        XCTAssertEqual(model.effectiveDeliveryMode, "queue")
+        model.endTail(generation: model.beginTail())
+        XCTAssertEqual(model.status?.authority, "stale")
+        _ = try await send("After the turn", from: model)
+        XCTAssertEqual(try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))["mode"] as? String, "queue")
+        model.status = current
+        model.deliveryMode = "send_now"
+        XCTAssertEqual(model.effectiveDeliveryMode, "send_now")
+        model.deliveryMode = "steer"
+        model.status?.pendingPermission = nil
+        XCTAssertEqual(model.effectiveDeliveryMode, "steer")
+    }
+
+    // The composer's model follows the conversation. Only a real change is named in a send,
+    // because the server holds a message that names a model until a new turn.
+    func testSendCarriesOnlyARealModelChange() async throws {
+        func runs(_ model: String) throws -> ConversationConfiguration {
+            try configuration(#"{"backend_key":"claude","model":"MODEL","reasoning_effort":"medium"}"#.replacingOccurrences(of: "MODEL", with: model))
+        }
+        let (model, outbox) = chat()
+        /// The saved message, and the bytes that the server got for it.
+        func sent(_ words: String, from model: ConversationModel) async throws -> (ConversationSend, NSDictionary) {
+            let id = try await send(words, from: model)
+            return (try XCTUnwrap(outbox.work(server, id: id)?.message), try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1)))
+        }
+        model.applyConfiguration(try runs("opus"))
+        model.applyConfiguration(try runs("opus-next"))
+        XCTAssertEqual(model.selectedModel, "opus-next")
+        let (steer, _) = try await sent("Steer this", from: model)
+        XCTAssertEqual(steer.mode, "steer")
+        XCTAssertNil(steer.model)
+        XCTAssertNil(steer.reasoningEffort)
+        model.selectedModel = "sonnet"
+        let (change, changeBody) = try await sent("Switch", from: model)
+        XCTAssertEqual(change.model, "sonnet")
+        XCTAssertNil(change.reasoningEffort)
+        XCTAssertNil(change.backendKey)
+        XCTAssertNil(changeBody["reasoning_effort"])
+        XCTAssertNil(changeBody["backend_key"])
+        model.reasoningEffort = nil
+        let (reset, resetBody) = try await sent("Reset effort", from: model)
+        XCTAssertTrue(reset.reasoningEffortIsSet, "The saved message keeps a level that was taken away")
+        XCTAssertTrue(resetBody["reasoning_effort"] is NSNull)
+        let creation = ConversationModel(outbox: outbox)
+        creation.restore(owner: .manager("new"), api: api)
+        creation.applyConfiguration(try runs("opus"))
+        creation.draft = "Start"
+        _ = await creation.send(to: .manager("new"), using: api)
+        let start = try XCTUnwrap(creation.outgoing.last.flatMap { outbox.work(server, id: $0.id)?.message })
+        XCTAssertEqual(start.backendKey, "claude")
+        XCTAssertEqual(start.model, "opus")
+        XCTAssertEqual(start.reasoningEffort, "medium")
+        try await settle(creation)
+    }
+
+    // Risk: a new reasoning level alone names the default model, which pins a chat that runs
+    // on no named model and holds the message until a new turn.
+    func testReasoningChangeKeepsAnUnnamedModelUnnamed() async throws {
+        let card = try ConversationTests.modelCard()
+        let (model, outbox) = chat()
+        model.applyConfiguration(try configuration(#"{"backend_key":"claude","reasoning_effort":"low"}"#))
+        model.choose(ModelChoice(backend: "claude", model: "alias", effort: "high"), on: card)
+        let id = try await send("Think harder", from: model)
+        let message = try XCTUnwrap(outbox.work(server, id: id)?.message)
+        XCTAssertNil(message.model)
+        XCTAssertEqual(message.reasoningEffort, "high")
+        model.choose(ModelChoice(backend: "claude", model: "other", effort: "high"), on: card)
+        XCTAssertEqual(model.selectedModel, "other", "A real choice is still named")
+    }
+
+    func testPhotoPreparationRunsOffMainActorAndAcceptedPhotosAreNotPreparedAgain() async throws {
+        let probe = PhotoPreparationProbe()
+        let (model, _) = chat(imageWorkStarted: { probe.observe() })
+        let photo = try ConversationTests.heicPhoto()
+        let attachment = Task {
+            await model.attachPhoto(fileName: "Picture.heic") {
+                XCTAssertFalse(Thread.isMainThread, "Camera encoding must use the same background intake boundary")
+                return photo
+            }
+        }
+        await fulfillment(of: [probe.started], timeout: 3)
+        defer { probe.release() }
+        XCTAssertTrue(model.preparingPhoto)
+        XCTAssertEqual(Array(model.preparingPhotos.values), ["Picture.heic"])
+        model.draft = "The main actor remains available"
+        let sentDuringPreparation = await model.send(to: .ticket("ticket"), using: api)
+        XCTAssertFalse(sentDuringPreparation)
+        XCTAssertTrue(try store.outgoing.allSummaries(server: server).isEmpty, "Nothing was saved to send")
+        probe.release()
+        let attached = await attachment.value
+        XCTAssertTrue(attached)
+        XCTAssertFalse(model.preparingPhoto)
+        XCTAssertFalse(probe.usedMainThread)
+        XCTAssertEqual(probe.count, 1)
+        let second = await model.attach(try ConversationTests.jpegPhoto(size: 16), type: .jpeg, fileName: "Normal.jpg")
+        XCTAssertTrue(second)
+        XCTAssertEqual(probe.count, 2, "Adding a photo must not decode the accepted first photo again")
+        _ = try await model.preparedContent()
+        _ = try await model.preparedContent()
+        XCTAssertEqual(probe.count, 2, "Send capture must reuse accepted photo preparation")
+        XCTAssertEqual(model.draft, "The main actor remains available")
+    }
+
+    func testRestoredPhotoPreparationCannotSendAfterDraftOrDestinationChanges() async throws {
+        for change in ["draft", "destination"] {
+            let probe = PhotoPreparationProbe()
+            let (model, _) = chat("original", imageWorkStarted: { probe.observe() })
+            model.attachments = [.init(piece: "image", data: try ConversationTests.heicPhoto().base64EncodedString(),
+                mediaType: "image/heic", fileName: "Restored.heic")]
+            model.draft = "Original"
+            let original = model.attachments
+            let send = Task { await model.send(to: .ticket("ticket"), using: api) }
+            await fulfillment(of: [probe.started], timeout: 3)
+            defer { probe.release() }
+            XCTAssertTrue(model.preparingPhoto)
+            if change == "draft" { model.draft = "New words" }
+            else { model.selectConversation("new-destination") }
+            probe.release()
+            let accepted = await send.value
+            XCTAssertFalse(accepted)
+            XCTAssertEqual(model.draft, change == "draft" ? "New words" : "Original")
+            if change == "draft" { XCTAssertEqual(model.attachments, original) }
+            XCTAssertFalse(model.preparingPhoto)
+            XCTAssertTrue(try store.outgoing.allSummaries(server: server).isEmpty, "Nothing was saved to send")
+        }
+    }
+
     /// Risk: the queue change works, the read after it fails, and the box says that the change failed.
     func testAQueueChangeThatWorkedShowsNoErrorWhenTheNextReadFails() async throws {
-        let model = ConversationModel()
-        model.conversationID = "conversation"
-        model.restore(owner: .ticket("ticket"), api: api)
-        let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held","sender_message_id":"queued","text":"Queued"}]}"#
-        model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
+        let (model, _) = chat()
+        model.applyConfiguration(try configuration(#"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held","sender_message_id":"queued","text":"Queued"}]}"#))
         let prompt = try XCTUnwrap(model.heldPrompts.first)
         var succeeded = 0
         func change() async { await model.changeQueue(prompt, discard: false, owner: .ticket("ticket"), using: api) { succeeded += 1 } }
@@ -1661,6 +1959,8 @@ private final class OfflineState: @unchecked Sendable {
         var loseResponseIDs: Set<String> = []
         /// An answer other than acceptance for these sender message IDs.
         var messageFates: [String: String] = [:]
+        /// An answer other than acceptance for every message.
+        var messageAnswer: [String: String]?
         /// The conversation view's rows.
         var viewItems: [[String: Any]] = []
         /// The answer to a queue change. Nil loses the connection.
@@ -1705,6 +2005,7 @@ private final class OfflineState: @unchecked Sendable {
     var refuseMessageIDs: Set<String> { get { value(\.refuseMessageIDs) } set { store(\.refuseMessageIDs, newValue) } }
     var loseResponseIDs: Set<String> { get { value(\.loseResponseIDs) } set { store(\.loseResponseIDs, newValue) } }
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
+    var messageAnswer: [String: String]? { get { value(\.messageAnswer) } set { store(\.messageAnswer, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
     var heldChange: String? { get { value(\.heldChange) } set { store(\.heldChange, newValue) } }
     var configuration: String? { get { value(\.configuration) } set { store(\.configuration, newValue) } }
@@ -1881,6 +2182,7 @@ private final class OfflineState: @unchecked Sendable {
             let id = body["sender_message_id"] as! String
             values.writes.append(id); values.messageBodies.append((id, data))
             if values.messageStatus == 422 { return Data(#"{"detail":"unsupported or invalid conversation image"}"#.utf8) }
+            if let answer = values.messageAnswer { return try JSONSerialization.data(withJSONObject: answer) }
             if values.refuseMessageIDs.contains(id) {
                 return try JSONSerialization.data(withJSONObject: ["fate": "refused", "refusal_reason": "backend_did_not_start"])
             }
