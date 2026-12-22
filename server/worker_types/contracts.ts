@@ -19,6 +19,7 @@ export interface StageDefinition {
   readonly is_terminal: boolean;
   readonly ownership_mode: StageOwnershipMode | null;
   readonly instructions: string;
+  readonly review_questions?: readonly string[];
 }
 export interface FieldDefinition {
   readonly id: string;

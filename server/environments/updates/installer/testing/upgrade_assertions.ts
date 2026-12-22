@@ -427,6 +427,20 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270105_manager_archive(tx) {
+    // A settled Manager stays settled and an active one stays active. Nothing starts archived.
+    tx.run(
+      'UPDATE managers SET settled=1 WHERE id=(SELECT id FROM managers ORDER BY title LIMIT 1)',
+    );
+    const before = tx.all<{ title: string; settled: number }>(
+      'SELECT title,settled FROM managers ORDER BY title',
+    );
+    assert.equal(before[0].settled, 1);
+    return {
+      read: (sql) => sql.all('SELECT title,settled,archived_at FROM managers ORDER BY title'),
+      expected: before.map((row) => ({ ...row, archived_at: null })),
+    };
+  },
 };
 
 function pending(revision: string) {

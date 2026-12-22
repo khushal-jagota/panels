@@ -65,6 +65,7 @@
           <div class="workflow-stage-body">
             <label>Result<input value={value.fields.find(field => field.id === stage.gating_field)?.label ?? ''} oninput={event => resultName(index, event.currentTarget.value)} {disabled} required placeholder="What this stage produces" /></label>
             <label>Instructions<textarea value={stage.instructions ?? ''} oninput={event => updateStage(index, { instructions: event.currentTarget.value })} {disabled} rows="3" placeholder="What must this stage produce?"></textarea></label>
+            <label>Review questions<textarea value={stage.review_questions?.join('\n') ?? ''} oninput={event => updateStage(index, { review_questions: event.currentTarget.value.split('\n') })} {disabled} rows="2" placeholder="One question per line"></textarea></label>
             {#if stage.id !== 'needs_brief'}
               <div class="workflow-stage-actions">
                 <button type="button" disabled={disabled || index === 0 || value.stages[index - 1]?.id === 'needs_brief'} onclick={() => move(index, -1)} aria-label={`Move ${stage.label} up`}>↑ Move up</button>

@@ -281,6 +281,7 @@ export function row_body(
         sender_label: source.sender_label,
         sender: source.sender,
         reason: source.refusal_reason,
+        ...(source.requested_mode === null ? {} : { requested_mode: source.requested_mode }),
         refusal_detail: source.refusal_detail,
         ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),
       };

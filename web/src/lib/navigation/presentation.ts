@@ -113,7 +113,7 @@ export function navigationWorkspacePresentation(view: EffectiveNavigationView): 
     const row=record.value;
     const knowledge=row.conversation_id === null ? undefined : view.conversations.get(row.conversation_id);
     return {id:record.id,title:row.title,created_at:row.created_at,updated_at:row.updated_at,
-      settled:row.settled,project_id:row.project_id,project:projects.get(row.project_id)?.name,
+      settled:row.settled,archived_at:row.archived_at ?? null,project_id:row.project_id,project:projects.get(row.project_id)?.name,
       recap:row.recap,recap_updated_at:row.recap_updated_at,recap_reference:'recap_reference' in row ? row.recap_reference as ViewContentReference|null : null,recap_preview:row.recap_preview,conversation_id:row.conversation_id,
       conversation_signal:signal(knowledge),tickets:ticketsByParent.get(`manager:${record.id}`) ?? [],
       awaiting_reply:value(knowledge?.message_for_owner),awaiting_answer:value(knowledge?.awaiting_answer),

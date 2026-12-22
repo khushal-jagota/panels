@@ -1,3 +1,4 @@
+import { workspace, startWorkspace } from '../failures/report';
 import type { BrowserWindow } from 'electron';
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,12 +45,18 @@ export function observeScreenStart(window: BrowserWindow, screens: ScreenControl
   };
   const failed = (failure: ScreenFailure) => {
     clear();
+    if (screens.acceptsFailure && !window.isDestroyed()) {
+      // A network error is not a workspace fault, even after an earlier response.
+      if (failure.event !== 'did-fail-load' || [-6, -10, -11, -20].includes(failure.code))
+        workspace?.fail(failure.event, failure.event === 'render-process-gone' ? failure.reason : undefined);
+    }
     logScreenFailure(logFolder, screens, failure);
     screens.failed(failure);
   };
   window.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
     if (!mainFrame || inPlace) return;
     clear();
+    startWorkspace(isScreensDocument(url) && screens.acceptsFailure);
     if (!screens.awaitingReady || !isScreensDocument(url)) return;
     const token = navigation;
     watchdog = setTimeout(() => {

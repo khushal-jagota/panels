@@ -122,13 +122,19 @@ export async function manager_deletion(db_path: string) {
     const before = snapshot();
     let failure = '';
     try {
-      await delete_manager(system, database, 'si_delete', db_path);
+      await delete_manager(system, database, 'si_delete', db_path, {
+        principal: { kind: 'owner', id: 'owner' },
+        now: () => 1,
+      });
     } catch (error) {
       failure = (error as Error).message;
     }
     const rollback = snapshot();
     database.write((sql) => sql.run('DROP TRIGGER fail_manager_deletion'));
-    const deleted = await delete_manager(system, database, 'si_delete', db_path);
+    const deleted = await delete_manager(system, database, 'si_delete', db_path, {
+      principal: { kind: 'owner', id: 'owner' },
+      now: () => 1,
+    });
     const after = snapshot();
     const quarantine_empty = readdirSync(join(root, '.manager-quarantine')).length === 0;
     return { before, failure, rollback, deleted, after, quarantine_empty };
