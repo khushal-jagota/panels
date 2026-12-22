@@ -184,29 +184,153 @@ import XCTest
         let decision = ReviewMessageDecision()
         await decision.load(item: item(), api: api)
         XCTAssertNil(decision.error)
-        XCTAssertEqual(decision.events.count, 65)
-        XCTAssertEqual(decision.events.first?.sequence, 2)
+        XCTAssertEqual(decision.messages.count, 65)
+        XCTAssertEqual(decision.messages.first?.sequence, 2)
+        XCTAssertEqual(decision.messages.first?.pieces.last?.storedFileId, "file-1")
+        XCTAssertEqual(decision.messages.last?.pieces.first?.text, "Message 66")
         XCTAssertEqual(decision.through, 66)
         ReviewMessageProtocol.state.newMessage = true
-        let marked = await decision.markRead()
+        decision.present(through: decision.through)
+        let marked = await decision.markRead(through: decision.markReadThrough)
         XCTAssertTrue(marked, "Mark read is saved and counts at once")
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.last?["through_sequence"] as? Int, 66)
         // The view carries no sequence that moves when a message joins the run, so the
         // read-ahead looks current. The shown card reads again, so a reply or Mark read
         // never stops at a run that has since grown.
-        let reads = ReviewMessageProtocol.state.eventReads
+        let reads = ReviewMessageProtocol.state.unreadReads
         await decision.load(item: item(), api: api)
         XCTAssertEqual(decision.through, 66, "A read-ahead with unchanged view facts reads nothing")
-        XCTAssertEqual(ReviewMessageProtocol.state.eventReads, reads)
+        XCTAssertEqual(ReviewMessageProtocol.state.unreadReads, reads)
         await decision.load(item: item(), api: api, shownAt: .now)
         XCTAssertEqual(decision.through, 67, "The shown card reads the run again")
-        XCTAssertEqual(ReviewMessageProtocol.state.eventReads, reads + 1)
-        let marked2 = await decision.markRead()
+        XCTAssertEqual(ReviewMessageProtocol.state.unreadReads, reads + 1)
+        decision.present(through: decision.through)
+        let marked2 = await decision.markRead(through: decision.markReadThrough)
         XCTAssertTrue(marked2)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.last?["through_sequence"] as? Int, 67)
     }
+    func testMarkReadWaitsForRefreshAndKeepsTheTapBoundary() async throws {
+        let api = makeAPI()
+        let stub = ReviewMessageProtocol.state
+        stub.reset()
+        defer { clean(api) }
+        let decision = ReviewMessageDecision()
+        await decision.load(item: item(), api: api)
+        decision.present(through: decision.through)
+        let gate = ReviewRequestGate("refresh")
+        stub.hold(read: gate)
+        defer { gate.release.signal() }
+        stub.newMessage = true
+        let refresh = Task { await decision.load(item: item(), api: api, shownAt: .now) }
+        await fulfillment(of: [gate.started], timeout: 3)
+        let through = decision.markReadThrough
+        let early = expectation(description: "Mark read must wait for the held read")
+        early.isInverted = true
+        let mark = Task {
+            let result = await decision.markRead(through: through)
+            if decision.through == 66 { early.fulfill() }
+            return result
+        }
+        await fulfillment(of: [early], timeout: 0.1)
+        XCTAssertTrue(stub.bodies.isEmpty)
+        gate.release.signal()
+        await refresh.value
+        XCTAssertEqual(decision.through, 67)
+        let marked = await mark.value
+        XCTAssertTrue(marked)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while stub.bodies.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(stub.bodies.last?["through_sequence"] as? Int, 66)
+    }
+
+    func testServerReadMarkCannotErasePresentedMessages() async throws {
+        let api = makeAPI()
+        let stub = ReviewMessageProtocol.state
+        stub.reset()
+        defer { clean(api) }
+        let open = ReviewMessageDecision()
+        await open.load(item: item(), api: api)
+        open.present(through: open.through)
+        stub.readMark = 65
+        stub.newMessage = true
+        await open.load(item: item(), api: api, shownAt: .now)
+        XCTAssertEqual(open.messages.map(\.sequence), Array(2...67))
+        XCTAssertEqual(open.skipThrough, 66)
+        XCTAssertEqual(open.markReadThrough, 66)
+        open.present(through: open.through)
+        stub.readMark = 67
+        await open.load(item: item(), api: api, shownAt: .now)
+        XCTAssertEqual(open.messages.map(\.sequence), Array(2...67))
+        XCTAssertEqual(open.skipThrough, 67)
+        let reopened = ReviewMessageDecision()
+        await reopened.load(item: item(), api: api, shownAt: .now)
+        XCTAssertTrue(reopened.loaded)
+        XCTAssertTrue(reopened.messages.isEmpty)
+        XCTAssertNil(reopened.error)
+    }
+
+    func testUnreadFaultKeepsQueueBoundOrSavedText() async throws {
+        let api = makeAPI()
+        let stub = ReviewMessageProtocol.state
+        stub.reset()
+        defer { clean(api) }
+        var queued = item()
+        queued.latestOwnerMessageSequence = 70
+        stub.readStatus = 500
+        let decision = ReviewMessageDecision()
+        await decision.load(item: queued, api: api)
+        XCTAssertNotNil(decision.error)
+        XCTAssertFalse(decision.loaded)
+        XCTAssertEqual(decision.markReadThrough, 70)
+        XCTAssertEqual(decision.skipThrough, 70)
+        stub.readStatus = 200
+        await decision.load(item: queued, api: api)
+        XCTAssertNil(decision.error)
+        await LocalStore.shared.flushCache()
+        for status in [404, 500] {
+            stub.readStatus = status
+            let restored = ReviewMessageDecision()
+            await restored.load(item: queued, api: api)
+            XCTAssertNotNil(restored.error)
+            XCTAssertEqual(restored.through, 66)
+            restored.present(through: restored.through)
+            XCTAssertEqual(restored.markReadThrough, 66)
+        }
+    }
+
+    func testOfflineQueueAndMessagesSavedBeforeUpdate() async throws {
+        let api = makeAPI()
+        let stub = ReviewMessageProtocol.state
+        stub.reset()
+        defer { clean(api) }
+        let queue = Data(#"""
+        {"available":true,"installation_id":"old","entries":[
+          {"kind":"conversation","id":"c","address_id":"a","owner_kind":"chief","owner_id":"chief",
+           "title":"Chief","waiting_since":1,"skipped":false,"skip_mark":{"messages":{"c":7},"asks":{}},
+           "message":{"conversation_id":"c","address_id":"a","address_current":true,"owner_kind":"chief",
+             "owner_id":"chief","title":"Chief","waiting_since":1,"latest_sequence":7,
+             "owner_read_through_sequence":2,"recap":"Saved","skipped":false,"skip_mark":{"messages":{"c":7},"asks":{}}}}]}
+        """#.utf8)
+        let saved = try ReviewQueueResponse.decode(queue)
+        let card = try XCTUnwrap(saved.reviewResponse(current: false)?.items.first)
+        let page = Data(#"""
+        {"events":[{"sequence":5,"kind":"message_to_owner","payload":{"text":"Saved text"}},
+                   {"sequence":6,"kind":"agent_message","payload":{"text":"Internal"}}]}
+        """#.utf8)
+        let key = try api.url("/api/conversation/conversations/c/events", query: [.init(name: "after", value: "2")])
+        try LocalStore.shared.put(server: LocalStore.server(api.baseURL), kind: "cache", id: key.absoluteString, data: page)
+        stub.offline = true
+        let decision = ReviewMessageDecision()
+        await decision.load(item: card, api: api)
+        XCTAssertNil(decision.error)
+        XCTAssertEqual(decision.messages.map(\.text), ["Saved text"])
+        decision.present(through: decision.through)
+        XCTAssertEqual(decision.markReadThrough, 5)
+        XCTAssertEqual(decision.skipThrough, 5)
+    }
+
     func testRefusedReplyKeepsDraftAttachmentAndRetryBoundaryAcrossRecreation() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -596,7 +720,8 @@ import XCTest
         await message.load(item: item(), api: api, shownAt: .now)
         XCTAssertNil(message.error)
         XCTAssertEqual(message.through, 66)
-        let marked = await message.markRead()
+        message.present(through: message.through)
+        let marked = await message.markRead(through: message.markReadThrough)
         XCTAssertTrue(marked)
         let answer = ReviewAskDecision()
         await answer.load(item: ask, api: api, viewFreshAt: Date())
@@ -653,7 +778,7 @@ import XCTest
         XCTAssertNil(message.error)
         XCTAssertFalse(message.loaded)
         XCTAssertEqual(message.markReadThrough, 66)
-        let marked = await message.markRead()
+        let marked = await message.markRead(through: message.markReadThrough)
         XCTAssertTrue(marked)
         var ask = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
         ask.pendingAsk = ReviewAskState(isRunning: true, pendingPermissionAsk: .init(askId: "ask-1", title: "Run ls", detail: "ls", options: [
@@ -681,6 +806,7 @@ import XCTest
         ReviewMessageProtocol.state.newMessage = false
         let read = ReviewMessageDecision()
         await read.load(item: unread, api: api, shownAt: .now)
+        read.present(through: read.through)
         XCTAssertEqual(read.markReadThrough, 66)
     }
     /// Risk: the view's ask is older than a read, for example one answered on the web while
@@ -810,21 +936,22 @@ import XCTest
         await decision.load(item: item(), api: api)
         decision.composer.draft = "Keep this old-conversation draft"
         decision.composer.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt")]
-        let reads = ReviewMessageProtocol.state.eventReads
+        let reads = ReviewMessageProtocol.state.unreadReads
         ReviewMessageProtocol.state.newMessage = true
         decision.updateAddressCurrent(false)
         XCTAssertTrue(decision.historical)
         XCTAssertTrue(decision.isCurrent(for: item(current: false)), "Replacement does not invalidate the displayed unread run")
-        XCTAssertEqual(decision.events.count, 65)
+        XCTAssertEqual(decision.messages.count, 65)
         XCTAssertEqual(decision.through, 66)
-        XCTAssertEqual(ReviewMessageProtocol.state.eventReads, reads)
+        XCTAssertEqual(ReviewMessageProtocol.state.unreadReads, reads)
         XCTAssertEqual(decision.composer.conversationID, "c")
         XCTAssertEqual(decision.composer.draft, "Keep this old-conversation draft")
         XCTAssertEqual(decision.composer.attachments.first?.fileName, "note.txt")
         let sent = await decision.send()?.value ?? false
         XCTAssertFalse(sent)
         XCTAssertTrue(ReviewMessageProtocol.state.bodies.isEmpty)
-        let marked = await decision.markRead()
+        decision.present(through: decision.through)
+        let marked = await decision.markRead(through: decision.markReadThrough)
         XCTAssertTrue(marked, "Mark read is saved and counts at once")
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.last?["through_sequence"] as? Int, 66)
@@ -863,19 +990,23 @@ private final class ReviewMessageState: @unchecked Sendable {
     private var _refuse = false
     private var _newMessage = false
     private var _loseResponse = false
-    private var _eventReads = 0
+    private var _readMark = 1
+    private var _readStatus = 200
+    var readMark: Int { get { lock.withLock { _readMark } } set { lock.withLock { _readMark = newValue } } }
+    var readStatus: Int { get { lock.withLock { _readStatus } } set { lock.withLock { _readStatus = newValue } } }
+    private var _unreadReads = 0
     private var _postStatus = 200
     private var _garble = false
     private var _readFailure: URLError.Code?
     private var _ask = false
     private var heldRead: ReviewRequestGate?
     private var heldSend: ReviewRequestGate?
-    func hold(read: ReviewRequestGate, send: ReviewRequestGate) {
+    func hold(read: ReviewRequestGate, send: ReviewRequestGate? = nil) {
         lock.withLock { heldRead = read; heldSend = send }
     }
     func takeGate(for request: URLRequest) -> ReviewRequestGate? {
         lock.withLock {
-            if request.url?.path.hasSuffix("/events") == true {
+            if request.url?.path.hasSuffix("/unread-messages") == true {
                 defer { heldRead = nil }
                 return heldRead
             }
@@ -893,14 +1024,19 @@ private final class ReviewMessageState: @unchecked Sendable {
     var readFailure: URLError.Code? { get { lock.withLock { _readFailure } } set { lock.withLock { _readFailure = newValue } } }
     var ask: Bool { get { lock.withLock { _ask } } set { lock.withLock { _ask = newValue } } }
     var postStatus: Int { get { lock.withLock { _postStatus } } set { lock.withLock { _postStatus = newValue } } }
-    func status(_ request: URLRequest) -> Int { lock.withLock { request.url?.path.hasSuffix("/send") == true ? _postStatus : 200 } }
+    func status(_ request: URLRequest) -> Int {
+        lock.withLock {
+            if request.url?.path.hasSuffix("/unread-messages") == true { return _readStatus }
+            return request.url?.path.hasSuffix("/send") == true ? _postStatus : 200
+        }
+    }
     private var held: Set<String> = []
     var loseResponse: Bool { get { lock.withLock { _loseResponse } } set { lock.withLock { _loseResponse = newValue } } }
     var bodies: [[String: Any]] { lock.withLock { _bodies } }
-    var eventReads: Int { lock.withLock { _eventReads } }
+    var unreadReads: Int { lock.withLock { _unreadReads } }
     var refuse: Bool { get { lock.withLock { _refuse } } set { lock.withLock { _refuse = newValue } } }
     var newMessage: Bool { get { lock.withLock { _newMessage } } set { lock.withLock { _newMessage = newValue } } }
-    func reset() { lock.withLock { _bodies = []; _refuse = false; _newMessage = false; _loseResponse = false; _eventReads = 0; _postStatus = 200; held = []; _garble = false; _readFailure = nil; _ask = false; heldRead = nil; heldSend = nil } }
+    func reset() { lock.withLock { _bodies = []; _refuse = false; _newMessage = false; _loseResponse = false; _unreadReads = 0; _readMark = 1; _readStatus = 200; _postStatus = 200; held = []; _garble = false; _readFailure = nil; _ask = false; heldRead = nil; heldSend = nil } }
     func response(_ request: URLRequest) throws -> Data {
         try lock.withLock {
             let path = request.url!.path
@@ -921,11 +1057,20 @@ private final class ReviewMessageState: @unchecked Sendable {
                 return Data((_refuse ? #"{"conversation_id":"c","fate":"refused"}"# : #"{"conversation_id":"c","fate":"queued","owner_read_through_sequence":66}"#).utf8)
             }
             if path.hasSuffix("/receipts") { return Data(#"{"receipts":[]}"#.utf8) }
-            if path.hasSuffix("/events") {
-                _eventReads += 1
-                var events: [[String: Any]] = (1...(_newMessage ? 67 : 66)).map { ["sequence": $0, "kind": "message_to_owner", "payload": ["text": "Message \($0)"]] }
-                events.append(["sequence": 90, "kind": "agent_message", "payload": ["text": "Internal output"]])
-                return try JSONSerialization.data(withJSONObject: ["events": events])
+            if path.hasSuffix("/unread-messages") {
+                _unreadReads += 1
+                guard request.url?.query == nil else { throw URLError(.badURL) }
+                if _readStatus != 200 { return Data(#"{"detail":"Read failed"}"#.utf8) }
+                var messages: [[String: Any]] = []
+                for sequence in 1...(_newMessage ? 67 : 66) where sequence > _readMark {
+                    if sequence == 2 {
+                        messages.append(["sequence": sequence, "content": [["piece": "text", "text": "First"],
+                            ["piece": "file", "stored_file_id": "file-1", "file_name": "note.txt"]]])
+                    } else {
+                        messages.append(["sequence": sequence, "text": "Message \(sequence)"])
+                    }
+                }
+                return try JSONSerialization.data(withJSONObject: ["owner_read_through_sequence": _readMark, "messages": messages])
             }
             if _ask, path.hasSuffix("/conversations/c") || path.hasSuffix("/conversations/spoken") {
                 return try JSONSerialization.data(withJSONObject: ["is_running": true, "pending_permission_ask": NSNull(), "pending_user_input": [

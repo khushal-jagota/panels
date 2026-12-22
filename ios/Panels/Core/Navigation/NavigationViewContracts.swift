@@ -189,7 +189,6 @@ struct ViewConversationValue: Codable, Sendable {
     /// When the newest ask began to wait.
     var latestAskAt: Double? = nil
     let ownerReadThroughSequence: Int
-    let errorAcknowledgedThroughSequence: Int
     let attention: ViewAttention
     /// The newest message to the owner.
     var latestOwnerMessageSequence: Int? = nil
@@ -362,7 +361,6 @@ extension ViewSnapshot {
             guard case .conversation(let id, let value) = record else { return record }
             return .conversation(id, ViewConversationValue(firstUnreadOwnerMessageAt: value.firstUnreadOwnerMessageAt,
                 latestAskAt: value.latestAskAt, ownerReadThroughSequence: value.ownerReadThroughSequence,
-                errorAcknowledgedThroughSequence: value.errorAcknowledgedThroughSequence,
                 attention: ViewAttention(current: nil, durable: value.attention.durable),
                 latestOwnerMessageSequence: value.latestOwnerMessageSequence))
         }
