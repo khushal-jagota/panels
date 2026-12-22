@@ -98,12 +98,13 @@ struct WorkMoveProgress: Equatable, Sendable {
         return step(ofPhaseAt: last)
     }
 
-    func steps(now: Double) -> [Step] {
+    /// `now` is nil until the home confirms the move. A phase that runs then has no time.
+    func steps(now: Double?) -> [Step] {
         var ms = [Double?](repeating: nil, count: Self.slowAfterMs.count)
         if !waiting {
             for (index, phase) in item.phases.enumerated() {
-                guard let step = step(ofPhaseAt: index) else { continue }
-                ms[step] = (ms[step] ?? 0) + max(0, (phase.finishedAtMs ?? now) - phase.startedAtMs)
+                guard let step = step(ofPhaseAt: index), let end = phase.finishedAtMs ?? now else { continue }
+                ms[step] = (ms[step] ?? 0) + max(0, end - phase.startedAtMs)
             }
         }
         let current = currentStep, failed = failedStep
@@ -155,6 +156,9 @@ struct WorkMoveProgress: Equatable, Sendable {
     private static let key = "workMoves.watched"
     @ObservationIgnored private let defaults: UserDefaults
     private var sources: [String: String]
+    /// The moves that the home confirmed since the app opened. Before that, a saved copy can be old.
+    private(set) var confirmed: Set<String> = []
+    func confirm(_ operationID: String) { confirmed.insert(operationID) }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

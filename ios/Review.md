@@ -140,9 +140,9 @@ At accessibility text sizes, the controls stay above the keyboard and the decisi
 The note accepts text, voice and files. A file alone suffices for Send back.
 An empty request puts the cursor in the note. Brief omits Send back.
 Without a Worker conversation the card explains why Send back is unavailable.
-A card that has no proposal yet shows "The server did not answer in time." and Try again
-when its read times out while the server still answers other requests. During a loss the card
-stays quiet, because the connection banner explains it. It reads again when the server returns.
+If the first read of a card fails, the card shows the reason and Try again as soon as the server
+answers anything else. During a loss the card stays quiet, because the connection banner explains
+it. It reads again when the server returns.
 
 The viewer docks the card's own controls below the file: a proposal's note and
 decision row, or a message's reply and Mark read, on the card's decision, so a note

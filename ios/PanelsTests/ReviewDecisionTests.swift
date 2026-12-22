@@ -63,8 +63,8 @@ import UniformTypeIdentifiers
         XCTAssertNil(decision.error)
     }
 
-    /// A first read that times out says so, but only while the home answers something else.
-    func testTimedOutFirstReadIsReportedOnlyWhenTheHomeStillAnswers() async throws {
+    /// A first read that fails says so, but only after the home answers something else.
+    func testFailedFirstReadIsReportedOnlyOnceTheHomeAnswers() async throws {
         let (_, api, item) = try await setupDecision()
         // No saved copy matches this item, so the card has no proposal to show.
         let unread = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field,
@@ -72,19 +72,18 @@ import UniformTypeIdentifiers
         let answering = ReviewDecision()
         ReviewStub.state.failNextTicketRead(.timedOut)
         await answering.load(item: unread, api: api)
-        XCTAssertTrue(answering.timedOut)
+        XCTAssertEqual(answering.failureNote(contact: nil), ReviewDecision.timeoutMessage)
 
         let connection = ServerConnection(server: api.baseURL)
         connection.begin()
-        let lost = ReviewDecision()
-        ReviewStub.state.failNextTicketRead(.timedOut)
-        await lost.load(item: unread, api: APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection))
-        XCTAssertFalse(lost.timedOut, "Nothing answered during the read, so the connection banner explains it")
-
-        let dropped = ReviewDecision()
-        ReviewStub.state.failNextTicketRead()
-        await dropped.load(item: unread, api: api)
-        XCTAssertFalse(dropped.timedOut)
+        for code in [URLError.Code.timedOut, .networkConnectionLost] {
+            let lost = ReviewDecision()
+            ReviewStub.state.failNextTicketRead(code)
+            await lost.load(item: unread, api: APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection))
+            XCTAssertNil(lost.failureNote(contact: connection.contact), "Nothing answered yet, so the connection banner explains it")
+            connection.answered(connection.attempt(server: api.baseURL))
+            XCTAssertNotNil(lost.failureNote(contact: connection.contact), "The home answers again, so the card does not spin without end")
+        }
     }
 
     /// One tap must never skip a Reviewer that this phone has not seen.
@@ -108,6 +107,32 @@ import UniformTypeIdentifiers
         ReviewStub.state.failNextTicketRead()
         await decision.load(item: item, api: api)
         XCTAssertFalse(decision.ticketIsCurrent, "A read that failed leaves an older copy")
+    }
+
+    /// The view gives a Ticket's record only after its card asks, so the stamp comes after the read.
+    func testAFirstStampAfterTheReadKeepsOneTapAndALaterOneDoesNot() async throws {
+        let (_, api, item) = try await setupDecision()
+        let decision = ReviewDecision()
+        await decision.load(item: item, api: api, stamp: { nil })
+        XCTAssertTrue(decision.planIsCurrent(stamp: nil))
+        decision.accept(stamp: "first")
+        XCTAssertTrue(decision.planIsCurrent(stamp: "first"))
+        decision.accept(stamp: "second")
+        XCTAssertFalse(decision.planIsCurrent(stamp: "second"), "The Ticket changed after the read")
+
+        // The stamp comes while the read runs.
+        var stamps: [String?] = [nil, "second"]
+        await decision.load(item: item, api: api, stamp: { stamps.removeFirst() })
+        XCTAssertTrue(decision.planIsCurrent(stamp: "second"))
+        // The Ticket changes while the read runs: the read belongs to the older stamp.
+        await decision.load(item: item, api: api, stamp: { "second" })
+        XCTAssertFalse(decision.planIsCurrent(stamp: "third"))
+
+        let failed = ReviewDecision()
+        ReviewStub.state.failNextTicketRead()
+        await failed.load(item: item, api: api, stamp: { nil })
+        failed.accept(stamp: "first")
+        XCTAssertFalse(failed.planIsCurrent(stamp: "first"), "A copy from this phone stays unproven")
     }
 
     func testReadOnlyApprovalIgnoresLegacyEditsAndCarriesExactProposalIDAndNextGate() async throws {

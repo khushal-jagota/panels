@@ -15,6 +15,27 @@ import SwiftUI
               progress.active || WorkMoveMemory.shared.watches(progress.operation.operationId) else { return nil }
         return progress
     }
+    func confirmed(_ progress: WorkMoveProgress) -> Bool {
+        WorkMoveMemory.shared.confirmed.contains(progress.operation.operationId)
+    }
+}
+
+/// Reads the moves, and remembers the owner's move while it runs.
+private struct WorkMoveWatch: ViewModifier {
+    let lookup: WorkMoveLookup
+    let currentMachineID: String?
+
+    func body(content: Content) -> some View {
+        let progress = lookup.progress
+        content
+            .resourceDemand(lookup.resource)
+            .onChange(of: progress?.active == true ? progress?.operation : nil, initial: true) { _, running in
+                if let running { WorkMoveMemory.shared.watch(running, currentMachineID: currentMachineID) }
+            }
+            .onChange(of: lookup.resource.isStale ? nil : progress?.operation.operationId, initial: true) { _, id in
+                if let id { WorkMoveMemory.shared.confirm(id) }
+            }
+    }
 }
 
 /// Moves one Ticket, Manager or The Boss to another machine, and shows a move that runs.
@@ -28,13 +49,20 @@ struct WorkMoveSheet: View {
     @State private var action = SheetAction()
     @State private var destination: String?
     @State private var accepted: WorkMoveOperation?
+    /// The move that ran while this sheet was open. Its end shows here.
+    @State private var followed: String?
 
     private var lookup: WorkMoveLookup { WorkMoveLookup(store: store, owner: owner, accepted: accepted) }
+    /// A move that ended well before this sheet saw it needs no answer, so the choice of a machine shows.
+    private var shown: WorkMoveProgress? {
+        guard let progress = lookup.progress else { return nil }
+        return progress.active || progress.error != nil || progress.operation.operationId == followed ? progress : nil
+    }
     private var choices: [MachineCatalog.Machine] { store.machines.filter { $0.machineId != currentMachineID } }
     private var selected: String? { destination ?? (choices.first { $0.available != false } ?? choices.first)?.machineId }
 
     var body: some View {
-        let progress = lookup.progress
+        let progress = shown
         SheetForm(title: progress.map { $0.title(destination: name($0.operation.machineId) ?? "the destination machine") } ?? owner.idleTitle,
                   confirmTitle: progress == nil ? "Move" : progress?.canRetry == true ? "Try again" : nil,
                   canConfirm: progress != nil || (selected != nil && lookup.resource.value != nil),
@@ -43,13 +71,9 @@ struct WorkMoveSheet: View {
             if let progress { running(progress) } else { idle }
         }
         .presentationDetents([.medium, .large])
-        .resourceDemand(lookup.resource)
-        .onAppear {
-            // A move that ended well while nobody looked needs no answer. The sheet opens ready.
-            if let progress = lookup.progress, !progress.active, progress.error == nil { forget(progress) }
-        }
-        .onChange(of: progress?.active == true ? progress?.operation : nil, initial: true) { _, running in
-            if let running { WorkMoveMemory.shared.watch(running, currentMachineID: currentMachineID) }
+        .modifier(WorkMoveWatch(lookup: lookup, currentMachineID: currentMachineID))
+        .onChange(of: progress?.active == true ? progress?.operation.operationId : nil, initial: true) { _, running in
+            if let running { followed = running }
         }
         .onDisappear { if let progress = lookup.progress, !progress.active { forget(progress) } }
     }
@@ -81,7 +105,7 @@ struct WorkMoveSheet: View {
         Section {
             TimelineView(.animation(minimumInterval: 0.1, paused: !progress.active)) { time in
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    ForEach(progress.steps(now: time.date.timeIntervalSince1970 * 1000)) { step in
+                    ForEach(progress.steps(now: lookup.confirmed(progress) ? time.date.timeIntervalSince1970 * 1000 : nil)) { step in
                         WorkMoveStepRow(step: step, label: WorkMoveProgress.label(step: step.id, destination: target))
                     }
                 }
@@ -110,7 +134,8 @@ struct WorkMoveSheet: View {
         action.start({
             let operation = try await store.client.moveWork(owner, to: machineID)
             WorkMoveMemory.shared.watch(operation, currentMachineID: currentMachineID)
-            accepted = operation
+            WorkMoveMemory.shared.confirm(operation.operationId)
+            followed = operation.operationId; accepted = operation
         }, onSuccess: { started(); Task { await resource.refresh() } })
     }
 }
@@ -161,14 +186,17 @@ struct WorkMoveLine: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        if let progress = WorkMoveLookup(store: store, owner: owner).progress, progress.active || progress.error != nil {
+        let lookup = WorkMoveLookup(store: store, owner: owner)
+        if let progress = lookup.progress, progress.active || progress.error != nil {
             Button(action: open) {
                 HStack(spacing: PanelsTheme.Space.sm) {
                     if progress.active {
                         RingSpinner(size: .compact)
-                        TimelineView(.animation(minimumInterval: 0.1)) { time in
-                            Text("Moving · \(WorkMoveProgress.duration(progress.totalMs(now: time.date.timeIntervalSince1970 * 1000)))").monospacedDigit()
-                        }
+                        if lookup.confirmed(progress) {
+                            TimelineView(.animation(minimumInterval: 0.1)) { time in
+                                Text("Moving · \(WorkMoveProgress.duration(progress.totalMs(now: time.date.timeIntervalSince1970 * 1000)))").monospacedDigit()
+                            }
+                        } else { Text("Moving") }
                     } else {
                         Image(systemName: "xmark.circle.fill")
                         Text("Move needs attention")
@@ -191,13 +219,8 @@ struct WorkMoveHost: ViewModifier {
     @Environment(AppStore.self) private var store
 
     func body(content: Content) -> some View {
-        let lookup = WorkMoveLookup(store: store, owner: owner)
-        let progress = lookup.progress
         content
-            .resourceDemand(lookup.resource)
-            .onChange(of: progress?.active == true ? progress?.operation : nil, initial: true) { _, running in
-                if let running { WorkMoveMemory.shared.watch(running, currentMachineID: currentMachineID) }
-            }
+            .modifier(WorkMoveWatch(lookup: WorkMoveLookup(store: store, owner: owner), currentMachineID: currentMachineID))
             .sheet(isPresented: $isPresented) { WorkMoveSheet(owner: owner, currentMachineID: currentMachineID) }
     }
 }

@@ -33,6 +33,7 @@ final class WorkerScreenTests: XCTestCase {
         let waiting = try progress(#""conversation_id":"c1","phase":"queued","phases":[{"phase":"queued","started_at_ms":1000,"finished_at_ms":1200},{"phase":"recovering","started_at_ms":1200,"finished_at_ms":2200},{"phase":"queued","started_at_ms":2200,"finished_at_ms":null}],"result":null"#, finished: "null")
         XCTAssertEqual(waiting.steps(now: 20_000).map(\.state), [.done, .done, .done, .done, .active])
         XCTAssertEqual(waiting.steps(now: 20_000).map(\.slow), [false, false, false, false, true])
+        XCTAssertEqual(waiting.steps(now: nil).map(\.ms), [200, nil, nil, 1000, nil], "No running time before the home confirms the move")
         XCTAssertTrue(waiting.active)
     }
 

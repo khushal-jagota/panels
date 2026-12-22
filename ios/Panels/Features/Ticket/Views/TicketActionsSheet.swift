@@ -14,8 +14,11 @@ struct TicketActionsSheet: View {
     @State private var progress: String?
     @State private var opened: PageAction?
     @State private var moveStarted = false
-    /// The last recheck's answer. The sheet stays open to show it.
+    /// The last recheck's answer. The sheet stays open to show it, and stays usable while the check runs.
     @State private var cleanup: String?
+    @State private var cleanupFailed = false
+    @State private var rechecking = false
+    @State private var rechecks = 0
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
@@ -30,7 +33,7 @@ struct TicketActionsSheet: View {
                 Button { copyLink() } label: { Label("Copy link", systemImage: "doc.on.doc") }
                     .foregroundStyle(.primary).accessibilityIdentifier("ticket-action-copy-link")
             } footer: {
-                if let cleanup { Text(cleanup).textSelection(.enabled).accessibilityIdentifier("ticket-cleanup-result") }
+                if let cleanup { Text(cleanup).textSelection(.enabled).foregroundStyle(cleanupFailed ? PanelsTheme.error : PanelsTheme.muted).accessibilityIdentifier("ticket-cleanup-result") }
             }
             Section {
                 Button(role: .destructive) {
@@ -48,6 +51,7 @@ struct TicketActionsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .task(id: rechecks) { if rechecks > 0 { await recheckCleanup() } }
         .sheet(item: $opened, onDismiss: { if moveStarted { dismiss() } }) { opened in
             if opened == .moveMachine {
                 WorkMoveSheet(owner: WorkMoveOwner(Principal(kind: "ticket", id: ticket.id)), currentMachineID: ticket.machineId) { moveStarted = true }
@@ -105,8 +109,7 @@ struct TicketActionsSheet: View {
     private func pageAction(_ item: PageAction) -> some View {
         Button {
             guard item == .recheckCleanup else { opened = item; return }
-            running = item.id; cleanup = nil
-            action.start({ cleanup = try await client.recheckWorkerCleanup(ticket.id) }, onSuccess: {})
+            rechecking = true; cleanup = nil; rechecks += 1; Haptics.play(.press)
         } label: {
             HStack {
                 Label(item.title, systemImage: item.systemImage)
@@ -114,14 +117,27 @@ struct TicketActionsSheet: View {
                 switch item {
                 case .moveMachine: value(TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
                 case .startingBranch: value(ticket.startingBranch ?? "Project default")
-                case .recheckCleanup: if action.busy && running == item.id { ProgressView() }
+                case .recheckCleanup: if rechecking { ProgressView() }
                 }
             }.contentShape(Rectangle())
-        }.foregroundStyle(.primary).accessibilityIdentifier("ticket-action-\(item.id)")
+        }.disabled(item == .recheckCleanup && rechecking).foregroundStyle(.primary).accessibilityIdentifier("ticket-action-\(item.id)")
     }
 
     private func value(_ text: String) -> some View {
         Text(text).foregroundStyle(PanelsTheme.muted).lineLimit(1).truncationMode(.middle)
+    }
+
+    /// The check can take a minute, so it does not hold the sheet as the other actions do.
+    private func recheckCleanup() async {
+        do {
+            let answer = try await client.recheckWorkerCleanup(ticket.id)
+            guard !Task.isCancelled else { return }
+            cleanup = answer; cleanupFailed = false; Haptics.play(.success)
+        } catch {
+            guard !Task.isCancelled else { return }
+            cleanup = error.localizedDescription; cleanupFailed = true; Haptics.play(.error)
+        }
+        rechecking = false
     }
 
     private func askForRecap() async throws {
