@@ -5,6 +5,9 @@ import { apply } from '../tickets/core/apply.ts';
 import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { ID_PREFIXES, newId } from '../core/ids.ts';
 import { validate_launch_configuration } from './launch_settings.ts';
+import { tickets_reviewed_from_outside } from '../tickets/data/index.ts';
+import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
@@ -16,12 +19,18 @@ import {
 } from '../notifications/attention.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { hand_over_sources } from '../measure_sources/responsibility.ts';
+import { revoke_agents } from '../executor/data/agent_revocation.ts';
+import {
+  begin_recipient_lifecycle,
+  finish_recipient_lifecycle,
+} from '../message_delivery/data/lifecycles.ts';
 import { drop_notices_to_manager } from '../needs/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { new_manager_default_avatar } from './avatars.ts';
 import type { Avatar, ManagerColour } from './logic/avatar.ts';
 import type {
   Manager,
+  ManagerDeletionPreview,
   ManagerLaunchConfiguration,
   ManagerRead,
   ManagerPageDocument,
@@ -261,13 +270,31 @@ export function open_ticket_ids(sql: ReadSql, manager_id: string): string[] {
     .map((row) => row.id);
 }
 export function manager_ticket_ids(sql: ReadSql, manager_id: string): string[] {
-  // Blocked Tickets are usually newer than their blockers. Newest first keeps a delete of all of
-  // them from releasing a Ticket that it deletes next.
   return sql
-    .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY created_at DESC,id', [
-      manager_id,
-    ])
+    .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
     .map((row) => row.id);
+}
+/** One read holds every number that the question shows, and the code that agrees to them. */
+export function preview_manager_deletion(sql: ReadSql, id: string): ManagerDeletionPreview {
+  const { title } = read_manager(sql, id).item;
+  const tickets = sql.all<{ id: string; done: number }>(
+    "SELECT id,stage='done' AS done FROM tickets WHERE manager_id=? ORDER BY id",
+    [id],
+  );
+  const blocks = manager_deletion_blocks(sql, id);
+  const done = tickets.filter((ticket) => ticket.done).length;
+  const agreed = [
+    id,
+    tickets.map((ticket) => [ticket.id, ticket.done]),
+    blocks.map((ticket) => ticket.id),
+  ];
+  return {
+    title,
+    open: tickets.length - done,
+    done,
+    blocks,
+    confirmation: createHash('sha256').update(JSON.stringify(agreed)).digest('hex'),
+  };
 }
 /** The holder that takes a Manager's Tickets must be The Boss or another Manager in use. */
 function require_ticket_destination(sql: ReadSql, manager_id: string, to: TicketHolder): void {
@@ -313,7 +340,7 @@ export function require_manager_can_archive(
     });
   if (to !== null) require_ticket_destination(sql, id, to);
   const open = open_ticket_ids(sql, id);
-  require_tickets_can_move(sql, open);
+  require_tickets_can_move(sql, [...open, ...tickets_reviewed_from_outside(sql, id)]);
   if (to === null && open.length)
     throw new PlannerError(
       'validation',
@@ -330,6 +357,7 @@ export function require_manager_can_delete(
   const item = read_manager(sql, id).item;
   if (tickets?.kind === 'move') require_ticket_destination(sql, id, tickets.to);
   if (tickets?.kind === 'move') require_tickets_can_move(sql, manager_ticket_ids(sql, id));
+  require_tickets_can_move(sql, tickets_reviewed_from_outside(sql, id));
   if (tickets !== null) return item;
   if (
     sql.get(
@@ -363,6 +391,15 @@ export function hand_over_manager_work(
   hand_over_sources(tx, { kind: 'manager', id }, o.to, o.now);
   return ticket_ids;
 }
+/** The Manager goes, so it reviews nothing: also not a Ticket of another holder, from old data. */
+export function return_outside_reviews(
+  tx: TransactionSql,
+  id: string,
+  o: { principal: Principal; now: number },
+): void {
+  const ticket_ids = tickets_reviewed_from_outside(tx, id);
+  if (ticket_ids.length) apply(tx, 'outside_reviews_returned', ticket_ids, { ...o, from: id });
+}
 /** The caller stopped the agent. Open Tickets and sources move in the same write. */
 export function archive_manager_rows(
   tx: TransactionSql,
@@ -375,8 +412,10 @@ export function archive_manager_rows(
     principal,
     now,
   });
+  return_outside_reviews(tx, id, { principal, now });
   pause_schedules(tx, id, 'archived');
   drop_notices_to_manager(tx, id);
+  end_manager_agent(tx, id, now);
   tx.run('UPDATE managers SET settled=1, archived_at=?, updated_at=? WHERE id=?', [now, now, id]);
   return { manager: read_manager(tx, id).item, moved_ticket_ids };
 }
@@ -399,22 +438,31 @@ export function restore_manager(
   resume_schedules(tx, id, options.now, 'archived');
   return read_manager(tx, id).item;
 }
+/**
+ * A Manager process that did not stop yet can do nothing more in Panels. A reset or a move that
+ * still waits for its stop finds a newer lifecycle and writes nothing.
+ */
+function end_manager_agent(tx: TransactionSql, id: string, now: number): void {
+  const manager = { kind: 'manager' as const, id };
+  revoke_agents(tx, { ...manager, conversation_id: manager_conversation_id(tx, id) }, now);
+  finish_recipient_lifecycle(tx, manager, begin_recipient_lifecycle(tx, manager));
+}
+export function manager_conversation_id(sql: ReadSql, id: string): string | null {
+  return (
+    sql.get<{ conversation_id: string | null }>(
+      'SELECT conversation_id FROM agents WHERE agent_key=?',
+      [manager_agent_key(id)],
+    )?.conversation_id ?? null
+  );
+}
 export function delete_manager_rows(
   tx: TransactionSql,
   id: string,
+  now: number,
 ): { manager_id: string; title: string } {
   const item = require_manager_can_delete(tx, id);
-  const held = tx.get<{ id: string }>(
-    "SELECT id FROM tickets WHERE json_extract(ceiling_holder, '$.kind')='manager' AND json_extract(ceiling_holder, '$.id')=? ORDER BY id LIMIT 1",
-    [id],
-  );
-  if (held)
-    throw new PlannerError(
-      'validation',
-      'Manager cannot be deleted while it holds a Ticket ceiling',
-      { manager_id: id, held_ticket_id: held.id },
-    );
   remove_schedules(tx, id);
+  end_manager_agent(tx, id, now);
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
   drop_notices_to_manager(tx, id);
