@@ -213,7 +213,7 @@
     {#snippet buttons()}{@render back()}{/snippet}
   </OfficeStep>
 {:else if page === "choose"}
-  <FindHomeStep {found} bind:connecting onback={noneIsMine} {oncancel} />
+  <FindHomeStep {found} bind:connecting onpass={noneIsMine} onback={stopWaiting} {oncancel} />
 {:else}
   <OfficeStep name="server" title="Put Regular Staff on your server." lead="Your provider gave you its address and password." onback={busy ? undefined : onback}>
     <form id="server-form" onsubmit={submit}>

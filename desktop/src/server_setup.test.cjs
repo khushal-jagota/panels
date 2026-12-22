@@ -784,7 +784,7 @@ test('the terminal way names this account, and connects by itself only to a home
     const { homes: found, certain } = await watch.look();
     return [found.map((home) => home.name), certain];
   };
-  await watch.begin(command, account.devices);
+  await watch.begin(command, { ...account });
   assert.deepEqual(await sees(), [[], false]);
   online = [...online, 'foreign'];
   homes = [...homes, 'foreign'];
@@ -795,7 +795,7 @@ test('the terminal way names this account, and connects by itself only to a home
   online = ['old', 'new'];
   homes = ['old', 'new'];
   // A later visit to the page does not make the new home an old one.
-  await watch.begin(command, [...account.devices, 'new.fictional.ts.net']);
+  await watch.begin(command, { ...account, devices: [...account.devices, 'new.fictional.ts.net'] });
   assert.deepEqual(await sees(), [['new'], true]);
   online = ['asleep', 'new'];
   homes = ['asleep', 'new'];
@@ -807,13 +807,16 @@ test('the terminal way names this account, and connects by itself only to a home
   const own = account.login;
   account.login = 'other@example.com';
   assert.deepEqual(await sees(), [[], false]);
+  assert.equal(await watch.begin('a command for the first account', { ...account, login: own }), false);
   account.login = own;
+  assert.equal(await watch.begin(command, { ...account, devices: account.devices, tailnet: 'other.ts.net' }), true);
+  assert.deepEqual(await sees(), [[], false], 'a home of another tailnet');
   // After the app connected to a home, or with another account, a new search begins.
   watch.end();
-  await watch.begin(command, account.devices);
+  await watch.begin(command, { ...account });
   assert.deepEqual(await sees(), [[], false]);
   homes = ['asleep', 'new', 'foreign'];
-  await watch.begin('another account', account.devices);
+  await watch.begin('another account', { ...account });
   homes = ['asleep'];
   assert.deepEqual(await sees(), [[], false]);
 });

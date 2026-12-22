@@ -19,12 +19,21 @@
    * Show it after the Tailscale step. It looks again every few seconds until it finds a home.
    * `onaddress` opens the address form, the way on when nothing is found.
    */
+<<<<<<< HEAD
   let { connecting = $bindable(false), found, onasks, onaddress, onback, oncancel }: {
     connecting?: boolean;
     /** Homes that setup already found. The step then shows them, and does not look. */
     found?: TailscaleHome[];
     /** Setup asks if agents work on this Mac too, before the app opens the home. */
     onasks?: () => void;
+=======
+  let { connecting = $bindable(false), found, onpass, onaddress, onback, oncancel }: {
+    connecting?: boolean;
+    /** Homes that setup already found. The step then shows them, and does not look. */
+    found?: TailscaleHome[];
+    /** "It is not mine". Without it, that button goes back. */
+    onpass?: () => void;
+>>>>>>> ticket/t_1pvkz5m6-2-server-screens
     onaddress?: () => void;
     onback: () => void;
     oncancel?: () => void;
@@ -103,7 +112,7 @@
     {#snippet buttons()}
       <button type="button" class="button button--primary" disabled={connecting} onclick={() => void connect()}>{connecting ? "Connecting…" : "Connect"}</button>
       {#if oncancel}<button type="button" class="button button--secondary" disabled={connecting} onclick={oncancel}>Cancel</button>{/if}
-      <button type="button" class="office-link" disabled={connecting} onclick={() => goBack(onback)}>{homes.length === 1 ? "It is not mine" : "None is mine"}</button>
+      <button type="button" class="office-link" disabled={connecting} onclick={() => onpass ? onpass() : goBack(onback)}>{homes.length === 1 ? "It is not mine" : "None is mine"}</button>
     {/snippet}
   </OfficeStep>
 {:else if search?.kind === "searched"}

@@ -299,7 +299,9 @@ function openWindow(url: string, resume?: () => void): BrowserWindow {
 async function openScreensWindow(screen: () => string, reconnect = false): Promise<BrowserWindow | null> {
   if (modal || changingServer()) return mainWindow;
   if (updateRun.current()) return openWindow(DESKTOP_UPDATE_URL);
-  if (await openingPage(screen) === ADDRESS_PAGE_URL) return openWindow(ADDRESS_PAGE_URL);
+  const asked = screen();
+  const page = await openingPage(screen);
+  if (page === ADDRESS_PAGE_URL) return openWindow(ADDRESS_PAGE_URL);
   mainWindow ??= createWindow();
   const window = mainWindow;
   preparingScreens++;
@@ -309,7 +311,7 @@ async function openScreensWindow(screen: () => string, reconnect = false): Promi
     if (window.isDestroyed() || modal || changingServer()) return null;
     const release = await holdOfficePicture(window);
     if (window.isDestroyed() || modal || changingServer()) { release(); return null; }
-    void window.loadURL(recoveryUrl ?? screen());
+    void window.loadURL(recoveryUrl ?? (page === asked ? screen() : page));
     return window;
   } finally { preparingScreens--; }
 }
@@ -482,7 +484,8 @@ async function eraseIfRemoved(): Promise<boolean> {
   const address = serverAddress();
   if (!address || !(await homeRemovedThisMac(address))) return false;
   // The home no longer takes this Mac, so a join of it must end before the page changes.
-  if (question.open(address)) await thisMac.stop();
+  const joined = question.open(address) !== null;
+  if (joined) await thisMac.stop();
   // The answer is about the server that was asked. A change to another one clears the same data.
   if (changingServer() || serverAddress() !== address) return false;
   const removedPage = `${ADDRESS_PAGE_URL}#removed`;
@@ -493,6 +496,8 @@ async function eraseIfRemoved(): Promise<boolean> {
     question.forget();
     sharingPurpose = null;
     serverChangeHost.changed();
+    // The question already stands on this page, and a new hash alone does not load it again.
+    if (joined) mainWindow?.webContents.once('did-navigate-in-page', () => mainWindow?.webContents.reload());
     openWindow(removedPage);
     return true;
   } finally { countServerChange(-1, serverChangeHost); }
@@ -811,8 +816,7 @@ function answerBridgeCalls(): void {
     ]);
     if (!mac || !script) return null;
     const command = terminalCommand(mac, timeZone());
-    await newServer.begin(command, mac.devices);
-    return command;
+    return await newServer.begin(command, mac) ? command : null;
   });
   ipcMain.handle(bridgeChannel('findNewServer'), (event, notMine: string[] | undefined) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can look for a new server.');
