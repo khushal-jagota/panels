@@ -365,6 +365,8 @@ export class ServerServices {
       executor.bind_updates(environments.machine_updates);
       if (environments.server_move_notice)
         executor.bind_server_move(environments.server_move_notice);
+      if (environments.exclude_home_moves)
+        executor.exclude_server_move(environments.exclude_home_moves);
     }
     return environments;
   }

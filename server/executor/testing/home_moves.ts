@@ -10,7 +10,7 @@ import type { Database } from '../../core/database/contracts.ts';
 
 import { seed_chief_settings, seed_shared_skills } from '../../worker_types/shipped.ts';
 import { read_work, write_work_destination } from '../../work_moves/data.ts';
-import { awaited_home_request } from '../../work_moves/homes_data.ts';
+import { awaited_home_request, homes_that_move } from '../../work_moves/homes_data.ts';
 import { ExecutorPaths, HOME_ARRIVING_FOLDER } from '../machine/configuration.ts';
 import type { FilesService } from '../machine/files.ts';
 import { OutboxStore } from '../machine/storage/outbox.ts';
@@ -18,6 +18,8 @@ import { MachineArtifactSync } from '../machine/transport/artifact_sync.ts';
 import { MachineFileTransport } from '../machine/transport/files.ts';
 import { HomeDepartures } from '../machine/transport/home_departure.ts';
 import type { MachineHttpClient } from '../machine/transport/http.ts';
+import { MovingHomes } from '../moving_homes.ts';
+import { unsafe_homes } from './home_arrivals.ts';
 import type { HomeExecutorRegistry } from '../registry.ts';
 import type { WorkMoveSourceRequest, WorkMoveSourceResult } from '../wire.generated.ts';
 
@@ -216,6 +218,33 @@ export async function check_home_moves(options: Options): Promise<void> {
     };
     const waits = () => database.read((sql) => awaited_home_request(sql, owner_id));
 
+    // A server move and the move of a home exclude each other.
+    let server_moves = true;
+    let collected: () => readonly string[] = () => [];
+    registry.exclude_server_move((homes) => {
+      collected = homes;
+      return { is_running: () => server_moves };
+    });
+    expect(() => registry.begin_home_move(owner)).toThrow('The server moves now');
+    server_moves = false;
+    const begun = registry.begin_home_move(owner);
+    expect(database.read((sql) => homes_that_move(sql, collected()))).toMatch(
+      /^These agents move now: ".+" on joined\./,
+    );
+    await begun.end();
+    expect(database.read((sql) => homes_that_move(sql, collected()))).toBeNull();
+
+    // The server refuses a list that names a path outside the home, before it uses it.
+    const homes = new MovingHomes(join(root, 'home.db'));
+    await mkdir(held, { recursive: true });
+    for (const [entries, problem] of unsafe_homes) {
+      const list = '0'.repeat(64);
+      await writeFile(join(held, list), entries.map((e) => `${JSON.stringify(e)}\n`).join(''));
+      await expect(homes.entries(owner_id, list)).rejects.toThrow(problem);
+    }
+    await homes.remove(owner_id);
+    await homes.stop();
+
     // Each refusal comes before the stop, names the files and leaves nothing at the server.
     const place = (change: object) => (result: WorkMoveSourceResult) =>
       result.home?.place
@@ -266,6 +295,9 @@ export async function check_home_moves(options: Options): Promise<void> {
     expect(sent.filter((path) => path.startsWith('artifacts/'))).toHaveLength(1);
     expect(sent).toContain('logs/tools.md');
 
+    expect(database.read((sql) => homes_that_move(sql, []))).toMatch(
+      /^The homes of these agents have not arrived: ".+" on other\./,
+    );
     // Until the home arrives, only its new machine reads it, and changes nothing that is served.
     const text = 'KEY=fictional';
     const secret = {

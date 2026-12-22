@@ -1,8 +1,10 @@
 /** The home of a moved Manager or of The Boss, from the move until the new machine has it. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { HomeList } from '../executor/wire.generated.ts';
-import { manager_agent_key } from '../managers/data.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { read_machine } from '../machines/data.ts';
+import { agent_machine_id } from '../machines/conversation_machine.ts';
+import { manager_agent_key, read_manager } from '../managers/data.ts';
+import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 
 export interface AwaitedHome {
   readonly move_id: string;
@@ -39,6 +41,32 @@ export function owners_with_awaited_home(sql: ReadSql): string[] {
     .map(({ agent_key }) =>
       agent_key === CHIEF_SETTINGS_KEY ? CHIEF_HOME : agent_key.slice(manager_agent_key('').length),
     );
+}
+/** The files of these homes are only at this server, or go there now. A server move would lose them. */
+export function homes_that_move(sql: ReadSql, collected: readonly string[]): string | null {
+  const name = (owner_id: string) => {
+    const [title, machine_id] =
+      owner_id === CHIEF_HOME
+        ? [read_chief_settings(sql).label, agent_machine_id(sql, { kind: 'chief' })]
+        : [
+            read_manager(sql, owner_id).item.title,
+            agent_machine_id(sql, { kind: 'manager', id: owner_id }),
+          ];
+    return `"${title}" on ${read_machine(sql, machine_id).name}`;
+  };
+  const waiting = owners_with_awaited_home(sql);
+  const now = collected.filter((owner_id) => !waiting.includes(owner_id));
+  const words = [
+    ...(waiting.length
+      ? [
+          `The homes of these agents have not arrived: ${waiting.map(name).join(', ')}. Send each a message to start it there, then move the server.`,
+        ]
+      : []),
+    ...(now.length
+      ? [`These agents move now: ${now.map(name).join(', ')}. Move the server after that.`]
+      : []),
+  ];
+  return words.length ? words.join(' ') : null;
 }
 /** What each start must bring first, until the machine has the home. */
 export function awaited_home_request(

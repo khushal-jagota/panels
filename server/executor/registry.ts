@@ -83,6 +83,7 @@ export class HomeExecutorRegistry {
     | undefined;
   private updates: MachineUpdateServiceContract | undefined;
   private server_move_notice: ((machine_id: string) => ServerMoveNotice | null) | undefined;
+  private server_move: { is_running(): boolean } | undefined;
   private started = false;
   private starting: Promise<void> | undefined;
   private closed = false;
@@ -207,9 +208,17 @@ export class HomeExecutorRegistry {
         : {}),
     };
   }
+  exclude_server_move(
+    bind: (homes_collected: () => readonly string[]) => { is_running(): boolean },
+  ): void {
+    this.server_move = bind(() => this.moving_homes.collected_owners());
+  }
   /** The caller must end the move, also after a failure. */
   begin_home_move(owner: Exclude<WorkMoveOwner, { kind: 'ticket' }>): HomeMove {
     this.admit();
+    // The server move copies the database, so it must not miss a home that is recorded later.
+    if (this.server_move?.is_running())
+      throw new HttpError(409, 'The server moves now. Move this agent after that.');
     return begin_home_move(
       {
         database: this.database,

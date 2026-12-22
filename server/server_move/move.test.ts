@@ -189,6 +189,13 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(() =>
     move.start(folder.target.machine_id, { server_url: 'https://old.example', port: 8767 }),
   ).toThrow(/address of this server/);
+  // The home of an agent goes to this server now. The copy of the database would miss it.
+  const start = () =>
+    move.start(folder.target.machine_id, { server_url: 'https://new.example', port: 8767 });
+  move.homes_collected = () => ['chief'];
+  expect(start).toThrow(/^These agents move now: ".+" on .+\./);
+  move.homes_collected = () => [];
+  expect(move.is_running()).toBe(false);
   const view = move.start(folder.target.machine_id, {
     server_url: 'https://new.example',
     port: 8767,
@@ -196,6 +203,7 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(() =>
     move.start(folder.target.machine_id, { server_url: 'https://new.example', port: 8767 }),
   ).toThrow(/Another server move/);
+  expect(move.is_running()).toBe(true);
   await until(() => move.view()?.phase === 'copying');
   expect(move.notice(folder.target.machine_id)).toEqual({ move_id: view.move_id });
   expect(move.notice(HOME_MACHINE_ID)).toBeNull();
