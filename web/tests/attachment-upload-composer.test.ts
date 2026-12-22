@@ -3,7 +3,7 @@ import { queuedMessageLabel } from "../src/lib/conversation/heldPrompts";
 import { recordedContent } from "../src/lib/conversation/sentMessages/parts";
 import { describe, expect, it, vi } from "vitest";
 import { beginComposerSend, restoreRefusedComposerSend, type ComposerDraft } from "../src/components/conversation/composer/draftTransaction";
-import { AttachmentTransfers, AttachmentTransfers, pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, attachmentTransfersFor, liveAttachmentDrafts, clearAttachmentDraft } from "../src/lib/conversation/attachmentUploads/uploads";
+import { AttachmentTransfers, pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, attachmentTransfersFor, liveAttachmentDrafts, clearAttachmentDraft } from "../src/lib/conversation/attachmentUploads/uploads";
 import type { PendingAttachment, UploadDestination, AttachmentUploadAdapter, AttachmentUploadStatus } from "../src/lib/conversation/attachmentUploads/contracts";
 import { SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from "../src/lib/conversation/sentMessages/ledger.svelte";
 import { recallSentMessages, saveSentMessages } from "../src/lib/conversation/sentMessages/store";
@@ -78,7 +78,7 @@ describe("video attachment send intent", () => {
     const adapter: AttachmentUploadAdapter = {
       reserve: vi.fn(async () => status(`upload-${++attempts}`)),
       transfer: vi.fn(async (_id, _file, _signal, progress) => {progress(100); if (attempts === 1) return transfer.promise; return status("upload-2");}),
-      status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
+      status: vi.fn(async () => status()), copy: vi.fn(), cancel: vi.fn(async () => undefined)
     };
     const ledger = new SentMessageLedger("retry", null, adapter);
     const sent: string[] = [];
@@ -109,7 +109,7 @@ describe("video attachment send intent", () => {
     const adapter: AttachmentUploadAdapter = {
       reserve: vi.fn(async (_destination, selected) => status(selected.name)),
       transfer: vi.fn(async (id, _file, signal) => { signals.set(id, signal); return id === "sent.mp4" ? sentFile.promise : new Promise<never>(() => undefined); }),
-      status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
+      status: vi.fn(async () => status()), copy: vi.fn(), cancel: vi.fn(async () => undefined)
     };
     const {ledger, ids} = ledgerSending("handover");
     const page = new AttachmentTransfers(adapter, () => undefined);
@@ -195,7 +195,7 @@ describe("video attachment send intent", () => {
 });
 // Generic tokens must survive the same ready-reference reload boundary as video did.
 it("accepts arbitrary and empty files under one cap, and restores ready refs without file bytes", async () => {
-  const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), cancel: vi.fn() }, () => {});
+  const transfers = new AttachmentTransfers({ reserve: vi.fn(), transfer: vi.fn(), status: vi.fn(async () => ({ ...status("binary-token"), filename: "archive.bin", byte_count: 24 * 1024 * 1024, received_bytes: 24 * 1024 * 1024, media_type: "application/octet-stream" })), copy: vi.fn(), cancel: vi.fn() }, () => {});
   const empty = transfers.create({ name: "empty.unknown", size: 0, type: "" } as File, 1, destination);
   expect(empty.byteCount).toBe(0);
   const selected = transfers.create({ name: "archive.bin", size: 24 * 1024 * 1024, type: "application/octet-stream" } as File, 2, destination);
@@ -217,7 +217,7 @@ it("keeps a pending streamed file across composer remounts and clears its ready 
   vi.stubGlobal("window", {sessionStorage: {getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key)}});
   const transfer = deferred<AttachmentUploadStatus>();
-  const adapter = { reserve: vi.fn(async () => status("shared-file")), transfer: vi.fn(async () => transfer.promise), status: vi.fn(async () => status("shared-file")), cancel: vi.fn(async () => {}) };
+  const adapter = { reserve: vi.fn(async () => status("shared-file")), transfer: vi.fn(async () => transfer.promise), status: vi.fn(async () => status("shared-file")), copy: vi.fn(), cancel: vi.fn(async () => {}) };
   const firstOwner = attachmentTransfersFor("artifact-draft", adapter);
   const pending = firstOwner.create(file, 1, destination);
   const ready = { ...pending, id: 0, uploadId: "older-ready", phase: "ready" as const, file: undefined };
@@ -247,7 +247,7 @@ it("does not race a live validating PUT with a status GET, and deduplicates resu
   const resumed = deferred<AttachmentUploadStatus>();
   const adapter = { reserve: vi.fn(async () => status("live-file")),
     transfer: vi.fn(async (_id: string, selected: File, _signal: AbortSignal, progress: (bytes: number) => void) => {progress(selected.size); return uploading.promise;}),
-    status: vi.fn(async () => resumed.promise), cancel: vi.fn(async () => {}) };
+    status: vi.fn(async () => resumed.promise), copy: vi.fn(), cancel: vi.fn(async () => {}) };
   const transfers = new AttachmentTransfers(adapter, () => {});
   const pending = transfers.create(file, 1, destination);
   const completing = transfers.start(pending);
@@ -276,7 +276,7 @@ it("restores File bytes after screen replacement and resumes only proven refused
   const adapter: AttachmentUploadAdapter = {
     reserve: vi.fn(async () => status("restored-reservation")),
     transfer: vi.fn(async (_id, bytes) => {expect(await bytes.text()).toBe("preserved-file-bytes"); return status("restored-reservation");}),
-    status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
+    status: vi.fn(async () => status()), copy: vi.fn(), cancel: vi.fn(async () => undefined)
   };
   const original = new AttachmentTransfers(adapter, () => undefined);
   const attachment = original.create(new File(["preserved-file-bytes"], "update.txt"), 8123, destination);
@@ -309,7 +309,7 @@ it("starts a sent file again after a reload from its kept bytes, and lets a mess
   tabStorage();
   const adapter: AttachmentUploadAdapter = {
     reserve: vi.fn(async () => status("after-reload")), transfer: vi.fn(async () => status("after-reload")),
-    status: vi.fn(async () => status()), cancel: vi.fn(async () => undefined)
+    status: vi.fn(async () => status()), copy: vi.fn(), cancel: vi.fn(async () => undefined)
   };
   const ledger = new SentMessageLedger("reloaded", null, adapter);
   const sent: OwnerSendBody[] = [];

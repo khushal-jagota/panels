@@ -214,7 +214,7 @@ describe('the ledger', () => {
     const ready = (upload_id: string): AttachmentUploadStatus => ({ upload_id, destination: { kind: 'chief', id: 'chief', expected_conversation_id: 'c' },
       filename: 'f', byte_count: 4, received_bytes: 4, state: 'ready', media_type: 'image/png', expires_at: 0, error: null });
     let next = 0;
-    return { reserve: vi.fn(async () => ready(`u${++next}`)), transfer: vi.fn(transfer), status: vi.fn(async id => ready(id)), cancel: vi.fn(async () => undefined) };
+    return { reserve: vi.fn(async () => ready(`u${++next}`)), transfer: vi.fn(transfer), status: vi.fn(async id => ready(id)), copy: vi.fn(), cancel: vi.fn(async () => undefined) };
   }
   function sending(ledger: SentMessageLedger): string[] {
     const posted: string[] = [];
