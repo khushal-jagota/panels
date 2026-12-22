@@ -223,7 +223,6 @@ export function write_create_ticket(
   const ticket = apply(sql, 'create', {
     ...ticket_creation_options(sql, raw, principal, now),
     saved_preset,
-    saved_model: saved_preset !== undefined,
   });
   return ticket_creation_json(sql, ticket, now);
 }

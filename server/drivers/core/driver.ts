@@ -29,8 +29,6 @@ export interface AgentDriver<Config> {
   plan_selection_transition(input: SelectionTransitionInput): SelectionTransitionPlan;
   /** The file this agent reads from its start folder for standing instructions. */
   readonly home_instructions_file: string;
-  /** Startup also resolves a saved explicit model outside the discovery menu. */
-  readonly resolves_saved_models?: boolean;
   readonly config: { parse(raw: unknown): Config; defaults(host: DriverHost): Config };
   /** A throw becomes an unavailable registry entry. */
   create(

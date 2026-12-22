@@ -55,7 +55,7 @@
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .c2-undelivered-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-hover-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .c2-undelivered-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-hover-ink); } }
   .c2-undelivered-act:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .c2-undelivered-act:disabled { color: var(--cv-system-ink); cursor: default; }
   @media (prefers-reduced-motion: reduce) {

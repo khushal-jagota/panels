@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
+import { queryClient } from "../src/lib/queryClient";
 import MachineIdentityWithQueryClient from "./fixtures/MachineIdentityWithQueryClient.svelte";
 import { machineUpdateStatusLabel } from "../src/lib/machines/machineUpdateStatus";
 import MachineStatus from "../src/components/machines/MachineStatus.svelte";
@@ -115,6 +116,17 @@ it("keeps mapped cleanup and legacy evidence visible while the executor is prese
   expect(html).toContain("#/workspace/affected-ticket");
   expect(html).toContain("Affected Ticket");
   expect(html).toContain("An older process record needs operator review");
+  // The Ticket moved away. Settings names both machines. The page of another Ticket stays quiet.
+  const cached = (body: unknown) => ({ body, epoch: null, revision: null, decodedBytes: 0 });
+  queryClient.setQueryData(["machines"], cached({ machines: [{ machine_id: "mac", name: "Mac 1" }, { machine_id: "home", name: "VPS 1" }] }));
+  queryClient.setQueryData(["ticket", "moved-ticket"], cached({ title: "Moved work", machine_id: "home", locale: "vps" }));
+  const health = { ...present, cleanup_uncertainties: [{ ticket_id: "moved-ticket", conversation_id: "source", reason: "Recorded tool remains" }] };
+  const words = (props: object) => render(MachineStatus, { props: { machineId: "mac", health, ...props } }).body.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+  const settings = words({});
+  expect(settings).toContain("An old process may still run on Mac 1");
+  expect(settings).toContain("Moved work now runs on VPS 1. Mac 1 reports: Recorded tool remains");
+  expect(words({ ticket: { locale: "external" } })).not.toContain("Moved work");
+  queryClient.clear();
 });
 
 // Existing presence checks do not prove identity lookup. One pure case checks that
