@@ -24,7 +24,7 @@ import UniformTypeIdentifiers
         try assertSharedDecisionBody(legacyShape, named: name)
     }
     private func setupDecision() async throws -> (ReviewDecision, APIClient, ReviewItem) {
-        for kind in ["cache", "draft", "attachments", "outbox", "installation"] {
+        for kind in ["cache", "draft", "attachments", "outbox"] {
             for entry in try LocalStore.shared.records(server: "https://review.invalid", kind: kind) {
                 try LocalStore.shared.remove(server: "https://review.invalid", kind: kind, id: entry.key.components(separatedBy: "\u{1f}").last!)
             }
@@ -72,7 +72,7 @@ import UniformTypeIdentifiers
         let answering = ReviewDecision()
         ReviewStub.state.failNextTicketRead(.timedOut)
         await answering.load(item: unread, api: api)
-        XCTAssertEqual(answering.failureNote(contact: nil), ReviewDecision.timeoutMessage)
+        XCTAssertEqual(answering.failureNote(contact: nil), ReviewFailedRead.timeoutMessage)
 
         let connection = ServerConnection(server: api.baseURL)
         connection.begin()
@@ -568,18 +568,21 @@ import UniformTypeIdentifiers
         func box(_ version: Int, handoff: Int = 0) -> String { card(version, handoff: handoff).version!.draftID }
         func write(_ text: String, _ version: Int) { LocalStore.shared.saveDraft(text, server: server, id: box(version)) }
         func note(_ version: Int, handoff: Int = 0) -> String? { LocalStore.shared.note(server: server, id: box(version, handoff: handoff))?.text }
-        func open(_ version: Int, handoff: Int = 0) throws {
-            _ = try LocalStore.shared.outgoing.returnDecision(server: server, to: card(version, handoff: handoff).version!)
-            _ = DecisionGuidance.restoreNote(server: server, ticketID: item.ticketId, proposal: proposal(version, handoff: handoff))
+        func open(_ version: Int, handoff: Int = 0) {
+            _ = DecisionGuidance.restoreNote(server: server, ticketID: item.ticketId, proposal: proposal(version, handoff: handoff), takesRefused: true)
+        }
+        /// The read before the card opens.
+        func readAhead(_ version: Int, handoff: Int = 0) -> String {
+            DecisionGuidance.restoreNote(server: server, ticketID: item.ticketId, proposal: proposal(version, handoff: handoff))
         }
         func decide(_ id: String, _ version: Int, _ state: PendingWork.State = .waiting) throws {
             try Outbox.shared.save(PendingWork(id: id, created: .now, kind: .sendBack, ticketID: item.ticketId,
                 proposal: proposal(version), guidance: note(version), draftID: box(version)), server: server)
             if state != .waiting { try LocalStore.shared.outgoing.settle(server: server, id: id, state: state, note: "Not sent · the visible proposal changed") }
         }
-        func update(_ cards: [ReviewItem], installation: String? = nil) {
+        func update(_ cards: [ReviewItem]) {
             savedWork.refresh(server)
-            session.update(review: ReviewResponse(items: cards, installationId: installation, current: true), store: store,
+            session.update(review: ReviewResponse(items: cards, current: true), store: store,
                            savedWork: savedWork, session: 1, connected: false)
         }
         var reason: String? { session.shown.flatMap { session.returnedDecision($0.id)?.text } }
@@ -622,12 +625,77 @@ import UniformTypeIdentifiers
         for later in ["Split only the first screen", ""] {
             let review = try await refusedNote()
             try review.decide("old", 1, .failed)
-            try review.open(2)
+            review.open(2)
             XCTAssertEqual(review.note(2), "Please split the screens")
             review.write(later, 2)
-            try review.open(2, handoff: 1)
+            review.open(2, handoff: 1)
             XCTAssertEqual(review.note(2, handoff: 1) ?? "", later)
         }
+    }
+
+    /// Risk: the newer version takes the note before its proposal is read, and nothing records
+    /// where the note went. The next change of Reviewer then opens an empty box.
+    func testTakenNoteFollowsAChangeOfReviewer() async throws {
+        for readAhead in [false, true] {
+            let (loaded, api, item) = try await setupDecision()
+            let number = try XCTUnwrap(loaded.proposal?.proposalID), server = LocalStore.server(api.baseURL)
+            // The newer version was never open on this phone.
+            for entry in try LocalStore.shared.records(server: server, kind: "draft") {
+                try LocalStore.shared.remove(server: server, kind: "draft", id: entry.key.components(separatedBy: "\u{1f}").last!)
+            }
+            let review = RefusedNote(api: api, item: item, store: AppStore(baseURL: api.baseURL, session: api.session))
+            review.write("Please split the screens", -1)
+            try review.decide("old", -1, .failed)
+            func card(_ number: Int) -> ReviewItem {
+                ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
+                           waitingSince: item.waitingSince, proposalID: number)
+            }
+            let opened = ReviewDecision()
+            if readAhead {
+                await opened.load(item: card(number), api: api)
+                XCTAssertEqual(opened.revisionDraft, "", "The note waits until the card opens")
+            }
+            opened.restoreRefusedNote(api: api, item: card(number))
+            await opened.load(item: card(number), api: api)
+            XCTAssertEqual(opened.revisionDraft, "Please split the screens")
+            ReviewStub.state.bumpProposalID()
+            let moved = ReviewDecision()
+            await moved.load(item: card(number + 1), api: api)
+            XCTAssertEqual(moved.revisionDraft, "Please split the screens")
+        }
+    }
+
+    /// Risk: a read before the card opens copies the refused note. After Dismiss the copy is in
+    /// the box of the next number, and one tap on Approve sends it.
+    func testDismissedNoteDoesNotComeBack() async throws {
+        let review = try await refusedNote()
+        XCTAssertEqual(review.readAhead(1), "Please split the screens")
+        try review.decide("old", 1, .failed)
+        XCTAssertEqual(review.readAhead(1, handoff: 1), "")
+        try LocalStore.shared.outgoing.dismissDecision(server: review.server, id: "old")
+        XCTAssertNil(review.note(1))
+        XCTAssertEqual(review.readAhead(1, handoff: 2), "")
+    }
+
+    /// Risk: the card names a reason that is not true, for example "already decided" while the
+    /// same proposal waits on a blocked Ticket, or after the home could not save the decision.
+    func testReturnedCardSaysOnlyTheReasonThatIsKnown() async throws {
+        let plan = ProposalVersion(ticketID: "t", field: "plan", createdAt: 10, proposalID: 1)
+        XCTAssertEqual(plan.settledReason(gate: "implementation", pending: 20), ReturnedDecision.decided)
+        XCTAssertEqual(plan.settledReason(gate: "plan", pending: nil), ReturnedDecision.decided)
+        XCTAssertEqual(plan.settledReason(gate: "plan", pending: 20), ReturnedDecision.newerVersionElsewhere)
+        XCTAssertNil(plan.settledReason(gate: "plan", pending: 10))
+
+        let review = try await refusedNote(), outgoing = try LocalStore.shared.outgoing
+        func reason() throws -> String? {
+            try ReviewSavedWork.refusals(outgoing.decisionSummaries(server: review.server), live: [], title: { _ in nil },
+                settled: { _ in ReturnedDecision.decided }, known: true, note: { LocalStore.shared.note(server: review.server, id: $0) }).first?.decision?.text
+        }
+        try review.decide("refused", 1, .failed)
+        XCTAssertEqual(try reason(), "The proposal was already decided.")
+        try review.decide("unsaved", 1)
+        XCTAssertTrue(try outgoing.countUnsettledAttempt(server: review.server, id: "unsaved", bound: 1, note: "Not sent"))
+        XCTAssertEqual(try reason(), "Not sent")
     }
 
     /// Risk: the files of a refused note stay behind, or an old refusal attaches itself to each
@@ -637,11 +705,12 @@ import UniformTypeIdentifiers
         let files = Data("[{\"piece\":\"file\",\"fileName\":\"notes.txt\"}]".utf8)
         try LocalStore.shared.put(server: review.server, kind: "attachments", id: review.box(1), data: files)
         try review.decide("old", 1, .failed)
-        try review.open(2)
+        review.open(2)
         XCTAssertEqual(LocalStore.shared.note(server: review.server, id: review.box(2)), SavedNote(text: "Please split the screens", files: files))
+        XCTAssertNil(LocalStore.shared.note(server: review.server, id: review.box(1)), "The old box lets go of the files")
         review.update([review.card(2)]); review.session.startPass(.new)
         XCTAssertEqual(review.reason, "A newer version came in. This is it.")
-        try review.open(3)
+        review.open(3)
         XCTAssertNil(review.note(3))
         review.update([review.card(3)]); review.session.startPass(.new)
         XCTAssertEqual(review.session.shown?.id, review.card(3).id)
@@ -655,13 +724,13 @@ import UniformTypeIdentifiers
         let review = try await refusedNote()
         try review.decide("old", 1, .failed)
         review.write("Mine", 2)
-        try review.open(2)
+        review.open(2)
         XCTAssertEqual(review.note(2), "Mine")
         review.update([review.card(2)]); review.session.startPass(.new)
         XCTAssertEqual(review.session.cards.map(\.isReturned), [true, false], "The refused note is its own card")
         XCTAssertEqual(review.reason, "A newer version came in.")
         review.write("", 2)
-        try review.open(2)
+        review.open(2)
         XCTAssertEqual(review.note(2), "Please split the screens")
         review.update([review.card(2)])
         XCTAssertEqual(review.session.cards.count, 1)
@@ -669,13 +738,13 @@ import UniformTypeIdentifiers
 
     /// Risk: a decision with a note is refused while no proposal waits, and the owner believes
     /// that the note arrived. It is one card until it is dismissed, also after a day and a
-    /// restart. Another home at the same address does not get it.
+    /// restart. One whose box the owner emptied stays on the phone for ever.
     func testRefusedNoteOfADoneTicketStaysACardUntilItIsDismissed() async throws {
         let review = try await refusedNote()
         try review.decide("old", 1, .failed)
-        func restarted(installation: String? = "home") -> ReviewSession {
+        func restarted() -> ReviewSession {
             let next = RefusedNote(api: review.api, item: review.item, store: review.store)
-            next.update([], installation: installation)
+            next.update([])
             return next.session
         }
         _ = try LocalStore.shared.outgoing.expire(server: review.server, now: .now.addingTimeInterval(3 * 24 * 60 * 60))
@@ -684,17 +753,20 @@ import UniformTypeIdentifiers
             session.startPass(.new)
             let returned = try XCTUnwrap(session.shown.flatMap { session.returnedDecision($0.id) })
             XCTAssertEqual(returned.title, "Not sent back")
-            XCTAssertEqual(returned.text, "The proposal was already decided.")
+            XCTAssertEqual(returned.text, "The visible proposal changed", "The phone does not know this Ticket's state")
             XCTAssertEqual(try LocalStore.shared.note(server: review.server, id: XCTUnwrap(returned.draftID))?.text, "Please split the screens")
         }
         // Dismiss.
-        try Outbox.shared.removeFailed("old", server: review.server)
+        try LocalStore.shared.outgoing.dismissDecision(server: review.server, id: "old")
         XCTAssertTrue(restarted().cards.isEmpty)
 
+        review.write("Another note", 1)
         try review.decide("again", 1, .failed)
-        XCTAssertEqual(restarted().cards.count, 1)
-        XCTAssertTrue(restarted(installation: "another home").cards.isEmpty)
-        XCTAssertTrue(restarted().cards.isEmpty)
+        review.write("", 1)
+        _ = try LocalStore.shared.outgoing.expire(server: review.server)
+        XCTAssertNotNil(try LocalStore.shared.outgoing.summary(server: review.server, id: "again"), "The owner can still write in the box")
+        _ = try LocalStore.shared.outgoing.expire(server: review.server, now: .now.addingTimeInterval(25 * 60 * 60))
+        XCTAssertNil(try LocalStore.shared.outgoing.summary(server: review.server, id: "again"))
     }
 
     /// Risk: Undo takes the decision out of the outbox, and its Review card stays hidden or locked.

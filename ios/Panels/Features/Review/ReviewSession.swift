@@ -356,10 +356,6 @@ struct ReviewQueue: Equatable, Sendable {
     /// Updates the session from an explicit projected `ReviewResponse` (used by tests and `update(store:...)`).
     func update(review: ReviewResponse?, unavailable: Bool = false, store: AppStore, savedWork: ReviewSavedWork, session: Int, connected: Bool) {
         let server = LocalStore.server(store.baseURL)
-        if savedWork.key?.server == server, let installation = review?.installationId {
-            savedWork.keepReturned(server, installation: installation)
-            savedWork.refresh(server)
-        }
         let decided = savedWork.decisions(server)
         self.unavailable = unavailable
         let decidedHere = Set(window.map(\.id)).subtracting(live.map(\.id))
@@ -383,7 +379,7 @@ struct ReviewQueue: Equatable, Sendable {
             ReviewSavedWork.refusals(decided, live: window.filter { item in !item.isProposal || live.contains(item) }, title: { summary in
                 presentation?.ticketsById[summary.ticketID ?? ""]?.title ?? Outbox.shared.work(server, id: summary.id)?.ticketTitle
             }, waits: { item in view.flatMap { presentation?.proposalWaits(item, in: $0) } ?? nil },
-               replaced: { presentation?.ticketsById[$0]?.ticketStatus == "awaiting_approval" },
+               settled: { version in view.flatMap { presentation?.settledReason(version, in: $0) } },
                known: review != nil, shown: self?.shown?.id, note: { savedWork.note(server, $0) }) + asks
         }
         moved = { item in view.flatMap { presentation?.movedReviewer(for: item, in: $0) } }

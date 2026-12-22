@@ -51,9 +51,7 @@ import Observation
             server = nextServer; identity = nextIdentity
             // The version that opens takes a refused decision with its note. One that is open
             // when the refusal arrives stays as it is.
-            _ = try? LocalStore.shared.outgoing.returnDecision(server: nextServer, to: ProposalVersion(ticketID: presentation.ticket.id,
-                field: proposal.field, createdAt: proposal.createdAt, proposalID: proposal.proposalID))
-            guidance = DecisionGuidance.restoreNote(server: nextServer, ticketID: presentation.ticket.id, proposal: proposal)
+            guidance = DecisionGuidance.restoreNote(server: nextServer, ticketID: presentation.ticket.id, proposal: proposal, takesRefused: true)
             noteAttachments.restore(owner: .ticket(presentation.ticket.id), api: api, draftID: nextIdentity + ":guidance", recoverConversationID: false)
             restoring = false
             busyAction = nil; error = nil; snapshot = nil; preparing = false

@@ -88,13 +88,20 @@ struct ReturnedDecision: Equatable, Sendable {
     let text: String
     /// One refusal of one decision.
     let attempt: String
+    private let gaveUp: Bool
 
     init(_ saved: OutgoingStore.Summary, text: String? = nil) {
-        id = saved.id; draftID = saved.draftID; note = saved.note; attempt = saved.refusalAttempt
+        id = saved.id; draftID = saved.draftID; note = saved.note; attempt = saved.refusalAttempt; gaveUp = saved.gaveUp
         approval = saved.kind == PendingWork.Kind.approval.rawValue
         let reason = saved.note.hasPrefix(Self.prefix) ? String(saved.note.dropFirst(Self.prefix.count)) : saved.note
         self.text = text ?? (saved.unsettledAttempts >= Outbox.unsettledAttemptBound
             ? "Regular Staff couldn’t save it. Try again." : reason.prefix(1).uppercased() + reason.dropFirst())
+    }
+    /// The words for a card of its own. The saved reason stays when nothing better is known, when
+    /// the Ticket was deleted, and when home failed: then the decision was not too late.
+    func reason(_ settled: String?) -> String {
+        guard note != Self.deleted, let settled, !(gaveUp && settled == Self.decided) else { return text }
+        return settled
     }
     var title: String { approval ? "Not approved" : "Not sent back" }
     private static let prefix = "Not sent · "
@@ -115,6 +122,13 @@ struct ProposalVersion: Hashable, Sendable {
     var draftID: String { "review:\(ticketID):\(field):\(createdAt):\(proposalID):guidance" }
     func follows(_ other: ProposalVersion) -> Bool {
         ticketID == other.ticketID && field == other.field && (createdAt, proposalID) > (other.createdAt, other.proposalID)
+    }
+    /// Why this version does not wait any more. `gate` is the field that the Ticket's Stage fills,
+    /// and `pending` is when its waiting proposal was made. Nil while this proposal still waits,
+    /// also on a Ticket that is blocked, in the backlog or with another Reviewer.
+    func settledReason(gate: String?, pending: Double?) -> String? {
+        guard gate == field, let pending else { return ReturnedDecision.decided }
+        return pending > createdAt ? ReturnedDecision.newerVersionElsewhere : nil
     }
 }
 

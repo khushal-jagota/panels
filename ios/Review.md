@@ -26,8 +26,9 @@ no longer holds:
   deleted, or the newer version has a note of its own. Its card has no Approve and no Send back.
   The note and its files are in the message box, to send to the Worker, change or copy. For a
   deleted Ticket the note can only be copied. The card stays until the note is sent or
-  dismissed. Only the phone knows this card, so its skip ends with the app. Another
-  installation at the same address removes these cards, because their Tickets are not there;
+  dismissed. It says "already decided" only when
+  the phone knows it, and shows the saved reason otherwise. Only the phone knows this card, so
+  its skip ends with the app;
 - a proposal that moved to another reviewer while on screen. It stays as a notice
   that says who reviews it now, its actions are off, and Skip or the swipe moves on.
   A move the owner makes from the card's own Reviewer sheet takes the card away.

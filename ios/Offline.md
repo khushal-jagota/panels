@@ -205,8 +205,9 @@ and only it offers Try Again:
   reason, and its note and files are in the note box again. When a newer version replaced
   the proposal, the first card or Ticket page that opens with that version says so and takes
   the note, once, if its own box is empty. A refused note that no version can take is a card of
-  its own: see [Review](Review.md). It has no end date. It ends when a version takes it, or
-  when the owner sends it, dismisses it or deletes its words. A refused decision without a note
+  its own: see [Review](Review.md). It has no end date. It ends when a version takes it, when
+  the owner sends or dismisses it, or a day after the owner emptied its box. Until then no other
+  box gets a copy of the note, and a version that takes it leaves the old box empty. A refused decision without a note
   shows only on a proposal that waits.
 - A recording that cannot be transcribed shows a red mark and offers Retry.
 

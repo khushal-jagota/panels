@@ -660,6 +660,9 @@ final class OutgoingStore {
             var query = FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && ($0.expiresAt ?? never) <= now }, sortBy: [SortDescriptor(\.expiresAt)])
             query.fetchLimit = Self.expiryBatchLimit
             let due = try context.fetch(query)
+            for saved in try decisionSummaries(server: server) where saved.isOpenRefusal {
+                try endEmptyRefusal(saved, server: server, now: now)
+            }
             let files = Set(due.compactMap(\.audioFile))
             for row in due {
                 if let payload = try raw(server, "outbox", row.identity) { context.delete(payload) }
@@ -667,6 +670,14 @@ final class OutgoingStore {
             }
             return Array(files)
         }
+    }
+    /// A refused decision has no end date while its note is there. Once the owner emptied its box,
+    /// it leaves after the same day as other finished work.
+    private func endEmptyRefusal(_ saved: Summary, server: String, now: Date) throws {
+        guard let draftID = saved.draftID, try savedNote(server: server, id: draftID) == nil else { return }
+        let box = try captureDraft(server: server, id: draftID)
+        let emptied = [saved.completed ?? saved.created, box.text?.updated, box.attachments?.updated].compactMap { $0 }.max() ?? now
+        if emptied.addingTimeInterval(Self.finishedLifetime) <= now { try delete(server: server, id: saved.id) }
     }
     func finishVoice(server: String, id: String, transcript: String, now: Date = .now) throws {
         try transaction(server) {
@@ -700,25 +711,41 @@ final class OutgoingStore {
             for id in ids { try delete(server: server, id: id) }
         }
     }
-    /// A version on screen takes a refused decision with its note, once: the row belongs to that
-    /// version from now on, so no later one finds it. Returns whether the note box changed.
-    func returnDecision(server: String, to version: ProposalVersion, now: Date = .now) throws -> Bool {
+    private func savedNote(server: String, id: String) throws -> SavedNote? {
+        let box = try captureDraft(server: server, id: id)
+        return SavedNote(text: box.text.flatMap { String(data: $0.payload, encoding: .utf8) }, files: box.attachments?.payload)
+    }
+    private func emptyBox(server: String, id: String, now: Date) throws {
+        if try raw(server, "draft", id) != nil { try writeDraft("", server: server, id: id, updated: now) }
+        if try raw(server, "attachments", id) != nil { try writeAttachments(Data("[]".utf8), server: server, id: id, updated: now) }
+    }
+    /// The owner sent or dismissed a returned note: the decision and its note leave together.
+    func dismissDecision(server: String, id: String, now: Date = .now) throws {
         try transaction(server) {
-            func note(_ id: String) -> SavedNote? {
-                let draft = try? captureDraft(server: server, id: id)
-                return SavedNote(text: draft?.text.flatMap { String(data: $0.payload, encoding: .utf8) }, files: draft?.attachments?.payload)
-            }
+            guard let saved = try summary(server: server, id: id), saved.isDecision, saved.refused else { return }
+            if let draftID = saved.draftID { try emptyBox(server: server, id: draftID, now: now) }
+            try delete(server: server, id: id)
+        }
+    }
+    /// A version on screen takes a refused decision with its note, once: the row belongs to that
+    /// version from now on, so no later one finds it. `index` names the box that a change of
+    /// Reviewer follows, see `DecisionGuidance.restoreNote`.
+    func returnDecision(server: String, to version: ProposalVersion, index: String, now: Date = .now) throws {
+        try transaction(server) {
+            func note(_ id: String) -> SavedNote? { try? savedNote(server: server, id: id) }
             guard let saved = try decisionSummaries(server: server, ticketID: version.ticketID).returned(to: version, note: note),
-                  saved.version != version, let row = try metadata(server, saved.id) else { return false }
+                  saved.version != version, let row = try metadata(server, saved.id) else { return }
             if saved.proposalCreatedAt != version.createdAt { row.note = ReturnedDecision.newerVersion; row.unsettledAttempts = 0 }
             row.proposalCreatedAt = version.createdAt; row.proposalID = version.proposalID
             row.expiresAt = now.addingTimeInterval(Self.finishedLifetime)
-            guard let draftID = saved.draftID else { return false }
+            guard let draftID = saved.draftID else { return }
             row.draftID = version.draftID
-            guard let taken = note(draftID), note(version.draftID) == nil else { return false }
-            try writeDraft(taken.text, server: server, id: version.draftID, updated: now)
-            try writeAttachments(taken.files ?? Data("[]".utf8), server: server, id: version.draftID, updated: now)
-            return true
+            if note(version.draftID) == nil, let taken = note(draftID) {
+                try writeDraft(taken.text, server: server, id: version.draftID, updated: now)
+                try writeAttachments(taken.files ?? Data("[]".utf8), server: server, id: version.draftID, updated: now)
+            }
+            try writeDraft(String(version.proposalID), server: server, id: index, updated: now)
+            try emptyBox(server: server, id: draftID, now: now)
         }
     }
 }
