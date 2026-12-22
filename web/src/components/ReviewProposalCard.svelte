@@ -85,7 +85,7 @@
   const navigation = (() => { const value = navigationApplication(); if (!value) throw new Error("Review proposal requires the application navigation owner"); return value; })();
   const reviewQueueQuery = createQuery(() => queries.reviewQueue());
 
-  const detail = createQuery(() => queries.reviewProposal(identity));
+  const detail = createQuery(() => queries.workspaceTicket(ticketId));
   let healthyDetail = $derived(detail.data && !isBrokenTicket(detail.data) ? detail.data : undefined);
   // The last read that matched this proposal. A decision refreshes the Ticket, which then no
   // longer has the proposal: the card is done, not loading, so it keeps what it showed until
@@ -167,8 +167,9 @@
     if (reconciledMismatch === mismatch) return;
     reconciledMismatch = mismatch;
     // Detail can be behind or ahead. Only the shared queue can settle membership.
-    void detail.refetch().catch(() => undefined);
-    void navigation.owner.recover().catch(() => undefined);
+    void detail.refetch().then(({ data }) => {
+      if (data && !isBrokenTicket(data) && isStale(data)) return navigation.owner.recover();
+    }).catch(() => undefined);
   });
 
   function saveTitle(raw: string): Promise<unknown> {
