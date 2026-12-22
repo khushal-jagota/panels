@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MachineServerLink, machine_server_path } from './machine.ts';
+import { run } from '../cli/main.ts';
 import type { ServerLocation } from './contracts.ts';
 import { parse_server_location, validate_server_address } from './logic.ts';
 const location = (
@@ -71,6 +72,23 @@ test('manual address verifies moved target without resetting authority or saving
     }, 'https://pointer.example');
     expect(visited).toEqual(['https://pointer.example', 'https://new.example']);
     expect(first.current_url).toBe('https://new.example');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Risk: in a wrong account or folder, the command saved the address there and said that it worked.
+test('the address command refuses a folder without a joined machine and says what to do', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'server-link-command-'));
+  const environment = { HOME: root, PLAN_EXECUTOR_ROOT: join(root, 'data') };
+  try {
+    const refused = await run(
+      ['executor', 'server-address', '--url', 'https://new.example'],
+      environment,
+    );
+    expect(refused.exit_code).toBe(1);
+    expect(refused.stderr).toMatch(/No joined machine is in .*nothing was saved.* account /);
+    expect(existsSync(join(root, 'data'))).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
