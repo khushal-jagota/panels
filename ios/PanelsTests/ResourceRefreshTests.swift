@@ -202,15 +202,29 @@ import XCTest
         at(67)
         XCTAssertNil(connection.banner)
 
+        // Tell me, then the app goes to the background and the home returns meanwhile: back in
+        // the app, the first answer still brings the note.
+        try outage(from: 300)
+        connection.tellWhenBack = true
+        connection.pause()
+        at(400)
+        XCTAssertEqual(connection.banner, .homeUnreachable, "The background keeps the outage and the choice")
+        XCTAssertTrue(connection.tellWhenBack)
+        connection.begin()
+        connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        at(403)
+        XCTAssertEqual(connection.banner, .homeBack, "The return shows the note he asked for")
+        at(408)
+
         // A home switch clears the outage and the banner, with no "is back" for the new home.
-        try outage(from: 70)
+        try outage(from: 470)
         connection.tellWhenBack = true
         connection.configure(server: URL(string: "http://127.0.0.1:9090")!)
         XCTAssertNil(connection.banner)
         XCTAssertNil(connection.loss)
         XCTAssertFalse(connection.tellWhenBack)
         connection.begin()
-        at(100)
+        at(500)
         XCTAssertNil(connection.banner, "The new home never reads as back")
 
         // Tailscale put aside: a banner after Continue offline, then "Back online.".
