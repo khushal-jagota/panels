@@ -54,7 +54,7 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
+  import { isMessageOutcomeRowKind, isWaitingOnTheRecord, madeItsConversation } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
   import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
@@ -447,14 +447,16 @@
   const admittedMessageIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
     .filter(item => item.kind === "row" && isMessageOutcomeRowKind(item.row_kind))
     .flatMap(item => item.kind === "row" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
+  const refusedRowIds = $derived(new Set(reader?.pages.flatMap(page => page.items)
+    .flatMap(item => item.kind === "row" && item.row_kind === "prompt_refused" && item.sender_message_id ? [item.sender_message_id] : []) ?? []));
   /** What the ledger holds for the conversation on screen, in the lens on screen. A send still
    *  in this tab, from this composer or Review, shows wherever the composer is, so it can be acted on. */
   const shownSentMessages = $derived(ledger.messages.filter(message => {
     if (message.fromServer && message.shownInLenses && !message.shownInLenses.includes(lens)) return false;
     if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
-    return openedId !== null ? message.conversationId === openedId
-      : !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
+    if (openedId !== null) return message.conversationId === openedId && !admittedMessageIds.has(message.messageId);
+    return !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
   }));
   // The ledger hears what the record says: the server's held and pending lists on each read
   // of the view, and which rows the transcript has drawn.
@@ -469,9 +471,13 @@
   });
   $effect(() => {
     const id = openedId;
-    const drawn = admittedMessageIds;
     const local = reader;
     const target = ledger;
+    // The row of a refused first message goes with its conversation, so the ledger keeps its copy.
+    const drawn = new Set([...admittedMessageIds].filter(messageId => {
+      const message = refusedRowIds.has(messageId) ? untrack(() => target.find(messageId)) : undefined;
+      return message === undefined || !madeItsConversation(message);
+    }));
     if (id === null || local === null || local.id !== id) return;
     const transcript = local.transcript;
     untrack(() => void target.apply({ kind: "rows", conversationId: id, drawn, transcript }));

@@ -124,6 +124,12 @@ export function isWaitingOnTheRecord(message: SentMessage): boolean {
   return ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind);
 }
 
+/** It was sent before there was a conversation. Home removes the conversation that it made for
+ *  such a message when the agent does not start, so the record cannot answer for a refusal. */
+export function madeItsConversation(message: SentMessage): boolean {
+  return message.request?.conversation_id === null;
+}
+
 const STEP: Record<SentMessageFate["kind"], number> = {
   waiting: 0, sending: 1, checking: 1, no_answer: 1, accepted: 2, held: 3, delivered: 4, refused: 4, uncertain: 4
 };
@@ -259,6 +265,9 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         // way may yet arrive, so it is left to its own answer.
         if (input.outcome === null) return message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)
           ? { ...message, fate: { kind: "no_answer", neverArrived: true } } : message;
+        // Home removed the conversation that this message made. Only a stopped message keeps it.
+        if (input.outcome.outcome === "refused" && input.outcome.refusal_reason !== "stopped_before_delivery" && madeItsConversation(message))
+          return { ...message, conversationId: null, fate: fateOfOwnerSend(input.outcome)! };
         return moveTo(message, fateOfOwnerSend(input.outcome), input.outcome.conversation_id);
       });
     case "receipts": {
@@ -267,6 +276,8 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         const index = next.messages.findIndex(message => message.messageId === receipt.sender_message_id);
         if (index < 0) continue;
         const message = next.messages[index]!;
+        // Home's own answer has the reason, and this conversation can be gone before a row shows it.
+        if (receipt.fate === "prompt_refused" && madeItsConversation(message)) continue;
         const moved = moveTo(message, fateOfReceipt(receipt.fate));
         if (moved === message) continue;
         const list = [...next.messages];

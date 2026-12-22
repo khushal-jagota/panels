@@ -62,6 +62,16 @@ describe('one input moves one fate', () => {
   });
 });
 
+it('a refused first message stays with home\'s reason after home removes the conversation that it made', () => {
+  const first = message({ kind: 'accepted' });
+  const start = { messages: [{ ...first, request: { ...first.request!, conversation_id: null } }], settledIds: [] };
+  const afterReceipt = reduceSentMessages(start, { kind: 'receipts', receipts: [{ sender_message_id: 'm', fate: 'prompt_refused' }] });
+  const refused = reduceSentMessages(afterReceipt, { kind: 'owner_send', messageId: 'm', outcome: { message_id: 'm', conversation_id: 'c',
+    outcome: 'refused', refusal_reason: 'backend_did_not_start', reason: 'This conversation needs an agent. Install one in Settings, Backends.' } });
+  expect(refused.messages).toEqual([expect.objectContaining({ conversationId: null,
+    fate: { kind: 'refused', reason: 'Not delivered. This conversation needs an agent. Install one in Settings, Backends.' } })]);
+});
+
 describe('the server\'s held and pending lists', () => {
   const view = (messages: SentMessage[], heldPrompts: Partial<HeldPrompt>[], pending: Partial<PendingMessage>[] = [], settledIds: string[] = []) =>
     reduceSentMessages({ messages, settledIds }, { kind: 'view', conversationId: 'c', drawn: new Set(), shownInLenses: () => ['focus', 'team', 'full'],
