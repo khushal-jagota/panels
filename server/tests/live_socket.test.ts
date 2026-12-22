@@ -17,7 +17,6 @@ import { ChangeSignal } from '../core/changes/index.ts';
 import type { StreamCloseRecord } from '../core/http/live_streams/records.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
 import { create_manager } from '../managers/data.ts';
-import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
 import { LiveSubscriptions } from '../live_updates/registry.ts';
 import { install_live_socket } from '../live_updates/socket.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
