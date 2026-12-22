@@ -1,4 +1,3 @@
-/** Credential authority shares the database write door; audits follow committed transitions. */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { ReadSql, TransactionSql, WriteDoor } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -196,7 +195,6 @@ export function register_machine(
   return issue(tx, machine_id, null);
 }
 
-/** The server's own machine takes the home identity, so its Tickets keep their rows. */
 export function issue_home_machine_credential(
   tx: TransactionSql,
   platform: unknown,

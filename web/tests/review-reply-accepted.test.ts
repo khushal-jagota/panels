@@ -17,8 +17,6 @@ import { sentMessageLedgerFor } from '../src/lib/conversation/sentMessages/ledge
 // Reads of the queue and the record find no server here.
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); })); });
 
-// A reply that home holds for a busy agent is done at acceptance: the composer counts it as
-// sent, and the ledger keeps it as held for the conversation, not as a reply still going.
 it('ends a queued reply at acceptance and keeps it as held in the ledger', async () => {
   tabStorage();
   const composer = new ReviewReplyComposer({

@@ -7,7 +7,6 @@ import { resolveModelPicker } from "./modelPicker";
 import { type ConversationBackendKey } from "./wire";
 import { shownReadError } from '../connectionSign';
 
-/** Instance-local selection and persistence shared by Ticket setup and launch defaults. */
 export function createEmployeeConfigurationEditor(
   incoming: () => EmployeeConfigurationSnapshot,
   save: (next: EmployeeConfigurationSnapshot) => Promise<EmployeeConfigurationSnapshot>,

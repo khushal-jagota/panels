@@ -53,9 +53,8 @@ const notices_to = (db: Database, id: string) =>
       .map((row) => row.ticket_id),
   );
 
-// Distinct risks: an agent that stays reachable or loses its chat, reviews that fall to the User,
-// Tickets left without a holder, a Worker that runs on after its Ticket is gone, and a caller
-// below the Chief. No other test stops a Manager. One home runs the whole life of two Managers.
+// Risk: an agent stays reachable or loses its chat, its reviews fall to the User, or Tickets stay
+// without a holder.
 test('a Manager settles, archives, comes back and is deleted, and its work always has a holder', async () => {
   const f = setup();
   running = f;
@@ -68,7 +67,6 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   const orchard = manager(db, 'Orchard');
   const holder: Principal = { kind: 'manager', id: garden };
   const to_orchard = { kind: 'manager' as const, id: orchard };
-  /** The Manager reviews a proposal on this open Ticket. */
   const parked = (title: string) => {
     const ticket = edit(db, create(db, { title, manager_id: garden }), {
       ceiling: 'needs_what_changes',
@@ -110,7 +108,6 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
       expect.objectContaining({ name, last_at: due, next_at: null, result: 'skipped', reason }),
     );
 
-  // Only the owner and the Chief settle, archive and restore.
   const settle = (principal: Principal, settled: boolean, id = garden) =>
     db.write((tx) => set_manager_settled(tx, id, { settled, principal, clock }).settled);
   const archive = (principal: Principal, tickets_to: typeof CHIEF_TARGET | null) =>
@@ -164,7 +161,6 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     expect.objectContaining({ code: 'validation' }),
   );
 
-  // A refusal comes before the stop, so the Manager keeps working.
   const started = await say(holder, 'Water the beds.');
   expect(started.fate).toBeInstanceOf(PromptDeliveryStarted);
   const conversation = started.conversation_id!;
@@ -181,7 +177,6 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   queue('Archive');
   wake('Weed', once);
   wake('Daily', { daily: true });
-  // Archive stops it in the middle of a turn and hands over its open work.
   expect((await archive(CHIEF, CHIEF_TARGET)).moved_ticket_ids).toEqual([paths]);
   expect(await f.core.is_running(conversation)).toBe(false);
   expect(read(db, paths)).toMatchObject({
@@ -211,7 +206,6 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     ]);
   });
 
-  // Restore brings back the same chat. The Ticket that moved stays where it went.
   expect(db.read(settings)).toEqual([]);
   db.write((tx) => restore_manager(tx, garden, { principal: OWNER, now: due + 86400 }));
   skipped('Water', 'The Manager was settled.');
@@ -237,7 +231,6 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     delete_manager(f.core, db, id, f.database_path, { principal: OWNER, now: time, tickets });
   await expect(remove(garden, null)).rejects.toMatchObject({ code: 'validation' });
 
-  // Delete with a move: open and done Tickets go to the chosen Manager. Done work asks nothing.
   await expect(
     remove(garden, { kind: 'move', to: { kind: 'manager', id: garden } }),
   ).rejects.toThrow('another Manager');
@@ -266,7 +259,6 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     { id: freed, title: 'Mow' },
   ]);
 
-  // Delete with its Tickets: Workers stop, and sources go to The Boss.
   const { deleted_ticket_ids } = await remove(orchard, { kind: 'delete' });
   expect(deleted_ticket_ids.sort()).toEqual([...kept.map((row) => row.id), inside].sort());
   expect(await f.core.is_running(seeds_worker.conversation_id!)).toBe(false);
