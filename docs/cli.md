@@ -53,7 +53,7 @@ Use `panels machine models MACHINE_ID` to see the enabled models on that machine
 
 Use `--from owner` to filter by sender role. Dates use UTC. `--since` includes the given date and `--before` excludes it. Repeat the query, filters, and sort with the returned `--cursor` to continue. `--limit` defaults to 30 and accepts 1 through 100. Each result starts with the UTC timestamp and shows an excerpt with the matching words marked.
 
-Each result names the conversation and event sequence. For example, read sequence 25 with `panels api GET '/api/conversation/conversations/CONVERSATION_ID/events?before=26&limit=1' --json`. A busy response means another search is active. If a search reaches its eight-second limit, try a narrower date range.
+Each result names the conversation and event sequence. For example, read sequence 25 with `panels api GET '/api/conversation/conversations/CONVERSATION_ID/history?before=26&limit=1' --json`. A busy response means another search is active. If a search reaches its eight-second limit, try a narrower date range.
 
 **Plan reviews.** `ticket create` accepts a complete `stage_reviewers` plan instead of a ceiling. `ticket edit` changes the named stages. Each stage ID maps to the User, its direct supervisor or `null` for None. `ticket show` includes the plan. Its `ceiling` and `ceiling_holder` summarize the next review for older clients. Done means No further review.
 

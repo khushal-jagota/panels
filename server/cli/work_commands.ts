@@ -1308,7 +1308,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         v.after != null
           ? { after: v.after, limit: v.limit }
           : drop_none({ limit: v.limit, before: v.before });
-      const page = await send(inv, 'GET', `/api/conversation/conversations/${cid}/events`, {
+      const page = await send(inv, 'GET', `/api/conversation/conversations/${cid}/history`, {
         params: as_json ? params : { ...params, message_rows: 1 },
       });
       if (as_json)
