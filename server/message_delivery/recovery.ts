@@ -221,11 +221,6 @@ async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryR
       const safe = outcomes
         .map((item) => read_safe_backend_failure(item.result?.result?.error_message))
         .find((known) => known !== null);
-      const start_refused = outcomes.some(
-        (item) =>
-          item.result?.result?.error_type === 'BackendSpawnFailed' ||
-          item.result?.result?.reason === 'child_start_failed',
-      );
       return receipt(
         host,
         row,
@@ -234,7 +229,7 @@ async function recover_row(host: SqliteProcessConversationSystem, row: RecoveryR
           ? refused_row(
               message,
               message.requested_mode ?? 'queue',
-              safe && start_refused ? R.backend_did_not_start : R.write_to_backend_failed,
+              safe ? R.backend_did_not_start : R.write_to_backend_failed,
               safe?.sentence ?? null,
             )
           : uncertain_row(

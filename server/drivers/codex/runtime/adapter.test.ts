@@ -268,6 +268,7 @@ test.each([
       vendor_session_cursor: string | null,
       on_resume: (params: unknown) => Promise<unknown>,
       stderr = 'SENSITIVE_STDERR_MARKER excludeTurns',
+      stop = async () => {},
     ) => {
       const calls: [string, unknown][] = [];
       const report = vi.fn(async () => {});
@@ -275,7 +276,7 @@ test.each([
         is_alive: true,
         end_reason: null,
         async start() {},
-        async stop() {},
+        stop,
         async request(req_method, params) {
           calls.push([req_method, params]);
           if (req_method === 'thread/resume') return on_resume(params);
@@ -343,9 +344,16 @@ test.each([
     }
     // Startup overflow routes to BackendSpawnFailed with fixed safe reason and zero stderr leakage.
     {
-      const r = await run_resume('saved-thread', async () => {
-        throw new CodexOutputLineLimitExceeded({ request_may_have_been_written: true });
-      });
+      const r = await run_resume(
+        'saved-thread',
+        async () => {
+          throw new CodexOutputLineLimitExceeded({ request_may_have_been_written: true });
+        },
+        undefined,
+        async () => {
+          throw new Error('Worker cleanup remains unproven');
+        },
+      );
       const err = await r.start().catch((e) => e);
       expect(err).toBeInstanceOf(B.BackendSpawnFailed);
       expect(err.message).toBe(OUTPUT_LINE_LIMIT_REASON);
@@ -581,6 +589,14 @@ test('a prompt to a child that ended while idle asks for a new child', async () 
     expect(refusal).toMatchObject({
       failed_child_recovery: true,
       message: expect.stringContaining('synthetic exit'),
+    });
+    Object.assign(state.client, {
+      end_reason: OUTPUT_LINE_LIMIT_REASON,
+      ended_by_output_line_limit: true,
+    });
+    await expect(state.prompt()).rejects.toMatchObject({
+      constructor: B.NeedsRebind,
+      message: OUTPUT_LINE_LIMIT_REASON,
     });
     expect(begin).not.toHaveBeenCalled();
   } finally {

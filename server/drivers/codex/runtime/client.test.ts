@@ -266,13 +266,20 @@ test('write error rejects pending and suspended writes immediately and leaves la
     }
   }
 
-  // Immediate exit on overflow preserves the fixed overflow reason and cleans up once.
+  // An exit during an overflow keeps the fixed reason and a complete earlier line. A failed cleanup
+  // keeps the reason too, and a later stop tries it again.
   {
-    const { client: c, wire: w, ended: e } = await start();
+    const { client: c, wire: w, notifications: n, ended: e } = await start();
+    w.owned.stop.mockRejectedValueOnce(new Error('cleanup failed'));
     try {
       const pending = c.request('exit-case', {}, { timeout_seconds: 60 });
       await new Promise<void>((resolve) => setImmediate(resolve));
-      w.child.stdout.write(Buffer.alloc(CHILD_OUTPUT_LINE_LIMIT_BYTES + 1, 0x78));
+      const complete = Buffer.from(
+        '{"method":"item/agentMessage/delta","params":{"threadId":"t","turnId":"u","itemId":"m","delta":"kept"}}\n',
+      );
+      w.child.stdout.write(
+        Buffer.concat([complete, Buffer.alloc(CHILD_OUTPUT_LINE_LIMIT_BYTES + 1, 0x78)]),
+      );
       w.finish();
       w.child.stderr.end();
       await expect(pending).rejects.toMatchObject({
@@ -280,8 +287,11 @@ test('write error rejects pending and suspended writes immediately and leaves la
         request_may_have_been_written: true,
       });
       await vi.waitFor(() => expect(e).toEqual(['ended']));
+      expect(n).toHaveLength(1);
       expect(w.owned.stop).toHaveBeenCalledTimes(1);
       expect(c.end_reason).toBe(OUTPUT_LINE_LIMIT_REASON);
+      await c.stop();
+      expect(w.owned.stop).toHaveBeenCalledTimes(2);
     } finally {
       await c.stop();
     }

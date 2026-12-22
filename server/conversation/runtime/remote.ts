@@ -495,7 +495,7 @@ function resume_pending_admission(
                   ? error.message
                   : null,
             )?.sentence ?? null;
-          if (error instanceof BackendSpawnFailed && safe_event_detail !== null)
+          if (refused && safe_event_detail !== null)
             refusal_reason = PromptDeliveryRefusalReason.backend_did_not_start;
           const detail =
             safe_event_detail ??

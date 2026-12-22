@@ -46,6 +46,7 @@ import { selection_change_from_wire } from '../logic/run_choice.ts';
 import type { BackendSelection } from '../../drivers/core/selection.ts';
 import { prefix_message_content_text, text_message_content } from '../message_content.ts';
 import { error_text, log_backend_failure } from '../backends/failure_summary.ts';
+import { read_safe_backend_failure } from '../backends/safe_failures.ts';
 import { recorded_failure_detail } from '../logic/backend_events.ts';
 import type { MessageContent } from '../message_content.ts';
 import type { DeliveryAttempt, DeliveryServices, Message, ReservedTurn } from './contracts.ts';
@@ -604,6 +605,13 @@ export async function deliver_prompt(
       )
         replacement = state.child;
       if (replacement !== null) host.discard_child(state, replacement);
+      if (next instanceof NeedsRebind && read_safe_backend_failure(next.message) !== null)
+        return backend_refusal(
+          state,
+          unwritten_refusal_reason(next),
+          next,
+          error.failed_child_recovery,
+        );
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -627,6 +635,12 @@ export async function deliver_prompt(
       }
     }
   }
+}
+/** A fixed cause ended the agent before the prompt. A Worker step then stops, and does not start again. */
+export function unwritten_refusal_reason(error: Error) {
+  return read_safe_backend_failure(error.message) === null
+    ? R.write_to_backend_failed
+    : R.backend_did_not_start;
 }
 /** A backend refusal keeps the backend's own text, redacted, as its detail, and is logged once here. */
 function backend_refusal(
@@ -656,7 +670,7 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
   }
   // A direct send's caller decides whether to record this refusal. The log keeps its text.
   if (error instanceof PromptWriteRefused)
-    return backend_refusal(state, R.write_to_backend_failed, error, false);
+    return backend_refusal(state, unwritten_refusal_reason(error), error, false);
   if (error instanceof BackendPromptRejected)
     return backend_refusal(state, R.backend_rejected_prompt, error, true);
   if (error instanceof SessionContinuityFailed)

@@ -814,7 +814,7 @@ export class CodexAppServerClient {
     const current = () =>
       this.process === owned && this.incarnation === incarnation && !this.stopping;
     const task = this.dispatch.then(async () => {
-      if (!current() || this.wire_failure_is_line_limit || !line.trim()) return;
+      if (!current() || !line.trim()) return;
       let message: unknown;
       try {
         message = parse_numeric_json(line);

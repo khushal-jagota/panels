@@ -51,6 +51,7 @@ import {
 import {
   OUTPUT_LINE_LIMIT_REASON,
   RESUME_OPTION_UNSUPPORTED_REASON,
+  read_safe_backend_failure,
 } from '../../../conversation/backends/safe_failures.ts';
 import { child_environment } from './environment.ts';
 import { BackendCliIncompatible } from '../../../conversation/backends/cli_compatibility.ts';
@@ -398,7 +399,12 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       options.notice?.delivered();
     } catch (error) {
       await this.coordinator.close();
-      await this.client.stop();
+      try {
+        await this.client.stop();
+      } catch (cleanup) {
+        // The caller stops a failed child again, so a fixed cause outranks this cleanup failure.
+        if (read_safe_backend_failure(text(error)) === null) throw cleanup;
+      }
       throw error;
     }
   }
@@ -415,9 +421,12 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     if (!this.client.is_alive) {
       // The client keeps only its failure text, so there is no error to pass as the cause.
       const reason = this.client.end_reason ?? 'the codex process ended';
-      throw new B.NeedsRebind(`this child's wire has already failed: ${reason}`, {
-        failed_child_recovery: true,
-      });
+      throw new B.NeedsRebind(
+        this.client.ended_by_output_line_limit
+          ? OUTPUT_LINE_LIMIT_REASON
+          : `this child's wire has already failed: ${reason}`,
+        { failed_child_recovery: true },
+      );
     }
     let thread_id: string;
     try {
