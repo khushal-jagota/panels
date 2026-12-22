@@ -20,6 +20,7 @@
   import {
     BackendSignInSheet,
     type SheetAction,
+    type SheetMachine,
     type SheetPorts,
     type SheetState,
     type SheetStep
@@ -79,9 +80,14 @@
   }
 
   function start(): void {
+    run(choices.filter(choice => ticked[choice.machineId])
+      .map(({ machineId, name, snapshot }) => ({ machineId, name, install: !snapshot.installed })));
+  }
+  /** The machines whose install failed. A person can try them again without the others. */
+  const notInstalled = $derived(progress?.finished ? progress.steps.filter(step => step.installFailed) : []);
+
+  function run(machines: SheetMachine[]): void {
     if (backend === null) return;
-    const machines = choices.filter(choice => ticked[choice.machineId])
-      .map(({ machineId, name }) => ({ machineId, name }));
     sheet = new BackendSignInSheet(backend.key, backend.label, action, machines, ports, next => { progress = next; });
     progress = sheet.current();
     void sheet.run();
@@ -114,10 +120,13 @@
 
   const title = $derived(backend === null ? "" : action === "sign_in" ? `Sign in to ${backend.label}`
     : action === "sign_out" ? `Sign out of ${backend.label}` : `Sign in to ${backend.label} with another account`);
+  const installs = $derived(action === "sign_in" && choices.some(choice => !choice.snapshot.installed));
   const anyTicked = $derived(choices.some(choice => ticked[choice.machineId]));
 
   function stepLine(step: SheetStep): string {
     if (step.status === "queued") return "Waiting";
+    if (step.status === "installing")
+      return "Installing… This can take a few minutes. You can close this. The install goes on, and you sign in later.";
     if (step.status === "signing_out") return "Signing out…";
     if (step.status === "signing_in") return "Signing in";
     return step.detail ?? (step.status === "done" ? "Done." : "Did not finish.");
@@ -142,8 +151,8 @@
     <p>
       {action === "sign_out" ? "Signs out on each ticked machine."
         : action === "switch" ? "Signs out, then signs in again on each ticked machine. Choose the new account on the sign-in page."
-        : choices.length === 1 ? `Signs in on ${choices[0]!.name}.`
-        : "Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn."}
+        : choices.length === 1 ? `${installs ? `Installs ${backend?.label} and signs in` : "Signs in"} on ${choices[0]!.name}.`
+        : `Each machine keeps its own login, so Regular Staff signs in on each ticked machine in turn.${installs ? ` Where ${backend?.label} is missing, it installs it first.` : ""}`}
     </p>
     <ul class="machines">
       {#each choices as choice (choice.machineId)}
@@ -152,7 +161,8 @@
             <input type="checkbox" bind:checked={ticked[choice.machineId]} disabled={!choice.available}
               data-backend-sign-in-machine={choice.machineId} />
             <span>{choice.name}</span>
-            {#if !choice.available}<small>away</small>{/if}
+            {#if !choice.available}<small>away</small>
+            {:else if !choice.snapshot.installed}<small>not installed</small>{/if}
           </label>
         </li>
       {/each}
@@ -180,9 +190,13 @@
       {/each}
     </ol>
     <div class="settings-actions">
-      <Button variant={progress.finished ? "primary" : "secondary"} onclick={close} data-backend-sign-in-sheet-close>
-        {progress.finished ? "Done" : "Close"}
+      <Button variant={progress.finished && notInstalled.length === 0 ? "primary" : "secondary"} onclick={close} data-backend-sign-in-sheet-close>
+        {progress.finished && notInstalled.length === 0 ? "Done" : "Close"}
       </Button>
+      {#if notInstalled.length > 0}
+        <Button variant="primary" onclick={() => run(notInstalled.map(({ machineId, name }) => ({ machineId, name, install: true })))}
+          data-backend-install-again>Try again</Button>
+      {/if}
     </div>
   {/if}
 </SettingsSheet>

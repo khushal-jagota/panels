@@ -5,6 +5,7 @@ import type { JsonNumber } from '../../core/http/numeric_json.ts';
 import type { Database } from '../../core/database/contracts.ts';
 import type { BackendStateStore } from '../backend_state.ts';
 import type { DriverManifest } from '../../drivers/core/manifest.ts';
+import type { AccountInstall } from '../../drivers/core/account_install.ts';
 import type { BackendCommandOptions } from './commands.ts';
 import type { BackendUsageResult } from '../backend_usage/contracts.ts';
 import type { RemoteCatalogSource } from '../model_resolution/contracts.ts';
@@ -32,7 +33,8 @@ export interface BackendModel {
 // Local execution details never enter the JSON card, mailbox or HTTP result.
 export const local_action = Symbol('local backend update');
 export interface BackendUpdateAdvisory {
-  readonly [local_action]?: { beside: true } | { pkg: string } | { command: readonly string[] };
+  readonly [local_action]?:
+    { beside: true } | { source: AccountInstall } | { command: readonly string[] };
   readonly install_method: BackendInstallMethod;
   readonly update_command: readonly string[] | null;
   readonly latest_version: string | null;
@@ -72,7 +74,7 @@ export interface CommandOutcome {
 }
 export interface ProbeCommandOptions extends Pick<
   BackendCommandOptions,
-  'timeout_seconds' | 'signal'
+  'timeout_seconds' | 'signal' | 'environment_overrides'
 > {
   readonly home?: DriverManifest['home'];
 }
@@ -80,10 +82,20 @@ export interface BackendProbeEnvironment {
   site_updater?(path: string): readonly string[] | undefined;
   install_bundled?(
     name: string,
-    pkg: string,
-    previous: Pick<BackendSnapshot, 'executable_path' | 'version'>,
+    source: AccountInstall,
+    /** Null: a first install. */
+    previous: Pick<BackendSnapshot, 'executable_path' | 'version'> | null,
     options: ProbeCommandOptions,
   ): Promise<CommandOutcome>;
+  /** The npm to run, with its arguments: the machine's own, or the engine's private one when the
+   * machine has none or `private` asks for it. */
+  npm_command?(options: {
+    readonly private: boolean;
+    readonly signal?: AbortSignal;
+  }): Promise<readonly string[]>;
+  /** The setting that names this command, when it names a missing file or another program. */
+  broken_override?(executable_name: string): string | null;
+  remove_install_leftovers?(): Promise<void>;
   shutdown?(): Promise<void>;
   executable_path(executable_name: string): string | null;
   real_path(path: string): string;
@@ -110,6 +122,17 @@ export interface BackendSnapshotSource {
 export interface BackendSnapshotServiceContract extends BackendSnapshotSource {
   snapshots(options?: SnapshotOptions): Promise<readonly BackendSnapshot[]>;
   update_backend(
+    backend_key: BackendInstanceId,
+    options?: { signal?: AbortSignal },
+  ): Promise<BackendUpdateResult>;
+}
+/** Machine code only: the home asks a machine for it and never installs by itself. */
+export interface BackendInstaller {
+  /**
+   * Installs the agent in the machine account when the machine has none. It asks for nothing but
+   * the agent, so an update can start it too. The caller decides who may ask.
+   */
+  install_backend(
     backend_key: BackendInstanceId,
     options?: { signal?: AbortSignal },
   ): Promise<BackendUpdateResult>;
@@ -150,6 +173,8 @@ export interface BackendCardSource {
   /** Machine mode runs this executable's `--version` before reusing a kept card. */
   readonly executable_name: string;
   readonly home?: DriverManifest['home'];
+  /** How the engine installs this agent. Absent: it cannot. */
+  readonly account_install?: AccountInstall;
   readonly status: DriverStatus;
 }
 export interface BackendSnapshotServiceOptions {

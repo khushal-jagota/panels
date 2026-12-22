@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
   import type { SheetAction, SheetPorts } from "../../lib/conversation/backendSignInSheet";
   import LinkedText from "../LinkedText.svelte";
@@ -16,7 +17,7 @@
   import { backendStatus } from "../../lib/settings/statusText";
   import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
-  import { backendCanBeSignedIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
+  import { backendCanBeInstalled, backendCanBeSignedIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { backendLabel, driverFor } from "../../lib/drivers/presentation";
@@ -86,8 +87,9 @@
   function sheetChoices(key: ConversationBackendKey, action: SheetAction): SheetChoice[] {
     return machineCards.flatMap(({ machine, cards }) => {
       const snapshot = cards.find(card => card.backend_key === key);
-      if (!snapshot?.installed) return [];
-      if (action !== "sign_out" && !backendCanBeSignedIn(snapshot)) return [];
+      if (snapshot === undefined) return [];
+      if (!snapshot.installed && !(action === "sign_in" && backendCanBeInstalled(snapshot))) return [];
+      if (snapshot.installed && action !== "sign_out" && !backendCanBeSignedIn(snapshot)) return [];
       return [{ machineId: machine.machine_id, name: machine.name, available: machine.available, snapshot }];
     });
   }
@@ -95,6 +97,8 @@
     return drivers.data?.drivers.find(driver => driver.driver_kind === key)?.signs_out === true;
   }
   function openSheet(backend: { key: ConversationBackendKey; label: string }, action: SheetAction, tick?: ReadonlySet<string>): void {
+    // A new try starts here. What the last one said is over.
+    if (results[backend.key]?.outcome === "failed") delete results[backend.key];
     sheet.open(backend, action, sheetChoices(backend.key, action), tick);
   }
   function loginLine(key: ConversationBackendKey): string | null {
@@ -102,29 +106,49 @@
       name: machine.name, available: machine.available, snapshot: cards.find(card => card.backend_key === key)
     })));
   }
-  const MENU_LABELS = { switch: "Sign in with another account", sign_out: "Sign out", sign_in_again: "Sign in again" } as const;
+  const MENU_LABELS = { switch: "Sign in with another account", sign_out: "Sign out", sign_in_again: "Sign in again", sign_in_elsewhere: "Sign in on another machine" } as const;
   /** The row's sign-in actions: Sign in where it is needed, and a quiet menu for the rest. */
-  function rowActions(backend: { key: ConversationBackendKey; label: string }): { signIn: Set<string>; menu: PageMenuEntry[] } {
+  function rowActions(backend: { key: ConversationBackendKey; label: string }): { signIn: Set<string>; nowhere: boolean; menu: PageMenuEntry[] } {
     const actions = rowSignInActions(sheetChoices(backend.key, "sign_in"), signsOut(backend.key));
+    const nowhere = actions.signIn.size > 0 && actions.signIn === actions.missing;
     return {
-      signIn: actions.signIn,
+      // An agent that no machine has goes on the machine chosen above. The others stay one tick away.
+      signIn: nowhere && actions.signIn.has(machineId) ? new Set([machineId]) : actions.signIn,
+      nowhere,
       menu: actions.menu.map(item => ({
         id: item, label: MENU_LABELS[item],
-        run: () => item === "sign_in_again" ? openSheet(backend, "sign_in", actions.signedIn) : openSheet(backend, item)
+        run: () => item === "sign_in_again" ? openSheet(backend, "sign_in", actions.signedIn)
+          : item === "sign_in_elsewhere" ? openSheet(backend, "sign_in", actions.missing) : openSheet(backend, item)
       }))
     };
   }
   /** When some row has a "…" menu, rows without one keep its place, so the Sign in buttons line up. */
   const anyRowMenu = $derived(backends.some(backend => rowActions(backend).menu.length > 0));
 
+  /** A plain read does not ask the machine why an install failed. Until one does, the row keeps
+   *  what it knows, so it does not change back and forth. */
+  function withKnownFailures(cards: BackendSnapshot[]): BackendSnapshot[] {
+    const known = new Map(snapshots.map(card => [card.backend_key, card.install_failure]));
+    return cards.map(card => card.installed || card.install_failure !== undefined
+      ? card : { ...card, install_failure: known.get(card.backend_key) });
+  }
+  function show(cards: BackendSnapshot[]): void {
+    const missing = new Set(snapshots.filter(card => !card.installed).map(card => card.backend_key));
+    // The agent is there now, so what the row said about its install is over.
+    for (const card of cards)
+      if (card.installed && missing.has(card.backend_key) && results[card.backend_key]?.outcome === "failed")
+        delete results[card.backend_key];
+    snapshots = withKnownFailures(cards);
+  }
+
   async function refresh() {
     refreshing = true;
     refreshError = null;
     try {
-      const result = await loadBackendPageSnapshots(value => { snapshots = value; },
+      const result = await loadBackendPageSnapshots(show,
         () => readBackends(false, machineId), () => readBackends(true, machineId));
       if (result.snapshots) {
-        snapshots = result.snapshots;
+        show(result.snapshots);
         for (const card of snapshots) {
           if (card.pending_update?.outcome === "queued" && !updating[card.backend_key])
             follow(card.backend_key, card.pending_update);
@@ -194,6 +218,14 @@
     }
   }
 
+  let copiedCommand = $state<string | null>(null);
+  async function copyCommand(command: string): Promise<void> {
+    await navigator.clipboard.writeText(command).then(() => {
+      copiedCommand = command;
+      setTimeout(() => (copiedCommand = null), COPIED_MARK_MS);
+    }, () => {});
+  }
+
   onMount(() => {
     void refresh();
     return () => {
@@ -224,17 +256,34 @@
     <SettingsSection first>
       {#each backends as backend (backend.key)}
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}
-        {@const result = updating[backend.key] ? undefined : results[backend.key]}
+        <!-- The machine's own reason is the newest one about an install. What this page saw is older. -->
+        {@const machineSaysWhy = snapshot?.installed === false && !!snapshot.install_failure}
+        {@const result = updating[backend.key] || machineSaysWhy ? undefined : results[backend.key]}
         {@const failed = result?.outcome === "failed"}
         {@const pending = results[backend.key]?.outcome === "queued" ? results[backend.key] : undefined}
-        {@const { signIn: needs, menu } = rowActions(backend)}
+        {@const { signIn: needs, nowhere, menu } = rowActions(backend)}
         {@const icon = driverFor(backend.key, drivers.data?.drivers)?.icon}
         <SettingsRow label={backend.label} rowId={`backends:${backend.key}`}
-          error={failed ? `${backend.label} update failed on ${machineName}. ${result.detail}` : null}>
+          error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${result.detail}` : null}>
           {#snippet lead()}{#if icon}<img class="backend-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}{/snippet}
           {#snippet description()}
             {@const logins = loginLine(backend.key)}
             <div><LinkedText text={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} standalone /></div>
+            {#if snapshot?.installed === false && !updating[backend.key]}
+              {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
+              {#if snapshot.install_failure}<div data-backend-install-failure={backend.key}>The last install failed. {snapshot.install_failure}</div>{/if}
+              {#if note}
+                {@const parts = note.split("`")}
+                <div class="backend-note" data-backend-manual-install={backend.key}>
+                  {#each parts as part, index}{#if index % 2 === 0}{part}{:else}<code>{part}</code>{/if}{/each}
+                  {#each parts.filter((part, index) => index % 2 === 1 && part.includes(" ")) as command}
+                    <Button variant="ghost" onclick={() => void copyCommand(command)} aria-label={`Copy the install command of ${backend.label}`}>
+                      {copiedCommand === command ? "Copied" : "Copy"}
+                    </Button>
+                  {/each}
+                </div>
+              {/if}
+            {/if}
             {#if logins}<div data-backend-logins={backend.key}>{logins}</div>{/if}
             {#if snapshot?.refresh_failure && !refreshing}
               <div role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</div>
@@ -249,11 +298,11 @@
                 aria-label={`Cancel ${backend.label} update on ${machineName}`}>Cancel update</Button>
             {:else if offersUpdate(snapshot) || updating[backend.key]}
               <Button disabled={!machine?.available || !!updating[backend.key] || refreshing} aria-busy={!!updating[backend.key]} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
-                {updating[backend.key] ? "Updating…" : "Update"}
+                {!updating[backend.key] ? "Update" : snapshot?.installed === false ? "Installing…" : "Updating…"}
               </Button>
             {/if}
-            {#if needs.size > 0}
-              <Button variant="primary" onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>Sign in</Button>
+            {#if needs.size > 0 && !(nowhere && updating[backend.key])}
+              <Button variant={nowhere ? "secondary" : "primary"} onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>{nowhere && snapshot?.install_failure ? "Try again" : "Sign in"}</Button>
             {/if}
           {/snippet}
           {#snippet control()}
@@ -276,6 +325,7 @@
 <style>
   .backend-refresh-error { margin-bottom:var(--page-block-gap); }
   .backend-mark { display:block; width:18px; height:18px; }
+  .backend-note code { font-family:var(--font-mono); overflow-wrap:anywhere; color:var(--tone-secondary); }
   .settings-menu-slot { width:var(--button-height); }
   @media (pointer: coarse) { .settings-menu-slot { width:40px; } }
   .backend-output summary { width:max-content; cursor:pointer; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }

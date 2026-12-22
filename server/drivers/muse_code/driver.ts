@@ -20,6 +20,13 @@ export const muse_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_MUSE_EXECUTABLE', 'MUSE_AUTH_PATH'],
     reserved_environment_prefixes: ['MUSE_'],
+    account_install: {
+      kind: 'script',
+      address: 'https://dev.meta.ai/install.sh',
+      environment: { MUSE_NO_MODIFY_PATH: '1' },
+      program: '.local/bin/muse',
+      needs: ['curl'],
+    },
     status_recipe: {
       executable_name: 'muse',
       missing_binary_diagnosis:
