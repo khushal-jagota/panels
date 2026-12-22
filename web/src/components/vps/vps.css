@@ -36,7 +36,12 @@
 [data-screen="vps"] .trend-legend span { display:flex; align-items:center; gap:var(--space-1); }
 [data-screen="vps"] .trend-legend i { width:var(--space-3); border-top:var(--border-strong) solid var(--vps-line); }
 [data-screen="vps"] .trend-legend i.secondary { border-top-style:dashed; border-color:var(--chart-reference); }
-[data-screen="vps"] .trend-loading { height:calc(var(--space-7) + var(--space-5)); margin:0 var(--page-card-pad) var(--space-3); }
+/* A waiting card has the height of a loaded one: its text lines, then the plot with room for the times, and for the legend of a card that has one. */
+[data-screen="vps"] .trend-loading { height:calc(var(--space-7) + var(--space-5)); margin:0 var(--page-card-pad) calc(var(--space-3) + var(--space-1) + var(--chart-axis-size)); }
+[data-screen="vps"] :is([data-vps-metric="io"],[data-vps-metric="network"]) .trend-loading { margin-bottom:calc(var(--space-3) + 2 * (var(--space-1) + var(--chart-axis-size))); }
+[data-screen="vps"] :is(.instrument-name,.instrument-value,.waiting):has(> .vps-block) { display:flex; align-items:center; min-height:1.55em; }
+[data-screen="vps"] .instrument-name:has(> .vps-block) { min-height:1.5em; }
+[data-screen="vps"] .instrument-value:has(> .vps-block) { min-height:1.2em; }
 [data-screen="vps"] .section-heading { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); min-height:var(--button-height); margin:var(--page-block-gap) 0 var(--space-1); color:var(--tone-primary); font-size:var(--type-page-section); font-weight:var(--weight-page-section); }
 [data-screen="vps"] .section-heading-count { color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
 [data-screen="vps"] .rows { min-width:0; overflow:clip; background:var(--page-card-fill); border-radius:var(--page-card-radius); }
