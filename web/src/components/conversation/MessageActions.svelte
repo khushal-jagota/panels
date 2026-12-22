@@ -147,7 +147,7 @@
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .message-action:hover { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .message-action:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .message-action:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: var(--cv-focus-offset); }
   .message-action-glyph {
     flex: none;

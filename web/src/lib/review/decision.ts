@@ -1,5 +1,6 @@
 import { writable } from "svelte/store";
 import { fetchJson, PlannerFetchError } from "../api";
+import { approvalWords } from "../../../../server/tickets/logic/status_presentation";
 import { refreshScreen } from "../resourceVersions/refresh";
 import { readReviewDraft, saveReviewDraft } from "./messages";
 import type { SentMessagePiece } from "../conversation/wire";
@@ -146,7 +147,7 @@ async function resolve(identity: string, saved: SavedDecision): Promise<Decision
   }
   if (receipt?.outcome === "refused") {
     refusal = new DecisionRefusedError(
-      `${saved.command.decision === "approve" ? "Approval" : "Send back"} did not apply: ${receipt.error!.message}`,
+      `${saved.command.decision === "approve" ? approvalWords(!saved.command.next_holder).noun : "Send back"} did not apply: ${receipt.error!.message}`,
       receipt.error!.code, { detail: receipt.error!.detail });
   }
   forget(identity);
