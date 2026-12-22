@@ -45,6 +45,8 @@ struct SheetForm<Content: View>: View {
     var canConfirm = true
     var cancelTitle = "Cancel"
     var hasUnsavedChanges = false
+    /// False when the content shows the reason itself, beside its own button.
+    var showsError = true
     @State private var confirmDiscard = false
     let action: SheetAction
     var confirm: () -> Void = {}
@@ -54,7 +56,7 @@ struct SheetForm<Content: View>: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let error = action.error {
+                if showsError, let error = action.error {
                     Section { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error).accessibilityIdentifier("sheet-error") }
                 }
                 content

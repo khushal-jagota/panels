@@ -9,6 +9,7 @@ struct LaunchModelSheet: View {
     @State private var action = SheetAction()
     @State private var read = ModelListRead()
     @State private var picks = ModelChoice()
+    /// The home's own list for each owner, as on the web.
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(machineID: nil) }
 
     init(_ owner: LaunchModelOwner, saved: EmployeeConfiguration) {
@@ -21,8 +22,8 @@ struct LaunchModelSheet: View {
     }
 
     var body: some View {
-        SheetForm(title: "Model", action: action) {
-            ModelChoiceSections(catalog: catalog, read: read, picks: $picks, use: use)
+        SheetForm(title: "Model", showsError: false, action: action) {
+            ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saveError: action.error, use: use)
         }
         .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, start: start))
         // The open setup belongs to the home that it came from.
