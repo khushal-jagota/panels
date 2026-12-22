@@ -410,7 +410,7 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
       ['update-ref', '--stdin'],
       advertised.map((ref) => `create ${ref} ${revision}\n`).join(''),
     );
-    // Risk: A batch must retain tag peeling and reject unavailable or non-commit objects.
+    // A batch must retain tag peeling and reject unavailable or non-commit objects.
     await command(checkout, ['tag', '-a', 'release-proof', '-m', 'Published tag']);
     const blob = await command(checkout, ['rev-parse', 'HEAD:tracked.txt']);
     await command(checkout, ['tag', 'blob-proof', blob]);

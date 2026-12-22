@@ -3323,6 +3323,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
 /* One quiet fill marks the open item, on the row's own box with the row's own radius. Nothing else
    is lit: the Manager you are inside has no mark of its own (owner). A row under the pointer is a
    key (the end of this file). */
+/* Khushal chose that only the open item is lit. The Manager that you are inside has no mark of
+ * its own. */
 .rail-wash { position:absolute; pointer-events:none; z-index:0; border-radius:var(--radius-md); }
 .rail-wash[hidden] { display:none; }
 .rail-wash--item { background:var(--wash-selected); }
