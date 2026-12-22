@@ -28,7 +28,6 @@ type InlineProps = {
   focusToken?: number; center?: boolean; control: React.Ref<InlineControl>; recovery?: RequestReceipt<ManualWriteCommand>; onEdit(): void;
 };
 
-/** Native input stays over the exact approved rolling counter. Drafts never become accepted values. */
 function InlineValue({ value, state, label, suffix = '', decimals = 0, onSave, onCancel, pending, blocked, cumulative, focusToken = 0, center = false, control, recovery, onEdit }: InlineProps) {
   const format = (number: number | undefined) => number == null ? '' : String(number);
   const recovered = recovery?.command.operation === 'replace' ? recovery : undefined;
@@ -80,7 +79,6 @@ function InlineValue({ value, state, label, suffix = '', decimals = 0, onSave, o
   const precision = Math.max(decimals, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent));
   const fractionDigits = Math.min(20, precision);
   const displayText = value == null ? '—' : precision > 20 ? String(value) : new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: fractionDigits }).format(value);
-  // Extremely small values retain their exact native-input text instead of a rounded zero.
   const showCounter = value != null && precision <= 20 && !focused && !error && draft === format(value);
   return <div data-counter-visible={showCounter || undefined} className={'inline-value' + (center ? ' centered' : '')} data-large={draft.length > 5 || undefined}>
     <div className="number-row"><span className="number-shell">
@@ -252,7 +250,6 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
     : current === currentTarget ? 'Target reached' : block.direction === 'atmost' ? comparison : `${numberText(current - currentTarget)} beyond target`;
   const inspectionIndex = inspectedDate === null ? -1 : dates.indexOf(inspectedDate);
   const inspectionValue = readings[inspectionIndex], inspectionTarget = targets[inspectionIndex];
-  // The switch stands in the title row, as on every chart, or under the chart on a phone.
   const rangeBelow = usePhoneLayout();
   const range = block.ranges?.length ? <Range choices={block.ranges.map(item => [item.id, item.label])} value={preferences.range} onChange={range => { void runAction(async () => {
     if (!await control.current?.prepare() || retryRequest.current) return;

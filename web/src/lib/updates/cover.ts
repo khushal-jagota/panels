@@ -6,11 +6,8 @@ import type { UpdateAttemptView, UpdateStatus } from "./contracts";
 import { updateReady, updateWords, type UpdateSuccess } from "./logic/presentation";
 import type { UpdatePauseReason } from "./writePause";
 
-/** What an update is doing now. The server names its own steps, the Mac app adds its two, and
- * `waiting` covers a reopen or a lost connection before the server answers. */
 export type UpdateStep = ServerUpdateStep | "machines" | "mac" | "waiting";
 
-/** The words under the headline while an update runs. */
 export const UPDATE_STEP_WORDS: Record<UpdateStep, string> = {
   backup: "Saving a backup",
   pausing: "Pausing work",
@@ -20,10 +17,7 @@ export const UPDATE_STEP_WORDS: Record<UpdateStep, string> = {
   waiting: "Waiting for the server",
 };
 
-/** The take-over. `step` and `startedAt` draw the running line. Without a step, `detail` is the
- * line: the version when done, the reason when it failed. */
 export type UpdateCoverView = {
-  /** Only the Mac app can confirm completion before this page reads status. */
   desktopDone?: boolean;
   phase: "updating" | "late" | "done" | "failed" | "settled";
   title: string;
@@ -38,11 +32,8 @@ export type UpdateCoverView = {
 type Progress = {
   deadlineAt: string | null;
   view: UpdateCoverView;
-  /** When the owner pressed Update, so a reload keeps counting from the press. */
   startedAt?: number | null;
-  /** The last step the server named, so a lost connection can say what it is waiting for. */
   step?: UpdateStep | null;
-  /** When the take-over first said Updated. It holds that for `UPDATE_DONE_HOLD_MS`. */
   doneAt?: number | null;
 };
 export type UpdateSession = {
@@ -65,11 +56,10 @@ export function readUpdateSession(): UpdateSession {
 
 export function saveUpdateSession(value: UpdateSession): void {
   try { sessionStorage.setItem(sessionKey(), JSON.stringify(value)); }
-  catch { /* The mounted app can still follow the update. */ }
+  catch {}
 }
 
-/** The Mac app reopens a finished update on its screens with `?updated=<Mac app version>`. The
- * page starts on the done take-over, and the address loses the mark so a reload does not repeat it. */
+/** The Mac app reopens a finished update with the query parameter updated set to its version. */
 export function takeDesktopUpdateDone(now: number): void {
   const url = new URL(location.href);
   const version = url.searchParams.get("updated");
@@ -91,7 +81,6 @@ export function startingUpdateProgress(session: UpdateSession, now: number): Pro
   return { ...progress, view: { phase: "updating", ...updateWords(undefined).updating, step: "waiting" } };
 }
 
-/** While the server is down, a step it named before the restart says what is happening. */
 export function stepWhileAway(last: UpdateStep | null | undefined): UpdateStep {
   return last === "pausing" || last === "restarting" ? "restarting" : "waiting";
 }
@@ -107,7 +96,6 @@ export function updateCoverView({
   behind: boolean;
   session: UpdateSession;
   now: number;
-  /** When this device pressed, on its own clock. */
   pressedAt?: number | null;
 }): UpdateCoverView | null {
   if (pause === "move") return null;
@@ -147,8 +135,6 @@ export function updateCoverView({
   const named = running && !reconnecting ? attempt.step ?? null : null;
   const step = named ?? (reconnecting || !status || progress?.step === "pausing" || progress?.step === "restarting"
     ? stepWhileAway(progress?.step) : progress?.step ?? null);
-  // The time counts on this device's clock: from the press here, or from the server's start,
-  // corrected by how far the server's clock is from this one.
   const serverStart = Date.parse((running ? attempt.started_at : null) ?? accepted?.started_at ?? "");
   const startedAt = progress?.startedAt ?? pressedAt ??
     (Number.isFinite(serverStart) ? onDeviceClock(serverStart) : now);

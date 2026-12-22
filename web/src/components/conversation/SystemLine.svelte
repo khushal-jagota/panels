@@ -1,15 +1,5 @@
 <script lang="ts">
   import { visibleSpinner } from "../../lib/visibleSpinner";
-  /** The conversation's one system line (owner's review, B3): every line that says what
-   *  happened rather than what anybody said. "Worked for …", "Working for 2m 14s", "Stopped
-   *  before it finished", "This turn failed · …", "From Panels · …",
-   *  "No messages yet", and the dock's status line.
-   *
-   *  Inter 13/20 #8f8f8f, no box, no border, no fill. An optional mark sits in a 16 px slot:
-   *  a spinner while live, otherwise a 6 px dot (#8f8f8f, or #ff8f85 for a failure only). The mark
-   *  leads the line inside the column; the words follow it. Actions are #d0d0d0 text.
-   *
-   *  The words and actions are the caller's: a line knows its layout, not its meaning. */
   import type { Snippet } from "svelte";
   import ItemIcon from "./items/ItemIcon.svelte";
 
@@ -22,18 +12,11 @@
     below,
     ...attributes
   }: {
-    /** The leading mark, if any. "failure" is the one red dot; "waiting" is the accent dot of
-     *  what needs the person; the rest are the turn's and the thread's own icons. */
     mark?: "spinner" | "dot" | "failure" | "waiting" | "check" | "clock" | "stop" | "info" | "compact" | "model" | null;
-    /** Whether a spinner turns. */
     turning?: boolean;
-    /** A caption under a person's message keeps the bubble's right edge; "center" is the
-     *  empty conversation's one line. Everything else starts at the column's left edge. */
     align?: "start" | "end" | "center";
     children: Snippet;
-    /** Text actions on the line (Details, Resend, Choose another model): #d0d0d0, 16 apart. */
     actions?: Snippet;
-    /** What the line opens onto (the backend's own words behind Details). */
     below?: Snippet;
     role?: "status" | "alert" | "separator";
     title?: string;
@@ -41,7 +24,8 @@
   } = $props();
 </script>
 
-<!-- No whitespace between the parts: the line's text is exactly its words ("Working for 2m"). -->
+<!-- Svelte turns whitespace between markup parts into text, so the system line's markup must
+     have none or its text gains spaces. -->
 <div
   class="cv-system-line cv-system-line--{align}"
   data-conversation-system-line={align}
@@ -107,14 +91,12 @@
     gap: var(--cv-s4);
     margin-inline-start: var(--cv-s2);
   }
-  /* Actions are text on the line: no fill, no pill, #d0d0d0, brighter on hover. */
   .cv-system-line-actions :global(button) {
     display: inline-flex;
     align-items: center;
     gap: 2px;
     min-height: 0;
     height: auto;
-    /* A 24 px target on a 20 px line: the extra 2 px above and below take no space. */
     padding: 2px 0;
     margin-block: -2px;
     border: 0;

@@ -1,18 +1,5 @@
 <script lang="ts">
   import { hold, isMoving, move } from "../../lib/motion/engine";
-  /** The composer: the one box a person writes in, everywhere in Panels.
-   *
-   * A conversation, a Review reply, the Chief box on the empty Review page, a proposal note
-   * and an ask's own answer are all this box. It looks and behaves the same in each: one line
-   * at rest (+, the words, the microphone and send), two rows once the words wrap or hold a
-   * line break, and attachments on a strip above the words. A file reaches it by the picker,
-   * by paste, or by a drop anywhere on it. Enter sends, Shift+Enter adds a line. A voice take
-   * stands where the words go, with its level and its clock.
-   *
-   * What a place adds, it adds as parts, never as another look: the conversation brings its
-   * model picker and delivery mode (`submit`), its command catalog (`catalog`, `onCommand`)
-   * and its asks (`ask`). The caller owns the draft, its attachments and what a send does.
-   */
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { attachmentSurface } from "./composer/attachmentSurface";
   import ComposerAttachments from "./composer/ComposerAttachments.svelte";
@@ -74,31 +61,23 @@
     catalog,
     boxClass = ""
   }: {
-    /** The draft. */
     text?: string;
-    /** The writing area, for a caller that moves the cursor into it. */
     input?: HTMLTextAreaElement | null;
     box?: HTMLDivElement | null;
     placeholder: string;
-    /** The writing area's accessible name, where the placeholder is not enough. */
     label?: string;
     inputAttributes?: Attributes;
     boxAttributes?: Attributes;
-    /** The words and the controls take no input. */
     disabled?: boolean;
-    /** The words on their way, greyed in a box that takes no keys until the send answers. */
     sentText?: string | null;
     sentAttachmentNames?: readonly string[];
     attachments: readonly ComposerAttachment[];
     attachmentProgress: (upload: PendingAttachment) => string;
-    /** Files are refused for now, while the words stay usable. */
     attachmentsDisabled?: boolean;
-    /** This place takes no files at all, so the + is not drawn. */
     addHidden?: boolean;
     onFiles: (files: File[]) => void;
     onRemoveAttachment: (attachment: ComposerAttachment) => void;
     onRetryAttachment: (upload: PendingAttachment) => void;
-    /** Voice: the microphone, and while a take runs, its line, Cancel and Stop. */
     voice?: {
       state: VoiceCaptureState;
       available: boolean;
@@ -107,35 +86,21 @@
       stop: () => void;
       retry: () => void;
     };
-    /** The send round at the row's end. */
     send?: Send;
-    /** Replaces the right of the row (the conversation's run controls); it is handed the
-     *  microphone to place. */
     submit?: Snippet<[Snippet]>;
-    /** Where commands exist, the + offers "Write a command" too. */
     onCommand?: () => void;
-    /** Enter, and Cmd/Ctrl+Enter. Shift+Enter or Alt+Enter adds a line; Enter that confirms
-     *  an input method's text, or Enter held down, does nothing. */
     onsubmit?: () => void;
-    /** Enter does nothing (files still being read). */
     submitBlocked?: boolean;
-    /** Runs first; a handled key (defaultPrevented) is not a send. */
     onkeydown?: (event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => void;
     onFieldInput?: () => void;
     onFieldKeyup?: () => void;
     onFieldClick?: () => void;
     onFieldFocus?: () => void;
     onFieldBlur?: () => void;
-    /** The person put the cursor in the field from the box around it. */
     onFieldChosen?: () => void;
-    /** A box that keeps its size after a send: never shorter than `box`, and its writing
-     *  area never shorter than `input` (px). */
     held?: { box: number; input: number } | null;
-    /** An ask is the composer while it waits: it grows into it. */
     asking?: boolean;
-    /** Which ask it is, so one ask replacing another is drawn as a change of shape too. */
     askKey?: string | null;
-    /** Only an ask that arrives live earns an entrance. */
     animateAsk?: boolean;
     askPanel?: Snippet;
     catalog?: Snippet;
@@ -154,24 +119,24 @@
     onFieldInput?.();
   }
 
-  // --- keys ---------------------------------------------------------------------------------
   function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }): void {
     onkeydown?.(event);
     if (onsubmit === undefined || event.defaultPrevented || event.key !== "Enter") return;
     if (event.shiftKey || event.altKey) return;
-    // Enter that confirms an input method's text (keyCode 229) is not a send.
+    // Enter that confirms an input method's text arrives with keyCode 229, so it is not a send.
     if (event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     if (submitBlocked || event.repeat) return;
     onsubmit();
   }
 
-  // --- the + menu ---------------------------------------------------------------------------
   $effect(() => {
     if (disabled) addMenuOpen = false;
   });
-  /** Escape shuts the menu before it means anything else. The conversation pane reads the
-   *  same key from the window, as the older listener, so this one listens in the capture phase. */
+  /**
+   * Escape listens in the capture phase, so it shuts the menu before the conversation pane's
+   * window listener reads the key.
+   */
   $effect(() => {
     if (!addMenuOpen) return;
     const shutTheMenu = (event: KeyboardEvent): void => {
@@ -183,14 +148,10 @@
     return () => window.removeEventListener("keydown", shutTheMenu, true);
   });
 
-  // --- popovers --------------------------------------------------------------------------------
-  /** Every popover the composer opens (add, model, delivery) floats over whatever stands near
-   *  it. A press outside an open one only closes it: its click would otherwise land on what the
-   *  menu was floating over, so that one click is held back. The press is noted before the
-   *  menu's own outside-press handler closes it (window capture runs first), and every press or
-   *  key starts the note again. The catalog is left out: it follows the draft as it is typed.
-   *  A menu that is leaving is already closed: Svelte makes it inert for its way out, and a press
-   *  then is meant for what it uncovers. */
+  /**
+   * The press is noted before the menu's outside-press handler closes it, because window capture
+   * runs first.
+   */
   const DISMISSIBLE_POPOVERS = ".listbox-picker-panel:not([inert]), .chat-add-menu:not([inert])";
   let swallowNextClick = false;
   function notePressOutsideAPopover(event: PointerEvent): void {
@@ -208,9 +169,6 @@
     event.stopImmediatePropagation();
   }
 
-  // --- keyboard focus -------------------------------------------------------------------------
-  /** A field reached with the keyboard draws the lighter edge; one pressed into keeps the
-   *  quiet edge, since the caret already shows where the pointer went. */
   let lastInputWasKeyboard = false;
   let keyboardFocus = $state(false);
   function inputModality(event: KeyboardEvent | PointerEvent): void {
@@ -226,9 +184,6 @@
   }
   $effect(() => { if (sentText !== null) keyboardFocus = false; });
 
-  /** The box's own surface, its padding and the gaps between its controls, belongs to the
-   *  field: a press beside the words should still write. Controls, attachments and panels in
-   *  the box keep their own presses. */
   function pressOnTheBoxSurface(event: MouseEvent): boolean {
     const target = event.target;
     return target === box
@@ -243,11 +198,6 @@
     onFieldChosen?.();
   }
 
-  // --- the box's shapes ----------------------------------------------------------------------
-  /** One line until there is more to hold than one line: the +, the words and the controls
-   *  share a single row. Words that wrap, a line break, an attachment or a voice take grow it
-   *  into two rows; it goes back to one line only once the displayed text is empty, so it never
-   *  flickers while typing. */
   let textWraps = $state(false);
   /** The box takes its files in its own step. A caller can change them inside an effect, and
    *  Svelte then redraws what reads them at once, before the old positions below are read. */
@@ -278,8 +228,9 @@
     if (field.style.overflowY !== size.overflowY) field.style.overflowY = size.overflowY;
   }
 
-  /** The shape is decided before Svelte writes the new text to the page, so the old positions
-   *  can still be read when the move is drawn. */
+  /**
+   * Decide the shape before Svelte writes the new text, so the old positions can still be read.
+   */
   $effect.pre(() => {
     const words = displayedText;
     untrack(() => {
@@ -314,8 +265,6 @@
       (element): element is HTMLElement => element instanceof HTMLElement && element.getClientRects().length > 0
     );
   }
-  /** Whether an ask stood in the box at the last change of shape: its panel fades in only
-   *  when it arrives, not each time the box changes shape under it. */
   let askedBefore = false;
   let hadAttachments = false;
   let compactBefore = true;
@@ -346,8 +295,6 @@
       if (frame === null || from === null || !frame.isConnected) return;
       if (asking && !animateAsk) { delete frame.dataset.moving; return; }
       if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-      // The box and everything in it move on the move timing, from where each one is now,
-      // so a change halfway turns around.
       frame.style.overflow = "clip";
       delete frame.dataset.moving;
       for (const element of [frame, ...movers(frame)]) hold(element);
@@ -415,7 +362,6 @@
     textareaMeasurement = null;
   });
 
-  /** The recording's level bars, newest at the right. */
   const VOICE_BAR_COUNT = 24;
   function voiceBars(levels: readonly number[] | undefined): number[] {
     const recent = (levels ?? []).slice(-VOICE_BAR_COUNT);
@@ -444,7 +390,6 @@
   onclickcapture={holdBackTheDismissingClick}
 />
 
-<!-- The field takes the keyboard on its own; the box only widens where a press reaches it. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <div
   class={["chat-box", boxClass]}
@@ -478,8 +423,6 @@
     onRemove={onRemoveAttachment}
   />
 
-  <!-- A voice take stands where the words go: its level and its clock, on the words' row,
-       at their height, so the composer keeps its size. -->
   {#if voice && voicePhase !== "idle"}
     <div class="chat-voice-line" data-conversation-voice={voicePhase}>
       {#if voice.state.phase === "recording"}
@@ -519,12 +462,8 @@
   ></textarea>
 
   <div class="chat-foot">
-    <!-- The catalog floats over the box from inside its foot, so opening it never changes
-         what the box holds. -->
     {@render catalog?.()}
     {#if voice && voicePhase !== "idle"}
-      <!-- A voice take keeps the controls' row: Cancel where the + is, and its one
-           going-forward action where send is. Cancelling is not a danger, so it is a ghost. -->
       <button
         type="button"
         class="cv-btn cv-btn--ghost chat-voice-x"
@@ -571,7 +510,6 @@
 
       {#snippet microphone()}
         {#if voice?.available}
-          <!-- Recording from a composer with words already in it appends to them. -->
           <button
             type="button"
             class="chat-image chat-voice-mic"
@@ -598,8 +536,6 @@
       {/if}
     {/if}
   </div>
-  <!-- While something is dragged over it, the whole box becomes the place to drop: one
-       opaque face over everything in it, so the box keeps its size. -->
   <div class="chat-drop-label" data-conversation-drop-label aria-hidden="true">
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M8 12.5l6.8-6.8a3 3 0 0 1 4.2 4.2l-8.2 8.2a5 5 0 0 1-7.1-7.1l8-8" />
@@ -622,7 +558,6 @@
   .chat-ta:disabled { opacity: .6; }
   .sending-attachments { opacity: .6; display: flex; gap: var(--space-2); flex-wrap: wrap; }
 
-  /* --- the few buttons the composer draws itself -------------------------------------------- */
   :global(:is(.c2-composer, .chat-box) .cv-btn) {
     display: inline-flex;
     align-items: center;
@@ -641,7 +576,6 @@
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
   :global(:is(.c2-composer, .chat-box) .cv-btn--small) { height: 28px; padding: 0 10px; }
-  /* The conversation's one primary style (app.css, .cv-button--primary). */
   :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: var(--cv-send-fill); color: var(--cv-send-ink); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: var(--cv-send-fill-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary) { background: var(--cv-control); color: var(--cv-t1); }
@@ -659,9 +593,6 @@
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
 
-  /* --- drag over: the whole shell becomes the place to drop ---------------------------------- */
-  /* The shell takes the accent wash and the words "Drop to attach" stand alone in its middle;
-     what it holds is covered, at the same size, so nothing moves and no edge changes colour. */
   .chat-box.drag { border-color: transparent; }
   .chat-drop-label {
     inset: -1px;
@@ -686,7 +617,6 @@
     stroke-linejoin: round;
   }
 
-  /* --- a voice take: level and clock on the draft's row, Cancel and Stop on the controls' ---- */
   .chat-voice-line {
     display: flex;
     align-items: center;
@@ -701,7 +631,6 @@
   }
   .chat-voice-word { flex: none; white-space: nowrap; }
   .chat-voice-failed { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--cv-danger); }
-  /* Transcribing is the one moving word: a slow light passing along it. */
   .chat-voice-shimmer {
     background: linear-gradient(90deg, var(--cv-t2) 0%, var(--cv-t2) 35%, var(--cv-shimmer-peak) 50%, var(--cv-t2) 65%, var(--cv-t2) 100%);
     background-size: 200% 100%;
@@ -742,12 +671,6 @@
     .chat-voice-shimmer { animation: none; color: var(--cv-t2); background: none; }
   }
 
-  /* --- one line, two rows, an ask: the box's three shapes ------------------------------------ */
-  /* At rest the composer is one line, 42 tall (4 + 32 + 4 inside its 1px edge): add, the
-     draft, the run chips, the microphone and send/stop on a single row inside the one frame.
-     Its foot gives its controls to that row (display: contents), so nothing is drawn twice and
-     nothing is re-made between shapes. Grown to two rows, or wearing the keyboard's focus, the
-     box has the lighter edge and no outer ring. */
   .chat-box.is-compact {
     flex-direction: row;
     flex-wrap: wrap;
@@ -763,39 +686,21 @@
   .chat-box.is-compact > .chat-foot > :global(*) { order: 2; }
   .chat-box.is-compact > .chat-foot > :global(.chat-add) { order: 0; }
   .chat-box.is-compact > .chat-foot > :global([data-conversation-model-picker]) { margin-inline-start: 0; }
-  /* 8px between each control on the right (model, delivery, microphone, send/stop), on the
-     line and grown alike: the model chip adds 4 to the row's 4px gap. */
   .chat-box:not(.has-ask) > .chat-foot > :global(.chat-submit) { gap: var(--cv-s2); }
   .chat-box:not(.has-ask) > .chat-foot > :global([data-conversation-model-picker]) { margin-inline-end: var(--cv-s1); }
   .chat-box.is-compact .chat-ta::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* An ask is the composer while it waits: the same object, grown upward. The ask's header,
-     question and tiles stand in the frame on a 16px inset, and the composer's own line is its
-     last row: the draft, microphone and the ask's send. Add follows the same attachment
-     capability as drop and paste. Model and mode controls stay hidden under asks. */
   .chat-box.has-ask, .chat-box.has-ask.is-compact { padding: var(--cv-s1) var(--cv-s2) var(--cv-s2); }
   .chat-box.has-ask > .chat-foot { margin-top: var(--cv-s2); }
   .chat-ask:not(.animate-ask) :global(.cv-ask) { animation: none; }
-  /* The ask fills a row only in the compact, wrapping layout. In the grown column its
-     natural height leaves room for attachments, the measured draft and the send row. */
   .chat-box > .chat-ask { flex: none; order: -1; min-width: 0; margin-block-end: var(--cv-s4); }
   .chat-box.is-compact > .chat-ask { flex: 1 0 100%; }
-  /* The enclosing composer owns overflow. Its column must not squeeze measured controls
-     or attachment tiles to fit beside a tall question. */
   .chat-box:not(.is-compact) > :is(.chat-ta, .chat-foot),
   .chat-box:not(.is-compact) > :global(.chat-attachments) { flex-shrink: 0; }
-  /* Grown, the attachment tiles stand on the draft's 17px start edge (1 + 4 + 12). */
   .chat-box:not(.is-compact, .has-ask) > :global(.chat-attachments) { padding-inline-start: var(--cv-s3); }
   .chat-box > .chat-ask :global(.cv-ask-body) { padding: var(--cv-s4) var(--cv-s2) 0; }
   .chat-box > .chat-ask :global(.cv-ask-footer) { padding: var(--cv-s3) var(--cv-s2) 0; }
   .chat-box.has-ask > .chat-foot :global([data-conversation-model-picker]) { display: none; }
-  /* The ask's own-answer line is one well (--cv-ask-well, radius 20, at least 40 high) that reads as
-     an input: the draft, the microphone and the round send share its fill, joined edge to
-     edge, each drawing its share of the well's 1px edge and the last piece closing it. The send
-     slot gives its pieces to the line (display: contents) so they sit inside the well; the
-     send is its last piece (40 wide, the 32 round drawn 4px in from the well's edges). The line
-     stands on the tiles' edges (8px further in than the box's own padding) and as far off the
-     box's foot as the tiles are off its sides. */
   .chat-box.has-ask.is-compact { column-gap: 0; padding-block-end: var(--cv-s4); }
   .chat-box.has-ask.is-compact > .chat-foot > :global(.chat-submit) { display: contents; }
   .chat-box.has-ask.is-compact > .chat-foot :global(.chat-submit > *) { order: 2; }
@@ -833,10 +738,8 @@
     background: var(--cv-ask-well);
     box-shadow: inset -1px 0 0 var(--cv-ask-edge), inset 0 1px 0 var(--cv-ask-edge), inset 0 -1px 0 var(--cv-ask-edge);
   }
-  /* Grown to two rows, the draft itself is the well and the send stands on its own. */
   .chat-box.has-ask:not(.is-compact) > .chat-ta { padding: 10px var(--cv-s3); border-radius: 20px; background: var(--cv-ask-well); box-shadow: inset 0 0 0 1px var(--cv-ask-edge); }
   .chat-box.has-ask:not(.is-compact) :global(.chat-ask-send) { background: none; }
-  /* The ask's send round: the composer's send, with nothing to send a quiet control fill. */
   :global(.chat-ask-send-round) {
     display: grid;
     place-items: center;
@@ -869,8 +772,5 @@
   .chat-box[data-moving="between"]:not(.is-compact) > .chat-ask { margin-block-end: auto; padding-block-end: var(--cv-s4); }
   .chat-box[data-moving="between"]:not(.is-compact) > :global(.chat-attachments) { flex-shrink: 1; min-height: 0; overflow: clip; }
 
-  /* --- popovers -------------------------------------------------------------------------------- */
-  /* The add menu and the model and delivery pickers float in the top layer from their own
-     buttons (lib/floatingPanel). The command catalog stays over the box. */
   .chat-box :global(.chat-menu) { z-index: 40; }
 </style>

@@ -1,10 +1,8 @@
 import { errorMessage } from "../ui";
 
-/** What a Settings switch shows while its save is in flight, and after.
- *
- * A switch moves as soon as it is pressed. If the save fails, it moves back to the value
- * the server holds, and the row says so. Only the latest press may move it back: an older
- * press that fails after a newer one would otherwise undo the newer one.
+/**
+ * Only the latest press may move the switch back, because an older press that fails after a newer
+ * one would undo the newer one.
  */
 export type OptimisticSwitchState = { shown: boolean; error: string | null; attempt: number };
 

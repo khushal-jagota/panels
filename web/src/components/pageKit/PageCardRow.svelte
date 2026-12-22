@@ -5,8 +5,6 @@
   import PageIcon from "./PageIcon.svelte";
   import { fold } from "../../lib/motion/fold";
 
-  // A closed page row with an icon, a name and one fact. It opens into a card.
-  // The body exists only while the row is open or closing, so a closed row holds no body.
   let {
     icon, name, meta, open = $bindable(false), onToggle, children, ...rest
   }: {

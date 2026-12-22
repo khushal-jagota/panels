@@ -1,6 +1,5 @@
 <script lang="ts">
   import { linkLabels } from "../../lib/markdownLinks";
-  /** The typed entries this conversation offers for the active composer trigger. */
   import type { ComposerCatalogEntry } from "../../lib/conversation/wire";
 
   let {
@@ -81,8 +80,6 @@
 </div>
 
 <style>
-  /* The catalog stands on the floating plane with the composer's other popovers (app.css), and
-     its highlighted entry wears the same control fill as theirs. */
   .chat-menu-item.on { background: var(--cv-control); }
   .chat-menu-item.on :global(.chat-menu-desc) { color: var(--cv-t2); }
   .c2-catalog-argument {

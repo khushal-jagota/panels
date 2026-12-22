@@ -4,9 +4,6 @@
   import type { SentMessage } from '../lib/conversation/sentMessages/fate';
   import type { ReviewReplyComposer } from '../lib/review/replyComposer.svelte';
 
-  /** The destination's one line, as another screen left it: messages waiting their turn, and
-   *  messages that stepped out of it with Try Again, Edit and Remove. Review's own replies are
-   *  not here: the box shows them. */
   let { composer }: { composer: ReviewReplyComposer } = $props();
   let busy = $state(false);
   const messages = $derived([...composer.lineFromElsewhere].sort((one, other) => one.sentAtUnixMilliseconds - other.sentAtUnixMilliseconds));

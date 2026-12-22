@@ -8,7 +8,6 @@ function ticketAt(hash: string): string | null {
 let previous: string | null = null;
 let current: string | null = null;
 
-/** A sidebar action can delete a different Ticket without leaving this page. */
 export function leaveDeletedTicket(id: string, managerId: string | null): void {
   const parent = workspaceAddress(managerId ? { kind: "manager", id: managerId } : { kind: "chief" });
   if (previous && ticketAt(previous) === id) previous = null;
@@ -20,7 +19,6 @@ export function leaveDeletedTicket(id: string, managerId: string | null): void {
   }
 }
 
-/** A deleted Manager has no page, so every remembered place on it becomes The Boss's page. */
 export function leaveDeletedManager(id: string): void {
   const isGone = (hash: string) => {
     const selection = parseWorkspaceAddress(hash)?.selection;
@@ -33,9 +31,7 @@ export function leaveDeletedManager(id: string): void {
   if (isGone(location.hash)) location.replace(chief);
 }
 
-/** Where "Back to Panels" goes: the last address outside Settings in this tab. */
 let placeOutsideSettings = "#/workspace";
-/** Where ⌘I goes back to from Review: the last address outside Review and Settings. */
 let placeOutsideReview = "#/workspace";
 
 const SETTINGS = /^#\/settings(?:[/?]|$)/;

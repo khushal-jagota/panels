@@ -1,5 +1,4 @@
 <script lang="ts" module>
-  /** One action in a message's "…" menu. A danger action stands last, after a rule. */
   export interface MessageMenuAction {
     label: string;
     onSelect: () => Promise<unknown> | void;
@@ -11,9 +10,6 @@
 </script>
 
 <script lang="ts">
-  /** The "…" of a message's status line ("Not delivered · …"): the actions after its one
-   *  primary action, in the product menu (the queued message's menu: a floating panel, pill
-   *  rows, arrow keys, Escape back to the trigger). */
   import { tick } from "svelte";
   import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";

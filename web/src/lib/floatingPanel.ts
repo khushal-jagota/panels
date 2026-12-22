@@ -6,19 +6,6 @@ export type { Placement as FloatingPanelPlacement };
 const TRIGGER_GAP = 4;
 const VIEWPORT_MARGIN = 8;
 
-/** Float a menu or picker panel beside its trigger, the standard way.
- *
- * The panel carries `popover="manual"`, so it draws in the browser's top layer, in front
- * of everything on the page, the conversation dock included. Floating UI places it against
- * the window: on the preferred side when it fits, on the other side when it does not,
- * slid along the edge to stay on screen, and no taller than the room on its side. It stays
- * attached to the trigger while the page scrolls, and is hidden while the trigger is
- * scrolled out of view.
- *
- * Use it as `{@attach floatingPanel(trigger, "bottom-start")}` on an element that is only
- * mounted while the menu is open. The trigger can be a point, such as where a right-click
- * landed. `afterFirstPlacement` runs once, when the panel first has
- * its place and height, for work that needs them, such as scrolling the chosen row into view. */
 export function floatingPanel(
   trigger: Element | VirtualElement | null | undefined,
   placement: Placement = "bottom-start",
@@ -30,9 +17,8 @@ export function floatingPanel(
     let placed = false;
     async function place(): Promise<void> {
       if (!trigger) return;
-      // Measure the panel at its natural height, so the choice of side is not
-      // decided by a cap from an earlier placement. Uncapped, a list inside has nothing
-      // to scroll and loses its place, so note where each one was and put it back.
+      // Measure the panel uncapped so an earlier cap does not decide the side; uncapped, inner
+      // lists lose their scroll position, so restore it.
       const scrolled = [panel, ...panel.querySelectorAll<HTMLElement>("*")]
         .filter((element) => element.scrollTop > 0)
         .map((element) => [element, element.scrollTop] as const);

@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** The one tooltip for controls with a key: the control's name, then its key in the tertiary
-   *  tone, the window tooltip the sidebar button first wore. A control asks for it with
-   *  `shortcutAttributes` (lib/keyboard/shortcuts.ts). It shows after the pointer rests on the
-   *  control, under it when there is room, and leaves on a press or a key. */
   import { onMount, tick } from "svelte";
   import { keyCap, SHORTCUTS, type ShortcutId } from "../../lib/keyboard/shortcuts";
   import { TOOLTIP_DELAY_MS } from "../../lib/stage/config";

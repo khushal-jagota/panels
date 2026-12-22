@@ -2,7 +2,6 @@ import type { WorkspaceMessageConversation } from "./types";
 import type { WorkspaceTicket, WorkspaceManager, WorkspaceChief } from "./workspaceRail";
 import type { WorkItemTicketFacts } from "./workItemPresentation";
 
-/** Count conversations, not rows or messages. An ask without an unread reply adds none. */
 export function workspaceUnreadConversationCount(
   tickets: readonly (Pick<WorkItemTicketFacts, "awaiting_reply"> & { conversation_id?: string | null })[]
 ): number {
@@ -14,8 +13,7 @@ export function workspaceSettledUnreadCount(
   rows: readonly WorkspaceMessageConversation[],
   items: readonly WorkspaceManager[] = []
 ): number {
-  // One conversation can have more than one served reference. Its primary row need
-  // not belong to the settled parent, so count membership before discarding aliases.
+  // One conversation can have several references, so count membership before discarding aliases.
   const settledIds = new Set<string>();
   for (const item of items) {
     if (!item.settled) continue;
@@ -35,7 +33,6 @@ export type WorkspaceMessageIndex = {
   readonly messagesByParent:ReadonlyMap<string,readonly WorkspaceMessageConversation[]>;
 };
 
-/** Build once for an effective publication, then reuse for every visible parent. */
 export function workspaceMessageIndex(rows:readonly WorkspaceMessageConversation[],cards:readonly WorkspaceTicket[],
   ticketsById:ReadonlyMap<string,WorkspaceTicket>=new Map(cards.map(card=>[card.id,card]))):WorkspaceMessageIndex {
   const unreadConversationIds=new Set<string>();
@@ -53,7 +50,6 @@ export function workspaceMessageIndex(rows:readonly WorkspaceMessageConversation
   return {unreadConversationIds,ticketsById,firstMessageByTicket,messagesByParent};
 }
 
-/** Retain each parent's real child access before deduplicating within that parent. */
 export function workspaceChildMessageConversations(
   rows: readonly WorkspaceMessageConversation[],
   parent: Pick<WorkspaceManager, "id" | "title" | "settled"> & {tickets: readonly WorkItemTicketFacts[]},
@@ -63,7 +59,6 @@ export function workspaceChildMessageConversations(
   const children = new Map<string,WorkspaceMessageConversation>();
   for (const ticket of parent.tickets) {
     const canonical = index.ticketsById.get(ticket.id);
-    // The canonical same-Ticket address and read fact win over a stale child copy.
     if (canonical && (!canonical.awaiting_reply || ticketParentId(canonical) !== parent.id)) continue;
     const conversationId = canonical ? canonical.conversation_id : ticket.conversation_id;
     if (!conversationId || !index.unreadConversationIds.has(conversationId)) continue;
@@ -87,7 +82,6 @@ function ticketParentId(card: WorkspaceTicket): string {
     : card.manager_id ?? "chief";
 }
 
-/** Existing durable unread facts form this index; settlement never limits discovery. */
 export function workspaceMessageConversations(
   cards: readonly WorkspaceTicket[],
   items: readonly WorkspaceManager[],
@@ -101,7 +95,6 @@ export function workspaceMessageConversations(
   };
   for (const card of cards) {
     if (!card.awaiting_reply || !card.conversation_id) continue;
-    // An explicit Chief assignment wins over any stale legacy parent column.
     const parentId = ticketParentId(card);
     const parent = byItem.get(parentId);
     add({
@@ -112,7 +105,6 @@ export function workspaceMessageConversations(
       settled: parentId !== "chief" && parent?.settled === true
     });
   }
-  // Complete item children also cover a historical Worker omitted by the board.
   for (const item of items) {
     for (const ticket of item.tickets) {
       if (byTicket.has(ticket.id) || !ticket.awaiting_reply || !ticket.conversation_id) continue;

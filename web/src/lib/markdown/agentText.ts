@@ -1,21 +1,3 @@
-/** Agent text in the conversation, read the way its writer meant it.
- *
- * Agents write chat messages, not documents. They put one thing on each line, number a list
- * from where the last one stopped, put bullets right under a numbered item, and end a list with
- * a line at the margin. Strict Markdown reads each of those differently. These steps rewrite
- * the source, before it is parsed, so that it reads as written. They run only for an agent's
- * words in the conversation: a person's own messages, pages and artifacts keep strict Markdown.
- *
- * The steps, in order:
- *  1. Lists: a numbered line under a line of text starts a list, whatever its number; a bullet
- *     right under a numbered item nests under it; a line at the margin after a list ends it.
- *  2. Links: a link to a file in a Ticket's folder on disk, or to a Ticket's address, opens it
- *     through Panels; a link to a file Panels cannot open reads as the file's name; a bare
- *     file path and a Ticket id become links.
- *  3. Line breaks: after a sentence ends, a new line starts a new paragraph; otherwise it stays
- *     a line break.
- *
- * The rendered DOM then gets `presentAgentText`, which marks what only the drawing needs. */
 import { TICKET_ID_PATTERN, isTicketId } from "../ticketId";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -38,7 +20,6 @@ function parse(source: string): Node {
   return parser.parse(source) as unknown as Node;
 }
 
-/** Each node with the nodes above it, outermost first. Return false to skip a node's children. */
 function walk(node: Node, visit: (node: Node, ancestors: readonly Node[]) => boolean | void, ancestors: Node[] = []): void {
   if (visit(node, ancestors) === false) return;
   ancestors.push(node);
@@ -56,11 +37,9 @@ const FENCE = /^ {0,3}(```|~~~)/;
 const NUMBERED = /^( {0,3})(\d{1,9}[.)])([ \t]+)/;
 const BULLET = /^ {0,3}[-*+][ \t]/;
 
-/** Step 1: lists as the writer laid them out. */
 export function listsAsWritten(source: string): string {
   const out: string[] = [];
   let fenced = false;
-  /** The text column of the numbered item the lines above belong to, until a blank line. */
   let item: number | null = null;
   let inList = false;
   for (const line of source.split("\n")) {
@@ -75,7 +54,6 @@ export function listsAsWritten(source: string): string {
     if (line.trim() === "") { item = null; inList = false; out.push(line); continue; }
     const numbered = NUMBERED.exec(line);
     const bullet = BULLET.test(line);
-    // A bullet written right under a numbered item belongs to that item.
     if (bullet && item !== null) { out.push(" ".repeat(item) + line.trimStart()); continue; }
     if (numbered) {
       // Strict Markdown lets only a list that starts at 1 interrupt a paragraph.
@@ -87,7 +65,6 @@ export function listsAsWritten(source: string): string {
       continue;
     }
     if (bullet) { item = null; inList = true; out.push(line); continue; }
-    // A line of text at the margin right under a list item ends the list.
     if (inList && !/^[ \t]/.test(line)) { out.push(""); item = null; inList = false; }
     out.push(line);
   }
@@ -95,8 +72,6 @@ export function listsAsWritten(source: string): string {
 }
 
 const TICKET_IDS = new RegExp(`(?<![\\w/#-])${TICKET_ID_PATTERN}(?![\\w/-])`, "g");
-/** A file in a Ticket's, a manager's or the Chief's folder, as a path on the server's disk or on
- *  a Mac executor's, with or without file://. The capture is its path under /files/. */
 const DISK_FILE = new RegExp(`^(?:file://)?/(?:[^\\s)]*?/)?(?:data/files|Panels/[^/\\s)]+/artifacts)/((?:tickets/${TICKET_ID_PATTERN}/artifacts|managers/[^/\\s)]+/artifacts|chief)/[^\\s)]+)$`);
 const TICKET_ADDRESS = new RegExp(`^/tickets/(${TICKET_ID_PATTERN})/?$`);
 const BARE_FILE = /(?<![\w/\]("`<])\/files\/(?:tickets|managers|chief)\/[^\s)<>`]*[^\s)<>`.,;:!?'"]/g;
@@ -105,9 +80,6 @@ export function ticketAddress(id: string): string {
   return `#/workspace/${id}`;
 }
 
-/** A bare file path opens the file in Panels' viewer. The link names the viewer, not the
- *  file, so the conversation leaves it a plain link in its line: a preview card for each
- *  path would fill old messages, whose files are often gone, with cards. */
 function bareFileHref(path: string): string | null {
   try {
     const target = targetFromHref(path);
@@ -117,7 +89,6 @@ function bareFileHref(path: string): string | null {
   }
 }
 
-/** Step 2: links that open what they name. */
 export function linksThroughPanels(source: string): string {
   const edits: Edit[] = [];
   walk(parse(source), (node, ancestors) => {
@@ -132,7 +103,6 @@ export function linksThroughPanels(source: string): string {
       if ((disk || ticket) && open >= 0 && token.endsWith(")")) {
         edits.push({ start: start + open + 2, end: end - 1, value: disk ? `/files/${disk[1]}` : ticketAddress(ticket![1]) });
       } else if (node.type === "link" && /^file:/i.test(url)) {
-        // Panels cannot open a file on another computer. Its name reads as a name, not as a link.
         const words = (node.children ?? []).map((child) => child.value ?? "").join("").replace(/`/g, "");
         if (words) edits.push({ start, end, value: "`" + words + "`" });
       }
@@ -162,10 +132,8 @@ export function linksThroughPanels(source: string): string {
   return applyEdits(source, edits);
 }
 
-/** Punctuation that ends a sentence, with any closing quote, bracket or mark after it. */
 const SENTENCE_END = /[.!?]["'”’)\]*_`]*[ \t]*$/;
 
-/** Step 3: a single line break is kept. */
 export function lineBreaksKept(source: string): string {
   const edits: Edit[] = [];
   walk(parse(source), (node, ancestors) => {
@@ -173,19 +141,16 @@ export function lineBreaksKept(source: string): string {
     const start = node.position?.start.offset, end = node.position?.end.offset;
     if (start === undefined || end === undefined) return;
     const parent = ancestors[ancestors.length - 1];
-    // Only a line of a paragraph can start a new paragraph; inside a link or emphasis it stays a line break.
     const canSplit = parent?.type === "paragraph";
     const item = [...ancestors].reverse().find((a) => a.type === "listItem");
     const quoted = ancestors.some((a) => a.type === "blockquote");
     for (let at = start; at < end; at++) {
       if (source[at] !== "\n") continue;
       const before = source.slice(0, at);
-      // Already a hard break, written with a backslash or two spaces.
       if (/(\\| {2,})$/.test(before)) continue;
       const trimmed = before.replace(/[ \t]+$/, "");
       const cut = trimmed.length;
       if (canSplit && SENTENCE_END.test(before)) {
-        // A blank line that keeps the next line inside its list item or quotation.
         const next = source.slice(at + 1).split("\n", 1)[0];
         const prefix = quoted
           ? (/^[ \t>]*/.exec(next)?.[0] ?? "").replace(/[ \t]+$/, "")
@@ -199,16 +164,13 @@ export function lineBreaksKept(source: string): string {
   return applyEdits(source, edits);
 }
 
-/** Agent text in the conversation, rewritten to read as its writer laid it out. */
 export function prepareAgentText(source: string): string {
   return lineBreaksKept(linksThroughPanels(listsAsWritten(source)));
 }
 
-/** A table cell this short keeps its words on one line ("about 6.5 s" never leaves "s" alone). */
 const SHORT_CELL = 16;
 const OPENING = /[(\[“"‘']$/;
 
-/** What only the drawing of agent text needs, marked on the rendered DOM. */
 export function presentAgentText(root: HTMLElement): void {
   for (const link of root.querySelectorAll<HTMLAnchorElement>('a[href^="#/workspace/t_"]')) {
     const id = link.getAttribute("href")!.slice("#/workspace/".length);
