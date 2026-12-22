@@ -16,9 +16,13 @@ export type SidebarCard = {
   line?: string;
   action?: string;
   press?: () => void;
+  /** Puts a cross on the card. The card stays until it is pressed or closed. */
+  close?: () => void;
   running?: string;
-  done?: { title: string; line?: string; picture?: SidebarPicture };
-  phase?: "rest" | "running" | "done";
+  /** With an action, the card still leads somewhere after it is done. */
+  done?: { title: string; line?: string; picture?: SidebarPicture; action?: string };
+  /** `sending`: the connection is back and saved work is on its way. */
+  phase?: "rest" | "running" | "sending" | "done";
   otherDevice?: boolean;
   statusAction?: "install" | "refresh" | "retry" | "reconnect" | "retry_machines";
   health?: string;
@@ -27,6 +31,9 @@ export type SidebarCard = {
 // Independent features publish their current requests by stable id. Both layouts
 // subscribe through App, so changing width never consumes another step.
 export const sidebarRequests = writable<Record<string, SidebarCard>>({});
+
+/** A finished card leaves by itself, unless it still leads somewhere. */
+const leaves = (card: SidebarCard) => card.phase === "done" && !card.done?.action;
 
 export function isStep(card: SidebarCard) {
   return card.kind === "step" || card.kind === "cleanup";
@@ -59,7 +66,7 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
   function show(cards: SidebarCard[]) {
     requests = cards;
     for (const id of finished) {
-      if (!cards.some(card => card.id === id && card.phase === "done")) finished.delete(id);
+      if (!cards.some(card => card.id === id && leaves(card))) finished.delete(id);
     }
     const next = cards.filter(card => !finished.has(card.id) &&
       (!isStep(card) || ((step === undefined || step === card.id) && !storage.getItem(hidden(card.id)))))
@@ -67,7 +74,7 @@ export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
     if (next && isStep(next)) step = next.id;
     else if (next && next.kind !== "notice" && step === undefined) step = null;
     // A persisted update receipt can end earlier if the app reopened during the hold.
-    const done = next?.phase === "done" ? next.id : undefined;
+    const done = next && leaves(next) ? next.id : undefined;
     if (done !== confirmation) {
       clearTimeout(timer);
       confirmation = done;

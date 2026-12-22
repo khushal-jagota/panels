@@ -303,10 +303,16 @@ function same_retained_run(left: RetainedRun, right: RetainedRun): boolean {
   );
 }
 
+/** A stop that must prove that the Ticket's Worker ended, and what happens under that proof. */
+export interface ProvenStop {
+  readonly ticket_id: string;
+  readonly finish: Parameters<ConversationSystem['kill_for_restart']>[2];
+}
+
 export async function confirm_killed_source(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
-  restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
+  restart?: ProvenStop,
   origin?: CancellationOrigin,
 ): Promise<void> {
   const id = state.record.conversation_id;

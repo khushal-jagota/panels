@@ -55,6 +55,10 @@ export interface WorkspaceCleanupOptions extends WorkspaceOptions {
   active_ticket_ids?: ReadonlySet<string>;
   apply?: boolean;
   before_remove?: (path: string) => MaybePromise<string | null>;
+  /**
+   * It runs under this machine's workspace custody, and only while no Worker of the Ticket is
+   * busy or uncertain.
+   */
   guard_in_place?: (ticket_id: string, change: () => Promise<void>) => MaybePromise<boolean>;
   guard_retirement?: (
     path: string,

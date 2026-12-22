@@ -68,7 +68,8 @@ export function move_remove_request(value: unknown): ServerMoveRemoveRequest {
 export function moved_home_settings(
   request: Pick<ServerMoveInstallRequest, 'trusted_ingress' | 'held'>,
 ): Record<string, string> {
-  if (!request.trusted_ingress) return {};
+  if (!request.trusted_ingress)
+    return { home_name: new URL(https_origin(request.held.server_url)).hostname };
   return {
     trusted_ingress_provider: request.trusted_ingress.provider,
     trusted_ingress_allowed_login: request.trusted_ingress.allowed_login,

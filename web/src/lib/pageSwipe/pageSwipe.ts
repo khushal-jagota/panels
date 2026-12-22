@@ -51,10 +51,10 @@ function sidewaysRoom(target: Element | null): { back: boolean; forward: boolean
   return room;
 }
 
-/** A mouse wheel turned sideways: Shift, or whole wheel steps. A trackpad scrolls in pixels. */
-function fromMouse(event: WheelEvent): boolean {
+/** Whether the movement is a whole number of mouse wheel steps. A trackpad scrolls in pixels. */
+function wholeWheelSteps(event: WheelEvent): boolean {
   const steps = (event as WheelEvent & { wheelDeltaX?: number }).wheelDeltaX ?? 0;
-  return event.shiftKey || (steps !== 0 && steps % 120 === 0);
+  return steps !== 0 && steps % 120 === 0;
 }
 
 type Swipe = {
@@ -374,11 +374,12 @@ export function startPageSwipe(parts: {
   });
 
   function wheel(event: WheelEvent): void {
-    // A page in a file that answers the scroll itself keeps it. Ctrl is a pinch.
-    if (!gesture.swiping && (event.defaultPrevented || event.ctrlKey || fromMouse(event))) return;
+    // A page in a file that answers the scroll itself keeps it. Ctrl is a pinch, and
+    // Shift turns a mouse wheel sideways.
+    if (!gesture.swiping && (event.defaultPrevented || event.ctrlKey || event.shiftKey)) return;
     swipeTarget = event.target as Element | null;
     gesture.wheel({ deltaX: event.deltaX, deltaY: event.deltaY, time: event.timeStamp,
-      momentum: (event as WheelEvent & { momentum?: boolean }).momentum === true });
+      momentum: (event as WheelEvent & { momentum?: boolean }).momentum === true, wheelSteps: wholeWheelSteps(event) });
   }
   const lifted = () => gesture.lifted(performance.now());
 

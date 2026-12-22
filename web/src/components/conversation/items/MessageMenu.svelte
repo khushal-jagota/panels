@@ -15,7 +15,8 @@
    *  primary action, in the product menu (the queued message's menu: a floating panel, pill
    *  rows, arrow keys, Escape back to the trigger). */
   import { tick } from "svelte";
-  import { arrive, leave, POP_AWAY } from "../../../lib/motion/presence";
+  import { POP_AWAY } from "../../../lib/motion/presence";
+  import { popoverIn, popoverOut } from "../../../lib/motion/popover";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../../lib/contextMenu";
   import { floatingPanel } from "../../../lib/floatingPanel";
   import ItemIcon from "./ItemIcon.svelte";
@@ -115,13 +116,13 @@
       <div
         bind:this={menu}
         id={menuId}
-        class="cv-message-menu"
+        class="cv-message-menu popover-panel"
         role="menu"
         tabindex="-1"
         aria-label={label}
         popover="manual"
         {@attach floatingPanel(point ? pointerAnchor(point) : trigger, point ? "bottom-start" : "bottom-end")}
-        in:arrive={{ from: POP_AWAY, timing: "state" }} out:leave={{ to: POP_AWAY }}
+        in:popoverIn={{ phone: { from: POP_AWAY, timing: "state" } }} out:popoverOut={{ phone: POP_AWAY }}
         data-conversation-message-menu
         onkeydown={moveMenuFocus}
         onfocusout={(event) => {
