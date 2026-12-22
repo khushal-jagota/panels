@@ -100,7 +100,8 @@ recessed composer).
    rail title 16/600, row 13.5/400 (500 when it needs the person), and Small 12.5/450 for
    eyebrows, group headings, meta, dates, counts, axes and table heads. Tones are strong
    (92%), primary (84%, body and recaps), secondary (62%, dimmed rows, secondary button
-   labels), tertiary (45%, Small text) and faint (32%, placeholders and disabled). The older
+   labels), tertiary (45%, Small text) and faint (32%, disabled). Faint words
+   that must still be read, such as a placeholder, use `--tone-faint-words`, which is darker on paper. The older
    `--text-*` and `--type-*` names land on these, so no screen can reach a seventh size.
    Hierarchy comes from tone, not from more sizes and weights. Nothing marks a
    selected or current state with a left-edge line: selection is a fill. Every page has one

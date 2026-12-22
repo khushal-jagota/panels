@@ -229,7 +229,7 @@
   form { margin-top: var(--space-6); }
   label { display: block; color: var(--tone-tertiary); font-size: var(--type-small); font-weight: var(--weight-small); margin-bottom: var(--space-2); }
   input { box-sizing: border-box; width: 100%; height: var(--button-main-height); padding: 0 var(--space-3); background: var(--surface-input); color: var(--tone-strong); border: 0; border-radius: var(--radius-md); font: inherit; font-size: var(--type-input); }
-  input::placeholder { color: var(--tone-faint); font-style: italic; }
+  input::placeholder { color: var(--tone-faint-words); font-style: italic; }
   input:focus { outline: var(--setup-field-focus-width) solid var(--focus-ring); outline-offset: 0; }
   input[aria-invalid="true"] { outline: var(--border-hairline) solid var(--accent-error); }
   .problem { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--accent-error); font-size: var(--type-small); font-weight: var(--weight-small); margin: var(--space-2) 0 0; min-height: var(--setup-problem-height); overflow-wrap: anywhere; }

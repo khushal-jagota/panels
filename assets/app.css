@@ -4885,7 +4885,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .stage-review):hover:not([aria-current]) { overflow:visible; }
   :is(#key, .stage-review):hover:not([aria-current])::before { box-shadow:var(--key-bright-shadow); }
   :is(#key, .stage-review):is(:active:not([aria-current]), [data-key="down"])::before { box-shadow:var(--key-bright-press-shadow); transition-duration:var(--motion-fast); }
-  :is(#key, .stage-review[aria-current]:not([data-key="down"]))::before { background:linear-gradient(var(--key-held), var(--key-held)), var(--key-held-ground); box-shadow:var(--key-held-shadow); }
+  :is(#key, .stage-review[aria-current]:not([data-key="down"]))::before { background:var(--key-held-card); box-shadow:var(--key-held-shadow); }
   /* The places also fade after the drawer moves. */
   :is(#key, .stage-place) { transition:var(--key-motion), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
 
