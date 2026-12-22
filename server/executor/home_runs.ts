@@ -267,7 +267,7 @@ export class MachineRuns {
     }
     if (actor === 'chief') {
       if (principal?.kind !== 'chief')
-        throw new BackendSpawnFailed("Machine runs require the Chief's current conversation");
+        throw new BackendSpawnFailed("Machine runs require The Boss's current conversation");
       return { kind: 'chief', id: principal.id };
     }
     if (actor === 'manager') {

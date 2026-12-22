@@ -5,5 +5,6 @@
 export function senderName(label: string): string {
   if (['owner', 'Owner', 'You', 'you'].includes(label)) return 'User';
   if (label === 'Chief' || label === 'Chief of Staff') return 'The Boss';
+  if (label === 'Panels') return 'Regular Staff';
   return label;
 }

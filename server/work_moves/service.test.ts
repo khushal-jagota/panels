@@ -398,7 +398,9 @@ test('Chief and Manager moves retain their own destination after reset and recei
       .observations(conversation)
       .map((observation) => observation.text)
       .join('\n');
-    expect(prompt).toContain(owner.kind === 'manager' ? 'Keep this goal' : 'current Chief page');
+    expect(prompt).toContain(
+      owner.kind === 'manager' ? 'Keep this goal' : 'current page for The Boss',
+    );
     await reset_agent_conversation(system, database, key);
     expect(database.read((sql) => agent_machine_id(sql, owner))).toBe(ORIGINAL_MAC_MACHINE_ID);
     expect(

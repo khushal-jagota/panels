@@ -867,42 +867,42 @@ static int run_node(char **arguments) {
   sigset_t blocked, previous;
   sigemptyset(&blocked);
   for (size_t i = 0; i < sizeof forwarded / sizeof forwarded[0]; i++) sigaddset(&blocked, forwarded[i]);
-  if (sigprocmask(SIG_BLOCK, &blocked, &previous) != 0) { perror("Panels: signal mask"); return 1; }
+  if (sigprocmask(SIG_BLOCK, &blocked, &previous) != 0) { perror("Regular Staff: signal mask"); return 1; }
   struct sigaction action = {0};
   action.sa_handler = forward_signal;
   sigemptyset(&action.sa_mask);
   for (size_t i = 0; i < sizeof forwarded / sizeof forwarded[0]; i++) {
-    if (sigaction(forwarded[i], &action, NULL) != 0) { perror("Panels: signal handler"); return 1; }
+    if (sigaction(forwarded[i], &action, NULL) != 0) { perror("Regular Staff: signal handler"); return 1; }
   }
   struct sigaction child_action = {0};
   child_action.sa_handler = SIG_DFL;
   sigemptyset(&child_action.sa_mask);
-  if (sigaction(SIGCHLD, &child_action, NULL) != 0) { perror("Panels: child status"); return 1; }
+  if (sigaction(SIGCHLD, &child_action, NULL) != 0) { perror("Regular Staff: child status"); return 1; }
   posix_spawnattr_t attributes;
   int error = posix_spawnattr_init(&attributes);
-  if (error) { fprintf(stderr, "Panels: spawn attributes: %s\\n", strerror(error)); return 1; }
+  if (error) { fprintf(stderr, "Regular Staff: spawn attributes: %s\\n", strerror(error)); return 1; }
   error = posix_spawnattr_setsigmask(&attributes, &previous);
   if (!error) error = posix_spawnattr_setsigdefault(&attributes, &blocked);
   if (!error) error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
   pid_t child = 0;
   if (!error) error = posix_spawn(&child, arguments[0], NULL, &attributes, arguments, environ);
   posix_spawnattr_destroy(&attributes);
-  if (error) { fprintf(stderr, "Panels: Node spawn: %s\\n", strerror(error)); return 1; }
+  if (error) { fprintf(stderr, "Regular Staff: Node spawn: %s\\n", strerror(error)); return 1; }
   node_pid = child;
-  if (sigprocmask(SIG_SETMASK, &previous, NULL) != 0) { perror("Panels: restore signal mask"); return 1; }
+  if (sigprocmask(SIG_SETMASK, &previous, NULL) != 0) { perror("Regular Staff: restore signal mask"); return 1; }
   // Observe exit without reaping. The zombie retains its PID while the handler
   // can signal it, so a concurrent signal cannot target a reused PID.
   siginfo_t info = {0};
   while (waitid(P_PID, (id_t)child, &info, WEXITED | WNOWAIT) != 0) {
-    if (errno != EINTR) { perror("Panels: Node exit"); return 1; }
+    if (errno != EINTR) { perror("Regular Staff: Node exit"); return 1; }
   }
-  if (sigprocmask(SIG_BLOCK, &blocked, NULL) != 0) { perror("Panels: reap signal mask"); return 1; }
+  if (sigprocmask(SIG_BLOCK, &blocked, NULL) != 0) { perror("Regular Staff: reap signal mask"); return 1; }
   int status;
   while (waitpid(child, &status, 0) < 0) {
-    if (errno != EINTR) { perror("Panels: Node reap"); return 1; }
+    if (errno != EINTR) { perror("Regular Staff: Node reap"); return 1; }
   }
   node_pid = 0;
-  if (sigprocmask(SIG_SETMASK, &previous, NULL) != 0) { perror("Panels: final signal mask"); return 1; }
+  if (sigprocmask(SIG_SETMASK, &previous, NULL) != 0) { perror("Regular Staff: final signal mask"); return 1; }
   if (WIFEXITED(status)) return WEXITSTATUS(status);
   if (WIFSIGNALED(status)) {
     int number = WTERMSIG(status);
@@ -921,22 +921,22 @@ static int run_node(char **arguments) {
 }
 int main(int argc, char **argv) {
   if (argc > 1 && strcmp(argv[1], ${JSON.stringify(WORKER_LAUNCHER_MODE)}) == 0) {
-    if (argc < 4 || argv[2][0] != '/') { fputs("Panels: invalid Worker command\\n", stderr); return 1; }
+    if (argc < 4 || argv[2][0] != '/') { fputs("Regular Staff: invalid Worker command\\n", stderr); return 1; }
     return run_node(argv + 2);
   }
   unsetenv("NODE_OPTIONS"); unsetenv("NODE_PATH");
   struct passwd *account = getpwuid(getuid());
   if (!account || !account->pw_dir || account->pw_dir[0] != '/') {
-    fputs("Panels: the account home is unknown\\n", stderr); return 1;
+    fputs("Regular Staff: the account home is unknown\\n", stderr); return 1;
   }
   char node[PATH_MAX], bootstrap[PATH_MAX];
   int node_length = snprintf(node, sizeof node, "%s/%s", account->pw_dir, ${JSON.stringify(`${MAC_INSTALL_DIRECTORY}/${MAC_SUPERVISOR_NODE}`)});
   int bootstrap_length = snprintf(bootstrap, sizeof bootstrap, "%s/%s", account->pw_dir, ${JSON.stringify(`${MAC_INSTALL_DIRECTORY}/${MAC_SUPERVISOR_BOOTSTRAP}`)});
   if (node_length < 0 || node_length >= (int)sizeof node || bootstrap_length < 0 || bootstrap_length >= (int)sizeof bootstrap) {
-    fputs("Panels: the account home is too long\\n", stderr); return 1;
+    fputs("Regular Staff: the account home is too long\\n", stderr); return 1;
   }
   char **args = calloc((size_t)argc + 2, sizeof(char *));
-  if (!args) { perror("Panels: arguments"); return 1; }
+  if (!args) { perror("Regular Staff: arguments"); return 1; }
   args[0] = node;
   args[1] = bootstrap;
   for (int i = 1; i < argc; i++) args[i + 1] = argv[i];

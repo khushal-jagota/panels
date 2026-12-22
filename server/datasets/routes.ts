@@ -1,3 +1,4 @@
+import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -46,7 +47,13 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       }
     if (failures.length) return reply.code(422).send({ detail: failures });
     return services.database.read((sql) =>
-      list_datasets(sql, q.project_id ?? null, q.source_id ?? null, limit ?? 30, offset ?? 0),
+      list_datasets(
+        sql,
+        q.project_id ?? null,
+        q.source_id ?? null,
+        limit ?? DEFAULT_LIST_LIMIT,
+        offset ?? 0,
+      ),
     );
   });
   app.post('/datasets/read', async (request, reply) => {

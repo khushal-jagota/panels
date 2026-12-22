@@ -136,7 +136,7 @@ export function installMiddleware(
             .send({
               error: {
                 code: 'update_in_progress',
-                message: 'Owner update in progress.',
+                message: 'User update in progress.',
                 detail: {},
               },
             });

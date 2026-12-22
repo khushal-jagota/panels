@@ -11,7 +11,12 @@ import {
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ownerRoot, writeText } from '../files/managed_files.ts';
-import { create_manager, read_launch_defaults, update_manager } from '../managers/data.ts';
+import {
+  create_manager,
+  read_launch_defaults,
+  update_manager,
+  validate_manager_title,
+} from '../managers/data.ts';
 import type { Manager } from '../managers/contracts.ts';
 import { write_first_message } from '../needs/data.ts';
 import { read_skill_source_rows } from '../skills/data.ts';
@@ -136,6 +141,7 @@ async function add_one(
       manager_id: added_manager_id,
     });
   const { fitted, reused } = database.read((sql) => fit_names(source, home_names(sql)));
+  validate_manager_title(fitted.title);
   const definitions = await Promise.all(
     fitted.ticket_types
       .filter((type) => !reused.has(type.definition.worker_type))

@@ -103,7 +103,7 @@ export function resolveChiefFile(db: string, path: string): string {
   inside(root, target);
   // The requested name and the real name both count, so no link opens a private folder.
   for (const name of [path, relative(root, target)])
-    if (is_private_chief_name(name.split('/')[0]!)) throw new Error('private Chief folder');
+    if (is_private_chief_name(name.split('/')[0]!)) throw new Error('private folder for The Boss');
   if (!statSync(target).isFile()) throw new Error('managed file is not a regular file');
   return target;
 }
