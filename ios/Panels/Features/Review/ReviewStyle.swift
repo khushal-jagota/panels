@@ -196,7 +196,7 @@ struct DecisionNoteActions: View {
                         .padding(.top, 6)
                 }
                 if let error = attachments?.composerError {
-                    Text(error).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.error)
+                    ComposerReason(text: error)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     if let attachments {

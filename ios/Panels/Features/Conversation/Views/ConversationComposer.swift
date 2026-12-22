@@ -84,15 +84,11 @@ struct ConversationComposer: View {
 
     @ViewBuilder private var feedback: some View {
         if let sendError = replySendError ?? model.composerError {
-            Text(sendError)
-                .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ComposerReason(text: sendError)
         }
         if answeringQuestion, let chatTurn {
             if let error = chatTurn.composerError {
-                Text(error)
-                    .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                ComposerReason(text: error)
             }
             if let error = chatTurn.error {
                 Text(error).foregroundStyle(PanelsTheme.Web.error)
@@ -524,6 +520,17 @@ struct ConversationAttachmentTray: View {
         .scrollClipDisabled()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-attachments")
+    }
+}
+
+/// Why an action in a message box or a note failed: a file, a photo, a send, a stop or a queue
+/// change. Every box draws it here.
+struct ComposerReason: View {
+    let text: String
+    var body: some View {
+        Text(text).textSelection(.enabled)
+            .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
