@@ -6,7 +6,9 @@ export function is_complete_attention(value: unknown): boolean {
   const current = value as Record<string, unknown>;
   const signal = current.signal as Record<string, unknown> | undefined;
   return (
-    Object.keys(current).sort().join(',') === 'activity,awaiting_answer,last_turn_failed,signal' &&
+    Object.keys(current).sort().join(',') ===
+      'activity,awaiting_answer,last_turn_failed,open_questions,signal' &&
+    Array.isArray(current.open_questions) &&
     (CONVERSATION_ACTIVITIES as readonly unknown[]).includes(current.activity) &&
     !!signal &&
     typeof signal === 'object' &&

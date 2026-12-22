@@ -26,11 +26,8 @@ import type { RuntimeMutation } from '../runtime/contracts.ts';
 import { readAllDurableFacts } from './durable.ts';
 import { read_durable_facts } from './reader.ts';
 import * as persistence from './persistence.ts';
+import { open_questions, type PendingTurn } from './questions.ts';
 
-interface PendingTurn {
-  readonly pending_permission_ask_ids: ReadonlySet<string>;
-  readonly pending_user_input_questions: ReadonlyMap<string, unknown>;
-}
 /** Conversations holding a key request the owner has not answered. It waits on the owner, so
  *  it counts as awaiting an answer, though the agent keeps working. It is a stored row,
  *  not live turn state, so it holds across restarts and after the turn that asked ended. */
@@ -80,9 +77,16 @@ function sync<T>(work: () => T): T {
   return result;
 }
 
+type PublishedAttention = (
+  tx: TransactionSql,
+  conversation_id: string,
+  attention: ConversationAttention,
+) => void;
+
 export class SignalPublicationCoordinator implements SignalPublicationSource {
   private readonly database: Database;
   private readonly require_ownership: () => void;
+  private readonly published: PublishedAttention;
   private readonly delivery_session_id = identity();
   private scope = '';
   private epoch = '';
@@ -98,7 +102,13 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
   private attempt: { id: string; mutations: readonly RuntimeMutation[] } | null = null;
   private readonly watchers = new Set<() => void>();
 
-  constructor(options: { database: Database; require_runtime_ownership: () => void }) {
+  constructor(options: {
+    database: Database;
+    require_runtime_ownership: () => void;
+    /** Hears each changed attention inside the source transaction. The alerts use it. */
+    published?: PublishedAttention;
+  }) {
+    this.published = options.published ?? (() => {});
     this.database = options.database;
     this.require_ownership = options.require_runtime_ownership;
   }
@@ -147,11 +157,11 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
   ): ConversationAttention | null {
     const durable = batch?.durable ?? read_durable_facts(tx, id);
     if (!durable) return null;
+    const pending_keys = batch?.pending_keys ?? pendingCredentialConversations(tx, new Set([id]));
     if (!this.turn) throw new Error('Signal runtime is not bound');
     const turn = this.turn(id);
-    const open_ask =
-      turn !== null &&
-      (turn.pending_permission_ask_ids.size > 0 || turn.pending_user_input_questions.size > 0);
+    const questions = open_questions(tx, id, turn);
+    const open_ask = questions.length > 0;
     const activity = conversation_activity({
       turn_running: turn !== null,
       open_ask,
@@ -165,9 +175,8 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         working: activity_holds_work(activity),
         message_for_owner: durable.message_for_owner,
       },
-      awaiting_answer: batch
-        ? open_ask || batch.pending_keys.has(id)
-        : conversation_awaiting_answer(tx, id, open_ask),
+      awaiting_answer: open_ask || pending_keys.has(id),
+      open_questions: questions,
       last_turn_failed: durable.last_turn_failed,
     };
   }
@@ -280,6 +289,7 @@ export class SignalPublicationCoordinator implements SignalPublicationSource {
         ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision,value=excluded.value`,
         [id, revision, body],
       );
+      if (attention !== null) sync(() => this.published(tx, id, attention));
     }
     const associations = persistence.associations(tx);
     const cursor = { ...base, sequence: base.sequence + 1 };
