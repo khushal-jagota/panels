@@ -360,6 +360,8 @@ extension PanelsTheme.Web {
     static let button = Color(dark: 0x2a2a2a, light: Paper.control)
     static let quietButton = Color(dark: 0x272727, light: Paper.control)
     static let selected = Color(dark: 0x353535, light: Paper.selected)
+    /// The chosen part of a two-part choice.
+    static let choiceFill = Color(dark: 0x353535, light: Paper.page)
     // The input hover surface keeps pressed Review labels above their original 12.40:1 contrast.
     static let inputHover = Color(dark: 0x353535, light: Paper.controlHover)
     static let hover = Color(dark: 0x272727, light: Paper.hover)

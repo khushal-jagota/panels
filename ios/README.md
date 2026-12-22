@@ -503,7 +503,7 @@ Opening the screen only reads stored values. Cost estimates are not bills.
 Settings is one list. The Regular Staff server row at its top shows what the home runs and
 its address. A tap opens the address form, and a long press copies the address. The Updates
 row opens the software update page. It says "Up to date", or names an offer or a failure.
-Below are three groups: Appearance and Notifications, then Staff, Worker types and
+Below are three groups: Appearance and Notifications, then Staff, Worker types,
 Archived and Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
 `AppRoute.settingsPage`, or through the route that the page already had.
 

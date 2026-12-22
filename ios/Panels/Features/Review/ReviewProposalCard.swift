@@ -15,6 +15,8 @@ struct ReviewProposalCard: View {
     let onSkip: (CGFloat?) -> Void
     /// Holds the card from the moment its decision is saved, while a sheet still closes.
     let onHold: () -> Void
+    /// The Reviewer sheet closed, so the card follows the queue again.
+    var onReviewerClosed: () -> Void = {}
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
     @State private var sheet: DecisionSheet?
@@ -40,15 +42,9 @@ struct ReviewProposalCard: View {
                                olderHome: notice == nil ? decision.olderHome : nil)
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 5) {
-                                stage
-                                Text("·")
-                                reviewer(ticket)
-                            }.fixedSize(horizontal: true, vertical: false)
-                            VStack(alignment: .leading, spacing: 0) { stage; reviewer(ticket) }
-                        }
-                        .foregroundStyle(PanelsTheme.Web.secondary)
+                        StageHeader(label: decision.fieldLabel(item.field)) { EmptyView() } reviewer: { reviewer(ticket) }
+                            // The words line up with the proposal. The key reaches into the corner of the card.
+                            .padding(.horizontal, -12).padding(.top, -10)
                         ProposalText(proposal: proposal, lead: true)
                         if proposal.field == "brief" {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)
@@ -71,9 +67,10 @@ struct ReviewProposalCard: View {
             .opacity(busyAction != nil ? 0.4 : 1)
         } dock: {
             ReviewProposalDock(isActive: isActive, savedWork: savedWork, decision: decision, refusal: refusal, notice: notice,
-                               sheet: $sheet, busyAction: $busyAction, onHold: onHold, onResolve: onResolve)
+                               sheet: $sheet, busyAction: $busyAction, onHold: onHold, onReviewerClosed: onReviewerClosed, onResolve: onResolve)
         }
         .modifier(ProseLinkNavigation(dock: .reviewProposal(itemID: item.id)))
+        .onDisappear { decision.choosingReviewer = false }
         // The Ticket's record stays in the view while this card is on screen, so a move
         // to another reviewer can say who reviews it now.
         .navigationDemand("review.card:\(item.id)", selected: ViewOwner(kind: "ticket", id: item.ticketId))
@@ -92,12 +89,11 @@ struct ReviewProposalCard: View {
         }
     }
 
-    private var stage: some View {
-        Text(InlineMarkdown.label(decision.fieldLabel(item.field))).panelsScaledFont(size: PanelsTheme.Web.smallSize)
-    }
     private func reviewer(_ ticket: TicketDetail) -> some View {
-        ReviewerKey(ticket: ticket, open: sheet != nil, name: notice?.reviewer) {
-            if ticket.reviewerOff == nil { sheet = .reviewer } else { decision.reviewerPressed = true }
+        ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, name: notice?.reviewer ?? ticket.reviewerRole) {
+            guard ticket.reviewerOff == nil else { decision.reviewerPressed = true; return }
+            decision.choosingReviewer = true
+            sheet = .reviewer
         }
         .accessibilityHint(ticket.reviewerOff ?? "")
         .disabled(!actionable || busyAction != nil)
@@ -133,6 +129,8 @@ struct ReviewProposalDock: View {
     @Binding var busyAction: String?
     /// Holds the card from the moment its decision is saved, while a sheet still closes.
     let onHold: () -> Void
+    /// The Reviewer sheet closed, so the card follows the queue again.
+    var onReviewerClosed: () -> Void = {}
     /// Leaves once the decision is saved and any sheet has closed.
     let onResolve: (_ afterExit: (() -> Void)?) -> Void
     @Environment(AppStore.self) private var store
@@ -176,13 +174,13 @@ struct ReviewProposalDock: View {
                     throw APIError(status: 0, message: decision.error ?? "The decision could not be saved.")
                 }
             },
-            setReviewer: { ticket, holder in
+            setReviewer: { ticket, holder, note in
                 guard notice == nil else { return }
                 // The card is busy while the change saves, so a swiped-away sheet cannot
                 // open Approve on a proposal that is about to move.
                 busyAction = "reviewer"
                 let current: TicketDetail?
-                do { current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: holder) }
+                do { current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: holder, note: note) }
                 catch { busyAction = nil; throw error }
                 reviewerSaved(current, ticketID: ticket.id, holder: holder)
             },
@@ -221,6 +219,7 @@ struct ReviewProposalDock: View {
         sheetPresented = false
         if exit.dismissed() { leave() }
         approval = nil
+        if decision.choosingReviewer { decision.choosingReviewer = false; onReviewerClosed() }
     }
 
     private func openApproval() {
