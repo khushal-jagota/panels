@@ -110,6 +110,15 @@ class ServerWithoutHostNode(unittest.TestCase):
                 args.skip_command_link = True
                 panels_install.preflight(args, "linux")
                 self.assertEqual(command.read_text(), "existing live command")
+                for target, leftover in (
+                    ("linux", home / ".config/systemd/user/proof.machine.service"),
+                    ("darwin", home / "Library/LaunchAgents/proof.machine.plist"),
+                ):
+                    leftover.parent.mkdir(parents=True)
+                    leftover.touch()
+                    with self.assertRaisesRegex(ValueError, "file already exists.*proof.machine"):
+                        panels_install.preflight(args, target)
+                    leftover.unlink()
                 resolved.return_value = Path(limit + "x")
                 with self.assertRaisesRegex(ValueError, "executor socket path.*103.*shorter --root"):
                     panels_install.preflight(args, "darwin")

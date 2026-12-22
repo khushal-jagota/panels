@@ -13,6 +13,7 @@ import {
   selected_sha,
 } from './installer/selection.ts';
 import type { RecoveryAction, RecoveryFacts } from './logic/recovery.ts';
+import { restore_service_files } from './installer/service_files.ts';
 
 function read_record(data_directory: string): RecoveryFacts['record'] {
   try {
@@ -58,7 +59,7 @@ export function read_update_files(
 }
 
 /**
- * Data before the app. A kill between them leaves the new app selected, so the next reader
+ * Data and service files before the app. A kill between them leaves the new app selected, so the next reader
  * repeats the whole return. The other order would start the previous app on newer data.
  */
 export async function restore_previous_release(
@@ -81,6 +82,8 @@ export async function restore_previous_release(
     signal?.throwIfAborted();
     record.record('rollback_database_restored');
   }
+  restore_service_files(record.request.data_directory, next.attempt_id);
+  signal?.throwIfAborted();
   select_release(current_root, next.from_sha);
   signal?.throwIfAborted();
   renameSync(

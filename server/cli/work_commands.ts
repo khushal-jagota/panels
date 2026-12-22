@@ -1163,10 +1163,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         `Machine ${scalar(data.machine_id)} registered. Its credential, shown once: ${scalar(data.credential)}`,
       );
     case 'machine join-command': {
-      const { validate_server_url } = await import('../executor/machine/configuration.ts');
+      const { validate_server_address } = await import('../server_link/logic.ts');
       let home_url: string;
       try {
-        home_url = validate_server_url(v.home_url);
+        home_url = validate_server_address(v.home_url);
       } catch (error) {
         return fail_validation(inv, error instanceof Error ? error.message : 'Invalid home origin');
       }

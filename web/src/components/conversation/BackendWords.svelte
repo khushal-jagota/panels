@@ -1,15 +1,11 @@
 <script lang="ts">
+  import { copyToClipboard } from "../../lib/clipboard";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   let { id, detail, open }: { id: string; detail: string; open: boolean } = $props();
   let copied = $state(false);
   async function copyDetails(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(detail);
-      copied = true;
-      setTimeout(() => (copied = false), COPIED_MARK_MS);
-    } catch {
-      copied = false;
-    }
+    copied = await copyToClipboard(detail);
+    if (copied) setTimeout(() => (copied = false), COPIED_MARK_MS);
   }
 </script>
 
