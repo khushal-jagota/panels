@@ -8,9 +8,9 @@
   import { untrack } from "svelte";
   import Composer from "./Composer.svelte";
   import { attachmentByteLabel, type ComposerAttachment } from "./composer/attachments";
-  import { videoUploadAdapter } from "../../lib/conversation/videoUploads/adapter";
-  import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft } from "../../lib/conversation/videoUploads/uploads";
-  import type { PendingAttachment, UploadDestination } from "../../lib/conversation/videoUploads/contracts";
+  import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
+  import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft } from "../../lib/conversation/attachmentUploads/uploads";
+  import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
   import type { PendingConversationFile } from "../../lib/conversation/pendingFiles";
   import { releasePendingImages, type PendingConversationImage } from "../../lib/conversation/pendingImages";
   import type { VoiceCaptureState } from "../../lib/conversation/voiceCapture";
@@ -95,7 +95,7 @@
     const shared = liveAttachmentDrafts.get(key);
     untrack(() => {
       uploads = shared ?? openAttachmentDraft(key, uploads);
-      const transfers = attachmentTransfersFor(key, videoUploadAdapter);
+      const transfers = attachmentTransfersFor(key, attachmentUploadAdapter);
       for (const attachment of uploads) if (attachment.phase === "validating" && attachment.uploadId) void transfers.validate(attachment);
     });
   });
@@ -104,7 +104,7 @@
   let attachments = $derived<ComposerAttachment[]>([
     ...images.map((value) => ({ kind: "image" as const, value })),
     ...files.map((value) => ({ kind: "file" as const, value })),
-    ...uploads.map((value) => ({ kind: "video" as const, value }))
+    ...uploads.map((value) => ({ kind: "upload" as const, value }))
   ]);
 
   function intake(chosen: readonly File[]): void {
@@ -112,7 +112,7 @@
     intakeError = "";
     onError?.(null);
     const key = registryKey;
-    const transfers = attachmentTransfersFor(key, videoUploadAdapter);
+    const transfers = attachmentTransfersFor(key, attachmentUploadAdapter);
     for (const file of chosen) {
       try {
         const current = liveAttachmentDrafts.get(key) ?? uploads;
@@ -137,7 +137,7 @@
     } else if (attachment.kind === "file") {
       files = files.filter((file) => file.id !== attachment.value.id);
     } else {
-      attachmentTransfersFor(registryKey, videoUploadAdapter).remove(attachment.value);
+      attachmentTransfersFor(registryKey, attachmentUploadAdapter).remove(attachment.value);
       publishAttachmentDraft(registryKey, uploads.filter((entry) => entry !== attachment.value));
     }
   }
@@ -171,7 +171,7 @@
   addHidden={Boolean(attachmentUnavailable)}
   onFiles={intake}
   onRemoveAttachment={remove}
-  onRetryAttachment={(attachment) => void attachmentTransfersFor(registryKey, videoUploadAdapter).start(attachment)}
+  onRetryAttachment={(attachment) => void attachmentTransfersFor(registryKey, attachmentUploadAdapter).start(attachment)}
   {voice}
   send={sendRound}
   {onsubmit}

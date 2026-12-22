@@ -18,15 +18,13 @@ import {
 } from './contracts.ts';
 import {
   agent_attention_flags,
-  conversation_attention,
-  keep_attention_checkpoint,
-  NOTHING_WAITING,
   reconcile_attention as reconcile_source_attention,
   TASK_ALERT_IS_CURRENT,
   TICKET_ATTENTION_ROWS,
   ticket_attention_flags,
 } from './attention.ts';
 import type { TicketAttentionRow } from './attention.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
 import { decide_notification } from './logic/policy.ts';
 import { queue_intent } from './apns_data.ts';
 export function preference_key(subject: string, type: string): string {
@@ -159,13 +157,21 @@ export function prune_missing_subjects(sql: TransactionSql): void {
 }
 export function reconcile_attention(sql: TransactionSql): void {
   prune_missing_subjects(sql);
-  const conversations = conversation_attention(sql);
-  // The next start resumes each conversation from here.
-  for (const conversation_id of conversations.keys())
-    keep_attention_checkpoint(sql, conversation_id);
+  // A flag that rises here belongs to the newest event, so an old event makes no late alert.
+  const newest_event_at = new Map(
+    sql
+      .all<{ conversation_id: string; occurred_at: number }>(
+        `SELECT c.conversation_id,COALESCE(e.created_at,c.created_at) AS occurred_at
+         FROM conversations c LEFT JOIN conversation_events e
+           ON e.conversation_id=c.conversation_id AND e.sequence=c.latest_sequence`,
+      )
+      .map((row) => [row.conversation_id, row.occurred_at]),
+  );
+  const conversations = current_attention(sql, newest_event_at.keys());
   const desired: Parameters<typeof reconcile_source_attention>[1][number][] = [];
   for (const row of sql.all<TicketAttentionRow>(`${TICKET_ATTENTION_ROWS} ORDER BY tickets.id`)) {
-    const conversation = conversations.get(row.conversation_id ?? '') ?? NOTHING_WAITING;
+    const conversation = conversations.get(row.conversation_id ?? '');
+    const conversation_at = newest_event_at.get(row.conversation_id ?? '');
     const parked = row.pending_proposal
       ? (JSON.parse(row.pending_proposal) as { created_at: number })
       : null;
@@ -178,8 +184,8 @@ export function reconcile_attention(sql: TransactionSql): void {
         active,
         occurred_at:
           ['awaiting_reply', 'awaiting_answer', 'errored'].includes(notification_type) &&
-          conversation.occurred_at
-            ? conversation.occurred_at
+          conversation_at
+            ? conversation_at
             : notification_type === 'awaiting_approval' && parked
               ? Math.max(parked.created_at, row.updated_at)
               : row.updated_at,
@@ -194,7 +200,7 @@ export function reconcile_attention(sql: TransactionSql): void {
      LEFT JOIN managers i ON a.agent_key='manager_' || i.id
      WHERE a.agent_key='chief_of_staff' OR i.id IS NOT NULL ORDER BY a.agent_key`,
   )) {
-    const conversation = conversations.get(row.conversation_id ?? '') ?? NOTHING_WAITING;
+    const conversation = conversations.get(row.conversation_id ?? '');
     for (const [notification_type, active] of agent_attention_flags(
       sql,
       row.agent_key,
@@ -206,7 +212,7 @@ export function reconcile_attention(sql: TransactionSql): void {
         subject_id: row.item_id ?? row.agent_key,
         notification_type,
         active,
-        occurred_at: conversation.occurred_at,
+        occurred_at: newest_event_at.get(row.conversation_id ?? '') ?? 0,
       });
   }
   reconcile_source_attention(sql, desired);

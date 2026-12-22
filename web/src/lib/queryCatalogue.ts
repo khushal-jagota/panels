@@ -63,6 +63,7 @@ export const queries = {
   // read. It needs no timer either. Presence moves announce a change (server/executor/home_presence.ts),
   // so the change check reads it again then, as it does after any other change.
   machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), retry: false}),
+  schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
   devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
@@ -130,6 +131,11 @@ export const queries = {
       ["manager", itemId, "workspace"],
       `/api/managers/${encodeURIComponent(itemId)}/workspace`
     ),
+  // Only the title, for a chat row that names a Ticket or a Manager.
+  ticketTitle: (ticketId: string) =>
+    versionedJsonQuery<{ title: string }>(["ticket", ticketId, "title"], `/api/tickets/${encodeURIComponent(ticketId)}/title`),
+  managerTitle: (itemId: string) =>
+    versionedJsonQuery<{ title: string }>(["manager", itemId, "title"], `/api/managers/${encodeURIComponent(itemId)}/title`),
   managerLaunchDefaults: () =>
     jsonQuery<EmployeeConfigurationSnapshot>(["manager-launch-defaults"], "/api/managers/launch-defaults"),
   managerConversationStartValues: (itemId: string) =>

@@ -10,6 +10,7 @@ import { managerView, ticketView } from "./lib/pageReads";
 import type { DriversResponse } from "./lib/drivers/contracts";
 import { restoreUpdateHandoff } from "./lib/updates/handoff";
 import { restoreSavedSession } from "./lib/savedSession";
+import { pictureUrl } from "./lib/sidebarCards";
 import { registerServiceWorker } from "./lib/serviceWorkerRegistration";
 import { readUpdateSession, startingUpdateProgress, takeDesktopUpdateDone } from "./lib/updates/cover";
 
@@ -32,6 +33,18 @@ whenIdle(() => { void ticketView().catch(() => undefined); void managerView().ca
 void drivers.then(() => whenIdle(() => {
   for (const driver of queryClient.getQueryData<DriversResponse>(queries.drivers().queryKey)?.drivers ?? []) new Image().src = driver.icon.url;
 }));
+
+// A lost server cannot send the pictures of the card that says so. The document keeps them from the
+// start, because the browser can drop an image that nothing holds.
+whenIdle(() => {
+  for (const name of ["cant-reach", "back-again"] as const) {
+    const image = new Image();
+    image.hidden = true;
+    image.alt = "";
+    image.src = pictureUrl(name);
+    document.body.append(image);
+  }
+});
 
 takeDesktopUpdateDone(Date.now());
 const handoff = startingUpdateProgress(readUpdateSession(), Date.now());

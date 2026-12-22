@@ -116,7 +116,7 @@ async function home({ id, trusts = null, onSettings } = {}) {
 after(() => { for (const server of servers) { server.closeAllConnections(); server.close(); } rmSync(folder, { recursive: true, force: true }); });
 
 let reopened = 0;
-const host = { sharing: () => false, screensOpen: () => true, leaveScreens: async () => {}, changed: () => {}, reopen: () => { reopened += 1; } };
+const host = { sharing: () => false, screensOpen: () => true, leaveScreens: async () => {}, changeCounted: () => {}, changed: () => {}, reopen: () => { reopened += 1; } };
 beforeEach(() => { tailnet.clear(); cleared.length = 0; reopened = 0; rmSync(join(folder, 'home_sharing.json'), { force: true }); tailscale({}); });
 
 /** Share the home at `address`, which the app holds, and which Tailscale then reaches. */

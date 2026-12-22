@@ -36,8 +36,8 @@ The transaction retains CLI receipts, deletes other confirmed items, and clears 
 Rows with local delivery failures remain for diagnosis, including after restart and child cleanup.
 The confirmed callback runs after commit.
 
-The local payload wrapper also stores delivery start time and terminal local failure reasons.
-The first delivery attempt persists its wall-clock time so a restart cannot renew the delivery budget.
+The local payload wrapper also stores the used contact time and terminal local failure reasons.
+`spend_delivery_contact` adds contact time after a failed attempt, so a restart cannot renew the delivery budget. It writes nothing when there was no contact.
 `fail_delivery` preserves failed content and the supplied local receipt, and removes the item from pending delivery.
 `delivery_status` exposes retained failure counts and a reason independently of lease health.
 These facts preserve the submitted event, item wire format, and SQLite spool schema.

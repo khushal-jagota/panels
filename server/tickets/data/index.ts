@@ -40,6 +40,7 @@ import * as review from '../logic/rules/review.ts';
 import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
 import * as decisions from '../logic/rules/decisions.ts';
+import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination, ticket_locale } from '../../machines/data.ts';
@@ -283,6 +284,8 @@ function placement(
   }
   if (p !== null && !sql.get('SELECT 1 FROM projects WHERE id=?', [p]))
     throw new PlannerError('validation', 'invalid project_id', { project_id: p });
+  if (new Set(blockers).size !== blockers.length)
+    throw new PlannerError('ticket_block_invalid', 'Each blocking Ticket must appear only once.');
   for (const b of blockers)
     if (!sql.get('SELECT 1 FROM tickets WHERE id=?', [b]))
       throw new PlannerError(
@@ -298,6 +301,10 @@ export interface CreationOptions {
   title_max_chars: number;
   worker_type: string | null;
   workflow?: TicketWorkflowDefinition | null;
+  /** Trusted preset copy from the schedule, never a request field. */
+  saved_preset?: TicketWorkflowDefinition;
+  /** A schedule can reuse a saved launch choice. Never accepted from the request body. */
+  saved_model?: boolean;
   brief?: string | null;
   starting_branch?: string | null;
   project_id?: string | null;
@@ -386,7 +393,7 @@ export function resolve_ticket_draft_context(
     backend,
     launch_configuration.employee_launch_model!,
     machine_id,
-    o.employee_launch_model ? 'pick' : 'saved',
+    o.employee_launch_model && !o.saved_model ? 'pick' : 'saved',
   );
   let p = o.project_id ?? null;
   const m = o.manager_id ?? null;
@@ -399,14 +406,8 @@ export function resolve_ticket_draft_context(
   if (m !== null) require_manager_takes_tickets(sql, m);
   return { locale, machine_id, launch_configuration, project_id: p };
 }
-export function resolve_ticket_creation_context(
-  sql: ReadSql,
-  o: CreationOptions,
-): ResolvedTicketCreationContext {
-  admission.validate_title(o.title, o.title_max_chars);
-  return resolve_ticket_draft_context(sql, o);
-}
-export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
+/** Validate and resolve without inserting a Ticket. Creation rechecks these rules at run time. */
+export function resolve_ticket_creation_context(tx: ReadSql, o: CreationOptions) {
   const m = o.manager_id ?? null,
     kind = o.manager_kind || (m ? 'manager' : 'chief');
   if (!['chief', 'manager'].includes(kind) || (kind === 'manager') !== (m !== null))
@@ -414,19 +415,22 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   admission.validate_title(o.title, o.title_max_chars);
   admission.validate_deadline(o.deadline ?? null);
   let workflow = o.workflow;
+  let preset: TicketWorkflowDefinition | undefined;
   if (!workflow) {
     if (o.worker_type === null)
       throw new PlannerError('validation', 'a Ticket requires a preset or custom workflow');
-    workflow = workflow_from_preset(configured_worker_type_registry().require(o.worker_type));
+    preset =
+      o.saved_preset ??
+      workflow_from_preset(configured_worker_type_registry().require(o.worker_type));
+    workflow = preset;
   } else if (workflow.specialist_skill !== null)
     throw new PlannerError('validation', 'a custom workflow cannot select a specialist skill');
   if (o.stage_review_questions) workflow = add_review_questions(workflow, o.stage_review_questions);
   validate_workflow(workflow, 'new');
   if (o.stated_ceiling != null) admission.validate_creation_ceiling(o.stated_ceiling);
   const id = newId('t'),
-    context = resolve_ticket_creation_context(tx, o),
+    context = resolve_ticket_draft_context(tx, o),
     initial = workflow.stages[0]!.id;
-  let stage = initial;
   let plan: StageReviewers;
   if (o.stage_reviewers) {
     if (o.principal.kind === 'ticket')
@@ -453,6 +457,13 @@ export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
   const { ceiling, ceiling_holder } = review_plan(workflow, initial, plan);
   admission.validate_creation_ceiling(ceiling);
   for (const p of Object.values(plan)) if (p) review_holder(tx, p, id, kind, m);
+  if (o.starting_branch != null) normalizeDefaultBranch(o.starting_branch);
+  return { id, m, kind, workflow, preset, context, initial, plan, ceiling, ceiling_holder };
+}
+export function create_ticket(tx: TransactionSql, o: CreationOptions): Ticket {
+  const { id, m, kind, workflow, context, initial, plan, ceiling, ceiling_holder } =
+    resolve_ticket_creation_context(tx, o);
+  let stage = initial;
   const values: Record<string, string> = {},
     approvals: Record<string, TicketFieldApproval> = {};
   let proposal: PendingTicketProposal | null = null;
@@ -580,13 +591,18 @@ export function file_current_proposal(
     body: string;
     principal: Principal;
     now: number;
-    /** Refuse the proposal when the Ticket is not at this Stage. */
+    /** Refuse the proposal when the Ticket is not at this Stage. Takes the Stage or its field. */
     expected_stage?: string | null;
   },
 ): Ticket {
   requireAbove(tx, o.principal, proposalTarget(id));
   const t = load_ticket_for_write(tx, id);
-  if (o.expected_stage != null && o.expected_stage !== t.stage)
+  if (
+    o.expected_stage != null &&
+    o.expected_stage !== t.stage &&
+    (o.expected_stage !== gating_field(t.workflow, t.stage) ||
+      t.workflow.stages.some((stage) => stage.id === o.expected_stage))
+  )
     throw new PlannerError(
       'validation',
       `Ticket is at Stage ${t.stage}, not ${o.expected_stage}. The proposal was not filed.`,

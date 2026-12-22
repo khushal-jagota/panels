@@ -4,7 +4,7 @@
 // Mac's sleep, wake and screen lock. Events wait in a file in the app's data folder, so a quit or a crash
 // does not lose them. The server takes the batch at `POST /api/client-events`.
 import { app, netLog, powerMonitor } from 'electron';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJson, removeJson, writeJson } from './stored_json';
 import { serverAddress } from './server_address';
@@ -34,6 +34,13 @@ type NativeEvent = {
 let failures: FailureQueue | undefined;
 let nextBatchAt = 0;
 
+/** Each log belongs to one server and one installation. Delete every one but the selected one. */
+function forgetOtherFailureLogs(selected: string | null): void {
+  const folder = app.getPath('userData');
+  for (const name of readdirSync(folder))
+    if (name.startsWith('failures-') && !(selected && name.startsWith(selected))) rmSync(join(folder, name), { force: true });
+}
+
 // Share the device budget with power events, but never mix the two payloads.
 // A server that cannot read a failure must still receive every power event.
 export function selectFailureLog(): void {
@@ -41,11 +48,13 @@ export function selectFailureLog(): void {
   setReporter(() => {});
   startWorkspace(false);
   const address = serverAddress();
-  if (!address) return;
   try {
+    if (!address) return forgetOtherFailureLogs(null);
     const id = desktopIdentity().device_id;
     const key = createHash('sha256').update(JSON.stringify([address, id])).digest('hex');
-    const path = join(app.getPath('userData'), 'failures-' + key + '.json');
+    const name = 'failures-' + key + '.json';
+    forgetOtherFailureLogs(name);
+    const path = join(app.getPath('userData'), name);
     const headers = desktopIdentityHeaders();
     const selected = new FailureQueue(path, async body => {
       if (address !== serverAddress() || sendTimer || Date.now() < nextBatchAt) return 0;

@@ -4,8 +4,8 @@
 import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home_api';
 import type { SharingPlan } from './home_sharing';
 import { forgetHomeSharing, rememberHomeSharing, sharingFromThisMac } from './home_sharing_mac';
-import { lastSessionHasIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession } from './last_session';
-import { checkServerAddress, isLoopbackAddress, serverAddress, storeServerAddress } from './server_address';
+import { lastSessionIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, storeNextServer } from './last_session';
+import { checkServerAddress, isLoopbackAddress, serverAddress } from './server_address';
 import type { ServerAddressResult } from './bridge';
 
 export interface ServerChangeHost {
@@ -15,16 +15,27 @@ export interface ServerChangeHost {
   screensOpen(): boolean;
   /** Show setup in place of the screens, which can write their data back while they are open. */
   leaveScreens(): Promise<void>;
+  /** A change of server or Remove started or ended. The menu follows, because Change server address opens setup. */
+  changeCounted(): void;
   /** The app holds another address or another server now. */
   changed(): void;
   /** Open the screens again, after another server took over the address. */
   reopen(): void;
 }
 
-let changing = false;
-/** True while the old server's session is deleted. The screens stay closed. */
+let changing = 0;
+/**
+ * True from the person's choice of a server until its address is stored, while another server's
+ * session is deleted, and while Remove erases the app. The screens stay closed.
+ */
 export function changingServer(): boolean {
-  return changing;
+  return changing > 0;
+}
+
+/** A count, because a change can start during an erase. */
+export function countServerChange(by: 1 | -1, host: ServerChangeHost): void {
+  changing += by;
+  host.changeCounted();
 }
 
 /** Leave the screens, then make the session belong to the server. False when the delete failed. */
@@ -63,7 +74,7 @@ async function addressThatSaves(address: string): Promise<AddressThatSaves> {
 export async function switchServer(typed: string, host: ServerChangeHost, continueSharing = false): Promise<ServerAddressResult> {
   if (host.sharing())
     return { ok: false, problem: 'Sharing is still running. Wait for it to finish, then change the server.' };
-  changing = true;
+  countServerChange(1, host);
   try {
     const answered = await checkServerAddress(typed);
     if (!answered.ok) return answered;
@@ -76,21 +87,24 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     // It answered a moment ago. Nothing says yet whether the kept session is its own.
     if (identity.kind === 'away') return { ok: false, problem: 'No Regular Staff server answered. Try again.' };
     if (identity.kind === 'unknown') return { ok: false, problem: identity.problem };
+    const previousId = lastSessionIdentity();
     if (!await changeSession(address, identity.kind === 'known' ? identity.id : null, host))
       return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
+    // The plan first: without it, the app opens the screens at an address where nothing can be saved.
     if (plan) rememberHomeSharing({ ...plan, home: address, purpose: 'computer' });
-    else forgetHomeSharing();
-    storeServerAddress(address);
+    storeNextServer(address, previousId);
+    if (!plan) forgetHomeSharing();
     compared = address;
     host.changed();
     return { ok: true, address };
-  } finally { changing = false; }
+  } finally { countServerChange(-1, host); }
 }
 
 /** The same home now answers at its Tailscale address. Its session stays, as it is the same home. */
 export async function moveToSharedAddress(origin: string, host: ServerChangeHost): Promise<void> {
+  const previousId = lastSessionIdentity();
   moveLastSession(origin);
-  storeServerAddress(origin);
+  storeNextServer(origin, previousId);
   host.changed();
 }
 
@@ -137,9 +151,10 @@ export async function liveServerAddress(host: ServerChangeHost): Promise<string 
 async function compare(address: string, host: ServerChangeHost): Promise<Comparison> {
   const before = losses;
   const identity = await serverIdentity(address);
-  if (identity.kind === 'away' || serverAddress() !== address) return 'away';
+  // During a change no request goes out, and the change itself decides whose the session is.
+  if (identity.kind === 'away' || serverAddress() !== address || changingServer()) return 'away';
   // A server keeps its identity for good. Without it, this can be Tailscale or another program.
-  if (identity.kind === 'unknown' || (identity.kind === 'none' && lastSessionHasIdentity())) return 'unknown';
+  if (identity.kind === 'unknown' || (identity.kind === 'none' && lastSessionIdentity())) return 'unknown';
   const id = identity.kind === 'known' ? identity.id : null;
   if (lastSessionIsFor(address, id)) {
     await keepLastSessionFor(address, id);
@@ -149,10 +164,10 @@ async function compare(address: string, host: ServerChangeHost): Promise<Compari
   // Without a session that names another server, nothing says that the sharing plan is not this home's.
   const another = lastSessionNamesServer();
   const reopen = host.screensOpen();
-  changing = true;
+  countServerChange(1, host);
   try {
     if (!await changeSession(address, id, host)) return 'away';
-  } finally { changing = false; }
+  } finally { countServerChange(-1, host); }
   if (another) forgetHomeSharing();
   if (losses === before) compared = address;
   host.changed();

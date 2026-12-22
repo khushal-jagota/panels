@@ -6,6 +6,7 @@ import { session, type BrowserWindow } from 'electron';
 import { SCREENS_HOST } from './screens/configuration';
 import { forgetConnectionLog } from './connection_log';
 import { forgetNotifications } from './notifications';
+import { serverAddress, storeServerAddress } from './server_address';
 import { readJson, removeJson, writeJson } from './stored_json';
 
 type LastSession = { server: string; id?: string | null; hash: string };
@@ -47,15 +48,21 @@ export function lastSessionNamesServer(): boolean {
   return lastSession().server !== '';
 }
 
-/** Whether the last session's server has said who it is. */
-export function lastSessionHasIdentity(): boolean {
-  return Boolean(lastSession().id);
+/** The identity of the last session's server, or null when that server never gave one. */
+export function lastSessionIdentity(): string | null {
+  return lastSession().id ?? null;
 }
 
 /** Whether the last session belongs to this server. Without both identities, the address decides. */
 export function lastSessionIsFor(server: string, id: string | null): boolean {
   const kept = lastSession();
   return kept.id && id ? kept.id === id : kept.server === server;
+}
+
+/** The file first. If the write fails, the session still names the old server here too. */
+function storeLastSession(next: LastSession): void {
+  writeJson('last_session.json', next);
+  last = next;
 }
 
 /**
@@ -69,21 +76,34 @@ export async function keepLastSessionFor(server: string, id: string | null): Pro
   if (lastSessionIsFor(server, id)) {
     const kept = lastSession();
     if (kept.server === server && (!id || kept.id === id)) return true;
-    last = { ...kept, server, id: id ?? kept.id };
-    writeJson('last_session.json', last);
+    storeLastSession({ ...kept, server, id: id ?? kept.id });
     return true;
   }
   // Every kind of storage. This also clears the window's session storage, which Electron has no name for.
   await session.defaultSession.clearStorageData({ origin: `panels://${SCREENS_HOST}` });
   forgetConnectionLog();
   forgetNotifications();
-  last = { server, id, hash: '' };
-  writeJson('last_session.json', last);
+  storeLastSession({ server, id, hash: '' });
   return false;
 }
 
 /** The same server now answers at another address, so its session moves there whole. */
 export function moveLastSession(server: string): void {
-  lastSession().server = server;
-  writeJson('last_session.json', lastSession());
+  storeLastSession({ ...lastSession(), server });
+}
+
+/**
+ * Store the address after the clean-up. If that fails, the app stays with the old server, so the
+ * session belongs to it again, with the identity that it had: the next change clears, and a
+ * restart keeps what the person wrote.
+ */
+export function storeNextServer(address: string, previousId: string | null): void {
+  const previous = serverAddress() ?? '';
+  try {
+    storeServerAddress(address);
+  } catch (error) {
+    last = { ...lastSession(), server: previous, id: previousId };
+    writeJson('last_session.json', last);
+    throw error;
+  }
 }

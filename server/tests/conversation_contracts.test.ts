@@ -51,6 +51,7 @@ describe('conversation contract boundaries outside the comparison host', () => {
         activity: 'idle',
         signal: { working: false, message_for_owner: false },
         awaiting_answer: false,
+        open_questions: [],
         last_turn_failed: false,
       });
       ids.push(id);

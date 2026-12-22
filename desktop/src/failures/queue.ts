@@ -1,5 +1,5 @@
-import { writeFileSync } from 'node:fs';
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { renameSync, writeFileSync } from 'node:fs';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { reasons, type Cause, type DesktopFailure } from './contracts';
 
@@ -105,7 +105,9 @@ export class FailureQueue {
       const tmp = this.path + '.' + randomUUID();
       try {
         await writeFile(tmp, JSON.stringify({ entries: this.entries, nextAttempt: this.nextAttempt, lastQuit: this.lastQuit }), { mode: 0o600, flag: 'wx' });
-        await rename(tmp, this.path);
+        // A stopped log can already be deleted. Check and rename in one step, so it cannot come back.
+        if (this.stopped) { await unlink(tmp); break; }
+        renameSync(tmp, this.path);
       } catch { await unlink(tmp).catch(() => {}); }
     }
     this.saving = false;

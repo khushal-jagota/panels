@@ -37,7 +37,7 @@ import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, THIS_MAC_SETUP_CHAN
 import { ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { ownerAnswer, sharedAddress } from './home_api';
-import { changingServer, compareServer, liveServerAddress, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
+import { changingServer, compareServer, countServerChange, liveServerAddress, moveToSharedAddress, serverLost, switchServer, type ServerChangeHost } from './server_change';
 import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
@@ -398,13 +398,18 @@ function returnFromUpdate(updated = false): void {
 async function eraseIfRemoved(): Promise<boolean> {
   const address = serverAddress();
   if (!address || !(await homeRemovedThisMac(address))) return false;
+  // The answer is about the server that was asked. A change to another one clears the same data.
+  if (changingServer() || serverAddress() !== address) return false;
   const removedPage = `${ADDRESS_PAGE_URL}#removed`;
-  // The erase goes on even if setup cannot show, or if a second notice of the removal loads it too.
-  await eraseThisMac(() => leaveScreens(removedPage).catch(() => undefined));
-  sharingPurpose = null;
-  serverChangeHost.changed();
-  openWindow(removedPage);
-  return true;
+  countServerChange(1, serverChangeHost);
+  try {
+    // The erase goes on even if setup cannot show, or if a second notice of the removal loads it too.
+    await eraseThisMac(() => leaveScreens(removedPage).catch(() => undefined));
+    sharingPurpose = null;
+    serverChangeHost.changed();
+    openWindow(removedPage);
+    return true;
+  } finally { countServerChange(-1, serverChangeHost); }
 }
 
 async function openRoute(route: string): Promise<void> {
@@ -436,6 +441,7 @@ const serverChangeHost: ServerChangeHost = {
   sharing: () => sharingRun !== null,
   screensOpen: () => isScreensDocument(mainWindow?.webContents.getURL() ?? ''),
   leaveScreens: () => leaveScreens(),
+  changeCounted: () => Menu.setApplicationMenu(applicationMenu()),
   changed: () => {
     selectFailureLog();
     holdNotificationStream(openRoute);
@@ -606,8 +612,11 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('returnToServer'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can return to the server.');
+    if (changingServer()) return;
     sharingPurpose = null;
-    void openingPage(lastScreenUrl).then((page) => { if (!event.sender.isDestroyed()) void event.sender.loadURL(page); });
+    void openingPage(lastScreenUrl).then((page) => {
+      if (!event.sender.isDestroyed() && !changingServer()) void event.sender.loadURL(page);
+    });
   });
   ipcMain.handle(bridgeChannel('tailscaleIsOn'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can check Tailscale.');
@@ -628,7 +637,7 @@ function answerBridgeCalls(): void {
       throw new Error('Only the app can open sharing.');
     if (purpose !== 'iphone' && purpose !== 'computer') throw new Error('Unknown sharing purpose.');
     if (!userJustActed(lastUserAction.get(event.sender) ?? 0, Date.now())) return false;
-    if (modal || updateRun.current() || !isLoopbackAddress(serverAddress())) return false;
+    if (modal || updateRun.current() || changingServer() || !isLoopbackAddress(serverAddress())) return false;
     sharingPurpose = purpose;
     void event.sender.loadURL(ADDRESS_PAGE_URL);
     return true;
@@ -696,7 +705,7 @@ function answerBridgeCalls(): void {
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change server address…',
-    enabled: !modal && !updateRun.current() && !sharingRun,
+    enabled: !modal && !updateRun.current() && !sharingRun && !changingServer(),
     click: () => { sharingPurpose = null; openWindow(ADDRESS_PAGE_URL); },
   };
   const checkForUpdates: MenuItemConstructorOptions = {
