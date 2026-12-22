@@ -17,12 +17,13 @@ import { tabStorage } from "./support/tabStorage";
 import LiveConversationWithQueryClient from "./fixtures/LiveConversationWithQueryClient.svelte";
 
 type ServerComponent = (renderer: unknown, props: Record<string, unknown>) => void;
-const drawn = vi.hoisted(() => ({ row: null as unknown, tryAgain: null as (() => void) | null }));
+const drawn = vi.hoisted(() => ({ row: null as unknown, tryAgain: null as (() => void) | null, menu: [] as string[] }));
 // Server rendering has no buttons to press, so keep what Try again runs and draw the line as usual.
 vi.mock("../src/components/conversation/UndeliveredLine.svelte", async (original) => {
   const line = (await original<{ default: ServerComponent }>()).default;
   return { default: ((renderer, props) => {
     drawn.tryAgain = (props.primary as { run: () => void } | null)?.run ?? null;
+    drawn.menu = (props.menuActions as { label: string }[]).map(action => action.label);
     line(renderer, props);
   }) satisfies ServerComponent };
 });
@@ -123,6 +124,14 @@ describe("sending again a message that was not delivered", () => {
     const drawLocal = (message: SentMessage) => render(UserMessage, { props: { lens: "full", local: message, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(drawLocal(local)).not.toContain("data-conversation-held-send-again");
     expect(drawLocal({ ...local, fate: { kind: "refused", reason: "gone" } })).toContain("data-conversation-held-send-again");
+    // An attachment that the agent cannot read: no Try again, and Edit still brings the message back.
+    const unreadable = fateOfOwnerSend({ message_id: "m1", conversation_id: "c1", outcome: "refused", refusal_reason: "attachment_not_supported", reason: null })!;
+    expect(render(UserMessage, {
+      props: { lens: "full", local: { ...local, fate: unreadable }, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined },
+      context: new Map<symbol, unknown>([[RESEND_RECORDED_MESSAGE, { available: () => true, resend: async () => true, editLocal: async () => true }]])
+    }).body).not.toContain("data-conversation-held-send-again");
+    expect(drawn.tryAgain).toBeNull();
+    expect(drawn.menu).toContain("Edit");
   });
 
   it.each([

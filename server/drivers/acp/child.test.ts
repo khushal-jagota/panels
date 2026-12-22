@@ -1,7 +1,7 @@
 /** The shared ACP child against a scripted ACP peer: each flavor hook and each base rule at its point. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
-import type { AnyMessage } from '@agentclientprotocol/sdk/unstable';
+import type { AnyMessage, ContentBlock } from '@agentclientprotocol/sdk/unstable';
 import { parse_backend_instance_id } from '../core/identity.ts';
 import { ChildProcesses, OneShotChildren } from '../../lifecycle/owned_processes.ts';
 import {
@@ -42,6 +42,7 @@ import {
   MessageText,
   text_message_content,
 } from '../../conversation/message_content.ts';
+import type { MessagePiece } from '../../conversation/message_content.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
 import { UserInputAnswer } from '../../conversation/events.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
@@ -1264,17 +1265,9 @@ test('a delayed report releases one write and a failed report blocks further wri
   }
 });
 
-// The Ticket risk: an agent that ignores file links answers without the file, and the base reports
-// the prompt delivered. A flavor that sets `ignores_file_links` refuses the whole prompt first; an
-// agent without the flag keeps sending text, file links and images.
-const message_files_stub = (bytes: Uint8Array, path: string): ConversationMessageFiles => ({
-  keep: async () => {
-    throw new Error('keep is not used in these tests');
-  },
-  read: async () => bytes,
-  media_type_of: async () => null,
-  path_of: () => path,
-});
+// An agent that cannot read an attachment answers without it, and the prompt still counts as
+// delivered. A flavor's `ignores_file_links` covers files, and the agent's own `image: false` covers
+// images. Each refuses the whole prompt first and leaves the other attachment kind alone.
 const a_file = () =>
   new MessageFile({
     stored_file_id: 'f1',
@@ -1282,70 +1275,120 @@ const a_file = () =>
     file_name: 'notes.md',
     byte_count: 1,
   });
-
-test('a flagged agent refuses any attachment before the wire, and an unflagged agent sends it', async () => {
-  // File-only and mixed prompts both refuse, with no wire write and no model change. The fixed
-  // message names no file, so no file name can leak. A text-only retry then succeeds.
-  const blocked = scripted({ ignores_file_links: true }, ordinary);
-  try {
-    await blocked.child.start(blocked.resolved, { vendor_session_cursor: null });
-    for (const content of [[a_file()], [new MessageText({ text: 'please read this' }), a_file()]]) {
-      const refused = await blocked.child
-        .write_prompt({ conversation_id: 'scripted', turn_number: 1 }, content, {
-          sender_label: 'Owner',
-          sender_content: content,
-          mode: PromptDeliveryMode.queue,
-          selection_change: { model: 'family', reasoning_effort: null },
-        })
-        .catch((error: unknown) => error);
-      expect(refused).toBeInstanceOf(PromptAttachmentUnsupported);
-      expect((refused as Error).message).not.toContain('notes.md');
-    }
-    expect(blocked.requests('session/prompt')).toEqual([]);
-    expect(blocked.requests('session/set_config_option')).toEqual([]);
-    const retried = blocked.child.write_prompt(
-      { conversation_id: 'scripted', turn_number: 1 },
-      text_message_content('please read this'),
-      {
-        sender_label: 'Owner',
-        sender_content: text_message_content('please read this'),
-        mode: PromptDeliveryMode.queue,
-        selection_change: null,
-      },
-    );
-    await tick();
-    expect(blocked.requests('session/prompt')).toHaveLength(1);
-    blocked.reply('session/prompt', { result: { stopReason: 'end_turn' } });
-    await retried;
-  } finally {
-    await blocked.child.stop();
-  }
-
-  // Without the flag, text, a file link and an image all reach the wire unchanged.
-  const open = scripted({}, ordinary, {
-    message_files: message_files_stub(new Uint8Array([97]), '/scripted/notes.md'),
-  });
-  try {
-    await open.child.start(open.resolved, { vendor_session_cursor: null });
-    const content = [
-      new MessageText({ text: 'read these' }),
-      a_file(),
-      new MessageImage({ stored_file_id: 'i1', media_type: 'image/png' }),
-    ];
-    const sent = open.child.write_prompt({ conversation_id: 'scripted', turn_number: 1 }, content, {
+const an_image = () =>
+  new MessageImage({ stored_file_id: 'i1', media_type: 'image/png', file_name: 'secret.png' });
+const IMAGE_BYTES = new Uint8Array([0, 255, 97]);
+const words = (text: string) => new MessageText({ text });
+/** A child whose agent sent exactly this `agentCapabilities`, or none. */
+async function with_capabilities(agentCapabilities?: unknown, hooks: Partial<AcpFlavor> = {}) {
+  const read = vi.fn(async () => IMAGE_BYTES);
+  const path_of = vi.fn(() => '/scripted/notes.md');
+  const peer = scripted(
+    hooks,
+    (method) =>
+      method === 'initialize'
+        ? {
+            result: {
+              protocolVersion: 1,
+              ...(agentCapabilities === undefined ? {} : { agentCapabilities }),
+            },
+          }
+        : ordinary(method),
+    { message_files: { read, path_of } as unknown as ConversationMessageFiles },
+  );
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  const write = (content: MessagePiece[]) =>
+    peer.child.write_prompt({ conversation_id: 'scripted', turn_number: 1 }, content, {
       sender_label: 'Owner',
       sender_content: content,
       mode: PromptDeliveryMode.queue,
-      selection_change: null,
+      selection_change: { model: 'other', reasoning_effort: null },
     });
-    await tick();
-    const prompts = open.requests('session/prompt');
-    expect(prompts).toHaveLength(1);
-    const blocks = (prompts[0] as { params: { prompt: { type: string }[] } }).params.prompt;
-    expect(blocks.map((block) => block.type)).toEqual(['text', 'resource_link', 'image']);
-    open.reply('session/prompt', { result: { stopReason: 'end_turn' } });
-    await sent;
-  } finally {
-    await open.child.stop();
+  return {
+    peer,
+    async refuses(content: MessagePiece[]) {
+      const writes = peer.writes.length;
+      const refused = await write(content).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(PromptAttachmentUnsupported);
+      expect((refused as Error).message).toBe(
+        'This agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again.',
+      );
+      // No selection change, prompt or other frame, and no attachment touched.
+      expect(peer.writes).toHaveLength(writes);
+      expect(read).not.toHaveBeenCalled();
+      expect(path_of).not.toHaveBeenCalled();
+    },
+    /** The one prompt that reached the agent, block by block. */
+    async sends(content: MessagePiece[]) {
+      await write(content);
+      const prompts = peer.requests('session/prompt');
+      expect(prompts).toHaveLength(1);
+      const blocks = (prompts[0] as unknown as { params: { prompt: ContentBlock[] } }).params
+        .prompt;
+      peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+      await peer.ended;
+      return blocks;
+    },
+  };
+}
+const TEXT_BLOCK = { type: 'text', text: 'Owner:\nread these' };
+const FILE_BLOCK = expect.objectContaining({
+  type: 'resource_link',
+  uri: 'file:///scripted/notes.md',
+  name: 'notes.md',
+});
+const IMAGE_BLOCK = { type: 'image', data: 'AP9h', mimeType: 'image/png' };
+
+test('an agent refuses only the attachments it cannot read, before the wire, and gets the rest', async () => {
+  const claims = (image: unknown) => ({ promptCapabilities: { image, embeddedContext: true } });
+
+  const no_images = await with_capabilities(claims(false));
+  await no_images.refuses([an_image()]);
+  await no_images.refuses([words('read these'), a_file(), an_image()]);
+  // The corrected message goes once. Its file link still goes.
+  expect(await no_images.sends([words('read these'), a_file()])).toEqual([TEXT_BLOCK, FILE_BLOCK]);
+  await no_images.peer.child.stop();
+
+  const no_files = await with_capabilities(claims(true), { ignores_file_links: true });
+  await no_files.refuses([a_file()]);
+  await no_files.refuses([words('read these'), an_image(), a_file()]);
+  expect(await no_files.sends([words('read these'), an_image()])).toEqual([
+    TEXT_BLOCK,
+    IMAGE_BLOCK,
+  ]);
+  await no_files.peer.child.stop();
+
+  // Only the agent's own `false` refuses. A missing or malformed claim sends, and so does a new
+  // child whose agent says true after an earlier child said false.
+  for (const capabilities of [
+    claims(true),
+    undefined,
+    null,
+    'none',
+    {},
+    { promptCapabilities: null },
+    { promptCapabilities: {} },
+    claims(null),
+    claims('false'),
+    claims(0),
+  ]) {
+    const open = await with_capabilities(capabilities);
+    expect(await open.sends([words('read these'), a_file(), an_image()])).toEqual([
+      TEXT_BLOCK,
+      FILE_BLOCK,
+      IMAGE_BLOCK,
+    ]);
+    await open.peer.child.stop();
   }
+
+  // An image claim cannot rescue a reply that fails validation.
+  const invalid = scripted({}, (method) =>
+    method === 'initialize'
+      ? { result: { protocolVersion: 'one', agentCapabilities: claims(true) } }
+      : ordinary(method),
+  );
+  await expect(
+    invalid.child.start(invalid.resolved, { vendor_session_cursor: null }),
+  ).rejects.toBeInstanceOf(BackendSpawnFailed);
+  expect(invalid.requests('session/new')).toEqual([]);
 });
