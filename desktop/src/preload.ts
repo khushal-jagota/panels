@@ -33,6 +33,7 @@ const bridge: PanelsBridge = {
   },
   checkDeviceRemoved: () => call('checkDeviceRemoved'),
   useServerAddress: (address) => call('useServerAddress', address),
+  shareLink: (link) => call('shareLink', link),
 };
 
 contextBridge.exposeInMainWorld('panels', bridge);

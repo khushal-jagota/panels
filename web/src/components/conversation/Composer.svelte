@@ -46,7 +46,7 @@
     disabled = false,
     sentText = null,
     sentAttachmentNames = [],
-    attachments,
+    attachments: givenAttachments,
     attachmentProgress,
     attachmentsDisabled = false,
     addHidden = false,
@@ -249,7 +249,12 @@
    *  into two rows; it goes back to one line only once the displayed text is empty, so it never
    *  flickers while typing. */
   let textWraps = $state(false);
-  let compact = $derived(!textWraps && attachments.length === 0 && voicePhase === "idle");
+  /** The box takes its files in its own step. A caller can change them inside an effect, and
+   *  Svelte then redraws what reads them at once, before the old positions below are read. */
+  let attachments = $state.raw<readonly ComposerAttachment[]>(untrack(() => givenAttachments));
+  $effect.pre(() => { attachments = givenAttachments; });
+  let hasAttachments = $derived(attachments.length > 0);
+  let compact = $derived(!textWraps && !hasAttachments && voicePhase === "idle");
   let textareaMeasurement: ReturnType<typeof createComposerTextareaMeasurement> | null = null;
 
   function measurement(field: HTMLTextAreaElement) {
@@ -287,11 +292,21 @@
     });
   });
 
-  /** The box morphs between its shapes (one line, two rows, an ask) rather than jumping: its
-   *  height, the words and every control are read before the change and eased from there to
-   *  where they land, over one duration. */
+  /** The box morphs between its shapes (one line, two rows, an ask), and as its row of files
+   *  comes or goes, rather than jumping: its height, the words and every control are read
+   *  before the change and eased from there to where they land, over one duration.
+   *
+   *  The box's height is layout, which waits for a busy page, and a transform is not. So nothing
+   *  counts on the two keeping time: `data-moving` lays everything out from the edge it belongs
+   *  to, and only the way left between two layouts is a transform. Growing words hang from the
+   *  top edge, over a controls' row that stands on the bottom one. When something arrives above
+   *  the words (a file, an ask) or leaves from there, everything stands on the bottom edge.
+   *  Only a waiting ask keeps the top edge when files come or go over grown words.
+   *  A box held at an earlier height can have room to spare under its controls. Its edges stay
+   *  where they are, so everything in it moves in the layout it rests in: one line on the
+   *  middle of the box, two rows from its top edge. */
   let movingShape = "";
-  let morphFrom: number | null = null;
+  let morphFrom: DOMRect | null = null;
   let moversFrom = new Map<Element, DOMRect>();
   function movers(frame: HTMLElement): HTMLElement[] {
     const foot = frame.querySelector<HTMLElement>(":scope > .chat-foot");
@@ -302,19 +317,26 @@
   /** Whether an ask stood in the box at the last change of shape: its panel fades in only
    *  when it arrives, not each time the box changes shape under it. */
   let askedBefore = false;
+  let hadAttachments = false;
+  let compactBefore = true;
   $effect.pre(() => {
-    compact; asking; askKey;
+    compact; asking; askKey; hasAttachments;
     untrack(() => {
       const frame = box?.isConnected ? box : null;
-      morphFrom = frame?.getBoundingClientRect().height ?? null;
+      morphFrom = frame?.getBoundingClientRect() ?? null;
       moversFrom = new Map(frame === null ? [] : movers(frame).map((element) => [element, element.getBoundingClientRect()]));
     });
   });
   $effect(() => {
-    compact; asking; askKey;
+    compact; asking; askKey; hasAttachments;
     untrack(() => {
       const askArrived = asking && !askedBefore;
+      // Files come and go between a waiting ask and grown words: the ask keeps the top edge.
+      const between = asking && askedBefore && !compact && !compactBefore && hasAttachments !== hadAttachments;
+      const standing = between || asking !== askedBefore || (!asking && !compact && (hasAttachments || hadAttachments));
       askedBefore = asking;
+      hadAttachments = hasAttachments;
+      compactBefore = compact;
       const frame = box;
       const from = morphFrom;
       const rects = moversFrom;
@@ -322,25 +344,33 @@
       moversFrom = new Map();
       resizeWritingArea();
       if (frame === null || from === null || !frame.isConnected) return;
-      if (asking && !animateAsk) return;
+      if (asking && !animateAsk) { delete frame.dataset.moving; return; }
       if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
       // The box and everything in it move on the move timing, from where each one is now,
       // so a change halfway turns around.
       frame.style.overflow = "clip";
+      delete frame.dataset.moving;
       for (const element of [frame, ...movers(frame)]) hold(element);
-      const to = frame.getBoundingClientRect().height;
-      const plays = [move(frame, { height: to }, "move", { from: { height: from } }).finished];
-      for (const element of movers(frame)) {
+      const heldTall = held !== null && frame.getBoundingClientRect().height <= held.box + 0.5;
+      if (!heldTall) frame.dataset.moving = between ? "between" : standing ? "bottom" : "top";
+      // Read where everything lands before the box goes back to its old height.
+      const to = frame.getBoundingClientRect();
+      const landing = movers(frame).map((element) => ({ element, after: element.getBoundingClientRect() }));
+      const plays = [move(frame, { height: to.height }, "move", { from: { height: from.height } }).finished];
+      for (const { element, after } of landing) {
         const before = rects.get(element);
         if (before === undefined) continue;
-        const after = element.getBoundingClientRect();
-        const x = before.left - after.left;
-        const y = before.top - after.top;
+        // An empty field has no words to carry: its placeholder comes where it belongs.
+        const carried = element !== input || displayedText !== "";
+        const line = (rect: DOMRect) => heldTall && compact ? (rect.top + rect.bottom) / 2
+          : heldTall || (element === input && !compact && !standing) ? rect.top : rect.bottom;
+        const x = carried ? before.left - after.left : 0;
+        const y = carried ? before.top - line(from) - (after.top - line(to)) : 0;
         if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5 || isMoving(element)) plays.push(move(element, { x: 0, y: 0 }, "move", { from: { x, y } }).finished);
       }
-      const shape = askKey + String(compact) + String(asking);
+      const shape = askKey + String(compact) + String(asking) + String(hasAttachments);
       movingShape = shape;
-      void Promise.all(plays).then(() => { if (movingShape === shape) frame.style.removeProperty("overflow"); });
+      void Promise.all(plays).then(() => { if (movingShape === shape) { frame.style.removeProperty("overflow"); delete frame.dataset.moving; } });
       if (askArrived && animateAsk) { const ask = frame.querySelector<HTMLElement>(".chat-ask"); if (ask) move(ask, { opacity: 1 }, "state", { from: { opacity: 0 } }); }
     });
   });
@@ -615,9 +645,9 @@
   :global(:is(.c2-composer, .chat-box) .cv-btn--primary) { border-radius: 18px; background: var(--cv-send-fill); color: var(--cv-send-ink); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--primary:hover) { background: var(--cv-send-fill-hover); }
   :global(:is(.c2-composer, .chat-box) .cv-btn--secondary) { background: var(--cv-control); color: var(--cv-t1); }
-  :global(:is(.c2-composer, .chat-box) .cv-btn--secondary:hover) { background: var(--cv-control-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global(:is(.c2-composer, .chat-box) .cv-btn--secondary:hover) { background: var(--cv-control-hover); } }
   :global(:is(.c2-composer, .chat-box) .cv-btn--ghost) { background: transparent; color: var(--cv-t2); }
-  :global(:is(.c2-composer, .chat-box) .cv-btn--ghost:hover) { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { :global(:is(.c2-composer, .chat-box) .cv-btn--ghost:hover) { background: var(--cv-control); color: var(--cv-t1); } }
   :global(:is(.c2-composer, .chat-box) .cv-btn svg) { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
   :global(:is(.c2-composer, .chat-box) .cv-btn:focus-visible),
   :global(:is(.c2-composer, .chat-box) .chat-att-x:focus-visible) {
@@ -820,6 +850,24 @@
   :global(.chat-ask-send.on .chat-ask-send-round) { background: var(--cv-send-fill); color: var(--cv-send-ink); }
   :global(.chat-ask-send.on:hover:not(:disabled) .chat-ask-send-round) { background: var(--control-send-fill-hover); color: var(--control-lit-ink); }
   :global(.chat-ask-send-round svg) { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* --- between two shapes ---------------------------------------------------------------------- */
+  /* While the box's height moves, what is in it stands on its own edge (see the move above).
+     Controls lie over growing words until there is a row for each, so they cover them. */
+  .chat-box[data-moving="top"]:not(.is-compact) > :is(.chat-ta, .chat-voice-line) { margin-block-end: calc(var(--cv-s1) + 32px); }
+  .chat-box[data-moving="top"]:not(.is-compact) > .chat-foot { position: absolute; inset: auto var(--cv-s1) var(--cv-s1); width: auto; }
+  .chat-box[data-moving="top"].has-ask:not(.is-compact) > :is(.chat-ta, .chat-voice-line) { margin-block-end: calc(var(--cv-s2) + 32px); }
+  .chat-box[data-moving="top"].has-ask:not(.is-compact) > .chat-foot { inset: auto var(--cv-s2) var(--cv-s2); }
+  .chat-box[data-moving="top"]:not(.is-compact) > .chat-foot > :global(:is(.chat-add, .chat-submit, .chat-voice-x, .chat-voice-go, [data-conversation-model-picker])) { background: var(--cv-surface); box-shadow: 0 0 0 var(--cv-s1) var(--cv-surface); }
+  .chat-box[data-moving].is-compact:not(.has-ask) { align-items: flex-end; }
+  .chat-box[data-moving].is-compact:not(.has-ask) > .chat-ta { margin-block: var(--cv-s1); }
+  .chat-box[data-moving="top"].is-compact.has-ask { align-content: space-between; }
+  /* The catalog opens over the box, and the box clips while it moves. */
+  .chat-box[data-moving] :global(.chat-menu) { visibility: hidden; }
+  .chat-box:is([data-moving="bottom"], [data-moving="between"]) { align-content: flex-end; justify-content: flex-end; }
+  /* The row of files takes only the room there is between the ask and the words. */
+  .chat-box[data-moving="between"]:not(.is-compact) > .chat-ask { margin-block-end: auto; padding-block-end: var(--cv-s4); }
+  .chat-box[data-moving="between"]:not(.is-compact) > :global(.chat-attachments) { flex-shrink: 1; min-height: 0; overflow: clip; }
 
   /* --- popovers -------------------------------------------------------------------------------- */
   /* The add menu and the model and delivery pickers float in the top layer from their own

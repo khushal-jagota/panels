@@ -56,11 +56,12 @@ export function measuredContact(health: MachineStatus | undefined): string {
   return `Last contact: ${new Intl.DateTimeFormat(undefined, {dateStyle:"medium",timeStyle:"medium",timeZone:timezone}).format(health.last_contact_at_ms)} · ${timezone}.`;
 }
 
-// "14:02" today, "7 Nov, 14:02" on another day, in the viewer's time zone unless one is given.
+// The time today, and the day too on another day, in the browser's own style. The viewer's
+// time zone is used unless one is given.
 function machineClockTime(at: number, now: number, timeZone?: string): string {
   const day = (time: number) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone }).format(time);
-  const time = { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone } as const;
-  return new Intl.DateTimeFormat("en-GB", day(at) === day(now) ? time : { day: "numeric", month: "short", ...time }).format(at);
+  const time = { hour: "numeric", minute: "2-digit", timeZone } as const;
+  return new Intl.DateTimeFormat(undefined, day(at) === day(now) ? time : { day: "numeric", month: "short", ...time }).format(at);
 }
 
 // Describe known absence. Presence and unknown health have no label.

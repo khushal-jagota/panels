@@ -258,7 +258,7 @@ export function snapshot_cleanup(
       add(
         ticket_id,
         source.conversation_id,
-        'Exact Worker cleanup evidence is missing. Recheck after source evidence is restored.',
+        'There is no record that an old Worker stopped. If its process still runs there, stop it.',
       );
     }
     return {

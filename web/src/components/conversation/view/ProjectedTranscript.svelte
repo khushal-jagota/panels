@@ -20,8 +20,9 @@
   import TranscriptStatusRow from '../TranscriptStatusRow.svelte';
   import SystemLine from '../SystemLine.svelte';
   import { isOwnMessage, TURN_STOPPED_STATUS } from '../../../lib/conversation/transcript';
-  let { activityUncertain = false,
+  let { initialRows, activityUncertain = false,
     destinationName, reader, controller, models, ownSenderLabel, outgoingMessages = [], withdrawnDisplayIds = new Set<string>(), onStopDrawingMessage, onSendAgain }: {
+      initialRows: number;
       controller: ThreadController;
       outgoingMessages?: readonly SentMessage[];
       withdrawnDisplayIds?: ReadonlySet<string>;
@@ -44,6 +45,8 @@
   const everyItem = $derived(frame.everyItem);
   const items = $derived(frame.items);
   const drawnSlots = $derived(frame.slots);
+  const clipped = $derived(drawnSlots.length > initialRows);
+  const mounted = $derived(clipped ? drawnSlots.slice(-initialRows) : drawnSlots);
   const liveOutput = $derived(frame.liveOutput);
   const runSteps = $derived(frame.runSteps);
   /** What the server counted of a closed run's calls, for its line before they are at hand. */
@@ -287,12 +290,14 @@
   <ProjectedRow {activityUncertain} {destinationName} {item} {reader} {models} {ownSenderLabel} {openRows} {wholeDetails}
     {nested} taskDetails={tasks ? children : undefined} onEmptyEnding={(reference)=>emptyEndings.set(item.key,endingVersion(reference))}/>
 {/snippet}
-<div class="c2-transcript" data-conversation-transcript>
+<!-- A mode switch removes the old page as one subtree, without row-by-row layout. -->
+{#key reader.lens}
+<div class="c2-transcript" data-conversation-transcript data-more-initial-rows={clipped || undefined}>
   {#if reader.status?.diagnostics_expired}<SystemLine mark="info" data-conversation-diagnostics-expired="">Some diagnostic history expired.</SystemLine>{/if}
   {#each reader.pages as page (`${page.scope.kind}:${page.scope.key}`)}
-    {#if page.scope.kind==='timeline'&&page.older}<div use:edge={{scope:page.scope,cursor:page.older,direction:'older'}} data-conversation-history-edge="older" aria-hidden="true"></div>{/if}
+    {#if !clipped&&page.scope.kind==='timeline'&&page.older}<div use:edge={{scope:page.scope,cursor:page.older,direction:'older'}} data-conversation-history-edge="older" aria-hidden="true"></div>{/if}
   {/each}
-  {#each drawnSlots as slot (slot.key)}
+  {#each mounted as slot (slot.key)}
     {@const item = slot.item}
     {#each historyEdges.filter(boundary => boundary.direction === 'older' && boundary.anchorKey === item?.key) as boundary (`older:${boundary.scope.kind}:${boundary.scope.key}`)}
       <div use:edge={boundary} data-conversation-history-edge="older" aria-hidden="true"></div>
@@ -351,5 +356,6 @@
     {#if page.scope.kind==='timeline'&&page.newer}<div use:edge={{scope:page.scope,cursor:page.newer,direction:'newer'}} data-conversation-history-edge="newer" aria-hidden="true"></div>{/if}
   {/each}
 </div>
+{/key}
 <style>.task-children { padding: var(--cv-s1) 0 var(--cv-s1) var(--cv-s6); }
 .c2-transcript{display:contents}[data-conversation-history-edge]{height:1px;flex:none;margin-block:-1px 0}</style>

@@ -14,6 +14,7 @@ import {
   powerMonitor,
   session,
   shell,
+  ShareMenu,
   type IpcMainInvokeEvent,
   type WebContents,
   type MenuItemConstructorOptions,
@@ -32,11 +33,11 @@ import {
   selectScreenPresentation,
   registerAppScheme,
 } from './app_scheme';
-import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
-import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
+import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
+import { keepLastSessionFor, lastScreenUrl, rememberLastScreen, storeNextServer } from './last_session';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
-import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
+import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
@@ -87,6 +88,9 @@ let modal: ReturnType<typeof updateModal> | null = null;
 let protecting = false;
 const confirmedSave = new ConfirmedSave();
 let recoveryUrl: string | null = null;
+// Above zero from the person's choice of a server until its address is stored, and while Remove
+// erases the app. The screens stay closed. A count, because a change can start during an erase.
+let changingServer = 0;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
 
 const updateRun = desktopUpdateRun({
@@ -169,7 +173,7 @@ function openWindow(url: string, resume?: () => void): BrowserWindow {
 
 /** Prepare the current server copy before a notification or Dock navigation. */
 async function openScreensWindow(url: string, reconnect = false): Promise<BrowserWindow | null> {
-  if (modal) return mainWindow;
+  if (modal || changingServer) return mainWindow;
   if (updateRun.current()) return openWindow(DESKTOP_UPDATE_URL);
   mainWindow ??= createWindow();
   const window = mainWindow;
@@ -177,10 +181,25 @@ async function openScreensWindow(url: string, reconnect = false): Promise<Browse
   try {
     if (reconnect) await screens.connect();
     else await screens.prepare();
-    if (window.isDestroyed() || modal) return null;
+    if (window.isDestroyed() || modal || changingServer) return null;
     void window.loadURL(recoveryUrl ?? url);
     return window;
   } finally { preparingScreens--; }
+}
+
+/** The menu follows, because Change server address opens a setup page of its own. */
+function countServerChange(by: 1 | -1): void {
+  changingServer += by;
+  Menu.setApplicationMenu(applicationMenu());
+}
+
+/** Show setup in place of the screens. An open page holds drafts and waiting messages in
+ *  memory, and it can save or send them again after a clean-up. */
+async function leaveScreens(setup = ADDRESS_PAGE_URL): Promise<void> {
+  const contents = mainWindow?.webContents;
+  if (!contents) return;
+  const onSetup = new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST;
+  if (!onSetup || contents.isLoadingMainFrame()) await contents.loadURL(setup);
 }
 
 function closeModal(): void {
@@ -340,13 +359,20 @@ function returnFromUpdate(updated = false): void {
 async function eraseIfRemoved(): Promise<boolean> {
   const address = serverAddress();
   if (!address || !(await homeRemovedThisMac(address))) return false;
-  await eraseThisMac();
-  selectFailureLog();
-  holdNotificationStream(openRoute);
-  updateRun.stop();
-  shellUpdates?.serverChanged();
-  openWindow(`${ADDRESS_PAGE_URL}#removed`);
-  return true;
+  // The answer is about the server that was asked. A change to another one clears the same data.
+  if (changingServer || serverAddress() !== address) return false;
+  const removedPage = `${ADDRESS_PAGE_URL}#removed`;
+  countServerChange(1);
+  try {
+    // The erase goes on even if setup cannot show.
+    await eraseThisMac(() => leaveScreens(removedPage).catch(() => undefined));
+    selectFailureLog();
+    holdNotificationStream(openRoute);
+    updateRun.stop();
+    shellUpdates?.serverChanged();
+    openWindow(removedPage);
+    return true;
+  } finally { countServerChange(-1); }
 }
 
 async function openRoute(route: string): Promise<void> {
@@ -369,18 +395,22 @@ async function firstPage(updated: boolean): Promise<string> {
 
 /** Use a typed address. A different server's session is deleted before the address is stored. */
 async function switchServer(typed: string): Promise<ServerAddressResult> {
-  const result = await checkServerAddress(typed);
-  if (!result.ok) return result;
+  countServerChange(1);
   try {
-    await keepLastSessionFor(result.address);
-  } catch {
-    return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
-  }
-  storeServerAddress(result.address);
-  selectFailureLog();
-  updateRun.stop();
-  shellUpdates?.serverChanged();
-  return result;
+    const result = await checkServerAddress(typed);
+    if (!result.ok) return result;
+    try {
+      await leaveScreens();
+      await keepLastSessionFor(result.address);
+    } catch {
+      return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
+    }
+    storeNextServer(result.address);
+    selectFailureLog();
+    updateRun.stop();
+    shellUpdates?.serverChanged();
+    return result;
+  } finally { countServerChange(-1); }
 }
 
 // Every link the page follows or opens in a new window passes here, and each ends in one of
@@ -535,7 +565,7 @@ function answerBridgeCalls(): void {
   });
   ipcMain.handle(bridgeChannel('returnToServer'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can return to the server.');
-    if (serverAddress()) void event.sender.loadURL(lastScreenUrl());
+    if (serverAddress() && !changingServer) void event.sender.loadURL(lastScreenUrl());
   });
   ipcMain.handle(bridgeChannel('storedServerAddress'), (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the server address.');
@@ -561,12 +591,19 @@ function answerBridgeCalls(): void {
     }
     return result;
   });
+  // Only a connect link, so an artifact cannot put other text in the share menu.
+  ipcMain.handle(bridgeChannel('shareLink'), (event, link: unknown) => {
+    if (!fromAppOrAddressPage(event)) throw new Error('Only the app can share a link.');
+    if (typeof link !== 'string' || !link.startsWith(`${IPHONE_CONNECT_PAGE}#`)) throw new Error('Only an iPhone connect link can be shared.');
+    const window = BrowserWindow.fromWebContents(event.sender);
+    new ShareMenu({ urls: [link] }).popup(window ? { window } : {});
+  });
 }
 
 function applicationMenu(): Menu {
   const changeServer: MenuItemConstructorOptions = {
     label: 'Change server address…',
-    enabled: !modal && !updateRun.current(),
+    enabled: !modal && !updateRun.current() && !changingServer,
     click: () => openWindow(ADDRESS_PAGE_URL),
   };
   const checkForUpdates: MenuItemConstructorOptions = {

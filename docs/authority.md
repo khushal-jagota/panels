@@ -18,7 +18,7 @@ On every home, a write or a live connection from a web page must come from the s
 
 Client version headers describe software and devices. They grant no authority and do not replace launch credentials or trusted ingress.
 
-Settings has a Devices list: the home, then each iPhone, Mac app and browser that has reached it, with its name, kind and last use. Each app's page shows when it was added and last used, and holds Remove. Agent machines and the command line are not on it. The owner can remove any app but the one in hand. The server then refuses every request and live socket from that installation with "device removed", and no longer records it. The app erases its saved data and returns to first launch. It acts only on a refusal from its own saved home, never on one from another address or after a redirect. Remove is a remote erase, not a lock: the installation id is the app's own claim, so whoever holds a device on the owner's Tailscale can add Panels to it again.
+Settings has a Devices list: the home, then each iPhone, Mac app and browser that has reached it, with its name, kind and last use. Each app's page shows when it was added and last used, and holds Remove. Agent machines and the command line are not on it. The owner can remove any app but the one in hand. The server then refuses every request and live socket from that installation with "device removed", and no longer records it. The app erases its saved data and returns to first launch. It acts only on a refusal from its own saved home, never on one from another address or after a redirect. When the owner connects an iPhone to a home that removed it before, the iPhone takes a new installation id there and erases nothing. Remove is a remote erase, not a lock: the installation id is the app's own claim, so whoever holds a device on the owner's Tailscale can add Panels to it again.
 
 An unidentified caller, shown as "External sender", stands above nothing. It can read what any caller can read and send a message to Chief. Other writes are refused. The refusal directs an agent to the authenticated CLI API command instead of hand-built headers. Regular Staff supplies a resumed child with its credential. A terminal without identity and the stall watchdog use unidentified access on the live host.
 
@@ -44,12 +44,15 @@ A handoff acts on the Ticket under its current supervisor. Its Manager can hand 
 
 - **Agent controls** follow the Ticket, Manager or Chief being controlled. The same applies to their conversations, pending questions, attachments and requests. A queued move checks the current assignment when it runs.
 - **Personal acts** keep their author. A Worker files its own proposals and writes its recap. A Manager maintains its goal, recap, page and artifacts. Any identified agent can message another agent directly. A message grants no control over either party. Only the uploader can attach a file, and only to its original destination.
+- **[Schedules](managers.md#schedules)** belong to the Manager or The Boss that set them. Only that principal can read the definition, change it or stop it. The User can view summaries for active Managers and The Boss. A scheduled Ticket needs the same authority at creation as a direct request.
 - **[Measure sources](measures.md)** and their outputs follow the saved source owner. A Worker can build a source under its Ticket. After a Manager takes it over the Worker loses access. A Manager also owns the manual measures it creates.
 - **Regular Staff itself** includes shared settings, machines, updates, Projects, skills, Worker types, the shared credential store, preview publication, shared measures and the owner’s inbox and devices. Only the owner and Chief control these. [Dangerous mode](conversations.md#dangerous-mode) is stricter: only the owner can turn it on or off. Before changing a [skill](skills.md), the Chief must obtain the owner’s explicit approval for the exact text.
 
 ## Reads and requests
 
 General Ticket and Manager lists stay open. Manager workspaces, page readings and move progress follow the same ownership as their underlying records, including when a screen reads a saved resource.
+
+A Worker can also read the files in the `artifacts/` folder of its current Manager. A move to another Manager ends that access. The rest of the Manager's home stays closed, also through a link inside `artifacts/`, and the Worker can write nothing there. Ticket files are open to every caller.
 
 [Work activity](measures.md) requires the owner through trusted ingress, the authenticated Chief, or the dedicated bearer credential `Panels_work_activity_read`. Even a local request needs authentication. Any trusted source that can resolve that name in the shared [credential store](credentials.md) can read the counts. The credential grants no other access.
 
@@ -63,4 +66,4 @@ The owner and Chief can request any agent’s recap. A Manager can request one f
 - `server/core/authority/identity.ts`: turns a request into a caller. Executor self-reads enter through a verified in-process context.
 - `server/agent_identity/`: conversation credentials, hash storage and private launch delivery.
 
-_Last verified: 2026-12-17._
+_Last verified: 2026-12-22._

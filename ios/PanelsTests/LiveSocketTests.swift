@@ -82,10 +82,15 @@ final class LiveSocketTests: XCTestCase {
     }
 
     func testEveryDropEndsEveryOpenStreamWithItsOwnError() async throws {
+        // The "device removed" close must not erase a simulator app that hosts these tests.
+        let real = DeviceRemoval.announce
+        DeviceRemoval.announce = { _ in }
+        defer { DeviceRemoval.announce = real }
         for (name, drop) in [
             ("gap", { (c: FakeLiveConnection) in c.deliver(self.envelope(3, "change")) }),
             ("update needed", { $0.close(code: 4001) }),
             ("restarting", { $0.close(code: 4002) }),
+            ("device removed", { $0.close(code: 4004) }),
             ("network", { $0.fail(URLError(.networkConnectionLost)) }),
         ] as [(String, (FakeLiveConnection) -> Void)] {
             let server = URL(string: "https://drop-\(UUID().uuidString.lowercased()).invalid")!
@@ -107,6 +112,7 @@ final class LiveSocketTests: XCTestCase {
                 XCTAssertTrue(NativeBuildGate.requiresUpdate(server), "The close uses the existing update latch")
             case "gap": XCTAssertEqual(errors.first as? LiveSocketError, .sequenceGap)
             case "restarting": XCTAssertEqual(errors.first as? LiveSocketError, .closed(code: 4002))
+            case "device removed": XCTAssertEqual((errors.first as? APIError)?.status, 410, "The app hears it and erases itself")
             default: XCTAssertEqual((errors.first as? URLError)?.code, .networkConnectionLost)
             }
             let again = await socket.changes()
@@ -114,6 +120,13 @@ final class LiveSocketTests: XCTestCase {
                 // The latch stops every later request, so no new socket opens.
                 do { for try await _ in again {}; XCTFail("A latched server must not reconnect") }
                 catch { XCTAssertTrue((error as? APIError)?.isUpdateRequired == true) }
+                continue
+            }
+            if name == "device removed" {
+                // The same holds after Remove, until the person starts again.
+                do { for try await _ in again {}; XCTFail("A removed device must not reconnect") }
+                catch { XCTAssertEqual((error as? APIError)?.status, 410) }
+                DeviceRemoval.startAgain()
                 continue
             }
             // Otherwise the next stream opens a new socket.

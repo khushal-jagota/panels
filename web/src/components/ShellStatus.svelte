@@ -378,7 +378,7 @@
   @media (hover: hover) {
     .card-button:enabled:hover .card-action { transform: translateX(3px); }
     .card-button:enabled:hover .scene { transform: scale(1.05); }
-    [data-size="slim"] .card-button:enabled:hover { background: color-mix(in srgb, var(--surface-rail), rgb(var(--lift-rgb)) 7%); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { [data-size="slim"] .card-button:enabled:hover { background: color-mix(in srgb, var(--surface-rail), rgb(var(--lift-rgb)) 7%); } }
     .card-button:enabled:hover .tile { transform: scale(1.06) rotate(-3deg); }
   }
   @media (prefers-reduced-motion: reduce) {

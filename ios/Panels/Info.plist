@@ -7,7 +7,7 @@
 <key>LSApplicationQueriesSchemes</key><array><string>tailscale</string></array>
 <key>NSSupportsLiveActivities</key><true/>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>panels</string></array></dict></array>
-<key>NSCameraUsageDescription</key><string>Take a photo or record a video to attach to your message.</string>
+<key>NSCameraUsageDescription</key><string>Scan the code on your Mac to connect, or take a photo or record a video to attach to your message.</string>
 <key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string></array>
 <key>PanelsKeychainGroup</key><string>$(AppIdentifierPrefix)$(PANELS_APP_BUNDLE_IDENTIFIER)</string>
 <key>PanelsAPNsEnvironment</key><string>$(APNS_ENVIRONMENT)</string>

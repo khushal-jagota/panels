@@ -4,9 +4,10 @@ import { decode_machine_update } from './machine.ts';
 import { decode_machine_usage } from '../backend_usage/machine.ts';
 import { read_machine } from '../../machines/data.ts';
 import type { BackendRequest } from '../../executor/wire.generated.ts';
+import { empty_machine_snapshot } from '../../executor/catalog_relay.ts';
 /** Backend HTTP transport depends on Panels interfaces, never provider modules. */
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { JsonNumber } from '../../core/http/numeric_json.ts';
@@ -22,7 +23,7 @@ import {
   type BackendUsageResult,
 } from '../backend_usage/contracts.ts';
 import { usage_covers_backend } from '../backend_state.ts';
-import type { BackendHttpRuntime, BackendSnapshot } from './contracts.ts';
+import type { BackendHttpRuntime, BackendSnapshot, BackendSnapshotSource } from './contracts.ts';
 import type { DriverSignInController, SignInSession } from '../../drivers/core/sign_in.ts';
 import {
   SignInReturnUrlRefused,
@@ -31,6 +32,7 @@ import {
 } from '../../drivers/core/sign_in.ts';
 import { snapshot_json, sign_in_json } from './presentation.ts';
 import type { CardFacts } from './presentation.ts';
+import { BACKEND_READ_ANSWER_LIMIT_SECONDS } from './configuration.ts';
 /** Explicit in-process test adapters supply their own card hooks. */
 function card_facts(runtime: BackendHttpRuntime, key: string, home = true): CardFacts {
   return {
@@ -67,12 +69,39 @@ export function selected_machine(
   runtime.database.read((sql) => read_machine(sql, machine_id));
   return machine_id;
 }
+/**
+ * Every card for one app read. When the read's time ends, a backend that is not ready answers with
+ * its last saved card, or with an empty one that says so. It never hides the other backends.
+ */
+async function cards_in_time(
+  runtime: BackendHttpRuntime,
+  source: BackendSnapshotSource,
+  refresh: boolean,
+  time: { readonly ended: AbortSignal; readonly signal: AbortSignal },
+): Promise<BackendSnapshot[]> {
+  return Promise.all(
+    runtime.backend_ids.map(async (key) => {
+      try {
+        return await source.snapshot(key, {
+          refresh,
+          signal: time.signal,
+        });
+      } catch (error) {
+        if (!time.ended.aborted) throw error;
+        return (
+          source.retained(key) ?? empty_machine_snapshot(key, 'The machine did not answer in time.')
+        );
+      }
+    }),
+  );
+}
 async function machine_cards(
   runtime: BackendHttpRuntime,
   machine_id: string,
   snapshots: readonly BackendSnapshot[],
   signal?: AbortSignal,
   force = false,
+  time_ended?: AbortSignal,
 ) {
   if (runtime.machine_backends === undefined)
     return snapshots.map((snapshot) => home_card(runtime, snapshot));
@@ -91,23 +120,28 @@ async function machine_cards(
           runtime.backend_state === null ||
           !runtime.backend_state.capabilities_current(machine_id, snapshot.backend_key, source!))
       ) {
-        const value = await controls.request(
-          { backend_key: snapshot.backend_key, operation: 'capabilities' },
-          { signal },
-        );
-        if (value.update) update = decode_machine_update(value.update);
-        capabilities = {
-          can_sign_in: value.can_sign_in === true,
-          reports_allowance_usage: value.reports_allowance_usage === true,
-        };
-        const kept = runtime.backend_state?.keep_machine_capabilities(
-          machine_id,
-          snapshot.backend_key,
-          capabilities,
-          source,
-        );
-        if (kept === false)
-          throw new HttpError(409, 'The selected machine changed. Read its models again.');
+        const value = await controls
+          .request({ backend_key: snapshot.backend_key, operation: 'capabilities' }, { signal })
+          .catch((error: unknown) => {
+            // The models are here. The saved capabilities stand when the read's time ends.
+            if (time_ended?.aborted) return null;
+            throw error;
+          });
+        if (value !== null) {
+          if (value.update) update = decode_machine_update(value.update);
+          capabilities = {
+            can_sign_in: value.can_sign_in === true,
+            reports_allowance_usage: value.reports_allowance_usage === true,
+          };
+          const kept = runtime.backend_state?.keep_machine_capabilities(
+            machine_id,
+            snapshot.backend_key,
+            capabilities,
+            source,
+          );
+          if (kept === false)
+            throw new HttpError(409, 'The selected machine changed. Read its models again.');
+        }
       }
       return {
         ...(update ? { pending_update: update } : {}),
@@ -416,18 +450,22 @@ export function createBackendRoutes(
     });
     app.addHook('onResponse', async (request) => requests.get(request)?.release());
     const signal_of = (request: FastifyRequest) => requests.get(request)!.signal;
-    app.get('/backends', async (request) => {
+    /** The time an app read has left, counted from the arrival of its request. */
+    const answer_time = (request: FastifyRequest, reply: FastifyReply) => {
+      const left = BACKEND_READ_ANSWER_LIMIT_SECONDS * 1000 - reply.elapsedTime;
+      const ended = AbortSignal.timeout(Math.max(0, Math.floor(left)));
+      return { ended, signal: AbortSignal.any([ended, signal_of(request)]) };
+    };
+    app.get('/backends', async (request, reply) => {
+      const time = answer_time(request, reply);
       const machine_id = selected_machine(runtime, request.query);
       const source =
         runtime.machine_backends === undefined
           ? runtime.backend_snapshots
           : runtime.machine_catalog(machine_id);
       if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
-      const snapshots = await Promise.all(
-        runtime.backend_ids.map((key) =>
-          source.snapshot(key, { refresh: refresh(request.query), signal: signal_of(request) }),
-        ),
-      );
+      const refresh_requested = refresh(request.query);
+      const snapshots = await cards_in_time(runtime, source, refresh_requested, time);
       return answer(
         request,
         { machine_id },
@@ -435,12 +473,14 @@ export function createBackendRoutes(
           runtime,
           machine_id,
           snapshots,
-          signal_of(request),
-          refresh(request.query),
+          time.signal,
+          refresh_requested,
+          time.ended,
         ),
       );
     });
     app.post('/backends', async (request, reply) => {
+      const time = answer_time(request, reply);
       const refresh_requested = refresh(request.query);
       if (!dictionaryBody(request.body, reply)) return;
       const raw = request.body;
@@ -464,11 +504,7 @@ export function createBackendRoutes(
           409,
           'This machine is not connected to Regular Staff, so its models cannot be listed.',
         );
-      const snapshots = await Promise.all(
-        runtime.backend_ids.map((key) =>
-          source.snapshot(key, { refresh: refresh_requested, signal: signal_of(request) }),
-        ),
-      );
+      const snapshots = await cards_in_time(runtime, source, refresh_requested, time);
       return answer(
         request,
         { ticket_id: ticket.id },
@@ -476,8 +512,9 @@ export function createBackendRoutes(
           runtime,
           ticket.machine_id,
           snapshots,
-          signal_of(request),
+          time.signal,
           refresh_requested,
+          time.ended,
         ),
         ticket.machine_id,
       );
@@ -517,16 +554,18 @@ export function createBackendRoutes(
         const enabled = boolean(fields.body.enabled, ['body', 'enabled']);
         if (!model_id || model_id !== model_id.trim())
           throw new HttpError(422, 'model_id must be trimmed text');
+        const machine_id = selected_machine(runtime, request.query);
         const source =
           runtime.machine_backends === undefined
             ? runtime.backend_snapshots
-            : runtime.machine_catalog(selected_machine(runtime, request.query));
+            : runtime.machine_catalog(machine_id);
         if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
         const snapshot = await source.snapshot(key, { signal: signal_of(request) });
-        const model = snapshot.available_models.find((entry) => entry.model_id === model_id);
-        if (!model) throw new HttpError(404, 'model is not in the backend catalogue');
         if (runtime.backend_state === null)
           throw new HttpError(503, 'backend state is unavailable');
+        const model = runtime.backend_state
+          .models_of_account(snapshot, machine_id)
+          .find((entry) => entry.model_id === model_id) ?? { model_id, resolved_model_id: null };
         runtime.backend_state.write_model_enablement(key, model, enabled);
         return { backend_key: key, model_id, enabled };
       },

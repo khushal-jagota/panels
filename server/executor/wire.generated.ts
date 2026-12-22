@@ -531,6 +531,7 @@ export type ToolCallStatus = 'completed' | 'failed';
 export type TurnEnded = {
   ending: ConversationTurnEnding;
   error_summary?: string | null;
+  model_not_found?: boolean;
   standard_error_tail?: string | null;
 };
 export type TurnToken = { conversation_id: string; turn_number: number };
@@ -569,6 +570,7 @@ export type VendorSessionCursorRebound = { vendor_session_cursor: string };
 export type WaitingConversation = { conversation_id: string; oldest_sequence: number };
 export type WorkMoveProof = { published_branch: string | null; published_revision: string | null };
 export type WorkMoveSourceRequest = {
+  files_only?: boolean;
   owner_id: string;
   owner_kind: 'ticket' | 'manager' | 'chief';
 };
