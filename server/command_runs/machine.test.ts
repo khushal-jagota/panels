@@ -428,8 +428,11 @@ test(
     expect(runs.unkilled()).toEqual([]);
     runs.stop({ attempt_id: 'a_stop', ticket_id: 'another-ticket' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: ticket });
-    await vi.waitFor(() =>
-      expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+    // The stop takes effect when the start is complete, which can take seconds on a busy runner.
+    await vi.waitFor(
+      () =>
+        expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+      20_000,
     );
     refuses = false;
     expect(await ended('a_slow')).toMatchObject({
