@@ -91,7 +91,7 @@ function refuseOldMac(): void {
 /** Whether this macOS account can work for a home elsewhere: it has no home and no machine code. */
 export function canJoinHome(): boolean {
   return process.platform === 'darwin' && process.arch === 'arm64'
-    && ![...JOIN_PATHS, DEFAULT_ROOT].some(present);
+    && ![...JOIN_PATHS, DEFAULT_ROOT].some(present) && serverNumbers(DEFAULT_ROOT).length === 0;
 }
 
 export interface ThisMacSetupHost {
@@ -196,7 +196,7 @@ export class ThisMacSetup {
     // Two machine codes in one account would both claim the agents' account skill links.
     if (!target.test && present(JOINED_MACHINE_ROOT))
       throw new Error('This Mac already does work for another Regular Staff home. Use another macOS account for this one.');
-    if (numberedServerFolder(target.root))
+    if (serverNumbers(target.root).length > 0)
       throw new Error('This Mac already has a Regular Staff server in another folder, but it does not answer. Setup does not install a second one next to it.');
     const unfinished = holdsUnfinishedSetup(target.root);
     if (unfinished && installerRuns(target.root))
@@ -393,16 +393,10 @@ export class ThisMacSetup {
 }
 
 /**
- * The newest folder that a server got when it moved back to this Mac: PanelsHome-2 or a higher
- * number. The real server can be there while PanelsHome is gone. `scripts/panels_install.py` has the
- * same rule.
+ * The numbers of the folders that a server got when it moved back to this Mac, such as PanelsHome-2,
+ * the newest first. The real server can be there while PanelsHome is gone.
+ * `scripts/panels_install.py` has the same rule.
  */
-function numberedServerFolder(root: string): string | null {
-  const [newest] = serverNumbers(root);
-  return newest === undefined ? null : `${root}-${newest}`;
-}
-
-/** The numbers of the server folders next to the first one, the newest first. */
 function serverNumbers(root: string): number[] {
   let names: string[];
   try { names = readdirSync(dirname(root)); } catch { return []; }
