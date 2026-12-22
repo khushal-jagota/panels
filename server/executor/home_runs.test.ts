@@ -1373,6 +1373,7 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     await vi.waitFor(() => expect(runs.owns_conversation(conversation)).toBe(false));
     // An old check-in proves nothing, so the restart fails and says why.
     mac.leave();
+    f.database.write((tx) => tx.run('UPDATE machine_presence SET last_lease_at_ms=-1000000000'));
     await expect(restart(lost)).rejects.toThrow('Fresh executor cleanup evidence is unavailable');
     expect(read(f.database, lost).conversation_id).toBe(conversation);
     await mac.come_back();
