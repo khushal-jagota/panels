@@ -3,17 +3,10 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 
-const { statusSaysRunning, isTailscaleAddress, hasTailscaleAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale.js'));
-
-test('only a Running backend counts as on', () => {
-  assert.equal(statusSaysRunning('{"BackendState":"Running","Self":{}}'), true);
-  for (const state of ['NeedsLogin', 'Stopped', 'Starting', 'NoState', 'NeedsMachineAuth']) {
-    assert.equal(statusSaysRunning(JSON.stringify({ BackendState: state })), false, state);
-  }
-  assert.equal(statusSaysRunning(''), false);
-  assert.equal(statusSaysRunning('The Tailscale CLI failed to start'), false);
-});
+const { tailscaleIsOn, askTools, isTailscaleAddress, hasTailscaleAddress } = require(join(process.env.PANELS_DESKTOP_TEST_BUILD, 'tailscale.js'));
 
 test('Tailscale addresses are 100.64.0.0/10 and fd7a:115c:a1e0::/48 only', () => {
   for (const address of ['100.64.0.1', '100.118.172.84', '100.127.255.254', 'fd7a:115c:a1e0::5e36:ac55', 'FD7A:115C:A1E0:ab12::1']) {
@@ -29,6 +22,29 @@ test('any interface with a Tailscale address counts as on', () => {
   assert.equal(hasTailscaleAddress({ lo0: [entry('127.0.0.1')], en0: [entry('192.168.1.20')] }), false);
   assert.equal(hasTailscaleAddress({ en0: [entry('192.168.1.20')], utun4: [entry('fe80::1', 'IPv6'), entry('100.101.1.2')] }), true);
   assert.equal(hasTailscaleAddress({}), false);
+});
+
+test("Tailscale's own tool decides, and an address counts only when no tool answers", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'panels-tailscale-tools-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const tool = (name, output) => {
+    const path = join(folder, name);
+    writeFileSync(path, `#!/bin/sh\nprintf '%s' '${output}'\nexit 1\n`, { mode: 0o700 });
+    return path;
+  };
+  const running = tool('running', '{"BackendState":"Running"}');
+  const broken = tool('broken', 'The Tailscale CLI failed to start');
+  const missing = join(folder, 'missing');
+  // Another VPN holds an address in the same range.
+  const vpn = { utun4: [{ address: '100.101.1.2' }] };
+  for (const state of ['NeedsLogin', 'Stopped', 'Starting', 'NoState', 'NeedsMachineAuth']) {
+    const off = tool('off', JSON.stringify({ BackendState: state }));
+    assert.equal(await tailscaleIsOn([off, missing], vpn), false, state);
+    assert.equal((await askTools([off, running])).tool, running, 'commands go to the tool that runs');
+  }
+  assert.equal(await tailscaleIsOn([missing, running], {}), true, 'the Homebrew tool alone');
+  assert.equal(await tailscaleIsOn([broken, missing], vpn), true, 'no tool answers');
+  assert.equal(await tailscaleIsOn([broken, missing], {}), false);
 });
 
 // Finding a home. A wrong answer either offers another person's device as "your" home or never
