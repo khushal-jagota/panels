@@ -1453,9 +1453,11 @@ import UniformTypeIdentifiers
         model.selectedModel = "user-selection"
         model.applyConfiguration(configuration)
         XCTAssertEqual(model.selectedModel, "user-selection")
-        let held = json.replacingOccurrences(of: #""held_prompt_id""#, with: #""queue_reason":"attachment","held_prompt_id""#)
+        let held = json.replacingOccurrences(of: #""text":"Waiting""#, with:
+            #""queue_reason":"attachment","content":[{"piece":"text","text":"See"},{"piece":"image","file_name":"Garden.png"},{"piece":"file","file_name":"Notes.txt"}]"#)
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
         XCTAssertEqual(model.heldPrompts.map(\.heldPromptId), ["held-1"])
+        XCTAssertEqual(model.heldPrompts.first?.queueLabel, "See · Garden.png · Notes.txt")
         XCTAssertTrue(model.rows.isEmpty, "A held message is not refused and draws no row")
         // Risk: a backend that cannot join a running turn still offers Steer, or an older
         // server's view, which has no supports_steer, loses it.
@@ -1569,7 +1571,7 @@ import UniformTypeIdentifiers
         let id = try XCTUnwrap(model.outgoing.first?.id)
         await service.setSnapshot(Self.snapshot([]))
         for (receipt, note, retry) in [("prompt_uncertain", "Delivery unconfirmed", nil), ("prompt_refused", "Not delivered", id),
-                                       ("prompt_discarded", "Not delivered · no longer applicable", nil)] as [(String, String, String?)] {
+                                       ("prompt_discarded", "discarded without being delivered", nil)] as [(String, String, String?)] {
             await service.setReceipt(receipt)
             await model.refresh(using: service, transcript: true)
             XCTAssertEqual(model.rows.first?.note, note, receipt)
@@ -1670,7 +1672,16 @@ import UniformTypeIdentifiers
         model.draft = "Hello"
         _ = await model.send(to: .chief, using: service)
         let id = try XCTUnwrap(model.outgoing.first?.id)
-        model.applyHeldChange(.init(fate: "suppressed", discarded: nil, refusalReason: nil, reason: "no longer current"), senderID: id)
+        func change(_ json: String) throws -> ConversationHeldChange {
+            try APIClient.decoder().decode(ConversationHeldChange.self, from: Data(json.utf8))
+        }
+        // A successful HTTP response can still leave the message in the queue.
+        XCTAssertFalse(try change(#"{"promoted":true,"fate":"queued"}"#).succeeded)
+        XCTAssertFalse(try change(#"{"promoted":false}"#).succeeded)
+        XCTAssertTrue(try change(#"{"promoted":true,"fate":"injected"}"#).succeeded)
+        let suppressed = try change(#"{"promoted":true,"fate":"suppressed","reason":"no longer current"}"#)
+        XCTAssertFalse(suppressed.succeeded)
+        model.applyHeldChange(suppressed, senderID: id)
         XCTAssertEqual(model.rows.first?.note, "Not delivered · no longer current")
         XCTAssertNil(model.rows.first?.retryID)
     }

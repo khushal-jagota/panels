@@ -121,9 +121,10 @@ struct PanelsMarkdown: View {
                 switch block.kind {
                 case .code:
                     ScrollView(.horizontal) {
-                        FocusTextSlice(layout: layout).padding(.vertical, 10).padding(.horizontal, 12)
+                        FocusTextSlice(layout: layout).padding(.vertical, 10).padding(.leading, 12).padding(.trailing, 40)
                     }
                     .background(FocusMarkdown.agent.well, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
                 case .quote:
                     HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
                         Rectangle().fill(PanelsTheme.Web.tertiary).frame(width: 2, height: layout.size.height)
@@ -159,9 +160,10 @@ struct PanelsMarkdown: View {
                 ScrollView(.horizontal) {
                     PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(focus.ink))
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.vertical, 10).padding(.horizontal, 12)
+                        .padding(.vertical, 10).padding(.leading, 12).padding(.trailing, 40)
                 }
                 .background(focus.well, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
             } else if textSize == .conversation {
                 // A code block in the conversation: the well, radius 12, 12.5-point mono,
                 // and an icon-only copy button at its top right.

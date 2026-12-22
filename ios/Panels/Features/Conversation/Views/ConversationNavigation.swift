@@ -466,7 +466,7 @@ private struct ConversationSurface: View {
             TimelineView(.periodic(from: .now, by: working ? 1 : 3600)) { context in
                 let words = dockStatusWords(now: context.date)
                 let latest = model.latestMessage
-                let notDelivered = latest?.own == true && latest?.note != nil
+                let notDelivered = latest?.own == true && latest?.note != nil && latest?.note != ConversationItemPresentation.discardedNote
                 Button(action: open) {
                     HStack(spacing: 8) {
                         if dockActivity == .known && model.status?.activity?.holdsWork == true { RingSpinner(size: .compact) }
@@ -538,10 +538,13 @@ private struct ConversationControls: View {
                     VStack(spacing: 4) {
                         ForEach(model.heldPrompts, id: \.heldPromptId) { held in
                             HStack(spacing: 8) {
-                                Text(InlineMarkdown.label(held.text)).textSelection(.enabled).lineLimit(2)
+                                Text(InlineMarkdown.label(held.queueLabel)).textSelection(.enabled).lineLimit(2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                Button("Steer in") { changeQueue(held, discard: false) }
-                                    .fixedSize(horizontal: true, vertical: false)
+                                if model.supportsSteer {
+                                    Button("Steer in") { changeQueue(held, discard: false) }
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .disabled(model.status?.turnRunning != true)
+                                }
                                 Button { changeQueue(held, discard: true) } label: {
                                     Image(systemName: "xmark").font(.system(size: 18)).frame(width: 44, height: 44)
                                 }.accessibilityLabel("Remove queued message")
@@ -592,7 +595,7 @@ private struct ConversationControls: View {
                 let result = try await store.client.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard)
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyHeldChange(result, senderID: held.senderMessageId ?? held.heldPromptId)
-                Haptics.play(.success)
+                if result.succeeded { Haptics.play(.success) }
                 await model.refresh(using: store.client, transcript: true)
                 let configuration = try await store.client.conversationConfiguration(owner, id: id)
                 guard generation == model.readerGeneration, id == model.conversationID else { return }

@@ -949,7 +949,7 @@ import UniformTypeIdentifiers
             case "message_to_agent": note = body.deliveryFailure.map { "Not delivered · " + ConversationDelivery.refusalText($0) }
             case "prompt_refused": note = "Not delivered · " + (body.refusalDetail ?? ConversationDelivery.refusalText(body.reason))
             case "prompt_uncertain": note = ConversationDelivery.unconfirmedNote
-            case "prompt_discarded": note = "Not delivered · no longer applicable"
+            case "prompt_discarded": note = ConversationItemPresentation.discardedNote
             default: note = nil
             }
             let presentation: ConversationRow.Presentation
@@ -1089,7 +1089,7 @@ import UniformTypeIdentifiers
     }
 
     func applyHeldChange(_ result: ConversationHeldChange, senderID: String) {
-        if result.discarded == true { setNote(senderID, "Not delivered · removed from queue") }
+        if result.discarded == true { setNote(senderID, ConversationItemPresentation.discardedNote) }
         else if let fate = result.fate {
             _ = applyDelivery(ConversationDelivery(conversationId: nil, fate: fate, refusalReason: result.refusalReason, reason: result.reason), id: senderID)
         }
@@ -1513,7 +1513,7 @@ import UniformTypeIdentifiers
                 refusedLater(senderID, note: "Not delivered · " + (body?.refusalDetail ?? ConversationDelivery.refusalText(body?.reason)),
                     sequence: item.sourceSequence)
                 setNote(senderID, "Not delivered", retryable: true)
-            case "prompt_discarded": setNote(senderID, "Not delivered · no longer applicable")
+            case "prompt_discarded": setNote(senderID, ConversationItemPresentation.discardedNote)
             default: break
             }
         }
@@ -1539,7 +1539,7 @@ import UniformTypeIdentifiers
             case "prompt_refused":
                 refusedLater(receipt.senderMessageId, note: "Not delivered", sequence: receipt.sourceSequence)
                 setNote(receipt.senderMessageId, "Not delivered", retryable: true)
-            case "prompt_discarded": setNote(receipt.senderMessageId, "Not delivered · no longer applicable")
+            case "prompt_discarded": setNote(receipt.senderMessageId, ConversationItemPresentation.discardedNote)
             default: break
             }
         }
