@@ -21,7 +21,7 @@
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
-  import { returningConversationState } from "../lib/pageSwipe/pageCopies";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import { mutateJson } from "../lib/mutate";

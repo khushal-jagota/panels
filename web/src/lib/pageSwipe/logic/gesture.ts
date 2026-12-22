@@ -60,6 +60,11 @@ export function createSwipeGesture(handlers: SwipeHandlers) {
     },
     /** The fingers left the trackpad, or something else ended the swipe. */
     lifted,
+    /** The page changed under the fingers: the rest of this gesture is nothing. */
+    drop(): void {
+      swipe = null;
+      if (gesture) gesture.refused = true;
+    },
     get swiping(): boolean { return swipe !== null; },
   };
 }

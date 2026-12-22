@@ -1,5 +1,4 @@
-import type { ConversationState } from "../conversation/conversationState";
-import { COPIES_KEPT } from "./config";
+import { PRIVATE_PLACES } from "../privatePlaces";
 
 /** A still copy of a page as the reader left it, for the swipe to show before the live page is
  *  there. It holds only what was on screen: a long conversation has thousands of elements, and
@@ -8,19 +7,12 @@ export type PageCopy = {
   node: HTMLElement;
   /** Puts the copy's own scroll areas where they were. Only a copy in the document can scroll. */
   placeScrolls: () => void;
-  /** Where the live page goes back to. */
-  pageScroll: number;
-  conversation: ConversationState | null;
 };
 
-export const PAGE_SCROLL = "[data-page-scroll]";
-const DOCK = "[data-conversation-dock-state]";
-
-/** The page's conversation, open or at rest, or null for a page without one. */
-function conversationOf(page: HTMLElement): ConversationState | null {
-  const state = page.querySelector(DOCK)?.getAttribute("data-conversation-dock-state");
-  return state === "opened" || state === "rest" ? state : null;
-}
+/** A page with one of these gets no copy. A copied field keeps what was typed in it, so a secret
+ *  would stay in memory and show again. A file in a frame cannot be copied. Review always opens on
+ *  its summary, so a copy of a card would show what does not come back. */
+const NOT_COPIED = `${PRIVATE_PLACES}, iframe, [data-screen='review']`;
 
 /** An element out of sight keeps its exact box and loses its content. Whole pixels would add up
  *  over many paragraphs, and the page would step as it takes its copy's place. Inline text and table parts
@@ -48,10 +40,8 @@ function painted(source: HTMLCanvasElement | HTMLVideoElement): HTMLCanvasElemen
   return copy;
 }
 
-/** Null for a page that a copy cannot show as it will be on return: a file in a frame cannot be
- *  copied, and Review always opens on its summary. */
 export function copyPage(page: HTMLElement): PageCopy | null {
-  if (page.querySelector("iframe, [data-screen='review']")) return null;
+  if (page.querySelector(NOT_COPIED)) return null;
   const pane = page.getBoundingClientRect();
   const scrolled: [copy: Element, top: number, left: number][] = [];
 
@@ -80,32 +70,5 @@ export function copyPage(page: HTMLElement): PageCopy | null {
   return {
     node,
     placeScrolls: () => { for (const [copy, top, left] of scrolled) copy.scrollTo({ top, left, behavior: "instant" }); },
-    pageScroll: page.querySelector(PAGE_SCROLL)?.scrollTop ?? 0,
-    conversation: conversationOf(page),
   };
-}
-
-/** The last pages' copies, by the key of their place in the window's history. */
-export function createPageCopies() {
-  const copies = new Map<string, PageCopy>();
-  return {
-    get: (key: string): PageCopy | undefined => copies.get(key),
-    keep(key: string, copy: PageCopy | null): void {
-      copies.delete(key);
-      if (copy) copies.set(key, copy);
-      if (copies.size > COPIES_KEPT) copies.delete(copies.keys().next().value!);
-    },
-  };
-}
-
-let returning: ConversationState | null = null;
-
-/** The state that a swipe brings its page's conversation back to, or null after any other
- *  arrival. A page reads it once, as it starts. */
-export function returningConversationState(): ConversationState | null {
-  return returning;
-}
-
-export function setReturningConversation(state: ConversationState | null): void {
-  returning = state;
 }

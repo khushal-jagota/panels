@@ -18,7 +18,7 @@
 
 
   import type { ConversationState } from "../lib/conversation/conversationState";
-  import { returningConversationState } from "../lib/pageSwipe/pageCopies";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import {
     type BackendSnapshot,
     type DeliveredMessage,
@@ -147,6 +147,7 @@
   bind:conversationState
   data-manager-workspace={itemId}
   data-manager-view={itemId}
+  data-page-body-waiting={body.waiting}
 >
     <ResourceState shape="document"
       error={workspace.error}

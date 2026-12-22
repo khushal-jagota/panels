@@ -10,9 +10,11 @@
 import { desktopBridge } from "../../desktop/bridge";
 import { move, release } from "../motion/engine";
 import { wideLayout } from "../stage/frame.svelte";
-import { ARRIVAL_WAIT_MS, DEPTH_SHIFT, GIVE_PX, GIVE_SOFTNESS_PX, SHORT_REACH_PX, SHORT_SHIFT_PX } from "./config";
+import { listenForUserScroll } from "../workspaceRailInteraction";
+import { ARRIVAL_WAIT_MS, DEPTH_SHIFT, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, SHORT_REACH_PX, SHORT_SHIFT_PX } from "./config";
 import { createSwipeGesture, swipeGoes, type SwipeDirection } from "./logic/gesture";
-import { copyPage, createPageCopies, PAGE_SCROLL, setReturningConversation, type PageCopy } from "./pageCopies";
+import { copyPage, type PageCopy } from "./pageCopies";
+import { pageCover, pageScroll, placeOf, setReturningPlace, type PagePlace } from "./pagePlace.svelte";
 
 /** The part of the Navigation API that the swipe reads. TypeScript's DOM types lack it. */
 type HistoryPlace = { key: string; index: number; url: string | null };
@@ -24,9 +26,12 @@ type PageHistory = EventTarget & {
 type PlaceChange = Event & { from: HistoryPlace };
 
 const VIEWER = "[data-ticket-artifact]:not([data-artifact-waiting])";
-/** What is open over the page and takes the reader's input. A tooltip or a preview does not. */
-const OPEN_LAYER = "dialog[open], :popover-open:not([role='tooltip'], .rail-hover-panel)";
-const BUSY = ":is(.skeleton-region, .conversation-transcript-region)[aria-busy='true']";
+/** Every kind of dialog and menu, whatever element draws it. A tooltip or a hover preview is not one. */
+const LAYER = "dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true'], [role='menu'], :popover-open:not([role='tooltip'], .rail-hover-panel)";
+const layerIsOpen = () => [...document.querySelectorAll(LAYER)].some((layer) => layer.checkVisibility({ visibilityProperty: true }));
+const BUSY = ":is(.skeleton-region, .skeleton, .conversation-transcript-region)[aria-busy='true'], [data-page-body-waiting]";
+
+const PRESSES = ["pointerdown", "mousedown", "mouseup", "click", "contextmenu"];
 
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
@@ -73,7 +78,9 @@ export function startPageSwipe(parts: {
   const bridge = desktopBridge();
   if (!history || !bridge?.swipeBetweenPages || !bridge.onScrollEnd) return () => {};
 
-  const copies = createPageCopies();
+  /** The last pages, by the key of their place in the history: where the reader left each one, and
+   *  a copy of it when it can have one. */
+  const pages = new Map<string, { place: PagePlace; copy: PageCopy | null }>();
   let allowedByMac = false;
   let swipe: Swipe | null = null;
   /** How much of the way the swipe went, from 0 to 1. */
@@ -83,52 +90,119 @@ export function startPageSwipe(parts: {
   let settle: (() => void) | null = null;
   /** From the lift of a swipe that goes, until its page has changed. */
   let turning = false;
+  /** The copy that stands over the live page until that page has drawn. */
+  let cover: PageCopy | null = null;
+  /** The place that the page on screen still has to go to. Until it is there, or the reader scrolls,
+   *  what is kept of this page stays as it is: the page itself shows the wrong place. */
+  let returning: PagePlace | null = null;
+  let arrival = 0;
+  /** The page that a swipe is on its way to, or null for a step inside a file. A change to any other
+   *  page is the reader's, and it ends the swipe. */
+  let bound: string | null = null;
+  let trip = 0;
 
+  const keyNow = (): string => history.currentEntry!.key;
   const placeAt = (direction: SwipeDirection): HistoryPlace | null =>
     history.entries()[(history.currentEntry?.index ?? -2) + direction] ?? null;
 
-  function clear(): void {
+  function still(node: HTMLElement): void {
+    release(node);
+    node.style.removeProperty("transform");
+    node.style.removeProperty("opacity");
+  }
+
+  /** Back to the page alone, or to the page with the copy that stands over it. */
+  function rest(): void {
     settle = null;
-    layer.replaceChildren();
-    for (const name of ["data-page-swipe", "data-page-swipe-plain"]) frame.removeAttribute(name);
-    release(page);
-    page.style.removeProperty("transform");
-    page.style.removeProperty("opacity");
+    for (const node of [...layer.children]) if (node !== cover?.node) node.remove();
+    if (cover) { still(cover.node); frame.dataset.pageSwipe = "over"; }
+    else frame.removeAttribute("data-page-swipe");
+    frame.removeAttribute("data-page-swipe-plain");
+    still(page);
+  }
+
+  function setCover(copy: PageCopy | null): void {
+    cover = copy;
+    pageCover.up = copy !== null;
+  }
+
+  function uncover(): void {
+    setCover(null);
+    rest();
+  }
+
+  /** Keeps the page as the reader leaves it, and returns its copy. */
+  function keep(key: string): PageCopy | null {
+    if (returning) return null;
+    const copy = copyPage(page);
+    pages.delete(key);
+    pages.set(key, { place: placeOf(page), copy });
+    if (pages.size > PAGES_KEPT) pages.delete(pages.keys().next().value!);
+    return copy;
   }
 
   const shift = (node: HTMLElement, x: number) => { node.style.transform = `translate(${x}px, 0px)`; };
 
-  const goTo = (place: HistoryPlace) => () => history!.traverseTo(place.key).committed;
+  const goTo = (to: HistoryPlace) => () => history!.traverseTo(to.key).committed;
 
   /** Changes the page. From the lift until this ends, `turning` keeps a new swipe away. */
-  async function change(turn: () => unknown): Promise<void> {
+  async function change(turn: () => unknown, mine: number): Promise<void> {
     try { await turn(); } catch { /* The place is gone: the page stays. */ }
-    turning = false;
+    // The address has changed, and the page follows it in the next task.
+    await nextFrame();
+    if (mine === trip) turning = false;
   }
 
   /** Whether a part that the reader sees still loads. A conversation at rest says that its hidden
    *  transcript loads for as long as it stays closed. */
   const loading = () => [...page.querySelectorAll(BUSY)].some((part) =>
     !part.closest("[data-conversation-dock-state='rest'] [data-conversation-pane]"));
+  const entering = () => page.getAnimations({ subtree: true }).some((animation) => animation.playState === "running"
+    && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
 
-  /** The live page has drawn: nothing in it loads or still fades in. */
-  async function arrived(): Promise<void> {
+  /** Puts the page where the reader left it. It waits for a page that is still too short, and a page
+   *  that has drawn and stayed shorter goes as far as it can. */
+  function goToPlace(drawn: boolean): void {
+    const scroll = pageScroll(page);
+    if (!scroll || !returning) return;
+    const most = scroll.scrollHeight - scroll.clientHeight;
+    if (drawn || most >= returning.scroll) scroll.scrollTop = Math.min(most, returning.scroll);
+  }
+
+  /** Follows a page that a swipe brought until it has drawn: nothing in it loads or still fades in.
+   *  Its copy leaves then, or after a second. A slower page still goes to its place. */
+  async function arrive(): Promise<void> {
+    const mine = ++arrival;
     const start = performance.now();
-    for (let still = 0; still < 2 && performance.now() - start < ARRIVAL_WAIT_MS;) {
+    for (let quiet = 0; mine === arrival && (cover || returning);) {
       await nextFrame();
-      const moving = page.getAnimations({ subtree: true }).some((animation) => animation.playState === "running"
-        && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
-      still = !turning && !moving && !loading() ? still + 1 : 0;
+      if (mine !== arrival) return;
+      const waited = performance.now() - start;
+      goToPlace(false);
+      quiet = !loading() && !entering() ? quiet + 1 : 0;
+      if (quiet >= 2) goToPlace(true);
+      if (quiet >= 2 || waited > PLACE_WAIT_MS) { returning = null; setReturningPlace(null); }
+      if (cover && !settle && !swipe && (!returning || waited > ARRIVAL_WAIT_MS)) uncover();
     }
   }
 
-  function depth(direction: SwipeDirection, place: HistoryPlace, target: PageCopy): Swipe {
+  /** The loop of an earlier arrival ends here, so it cannot take this place for its own. */
+  function goingTo(place: PagePlace | null): void {
+    arrival += 1;
+    returning = place;
+    setReturningPlace(place);
+  }
+
+  function depth(direction: SwipeDirection, to: HistoryPlace, target: PageCopy): Swipe {
     const width = frame.clientWidth;
     const shade = document.createElement("div");
     shade.className = "page-swipe-shade";
     const back = direction < 0;
-    frame.dataset.pageSwipe = back ? "back" : "forward";
-    layer.replaceChildren(...(back ? [target.node, shade] : [shade, target.node]));
+    // A page that has not drawn yet moves as the copy that stands over it.
+    const standing = cover;
+    const here = standing?.node ?? page;
+    frame.dataset.pageSwipe = standing ? "over" : back ? "back" : "forward";
+    if (back) layer.prepend(target.node, shade); else layer.append(shade, target.node);
     target.placeScrolls();
     // Where each stands for a part of the way: the page in front, the page beneath, the shade.
     const front = (part: number) => (back ? part : 1 - part) * width;
@@ -139,57 +213,53 @@ export function startPageSwipe(parts: {
       reach: width,
       draw(part) {
         at = part;
-        shift(back ? page : target.node, front(part));
-        shift(back ? target.node : page, under(part));
+        shift(back ? here : target.node, front(part));
+        shift(back ? target.node : here, under(part));
         shade.style.opacity = String(shaded(part));
       },
       end(goes) {
-        const to = goes ? 1 : 0;
-        turning = goes;
+        const end = goes ? 1 : 0;
+        const mine = ++trip;
         // The page that leaves goes on as a copy, so the live page can change behind both. A page
-        // with a file in a frame has no copy, so it leaves itself and changes once it is away.
-        const left = goes ? copyPage(page) : null;
-        let leaving: HTMLElement = page;
-        if (left) {
-          copies.keep(history!.currentEntry!.key, left);
-          leaving = left.node;
-          if (back) layer.append(leaving); else layer.prepend(leaving);
-          left.placeScrolls();
-          page.style.removeProperty("transform");
-          frame.dataset.pageSwipe = "leaving";
+        // that has no copy leaves itself, and changes once it is away.
+        let leaving = here;
+        if (goes) {
+          turning = true;
+          bound = to.key;
+          const left = standing ?? keep(keyNow());
+          if (!standing && left) {
+            leaving = left.node;
+            if (back) layer.append(leaving); else layer.prepend(leaving);
+            left.placeScrolls();
+            page.style.removeProperty("transform");
+            frame.dataset.pageSwipe = "over";
+          }
         }
         const run = (node: HTMLElement, x: (part: number) => number) =>
-          move(node, { x: x(to) }, "move", { from: { x: x(at) }, hold: true }).finished;
+          move(node, { x: x(end) }, "move", { from: { x: x(at) }, hold: true }).finished;
         const moves = Promise.all([
           run(back ? leaving : target.node, front),
           run(back ? target.node : leaving, under),
-          move(shade, { opacity: shaded(to) }, "move", { from: { opacity: shaded(at) }, hold: true }).finished,
+          move(shade, { opacity: shaded(end) }, "move", { from: { opacity: shaded(at) }, hold: true }).finished,
         ]);
-        let over = false;
         const done = () => {
-          if (over) return;
-          over = true;
-          for (const node of [leaving, target.node, shade]) { release(node); node.style.removeProperty("transform"); }
-          clear();
+          if (settle !== done) return;
+          still(leaving);
+          still(target.node);
+          rest();
         };
         settle = done;
+        if (!goes) { void moves.then(done); return; }
         void (async () => {
-          if (!goes) { await moves; done(); return; }
-          setReturningConversation(target.conversation);
           // The first frame of the move is on its way before the page's own work starts.
-          if (left) await nextFrame().then(nextFrame); else await moves;
-          await Promise.all([moves, change(goTo(place))]);
-          if (over) return;
-          // Only the copy of the page that arrives stays, over the live page.
-          frame.dataset.pageSwipe = "leaving";
-          for (const node of [...layer.children]) if (node !== target.node) node.remove();
-          release(page);
-          page.style.removeProperty("transform");
-          await arrived();
-          if (over) return;
-          const scroll = page.querySelector(PAGE_SCROLL);
-          if (scroll) scroll.scrollTop = target.pageScroll;
-          await nextFrame();
+          if (leaving !== page) await nextFrame().then(nextFrame); else await moves;
+          if (mine !== trip) return;
+          setCover(target);
+          goingTo(pages.get(to.key)?.place ?? null);
+          await change(goTo(to), mine);
+          if (mine !== trip) return;
+          void arrive();
+          await moves;
           done();
         })();
       },
@@ -198,7 +268,8 @@ export function startPageSwipe(parts: {
 
   /** The page, or the file in the viewer, moves a little and fades, and the next one comes the
    *  same way. `turn` changes it between the two. */
-  function shortSlide(direction: SwipeDirection, moved: HTMLElement, turn: () => unknown): Swipe {
+  function shortSlide(direction: SwipeDirection, moved: HTMLElement, turn: () => unknown, to: HistoryPlace | null): Swipe {
+    if (cover) uncover();
     frame.toggleAttribute("data-page-swipe-plain", true);
     const away = (part: number) => -direction * SHORT_SHIFT_PX * part;
     let at = 0;
@@ -210,25 +281,25 @@ export function startPageSwipe(parts: {
         moved.style.opacity = String(Math.max(0, 1 - 2 * part));
       },
       end(goes) {
+        const mine = ++trip;
         turning = goes;
-        let over = false;
+        bound = to?.key ?? null;
         const done = () => {
-          if (over) return;
-          over = true;
-          release(moved);
-          moved.style.removeProperty("transform");
-          moved.style.removeProperty("opacity");
-          clear();
+          if (settle !== done) return;
+          still(moved);
+          rest();
         };
         settle = done;
         const from = { x: away(at), opacity: Math.max(0, 1 - 2 * at) };
         void (async () => {
           if (goes) {
-            setReturningConversation(null);
             await move(moved, { x: away(0.5), opacity: 0 }, "state", { from, hold: true }).finished;
-            await change(turn);
-            await nextFrame();
-            if (over) return;
+            if (mine !== trip) return;
+            if (to) { keep(keyNow()); goingTo(pages.get(to.key)?.place ?? null); }
+            await change(turn, mine);
+            if (mine !== trip) return;
+            if (to) void arrive();
+            if (settle !== done) return;
             await move(moved, { x: 0, opacity: 1 }, "move", { from: { x: -away(0.5), opacity: 0 }, hold: true }).finished;
           } else await move(moved, { x: 0, opacity: 1 }, "move", { from, hold: true }).finished;
           done();
@@ -239,6 +310,7 @@ export function startPageSwipe(parts: {
 
   /** No page that way: the page gives a little, over the bare gutter, and comes back. */
   function nowhere(direction: SwipeDirection): Swipe {
+    if (cover) uncover();
     let at = 0;
     return {
       reach: frame.clientWidth,
@@ -247,8 +319,8 @@ export function startPageSwipe(parts: {
         shift(page, at);
       },
       end() {
-        settle = clear;
-        void move(page, { x: 0 }, "move", { from: { x: at }, hold: true }).finished.then(() => { if (settle === clear) clear(); });
+        settle = rest;
+        void move(page, { x: 0 }, "move", { from: { x: at }, hold: true }).finished.then(() => { if (settle === rest) rest(); });
       },
     };
   }
@@ -259,17 +331,17 @@ export function startPageSwipe(parts: {
     const viewer = page.querySelector("[data-conversation-dock-state='opened']") ? null : page.querySelector(VIEWER);
     const step = viewer?.querySelector<HTMLButtonElement>(`[data-ticket-artifact-${direction < 0 ? "back" : "forward"}]:not(:disabled)`);
     const body = viewer?.querySelector<HTMLElement>(".ticket-artifact-body");
-    if (step && body) return shortSlide(direction, body, () => step.click());
+    if (step && body) return shortSlide(direction, body, () => step.click(), null);
     const place = placeAt(direction);
     if (!place) return nowhere(direction);
     readAhead(new URL(place.url ?? location.href).hash);
-    const copy = copies.get(place.key);
-    return copy ? depth(direction, place, copy) : shortSlide(direction, page, goTo(place));
+    const copy = pages.get(place.key)?.copy;
+    return copy ? depth(direction, place, copy) : shortSlide(direction, page, goTo(place), place);
   }
 
   const gesture = createSwipeGesture({
     allows() {
-      if (!allowedByMac || turning || !wideLayout.current || frame.closest("[inert]") || document.querySelector(OPEN_LAYER)) return { back: false, forward: false };
+      if (!allowedByMac || turning || !wideLayout.current || frame.closest("[inert]") || layerIsOpen()) return { back: false, forward: false };
       const room = sidewaysRoom(swipeTarget);
       return { back: !room.back, forward: !room.forward };
     },
@@ -295,12 +367,40 @@ export function startPageSwipe(parts: {
   }
   const lifted = () => gesture.lifted(performance.now());
 
-  /** The page is still as the reader left it when its place in the history changes. */
+  /** The page changed. When the reader did that, also in the middle of a swipe, their choice stands
+   *  and the swipe is over. The page is still as they left it. */
   function placeChanged(event: Event): void {
     const { from } = event as PlaceChange;
-    if (from.key === history!.currentEntry?.key) return;
-    if (!turning) { settle?.(); setReturningConversation(null); }
-    if (allowedByMac && layer.childElementCount === 0) copies.keep(from.key, copyPage(page));
+    const now = history!.currentEntry?.key;
+    if (from.key === now || turning && (bound === null || bound === now)) return;
+    trip += 1;
+    turning = false;
+    if (swipe) { swipe = null; gesture.drop(); }
+    settle?.();
+    if (allowedByMac) keep(from.key);
+    goingTo(null);
+    uncover();
+  }
+
+  /** A press on a copy, or on a page in the middle of a move, would land on something else. */
+  let pressIgnored = false;
+  function ignorePress(event: Event): void {
+    if (event.type === "pointerdown") pressIgnored = layer.childElementCount > 0 || settle !== null;
+    if (!pressIgnored) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  /** Once the reader scrolls or presses, the page is theirs: nothing moves it to its old place, and no copy
+   *  hides it. The momentum of the swipe itself is not the reader. */
+  function readerScrolled(event: Event): void {
+    if (!returning && !cover) return;
+    if (event.type === "wheel") {
+      const { deltaX, deltaY, momentum } = event as WheelEvent & { momentum?: boolean };
+      if (momentum || Math.abs(deltaY) <= Math.abs(deltaX) || !page.contains(event.target as Node)) return;
+    }
+    returning = null;
+    setReturningPlace(null);
   }
 
   // The reader changes the setting in macOS and comes back to the window.
@@ -310,11 +410,19 @@ export function startPageSwipe(parts: {
   window.addEventListener("focus", readSetting);
   window.addEventListener("blur", lifted);
   frame.addEventListener("wheel", wheel, { passive: true });
+  const stopReaderScroll = listenForUserScroll(window, readerScrolled);
+  page.addEventListener("pointerdown", readerScrolled);
+  for (const press of PRESSES) frame.addEventListener(press, ignorePress, { capture: true });
   history.addEventListener("currententrychange", placeChanged);
   wheelInFrame = wheel;
   return () => {
-    clear();
+    trip += 1;
+    goingTo(null);
+    uncover();
     stopScrollEnd();
+    stopReaderScroll();
+    page.removeEventListener("pointerdown", readerScrolled);
+    for (const press of PRESSES) frame.removeEventListener(press, ignorePress, { capture: true });
     window.removeEventListener("focus", readSetting);
     window.removeEventListener("blur", lifted);
     frame.removeEventListener("wheel", wheel);

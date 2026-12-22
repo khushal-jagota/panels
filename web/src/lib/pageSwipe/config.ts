@@ -24,8 +24,10 @@ export const SHORT_SHIFT_PX = 56;
 export const GIVE_PX = 36;
 export const GIVE_SOFTNESS_PX = 160;
 
-/** How many pages keep a copy. */
-export const COPIES_KEPT = 10;
+/** How many pages keep their place and a copy. */
+export const PAGES_KEPT = 10;
 /** A copy stands in for its page for at most this long. It is the wait before a page shows its
  *  own placeholder (--skeleton-delay). */
 export const ARRIVAL_WAIT_MS = 1000;
+/** A page that draws later than this no longer goes to the place where the reader left it. */
+export const PLACE_WAIT_MS = 15_000;
