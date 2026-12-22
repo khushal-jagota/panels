@@ -2,32 +2,18 @@
  * settled sign-in is reported.
  *
  * Whether to offer a sign-in at all is the server's answer: a backend whose driver can sign
- * in from Regular Staff says so on its card, and every other backend keeps the command-line
- * text it has always had. Offering a button that cannot work would be worse than nothing.
+ * in from Regular Staff says so on its card. Offering a button that cannot work would be worse
+ * than nothing.
  */
 
 import type { BackendSignIn, BackendSnapshot } from "./wire";
 
 /**
- * Whether Panels can sign this backend in. Everything else keeps the command-line text. The
- * card need not name an account: an ACP agent's card names none while its login works.
+ * Whether Panels can sign this backend in. The card need not name an account: an ACP agent's
+ * card names none while its login works.
  */
 export function backendCanBeSignedIn(snapshot: BackendSnapshot): boolean {
   return snapshot.can_sign_in === true && snapshot.installed;
-}
-
-/**
- * Whether a signed-out backend gets a guided sign-in. Panels cannot drive the sign-in of
- * such a backend (Claude), so the owner runs its login command in their own terminal on
- * that machine and Panels reads the result.
- */
-export function backendNeedsGuidedSignIn(snapshot: BackendSnapshot): boolean {
-  return (
-    snapshot.installed &&
-    !snapshot.can_sign_in &&
-    snapshot.identity?.status === "unauthenticated" &&
-    Boolean(snapshot.identity.login_command)
-  );
 }
 
 /** Whether a sign-in is still running, and so whether the page should keep watching it.

@@ -3,7 +3,6 @@
   import { untrack } from "svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson } from "../../lib/mutate";
-  import { PlannerFetchError } from "../../lib/api";
   import { copyWorkflow, workflowError, type WorkflowRecord } from "../../lib/workflow";
   import type { WorkerTypeRecord } from "../../lib/types";
   import { errorMessage } from "../../lib/ui";
@@ -60,7 +59,6 @@
       initial = JSON.stringify(draft);
     } catch (caught) {
       error = caught;
-      if (caught instanceof PlannerFetchError && caught.code === "revision_conflict") void record.refetch();
     }
     finally { saving = false; }
   }

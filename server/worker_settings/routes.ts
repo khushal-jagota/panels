@@ -77,7 +77,8 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.put('/workers/chief-of-staff/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const next = service.validate_launch_defaults(request.body);
+    const { edited_from, ...raw } = request.body;
+    const next = service.validate_launch_defaults(raw);
     const machine = database.read((sql) => agent_machine_id(sql, { kind: 'chief' }));
     await discover_model(
       database,
@@ -88,12 +89,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     return service.update_chief_launch_defaults(
       database,
       database.read((sql) =>
-        service.resolve_launch_defaults(
-          sql,
-          request.body,
-          agent_machine_id(sql, { kind: 'chief' }),
-        ),
+        service.resolve_launch_defaults(sql, raw, agent_machine_id(sql, { kind: 'chief' })),
       ),
+      edited_from,
     );
   });
   for (const method of ['PUT', 'PATCH'] as const) {
