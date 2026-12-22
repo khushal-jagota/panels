@@ -205,7 +205,7 @@
   }
 
   // Keep the approval panel outside the clipped fold.
-  export const stepHeader = { picker, get inert() { return locked; } };
+  export const stepHeader = { picker, /* Undo stays usable while a decision waits. */ get inert() { return locked && !made; } };
 </script>
 
 {#snippet picker()}
@@ -267,7 +267,7 @@
   {/if}
 {/snippet}
 
-<section inert={locked && !made} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
+<section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
   {#if !composerOnly && !step}
   <div class="proposal-line">
     <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>

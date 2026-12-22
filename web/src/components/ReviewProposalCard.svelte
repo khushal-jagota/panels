@@ -28,6 +28,7 @@
   import InlineEdit from "./InlineEdit.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { proposalNote } from "../lib/review/proposalState";
+  import { shownReadError } from "../lib/connectionSign";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import DraftComposer from "./conversation/DraftComposer.svelte";
@@ -106,6 +107,8 @@
   $effect(() => { if (healthyDetail && !isStale(healthyDetail)) shownDetail = healthyDetail; });
   let cardDetail = $derived(healthyDetail && !isStale(healthyDetail) ? healthyDetail : shownDetail);
 
+  // A read ahead that a drop then fails to refresh still shows, so the owner can decide on it.
+  const readError = $derived(shownReadError(detail.error, Boolean(cardDetail)));
   let currentKey = $derived(reviewProposalIdentity(identity));
   let ticketHref = $derived(workspaceAddress({ kind: "ticket", id: ticketId }));
 
@@ -124,7 +127,7 @@
 
   let manifestMissingWorkerType = $derived(Boolean(healthyDetail && !healthyDetail.workflow));
 
-  let waitingForDetail = $derived(!detail.error && !cardDetail && ((detail.isFetching && !healthyDetail) || Boolean(healthyDetail && !manifestMissingWorkerType && isStale(healthyDetail))));
+  let waitingForDetail = $derived(!readError && !cardDetail && ((detail.isFetching && !healthyDetail) || Boolean(healthyDetail && !manifestMissingWorkerType && isStale(healthyDetail))));
 
   /** The field to accept against, or null when this Ticket's Worker type has no
    *  such field — the decision is then not a Ticket field at all. */
@@ -222,9 +225,9 @@
 {/snippet}
 
 <SkeletonRegion shape="block" loading={waitingForDetail} loadingText="Loading approval...">
-{#if detail.error}
+{#if readError}
   <div>
-    <ErrorLine error={detail.error} />
+    <ErrorLine error={readError} />
     {#if title !== null}<div class="quiet-line">{linkLabels(title)}</div>{/if}
     {#if embedded}{:else if decisionActions}{@render decisionActions()}{:else}
     <div class="review-card-actions">{@render queueActions()}</div>
@@ -325,7 +328,7 @@
 </SkeletonRegion>
 <!-- While the approval loads or is being refreshed, the queue's own actions (Skip, Open ticket)
      stay at hand at the right: they never wait on the proposal. -->
-{#if !detail.error && !cardDetail && (!healthyDetail || (!manifestMissingWorkerType && isStale(healthyDetail)))}
+{#if !readError && !cardDetail && (!healthyDetail || (!manifestMissingWorkerType && isStale(healthyDetail)))}
   <div class="review-card-actions">
     {#if embedded}{:else if decisionActions}{@render decisionActions()}{:else}{@render queueActions()}{/if}
   </div>

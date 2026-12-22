@@ -1,4 +1,4 @@
-import { writable, type Readable } from "svelte/store";
+import { get, writable, type Readable, type Writable } from "svelte/store";
 import { fetchJson, PlannerFetchError } from "../api";
 import { connectionStatus } from "../liveSocket";
 import { refreshScreen } from "../resourceVersions/refresh";
@@ -92,8 +92,12 @@ function readAll<T extends SavedDecision>(prefix: string): T[] {
 }
 function publish(): void {
   const saved = readAll<SavedDecision>(waitingPrefix).filter(entry => !answering.has(identityOf(entry)));
-  waiting.set([...settling.values(), ...saved]);
-  returned.set(readAll(returnedPrefix));
+  show(waiting, [...settling.values(), ...saved]);
+  show(returned, readAll(returnedPrefix));
+}
+/** An ordinary decision changes neither list, so no screen draws anything for it. */
+function show<T>(store: Writable<T[]>, next: T[]): void {
+  if (JSON.stringify(get(store)) !== JSON.stringify(next)) store.set(next);
 }
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, child: unknown) => isObject(child)
