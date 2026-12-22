@@ -1,0 +1,65 @@
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { AreaServices } from '../core/authority/register.ts';
+import { PlannerError } from '../core/contracts.ts';
+import { is_record } from '../core/records.ts';
+import { discover_ticket_model } from '../tickets/routes.ts';
+import { reuses_saved_model, ticket_input } from './tickets.ts';
+import { dictionaryBody } from '../list_reads/http.ts';
+import { details } from './rows.ts';
+import { list_schedules, save, schedule, settings, stop } from './data.ts';
+
+export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  const { database, clock } = services;
+  function actor(request: FastifyRequest) {
+    const who = services.identity(request).principal;
+    if (who.kind !== 'manager' && who.kind !== 'chief')
+      throw new PlannerError(
+        'agent_forbidden',
+        'Only a Manager or The Boss can use its schedules.',
+      );
+    return who;
+  }
+  app.get('/schedules', async (request) => {
+    const who = services.identity(request).principal;
+    if (who.kind === 'owner') return database.read(settings);
+    const caller = actor(request);
+    return database.read((sql) => list_schedules(sql, caller));
+  });
+  type Item = { Params: { name: string } };
+  const path = '/schedules/:name';
+  app.get<Item>(path, async (request) => {
+    const caller = actor(request);
+    return database.read((sql) => details(schedule(sql, caller, request.params.name)));
+  });
+  for (const method of ['POST', 'PATCH'] as const)
+    app.route<Item>({
+      method,
+      url: path,
+      handler: async (request, reply) => {
+        const caller = actor(request);
+        const body = request.body;
+        if (!dictionaryBody(body, reply)) return;
+        const edit = method === 'PATCH';
+        const name = request.params.name;
+        if (is_record(body.ticket)) {
+          const prior = edit
+            ? database.read((sql) => details(schedule(sql, caller, name)).ticket)
+            : null;
+          const input = ticket_input(body.ticket, prior);
+          const discovered = reuses_saved_model(input, prior)
+            ? input
+            : await discover_ticket_model(database, input);
+          if (discovered !== input)
+            body.ticket = {
+              ...body.ticket,
+              employee_launch_model: discovered.employee_launch_model,
+            };
+        }
+        return database.write((tx) => save(tx, caller, name, body, clock.nowUnix(), edit));
+      },
+    });
+  app.delete<Item>(path, async (request) => {
+    const caller = actor(request);
+    return database.write((tx) => stop(tx, caller, request.params.name));
+  });
+};

@@ -30,12 +30,6 @@ describe("a tool call row", () => {
     expect(html).toContain('data-conversation-tool-outcome="no_matches"');
   });
 
-  it("says a real failure in words and offers its output", () => {
-    const html = draw({ ...base, title: "npm run check", detail: "svelte-check found 1 error" });
-    expect(html).toContain("Failed");
-    expect(html).toContain('aria-expanded="false"');
-  });
-
   it("opens a call that printed nothing onto saying so", () => {
     const row = { ...base, title: "git rm web/a.ts", status: "completed" as const, detail: "" };
     const html = render(ToolCallRow, {
@@ -54,8 +48,11 @@ describe("a tool call row", () => {
     expect(draw({ ...base, title: "npm test", status: "completed", detail: "ok" })).not.toContain("data-conversation-live-mark");
   });
 
-  it("opens a failed call onto its output, its problem words marked, with copy", () => {
+  it("says a real failure in words, and opens it onto its output, its problem words marked, with copy", () => {
     const row = { ...base, title: "npm run check", detail: "src/a.ts:1 error TS2304\nExit code 1" };
+    const closed = draw(row);
+    expect(closed).toContain("Failed");
+    expect(closed).toContain('aria-expanded="false"');
     const html = render(ToolCallRow, {
       props: { row, conversationId: "c", openRows: new SvelteSet<string>(["t1"]), wholeDetails: new SvelteMap<string, string>() }
     }).body;

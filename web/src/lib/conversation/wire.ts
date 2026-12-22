@@ -6,7 +6,7 @@ export type { BackendScopeRequest, TicketBackendScope, DraftBackendScope } from 
 
 import { mutationHeaders } from "../releaseMonitor";
 import { RequestLimitError } from "../requestLimit/limit";
-import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
+import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS, QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 import { subscribeLive } from "../liveSocket";
 import { DiagnosticExpiredError, isDiagnosticExpiry } from './diagnosticExpiry';
 import type { CredentialRequestRowBody } from "./view/contracts";
@@ -884,7 +884,7 @@ export function queuedBackendUpdate(
   const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
   return request<BackendUpdateResult>(backendMachinePath(path, machineId), {
     method: cancel ? "DELETE" : "GET"
-  }, BACKEND_READ_LIMIT_MS);
+  }, QUEUED_BACKEND_UPDATE_LIMIT_MS);
 }
 
 export type BackendSignInState =
@@ -927,6 +927,7 @@ export function readBackendSignIn(
   );
 }
 
+/** `keepalive` lets the cancel go out while its page closes. */
 export function cancelBackendSignIn(
   backendKey: ConversationBackendKey,
   sessionId: string,
@@ -934,7 +935,7 @@ export function cancelBackendSignIn(
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`, machineId),
-    { method: "DELETE" }
+    { method: "DELETE", keepalive: true }
   );
 }
 

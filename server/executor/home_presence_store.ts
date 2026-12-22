@@ -66,6 +66,22 @@ export function read_presence(
   };
 }
 export const read_stall_presence = read_presence;
+/**
+ * The names of the machines, except `machine_id`, whose last lease holds a cleanup record for
+ * this Ticket. An old process may still run there, also when that machine is away now.
+ */
+export function other_machines_with_cleanup_record(
+  sql: ReadSql,
+  ticket_id: string,
+  machine_id: string,
+): string[] {
+  return sql
+    .all<{ name: string }>(
+      "SELECT m.name FROM machine_presence p JOIN machines m USING(machine_id) WHERE p.machine_id<>? AND EXISTS(SELECT 1 FROM json_each(p.lease_json,'$.cleanup_uncertainties') r WHERE json_extract(r.value,'$.ticket_id')=?) ORDER BY m.name",
+      [machine_id, ticket_id],
+    )
+    .map((row) => row.name);
+}
 
 export function not_current(executor_incarnation: string): PlannerError {
   return new PlannerError(

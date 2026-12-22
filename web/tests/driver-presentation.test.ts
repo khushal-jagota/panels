@@ -15,15 +15,12 @@ import {
 import { DRIVERS } from "./support/drivers";
 
 describe("a backend key and the driver list", () => {
-  it("draws a known driver with its own label and icon", () => {
+  it("draws a known driver with its own label and icon, a full-colour icon as a picture", () => {
     expect(driverFor("codex", DRIVERS)?.label).toBe("Codex");
     expect(backendLabel("claude", DRIVERS)).toBe("Claude");
     expect(backendMark("claude", DRIVERS)).toEqual({
       kind: "icon", url: "/api/drivers/claude/icon?v=cccccccccccc", picture: false
     });
-  });
-
-  it("draws a full-colour icon as a picture", () => {
     const picture = {
       driver_kind: "picture", label: "Picture", accent_color: "#a78bfa", checks_for_updates: false,
       icon: { url: "/api/drivers/picture/icon?v=aaaaaaaaaaaa", media_type: "image/png", monochrome: false }

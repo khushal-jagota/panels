@@ -41,16 +41,15 @@ export class AcpSessionConfiguration {
   private options: readonly SessionConfigOption[] = [];
   readonly client: AcpClient;
   private readonly flavor: Pick<AcpFlavor, 'label' | 'session_models'>;
-  private model_ids?: readonly string[];
+  private session_model: ReturnType<NonNullable<AcpFlavor['session_models']>> | null = null;
   constructor(client: AcpClient, flavor: Pick<AcpFlavor, 'label' | 'session_models'>) {
     this.client = client;
     this.flavor = flavor;
   }
   bind(session_id: string, response: Pick<NewSessionResponse, 'configOptions'>): void {
     if (this.flavor.session_models) {
-      const models = this.flavor.session_models(response, session_id);
-      this.model_ids = models.ids;
-      this.model = models.current;
+      this.session_model = this.flavor.session_models(response, session_id);
+      this.model = this.session_model.current;
     }
     this.session_id = session_id;
     this.adopt(response.configOptions ?? []);
@@ -171,10 +170,10 @@ export class AcpSessionConfiguration {
   }
   private async apply_model(model: string): Promise<void> {
     if (model === this.model) return;
-    if (this.model_ids) {
-      if (!this.model_ids.includes(model))
+    if (this.session_model) {
+      if (this.session_model.fixed)
         throw new ConfigurationNotApplied(
-          `${this.flavor.label} does not offer ${model} in this session.`,
+          `${this.flavor.label} cannot change to ${model} in this session.`,
         );
       await this.configuration_request('session/set_model', {
         sessionId: this.config_session(),

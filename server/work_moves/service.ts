@@ -41,7 +41,7 @@ import {
 export interface WorkMoveServices {
   database: Database;
   system: ConversationSystem;
-  registry: Pick<HomeExecutorRegistry, 'work_move_source'>;
+  registry: Pick<HomeExecutorRegistry, 'work_move_source' | 'work_move_files_sent'>;
   now: () => number;
   principal: Principal;
 }
@@ -58,35 +58,39 @@ export async function move_work(
   const { owner, machine_id } = request;
   let title = owner.kind === 'chief' ? 'Chief' : owner.id;
   let moved = false;
+  const read_movable_work = () =>
+    database.read((sql) => {
+      requireAbove(sql, services.principal, workTarget(owner));
+      const work = read_work(sql, owner);
+      title = work.title;
+      if (owner.kind === 'manager' && read_manager(sql, owner.id).item.archived_at !== null)
+        throw new PlannerError('validation', 'Restore this archived Manager before a move.');
+      read_machine(sql, machine_id);
+      if (work.machine_id === machine_id) return work;
+      for (const selected of [machine_id, work.machine_id])
+        if (!can_execute_machine(selected, sql) || !machine_is_present(sql, Date.now(), selected))
+          throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
+      for (const selected of [machine_id, work.machine_id])
+        if (read_presence(sql, selected)?.identity?.supports_work_moves !== true)
+          throw new PlannerError(
+            'validation',
+            'Update source and destination machine code before a move.',
+          );
+      if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
+        throw new PlannerError('validation', 'The selected machine cannot run this backend.');
+      if (work.model !== null) require_usable_model(sql, work.backend, work.model, machine_id);
+      return work;
+    });
   try {
+    // Before the stop, and before messages wait: a refusal here leaves the Worker as it was. The
+    // source check after the stop waits again, for the files that the Worker wrote last.
+    const source = read_movable_work();
+    if (owner.kind === 'ticket' && source.machine_id !== machine_id)
+      await registry.work_move_files_sent(source.machine_id, owner.id);
     return await conversations.run_recipient_lifecycle(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${work_agent_key(owner)}`,
       async () => {
-        const previous = database.read((sql) => {
-          requireAbove(sql, services.principal, workTarget(owner));
-          const work = read_work(sql, owner);
-          title = work.title;
-          if (owner.kind === 'manager' && read_manager(sql, owner.id).item.archived_at !== null)
-            throw new PlannerError('validation', 'Restore this archived Manager before a move.');
-          read_machine(sql, machine_id);
-          if (work.machine_id === machine_id) return work;
-          for (const selected of [machine_id, work.machine_id])
-            if (
-              !can_execute_machine(selected, sql) ||
-              !machine_is_present(sql, Date.now(), selected)
-            )
-              throw new PlannerError('validation', machine_unavailable_reason(selected, sql));
-          for (const selected of [machine_id, work.machine_id])
-            if (read_presence(sql, selected)?.identity?.supports_work_moves !== true)
-              throw new PlannerError(
-                'validation',
-                'Update source and destination machine code before a move.',
-              );
-          if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
-            throw new PlannerError('validation', 'The selected machine cannot run this backend.');
-          if (work.model !== null) require_usable_model(sql, work.backend, work.model, machine_id);
-          return work;
-        });
+        const previous = read_movable_work();
         if (previous.machine_id === machine_id)
           return { owner, title, machine_id, moved: false, error: null };
         const lifecycle_target =

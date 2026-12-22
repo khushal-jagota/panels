@@ -2,9 +2,10 @@
   import { csvParseRows } from "d3-dsv";
   import FileUnavailable from "./FileUnavailable.svelte";
   import { clientFetch } from "../lib/clientIdentity";
+  import { FILE_READ_LIMIT_MS } from "../lib/requestLimit/config";
   import type { RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
   import ManagedHtmlDocument from "./ManagedHtmlDocument.svelte";
-  import SkeletonRegion from "./SkeletonRegion.svelte";
+  import FileWait from "./FileWait.svelte";
   /** A managed file in the viewer or the inline artifact tree.
    *
    * HTML runs directly from its managed file address. Markdown is fetched as source and
@@ -39,13 +40,16 @@
   let resolved = $derived(resolvePreview(target));
   const csv = $derived(inline && resolved.label.toLowerCase().endsWith(".csv"));
   let source = $state<string | null>(null);
-  let error = $state("");
+  /** Panels answered that it does not serve the file, or no answer came. */
+  let error = $state<"" | "missing" | "failed">("");
+  let attempt = $state(0);
   let markdownVisited = $derived(resolved.kind === "markdown" ? [resolved.href] : []);
 
   let displayedIdentity = "";
   $effect(() => {
     const current = resolved;
     const currentReloadSignal = reloadSignal;
+    attempt;
     const identity = `${current.kind}/${current.href}`;
     const retained = mounted && displayedIdentity === identity;
     if (!retained) {
@@ -58,19 +62,20 @@
     clientFetch(current.href, {
       signal: controller.signal,
       cache: currentReloadSignal > 0 ? "no-store" : "default"
-    })
+    }, FILE_READ_LIMIT_MS)
       .then((response) => {
-        if (!response.ok) throw new Error(`file fetch failed: ${response.status}`);
-        return response.text();
+        if (response.ok) return response.text();
+        if (!controller.signal.aborted) error = response.status < 500 ? "missing" : "failed";
+        return null;
       })
       .then((body) => {
-        if (controller.signal.aborted) return;
+        if (body === null || controller.signal.aborted) return;
         if (retained) holdVisibleContentHeight(host);
         source = body;
         displayedIdentity = identity;
       })
-      .catch((err) => {
-        if (!controller.signal.aborted) error = err instanceof Error ? err.message : String(err);
+      .catch(() => {
+        if (!controller.signal.aborted) error = "failed";
       });
 
     return () => controller.abort();
@@ -82,10 +87,10 @@
 {#if !mounted}
   <div aria-hidden="true"></div>
 {:else if resolved.kind === "html"}
-  <ManagedHtmlDocument href={resolved.href} label={resolved.label} active={mounted} {reloadSignal} {registerArtifactFrame} full />
+  <ManagedHtmlDocument href={resolved.href} label={resolved.label} active={mounted} {reloadSignal} {registerArtifactFrame} />
 {:else if resolved.kind === "markdown" || csv}
-  <SkeletonRegion shape="document" layout={inline ? "flow" : "fill"} loading={!error && source === null} loadingText="Loading preview...">
-  {#if error}
+  <div class="file-text" class:fill={!inline} class:waiting={source === null}>
+  {#if error === "missing"}
     <FileUnavailable name={resolved.label} />
   {/if}
   {#if csv && source !== null}
@@ -99,14 +104,18 @@
       <MarkdownBlock baseHref={resolved.href} text={source} depth={1} visited={markdownVisited} />
     </article>
   {/if}
-  </SkeletonRegion>
+  </div>
+  <FileWait name={resolved.label} load={`${resolved.href}\n${reloadSignal}\n${attempt}`} waiting={!error && source === null} failed={error === "failed"} onAgain={() => { attempt += 1; }} />
 {:else}
   <FilePreview {target} mode="full" />
 {/if}
 
 </div>
 <style>
-  .visible-file-document { width: 100%; height: 100%; min-height: 0; }
+  .visible-file-document { position: relative; width: 100%; height: 100%; min-height: 0; }
+  .file-text.fill { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+  /* Room for the ring and the message until the text gives the box its height. */
+  .file-text.waiting:not(.fill) { min-height: 10rem; }
   table { width:100%; border-collapse:collapse; font:var(--list-meta); color:var(--cv-narration-ink); }
   td, th { text-align:right; border-bottom:var(--border-hairline) solid var(--cv-line); padding:var(--cv-s1); }
   th { font-weight:var(--cv-weight-label); color:var(--cv-t3); }
