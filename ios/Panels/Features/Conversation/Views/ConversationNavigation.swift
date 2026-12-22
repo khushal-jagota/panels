@@ -28,6 +28,8 @@ enum ConversationLayout {
     private(set) var up = false
     /// The conversation composer that holds the keyboard.
     private var holder: (owner: ConversationOwner, input: UUID)?
+    /// A message box is taking the keyboard now, so the box that ends editing gives it away.
+    private(set) var taking = false
     private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -44,6 +46,13 @@ enum ConversationLayout {
 
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {
         if focused { holder = passes ? (owner, input) : nil } else if holder?.input == input { holder = nil }
+    }
+
+    func take(_ becomeFirstResponder: () -> Bool) -> Bool {
+        let outer = taking
+        taking = true
+        defer { taking = outer }
+        return becomeFirstResponder()
     }
 
     /// The keyboard is up on one of this conversation's composers, so a transition between them keeps it.

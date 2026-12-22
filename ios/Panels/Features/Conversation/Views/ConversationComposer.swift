@@ -334,6 +334,12 @@ struct ConversationComposer: View {
     }
 }
 
+private final class ComposerTextView: UITextView {
+    override func becomeFirstResponder() -> Bool {
+        ConversationKeyboard.shared.take { super.becomeFirstResponder() }
+    }
+}
+
 /// The focused view owns selection and marked text. A saved send changes its
 /// contents in place, before another keyboard event can read the sent draft.
 private struct ComposerEditor: UIViewRepresentable {
@@ -348,7 +354,7 @@ private struct ComposerEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = ComposerTextView()
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
@@ -417,7 +423,9 @@ private struct ComposerEditor: UIViewRepresentable {
 
         func textViewDidEndEditing(_ view: UITextView) {
             if editor.model.focusedEditor === self { editor.model.focusedEditor = nil; editor.model.commandQuery = nil }
-            if editor.entry?.focus.wrappedValue == editor.inputID { editor.entry?.focus.wrappedValue = nil }
+            // On Back this box ends while the page's box takes the keyboard. Clearing the focus here would
+            // close the keyboard of the box that takes it.
+            if !ConversationKeyboard.shared.taking, editor.entry?.focus.wrappedValue == editor.inputID { editor.entry?.focus.wrappedValue = nil }
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
