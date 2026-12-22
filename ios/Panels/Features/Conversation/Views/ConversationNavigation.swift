@@ -29,21 +29,23 @@ enum ConversationLayout {
     /// The conversation composer that holds the keyboard.
     private var holder: (owner: ConversationOwner, input: UUID)?
     private var observers: [NSObjectProtocol] = []
+    var receiver: UUID?
+    func isHeldByAnother(_ id: UUID) -> Bool { holder.map { $0.input != id } ?? false }
 
     private init() {
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.up = true }
+                MainActor.assumeIsolated { self?.up = true; Diag.log("kb show") }
             },
             center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.up = false; self?.holder = nil }
+                MainActor.assumeIsolated { self?.up = false; self?.holder = nil; self?.receiver = nil; Diag.log("kb hide") }
             },
         ]
     }
 
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {
-        if focused { holder = passes ? (owner, input) : nil } else if holder?.input == input { holder = nil }
+        Diag.log("focus \(input.uuidString.prefix(4)) \(focused)"); if focused { if receiver == input, Diag.v != "w3" { receiver = nil }; holder = passes ? (owner, input) : nil } else if holder?.input == input { holder = nil }
     }
 
     /// The keyboard is up on one of this conversation's composers, so a transition between them keeps it.
@@ -123,8 +125,8 @@ struct ConversationNavigation: ViewModifier {
                     Color.clear.frame(height: surfaceHeight).accessibilityHidden(true)
                 }
             }
-            .onAppear { pageVisible = true; conversationModels?.register(model, speech: speech, for: owner) }
-            .onDisappear { pageVisible = false }
+            .onAppear { Diag.log("dock page appear"); pageVisible = true; conversationModels?.register(model, speech: speech, for: owner) }
+            .onDisappear { pageVisible = false; Diag.log("dock page disappear") }
             .onChange(of: store.baseURL) { _, _ in
                 speech.cancel(); model = ConversationModel(); conversationModels?.register(model, speech: speech, for: owner)
             }

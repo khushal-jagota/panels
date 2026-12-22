@@ -68,6 +68,60 @@ final class SidebarNavigationTests: XCTestCase {
         capture(app, "review-notification-summary")
     }
 
+    @MainActor func testKeyboardTrial() async throws {
+        continueAfterFailure = true
+        let environment = ProcessInfo.processInfo.environment
+        let base = try XCTUnwrap(environment["PANELS_OFFLINE_STUB_URL"]), folder = "/tmp/panels-keyboard-trial", file = "/tmp/panels-keyboard-trial/log"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(atPath: folder + "/variant")
+        try "".write(toFile: file, atomically: false, encoding: .utf8)
+        _ = try await URLSession.shared.data(from: URL(string: base + "/proof/workspace-fixture")!)
+        func note(_ line: String) {
+            let h = FileHandle(forWritingAtPath: file)!; h.seekToEndOfFile()
+            h.write(Data(String(format: "%.3f TEST %@\n", Date().timeIntervalSince1970, line).utf8)); try? h.close()
+        }
+        var passed = false
+        for v in (environment["KEYBOARD_TRIALS"] ?? "w0,w1,w2,w3").split(separator: ",").map(String.init) {
+            if passed, v == "w3" { continue }
+            var good = true
+            let app = XCUIApplication()
+            app.launchArguments = ["--conversation-stub", base]
+            app.launchEnvironment = ["KEYBOARD_TRIAL": v]
+            app.launch()
+            app.openSidebar(); app.buttons["sidebar-chief"].tap()
+            let input = app.textViews.matching(identifier: "conversation-input").firstMatch
+            XCTAssertTrue(input.waitForExistence(timeout: 8))
+            let keyboard = app.keyboards.firstMatch, line = app.buttons["conversation-line"], actions = app.buttons["conversation-actions"]
+            let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
+            func state(_ name: String, _ wants: Bool) {
+                sleep(1)
+                if keyboard.exists != wants { good = false }
+                note("\(v) \(name): keyboard=\(keyboard.exists) page=\(actions.exists) boxBottom=\(Int(input.frame.maxY)) text=\(input.value as? String ?? "")")
+            }
+            func hold() { if !keyboard.exists { input.tap(); _ = keyboard.waitForExistence(timeout: 5) } }
+            hold(); input.typeText("Kept")
+            note("\(v) > open"); line.tap(); _ = actions.waitForExistence(timeout: 8); state("open", true)
+            note("\(v) > cancel"); edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.16, dy: 0.45)), withVelocity: .slow, thenHoldForDuration: 0.5); state("canceled swipe", true)
+            hold()
+            note("\(v) > back"); app.backButton.tap(); _ = line.waitForExistence(timeout: 5); state("back button", true)
+            hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); sleep(1)
+            note("\(v) > swipe"); edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45))); _ = line.waitForExistence(timeout: 5); state("full swipe", true)
+            hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); sleep(1)
+            app.collectionViews["conversation-thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap(); _ = keyboard.waitForNonExistence(timeout: 5); state("closed on page", false)
+            note("\(v) > back closed"); app.backButton.tap(); _ = line.waitForExistence(timeout: 5); state("back after close", false)
+            hold(); line.tap(); _ = actions.waitForExistence(timeout: 8); sleep(1)
+            let thread = app.collectionViews["conversation-thread"]
+            note("\(v) > drag"); hold(); thread.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.98))); _ = keyboard.waitForNonExistence(timeout: 5); state("dragged closed", false)
+            hold(); state("opened again", true)
+            thread.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.98))); _ = keyboard.waitForNonExistence(timeout: 5)
+            note("\(v) > back dragged"); app.backButton.tap(); _ = line.waitForExistence(timeout: 5); state("back after drag", false)
+            app.terminate()
+            note("\(v) result: \(good)")
+            if good, !passed { passed = true; try v.write(toFile: folder + "/variant", atomically: true, encoding: .utf8) }
+        }
+        XCTAssertTrue(passed)
+    }
+
     @MainActor func testDestinationsBackSwipeAndOneComposer() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])

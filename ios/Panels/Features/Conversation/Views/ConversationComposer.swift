@@ -65,15 +65,16 @@ struct ConversationComposer: View {
         .onChange(of: scenePhase) { _, phase in if phase != .active { speech.finish() } }
         .onAppear {
             speech.shown(by: inputID)
+            Diag.log("appear \(inputID.uuidString.prefix(4)) passes=\(passesKeyboard) keeps=\(ConversationKeyboard.shared.keepsKeyboard(for: owner)) up=\(ConversationKeyboard.shared.up)")
             // The keyboard passes to a conversation composer that arrives by its own push or pop.
-            if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
+            if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { ConversationKeyboard.shared.receiver = inputID; if Diag.v == "w3" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ConversationKeyboard.shared.receiver = nil } }; textEntry?.requestFocus(inputID) }
         }
         .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
             ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
         }
         // A sent message the server refuses later comes back to this composer with its reason.
         .onChange(of: model.sendFailure) { _, failure in if failure != nil { Haptics.play(.error) } }
-        .onDisappear { speech.hidden(by: inputID) }
+        .onDisappear { speech.hidden(by: inputID); Diag.log("disappear \(inputID.uuidString.prefix(4))") }
     }
 
     @ViewBuilder private var feedback: some View {
@@ -348,7 +349,9 @@ private struct ComposerEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = ComposerTextView()
+        let id = inputID
+        view.name = String(id.uuidString.prefix(4))
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
@@ -373,7 +376,9 @@ private struct ComposerEditor: UIViewRepresentable {
         view.accessibilityLabel = placeholder
         coordinator.displayDraft(model.draft)
         if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
-            view.becomeFirstResponder()
+            let had = view.window != nil
+            let ok = view.becomeFirstResponder()
+            Diag.log("update \(inputID.uuidString.prefix(4)) wants, window=\(had) became=\(ok)")
         }
         if startCommand {
             view.selectedRange = NSRange(location: 1, length: 0)
@@ -388,6 +393,7 @@ private struct ComposerEditor: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
+        Diag.log("dismantle \((view as? ComposerTextView)?.name ?? "") fr=\(view.isFirstResponder)")
         view.resignFirstResponder()
         view.delegate = nil
     }
@@ -410,14 +416,25 @@ private struct ComposerEditor: UIViewRepresentable {
         }
 
         func textViewDidBeginEditing(_ view: UITextView) {
+            Diag.log("begin \((view as? ComposerTextView)?.name ?? "")")
             editor.model.focusedEditor = self
             updateCommand(view)
             editor.entry?.requestFocus(editor.inputID)
         }
 
         func textViewDidEndEditing(_ view: UITextView) {
+            Diag.log("end \((view as? ComposerTextView)?.name ?? "") stack=" + Thread.callStackSymbols.dropFirst(2).prefix(26).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).prefix(3).joined(separator: " ") }.joined(separator: " < "))
             if editor.model.focusedEditor === self { editor.model.focusedEditor = nil; editor.model.commandQuery = nil }
-            if editor.entry?.focus.wrappedValue == editor.inputID { editor.entry?.focus.wrappedValue = nil }
+            let keyboard = ConversationKeyboard.shared, id = editor.inputID, entry = editor.entry
+            Diag.log("ended \(id.uuidString.prefix(4)) receiver=\(keyboard.receiver?.uuidString.prefix(4) ?? "-") focus=\(entry?.focus.wrappedValue == id)")
+            switch Diag.v {
+            case "w0": break
+            case "w2": DispatchQueue.main.async { if entry?.focus.wrappedValue == id, !view.isFirstResponder, !keyboard.isHeldByAnother(id) { entry?.focus.wrappedValue = nil } }
+            case "w3":
+                if keyboard.receiver == id { keyboard.receiver = nil; DispatchQueue.main.async { view.becomeFirstResponder(); entry?.requestFocus(id) } }
+                else if entry?.focus.wrappedValue == id { entry?.focus.wrappedValue = nil }
+            default: if entry?.focus.wrappedValue == id, keyboard.receiver == nil || keyboard.receiver == id { entry?.focus.wrappedValue = nil }
+            }
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -656,5 +673,22 @@ struct ConversationCommands: View {
             do { commands = try await store.client.commands(id); failure = nil }
             catch { if !Task.isCancelled { failure = ServerReadFailure.note(error) ?? "This list did not load." } }
         }
+    }
+}
+
+// TRIAL ONLY, not for the batch: which way the focus of a closing box is cleared. w0, w1, w2 or w3.
+enum Diag {
+    static let folder = "/tmp/panels-keyboard-trial"
+    static let v = ProcessInfo.processInfo.environment["KEYBOARD_TRIAL"] ?? (try? String(contentsOfFile: folder + "/variant", encoding: .utf8)) ?? "w0"
+    static func log(_ line: String) {
+        guard let h = FileHandle(forWritingAtPath: folder + "/log") else { return }
+        h.seekToEndOfFile(); h.write(Data(String(format: "%.3f app %@\n", Date().timeIntervalSince1970, line).utf8)); try? h.close()
+    }
+}
+private final class ComposerTextView: UITextView {
+    var name = ""
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        Diag.log("window \(name) \(window != nil)")
     }
 }
