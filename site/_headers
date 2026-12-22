@@ -3,4 +3,4 @@
   Content-Type: application/json
 # web/site/build.mjs writes this line. A hash permits each inline script of our own pages.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-qOhFsq0QMV2REqNwk5hGH5bZE9SkX6gt6yeyKdYPv+U=' 'sha256-eFjtp81yLHKCFKRl8laYee6bSQ6+TohCzbJsgLolBUM=' 'sha256-GrfIxE+FGkIVNSbjfexWxGklFLmWPMJAV/AO8DrLgPw=' 'sha256-qN451kTSLCl5R+cfB6EhhLC2yTg6R5k5vcZIRPAhkUc='; connect-src 'self' https://packages.regularstaff.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-qOhFsq0QMV2REqNwk5hGH5bZE9SkX6gt6yeyKdYPv+U=' 'sha256-eFjtp81yLHKCFKRl8laYee6bSQ6+TohCzbJsgLolBUM=' 'sha256-GrfIxE+FGkIVNSbjfexWxGklFLmWPMJAV/AO8DrLgPw=' 'sha256-1rvCsA6bLlamBUqGxuX5MRNIQMjg3gA3uKOPi8oKubU='; connect-src 'self' https://packages.regularstaff.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'
