@@ -24,7 +24,14 @@ struct AgentActionsSheet: View {
     @Environment(AppStore.self) private var store
     @State private var action = SheetAction()
     @State private var running: String?
+    @State private var opened: PageAction?
+    @State private var moveStarted = false
     @Environment(\.dismiss) private var dismiss
+    /// The Review card that opens this sheet did not read the Manager, so the sheet does.
+    private var content: ResourceHandle<ManagerDocumentContent>? {
+        target.kind == "manager" ? store.resources.handle(ManagerResources.content(target.id)) : nil
+    }
+    private var machineID: String? { target.kind == "chief" ? store.chief?.machineId : content?.value?.machineId }
 
     var body: some View {
         SheetForm(title: target.kind == "chief" ? "The Boss" : "Manager", action: action) {
@@ -33,10 +40,25 @@ struct AgentActionsSheet: View {
                 if let settled {
                     row(settled ? "Reopen" : "Settle", systemImage: "checkmark", id: "settle", work: setSettled)
                 }
+                ForEach(PageAction.agent(settled: settled)) { item in
+                    Button { opened = item } label: {
+                        HStack {
+                            Label(item.title, systemImage: item.systemImage)
+                            Spacer()
+                            if let name = store.machines.first(where: { $0.machineId == machineID })?.name {
+                                Text(name).foregroundStyle(PanelsTheme.muted).lineLimit(1)
+                            }
+                        }.contentShape(Rectangle())
+                    }.foregroundStyle(.primary).accessibilityIdentifier("agent-action-\(item.id)")
+                }
                 Button { copyLink() } label: { Label("Copy link", systemImage: "doc.on.doc") }
                     .foregroundStyle(.primary).accessibilityIdentifier("agent-action-copy-link")
             }
         }.presentationDetents([.medium])
+            .resourceDemand([content].compactMap { $0 })
+            .sheet(item: $opened, onDismiss: { if moveStarted { dismiss() } }) { _ in
+                WorkMoveSheet(owner: WorkMoveOwner(target), currentMachineID: machineID) { moveStarted = true }
+            }
     }
 
     private func row(_ title: String, systemImage: String, id: String, work: @escaping () async throws -> Void) -> some View {

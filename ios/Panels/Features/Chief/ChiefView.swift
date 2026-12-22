@@ -14,6 +14,8 @@ struct ChiefView: View {
     private var firstReads: HolderFirstReads { HolderFirstReads(.chief, resources: store.resources) }
     /// The Tickets and sections show together, once each of their reads has answered.
     private var settled: Bool { chief != nil && firstReads.answered }
+    private let mover = WorkMoveOwner(Principal(kind: "chief", id: "chief"))
+    @State private var moveOpen = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
@@ -22,6 +24,7 @@ struct ChiefView: View {
                     AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "", requestedAt: chief?.recapRequestedAt ?? store.chief?.recapRequestedAt)
                         .modifier(RecapMenu(target: Principal(kind: "chief", id: "chief"), refresh: load))
                         .modifier(ProseLinkNavigation(dock: .conversation(.chief)))
+                    WorkMoveLine(owner: mover) { moveOpen = true }
                 }
                 if settled { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }
             }.padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.xl)
@@ -33,6 +36,7 @@ struct ChiefView: View {
             }
         }
         .panelsScreen()
+        .modifier(WorkMoveHost(owner: mover, currentMachineID: store.chief?.machineId, isPresented: $moveOpen))
         .conversationNavigation(owner: .chief, conversationID: nil, refreshError: error, retry: { await load() })
         .resourceDemand(resource)
         .holderFirstReads(firstReads)
