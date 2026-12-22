@@ -1,11 +1,12 @@
 import { observe_promise } from '../../core/promise_observer.ts';
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from './configuration.ts';
-import type { CancellationOrigin } from '../cancellations.ts';
+import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
 import {
   begin_cancellation,
   await_cancellation_result,
   stop_notice,
   begin_cleanup_cancellation,
+  save_early_stop,
   settle_cancellation,
 } from './cancellations.ts';
 import { reconcile_recipient_message } from '../../message_delivery/recovery.ts';
@@ -87,6 +88,7 @@ export async function cancel_and_end_running_turn(
   running: NonNullable<ConversationState['running_turn']>,
   lease: LockLease,
   origin: CancellationOrigin,
+  saved?: CancellationAttempt,
 ): Promise<void> {
   set_phase(state, 'ending');
   running.ending_is_the_cores = true;
@@ -103,6 +105,7 @@ export async function cancel_and_end_running_turn(
       child,
       'cancel',
       origin,
+      saved,
     );
     if (!child) return;
     const entry = host.options.backend_registry.get(state.record.backend_key);
@@ -196,18 +199,29 @@ export async function interrupt(
   origin: CancellationOrigin,
   turn_number?: number,
 ): Promise<void> {
-  const starting = state.reserved_turn?.token;
+  const starting = state.reserved_turn;
+  let saved: CancellationAttempt | undefined;
   // The agent has not answered this prompt yet. Save the Stop now, because it can wait for that
   // answer, and the machine can be replaced first.
-  if (starting && (turn_number === undefined || starting.turn_number === turn_number))
-    await begin_cancellation(host, state, starting, null, 'cancel', origin);
+  if (starting && (turn_number === undefined || starting.token.turn_number === turn_number)) {
+    turn_number = starting.token.turn_number;
+    const early = await save_early_stop(host, state, starting, origin);
+    if (early?.unfetched) return;
+    saved = early?.attempt;
+  }
   const lease = await host.acquire_settled(state);
   try {
-    if (!state.running_turn) return;
+    const running = state.running_turn;
     // A later turn, such as one a held message started, is not the turn asked to stop.
-    if (turn_number !== undefined && state.running_turn.token.turn_number !== turn_number) return;
+    if (!running || (turn_number !== undefined && running.token.turn_number !== turn_number)) {
+      if (saved)
+        await host.persist(state, () =>
+          settle_cancellation(host, saved, state.delivery_uncertain ? 'uncertain' : 'succeeded'),
+        );
+      return;
+    }
     try {
-      await cancel_and_end_running_turn(host, state, state.running_turn, lease, origin);
+      await cancel_and_end_running_turn(host, state, running, lease, origin, saved);
     } finally {
       settle_phase(state);
     }
@@ -566,17 +580,6 @@ async function attempt_steer(
     memory_notice_only: decisions[0].is_memory_notice,
     adapter_error,
   };
-}
-export function hold_unread_steer(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-  message: Message,
-): void {
-  host.hold_prompt(state, {
-    ...message,
-    recording_receipt: null,
-    queue_reason: PromptQueueReason.steer_refused,
-  });
 }
 async function record_steer_outcome(
   host: SqliteProcessConversationSystem,

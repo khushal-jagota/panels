@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Principal } from '../core/contracts.ts';
-import type { Database, ReadSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { TurnToken } from './backends/contracts.ts';
 
 export type CancellationReason =
@@ -44,42 +44,48 @@ export interface CancellationAttempt {
 
 export function record_cancellation(
   database: Pick<Database, 'write'>,
+  ...values: Tail<Parameters<typeof write_cancellation>>
+): CancellationAttempt {
+  return database.write((tx) => write_cancellation(tx, ...values), { changeSignal: 'silent' });
+}
+type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
+
+/** `saved` is the record of the same request, from before its agent was known. */
+export function write_cancellation(
+  tx: TransactionSql,
   turn: TurnToken,
   child: { child_id: string; executor_incarnation?: string } | null,
   operation: CancellationOperation,
   origin: CancellationOrigin,
   now: number,
+  saved?: CancellationAttempt,
 ): CancellationAttempt {
-  const id = randomUUID();
+  const id = saved?.id ?? randomUUID();
   const command =
     child?.executor_incarnation !== undefined && (operation === 'cancel' || operation === 'stop')
       ? { command_id: id, turn }
       : undefined;
-  database.write(
-    (tx) => {
-      const principal = origin.principal?.kind === 'unidentified' ? null : origin.principal;
-      tx.run(
-        `INSERT INTO conversation_turn_cancellations
-        (id, conversation_id, turn_number, child_id, executor_incarnation, command_id,
-         operation, principal_kind, principal_id, subsystem, reason, requested_at_ms)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          id,
-          turn.conversation_id,
-          turn.turn_number,
-          child?.child_id ?? null,
-          child?.executor_incarnation ?? null,
-          command?.command_id ?? null,
-          operation,
-          principal?.kind ?? null,
-          principal?.id ?? null,
-          origin.subsystem ?? null,
-          origin.reason,
-          now,
-        ],
-      );
-    },
-    { changeSignal: 'silent' },
+  const principal = origin.principal?.kind === 'unidentified' ? null : origin.principal;
+  tx.run(
+    `INSERT INTO conversation_turn_cancellations
+    (id, conversation_id, turn_number, child_id, executor_incarnation, command_id,
+     operation, principal_kind, principal_id, subsystem, reason, requested_at_ms)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET child_id=excluded.child_id,
+    executor_incarnation=excluded.executor_incarnation, command_id=excluded.command_id`,
+    [
+      id,
+      turn.conversation_id,
+      turn.turn_number,
+      child?.child_id ?? null,
+      child?.executor_incarnation ?? null,
+      command?.command_id ?? null,
+      operation,
+      principal?.kind ?? null,
+      principal?.id ?? null,
+      origin.subsystem ?? null,
+      origin.reason,
+      now,
+    ],
   );
   return { id, command };
 }
@@ -100,14 +106,19 @@ export function finish_cancellation(
   outcome: CancellationOutcome,
   now: number,
 ): void {
-  database.write(
-    (tx) => {
-      tx.run(
-        'UPDATE conversation_turn_cancellations SET outcome=?, finished_at_ms=? WHERE id=? AND outcome IS NULL',
-        [outcome, now, attempt.id],
-      );
-    },
-    { changeSignal: 'silent' },
+  database.write((tx) => write_cancellation_outcome(tx, attempt, outcome, now), {
+    changeSignal: 'silent',
+  });
+}
+export function write_cancellation_outcome(
+  tx: TransactionSql,
+  attempt: CancellationAttempt,
+  outcome: CancellationOutcome,
+  now: number,
+): void {
+  tx.run(
+    'UPDATE conversation_turn_cancellations SET outcome=?, finished_at_ms=? WHERE id=? AND outcome IS NULL',
+    [outcome, now, attempt.id],
   );
 }
 

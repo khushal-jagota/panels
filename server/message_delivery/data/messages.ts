@@ -319,6 +319,36 @@ export function message_attempts(
     }),
   );
 }
+/** True while no machine fetched the prompt of these messages, so no agent can have them. */
+export function no_machine_fetched(
+  sql: ReadSql,
+  conversation_id: string,
+  messages: readonly Message[],
+  prompt_was_written: boolean,
+): boolean {
+  return (
+    messages.length > 0 &&
+    messages.every(
+      (message) =>
+        sql.get(
+          `SELECT 1 FROM messages WHERE conversation_id=? AND message_id=? AND ${OPEN} AND (?=0 OR EXISTS (
+            SELECT 1 FROM message_commands m JOIN executor_commands c USING(command_id)
+            WHERE m.message_order=messages.message_order AND m.attempt_id=messages.attempt_id
+            AND c.operation='write_prompt' AND c.state IN ('waiting','withdrawn')))`,
+          [conversation_id, message.sender_message_id, prompt_was_written ? 1 : 0],
+        ) !== undefined,
+    )
+  );
+}
+/** A Stop can refuse a message while its agent still loads. Then nothing sends it. */
+export function message_is_settled(
+  sql: ReadSql,
+  conversation_id: string,
+  message_id: string | null,
+): boolean {
+  const row = message_row(sql, conversation_id, message_id);
+  return row !== undefined && FINAL.includes(row.state);
+}
 /** Each write to the agent is a new attempt. The start that it waited for belongs to it too. */
 export function begin_message_attempt(
   database: Database,

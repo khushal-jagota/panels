@@ -4,6 +4,7 @@ import {
   accept_message,
   decode_message,
   drop_undelivered_notes,
+  message_is_settled,
   message_row,
   queue_message,
   settle_message_without_row,
@@ -108,7 +109,10 @@ export async function record_send_refusal(
     ),
   );
 }
-/** Panels tries a refused notice again. The chat shows an equal refusal of it one time. */
+/**
+ * Panels tries a refused notice again. The chat shows an equal refusal of it one time. A Stop can
+ * refuse a message before its delivery ends, and that is its only row.
+ */
 export async function write_refusal(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -118,7 +122,11 @@ export async function write_refusal(
 ): Promise<void> {
   const { conversation_id } = state.record;
   const { store } = host.options;
-  const known = refusal.sender === null && store.repeats_last_refusal(conversation_id, refusal);
+  const known =
+    store.start_admission_database.read((sql) =>
+      message_is_settled(sql, conversation_id, refusal.sender_message_id),
+    ) ||
+    (refusal.sender === null && store.repeats_last_refusal(conversation_id, refusal));
   const rows = await host.persist(state, () =>
     store.append_events(
       conversation_id,

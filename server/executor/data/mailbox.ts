@@ -1008,6 +1008,9 @@ export function fetch(
           "UPDATE executor_commands SET state='withdrawn',outcome_json=?,finished_at_ms=? WHERE command_sequence=?",
           [outcome.text, now, counter(row.sequence)],
         );
+        // The machine never had this prompt, so nothing about its agent is in doubt.
+        if (child != null)
+          record_prompt_outcome_in_transaction(tx, child, outcome.result.child_outcome!);
         settled.push([command, outcome.result]);
         continue;
       }

@@ -4,6 +4,7 @@ import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   begin_message_attempt,
   message_attempts,
+  message_is_settled,
   with_message_attempts,
 } from '../../message_delivery/data/messages.ts';
 import { is_memory_notice_sender_message_id } from '../../runtime/worker_memory.ts';
@@ -1271,10 +1272,14 @@ async function record_delivery_uncertainty(
     state.child_is_quarantined = true;
     state.delivery_uncertain = true;
     for (const message of batch) {
+      // A Stop refused it before any machine had it.
+      const refused = host.options.store.start_admission_database.read((sql) =>
+        message_is_settled(sql, state.record.conversation_id, message.sender_message_id),
+      );
       const rows = await host.persist(state, () =>
         host.options.store.append_events(
           state.record.conversation_id,
-          [uncertain_row(message, reservation.mode, failure_detail)],
+          refused ? [] : [uncertain_row(message, reservation.mode, failure_detail)],
           {
             lifecycle: open_prompt_fact(host, reservation.token, S.unknown),
             recording_receipt: message.recording_receipt,
