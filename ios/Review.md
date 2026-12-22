@@ -3,6 +3,10 @@
 Review is the root at launch and opens on its summary. Each card has one
 purpose: a proposal, one conversation's unread run, or an agent's ask.
 
+A swipe on a wide table, code block or attachment strip stays there, even at its end.
+If the content fits, the card keeps the swipe. Message images and files open in the chat viewer.
+A sent answer hides a question in the saved list only when the conversation and request IDs match.
+
 ## The queue
 
 The queue comes directly from the server-owned `GET /api/review/queue` resource (`ReviewResources.queue`), which `ResourceOwner` caches offline in `LocalStore` and refreshes via version probing on every change signal; desktop and web read the exact same endpoint. The server admits one entry per Ticket (its proposal, unread conversations, and ask) and one per Manager or Chief conversation (its unread run and ask), with per-part `skipped` flags and stamped `skip_mark`s already evaluated on the server. The phone flattens each entry into atomic cards in server order: the proposal, then each unread run, then the ask. The Sidebar badge uses `counts.review` from the navigation view (falling back to the queue's entry total) minus Ticket entries whose only wait is a proposal with a waiting outbox decision. When the server returns `available: false`, Review fails closed and displays "Unavailable." instead of "All clear."
