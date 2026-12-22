@@ -361,7 +361,7 @@ struct ServerConnectionBanner: View {
         // The banner sits above every page, so the largest sizes would push the page away.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .panelsCard(PanelsTheme.raised, radius: 14)
         .padding(.horizontal, 12).padding(.bottom, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id)

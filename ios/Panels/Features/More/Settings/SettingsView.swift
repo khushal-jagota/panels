@@ -38,7 +38,7 @@ struct ServerAddressSheet: View {
                         .accessibilityLabel("HTTPS address")
                     if let error { MoreSelectableText(error, color: PanelsTheme.error) }
                 } header: {
-                    MoreSelectableText("HTTPS Address", style: .footnote, color: Color(uiColor: .secondaryLabel))
+                    MoreSelectableText("HTTPS Address", style: .footnote, color: PanelsTheme.quietLabel)
                 }.listRowBackground(PanelsTheme.raised)
             }.panelsNavigationTitle("Server").navigationBarTitleDisplayMode(.inline).panelsScreen().modifier(ServerConnectionBannerInset())
                 .toolbar {

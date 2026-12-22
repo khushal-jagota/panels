@@ -162,7 +162,7 @@ struct AgentAskForm: View {
         .padding(.horizontal, 16)
         .padding(.vertical, review ? 16 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
         .padding(.horizontal, review ? 0 : ConversationLayout.cardInset)
         .padding(.bottom, review ? 0 : 6)
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
@@ -260,8 +260,8 @@ struct AgentAskForm: View {
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, 13).padding(.vertical, 11)
                         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        .background(chosen ? PanelsTheme.accentSurface : PanelsTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? PanelsTheme.accent.opacity(0.48) : Color.clear, lineWidth: 1))
+                        .background(chosen ? PanelsTheme.chosenAnswer : PanelsTheme.Web.answer, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? PanelsTheme.chosenAnswerEdge : Color.clear, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

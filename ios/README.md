@@ -183,8 +183,13 @@ Settings → Appearance offers System, Light and Dark. System follows iOS, even 
 The phone keeps this choice across launches and shares it with the share sheet.
 The Lock Screen card follows iOS. The Dynamic Island keeps light text on black.
 
-The app and share sheet use the same warm paper and ink as the web.
-The sidebar scene uses the Manager’s color steps for the current appearance.
+The app and share sheet use the same light and dark palettes as the web. In light mode, nearer is
+lighter: the ground is the darkest, the page stands on it, and a card is the lightest and wears one
+thin edge. `Paper` in `Core/Theme/Appearance.swift` holds each light level once, and the other names
+point to it. Rows in Apple's grouped lists have no edge.
+The sidebar scene uses the Manager’s color steps in dark mode. In light mode it uses the pale shades of
+an open card on the web, and the speech bubble takes the Manager’s own color. `SceneByDay` holds these shades.
+The launch screen follows the phone's setting, not the choice in the app.
 Felt 2 portraits keep their original colors and eyes in both modes.
 
 ## Typography
@@ -597,7 +602,7 @@ screen, and every choice with Reduce Motion, closes with the offset engine.
 
 The Chief comes first, then active Managers in their saved order. Each card shows
 the holder’s Felt 2 portrait and full name. The portrait character selects the same scene as on desktop.
-Each theme keeps the rich palette through a press or selection.
+Each theme keeps the scene colors at rest and through a press or selection.
 The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
 `SidebarScene` runs the generator off the main thread and caches the print by character, size, appearance and title bounds. At large text sizes the name
 can move below the portrait. A fixed column on the right holds the unread dot
@@ -1398,6 +1403,10 @@ Review gives its current card's note, reply or answer field one owner.
 In chat and Review, inert background taps clear that screen's focus.
 The normal-priority tap gesture lets child text selection, controls, links, and inputs keep their interactions.
 Those scroll areas also support interactive keyboard dismissal.
+
+The message box's keyboard keeps the reader's place in the chat. A field inside the chat, such as a
+key card's, is different: the chat moves only as far as the field and its card's buttons need to
+stand above the keyboard. The place comes back when the keyboard closes.
 
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
 A conversation's own push and pop are the exception: its dock to its full page, Back and

@@ -19,7 +19,7 @@ struct ReviewButtonStyle: ButtonStyle {
             .padding(.horizontal, PanelsTheme.Space.md)
             .frame(maxWidth: .infinity, minHeight: ReviewStyle.actionHeight)
             .foregroundStyle(primary ? PanelsTheme.ink : PanelsTheme.Web.strong)
-            .background(primary ? PanelsTheme.accent : PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
+            .background(primary ? PanelsTheme.accent : PanelsTheme.Web.button, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(isEnabled ? 1 : 0.38)
     }
@@ -94,11 +94,11 @@ struct ReviewInlineNote: View {
     enum Tone { case refused, info }
     let tone: Tone
     let title: String
-    let text: String
+    var text: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).textSelection(.enabled).panelsScaledFont(size: 13, weight: .semibold)
-            InlineProse(text).textSelection(.enabled).panelsScaledFont(size: 13).fixedSize(horizontal: false, vertical: true)
+            if let text { InlineProse(text).textSelection(.enabled).panelsScaledFont(size: 13).fixedSize(horizontal: false, vertical: true) }
         }
         .foregroundStyle(tone == .refused ? PanelsTheme.Web.errorText : PanelsTheme.accentText)
         .padding(.horizontal, 13).padding(.vertical, 11)
@@ -107,6 +107,17 @@ struct ReviewInlineNote: View {
         .overlay(RoundedRectangle(cornerRadius: 11).stroke(tone == .refused ? PanelsTheme.Web.error.opacity(0.28) : PanelsTheme.accent.opacity(0.22), lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(tone == .refused ? "review.refusal" : "review.notice")
+    }
+}
+
+/// Why a decision came back, or that the home is too old for one. One line when both are the same.
+struct DecisionReason: View {
+    let returned: ReturnedDecision?
+    let ends: Bool
+    let olderHome: String?
+    var body: some View {
+        if let returned { ReviewInlineNote(tone: .info, title: returned.title(ends: ends), text: returned.text) }
+        if let olderHome, returned?.homeTooOld != true { ReviewInlineNote(tone: .info, title: olderHome) }
     }
 }
 
@@ -162,6 +173,8 @@ struct DecisionNoteActions: View {
     let showsSendBack: Bool
     let canReturn: Bool
     let ready: Bool
+    /// The home is too old for this approval. The other actions stay.
+    let approvalOff: Bool
     /// This approval ends the Ticket.
     let ends: Bool
     var busyAction: String? = nil
@@ -215,7 +228,7 @@ struct DecisionNoteActions: View {
                 }
             }.padding(.leading, attachments == nil ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
                 .background(PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : Color.clear, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
             ReviewButtonRow {
                 if showsSendBack {
                     Button {
@@ -228,7 +241,7 @@ struct DecisionNoteActions: View {
                 }
                 Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
                     .buttonStyle(ReviewButtonStyle())
-                    .disabled(!ready || !noteEnabled || busyAction != nil)
+                    .disabled(!ready || approvalOff || !noteEnabled || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? ApprovalWords(ends: ends).saving : ApprovalWords(ends: ends).action)
                     .accessibilityIdentifier("review.approve")
             }
@@ -250,7 +263,8 @@ struct DecisionNoteActions: View {
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }
     private var noteField: some View {
-        TextField(requestedNote && empty ? "Add a note to send back" : "Add a note for the Worker…", text: $note, axis: .vertical)
+        let prompt = requestedNote && empty ? "Add a note to send back" : "Add a note for the Worker…"
+        return TextField(prompt, text: $note, prompt: .panelsPrompt(prompt), axis: .vertical)
             .lineLimit(1...5).panelsScaledFont(size: 15)
             .foregroundStyle(PanelsTheme.Web.strong)
             .frame(minHeight: 32).padding(.vertical, 5)

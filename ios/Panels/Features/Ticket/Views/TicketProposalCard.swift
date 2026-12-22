@@ -241,6 +241,7 @@ struct TicketDecisionDock: View {
     private var ready: Bool {
         nextStage != nil && !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client)
     }
+    private var approvalOff: String? { ReviewWorkerManifest(workflow: presentation.manifest).approvalOff(presentation.ticket) }
     private var server: String { LocalStore.server(store.baseURL) }
     /// The same rule as Review. A saved or outdated copy of the Ticket opens the sheet.
     private var approvesInOneTap: Bool {
@@ -259,7 +260,7 @@ struct TicketDecisionDock: View {
                                   undo: saved.canUndo ? { Task { await decision.undo() } } : nil)
             } else {
                 VStack(spacing: 10) {
-                    if let returned = decision.returned { ReviewInlineNote(tone: .info, title: returned.title(ends: presentation.finalApproval), text: returned.text) }
+                    DecisionReason(returned: decision.returned?.shown(on: presentation.ticket), ends: presentation.finalApproval, olderHome: approvalOff)
                     noteAndActions
                 }
             }
@@ -280,7 +281,7 @@ struct TicketDecisionDock: View {
                           savedVoice: { decision.noteDraftID.map { Outbox.shared.entries(server, draftID: $0) } ?? [] },
                           refreshSaved: {}, reloadDraft: { decision.reloadNote() }) { (voice: DecisionVoiceParts) -> DecisionNoteActions in
             DecisionNoteActions(note: $decision.guidance, showsSendBack: proposal.field != "brief",
-                canReturn: presentation.ticket.conversationId != nil, ready: ready, ends: presentation.finalApproval,
+                canReturn: presentation.ticket.conversationId != nil, ready: ready, approvalOff: approvalOff != nil, ends: presentation.finalApproval,
                 busyAction: decision.busyAction, error: decision.error ?? voice.error,
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,
                 attachments: decision.noteAttachments,

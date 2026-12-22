@@ -236,6 +236,32 @@ enum NativeBuildGate {
     static func requireUpdate(_ url: URL) { UserDefaults.standard.set(true, forKey: key(url)) }
 }
 
+/// What one action needs from the home. An action that an older home cannot take has its need
+/// here, and its screen asks for the reason before it offers the action. Only that action is
+/// off. A home that the app cannot use at all is `HomeCompatibility`'s cover.
+enum HomeNeed: Equatable, Sendable {
+    static let message = "Update Regular Staff on your home first"
+
+    /// The home's level in `/api/meta`, which `HomeCompatibility.level` holds.
+    case level(Int)
+    /// Something that each newer home sends, for a change that raised no level.
+    case sent(Bool)
+
+    /// Why the action is off. Nil when the home takes it, and while the level is not known.
+    func reason(homeLevel: Int?) -> String? {
+        switch self {
+        case .level(let needed): homeLevel.map { $0 < needed } == true ? Self.message : nil
+        case .sent(let sent): sent ? nil : Self.message
+        }
+    }
+
+    /// The home that first sent a review plan with each Ticket also takes an approval that names
+    /// no Reviewer. The one before it takes such an approval only where nobody is left to choose.
+    static func approval(reviewPlanSent: Bool, nobodyToChoose: Bool) -> HomeNeed { .sent(reviewPlanSent || nobodyToChoose) }
+    /// The choice of a Reviewer changes the review plan.
+    static func reviewerChoice(reviewPlanSent: Bool) -> HomeNeed { .sent(reviewPlanSent) }
+}
+
 /// One compatibility decision per selected home. The app and its socket share it.
 @MainActor @Observable final class HomeCompatibility {
     nonisolated static let message = "Update your Regular Staff home"
@@ -243,7 +269,10 @@ enum NativeBuildGate {
     // Every home supports the original level. Raise this only when the app needs a newer contract.
     private nonisolated static let minimumHomeLevel = 1
 
-    private(set) var requiresUpdate = false
+    /// What the home last reported, for `HomeNeed.level`. Nil until the first answer.
+    private(set) var level: Int?
+    /// The home is below the level that the whole app needs.
+    var requiresUpdate: Bool { level.map { $0 < minimum } == true }
     private let minimum: Int
     @ObservationIgnored private var checkedUntil: ContinuousClock.Instant?
     @ObservationIgnored private var probe: Task<Void, Error>?
@@ -254,6 +283,12 @@ enum NativeBuildGate {
 
     func require(fresh: Bool = false, read: @escaping @Sendable () async throws -> Data) async throws {
         guard minimum > Self.legacyLevel else { return }
+        try await readLevel(fresh: fresh, read: read)
+        try Task.checkCancellation()
+        if requiresUpdate { throw APIError(status: 426, message: Self.message) }
+    }
+
+    func readLevel(fresh: Bool = false, read: @escaping @Sendable () async throws -> Data) async throws {
         if let probe {
             try await probe.value
         } else if fresh || (checkedUntil ?? .now) <= .now {
@@ -267,30 +302,35 @@ enum NativeBuildGate {
                 let decoder = JSONDecoder()
                 decoder.keyDecodingStrategy = .convertFromSnakeCase
                 let metadata = try decoder.decode(Metadata.self, from: data)
-                requiresUpdate = (metadata.iosHomeCompatibilityLevel ?? Self.legacyLevel) < minimum
+                level = metadata.iosHomeCompatibilityLevel ?? Self.legacyLevel
                 checkedUntil = .now + .seconds(5)
             }
             self.probe = probe
             try await probe.value
         }
-        try Task.checkCancellation()
-        if requiresUpdate { throw APIError(status: 426, message: Self.message) }
     }
 }
 
 extension MessageTransport {
     func requireCompatibleHome(_ compatibility: HomeCompatibility, session: URLSession, fresh: Bool = false) async throws {
-        try await compatibility.require(fresh: fresh) {
-            var request = try self.request(self.url("/api/meta"))
-            request.timeoutInterval = 10
-            let (data, response) = try await session.data(for: request)
-            guard let url = response.url,
-                  url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port else {
-                throw URLError(.badServerResponse)
-            }
-            try Self.validate(response, data: data)
-            return data
+        try await compatibility.require(fresh: fresh) { try await homeMetadata(session: session) }
+    }
+    /// For the actions that need a level. The app stays open below it. A failure is read once
+    /// more, because the call can have joined a read that a lost connection left behind.
+    func readHomeLevel(_ compatibility: HomeCompatibility, session: URLSession) async throws {
+        do { try await compatibility.readLevel(fresh: true) { try await homeMetadata(session: session) } }
+        catch { try await compatibility.readLevel(fresh: true) { try await homeMetadata(session: session) } }
+    }
+    private func homeMetadata(session: URLSession) async throws -> Data {
+        var request = try self.request(self.url("/api/meta"))
+        request.timeoutInterval = 10
+        let (data, response) = try await session.data(for: request)
+        guard let url = response.url,
+              url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port else {
+            throw URLError(.badServerResponse)
         }
+        try Self.validate(response, data: data)
+        return data
     }
 }
 

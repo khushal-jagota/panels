@@ -170,6 +170,14 @@ a shortcut. The shortcut sets the next review and preserves all choices after it
 Confirming the sheet shows progress while the phone prepares and saves the decision
 off the main actor. If the save fails, the draft stays and the error appears inline.
 
+A home older than review plans sends no `stage_reviewers` with a Ticket. It takes an
+approval only at the last stage, or just before a last Consequences. For the others, the
+card, the Ticket page and an open artifact say "Update Regular Staff on your home first"
+and Approve is off. The note, its files and Send back stay on. The Reviewer button there
+shows the same sentence. A decision that such a home refused comes back with it too. The
+sentence leaves when the updated home sends the Ticket again. An empty plan is not an
+older home. `HomeNeed` holds the rule.
+
 Review advances after the local save, as soon as any confirmation sheet finishes
 dismissing. Delivery and receipt lookup continue in the background.
 

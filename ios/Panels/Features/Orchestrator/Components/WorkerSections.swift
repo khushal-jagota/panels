@@ -28,7 +28,7 @@ struct WorkerDisclosure<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(PanelsTheme.muted)
                 .padding(.horizontal, AgentPageLayout.rowInset).frame(minHeight: 44)
-                .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                .panelsCard(PanelsTheme.raised, radius: PanelsTheme.Radius.md)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityLabel("\(group.title), \(count) Tickets, \(unreadCount) unread")

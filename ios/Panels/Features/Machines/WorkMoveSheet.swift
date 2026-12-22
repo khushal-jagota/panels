@@ -79,7 +79,7 @@ struct WorkMoveSheet: View {
     }
 
     @ViewBuilder private var idle: some View {
-        Section("From") {
+        Section(quiet: "From") {
             Label(name(currentMachineID) ?? "Another machine", systemImage: TicketMachine.symbol(machineId: currentMachineID, machines: store.machines))
         }
         Section {
@@ -89,14 +89,14 @@ struct WorkMoveSheet: View {
                 }.accessibilityIdentifier("work-move-machine-\(machine.machineId)")
             }
             if choices.isEmpty { Text("No other machine is registered.").foregroundStyle(PanelsTheme.muted) }
-        } header: { Text("To") } footer: {
+        } header: { PanelsSectionTitle("To") } footer: {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                 Text("Starts a new conversation from its record. Push work before the move.")
                 if lookup.resource.value == nil, let error = lookup.resource.error {
                     Text(error).foregroundStyle(PanelsTheme.error)
                     Text("Progress is unavailable. Reopen this sheet to check it again.")
                 }
-            }.textSelection(.enabled)
+            }.textSelection(.enabled).quietOnPaper()
         }
     }
 

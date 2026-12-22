@@ -200,7 +200,7 @@ struct ConversationComposer: View {
                         textEntry?.requestFocus(inputID)
                     }) {
                         Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
-                            .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
+                            .frame(width: 36, height: 36).background(PanelsTheme.chip, in: Circle())
                             .frame(width: 44, height: 44)
                     }
                     .disabled(model.importsInFlight > 0)
@@ -257,7 +257,7 @@ struct ConversationComposer: View {
             .overlay(alignment: .leading) {
                 if model.draft.isEmpty {
                     Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
-                        .foregroundStyle(Color(uiColor: .placeholderText)).lineLimit(1)
+                        .foregroundStyle(PanelsTheme.placeholder).lineLimit(1)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
@@ -495,7 +495,7 @@ struct ConversationAttachmentTray: View {
                         PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }.font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).padding(10)
                         .padding(.trailing, removeInPreparation == nil ? 0 : 20)
-                        .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                        .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
                         .modifier(removal(video))
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("conversation-video-preparing")
@@ -509,7 +509,7 @@ struct ConversationAttachmentTray: View {
                         }.font(PanelsTheme.TypeScale.small)
                     }
                     .padding(10).padding(.trailing, removeInPreparation == nil ? 0 : 20)
-                    .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                    .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
                     .modifier(removal(file))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("conversation-photo-preparing")
@@ -577,7 +577,7 @@ struct ConversationAttachmentTile: View {
         Group {
             if piece.piece == "image" {
                 ZStack {
-                    PanelsTheme.raised
+                    PanelsTheme.chip
                     if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } else { RingSpinner(size: .compact) }
                 }
                 .frame(width: focusPicture ? PanelsTheme.Focus.pictureWidth : side, height: pictureHeight)
@@ -586,7 +586,7 @@ struct ConversationAttachmentTile: View {
                 HStack(spacing: 8) {
                     Text(kind).textSelection(.enabled)
                         .font(PanelsTheme.TypeScale.caption.weight(.semibold)).foregroundStyle(PanelsTheme.muted)
-                        .frame(width: 40, height: 40).background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 8))
+                        .frame(width: 40, height: 40).background(PanelsTheme.track, in: RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
                         Text(ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)).textSelection(.enabled)
@@ -599,7 +599,7 @@ struct ConversationAttachmentTile: View {
                     }.frame(maxWidth: 160, alignment: .leading)
                 }
                 .padding(.leading, 8).padding(.trailing, remove == nil ? 10 : 30)
-                .frame(minHeight: side).background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                .frame(minHeight: side).background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .overlay { if !focusPicture { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) } }

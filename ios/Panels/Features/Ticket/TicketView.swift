@@ -238,7 +238,7 @@ private struct WorkerErrorCard: View {
             }
         }
         .padding(expanded ? 16 : 0)
-        .background(PanelsTheme.lift.opacity(expanded ? 0.045 : 0), in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        .panelsCard(expanded ? PanelsTheme.Web.cardFill : .clear, radius: PanelsTheme.Web.cardRadius, edge: expanded ? PanelsTheme.cardEdge : .clear)
     }
 }
 

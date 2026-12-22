@@ -40,6 +40,7 @@ struct ReviewArtifactDock: ViewModifier {
             .onChange(of: session?.shown?.id, initial: true) { _, shown in
                 if session != nil, shown != itemID { closeArtifacts() }
             }
+            .onChange(of: store.connectionSession) { Task { await readAgain() } }
             // Opened before the card's first read finished, which the push cancelled: the dock
             // reads the run itself, so Reply works. Mark read waits for Back, where the card
             // shows the run.
@@ -50,6 +51,13 @@ struct ReviewArtifactDock: ViewModifier {
                     await decision.load(item: store.reviewMessageFacts(item), api: store.client)
                 }
             }
+    }
+
+    /// The covered card does not read again, so a connection that returns reads its Ticket here.
+    /// The home can be a newer one by then.
+    private func readAgain() async {
+        guard visible, !isMessage, sheet == nil, busyAction == nil, let session, let item, session.notice?.item.id != item.id else { return }
+        await session.decisions.decision(for: item).load(item: item, api: store.client, stamp: { store.ticketStamp(item.ticketId) })
     }
 
     @ViewBuilder private func dock(_ item: ReviewItem, session: ReviewSession, savedWork: ReviewSavedWork) -> some View {
@@ -64,13 +72,14 @@ struct ReviewArtifactDock: ViewModifier {
                               onResolve: { through, afterExit in resolve(item, session: session, afterExit: afterExit, replyThrough: through) })
         } else {
             let decision = session.decisions.decision(for: item)
-            let refusal = session.returnedDecision(item.id)
+            let refusal = session.returnedDecision(item.id), returned = refusal?.shown(on: decision.ticket)
             let notice = session.notice?.item.id == item.id ? session.notice : nil
-            if notice != nil || refusal != nil || decision.changed {
+            let olderHome = notice == nil ? decision.olderHome : nil
+            if notice != nil || returned != nil || olderHome != nil || decision.changed {
                 notes {
                     if let notice { ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.") }
-                    if let refusal { ReviewInlineNote(tone: .info, title: refusal.title(ends: decision.finalApproval), text: refusal.text) }
-                    else if decision.changed, let error = decision.error {
+                    DecisionReason(returned: returned, ends: decision.finalApproval, olderHome: olderHome)
+                    if returned == nil, decision.changed, let error = decision.error {
                         Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

@@ -223,7 +223,8 @@ struct ReviewView: View {
             case ReviewItem.returnedType: break
             default:
                 let decision = session.decisions.decision(for: item)
-                if decision.proposal == nil {
+                // The shown card reads itself again on each connection.
+                if decision.proposal == nil || (!decision.isReadAhead && item.id != session.shown?.id) {
                     loads.append { await decision.load(item: item, api: api, stamp: { store.ticketStamp(item.ticketId) }) }
                 }
             }
@@ -415,7 +416,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                             if !pinned { dock }
                         }
                             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+                            .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
                             .padding(.top, 18)
                     } else { content.padding(.top, 18) }
                 }

@@ -28,7 +28,10 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let isBacklogged: Bool
     let blocked: Bool
     let blockerSummary: BlockerSummary?
+    /// Nil only from a home that is older than review plans.
     var stageReviewers: [String: Principal?]? = nil
+    /// Why the Reviewer cannot change on this home.
+    var reviewerOff: String? { HomeNeed.reviewerChoice(reviewPlanSent: stageReviewers != nil).reason(homeLevel: nil) }
     let ceiling: String
     let ceilingHolder: Principal
     let manager: Principal

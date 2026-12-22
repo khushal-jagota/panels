@@ -236,6 +236,30 @@ import XCTest
                        ["/api/meta", "/api/tickets"])
     }
 
+    /// Risk: an action that needs a newer home closes the whole app, as the cover does.
+    func testAHomeBelowOneActionsLevelTurnsOnlyThatActionOff() async throws {
+        let app = api, home = app.homeCompatibility
+        XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level), "Not known yet")
+        // The last connection left a read behind, which this one joins and which then fails.
+        let started = AsyncStream<Void>.makeStream(), lost = AsyncStream<Void>.makeStream()
+        let left = Task { try await home.readLevel(fresh: true) { started.continuation.finish(); for await _ in lost.stream {}; throw URLError(.timedOut) } }
+        for await _ in started.stream {}
+        let next = Task { try await app.readHomeLevel(home, session: app.session) }
+        await Task.yield()
+        lost.continuation.finish()
+        _ = await left.result
+        try await next.value
+        XCTAssertEqual(home.level, 1, "A home that sends no level has the first one")
+        XCTAssertEqual(HomeNeed.level(2).reason(homeLevel: home.level), "Update Regular Staff on your home first")
+        XCTAssertFalse(home.requiresUpdate)
+        let message = ConversationSend(conversationId: nil, content: [.init(text: "Hello")], senderMessageId: "older-home", sentAtUnixMilliseconds: 0)
+        // The fixture has no delivery to answer with. The request is the proof.
+        _ = try? await app.sendConversation(.chief, message: message)
+        XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.last?.httpMethod }, "POST", "Chat still goes out")
+        try await home.readLevel(fresh: true) { Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
+        XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level))
+    }
+
     func testDuplicatePressAndUncertainResultNeverReplayWriteAndOldServerCannotChangeNewState() async throws {
         let snapshot = try status()
         let actions = UpdateActionsState()

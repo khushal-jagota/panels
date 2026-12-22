@@ -156,7 +156,7 @@ struct UsageView: View {
                         MoreSelectableValue("Cache write", value: UsagePresentation.number(totals.cacheCreationTokens))
                         MoreSelectableValue("Output", value: UsagePresentation.number(totals.outputTokens))
                     }
-                } header: { MoreSelectableText(metric == "Cost" ? "Cost Detail" : "Token Detail", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+                } header: { MoreSelectableText(metric == "Cost" ? "Cost Detail" : "Token Detail", style: .footnote, weight: .medium, color: PanelsTheme.quietLabel) }.listRowBackground(PanelsTheme.raised)
             }
             if let summary {
                 Section {
@@ -169,7 +169,7 @@ struct UsageView: View {
                     if let observed = summary.observedAt, let date = UsagePresentation.date(observed) {
                         MoreSelectableText("Last read \(date.formatted(date: .abbreviated, time: .shortened))", style: .caption2, color: PanelsTheme.faint)
                     }
-                } header: { MoreSelectableText("Sources", style: .footnote, weight: .medium, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+                } header: { MoreSelectableText("Sources", style: .footnote, weight: .medium, color: PanelsTheme.quietLabel) }.listRowBackground(PanelsTheme.raised)
             }
         }
     }
@@ -324,7 +324,7 @@ struct UsageLedgerAccount: View {
 
     /// The track, and the fill once the account has answered.
     private func bar(_ value: (fraction: Double, spent: Bool)?) -> some View {
-        Capsule().fill(PanelsTheme.recessed)
+        Capsule().fill(PanelsTheme.track)
             .frame(width: 56, height: 4)
             .overlay(alignment: .leading) {
                 if let value {

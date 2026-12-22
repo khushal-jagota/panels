@@ -114,7 +114,7 @@ struct MoreSelectableValue: View {
 
     var body: some View {
         LabeledContent {
-            MoreSelectableText(value, color: Color(uiColor: .secondaryLabel), monospacedDigits: monospacedDigits)
+            MoreSelectableText(value, color: PanelsTheme.quietLabel, monospacedDigits: monospacedDigits)
         } label: {
             MoreSelectableText(title, monospacedDigits: monospacedDigits)
         }
@@ -131,6 +131,6 @@ struct MoreUnavailableText: View {
     var body: some View {
         let defaults = UIContentUnavailableConfiguration.empty()
         let properties = secondary ? defaults.secondaryTextProperties : defaults.textProperties
-        MoreSelectableText(text, color: Color(uiColor: properties.color), nativeFont: properties.font)
+        MoreSelectableText(text, color: secondary ? Color(dark: Color(uiColor: properties.color), light: PanelsTheme.quietLabel) : Color(uiColor: properties.color), nativeFont: properties.font)
     }
 }
