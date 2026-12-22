@@ -70,7 +70,9 @@ request timeouts can extend that wait. Background time does not establish an out
 The home's HTTP responses, including its errors, and live heartbeats clear it. A 502, 503
 or 504 that the home did not write comes from Tailscale Serve, which stands before the home:
 it counts as a failure, like a refused connection. The home writes its errors as JSON, so
-the headers tell the two apart (`homeDidNotAnswer`). TLS and decode errors
+the headers tell the two apart (`homeDidNotAnswer`). A home that stops answers each new
+request with a 503 that has no message for a person. That is a lost connection for reads and
+actions, but it is still contact. A 503 with a message shows it. TLS and decode errors
 retain their ordinary handling. Every failure looks at the phone's addresses again.
 Failures while the phone has no network do not count. A short flap keeps the count, so a
 home that is really down is still named. After an offline spell of 1.5 seconds or more,

@@ -7,7 +7,8 @@ import Observation
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
-    /// The proxy before the home answered, so the home did not. It is a lost connection.
+    /// The proxy answered in place of the home, or the home is stopping or starting and gave
+    /// no message for a person. It is a lost connection.
     var homeDidNotAnswer = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
@@ -98,8 +99,9 @@ extension MessageTransport {
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
             let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
+            // A home that stops answers each new request with a 503 that has no message.
             throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).",
-                           homeDidNotAnswer: message == nil && http.homeDidNotAnswer)
+                           homeDidNotAnswer: message == nil && (http.statusCode == 503 || http.homeDidNotAnswer))
         }
     }
 

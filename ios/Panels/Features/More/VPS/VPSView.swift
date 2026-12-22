@@ -121,7 +121,12 @@ struct VPSView: View {
             try Task.checkCancellation()
             latest = result; error = nil
             await loadProcesses(reset: true)
-        } catch { if !Task.isCancelled { self.error = ServerReadFailure.note(error) } }
+        } catch {
+            guard !Task.isCancelled else { return }
+            // A home that runs with no readings answers 503 each time, and no banner says so.
+            let noReadings = latest == nil && store.followsChanges && (error as? APIError)?.status == 503
+            self.error = ServerReadFailure.note(error) ?? (noReadings ? "The readings did not load." : nil)
+        }
     }
     @MainActor private func loadProcesses(reset: Bool) async {
         guard !loadingProcesses else { return }

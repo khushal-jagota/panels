@@ -227,7 +227,8 @@ actor LiveSocket {
             struct Ended: Decodable { let status: Int?; let detail: AnyDetail? }
             let ended = envelope.data.flatMap { try? JSONDecoder().decode(Ended.self, from: $0) }
             if let status = ended?.status {
-                subscription.continuation.finish(throwing: APIError(status: status, message: ended?.detail?.message ?? "Server returned HTTP \(status)."))
+                subscription.continuation.finish(throwing: APIError(status: status, message: ended?.detail?.message ?? "Server returned HTTP \(status).",
+                                                                       homeDidNotAnswer: status == 503 && ended?.detail?.isError != true))
             } else { subscription.continuation.finish() }
             return
         }
@@ -312,10 +313,12 @@ actor LiveSocket {
 /// A subscribe failure's detail is a message or an error object that holds one.
 private struct AnyDetail: Decodable {
     let message: String?
+    /// An error object, which holds a message for a person. Plain text is the home's own note.
+    let isError: Bool
     init(from decoder: Decoder) throws {
         struct Object: Decodable { let message: String? }
-        if let text = try? decoder.singleValueContainer().decode(String.self) { message = text }
-        else { message = (try? Object(from: decoder))?.message }
+        if let text = try? decoder.singleValueContainer().decode(String.self) { message = text; isError = false }
+        else { message = (try? Object(from: decoder))?.message; isError = message != nil }
     }
 }
 
