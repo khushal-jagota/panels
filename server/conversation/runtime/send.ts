@@ -3,12 +3,13 @@ import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
   accept_message,
   decode_message,
-  drop_undelivered_notes,
+  drop_note,
   message_is_settled,
   message_row,
   queue_message,
   settle_message_without_row,
   start_sending,
+  type MessageRow,
 } from '../../message_delivery/data/messages.ts';
 import { conversation_waits_for_deletion } from '../../message_delivery/data/lifecycles.ts';
 import { release_admission_leases } from '../../runtime/admission_locks.ts';
@@ -43,7 +44,8 @@ import {
 } from '../contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { require_message_content } from '../message_content.ts';
-import type { Message } from './contracts.ts';
+import type { Message, ReservedTurn } from './contracts.ts';
+import { turn_was_cancelled } from '../cancellations.ts';
 import * as controls from './controls.ts';
 import { refused_row, uncertain_row, same_message, outcome_fate } from './messages.ts';
 import { ConversationRecord, type AppendOptions } from '../record/contracts.ts';
@@ -241,10 +243,14 @@ function known_fate(
   // Its refusal or its drop wrote no row in the chat.
   if (row === undefined || !['refused', 'discarded'].includes(row.state)) return null;
   if (row.saved) same(row.saved, true);
-  const { refusal_reason, reason } = JSON.parse(row.outcome!);
-  return row.state === 'refused'
-    ? new PromptDeliveryRefused({ refusal_reason: refusal_reason ?? R.write_to_backend_failed })
-    : new PromptDeliverySuppressed({ reason });
+  return (
+    saved_refusal(row) ?? new PromptDeliverySuppressed({ reason: JSON.parse(row.outcome!).reason })
+  );
+}
+function saved_refusal(row: MessageRow | undefined): PromptDeliveryRefused | null {
+  if (row?.state !== 'refused') return null;
+  const { refusal_reason } = JSON.parse(row.outcome!);
+  return new PromptDeliveryRefused({ refusal_reason: refusal_reason ?? R.write_to_backend_failed });
 }
 
 /**
@@ -351,7 +357,7 @@ async function deliver_accepted(
   try {
     announce_acceptance();
     // No turn can run while the machine is away, so any mode waits in order for its return.
-    const fate =
+    const sent =
       host.execution_refusal(conversation_id) !== null
         ? await state.lock.run(() => host.hold_prompt(state, message))
         : mode === PromptDeliveryMode.steer
@@ -359,6 +365,9 @@ async function deliver_accepted(
           : mode === PromptDeliveryMode.send_now
             ? await controls.send_now(host, state, message)
             : await host.queue(state, message);
+    // A Stop can refuse the message before its delivery ends.
+    const fate =
+      saved_refusal(database.read((sql) => message_row(sql, conversation_id, message_id))) ?? sent;
     if (
       message.record_refusal &&
       fate instanceof PromptDeliveryRefused &&
@@ -472,14 +481,9 @@ export function hold_prompt(
   message: Message,
 ): PromptDeliveryQueued {
   host.options.store.start_admission_database.write(
-    // Each prompt derives its own note, so a note never waits.
-    (tx) =>
-      message.dispatch_note
-        ? drop_undelivered_notes(tx)
-        : queue_message(tx, state.record.conversation_id, message),
+    (tx) => queue_message(tx, state.record.conversation_id, message),
     { changeSignal: 'silent' },
   );
-  if (message.dispatch_note) return queued_fate(state, message);
   host.start_admission.queue(message.sender_message_id);
   // The line must know a decision before it asks, because only a few conversations ask at once.
   if (brings_user_decision(message))
@@ -487,6 +491,38 @@ export function hold_prompt(
   host.mark_eligible_held(state);
   host.publish_held_prompts_changed(state);
   return queued_fate(state, message);
+}
+
+/** No agent has these messages. They wait again in their place, unless a Stop ended their turn. */
+export async function take_back(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  reservation: ReservedTurn,
+  batch: readonly Message[],
+): Promise<void> {
+  const messages = batch.filter((message) => !message.dispatch_note);
+  const stopped = host.options.store.start_admission_database.write(
+    (tx) => {
+      drop_note(tx, state.record.conversation_id);
+      return turn_was_cancelled(tx, reservation.token);
+    },
+    { changeSignal: 'silent' },
+  );
+  if (!stopped) {
+    for (const message of messages) host.hold_prompt(state, message);
+    return;
+  }
+  for (const message of messages)
+    await write_refusal(
+      host,
+      state,
+      refused_row(message, reservation.mode, R.stopped_before_delivery),
+      { recording_receipt: message.recording_receipt },
+    );
+  await host.settle_automatic_ids(
+    state,
+    messages.map((message) => message.sender_message_id),
+  );
 }
 
 /** These messages leave the queue. A repeat of one waits until `finish_sends`. */
