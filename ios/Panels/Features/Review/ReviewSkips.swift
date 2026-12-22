@@ -123,9 +123,9 @@ struct ReviewSkipRefusal: Error, Equatable {
     nonisolated static let scopeKind = "review_skips_pending_scope"
     typealias Send = @MainActor (ReviewSkipList) async throws -> Void
 
-    private let load: (Name) -> Data?
+    private let load: (Name) throws -> Data?
     private let save: (Name, Data?) -> Bool
-    private let savedInstallations: () -> [String]
+    private let savedInstallations: () throws -> [String]
     private let forgetAbandoned: (Name) -> Void
     private let send: Send
     private var name: Name
@@ -133,9 +133,11 @@ struct ReviewSkipRefusal: Error, Equatable {
     /// Old names whose skips the open list holds, until their own records are gone.
     private var takenOver: Set<Name> = []
     private var sending = false
+    /// `open` ran while the last batch was out.
+    private var reopened = false
 
-    init(_ name: Name, load: @escaping (Name) -> Data?, save: @escaping (Name, Data?) -> Bool,
-         savedInstallations: @escaping () -> [String] = { [] },
+    init(_ name: Name, load: @escaping (Name) throws -> Data?, save: @escaping (Name, Data?) -> Bool,
+         savedInstallations: @escaping () throws -> [String] = { [] },
          forgetAbandoned: @escaping (Name) -> Void = { _ in }, send: @escaping Send) {
         self.name = name
         self.load = load; self.save = save; self.savedInstallations = savedInstallations
@@ -153,7 +155,7 @@ struct ReviewSkipRefusal: Error, Equatable {
             String(row.key.split(separator: "\u{1f}", omittingEmptySubsequences: false).last ?? "")
         }
         return ReviewSkipStore(name, load: { name in
-            try? store.record(server: server, kind: name.kind, id: name.id)?.payload
+            try store.record(server: server, kind: name.kind, id: name.id)?.payload
         }, save: { name, data in
             do {
                 if let data { try store.put(server: server, kind: name.kind, id: name.id, data: data) }
@@ -161,7 +163,7 @@ struct ReviewSkipRefusal: Error, Equatable {
                 return true
             } catch { return false }
         }, savedInstallations: {
-            ((try? store.records(server: server, kind: installationKind)) ?? []).map(id)
+            try store.records(server: server, kind: installationKind).map(id)
         }, forgetAbandoned: { open in
             for kind in [installationKind, scopeKind] {
                 for row in (try? store.records(kind: kind)) ?? [] where row.updated < Date.now.addingTimeInterval(-abandonedAfter) {
@@ -178,14 +180,21 @@ struct ReviewSkipRefusal: Error, Equatable {
     func open(_ name: Name) {
         self.name = name
         takenOver = []
-        if pending[name] == nil { pending[name] = saved(name) ?? ReviewSkipList() }
-        if case .scope = name { takeOverInstallations() }
-        // A record whose take-over is not saved yet is the only saved copy.
-        if takenOver.isEmpty { forgetAbandoned(name) }
+        reopened = true
+        do {
+            if pending[name] == nil { pending[name] = try saved(name) }
+            if case .scope = name { try takeOverInstallations() }
+            // A record whose take-over is not saved yet is the only saved copy.
+            if takenOver.isEmpty { forgetAbandoned(name) }
+        } catch {
+            // A record that cannot be read now can hold skips, so nothing is written over or removed.
+            takenOver = []
+        }
     }
 
     /// Records a skipped card locally until `POST /api/review-skips` accepts it.
     func enqueue(_ item: ReviewItem, at: Double, whole: Bool, messagesThrough: Int? = nil) {
+        if pending[name] == nil { open(name) }
         keep(pendingList.skipping(item, at: at, whole: whole, messagesThrough: messagesThrough).limited(), for: name)
     }
 
@@ -196,7 +205,9 @@ struct ReviewSkipRefusal: Error, Equatable {
         sending = true
         defer { sending = false }
         var changed = false
+        if pending[name] == nil { open(name) }
         while true {
+            reopened = false
             let batch = pendingList.limited(to: ReviewSkipList.limit)
             guard !batch.isEmpty else { break }
             var ended = batch.entries
@@ -206,33 +217,40 @@ struct ReviewSkipRefusal: Error, Equatable {
                 let key = batch.keys[refusal.index]
                 ended = ended.filter { $0.key == key }
                 accepted = false
-            } catch { break }
+            } catch {
+                // The skips that moved while the batch was out have no other sender.
+                if reopened { continue }
+                break
+            }
             // A skip made while the batch was out differs from what was sent, so it stays queued.
             // The batch can have moved to another name while it was out.
             var removed = false
-            for (name, list) in pending {
+            for name in Array(pending.keys) {
+                // `keep` can empty another list of this loop.
+                guard let list = pending[name] else { continue }
                 let left = list.entries.filter { ended[$0.key] != $0.value }
                 guard left.count < list.entries.count else { continue }
                 keep(ReviewSkipList(left), for: name)
                 removed = true
             }
             // A refusal that ended nothing would repeat forever.
-            guard accepted || removed else { break }
+            guard accepted || removed || reopened else { break }
             changed = true
         }
         return changed
     }
 
-    private func saved(_ name: Name) -> ReviewSkipList? {
-        load(name).flatMap { try? JSONDecoder().decode(ReviewSkipList.self, from: $0) }
+    private func saved(_ name: Name) throws -> ReviewSkipList {
+        try load(name).flatMap { try? JSONDecoder().decode(ReviewSkipList.self, from: $0) } ?? ReviewSkipList()
     }
 
     /// Moves the skips that wait under old names of this address to the lasting name.
-    private func takeOverInstallations() {
+    private func takeOverInstallations() throws {
         var list = pendingList
         let held = pending.keys.filter { $0.kind == Self.installationKind }
-        for old in Set(held).union(savedInstallations().map { .installation($0) }) {
-            guard let older = pending[old] ?? saved(old), !older.isEmpty else { continue }
+        for old in Set(held).union(try savedInstallations().map { .installation($0) }) {
+            let older = try pending[old] ?? saved(old)
+            guard !older.isEmpty else { continue }
             list = list.merging(older)
             pending[old] = older
             takenOver.insert(old)

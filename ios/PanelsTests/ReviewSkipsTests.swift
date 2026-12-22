@@ -95,6 +95,18 @@ final class ReviewSkipsTests: XCTestCase {
         unsaved.enqueue(revised, at: 3, whole: false)
         XCTAssertEqual(Set(records.keys), [home])
 
+        // A record that cannot be read is not written over, and nothing is cleaned.
+        records = [first: encodedFirst, home: encodedFirst]
+        for unreadable in [home, first] {
+            let blind = ReviewSkipStore(home, load: { name in
+                if name == unreadable { throw CocoaError(.fileReadUnknown) }
+                return records[name]
+            }, save: { name, data in records[name] = data; return true }, savedInstallations: { ["install-1"] },
+               forgetAbandoned: { _ in XCTFail("Cleaned after a failed read") }, send: send)
+            XCTAssertEqual(blind.pendingList.isEmpty, unreadable == home)
+            XCTAssertEqual(records, [first: encodedFirst, home: encodedFirst])
+        }
+
         // Another home's lasting name on this address is not an old name.
         let other = ReviewSkipStore.Name.scope("other")
         try local.put(server: "https://one", kind: other.kind, id: other.id, data: encodedFirst)
@@ -140,6 +152,47 @@ final class ReviewSkipsTests: XCTestCase {
         XCTAssertTrue(named.pendingList.isEmpty)
         XCTAssertNil(try saved(home), "Cleared once accepted")
         XCTAssertTrue(store(home).pendingList.isEmpty)
+
+        // The home gets its lasting name while a batch is out. The batch is accepted, or it fails.
+        server.unreadable = nil
+        for fails in [false, true] {
+            records = [:]
+            server.accepted = 0
+            server.received = ReviewSkipList()
+            full = true
+            let moving = ReviewSkipStore(first, load: { records[$0] }, save: { name, data in
+                if full, name == home, data != nil { return false }
+                records[name] = data
+                return true
+            }, savedInstallations: { records.keys.filter { $0.kind == ReviewSkipStore.installationKind }.map(\.id) }, send: send)
+            moving.enqueue(proposal, at: 1, whole: false)
+            server.whileOut = {
+                moving.open(home)
+                full = false
+                if fails { throw URLError(.timedOut) }
+            }
+            let moved = await moving.sendPending()
+            XCTAssertTrue(moved)
+            XCTAssertEqual(server.received.keys, [ticketA])
+            XCTAssertEqual(server.accepted, 1, "Accepted once")
+            XCTAssertTrue(moving.pendingList.isEmpty)
+            XCTAssertEqual(records, [:], "The old record does not come back")
+        }
+
+        // The home steps back to a release without a lasting name, and then it returns.
+        let stepping = store(home)
+        stepping.enqueue(chief, at: 7, whole: true)
+        stepping.open(second)
+        XCTAssertTrue(stepping.pendingList.isEmpty)
+        stepping.enqueue(proposal, at: 8, whole: false)
+        XCTAssertEqual(try saved(home).map { try JSONDecoder().decode(ReviewSkipList.self, from: $0.payload).keys }, [chief.historyKey])
+        stepping.open(home)
+        server.received = ReviewSkipList()
+        let returned = await stepping.sendPending()
+        XCTAssertTrue(returned)
+        XCTAssertEqual(server.received.keys, [ticketA, chief.historyKey])
+        XCTAssertNil(try saved(home))
+        XCTAssertNil(try saved(second))
     }
 
     // MARK: Session integration with server-owned queue
@@ -150,13 +203,14 @@ final class ReviewSkipsTests: XCTestCase {
         var offline = false
         var failure: (any Error)?
         var unreadable: RecordKey?
-        var whileOut: (@MainActor () -> Void)?
+        var whileOut: (@MainActor () throws -> Void)?
+        var accepted = 0
         func accept(_ sent: ReviewSkipList) async throws {
             if offline { throw URLError(.notConnectedToInternet) }
             if let failure { throw failure }
-            whileOut?()
-            whileOut = nil
+            if let run = whileOut { whileOut = nil; try run() }
             if let index = sent.keys.firstIndex(where: { $0 == unreadable }) { throw ReviewSkipRefusal(index: index) }
+            accepted += 1
             received = received.merging(sent)
         }
     }
