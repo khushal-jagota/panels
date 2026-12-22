@@ -795,6 +795,64 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"], "The server keeps one of each")
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
     }
+    func testProxyRestartBeforeSendUsesNoAttemptAndDeliversOnce() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        let address = URL(string: "https://offline-test-renamed.invalid")!
+        let proof = HomeLocation(address: address, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: address, location: proof))
+        HomesStub.answer { _ in .location(502, "Bad Gateway", nil) }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        _ = await app.checkSavedHome()
+        XCTAssertEqual(app.baseURL, address)
+        let key = LocalStore.server(address)
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        try store.outgoing.enqueue(message("restart"), server: key)
+        await outbox.drain(api: app.client)
+        XCTAssertEqual(outbox.work(key, id: "restart")?.state, .waiting)
+        XCTAssertEqual(try store.outgoing.summary(server: key, id: "restart")?.unsettledAttempts, 0)
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.url?.path == "/api/server-link" })
+        clock += 60
+        let recovered = APIClient(baseURL: address, session: api.session)
+        await outbox.drain(api: recovered)
+        await outbox.drain(api: recovered)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["restart"])
+        XCTAssertEqual(outbox.work(key, id: "restart")?.state, .sent)
+    }
+
+    func testConnectAfterUpgradeCarriesTheOldDraftAndWaitingSendOnlyAfterProof() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        UserDefaults.standard.set(server, forKey: "panels.baseURL")
+        store.saveDraft("still here", server: server, id: "chief")
+        try store.outgoing.enqueue(message("legacy"), server: server)
+        HomesStub.answer { _ in .location(503, #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"#, nil) }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        let pending = await app.checkSavedHome()
+        let question = try XCTUnwrap(pending)
+        XCTAssertEqual(app.baseURL, api.baseURL)
+        HomesStub.answer { _ in .json(#"{"server_id":"other","move_number":2,"state":"active"}"#) }
+        let rejected = await app.changeHome(to: question.destination, move: question)
+        XCTAssertEqual(rejected, .kept(.unreachable))
+        XCTAssertNil(SettingsServerAddress.selection()?.location)
+        HomesStub.answer { _ in .json(#"{"server_id":"fern","move_number":2,"state":"active"}"#) }
+        let accepted = await app.changeHome(to: question.destination, move: question)
+        XCTAssertEqual(accepted, .changed)
+        let key = LocalStore.server(question.destination)
+        XCTAssertEqual(store.draft(server: key, id: "chief"), "still here")
+        XCTAssertEqual(try store.outgoing.work(server: key, id: "legacy")?.state, .waiting)
+        let another = HomeLocation(address: URL(string: "https://another.invalid")!, id: "other", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: another.address, location: another))
+        XCTAssertEqual(LocalStore.server(question.destination), server, "Background photo preparation keeps its original key")
+    }
+
     func testScanAfterRenameSendsTheWaitingMessageOnce() async throws {
         let old = api.baseURL
         let renamed = URL(string: "https://offline-test-renamed.invalid")!

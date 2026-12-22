@@ -57,9 +57,9 @@ enum ConnectionWindowLevel {
 
     /// Changes the home after Connect. The person sees the wait when it is long, and why the
     /// home did not change.
-    static func change(_ store: AppStore, to home: URL) async {
+    static func change(_ store: AppStore, to home: URL, move: AppStore.MoveQuestion? = nil) async {
         let current = store.baseURL
-        let change = Task { await store.changeHome(to: home) }
+        let change = Task { await store.changeHome(to: home, move: move) }
         let wait = QuestionAlert(title: "Connecting to \(HomeCheck.name(home))", message: nil, preferredStyle: .alert)
         wait.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in change.cancel() })
         let slow = Task {

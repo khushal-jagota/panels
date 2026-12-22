@@ -453,13 +453,13 @@ final class HomesStub: URLProtocol, @unchecked Sendable {
     static func answer(_ answer: @escaping @Sendable (URLRequest) -> Answer) { state.withLock { $0.answer = answer } }
     static func held(_ method: String) -> Int { state.withLock { $0.held.count { $0.stub.request.httpMethod == method } } }
     /// Sends the held answers of one method.
-    static func release(_ method: String) {
+    static func release(_ method: String, header: String? = nil) {
         let ready = state.withLock { state in
             let ready = state.held.filter { $0.stub.request.httpMethod == method }
             state.held.removeAll { $0.stub.request.httpMethod == method }
             return ready
         }
-        for answer in ready { answer.stub.send(200, answer.body) }
+        for answer in ready { answer.stub.send(200, answer.body, header: header) }
     }
     static func session() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
@@ -502,6 +502,78 @@ private actor Replies {
 }
 
 extension HomeChangeTests {
+    func testSavedHomeOpensBeforeTheCheckAndRejectsAForeignAnswer() async throws {
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 2))
+        try SettingsServerAddress.select(saved)
+        let foreign = #"{"server_id":"oak","move_number":3,"state":"active"}"#
+        HomesStub.answer { _ in .held(foreign) }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: session))
+        let check = Task { await app.checkSavedHome() }
+        for _ in 0..<200 where HomesStub.held("GET") == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(HomesStub.held("GET"), 1)
+        XCTAssertEqual(app.baseURL, old)
+        HomesStub.release("GET")
+        _ = await check.value
+        HomesStub.answer { _ in .json(foreign) }
+        let api = app.client
+        for method in ["GET", "POST"] {
+            var request = try api.request(api.url("/api/devices"))
+            request.httpMethod = method
+            let response = try? await api.data(for: request)
+            XCTAssertNil(response)
+        }
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.url?.path == "/api/server-link" && HomesStub.deviceID($0) == nil })
+        XCTAssertEqual(app.baseURL, old)
+        XCTAssertEqual(SettingsServerAddress.selection(), saved)
+    }
+
+    func testAllSixUpgradeReadsAcceptTheFirstIdentity() async throws {
+        let proof = #"{"state":"active","server_id":"fern","move_number":0}"#
+        HomesStub.answer { _ in .held("answer") }
+        let api = APIClient(baseURL: old, session: session)
+        let request = try api.request(api.url("/api/devices"))
+        let reads = (0..<6).map { _ in Task { try await api.data(for: request).0 } }
+        for _ in 0..<400 where HomesStub.held("GET") < 6 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(HomesStub.held("GET"), 6)
+        HomesStub.release("GET", header: Data(proof.utf8).base64EncodedString())
+        for read in reads {
+            let data = try await read.value
+            XCTAssertEqual(data, Data("answer".utf8))
+        }
+        XCTAssertEqual(SettingsServerAddress.selection()?.location?.id, "fern")
+    }
+
+    func testReadProxyFailuresStayConnectionFailures() async throws {
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 2))
+        try SettingsServerAddress.select(saved)
+        let api = APIClient(baseURL: old, session: session)
+        for status in [502, 503, 504] {
+            HomesStub.answer { request in
+                if request.url?.path == "/api/server-link" {
+                    return .json(#"{"state":"active","server_id":"fern","move_number":2}"#)
+                }
+                return .location(status, "proxy", nil)
+            }
+            let (_, response) = try await api.data(for: api.request(api.url("/api/devices")), navigation: true)
+            XCTAssertTrue(try XCTUnwrap(response as? HTTPURLResponse).homeDidNotAnswer)
+        }
+    }
+
+    func testDebugHTTPHomeNeverAcquiresAnHTTPSMoveProof() async throws {
+        let address = URL(string: "http://127.0.0.1:18228")!
+        let proof = Data(#"{"state":"active","server_id":"fixture","move_number":0}"#.utf8).base64EncodedString()
+        HomesStub.answer { _ in .location(200, "{}", proof) }
+        let app = AppStore(baseURL: old, session: session)
+        let result = await app.changeHome(to: address)
+        XCTAssertEqual(result, .changed)
+        XCTAssertNil(SettingsServerAddress.selection()?.location)
+        var request = try app.client.request(app.client.url("/api/devices"))
+        request.httpMethod = "POST"
+        _ = try await app.client.data(for: request)
+        XCTAssertEqual(HomesStub.requests.last?.httpMethod, "POST")
+        XCTAssertNil(SettingsServerAddress.selection()?.location)
+    }
+
     func testClosedPhoneFollowsOnceAndAStaleOrForeignProofCannotSwitchIt() async throws {
         let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
         try SettingsServerAddress.select(saved)
@@ -511,8 +583,9 @@ extension HomeChangeTests {
             }
             return .json(#"{"state":"active","server_id":"fern","move_number":1}"#)
         }
-        let found = try await SettingsServerAddress.resolve(saved, session: session)
-        XCTAssertEqual(found, new)
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: session))
+        _ = await app.checkSavedHome()
+        XCTAssertEqual(app.baseURL, new)
         let current = try XCTUnwrap(SettingsServerAddress.selection())
         XCTAssertEqual(current.location?.number, 1)
         XCTAssertThrowsError(try SettingsServerAddress.confirm(HomeLocation(address: old, id: "fern", number: 2), replacing: saved))

@@ -37,30 +37,7 @@ import SwiftUI
 
     let notifications = NotificationController.shared
     // An erase that a kill interrupted finishes before anything reaches a home.
-    var store: AppStore?
-    var opening = !DeviceErase.pending && AppStore.configuredBaseURL != nil
-
-    func openSavedHome() async {
-        guard opening, let url = AppStore.configuredBaseURL else { return }
-        var address = url
-        if let saved = SettingsServerAddress.selection(), saved.address == url, saved.location != nil {
-            do { address = try await SettingsServerAddress.resolve(saved) }
-            catch is CancellationError {
-                guard !Task.isCancelled, let selected = SettingsServerAddress.saved() else { return }
-                address = selected
-            }
-            catch let error as URLError where ServerConnectionFailure(error) != nil {
-                // Offline display belongs to the saved home. Writes still require a fresh proof.
-            } catch {
-                // A different home at this address must never see the previous home's display.
-                opening = false
-                return
-            }
-        }
-        guard !Task.isCancelled, entry.removal == nil else { return }
-        store = AppStore(baseURL: address)
-        opening = false
-    }
+    var store = DeviceErase.pending ? nil : AppStore.openSavedHome()
     /// The first connection, the open home, or the removed screen.
     let entry = AppEntry(home: AppStore.configuredBaseURL, erasePending: DeviceErase.pending, effects: .init(
         saved: { SettingsServerAddress.saved() },
@@ -120,22 +97,15 @@ private struct OpenedAppView: View {
             }
             // An erase that a kill interrupted runs again before anything else.
             .task { if entry.removal == .erasing { await entry.erase() } }
-            .task { await app.openSavedHome() }
-            .task(id: store?.baseURL) {
-                // An upgrade has no saved identity. Keep its offline display and never follow a hint alone.
-                guard let saved = SettingsServerAddress.selection(), saved.location == nil,
-                      saved.address == store?.baseURL, saved.address.scheme == "https",
-                      let answer = try? await HomeLocation.ask(saved.address),
-                      !Task.isCancelled, saved == SettingsServerAddress.selection() else { return }
-                switch answer {
-                case .active(let proof): try? SettingsServerAddress.confirm(proof, replacing: saved)
-                case .moved(_, let next): opened(next)
+            .task {
+                guard let store, let move = await store.checkSavedHome() else { return }
+                _ = ConnectQuestion.ask(home: move.destination, replacing: store.baseURL) {
+                    guard entry.acceptsLinks else { return }
+                    Task { await ConnectQuestion.change(store, to: move.destination, move: move) }
                 }
             }
-            .onOpenURL { url in
-                if app.opening { app.heldLink = url } else { followLink(url) }
-            }
-            .onChange(of: app.opening ? nil : app.heldLink, initial: true) { _, url in
+            .onOpenURL(perform: followLink)
+            .onChange(of: app.heldLink, initial: true) { _, url in
                 guard let url else { return }
                 app.heldLink = nil
                 followLink(url)
@@ -169,8 +139,6 @@ private struct OpenedAppView: View {
     @ViewBuilder private var home: some View {
         if let removal = entry.removal {
             DeviceRemovedView(state: removal, tryAgain: { Task { await entry.erase() } }, startAgain: { entry.startAgain() })
-        } else if app.opening {
-            PanelsTheme.surface.ignoresSafeArea()
         } else if let store {
             AppShell().environment(store)
         } else {

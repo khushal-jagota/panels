@@ -386,3 +386,9 @@ the next build. A different identity cannot claim the original key.
 
 If the old address stops answering before the phone learns the new one, type the address or
 scan the Add iPhone code again. A link alone cannot prove a rename.
+
+The app opens the saved home immediately while it checks the address. A missing or foreign
+answer leaves the local display in place. The phone sends no work to a different identity.
+If an older phone receives a move announcement before it has learned the identity, Connect
+keeps the original storage key only after the destination confirms the announced identity
+and a higher move number. A failed identity check uses no send attempt.

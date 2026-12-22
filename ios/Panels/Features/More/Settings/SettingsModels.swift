@@ -160,9 +160,8 @@ enum SettingsServerAddress {
     }
 
     static func storage(_ url: URL, in defaults: UserDefaults = .standard) -> URL {
-        guard let book = book(in: defaults), let proof = book.selected.location,
-              LocalStore.origin(book.selected.address) == LocalStore.origin(url) else { return url }
-        return book.homes[proof.id]?.storage ?? url
+        guard let book = book(in: defaults), let id = book.origins[LocalStore.origin(url)] else { return url }
+        return book.homes[id]?.storage ?? url
     }
 
     static func saved(in defaults: UserDefaults = .standard) -> URL? { selection(in: defaults)?.address }
@@ -186,15 +185,17 @@ enum SettingsServerAddress {
         defaults.set(url.absoluteString, forKey: key)
     }
 
-    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, in defaults: UserDefaults = .standard) throws {
+    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, in defaults: UserDefaults = .standard) throws {
         var next = book(in: defaults) ?? Book(selected: home)
         if let proof = home.location {
             let prior = next.homes[proof.id]
             guard proof.address == home.address, proof.number >= (prior?.proof.number ?? 0) else {
                 throw URLError(.badServerResponse)
             }
-            let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }
-            let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : home.address)
+            let first = originalAddress ?? home.address
+            let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(first) }
+            let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : first)
+            if let originalAddress { next.origins[LocalStore.origin(originalAddress)] = proof.id }
             next.origins[LocalStore.origin(home.address)] = proof.id
             next.homes[proof.id] = .init(storage: storage, proof: proof)
         } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
@@ -223,9 +224,17 @@ enum SettingsServerAddress {
     @MainActor static func confirm(_ proof: HomeLocation, replacing saved: SavedHome,
                                    in defaults: UserDefaults = .standard) throws {
         try Task.checkCancellation()
-        guard selection(in: defaults) == saved else { throw CancellationError() }
         guard saved.location == nil ? saved.address == proof.address : saved.accepts(proof) else {
-            throw URLError(.badServerResponse)
+            throw URLError(.cannotConnectToHost)
+        }
+        let current = selection(in: defaults)
+        if current != saved {
+            // Parallel reads can all have started before the first one learned the identity.
+            guard saved.address == proof.address, let known = current?.location,
+                  known.address == proof.address, known.id == proof.id, known.number >= proof.number else {
+                throw CancellationError()
+            }
+            return
         }
         if saved.location != proof {
             try select(SavedHome(address: proof.address, location: proof), in: defaults)

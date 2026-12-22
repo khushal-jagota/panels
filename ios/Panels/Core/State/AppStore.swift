@@ -178,6 +178,43 @@ import SwiftUI
         return SettingsServerAddress.saved()
     }
 
+    /// Restore local work synchronously. A failed check never replaces it with setup.
+    static func openSavedHome(session: URLSession = .shared) -> AppStore? {
+        configuredBaseURL.map { AppStore(baseURL: $0, session: session) }
+    }
+
+    struct MoveQuestion {
+        let original: SavedHome
+        let announcement: HomeLocation.Answer
+        let destination: URL
+    }
+
+    func checkSavedHome() async -> MoveQuestion? {
+        guard let saved = SettingsServerAddress.selection(), saved.address == baseURL,
+              baseURL.scheme == "https", !NativeBuildGate.requiresUpdate(baseURL) else { return nil }
+        let change = homeChanges
+        let probe = HomeLocation.probeSession(session)
+        do {
+            if let known = saved.location {
+                let proof = try await known.resolve(session: probe)
+                guard change == homeChanges else { return nil }
+                try SettingsServerAddress.confirm(proof, replacing: saved)
+                if proof.address != baseURL { configure(baseURL: proof.address) }
+            } else {
+                let answer = try await HomeLocation.ask(baseURL, session: probe)
+                guard !Task.isCancelled, change == homeChanges, saved == SettingsServerAddress.selection() else { return nil }
+                switch answer {
+                case .active(let proof): try SettingsServerAddress.confirm(proof, replacing: saved)
+                case .moved(let announcement, let destination):
+                    return MoveQuestion(original: saved, announcement: announcement, destination: destination)
+                }
+            }
+        } catch {
+            // Normal connection recovery owns retries and the outage banner.
+        }
+        return nil
+    }
+
     enum HomeChange: Equatable {
         case changed
         /// The new home is not ready, so this iPhone still uses the one it had.
@@ -189,9 +226,23 @@ import SwiftUI
 
     /// The one way to another home, from a scanned code, a link or a typed address. The new home
     /// answers first. Saved work stays on this iPhone, apart for each home.
-    func changeHome(to home: URL) async -> HomeChange {
+    func changeHome(to home: URL, move: MoveQuestion? = nil) async -> HomeChange {
         homeChanges += 1
         let change = homeChanges
+        if let move {
+            guard home == move.destination, move.original.address == baseURL,
+                  move.original == SettingsServerAddress.selection() else { return .dropped }
+            do {
+                let reply = try await HomeLocation.ask(home, session: HomeLocation.probeSession(session))
+                guard case .active(let proof) = reply, proof.id == move.announcement.server_id,
+                      proof.number > move.announcement.move_number else { return .kept(.unreachable) }
+                guard change == homeChanges, !Task.isCancelled,
+                      move.original == SettingsServerAddress.selection() else { return .dropped }
+                try SettingsServerAddress.select(SavedHome(address: home, location: proof), originalAddress: baseURL)
+                configure(baseURL: home)
+                return .changed
+            } catch { return .kept(.unreachable) }
+        }
         // The same address again. A new start of its live updates would wait for the next foreground.
         if home.absoluteString == baseURL.absoluteString { return .changed }
         if LocalStore.origin(home) == LocalStore.origin(baseURL) { return .changed }
