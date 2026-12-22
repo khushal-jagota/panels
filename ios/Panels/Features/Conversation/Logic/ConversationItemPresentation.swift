@@ -248,10 +248,10 @@ enum ConversationItemPresentation {
 
     /// The thread's own lines: a model change, a compaction, an agent-started turn, how a
     /// turn ended.
-    static func statusLine(_ body: ConversationBody, turnDuration: Double?) -> ConversationStatusLine? {
+    static func statusLine(_ body: ConversationBody, turnDuration: Double?, backend: TicketBackend? = nil) -> ConversationStatusLine? {
         switch body.kind {
         case "model_changed":
-            var parts = [body.model ?? "the backend's own model"]
+            var parts = [body.model.flatMap { ModelName.display($0, in: backend) } ?? "the backend's own model"]
             if let effort = body.reasoningEffort, !effort.isEmpty { parts.append(effort.prefix(1).uppercased() + effort.dropFirst()) }
             return .init(mark: .icon(.model), words: "Model changed to " + parts.joined(separator: " · "))
         case "context_compacted": return .init(mark: .icon(.compact), words: "Context compacted")

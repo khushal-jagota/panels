@@ -1,5 +1,9 @@
 import Foundation
 import os
+#if canImport(UIKit)
+import SwiftUI
+import UIKit
+#endif
 import XCTest
 @testable import Panels
 
@@ -169,6 +173,92 @@ import XCTest
         XCTAssertEqual(TicketMachine.unknownActivityText("macos", machineId: "mac", machines: store.machines), "Current activity on Studio is unknown.")
         XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/machines" }.count }, 1)
     }
+
+    // Risk: a sheet that opens during another screen's read finds no list, clears the saved
+    // reasoning level, or a Ticket's list is kept under a machine that it left.
+    func testReadersOfOneMachineShareOneFilledModelList() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture() }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        defer { store.resources.stop() }
+        let readers = (0..<8).map { index in
+            Task { @MainActor in
+                let list = store.modelCatalog(.ticket("t_\(index)"), machineID: "mac")
+                list.acquire(); defer { list.release() }
+                await list.refresh()
+                return list.value != nil
+            }
+        }
+        var seen: [Bool] = []
+        for reader in readers { seen.append(await reader.value) }
+        XCTAssertEqual(seen, Array(repeating: true, count: 8), "Each reader finds the list when its own wait ends")
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/conversation/backends" }.count }, 1)
+        let list = store.modelCatalog(machineID: "mac")
+        XCTAssertEqual(list.key, "/api/conversation/backends?machine_id=mac")
+        XCTAssertEqual(list.entry.revision, "1", "The list and its revision come from one answer")
+        XCTAssertFalse(list.isStale)
+        let home = store.modelCatalog(machineID: nil).key
+        XCTAssertEqual(home, "/api/conversation/backends")
+        XCTAssertEqual(store.modelCatalog(.ticket("t_1"), machineID: "75a49e78-97de-4e28-8dc5-79646761c46f").key, home, "Settings and a chat at home use one list")
+        XCTAssertEqual(store.modelCatalog(.ticket("t 1"), machineID: nil).key, home + "?ticket_id=t%201")
+    }
+
+    // Risk: a name or a sheet that failed offline stays empty until it opens again, a failed
+    // read says that the backend is missing, or a new home shows the last home's models.
+    func testModelListReadsAgainAfterReconnectAndForANewHome() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.pullStreams = true; $0.backendsFailure = .notConnectedToInternet }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        try await until { store.connection == "Following changes" }
+        // A new name each run, so no saved list from an earlier run answers.
+        let machine = UUID().uuidString
+        let list = store.modelCatalog(machineID: machine)
+        list.acquire(); defer { list.release() }
+        await list.refresh()
+        XCTAssertNil(list.value)
+        XCTAssertNotNil(list.failure)
+        XCTAssertNil(ModelListNote.of(loaded: true, failed: list.failure != nil, selected: nil), "Only the error is shown")
+        XCTAssertEqual(ModelListNote.of(loaded: true, failed: false, selected: nil), .unavailable)
+        RefreshProtocol.state.withLock { $0.backendsFailure = nil }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).close()
+        try await until(within: .seconds(5)) { list.value?.backends.first?.choices.first?.name == "refresh.invalid" }
+        XCTAssertNil(list.failure)
+
+        store.configure(baseURL: URL(string: "https://other.refresh.invalid")!)
+        let next = store.modelCatalog(machineID: machine)
+        XCTAssertNil(next.value, "The last home's models are gone")
+        next.acquire(); defer { next.release() }
+        try await until(within: .seconds(5)) { next.value?.backends.first?.choices.first?.name == "other.refresh.invalid" }
+    }
+
+#if canImport(UIKit)
+    // Khushal's rule: a tap on a backend saves nothing. Only the choice of a model saves. The
+    // real sheet is mounted, because its pickers could write to the chat or the server.
+    func testABackendTapInTheModelSheetSavesAndSendsNothing() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture() }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let model = ConversationModel()
+        model.backendKey = "claude"; model.selectedModel = "claude-model"; model.reasoningEffort = "high"
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer { window.isHidden = true; store.resources.stop() }
+        window.rootViewController = UIHostingController(rootView: ConversationModelSheet(model: model, owner: .chief).environment(store))
+        window.makeKeyAndVisible()
+        func segments(_ view: UIView) -> UISegmentedControl? {
+            view as? UISegmentedControl ?? view.subviews.lazy.compactMap { segments($0) }.first
+        }
+        try await until { segments(window)?.numberOfSegments == 2 && segments(window)?.selectedSegmentIndex == 0 }
+        let reads = RefreshProtocol.state.withLock { $0.paths }
+        let picker = try XCTUnwrap(segments(window))
+        picker.selectedSegmentIndex = 1
+        picker.sendActions(for: .valueChanged)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(segments(window)?.selectedSegmentIndex, 1, "The sheet took the tap")
+        window.rootViewController = nil // Closed without Use.
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual([model.backendKey, model.selectedModel, model.reasoningEffort], ["claude", "claude-model", "high"])
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths }, reads, "No request follows the tap")
+    }
+#endif
 
     func testHealthFailureDoesNotCoverSuccessfulOrdinaryReads() async throws {
         RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.healthFailure = .cannotFindHost }
@@ -483,6 +573,7 @@ private struct RefreshFixture {
     var supportsVersions = true
     var failure: URLError.Code?
     var healthFailure: URLError.Code?
+    var backendsFailure: URLError.Code?
     var sections: [String] = []
     var holdCancellationStreams = false
     /// Every events stream sends one snapshot and stays open; streams after the first
@@ -617,6 +708,18 @@ private struct RefreshFixture {
         let body: Any
         switch key {
         case "/api/workers/chief-of-staff/settings": body = ["future_field": "preserved", "employee_id": "chief", "label": "Chief " + revision, "recap": "", "skill": ["name": "chief", "description": "", "markdown_body": ""], "launch_defaults": ["employee_backend": "codex"]] as [String: Any]
+        case "/api/conversation/backends":
+            if let backendsFailure { throw URLError(backendsFailure) }
+            let cards: [[String: Any]] = ["claude", "codex"].map { backend in
+                ["backend_key": backend, "installed": true, "reasoning_effort_options": [], "default_model_id": backend + "-model",
+                 "available_models": [["model_id": backend + "-model", "display_name": url.host!, "enabled": true]]]
+            }
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            let machine = parts.queryItems?.first { $0.name == "machine_id" }?.value
+            guard parts.queryItems?.contains(.init(name: "versioned", value: "true")) == true else {
+                body = ["backends": cards]; break
+            }
+            body = ["epoch": epoch, "key": url.path + (machine.map { "?machine_id=" + $0 } ?? ""), "revision": revision, "body": ["backends": cards]] as [String: Any]
         case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName], ["machine_id": "studio", "name": "Second"]]]
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
@@ -642,7 +745,7 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         config.httpAdditionalHeaders = ["X-Refresh-Fixture": state.withLock { $0.token }]
         return URLSession(configuration: config)
     }
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "refresh.invalid" }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix("refresh.invalid") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     private let stopped = OSAllocatedUnfairLock(initialState: false)
     override func startLoading() {

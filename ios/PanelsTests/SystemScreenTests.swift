@@ -77,6 +77,8 @@ final class SystemScreenTests: XCTestCase {
         let json = currentBackendsJSON.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#)
         let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8))
         XCTAssertTrue(catalog.pickerChoices().isEmpty)
+        let named = DriverCatalog(drivers: [DriverPresentation(machineNamed: true, driverKind: "reasoning", label: "Agent")])
+        XCTAssertEqual(catalog.backends.last?.label(in: named), "Family 4.7", "The machine's name survives a disabled model")
         XCTAssertEqual(ModelName.display("alias", in: catalog.backends.last), "Family 4.7")
         XCTAssertEqual(ModelName.display("plain-model", in: catalog.backends.first), "Plain")
         XCTAssertEqual(ModelName.display("claude-opus-5-6", in: nil), "Claude Opus 5.6")
@@ -84,29 +86,68 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
     }
 
-    @MainActor func testFailedRefreshKeepsSharedMachineCatalog() async throws {
-        let cache = ModelCatalogs()
-        let first = ModelCatalogs.Key(.ticket("first"), machineID: "mac")
-        let second = ModelCatalogs.Key(.ticket("second"), machineID: "mac")
-        let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.utf8))
-        try await cache.load(first) { catalog }
-        try await cache.load(second) { XCTFail("The same machine needs one read"); return catalog }
-        do {
-            try await cache.load(second, refresh: true) { throw URLError(.notConnectedToInternet) }
-            XCTFail("The refresh must report its error")
-        } catch let error as URLError { XCTAssertEqual(error.code, .notConnectedToInternet) }
-        XCTAssertEqual(cache[first]?.backends.first?.id, "plain")
-        XCTAssertNil(cache[.owner(.ticket("first"))])
+    private func cards(_ models: String, efforts: String = #"["low","high"]"#) throws -> [TicketBackend] {
+        let json = #"{"backends":[{"backend_key":"claude","installed":true,"default_model_id":"opus","reasoning_effort_options":EFFORTS,"available_models":[MODELS]}]}"#
+            .replacingOccurrences(of: "EFFORTS", with: efforts).replacingOccurrences(of: "MODELS", with: models)
+        return try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8)).pickerChoices()
+    }
+
+    // Risk: a list that drops the picked level leaves it unselected, but Save still writes it.
+    func testAListChangeDropsAPickedLevelThatIsGone() throws {
+        let opus = #"{"model_id":"opus","enabled":true}"#
+        var picks = ModelChoice()
+        picks.fill(from: ModelChoice(backend: "claude", model: "opus", effort: "low"), in: try cards(opus))
+        picks.effort = "high"
+        picks.fill(from: ModelChoice(backend: "claude", model: "opus", effort: "low"), in: try cards(opus))
+        picks.dropMissingEffort(in: try cards(opus))
+        XCTAssertEqual(picks.effort, "high", "A list that still has the level leaves the pick alone")
+        picks.dropMissingEffort(in: [])
+        XCTAssertEqual(picks.effort, "high", "Without a card, nothing is known")
+        picks.dropMissingEffort(in: try cards(opus, efforts: #"["low"]"#))
+        XCTAssertEqual([picks.model, picks.effort], ["opus", ""])
+    }
+
+    // Risk: a machine that was away gives an empty list first. That clears the saved setup, and
+    // the real list does not bring it back.
+    func testAnEmptyListKeepsTheSavedSetupUntilTheCardArrives() throws {
+        let saved = ModelChoice(backend: "claude", model: "sonnet", effort: "high")
+        let sonnet = #"{"model_id":"sonnet","enabled":true}"#
+        for opened in [saved, ModelChoice()] { // Worker setup, then the chat sheet.
+            var picks = opened
+            picks.fill(from: saved, in: try cards(""))
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
+            picks.fill(from: saved, in: try cards(sonnet))
+            XCTAssertEqual([picks.backend, picks.model, picks.effort], ["claude", "sonnet", "high"])
+        }
+        var late = saved
+        late.fill(from: saved, in: try cards(#"{"model_id":"opus","enabled":true}"#, efforts: "[]"))
+        XCTAssertEqual([late.model, late.effort], ["", ""], "The list has the card but not the saved model")
+        late.fill(from: saved, in: try cards(sonnet))
+        XCTAssertEqual([late.model, late.effort], ["sonnet", "high"])
+        // The User taps away while the card is missing, comes back to it and picks another model.
+        let both = try cards(sonnet + #",{"model_id":"opus","enabled":true}"#)
+        var tapped = saved
+        tapped.fill(from: saved, in: [])
+        tapped.selectBackend("codex", in: [])
+        tapped.selectBackend("claude", in: both)
+        tapped.model = "opus"
+        tapped.fill(from: saved, in: both)
+        XCTAssertEqual([tapped.backend, tapped.model], ["claude", "opus"], "A later list leaves the pick alone")
     }
 
     // New boundary: model catalogues must follow the Ticket, never the phone or VPS.
-    func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
+    @MainActor func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
-        let remote = try await client.conversationBackends(owner: .ticket("t_mac"))
-        let local = try await client.conversationBackends(owner: .chief)
+        let resources = ResourceOwner(api: client)
+        let remote = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: nil))
+        let local = try await resources.read(ModelResources.catalog(.chief, machineID: nil))
         XCTAssertEqual(remote.backends.first?.defaultModelId, "mac-model")
+        do {
+            _ = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: "mac-1"))
+            XCTFail("An old home's own list must not stand for another machine")
+        } catch { XCTAssertEqual(error.localizedDescription, "Update the home to list this machine's models.") }
         XCTAssertEqual(local.backends.first?.defaultModelId, "vps-model")
         // Risk: the new card fields break decoding, a backend with no effort shows one, or
         // the phone's own guess beats the server's model name. The remote card is the old shape.

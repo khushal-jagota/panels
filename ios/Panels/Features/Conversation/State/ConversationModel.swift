@@ -39,7 +39,7 @@ import UniformTypeIdentifiers
         }
     }
     private var persistenceAPI: APIClient?
-    private var persistenceOwner: ConversationOwner?
+    private(set) var persistenceOwner: ConversationOwner?
     private var restoring = false
     private var customDraftID: String?
     private var recoversConversationIDFromOutbox = true
@@ -819,6 +819,12 @@ import UniformTypeIdentifiers
     // that names a different model until a new turn, so only a real change is sent.
     private var runningModel: String?
     private var runningEffort: String?
+    /// The model sheet's Use button. A pick of what already runs keeps the saved ID, or no ID.
+    func choose(_ choice: ModelChoice, on card: TicketBackend) {
+        if card.id != backendKey || !card.keeps(selectedModel, picked: choice.model) { selectedModel = choice.model }
+        backendKey = card.id
+        reasoningEffort = choice.effort.isEmpty ? nil : choice.effort
+    }
     private func configureIntent(_ message: inout ConversationSend) {
         message.mode = deliveryMode
         message.backendKey = conversationID == nil ? backendKey : nil

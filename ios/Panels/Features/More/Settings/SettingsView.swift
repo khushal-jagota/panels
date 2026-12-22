@@ -3,8 +3,9 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage(PanelsAppearance.key) private var appearance = PanelsAppearance.system
     @Environment(AppStore.self) private var store
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(machineID: nil) }
     private func backend(_ configuration: EmployeeConfiguration) -> TicketBackend? {
-        store.modelCatalogs[.owner(.chief)]?.backends.first { $0.id == configuration.employeeBackend }
+        catalog.value?.backends.first { $0.id == configuration.employeeBackend }
     }
 
     private var section: String { store.settingsTab }
@@ -56,9 +57,7 @@ struct SettingsView: View {
             }.listRowBackground(PanelsTheme.raised)
         }
         .panelsNavigationTitle("Settings").panelsScreen()
-        .task(id: section == "Config" ? store.baseURL : nil) {
-            if section == "Config" { try? await store.loadCatalog(.owner(.chief), owner: .chief) }
-        }
+        .resourceDemand(catalog, active: section == "Config")
         .resourceDemand(workerResource, active: section == "Config")
         .resourceDemand(skillResource, active: section == "Config")
         .resourceDemand(dangerousModeResource, active: section == "Config")
