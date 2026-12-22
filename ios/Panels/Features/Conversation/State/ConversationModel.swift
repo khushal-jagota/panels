@@ -457,8 +457,10 @@ import UniformTypeIdentifiers
         }
         let text = message.content.compactMap(\.text).joined(separator: "\n")
         if !text.isEmpty { draft = draft.isEmpty ? text : draft + "\n" + text }
+        // The composer can hold a file of this message already, and the home refuses one upload twice.
+        let held = Set(attachments.compactMap { $0.savedFile?.id })
         attachments += message.content.filter { piece in
-            piece.piece != "text" && (piece.savedFile?.isOnPhone ?? true)
+            piece.piece != "text" && (piece.savedFile.map { $0.isOnPhone && !held.contains($0.id) } ?? true)
         }
         removeFailed(id)
     }

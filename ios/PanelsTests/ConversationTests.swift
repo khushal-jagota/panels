@@ -167,13 +167,15 @@ struct StubUploads {
         let photo = ConversationSend.Piece(piece: "image", data: "YQ==", mediaType: "image/png", fileName: "photo.png")
         let gone = ConversationSend.Piece(piece: "local_video",
             savedFile: SavedFile(id: "gone", fileName: "gone.mov", filePath: UUID().uuidString + "-gone.mov", byteCount: 1))
+        let both = try FileAttachments.piece(Data("a".utf8), type: .plainText, fileName: "both.txt", in: LocalStore.directory)
+        defer { try? FileManager.default.removeItem(at: both.savedFile!.fileURL) }
         func failed(_ id: String, _ content: [ConversationSend.Piece]) throws {
             let work = PendingWork(id: id, created: .now, kind: .message, owner: .ticket("ticket"),
                 message: ConversationSend(conversationId: "conversation", content: content, senderMessageId: id, sentAtUnixMilliseconds: 1))
             try LocalStore.shared.outgoing.enqueue(work, server: server)
             try LocalStore.shared.outgoing.settle(server: server, id: id, state: .failed, note: Outbox.missingFileNote)
         }
-        try failed("edit-me", [.init(text: "Words to keep"), photo, gone])
+        try failed("edit-me", [.init(text: "Words to keep"), photo, gone, both])
         try failed("remove-me", [.init(text: "Drop this")])
         // Its send went out and never settled, so the server may hold it: no Edit.
         let held = PendingWork(id: "maybe-held", created: .now, kind: .message, owner: .ticket("ticket"),
@@ -184,6 +186,7 @@ struct StubUploads {
         let model = ConversationModel()
         model.restore(owner: .ticket("ticket"), api: api)
         model.draft = "Already typed"
+        model.attachments = [both]
         let row = try XCTUnwrap(model.outgoing.first { $0.id == "edit-me" })
         XCTAssertTrue(row.savedFailure)
         XCTAssertFalse(row.retryable, "Try Again cannot upload a video whose file is gone")
@@ -194,7 +197,7 @@ struct StubUploads {
 
         model.editFailed("edit-me")
         XCTAssertEqual(model.draft, "Already typed\nWords to keep")
-        XCTAssertEqual(model.attachments, [photo])
+        XCTAssertEqual(model.attachments, [both, photo], "The home refuses a message that names one file twice")
         XCTAssertNil(Outbox.shared.work(server, id: "edit-me"))
 
         model.removeFailed("remove-me")

@@ -156,6 +156,7 @@ import XCTest
         guard case .failed(let unchecked) = guarded.phase else { return XCTFail("A lost check must show a failure") }
         XCTAssertEqual(unchecked, "Not sent. Your home could not be reached.")
         XCTAssertEqual(ShareRequestStub.sends.count, sends)
+        ShareRequestStub.loseCheck = false
 
         // A lost upload never carried the message.
         defer { ShareFiles.clear() }
