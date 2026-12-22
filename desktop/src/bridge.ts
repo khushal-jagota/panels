@@ -250,10 +250,10 @@ export interface PanelsBridge {
   onServerSetup?(listener: (view: ServerSetupView) => void): () => void;
   /**
    * Setup only: the line that the person runs on the server instead, or null when it cannot work
-   * now. `findNewServer` then finds the home that came after this call. Bridge version 8.
+   * now. `findNewServer` then finds the home that came after this call, without those in `notMine`. Bridge version 8.
    */
   serverSetupCommand?(): Promise<string | null>;
-  findNewServer?(): Promise<NewServerSearch>;
+  findNewServer?(notMine?: string[]): Promise<NewServerSearch>;
 }
 
 /** The page that every iPhone connect link opens. The same address as in web/src/lib/iphone/connectLink.ts. */

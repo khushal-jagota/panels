@@ -808,9 +808,9 @@ function answerBridgeCalls(): void {
     await newServer.begin(command, mac.devices);
     return command;
   });
-  ipcMain.handle(bridgeChannel('findNewServer'), (event) => {
+  ipcMain.handle(bridgeChannel('findNewServer'), (event, notMine: string[] | undefined) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can look for a new server.');
-    return newServer.look();
+    return newServer.look(notMine);
   });
   // A page of the home can only show the question. The answer comes from the setup page, so no
   // workspace page, and no artifact in it, installs anything on this Mac.

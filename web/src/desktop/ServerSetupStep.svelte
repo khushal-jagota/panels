@@ -149,8 +149,8 @@
     lookTimer = setTimeout(() => { copied = false; forgetPassword(); page = "waiting"; void look(++search); }, COPIED_MS);
   }
   /** Connect by itself only to the one home that is certainly new. */
-  async function look(own: number): Promise<void> {
-    const answer = await desktopBridge().findNewServer!().catch(() => null);
+  async function look(own: number, notMine: string[] = []): Promise<void> {
+    const answer = await desktopBridge().findNewServer!(notMine).catch(() => null);
     if (gone || own !== search) return;
     if (answer?.homes.length) {
       if (answer.certain && await connect(answer.homes[0]!.address)) return;
@@ -159,6 +159,8 @@
       page = "choose";
     } else lookTimer = setTimeout(() => void look(own), LOOK_AGAIN_MS);
   }
+  /** An older home can wake up before the new one is ready. */
+  function noneIsMine(): void { page = "waiting"; void look(++search, found.map(home => home.address)); }
   function stopWaiting(): void { search += 1; clearTimeout(lookTimer); problem = ""; page = "form"; terminal = true; }
 
   const step = $derived(view?.step ?? null);
@@ -211,7 +213,7 @@
     {#snippet buttons()}{@render back()}{/snippet}
   </OfficeStep>
 {:else if page === "choose"}
-  <FindHomeStep {found} bind:connecting onback={stopWaiting} {oncancel} />
+  <FindHomeStep {found} bind:connecting onback={noneIsMine} {oncancel} />
 {:else}
   <OfficeStep name="server" title="Put Regular Staff on your server." lead="Your provider gave you its address and password." onback={busy ? undefined : onback}>
     <form id="server-form" onsubmit={submit}>

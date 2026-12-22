@@ -15,7 +15,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
-import { findMacRelease, PACKAGE_LIMITS, REPOSITORY_API, type MacPackage, type MacRelease } from './release';
+import { findMacRelease, installationFile, macReleaseAtFixedAddress, PACKAGE_LIMITS, REPOSITORY_API, type MacPackage, type MacRelease } from './release';
 
 const DEFAULT_ROOT = join(homedir(), 'Library/Application Support/PanelsHome');
 const DEFAULT_SERVICE = 'com.panels.home';
@@ -49,6 +49,16 @@ export function installFolderPathTooLong(root: string): string | null {
   const socket = join(root, 'data/executor-link/server.sock');
   if (Buffer.byteLength(socket) < SOCKET_PATH_BYTES) return null;
   return `The install folder's path is too long for macOS: ${root}. Regular Staff needs a shorter path, such as a macOS account with a shorter name.`;
+}
+
+/** GitHub gave no answer or refused. It did not give wrong content. */
+class NotGiven extends Error {}
+
+async function orNull<T>(answer: Promise<T>): Promise<T | null> {
+  try { return await answer; } catch (error) {
+    if (error instanceof NotGiven) return null;
+    throw error;
+  }
 }
 
 interface UnpackedRelease {
@@ -238,12 +248,18 @@ export class ThisMacSetup {
   private async withRelease<T>(wanted: MacPackage, revision: string | undefined, use: (unpacked: UnpackedRelease) => Promise<T>): Promise<T> {
     const { signal } = this.abort;
     const limits = PACKAGE_LIMITS[wanted];
-    const release = await findMacRelease((path, accept) => this.readJson(path, signal, accept), wanted, revision);
+    // The fixed address first. The list, with all its checks, when GitHub gives nothing there.
+    let release = macReleaseAtFixedAddress(await orNull(this.readText(installationFile(revision), signal)), wanted, revision);
+    let response = release && await orNull(this.get(release.address, 'application/octet-stream', signal));
+    if (!release || !response) {
+      release = await findMacRelease((path, accept) => this.readJson(path, signal, accept), wanted, revision);
+      response = await this.get(release.address, 'application/octet-stream', signal);
+    }
     // Node resolves its entry module. Keep the path in its resolved form, as the script does.
     const work = await realpath(await mkdtemp(join(tmpdir(), 'panels-this-mac-')));
     try {
       const zip = join(work, 'release.zip');
-      await this.download(release, zip, limits.packed, signal);
+      await this.download(release, response, zip, limits.packed, signal);
       this.set({ step: 'unpack' });
       const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), limits.packed, signal);
       await checkDigest(archive, release.archiveSha256, signal);
@@ -261,20 +277,23 @@ export class ThisMacSetup {
     }
   }
 
-  /** GitHub's public API, with every redirect kept on HTTPS. */
+  /** One public GitHub address, with every redirect kept on HTTPS. */
   private async get(url: string, accept: string, signal: AbortSignal): Promise<Response> {
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
       const response = await this.host.fetch(url, {
         headers: { Accept: accept, 'User-Agent': 'panels-install' },
         redirect: 'manual',
         signal,
+      }).catch((error: unknown) => {
+        signal.throwIfAborted();
+        throw new NotGiven(error instanceof Error ? error.message : String(error), { cause: error });
       });
       const location = response.headers.get('location');
       if (response.status < 300 || response.status >= 400 || !location) {
         // GitHub answers 403 or 429 when one internet address asks too often in an hour.
         if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0'))
-          throw new Error('GitHub stopped the download, because this network asked too often. Try again in an hour.');
-        if (!response.ok) throw new Error(`GitHub refused the public release request (${response.status}).`);
+          throw new NotGiven('GitHub stopped the download, because this network asked too often. Try again in an hour.');
+        if (!response.ok) throw new NotGiven(`GitHub refused the public release request (${response.status}).`);
         return response;
       }
       url = new URL(location, url).href;
@@ -287,8 +306,15 @@ export class ThisMacSetup {
     return (await this.get(`${REPOSITORY_API}/${path}`, accept, signal)).json();
   }
 
-  private async download(release: MacRelease, destination: string, limit: number, signal: AbortSignal): Promise<void> {
-    const response = await this.get(`${REPOSITORY_API}/releases/assets/${release.assetId}`, 'application/octet-stream', signal);
+  private async readText(address: string, signal: AbortSignal): Promise<string> {
+    const response = await this.get(address, 'application/octet-stream', signal);
+    return response.text().catch((error: unknown) => {
+      signal.throwIfAborted();
+      throw new NotGiven('GitHub did not send the whole file.', { cause: error });
+    });
+  }
+
+  private async download(release: MacRelease, response: Response, destination: string, limit: number, signal: AbortSignal): Promise<void> {
     if (!response.body) throw new Error('GitHub sent no release download.');
     const length = Number(response.headers.get('content-length'));
     this.set({ size: release.size ?? (length > 0 ? length : null), downloaded: 0 });

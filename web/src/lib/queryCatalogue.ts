@@ -10,6 +10,7 @@ import { backendQuery } from "./conversation/backendQuery";
 import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
+import type { WorkspaceTicket } from "./ticketWorkspace/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
 import type {
   ChiefPageSettings,
@@ -139,8 +140,16 @@ export const queries = {
       `/api/artifact-catalog/${kind}/${encodeURIComponent(id)}?count=files`),
     meta: { resourceBody: true, followsChangeStream: false }
   }),
+  // The one entry for a Ticket. It names the long text that it holds, so a change of anything
+  // else sends no text.
   workspaceTicket: (ticketId: string) =>
-    versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceTicket>(["ticket", ticketId, "workspace"], `/api/tickets/${encodeURIComponent(ticketId)}/workspace`),
+    resourceQuery<WorkspaceTicket>(["ticket", ticketId, "workspace"], `/api/tickets/${encodeURIComponent(ticketId)}/workspace`, true, {
+      name: (body) => "text_sha256" in body ? body.text_sha256 : undefined,
+      restore: (body, held) => "text_unchanged" in body && "text_sha256" in body && "text_sha256" in held
+        ? { ...body, field_values: held.field_values,
+          pending_proposal: body.pending_proposal && held.pending_proposal
+            && { ...body.pending_proposal, body: held.pending_proposal.body, card: held.pending_proposal.card } } : body
+    }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
   // What a conversation started right now would run on, for each owner that starts one.
