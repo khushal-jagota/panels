@@ -64,6 +64,10 @@ enum CrewLayout {
         let edge: CGFloat = placement.stacked ? 90 : (placement.narrow ? 94 : 112)
         let room = max(0, placement.width - edge - 14)
         let free: CGFloat = placement.stacked ? 34 : (placement.height - placement.nameHeight) / 2
+        // Never touch the name: if not even one 14 pt row fits below it, show no crew.
+        if !placement.stacked && free < 14 {
+            return CrewPlaces(places: [], clip: clip)
+        }
         let chosenRows = CrewConfig.rows.first { free >= $0.free }?.rows ?? CrewConfig.rows.last!.rows
 
         var result: [CrewPlace] = []

@@ -9,6 +9,8 @@ struct ManagerCrewView: View {
     let tickets: [String]?
     let placement: CrewPlacement
     let clock: SidebarCrewClock
+    /// True while scrolling or while the sidebar is opening, so arriving crews show at once.
+    let suppressMotion: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
@@ -38,9 +40,8 @@ struct ManagerCrewView: View {
                         dark: dark,
                         scale: displayScale,
                         present: present,
-                        reduceMotion: reduceMotion,
-                        nodToken: (clock.activeNod?.cardId == cardId && clock.activeNod?.seat == index)
-                            ? (clock.activeNod?.token ?? 0) : 0
+                        reduceMotion: reduceMotion || suppressMotion,
+                        nodState: clock.nodState(cardId: cardId, seat: index)
                     )
                     .zIndex(Double(place.depth))
                     .offset(x: place.left, y: -place.bottom)
@@ -58,7 +59,7 @@ struct ManagerCrewView: View {
             applyTickets(tickets, immediate: true)
         }
         .onChange(of: tickets) { _, next in
-            applyTickets(next, immediate: !arrived || reduceMotion)
+            applyTickets(next, immediate: !arrived || reduceMotion || suppressMotion)
         }
         .onDisappear {
             staggerTask?.cancel()
@@ -112,7 +113,7 @@ private struct CrewFigureView: View {
     let scale: CGFloat
     let present: Bool
     let reduceMotion: Bool
-    let nodToken: Int
+    let nodState: CrewSeatNod
 
     @State private var rendered: CGImage?
     @State private var renderedKey = ""
@@ -144,7 +145,7 @@ private struct CrewFigureView: View {
             }
         }
         .frame(width: size, height: size)
-        .keyframeAnimator(initialValue: NodValues(), trigger: nodToken) { content, value in
+        .keyframeAnimator(initialValue: NodValues(), trigger: nodState.token) { content, value in
             content
                 .offset(y: reduceMotion ? 0 : value.offsetY)
                 .rotationEffect(.degrees(reduceMotion ? 0 : value.rotation))

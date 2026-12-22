@@ -127,6 +127,13 @@ final class WorkingCrewsTests: XCTestCase {
             serial: serial
         )
         XCTAssertEqual(tight.places.first?.size, 14)
+
+        // When less than 14 pt is free below a tall or wrapped name, no crew is shown.
+        let tooTight = CrewLayout.places(
+            for: CrewPlacement(width: 340, height: 96, nameHeight: 72, stacked: false, narrow: false),
+            serial: serial
+        )
+        XCTAssertTrue(tooTight.places.isEmpty)
     }
 
     func testCardAccessibilityValueCombinesSignalAndCrewOrOmitsForOlderHome() {

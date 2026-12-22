@@ -1,29 +1,44 @@
 import Foundation
 import Observation
 
-/// One shared 6-second clock for the whole sidebar. Each beat picks one occupied figure on a
-/// currently visible card to nod once. Stops when the app leaves the active state, when Reduce
-/// Motion is on, or when the sidebar closes.
-@MainActor @Observable final class SidebarCrewClock {
-    struct Nod: Equatable, Sendable {
+/// Per-figure nod trigger. Only the one figure observing this object updates when it nods;
+/// no card or sibling figure redraws.
+@MainActor @Observable final class CrewSeatNod {
+    private(set) var token = 0
+
+    func trigger() {
+        token &+= 1
+    }
+}
+
+/// One shared 6-second clock for the whole sidebar. Each beat triggers one occupied figure on a
+/// currently visible card to nod once without invalidating any card view. Stops when the app
+/// leaves the active state, when Reduce Motion is on, or when the sidebar closes.
+@MainActor final class SidebarCrewClock {
+    private struct SeatKey: Hashable {
         let cardId: String
         let seat: Int
-        let token: Int
     }
 
-    private(set) var activeNod: Nod?
-    @ObservationIgnored private var visibleCards = Set<String>()
-    @ObservationIgnored private var occupiedSeats: [String: [Int]] = [:]
-    @ObservationIgnored private var token = 0
-    @ObservationIgnored private var loop: Task<Void, Never>?
-    @ObservationIgnored private var running = false
+    private var visibleCards = Set<String>()
+    private var occupiedSeats: [String: [Int]] = [:]
+    private var seatNods: [SeatKey: CrewSeatNod] = [:]
+    private var loop: Task<Void, Never>?
+    private var running = false
+
+    func nodState(cardId: String, seat: Int) -> CrewSeatNod {
+        let key = SeatKey(cardId: cardId, seat: seat)
+        if let existing = seatNods[key] { return existing }
+        let created = CrewSeatNod()
+        seatNods[key] = created
+        return created
+    }
 
     func setCardVisible(_ cardId: String, visible: Bool) {
         if visible {
             visibleCards.insert(cardId)
         } else {
             visibleCards.remove(cardId)
-            if activeNod?.cardId == cardId { activeNod = nil }
         }
     }
 
@@ -39,7 +54,7 @@ import Observation
     func removeCard(_ cardId: String) {
         visibleCards.remove(cardId)
         occupiedSeats.removeValue(forKey: cardId)
-        if activeNod?.cardId == cardId { activeNod = nil }
+        seatNods = seatNods.filter { $0.key.cardId != cardId }
     }
 
     func setActive(_ active: Bool) {
@@ -47,10 +62,7 @@ import Observation
         running = active
         loop?.cancel()
         loop = nil
-        if !active {
-            activeNod = nil
-            return
-        }
+        guard active else { return }
         loop = Task { [weak self] in
             do {
                 try await Task.sleep(for: .seconds(CrewConfig.firstBeatDelay))
@@ -68,18 +80,18 @@ import Observation
         setActive(false)
         visibleCards.removeAll()
         occupiedSeats.removeAll()
+        seatNods.removeAll()
     }
 
     private func beat() {
-        var candidates: [(String, Int)] = []
+        var candidates: [SeatKey] = []
         for cardId in visibleCards {
             guard let seats = occupiedSeats[cardId] else { continue }
             for seat in seats {
-                candidates.append((cardId, seat))
+                candidates.append(SeatKey(cardId: cardId, seat: seat))
             }
         }
         guard let pick = candidates.randomElement() else { return }
-        token &+= 1
-        activeNod = Nod(cardId: pick.0, seat: pick.1, token: token)
+        seatNods[pick]?.trigger()
     }
 }

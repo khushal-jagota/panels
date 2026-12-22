@@ -8,6 +8,7 @@ struct SidebarView: View {
     let width: CGFloat
     let current: AppDestination
     let reviewBadge: Int
+    var opening: Bool = false
     let select: (AppDestination) -> Void
     /// Opens the Settings page itself.
     let openSettings: () -> Void
@@ -17,6 +18,7 @@ struct SidebarView: View {
     @Environment(\.scenePhase) private var scenePhase
     private var avatars: ResourceHandle<AvatarsResponse> { store.resources.handle(AvatarResources.all) }
     @State private var crewClock = SidebarCrewClock()
+    @State private var scrolling = false
     /// The card open above the bottom row, one at a time.
     @State private var drawer: SidebarDrawer?
     /// What the box holds: the open card, or the one closing, so it closes with its content.
@@ -45,6 +47,9 @@ struct SidebarView: View {
                 }.padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
             }
             .scrollIndicators(.hidden)
+            .onScrollPhaseChange { _, phase in
+                scrolling = phase != .idle
+            }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY
             } action: { _, below in listBelow = max(0, below) }
@@ -114,7 +119,8 @@ struct SidebarView: View {
         let crewTickets = store.workingCrew(for: target.id)
         return Button { select(destination) } label: { Text(title) }
             .buttonStyle(SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
-                                              signal: signal, crewTickets: crewTickets, crewClock: crewClock))
+                                              signal: signal, crewTickets: crewTickets, crewClock: crewClock,
+                                              suppressCrewMotion: scrolling || opening))
             .accessibilityLabel(title)
             .accessibilityValue(CrewWords.cardAccessibilityValue(spokenSignal: signal?.spokenState,
                                                                  workingCount: crewTickets?.count))
@@ -555,6 +561,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
     let signal: ConversationSignal?
     let crewTickets: [String]?
     let crewClock: SidebarCrewClock
+    let suppressCrewMotion: Bool
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
@@ -639,7 +646,8 @@ private struct SidebarPortraitStyle: ButtonStyle {
                                 narrow: narrow
                             )
                             ManagerCrewView(cardId: cardId, look: look, tickets: crewTickets,
-                                            placement: placement, clock: crewClock)
+                                            placement: placement, clock: crewClock,
+                                            suppressMotion: suppressCrewMotion)
                         }
                     }
             }

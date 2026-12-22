@@ -443,7 +443,8 @@ struct SidebarOverlay: View {
                 .onTapGesture { close() }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Close sidebar")
-            SidebarView(width: width, current: current, reviewBadge: reviewBadge, select: select, openSettings: openSettings)
+            SidebarView(width: width, current: current, reviewBadge: reviewBadge,
+                        opening: presentation.offset < width, select: select, openSettings: openSettings)
                 .frame(width: width)
                 .background(PanelsTheme.Web.ground.ignoresSafeArea())
                 .shadow(color: PanelsTheme.Web.sidebarShadow.opacity(shown), radius: 21, x: 18)
