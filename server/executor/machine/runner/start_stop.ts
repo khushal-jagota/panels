@@ -51,7 +51,6 @@ interface Entry {
   owner: MachineChildOwner;
   retiring: boolean;
   stopped: boolean;
-  started: boolean;
   preparation?: AbortController;
   child: MachineRunningChild | null;
   start: Promise<MachineRunningChild> | undefined;
@@ -88,11 +87,6 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     return [...this.entries.values()].flatMap((entry) =>
       entry.child === null ? [] : [entry.child],
     );
-  }
-  healthy_sources(): readonly ChildReference[] {
-    return [...this.entries.values()]
-      .filter((entry) => entry.started && !entry.retiring)
-      .map((entry) => entry.reference);
   }
   is_retiring(child_id: string): boolean {
     return this.entries.get(child_id)?.retiring ?? false;
@@ -178,7 +172,6 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
       owner,
       retiring: false,
       stopped: false,
-      started: false,
       child: null,
       start: undefined,
       stop: undefined,
@@ -399,7 +392,6 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
             await checkout.catch(() => {});
           }
         }
-        entry.started = true;
       });
       return child;
     } catch (error) {

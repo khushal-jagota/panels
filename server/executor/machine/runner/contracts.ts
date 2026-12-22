@@ -98,7 +98,6 @@ export interface MachineNativeChildrenContract {
   authenticate(child_id: string | null, capability: string | null): MachineRunningChild;
   get(child_id: string): MachineRunningChild | null;
   retained_children(): readonly MachineRunningChild[];
-  healthy_sources(): readonly ChildReference[];
   is_retiring(child_id: string): boolean;
   /** Fence new native work first. The command owner joins its commands/source work separately. */
   begin_retirement(reference: ChildReference): void;

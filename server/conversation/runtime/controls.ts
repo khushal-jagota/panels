@@ -316,7 +316,14 @@ export async function kill(
       });
       background_settled = true;
     }
-    await host.confirm_killed_source(state, restart, origin);
+    try {
+      await host.confirm_killed_source(state, restart, origin);
+    } catch (error) {
+      // The machine still works on this stop, and the next start of the home gets its answer.
+      if (host.shutting_down)
+        throw new DOMException('The home shut down before the stop had its answer.', 'AbortError');
+      throw error;
+    }
     succeeded = true;
   } finally {
     try {

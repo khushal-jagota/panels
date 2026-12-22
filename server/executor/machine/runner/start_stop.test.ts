@@ -328,7 +328,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
     expect(answered).toBe(0);
     expect(failures).toEqual([]);
     expect(owner.admission_stopped).toBe(false);
-    expect(owner.healthy_sources()).toEqual([child('sibling')]);
+    expect(owner.is_retiring('sibling')).toBe(false);
     expect(owner.unkilled_children()).toEqual([
       { ticket_id: 't_one', conversation_id: 'child', reason: 'Permission denied' },
       { ticket_id: '', conversation_id: 'manager', reason: 'Permission denied' },

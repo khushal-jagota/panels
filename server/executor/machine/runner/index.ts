@@ -248,7 +248,8 @@ export class MachineRunner implements MachineRunnerContract {
       const snapshot = await snapshot_cleanup(this.options.native.paths, this.options.cleanup, {
         ...options,
         live_sources: () => [
-          ...this.native_children.healthy_sources(),
+          // This machine code knows the state of its own children, also while it stops one.
+          ...this.native_children.retained_children().map((child) => child.reference),
           ...this.commands
             .records()
             .filter(

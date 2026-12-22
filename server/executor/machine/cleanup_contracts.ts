@@ -47,6 +47,6 @@ export interface ExecutorCleanupSnapshot {
 export interface CleanupSnapshotOptions {
   readonly ticket_id?: string;
   readonly revoke_pending?: boolean;
-  /** The children that work or start now. Read at each record, because one can start meanwhile. */
+  /** The children of this machine code. Read at each record, because one can start meanwhile. */
   readonly live_sources?: () => readonly ChildReference[];
 }
