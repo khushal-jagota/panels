@@ -37,6 +37,7 @@
   import type { PendingConversationImage } from "../lib/conversation/pendingImages";
   import {
     createVoiceCapture,
+    joinSpokenWords,
     voiceCaptureAvailable,
     voiceCaptureSupported,
     type VoiceCapture,
@@ -138,8 +139,7 @@
   function landRevisionTranscript(transcript: string): void {
     if (transcript === "" || !cardDetail?.pending_proposal) return;
     const note = proposalNote(ticketId, cardDetail.pending_proposal);
-    const settled = note.text.trim();
-    note.text = settled === "" ? transcript : `${settled}\n\n${transcript}`;
+    note.text = joinSpokenWords(note.text, transcript);
   }
 
   onMount(() => {

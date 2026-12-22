@@ -68,7 +68,8 @@ export function createVoiceRoutes(options: {
           if (error === time_ended.reason)
             throw new HttpError(504, 'The transcription took too long. Try again.');
           if (error instanceof VoiceTranscriptionUnconfigured)
-            throw new HttpError(503, error.message);
+            // 503 also means "try again soon". Without a key, a second try cannot work.
+            throw new HttpError(501, error.message);
           if (error instanceof VoiceTranscriptionFailed) throw new HttpError(502, error.message);
           throw error;
         } finally {

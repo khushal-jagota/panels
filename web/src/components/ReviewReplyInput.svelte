@@ -4,7 +4,7 @@
   import type {PendingAttachment, UploadDestination} from '../lib/conversation/attachmentUploads/contracts';
   import type {PendingConversationFile} from '../lib/conversation/pendingFiles';
   import type {PendingConversationImage} from '../lib/conversation/pendingImages';
-  import {createVoiceCapture,voiceCaptureSupported,type VoiceCapture,type VoiceCaptureState} from '../lib/conversation/voiceCapture';
+  import {createVoiceCapture,joinSpokenWords,voiceCaptureSupported,type VoiceCapture,type VoiceCaptureState} from '../lib/conversation/voiceCapture';
   let {uploads=$bindable([]),uploadDestination,text=$bindable(''),files=$bindable([]),images=$bindable([]),intakeBusy=$bindable(false),voiceActive=$bindable(false),draftKey,attachmentDisabled=false,sendDisabled=false,placeholder='Reply…',label='Reply',sendLabel='Send reply',preserveHeight=false,sending=false,note,onSend,onError}: {
     uploads?:PendingAttachment[];uploadDestination:UploadDestination;text?:string;files?:PendingConversationFile[];images?:PendingConversationImage[];intakeBusy?:boolean;voiceActive?:boolean;draftKey:string;attachmentDisabled?:boolean;sendDisabled?:boolean;placeholder?:string;label?:string;sendLabel?:string;preserveHeight?:boolean;sending?:boolean;note?:string;onSend:()=>Promise<void>|void;onError:(error:unknown)=>void;
   }=$props();
@@ -23,7 +23,7 @@
   $effect(()=>{voiceActive=voiceState.phase!=='idle';});
   onMount(()=>{
     voiceSupported=voiceCaptureSupported();
-    voice=createVoiceCapture({onState:state=>voiceState=state,onTranscript:transcript=>{if(transcript)text=text.trim()?`${text.trim()}\n\n${transcript}`:transcript;}});
+    voice=createVoiceCapture({onState:state=>voiceState=state,onTranscript:transcript=>{if(transcript)text=joinSpokenWords(text,transcript);}});
     return()=>voice?.dispose();
   });
   export function focus(): void { input?.focus(); }

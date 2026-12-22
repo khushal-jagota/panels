@@ -137,7 +137,7 @@ The owner and Chief can mark messages read. Answers and cancellation history fol
 
 `ConversationHttpWriteScope` owns owner-read writes through SQLite BUSY contention without adopting core runtime state. Shutdown seals this scope before new writes can enter. Its actual drain and core cancellation begin before the shared wait. Both must settle before record cleanup. Other semantic errors propagate once. It does not change the record contract or retry provider actions.
 
-Voice transcription currently provides request-shape validation and the exact unconfigured 503 answer. No configured transcription provider is connected; audio/media/base64 processing and provider policy remain with the uploads/service unit. Valid video upload and credential-wire gates also remain with their owners. Backend catalog/admin/sign-in services are outside the seventeen seams above. A stored composer catalog read is separate from backend discovery.
+Voice transcription currently provides request-shape validation and the exact unconfigured 501 answer. No configured transcription provider is connected; audio/media/base64 processing and provider policy remain with the uploads/service unit. Valid video upload and credential-wire gates also remain with their owners. Backend catalog/admin/sign-in services are outside the seventeen seams above. A stored composer catalog read is separate from backend discovery.
 
 The scripted test host can open and continue conversations through these routes.
 
