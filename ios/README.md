@@ -299,7 +299,7 @@ Use one-off Simulator reviews for appearance and visual polish.
 | `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` | Reach Chief and Review through the Sidebar, reply, and follow the conversation route. |
 | `ReviewMessagesTests/testSplitCardsSkipAndReturn` | Act on a Review item and return to skipped work. |
 | `OfflineOperationTests/testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` | Send, approve, send back and mark read through dropped connections and lost replies; each lands once while transient failures stay quiet. Try again resends a refused message once. |
-| `ServerReachabilityTests/testUnreachableServerShowsCoverAndRecovers` | A short loss stays quiet; sustained loss covers an open sheet. Continue offline retains saved work, and recovery clears the cover and sends queued work once. |
+| `ServerReachabilityTests/testConnectionReasonsCoverBannerAndRecover` | A short loss stays quiet. With Tailscale faked off, the cover rises above an open sheet; Continue offline restores it, leaves a banner and survives a background return. The can’t-reach and offline banners leave screens usable, "is back" follows Tell me, and saved work lands once. |
 
 Discover the native tests before a release run. Discovery must find all five
 methods. A selection that executes zero tests fails, even if Xcode returns success.

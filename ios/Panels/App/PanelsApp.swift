@@ -16,7 +16,7 @@ import SwiftUI
         keepsWrites: { $0 ? LocalStore.shared.acceptWrites() : LocalStore.shared.refuseWrites() },
         firstConnection: { FirstConnection(resume: $0) }))
     /// Conversation composers read whether the keyboard is up from their first frame.
-    init() { _ = ConversationKeyboard.shared }
+    init() { _ = ConversationKeyboard.shared; ConnectionTestHooks.start() }
     var body: some Scene {
         WindowGroup {
             Group {
