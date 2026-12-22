@@ -51,9 +51,7 @@
     completeUserInputAnswers,
     declineLosesAnswer,
     filesRefusedNote,
-    followUpUploadDraftKey,
     pendingAnswerAttachments,
-    clearUserInputDraft,
     emptyUserInputDraft,
     finishUserInputDraft,
     recallUserInputDraft,
@@ -211,7 +209,7 @@
     const files = [...Object.values(answerAttachments).flat(), ...Object.values(savedDraft?.attachmentsByQuestion ?? {}).flat(),
       ...savedAnswerFiles(key, conversationId, { requestId: request_id, questions })];
     return declineLosesAnswer(questions, draft, files,
-      { words: savedDraft?.inheritedText, files: recallDraftUploads(followUpUploadDraftKey(key, request_id)) });
+      { words: savedDraft?.inheritedText, files: recallDraftUploads(key) });
   }
   /** Refuses the whole question. The turn runs on: this is not Stop. */
   async function declineQuestion(): Promise<void> {
@@ -230,7 +228,8 @@
       if (fate !== "refused") answered = request.request_id;
       note = sentence(fate, "The backend did not take that decline. Answer the question or open the conversation to stop the turn.", true);
       if (fate === "refused") return;
-      clearUserInputDraft(conversationId, request.request_id);
+      finishUserInputDraft(conversationId, { requestId: request.request_id, questions: request.questions }, {},
+        messageDraftKey({ kind: item.owner_kind, id: item.owner_id }));
       releaseAttachments();
       await withinScreenWait(load());
       resolveIfClosed();

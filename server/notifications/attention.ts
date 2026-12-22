@@ -77,7 +77,7 @@ export function record_attention(
  */
 export function forget_notification_subject(
   sql: TransactionSql,
-  subject_kind: 'ticket' | 'manager' | 'agent',
+  subject_kind: 'ticket' | 'manager',
   subject_id: string,
 ): void {
   for (const table of [
@@ -197,13 +197,10 @@ export function capture_conversation_attention(
     [conversation_id],
   ))
     capture_ticket_attention(sql, row.id, now, attention);
-  for (const row of sql.all<{ agent_key: string; subject_kind: string; subject_id: string }>(
-    `SELECT a.agent_key, CASE WHEN i.id IS NULL THEN 'agent' ELSE 'manager' END subject_kind,
-       COALESCE(i.id,a.agent_key) subject_id FROM agents a
-     LEFT JOIN managers i ON a.agent_key='manager_' || i.id
-     WHERE a.conversation_id=? AND (a.agent_key=? OR i.id IS NOT NULL)
-     ORDER BY subject_kind,subject_id`,
-    [conversation_id, CHIEF_AGENT_KEY],
+  for (const row of sql.all<{ agent_key: string; manager_id: string }>(
+    `SELECT a.agent_key,i.id manager_id FROM agents a
+     JOIN managers i ON a.agent_key='manager_' || i.id WHERE a.conversation_id=? ORDER BY i.id`,
+    [conversation_id],
   )) {
     for (const [kind, active] of agent_attention_flags(
       sql,
@@ -211,7 +208,7 @@ export function capture_conversation_attention(
       conversation_id,
       attention,
     ))
-      record_attention(sql, row.subject_kind, row.subject_id, kind, active, now, true, attention);
+      record_attention(sql, 'manager', row.manager_id, kind, active, now, true, attention);
   }
 }
 export function reconcile_attention(

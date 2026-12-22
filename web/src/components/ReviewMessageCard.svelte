@@ -137,8 +137,8 @@
           {#each messages as message (message.sequence)}<div class="review-message-said" data-review-message-sequence={message.sequence}><MessagePieces content={messageContentOf(message)} {conversationId}/></div>{/each}
         </div>{/if}
         <ReviewSentLine {composer} />
-        <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
-          bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
+        <ReviewReplyInput bind:this={reply} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
+          bind:text={composer.text}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady}
           sendDisabled={!composer.ready || !through}
           sending={composer.sending} note={composer.returnedNote ?? (replyOnly ? composer.heldNote : undefined)} onSend={() => composer.send(through)} onError={problem => composer.error = problem}/>

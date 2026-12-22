@@ -127,19 +127,35 @@ async function ensure_child(
   state: ConversationState,
   reservation: ReservedTurn,
   message: Message,
+  require_session_load: boolean,
 ): Promise<BackendChild> {
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
       'The backend stopped after an earlier failure and was not replaced yet.',
     );
   if (state.child !== null) {
+    const child = state.child;
+    // An adopted child can still be checking its saved session on the machine.
+    if (
+      require_session_load &&
+      state.child_selection?.child !== child &&
+      child.observe_session_load
+    ) {
+      try {
+        await host.native_operation(() => child.observe_session_load!());
+        owned(host, state, reservation);
+      } catch (error) {
+        drop_child(host, state, child);
+        throw error;
+      }
+    }
     if (
       state.interrupted_session &&
       (!state.interrupted_session.process_identity ||
-        state.child.process_session_identity !== state.interrupted_session.process_identity)
+        child.process_session_identity !== state.interrupted_session.process_identity)
     )
       throw new SessionLoadFailed('The previous backend process is still present.');
-    return state.child;
+    return child;
   }
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
@@ -175,12 +191,6 @@ async function ensure_child(
       retained.reference,
     ),
   );
-  // A machine normally accepts a prompt command before the start result arrives.
-  const require_session_load =
-    !resolved.model ||
-    state.interrupted_session !== null ||
-    (state.record.vendor_session_cursor !== null &&
-      instance.capabilities.sessions.requiresVerifiedResume);
   state.preparing_child = child;
   try {
     await host.native_operation(() =>
@@ -366,6 +376,13 @@ export async function deliver_prompt(
   // running child takes the change.
   const entry = host.options.backend_registry.get(state.record.backend_key);
   const planner = entry?.kind === 'live' ? entry.instance : (entry?.driver ?? null);
+  // Wait for the same session checks on a new start and after a home restart.
+  const require_session_load =
+    !requested ||
+    state.interrupted_session !== null ||
+    (state.record.vendor_session_cursor !== null &&
+      planner?.capabilities.sessions.requiresVerifiedResume === true);
+  const prepare_child = () => ensure_child(host, state, reservation, first, require_session_load);
   // A normal refusal settles the queue rows. Preserve them on an unverified reload.
   const hold_on_load_failure = (error: unknown) =>
     queued &&
@@ -374,7 +391,7 @@ export async function deliver_prompt(
       planner?.capabilities.sessions.requiresVerifiedResume);
   let child: BackendChild;
   try {
-    child = await ensure_child(host, state, reservation, first);
+    child = await prepare_child();
   } catch (error) {
     if (state.interrupted_session || hold_on_load_failure(error)) throw error;
     if (!(error instanceof BackendSpawnFailed || error instanceof SessionLoadFailed)) throw error;
@@ -604,7 +621,7 @@ export async function deliver_prompt(
           state.record.conversation_id,
           batch,
         ),
-        () => ensure_child(host, state, reservation, first),
+        prepare_child,
       );
       replacement = child;
       owned(host, state, reservation);

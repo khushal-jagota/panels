@@ -114,7 +114,7 @@ test('the third failed start is the last, and its message stays', async () => {
   expect(h.sent()).toEqual(Array(3).fill(['first_task', 'refused']));
   const shown = h.database.read((sql) =>
     sql.all(
-      "SELECT m.message_id FROM agents a JOIN messages m USING(conversation_id) WHERE a.agent_key='chief_of_staff'",
+      "SELECT m.message_id FROM agents a JOIN messages m USING(conversation_id) WHERE a.agent_key='manager_chief'",
     ),
   );
   expect(shown).toHaveLength(1);
@@ -154,7 +154,7 @@ test.each([
     await h.core.wait_until_quiescent();
     const { conversation_id } = h.database.read((sql) =>
       sql.get<{ conversation_id: string }>(
-        "SELECT conversation_id FROM agents WHERE agent_key='chief_of_staff'",
+        "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
       )!,
     );
     const state = h.core.conversation_state(conversation_id)!;
@@ -212,7 +212,7 @@ test('a Stop ends the task', async () => {
   await vi.waitFor(() => expect(h.sent()).toEqual([['first_task', 'waiting']]));
   const { conversation_id } = h.database.read((sql) =>
     sql.get<{ conversation_id: string }>(
-      "SELECT conversation_id FROM agents WHERE agent_key='chief_of_staff'",
+      "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
     )!,
   );
   await h.core.interrupt(conversation_id, {

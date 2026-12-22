@@ -1,3 +1,4 @@
+import { CHIEF_ID } from './supervisors.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { home_machine_id } from '../machines/home.ts';
@@ -578,7 +579,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     for (const kind of ['chief', 'manager'] as const) {
       const path = kind === 'chief' ? '/chief/page' : '/managers/:item_id/page';
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
-        database.read((sql) => read_page(sql, kind === 'chief' ? null : request.params.item_id!)),
+        database.read((sql) =>
+          read_page(sql, kind === 'chief' ? CHIEF_ID : request.params.item_id!),
+        ),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
         if (request.body instanceof JsonNumber) {
@@ -597,7 +600,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return database.write((tx) =>
           write_page(
             tx,
-            kind === 'chief' ? null : request.params.item_id!,
+            kind === 'chief' ? CHIEF_ID : request.params.item_id!,
             request.body as Record<string, unknown>,
           ),
         );
@@ -609,7 +612,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         database.read((sql) =>
           page_readings_snapshot(
             sql,
-            kind === 'chief' ? null : request.params.item_id!,
+            kind === 'chief' ? CHIEF_ID : request.params.item_id!,
             calendar_now(clock),
             clock instanceof TestClock ? clock.isoformat() : undefined,
             request.server.server,

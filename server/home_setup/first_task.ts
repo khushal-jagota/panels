@@ -9,9 +9,10 @@ import {
 import { stored_catalog } from '../conversation/backend_state.ts';
 import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 import { home_machine_id } from '../machines/home.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { packages_here } from '../packages/data.ts';
-import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
+import { read_chief_settings } from '../worker_settings/service.ts';
 import type { FirstTask } from './contracts.ts';
 import {
   hold_first_task_again,
@@ -148,5 +149,5 @@ const stopped_by_person = (outcome: string | null): boolean =>
 const boss_has_conversation = (sql: ReadSql): boolean =>
   sql.get(
     "SELECT 1 FROM agents a JOIN messages m ON m.conversation_id=a.conversation_id AND m.state='delivered' WHERE a.agent_key=? LIMIT 1",
-    [CHIEF_SETTINGS_KEY],
+    [CHIEF_AGENT_KEY],
   ) !== undefined;

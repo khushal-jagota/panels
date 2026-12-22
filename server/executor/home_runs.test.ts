@@ -1320,7 +1320,7 @@ async function home_with_a_mac(restarted?: { database: Database; clock_skew: num
       away = false;
       await lease();
     },
-    ticket(manager_id: string | null = null) {
+    ticket(manager_id?: string) {
       const ticket = create(f.database, { now: 100, manager_id });
       f.database.write((tx) => {
         tx.run("UPDATE tickets SET locale='external',machine_id=? WHERE id=?", [
@@ -1715,7 +1715,7 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
       const held: string[] = [];
       for (const state of states)
         for (const [ids, holder] of [
-          [alone, null],
+          [alone, undefined],
           [held, manager_id],
         ] as const) {
           const ticket = mac.ticket(holder);
@@ -1740,7 +1740,9 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
       expect(performance.now() - began).toBeLessThan(10_000);
       expect(deleted.deleted_ticket_ids.sort()).toEqual([...held].sort());
       expect(f.database.read((sql) => sql.all('SELECT id FROM tickets'))).toEqual([]);
-      expect(f.database.read((sql) => sql.all('SELECT id FROM managers'))).toEqual([]);
+      expect(f.database.read((sql) => sql.all('SELECT id FROM managers'))).toEqual([
+        { id: 'chief' },
+      ]);
     }
 
     // The Mac is back with a new process, so no old agent runs. None is left open or starts again.

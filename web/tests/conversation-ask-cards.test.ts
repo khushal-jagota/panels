@@ -325,11 +325,15 @@ describe("an own answer written in the composer", () => {
 
   it("keeps attachment-only answers with their question and refuses files for an exact-choice question", async () => {
     // A late reply takes only the answer's own files out of a box that holds the next draft.
-    const { filesNotInAnswer } = await import("../src/lib/conversation/userInput");
+    const { finishUserInputDraft } = await import("../src/lib/conversation/userInput");
+    const { openAttachmentDraft, publishAttachmentDraft } = await import("../src/lib/conversation/attachmentUploads/uploads");
     const upload = (id: number, uploadId?: string) => ({ id, uploadId, fileName: `${id}.png`, byteCount: 1, mediaType: "image/png", destination: { kind: "conversation" as const, id: "c", expected_conversation_id: "c" }, phase: "ready" as const, receivedBytes: 1 });
     const next = [upload(1, "sent"), upload(2, "next"), upload(3)];
-    expect(filesNotInAnswer({ style: { answers: [], attachments: [{ piece: "attachment_upload", upload_id: "sent" }] } }, [], [], next).uploads).toEqual(next.slice(1));
-    expect(filesNotInAnswer({}, [], [], next).uploads).toEqual(next);
+    publishAttachmentDraft("next", next);
+    finishUserInputDraft("c", {requestId: "previous", questions: [single]}, {}, "next");
+    expect(openAttachmentDraft("next")).toEqual(next);
+    finishUserInputDraft("c", {requestId: "previous", questions: [single]}, { style: { answers: [], attachments: [{ piece: "attachment_upload", upload_id: "sent" }] } }, "next");
+    expect(openAttachmentDraft("next")).toEqual(next.slice(1));
     const { completeUserInputAnswers, emptyUserInputDraft, toggleUserInputChoice } = await import("../src/lib/conversation/userInput");
     const file = { piece: "file" as const, data: "bm90ZXM=", file_name: "notes.txt", media_type: "text/plain" };
     const second = { ...single, question_id: "proof" };
@@ -399,7 +403,7 @@ it("restores later-question file references to their own question and refuses a 
   expect(savedFor("nothing-saved")).toEqual([]);
   // A words-only question takes the unsent message's files from that message's own draft. Edit can have
   // restored one after a reload, when an earlier hold of the question knew only the first.
-  const { filesNotInAnswer, withMissingUploads } = await import("../src/lib/conversation/userInput");
+  const { withMissingUploads } = await import("../src/lib/conversation/attachmentUploads/uploads");
   const draftFile = (id: number, name: string) => ({id,fileKey:"key-"+name,fileName:name,byteCount:5,mediaType:"text/plain",destination,phase:"ready" as const,receivedBytes:5,uploadId:"upload-"+name});
   const names = (files: readonly { fileName: string }[]) => files.map((file) => file.fileName);
   const drafted = (...files: ReturnType<typeof draftFile>[]) => { rememberDraftUploads("composer", files); return recallDraftUploads("composer"); };
@@ -415,8 +419,28 @@ it("restores later-question file references to their own question and refuses a 
   const before = [unsent];
   expect(withMissingUploads(before, drafted(unsent))).toBe(before);
   expect(withMissingUploads([], drafted())).toEqual([]);
-  expect(names(filesNotInAnswer({first:{answers:[],attachments:[{piece:"attachment_upload",upload_id:"upload-edited.txt"}]}}, [], [], taken).uploads)).toEqual(["unsent.txt"]);
-  rememberDraftUploads("composer", []);
+  const { openAttachmentDraft, publishAttachmentDraft, removeDraftUploads } = await import("../src/lib/conversation/attachmentUploads/uploads");
+  const { finishUserInputDraft } = await import("../src/lib/conversation/userInput");
+  const firstKey = userInputUploadDraftKey("composer", "conversation-one", request.requestId, "first");
+  const laterKey = userInputUploadDraftKey("composer", "conversation-one", request.requestId, "later");
+  publishAttachmentDraft("composer", taken);
+  publishAttachmentDraft(firstKey, [taken[0]]);
+  publishAttachmentDraft(laterKey, [draftFile(1, "later.txt")]);
+  publishAttachmentDraft("proposal:t:p1", [draftFile(1, "one.txt")]);
+  publishAttachmentDraft("proposal:t:p2", [draftFile(1, "two.txt")]);
+  expect(names(openAttachmentDraft(laterKey))).toEqual(["later.txt"]);
+  finishUserInputDraft("conversation-one", request, {first:{answers:["Yes"]}}, "composer");
+  expect(names(openAttachmentDraft("composer"))).toEqual(["unsent.txt", "edited.txt"]);
+  expect(openAttachmentDraft(firstKey)).toEqual([]);
+  expect(openAttachmentDraft(laterKey)).toEqual([]);
+  expect(names(openAttachmentDraft("proposal:t:p1"))).toEqual(["one.txt"]);
+  expect(names(openAttachmentDraft("proposal:t:p2"))).toEqual(["two.txt"]);
+  const second = userInputUploadDraftKey("composer", "conversation-one", "second", "first");
+  publishAttachmentDraft(second, [...taken]);
+  removeDraftUploads([unsent]);
+  finishUserInputDraft("conversation-one", request, {first:{answers:[],attachments:[{piece:"attachment_upload",upload_id:"upload-edited.txt"}]}}, "composer");
+  expect(openAttachmentDraft(second)).toEqual([]);
+  expect(recallDraftUploads("composer")).toEqual([]);
   expect([...stored.values()].join("")).not.toContain("legacy-bytes");
   expect(recallUserInputDraft("conversation-one", {...request, requestId:"replacement"})).toBeNull();
   expect(recallUserInputDraft("replacement-conversation", request)).toBeNull();

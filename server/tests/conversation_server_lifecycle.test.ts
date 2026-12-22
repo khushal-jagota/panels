@@ -90,7 +90,6 @@ function setup() {
   vi.stubEnv('PLAN_TICKET_SCRATCH_DATABASE', undefined);
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'old-view',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run("INSERT INTO conversation_runtime_epoch VALUES(1,'old-runtime')");
     tx.run(`INSERT INTO conversations
       (conversation_id,backend_key,model,workspace_folder,access,created_at)
@@ -381,7 +380,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ' +
         'ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id ' +
         'WHERE agents.conversation_id IS NULL',
-      ['chief_of_staff', chief_start.conversation_id],
+      ['manager_chief', chief_start.conversation_id],
     );
     tx.run(
       "INSERT INTO conversation_lifecycle_facts VALUES('retained','turn','1',1,'turn','running',NULL)",
@@ -643,7 +642,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     await expect(wakePoll.mock.results[0].value).resolves.toEqual([]);
     const chief_id = context.database.read((sql) =>
       sql.get<{ conversation_id: string }>(
-        "SELECT conversation_id FROM agents WHERE agent_key='chief_of_staff'",
+        "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
       ),
     )!.conversation_id;
     const notice =

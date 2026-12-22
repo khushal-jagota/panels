@@ -277,6 +277,9 @@ export class MachineRemoteChild implements BackendChild {
     const outcome = await this.commands.wait_prompt_result(command, {
       signal: this.delivery_cancellation.signal,
     });
+    // The machine can have fetched the start, but the prompt still waits for this result.
+    if (outcome.result.reason === CommandSettlementReason.executor_process_replaced)
+      throw new backend.MachineProcessReplaced(REPLACED_MESSAGE);
     raise_for(outcome);
     const ids = outcome.result.default_model_ids;
     if (Array.isArray(ids))

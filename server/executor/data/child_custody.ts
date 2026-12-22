@@ -88,7 +88,9 @@ export function prepare_command_in_transaction(
       (command.turn !== null && command.turn.turn_number < counter(row.turn_number))
     )
       throw new ExecutorValidationError('Machine run cannot accept a stale or stopped delivery');
-    tx.run('UPDATE machine_runs SET delivery_uncertain=1,turn_number=? WHERE conversation_id=?', [
+    // A start loads the session. Only a prompt can put the message in the agent's hands.
+    tx.run('UPDATE machine_runs SET delivery_uncertain=?,turn_number=? WHERE conversation_id=?', [
+      command.operation === 'write_prompt' ? 1 : 0,
       command.turn === null ? counter(row.turn_number) : command.turn.turn_number,
       child.conversation_id,
     ]);

@@ -142,9 +142,7 @@ export async function prove_file_copies(
           "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,'project_vylo','codex','sample-primary',0,0)",
           [id, id],
         );
-      sql.run("UPDATE tickets SET manager_kind='manager',manager_id='m_current' WHERE id=?", [
-        worker.ticket_id,
-      ]);
+      sql.run("UPDATE tickets SET manager_id='m_current' WHERE id=?", [worker.ticket_id]);
     });
     const other = create(database, { title: 'Reel design' });
     const site = `tickets/${other.id}/artifacts/site`;
