@@ -38,6 +38,10 @@ export interface StageDefinition {
   /** Present on a command stage, and only there. */
   readonly command?: CommandStageDeclaration;
   readonly review_questions?: readonly string[];
+  /** The parts of the stage's proposal. A stage without it takes free text. */
+  readonly structure?: readonly unknown[];
+  /** How the card of those parts looks. The Worker does not get it. */
+  readonly design?: Readonly<Record<string, unknown>>;
   /** What the User asked the Reviewer to check in this review. Only a saved Ticket workflow has it. */
   readonly review_note?: string;
 }

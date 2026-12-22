@@ -41,6 +41,10 @@
   /* The mark's name, after the pointer rests --rail-mark-name-delay on the mark itself. It shows nothing while a
      Mac's activity is unknown, when the working mark is not drawn. */
   .rail-mark-name { position:absolute; right:-6px; bottom:calc(100% + 4px); z-index:5; white-space:nowrap; padding:4px 8px; border-radius:6px; background:var(--surface-raised); box-shadow:var(--rail-preview-shadow); color:var(--rail-tone-bright); font-size:12px; font-weight:var(--weight-body); line-height:16px; opacity:0; pointer-events:none; transition:opacity var(--motion-fast) var(--motion-ease); }
+  /* With a mouse it looks like the one tooltip (Tooltip.svelte). */
+  @media (hover:hover) and (pointer:fine) {
+    .rail-mark-name { max-width:var(--tooltip-width); border-radius:var(--tooltip-radius); background:var(--popover-fill); box-shadow:var(--tooltip-shadow); color:var(--tone-primary); font:var(--weight-small) var(--type-small)/18px var(--font-ui); }
+  }
   .rail-mark:hover .rail-mark-name { opacity:1; transition-delay:var(--rail-mark-name-delay); }
   .rail-mark:has(:global([data-machine-activity-unknown="true"])) .rail-mark-name { display:none; }
 </style>

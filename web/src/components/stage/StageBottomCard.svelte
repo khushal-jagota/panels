@@ -14,7 +14,7 @@
   import { returnPlace } from "../../lib/settings/returnPlace";
   import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
   import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
-  import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
+  import { isMacPlatform, shortcutAttributes } from "../../lib/keyboard/shortcuts";
 
   let { place, reviewCount, onReview, selectReview, settingsSection, settledCount, settled, drawer = $bindable(null) }: {
     /** The address on screen. A new one closes Settled and Usage. */
@@ -152,7 +152,7 @@
         onclick={() => toggle("settled")}><DestinationIcon name="settled" /></button>
       <button type="button" class="stage-place" aria-label="Usage" {...shortcutAttributes("usage")} aria-expanded={drawer === "usage"} data-stage-place="usage"
         onclick={() => toggle("usage")}><DestinationIcon name="usage" /></button>
-      <button type="button" class="stage-place" aria-label="Settings" title="Settings" aria-expanded={drawer === "settings"} data-stage-place="settings"
+      <button type="button" class="stage-place" aria-label="Settings" {...(isMacPlatform() ? shortcutAttributes("settings") : { title: "Settings" })} aria-expanded={drawer === "settings"} data-stage-place="settings"
         onclick={settingsPressed}><DestinationIcon name="settings" /></button>
     </div>
   </div>
