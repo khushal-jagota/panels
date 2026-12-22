@@ -87,7 +87,7 @@ The window is never narrower than 900px, so the phone layout never appears in it
 
 ## Links and the artifact viewer
 
-On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath.
+On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath. An HTML page shows from its first words or picture on, and the rest fills in below. The viewer fades in while the page loads.
 
 The conversation, reply or proposal controls stay below the viewer. Hide the sidebar to fill the window below the toolbar. Show it again to return to the same page and draft. The desktop app keeps previews at the connected server's address, separate from the desktop bridge. The viewer uses that server's page to follow the preview's history and keys.
 

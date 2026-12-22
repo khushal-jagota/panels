@@ -16,6 +16,7 @@ import { isChord, isMacPlatform } from "./keyboard/shortcuts";
 import { flushSync } from "svelte";
 import { TIMINGS, cssTiming } from "./motion/timings";
 import { isPlainLinkClick, type LinkClick } from "./linkClick";
+import { watchFrameDocuments } from "./framePage";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
 
 /* --- The fade ---------------------------------------------------------------------------
@@ -26,7 +27,8 @@ import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelt
  *
  * A phone and reduced motion have no fade: the viewer appears and goes at once. */
 
-/** How long an opening waits for its file before the viewer comes without it. */
+/** How long an opening waits for its file before the viewer comes without it. An HTML page is
+ *  not waited for: the fade runs while it loads, so it costs the page no time. */
 export const VIEWER_OPEN_WAIT_MS = 240;
 /** How long Back, Forward, Refresh or a link keep the old file while the next one loads. */
 export const VIEWER_SWITCH_WAIT_MS = 1000;
@@ -374,7 +376,7 @@ export function watchArtifactFrame(
     }
     if (!inside) return;
     const navigation = navigationOf(frame);
-    // Registered after the page's own listeners, so a page that answers the press or the
+    // At the page's load it is registered again, after the page's own listeners, so a page that answers the press or the
     // key itself (a lightbox closing on Escape) keeps it.
     inside.addEventListener("click", click);
     inside.addEventListener("keydown", keydown);
@@ -397,10 +399,9 @@ export function watchArtifactFrame(
       } catch { /* nothing left to remove */ }
     };
   }
-  frame.addEventListener("load", attach);
-  attach();
+  const stopWatching = watchFrameDocuments(frame, attach);
   return () => {
-    frame.removeEventListener("load", attach);
+    stopWatching();
     detach?.();
     detach = null;
   };
