@@ -393,9 +393,9 @@ export async function start_ticket_conversation(
   },
 ): Promise<LinkedConversation> {
   const request = start_request(database, options.conversation_id, values);
-  await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const recipient = { kind: 'ticket' as const, id: ticket.id };
   const moved = await bring_moved_messages(database, recipient, options.conversation_id);
+  await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   let linked: Ticket;
   try {
     linked = database.write((tx) => {
@@ -656,9 +656,9 @@ export async function start_agent_conversation(
   },
 ): Promise<LinkedConversation> {
   const request = start_request(database, options.conversation_id, values);
-  await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const recipient = agent_principal(agent_key);
   const moved = await bring_moved_messages(database, recipient, options.conversation_id);
+  await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const now_in = database.write((tx) => {
     if (options.required_manager_id == null)
       tx.run(
