@@ -64,7 +64,7 @@ describe("video attachment send intent", () => {
     expect(ledger.messages.map(message => message.fate.kind)).toEqual(["accepted", "accepted"]);
     const content = [{piece: "text" as const, text: "captured words"}, {piece: "file" as const, file_name: file.name,
       stored_file_id: "copy", media_type: file.type, byte_count: file.size}];
-    await ledger.apply({kind: "view", conversationId: "c", pending: [], shownInLenses: () => ["focus"], held: [{
+    await ledger.apply({kind: "view", conversationId: "c", drawn: new Set(), pending: [], shownInLenses: () => ["focus"], held: [{
       held_prompt_id: "held", sender_message_id: first.messageId, sender_label: "owner", content,
       sent_at_unix_milliseconds: 1, queue_reason: "requested"
     }]});
