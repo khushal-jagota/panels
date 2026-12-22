@@ -1,4 +1,5 @@
 /** Server-side static data about a driver. Readable without loading the driver's runtime. */
+import type { AccountInstall, ProgramCheck } from './account_install.ts';
 import type { SignInRecipe, SignOutRecipe } from './sign_in.ts';
 import type { ProbeRecipe } from './status.ts';
 
@@ -49,6 +50,11 @@ export interface DriverManifest {
     /** Matches one `--version` output line; group 1 is the version. */
     readonly version_pattern: RegExp;
   };
+  /** Tells the agent from another program that has its name. Absent: the name is enough. */
+  readonly program_check?: ProgramCheck;
+  /** How the shared engine installs this agent in the machine account. Absent: it cannot. */
+  readonly account_install?: AccountInstall;
+  /** What a release packages for this driver. */
   readonly install?: {
     readonly npm_packages?: readonly string[];
     /** Variables the release probe sets for this driver's tools. */
