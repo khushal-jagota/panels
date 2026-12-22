@@ -382,9 +382,12 @@ def find_fixed_release(
         return None
     except (json.JSONDecodeError, UnicodeDecodeError):
         original = None
-    if not isinstance(original, dict) or not isinstance(original.get("source_run"), dict):
-        raise ValueError("The file for first installs failed its trust check: it is not readable.")
-    receipt = _trusted_receipt(None, original, target, command)
+    try:
+        receipt = _trusted_receipt(None, original, target, command)
+    except (AttributeError, TypeError):
+        raise ValueError(
+            "The file for first installs failed its trust check: it is not readable."
+        ) from None
     source = original["source_run"]
     if revision is not None and source["source_sha"] != revision:
         raise ValueError(

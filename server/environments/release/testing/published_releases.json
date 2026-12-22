@@ -701,6 +701,21 @@
       }
     },
     {
+      "name": "the file has a text in place of a package",
+      "file": {
+        "number": 1,
+        "publication": {
+          "mac_home": "app.zip"
+        }
+      },
+      "answers": {
+        "linux_home": "refused",
+        "darwin_home": "refused",
+        "darwin_executor": "refused",
+        "linux_executor": "refused"
+      }
+    },
+    {
       "name": "the file is for the asked version",
       "revision": "1111111111111111111111111111111111111111",
       "file": {

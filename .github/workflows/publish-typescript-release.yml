@@ -630,7 +630,7 @@ jobs:
     # Two runs at once could each read the old file and leave the older release as the newest.
     concurrency:
       group: installation-files
-      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

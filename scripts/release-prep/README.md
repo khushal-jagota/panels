@@ -30,7 +30,7 @@ A first install reads `newest.json`, or the file of one commit, from the permane
 
 1. Read `newest.json`. If its `source_run.source_sha` is the commit of the bad release, delete the file: `gh release delete-asset installation-files newest.json`.
 2. Delete the file of that commit: `gh release delete-asset installation-files <commit>.json`.
-3. Delete the bad release and its tag: `gh release delete <tag> --cleanup-tag`.
+3. Delete the bad release and its tag: `gh release delete <tag> --cleanup-tag`. A second run of one build makes a second release, so do this for each `server-<commit>-*` release.
 
 First installs then use the release list, which gives the newest good release. The next release writes `newest.json` again. Do not run the job `installation-files` of the withdrawn release again. Never delete `installation-files` itself, never remove its pre-release mark, and never make it the latest release.
 
