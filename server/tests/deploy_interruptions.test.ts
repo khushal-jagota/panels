@@ -885,8 +885,9 @@ test('shutdown drops a deferred lost-task notice before database ownership ends'
 });
 
 // Startup recovery must release admission when Update closes starts during a pass.
-test('startup recovery leaves admission available to the update after a refused send', async () => {
+test('startup recovery leaves admission to an update, and shutdown cancels its backoff', async () => {
   const f = setup();
+  const attempted = new Deferred<void>();
   try {
     await f.start();
     f.database.write((tx) => {
@@ -910,38 +911,28 @@ test('startup recovery leaves admission available to the update after a refused 
     expect(offered).toHaveBeenCalledTimes(1);
     expect(f.database.read(select_recoveries).size).toBe(1);
     expect(f.children).toHaveLength(0);
+
+    // The application owns cancellation of its real pacing wait, so shutdown cannot wait sixty seconds.
+    f.core.write_admission.reopen('update');
+    f.core.start_admission.configure_destinations(() => false);
+    const try_start = f.core.start_admission.try_start.bind(f.core.start_admission);
+    vi.spyOn(f.core.start_admission, 'try_start').mockImplementation((request) => {
+      const result = try_start(request);
+      attempted.resolve();
+      return result;
+    });
+    const recovered = recover_conversations(f.core, f.database, {
+      startup: true,
+      signal: f.core.shutdown_signal,
+    }).catch((error: unknown) => error);
+    await attempted.promise;
+    await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+    expect(await recovered).toMatchObject({ name: 'AbortError' });
+    expect(f.core.write_admission.active).toBe(false);
+    expect(f.children).toHaveLength(0);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
-});
-
-// The application owns cancellation of its real pacing wait, so shutdown cannot wait sixty seconds.
-test('core shutdown cancels a recovery backoff through its existing signal', async () => {
-  const f = setup();
-  const attempted = new Deferred<void>();
-  await f.start();
-  f.database.write((tx) => {
-    tx.run(
-      "INSERT INTO conversation_lifecycle_facts VALUES ('core','turn','1',1,'turn','running',NULL)",
-    );
-    reconcile(tx, [manifest()], now);
-  });
-  f.core.start_admission.configure_destinations(() => false);
-  const try_start = f.core.start_admission.try_start.bind(f.core.start_admission);
-  vi.spyOn(f.core.start_admission, 'try_start').mockImplementation((request) => {
-    const result = try_start(request);
-    attempted.resolve();
-    return result;
-  });
-  const recovered = recover_conversations(f.core, f.database, {
-    startup: true,
-    signal: f.core.shutdown_signal,
-  }).catch((error: unknown) => error);
-  await attempted.promise;
-  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
-  expect(await recovered).toMatchObject({ name: 'AbortError' });
-  expect(f.core.write_admission.active).toBe(false);
-  expect(f.children).toHaveLength(0);
 });
 
 // A policy refusal after pacing cannot strand the prior unbound admission request.
