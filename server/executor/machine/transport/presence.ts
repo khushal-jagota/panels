@@ -160,7 +160,7 @@ export interface MachineLeaseOptions {
     readonly cleanup_uncertainties: readonly WorkerCleanupUncertainty[];
     readonly legacy_cleanup_notice: string | null;
     working_turns(): readonly WorkingTurn[];
-    refresh_worker_cleanup(): Promise<void>;
+    refresh_worker_cleanup(): Promise<unknown>;
     cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
     seal(): void;
   };

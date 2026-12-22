@@ -195,10 +195,7 @@ export function readContent(sql: ReadSql, value: ViewRequest): [Continuity, View
       const { key: item, full } = pending.pop()!;
       const encoded = identity(item);
       const existing = found.get(encoded) ?? records.get(encoded);
-      if (
-        existing !== undefined &&
-        (item[0] !== 'manager' || !full || 'recap_reference' in existing.value)
-      )
+      if (existing !== undefined && (item[0] !== 'manager' || !full || 'recap' in existing.value))
         continue;
       const raw = fact(item);
       if (raw === null) throw new NavigationUnavailable('navigation view dependency is absent');

@@ -50,7 +50,6 @@ import {
   HOME_CLEANUP_TIMEOUT_SECONDS,
   HOME_COMMAND,
   HOME_SERVICE_COMMAND_TIMEOUT_SECONDS,
-  HOME_UPDATE_TOKEN_FILE,
 } from './configuration.ts';
 import type {
   HomeInstallDependencies,
@@ -535,7 +534,7 @@ export async function install_home(
   input: HomeInstallSubmission,
   deps: HomeInstallDependencies,
 ): Promise<string> {
-  const { update_token, remove_unfinished, ...validated } = home_install_request(input);
+  const { remove_unfinished, ...validated } = home_install_request(input);
   let request: HomeInstallRequest = validated;
   validate_home_host(request, deps);
   const command_link = join(deps.account_home, HOME_COMMAND);
@@ -583,8 +582,6 @@ export async function install_home(
             join(root_path, 'machine/providers', manifest.home.isolated_directory_name),
           );
     await files.file(join(root_path, 'data/config.yaml'), home_settings(root_path), 0o600);
-    if (update_token !== undefined)
-      await files.file(join(root_path, HOME_UPDATE_TOKEN_FILE), update_token + '\n', 0o600);
     await write_service_files(service, files, deps);
     current_directory(root);
     const data = files.directory(join(root_path, 'data'));

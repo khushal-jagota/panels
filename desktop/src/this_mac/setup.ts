@@ -21,7 +21,6 @@ const DEFAULT_ROOT = join(homedir(), 'Library/Application Support/PanelsHome');
 const DEFAULT_SERVICE = 'com.panels.home';
 /** Machine code that a join installed for another home. */
 const JOINED_MACHINE_ROOT = join(homedir(), 'Library/Application Support/Panels/executor-typescript');
-const COMMAND_LINK = join(homedir(), '.local/bin/panels');
 /** The mark that `server/installation/unfinished.ts` keeps in a folder until its home can start. */
 const UNFINISHED_FILE = 'installation-unfinished.json';
 const MAX_REDIRECTS = 5;
@@ -61,7 +60,7 @@ function installTarget(): { root: string; service: string; test: boolean } {
 }
 
 const idle = (): ThisMacSetupView =>
-  ({ phase: 'idle', step: null, downloaded: 0, size: null, detail: null, problem: null, address: null });
+  ({ phase: 'idle', step: null, downloaded: 0, size: null, detail: null, problem: null, address: null, kept_command_note: null });
 
 export class ThisMacSetup {
   private state: ThisMacSetupView = idle();
@@ -138,7 +137,14 @@ export class ThisMacSetup {
       const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
       const tooLong = installFolderPathTooLong(folder);
       if (tooLong) throw new Error(tooLong);
-      this.set({ step: 'download' });
+      const command = join(homedir(), '.local/bin/panels');
+      const kept = present(command);
+      this.set({
+        step: 'download',
+        kept_command_note: kept
+          ? `This Mac already has a panels command, and it stays. This home's own command is ${join(target.root, 'app/bin/panels')}.`
+          : null,
+      });
       const release = await findMacHomeRelease((path, accept) => this.readJson(path, signal, accept));
       // Node resolves its entry module. Keep the path in its resolved form, as the script does.
       work = await realpath(await mkdtemp(join(tmpdir(), 'panels-this-mac-')));
@@ -161,7 +167,7 @@ export class ThisMacSetup {
         service: target.service,
         port: Number(new URL(address).port || 80),
         isolated_providers: target.test,
-        skip_command_link: target.test || present(COMMAND_LINK),
+        skip_command_link: target.test || kept,
         archive,
         archive_sha256: release.archiveSha256,
         revision: release.revision,
@@ -186,6 +192,9 @@ export class ThisMacSetup {
       });
       const location = response.headers.get('location');
       if (response.status < 300 || response.status >= 400 || !location) {
+        // GitHub answers 403 or 429 when one internet address asks too often in an hour.
+        if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0'))
+          throw new Error('GitHub stopped the download, because this network asked too often. Try again in an hour.');
         if (!response.ok) throw new Error(`GitHub refused the public release request (${response.status}).`);
         return response;
       }
@@ -311,7 +320,7 @@ async function installerEnvironment(signal: AbortSignal): Promise<NodeJS.Process
     }
   }
   return Object.fromEntries(Object.entries(base).filter(([name]) =>
-    !name.startsWith('PLAN_') && !name.startsWith('ELECTRON_') && !name.startsWith('DYLD_')
+    !name.startsWith('PLAN_') && !name.startsWith('ELECTRON_') && !name.startsWith('DYLD_') && !name.startsWith('LD_')
     && name !== 'NODE_OPTIONS' && name !== 'NODE_PATH'));
 }
 
