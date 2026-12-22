@@ -3,21 +3,16 @@ import { isMoving, move } from "./engine";
 
 type FoldOptions = {
   open: boolean;
-  /** A change replaces the body contents even if the fold stays open. */
   contentKey?: string | null;
   /** False when what is inside moves its own height: the open fold is then as tall as its content, at once. */
   follows?: boolean;
   onclosed?: () => void;
 };
 
-/** A row that opens into a card: the fold below it grows to its content and closes to nothing,
- *  on the move timing. Pressed again halfway, it turns around from where it is.
- *
- *  A fold the reader opened follows its content until it closes. Rows that arrive after it
- *  opened, such as a list that loads behind its placeholder, grow it from where it is, so it
- *  never stops at the placeholder's height and then jumps. A change of width
- *  only re-wraps the content, so a fold at rest follows that at once. Initially open folds stay still
- *  while the page loads unless they also need to follow replacements, like a Ticket stage. */
+/**
+ * Rows that arrive after the fold opened grow it from where it is, so it never stops at the
+ * placeholder's height and then jumps.
+ */
 export function fold(node: HTMLElement, options: FoldOptions) {
   let { open, contentKey, onclosed } = options;
   const inner = () => node.firstElementChild as HTMLElement | null;

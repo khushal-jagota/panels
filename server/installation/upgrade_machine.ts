@@ -1,4 +1,3 @@
-/** Enroll only the missing local machine of a previously installed home. */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -133,8 +132,8 @@ export async function ensure_upgrade_machine(
     );
     await plan.start_machine(deps.execution);
   }
-  // The credential stays owned after a database rollback. A later upgrade reuses
-  // it and the baseline machine service even if it targets a different release.
+  // The machine credential survives a database rollback, and a later upgrade must reuse it and
+  // the baseline machine service.
   atomic_write_json(pending, {
     machine_id,
     revision: machine_revision,

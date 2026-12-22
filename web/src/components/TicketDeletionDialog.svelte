@@ -99,7 +99,7 @@
         return present({ kind: "error", message: refusal(error) });
       }
     }
-    // A lost response might hide a committed delete. Only a read can follow it.
+    // A lost delete response might hide a committed delete, so only a read may follow it.
     await read("check");
   }
 </script>

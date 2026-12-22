@@ -5,7 +5,17 @@ import { WriteAdmission } from '../environments/write_admission.ts';
 import { createDemoExposure } from '../demo/exposure.ts';
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
-import { accept, advance, create, edit, fixture, manager, now, propose } from './ticket_fixture.ts';
+import {
+  accept,
+  advance,
+  create,
+  edit,
+  fixture,
+  manager,
+  now,
+  propose,
+  read,
+} from './ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { set_manager_settled } from '../managers/data.ts';
@@ -846,7 +856,7 @@ test('the Live Activity counts each Review card new or skipped by the shared ski
 test('settling a Manager drops child Ticket messages and asks from Review while keeping parked proposals', async () => {
   const f = await setup(true);
   try {
-    const createConversation = (id: string, text: string) =>
+    const createConversation = (id: string, text: string, asks = true) =>
       f.database.write((tx) => {
         tx.run(
           `INSERT INTO conversations
@@ -858,6 +868,7 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
           "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES(?,1,'message_to_owner',?,10)",
           [id, JSON.stringify({ text })],
         );
+        if (!asks) return;
         tx.run(
           "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES(?,2,'permission_asked',?,11)",
           [id, JSON.stringify({ ask_id: 'ask', title: 'Run', detail: 'ls', options: [] })],
@@ -939,6 +950,23 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
           )?.active,
       );
     expect(answerAlert()).toBe(1);
+    const crew = async () =>
+      ((await f.app.inject(snapshotPath)).json() as CurrentViewSnapshot).content.working_tickets;
+    const atWork = (id: string) => ({ id, parent_kind: 'manager', parent_id: 'm-settled' });
+    expect(await crew()).toMatchObject([childMsg.id, childProp.id].sort().map(atWork));
+    const everySidebarIsTold = () =>
+      f.database.read(
+        (sql) =>
+          JSON.parse(
+            sql.get<{ footprint: string }>(
+              'SELECT footprint FROM navigation_view_changes ORDER BY revision DESC LIMIT 1',
+            )!.footprint,
+          ).globals,
+      );
+    f.database.write((tx) => assign(tx, childMsg.id, 'm-live'));
+    expect((await crew()).find(({ id }) => id === childMsg.id)?.parent_id).toBe('m-live');
+    expect(everySidebarIsTold()).toBe(true);
+    f.database.write((tx) => assign(tx, childMsg.id, 'm-settled'));
     f.database.write((tx) => apply(tx, 'unblock', childProp.id, childMsg.id, now));
     const settle = (settled: boolean) =>
       f.database.write((tx) =>
@@ -1031,6 +1059,18 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
       },
     ]);
     expect(await reviewCount()).toBe(2);
+    expect(await crew()).toEqual([]);
+
+    // A conversation with a question changes the Review count, and that tells every sidebar too.
+    createConversation('conv-child-last', 'Child message 3', false);
+    f.database.write((tx) => {
+      start_conversation(tx, childMsg.id, 'conv-child-last');
+      apply(tx, 'block', childProp.id, childMsg.id, now);
+    });
+    expect(await crew()).toMatchObject([atWork(childMsg.id)]);
+    expect(advance(f.database, read(f.database, childMsg.id)).stage).toBe('done');
+    expect(await crew()).toEqual([]);
+    expect(everySidebarIsTold()).toBe(true);
   } finally {
     await f.app.close();
     f.navigation.close();

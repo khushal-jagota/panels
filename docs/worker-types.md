@@ -46,7 +46,7 @@ Each stage can have instructions for the Worker and review questions for a Manag
 
 A saved stage can also hold the structure of its proposal and the design of its card. Regular Staff keeps both, but new input cannot set them yet.
 
-The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
+A [package](managers.md#packages) carries complete types to another home and saves them through this same path. The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
 ## Decisions that shape it
 

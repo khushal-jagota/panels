@@ -1,4 +1,3 @@
-/** Immutable, validated workflow declarations. Runtime helpers do not modify these records. */
 /**
  * A worker stage runs on its own. A user stage is a discussion with a person that files after
  * agreement. A command stage is one shell command that Panels runs on the Ticket's machine: its

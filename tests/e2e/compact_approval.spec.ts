@@ -1,9 +1,6 @@
 /**
- * Prove the shared compact card reaches the real atomic approval writer.
- *
- * Mock browser tests cannot establish that proposal text, reviewer and proposal id
- * survive Ticket/Review's separate request adapters. This isolated real-server proof
- * checks both adapters and a replacement racing the request, without live state or agents.
+ * Risk: the proposal text, the reviewer or the proposal id is lost in the separate request
+ * adapters of Ticket and Review.
  */
 import type { Route } from '@playwright/test';
 import {
@@ -33,7 +30,6 @@ async function propose(server: ServerHandle, ticketId: string, body: string): Pr
   expect(response.ok, text).toBe(true);
 }
 
-// The Python gate is parametrized over the host; this gate fixes host=ticket.
 test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ railServer, newContext }) => {
   const server = railServer;
   const project = await api.post(server, '/api/projects', { name: 'Approval proof' });
@@ -138,7 +134,6 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   expect(rerouted.ceiling).toEqual(original.ceiling);
   expect(rerouted.pending_proposal.body).toBe(BODY);
   expect(rerouted.field_values.what_changes).toBeFalsy();
-  // host == "ticket": the Ticket screen inside its Manager's workspace.
   const path = `#/workspace/item/${item.id}/${ticketId}`;
   const page = await openPage(context, server, path, '[data-approval-block]');
   page.setDefaultTimeout(WAIT_MS);
@@ -146,7 +141,6 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   const card = page.locator('[data-approval-block]');
   const panel = page.locator('[data-ceiling-picker-panel]:visible');
   await page.setViewportSize({ width: 1440, height: 1100 });
-  // Put the same ask back in the owner's Review queue through the canonical writer.
   await api.patch(server, `/api/tickets/${ticketId}`, { ceiling_holder: owner });
   await page.reload();
   await expect(card).toBeVisible();
@@ -179,8 +173,6 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   const stale = await stalePromise;
   await page.unroute(`${decisionUrl}*`, replaceBeforeAccept);
   await expectResponse(stale.ok(), true, stale);
-  // The receipt's own fields are the server's decision contract (server/tickets/core/decide.test.ts).
-  // Here the card sent the proposal it showed, and the writer refused it as changed.
   expect((await stale.json()).receipt.outcome).toBe('refused');
   expect(stalePayloads[0].decision).toBe('approve');
   expect(stalePayloads[0].field).toBe('what_changes');
