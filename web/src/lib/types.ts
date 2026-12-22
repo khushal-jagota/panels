@@ -113,6 +113,7 @@ export type WorkerTypeRecordStage = {
   is_terminal: boolean;
   ownership_mode: StageOwnershipMode | null;
   instructions?: string;
+  review_questions?: string[];
 };
 
 export type WorkerTypeRecord = {

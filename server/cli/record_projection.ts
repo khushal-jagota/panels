@@ -1,4 +1,5 @@
 import { stringify_python_json } from '../core/http/numeric_json.ts';
+import { review_questions_text } from '../tickets/logic/review_questions.ts';
 import { approvalLabel } from '../tickets/logic/status_presentation.ts';
 import type { TicketFieldApproval } from '../tickets/contracts.ts';
 import { json } from './http.ts';
@@ -98,5 +99,7 @@ export function render_text(projection: any, part_order: readonly string[]): str
       append(lines, 'proposal', p.proposal, '    ');
     }
   }
+  if (projection.review_questions)
+    lines.push('', review_questions_text(projection.review_questions));
   return lines.join('\n');
 }

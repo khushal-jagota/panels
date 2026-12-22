@@ -1,4 +1,6 @@
 /** The HTTP-client commands used for Panels work. Domain decisions stay on the server. */
+import { worker_stage } from '../worker_types/guidance.ts';
+import { questions_for_review } from '../tickets/logic/review_questions.ts';
 import { model_name } from '../conversation/logic/model_name.ts';
 import { capped_failure_text } from '../conversation/logic/backend_events.ts';
 import type { WorkingAgents } from '../navigation/views/contracts.ts';
@@ -202,11 +204,13 @@ function emit_record(
   parts: RecordParts,
   names: readonly string[],
   human_header: Body = header,
+  review_questions: readonly string[] = [],
 ): CommandResult {
   let projection: Body;
   const requested = record_parts(inv, names);
   try {
     projection = project_record(header, parts, requested);
+    if (review_questions.length) projection.review_questions = review_questions;
   } catch (error) {
     const no_route = (requested ?? []).includes('rejection')
       ? 'Revision feedback arrives in the Worker prompt. No panels command reads it.'
@@ -295,6 +299,7 @@ async function ticket_parts(
   inv: Invocation,
   data: Body,
   names: readonly string[],
+  worker_view: boolean,
 ): Promise<RecordParts> {
   const parts: RecordParts = new Map();
   for (const field of data.workflow.fields)
@@ -306,7 +311,15 @@ async function ticket_parts(
           : undefined,
       }),
     );
-  parts.set('workflow', part(data.workflow ?? null));
+  const workflow = data.workflow;
+  parts.set(
+    'workflow',
+    part(
+      worker_view && workflow.stages
+        ? { ...workflow, stages: workflow.stages.map(worker_stage) }
+        : workflow,
+    ),
+  );
   parts.set('proposal', part(data.pending_proposal ?? null));
   parts.set('recap', part(data.recap ?? ''));
   for (const field of new Set(record_parts(inv, names) ?? [])) {
@@ -348,7 +361,20 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
       ['send_back'],
       human,
     );
-  return emit_record(inv, header, await ticket_parts(inv, data, positional), positional, human);
+  const reader = caller(inv);
+  const holder = data.ceiling_holder;
+  const reviewing =
+    data.pending_proposal &&
+    ((reader?.kind === 'chief' && holder?.kind === 'chief') ||
+      (reader?.kind === 'manager' && holder?.kind === 'manager' && reader.id === holder.id));
+  return emit_record(
+    inv,
+    header,
+    await ticket_parts(inv, data, positional, !named || reader?.kind === 'ticket'),
+    positional,
+    human,
+    reviewing ? questions_for_review(data.workflow, data.stage) : [],
+  );
 }
 /** skill edit and worker-type skill: a description, a body, or both. */
 async function skill_patch(inv: Invocation): Promise<Body> {
