@@ -201,7 +201,6 @@ async function send_owned(
     host.publish_held_prompts_changed(state);
     release_admission_leases();
     host.start_admission.handoff(message.sender_message_id);
-    await host.ensure_local_custody(state);
     // No turn can run while the machine is away, so any mode waits in order for its return.
     const fate =
       host.execution_refusal(state.record.conversation_id) !== null
@@ -564,8 +563,6 @@ export async function drain_held_prompts(
   state: ConversationState,
 ): Promise<void> {
   if (host.shutting_down || state.restart_retired) return;
-  await host.ensure_local_custody(state);
-  if (host.options.store.blocked_local_conversations.has(state.record.conversation_id)) return;
   host.require_runtime_ownership();
   if (host.execution_refusal(state.record.conversation_id) !== null) {
     deprioritize_held(host, state);

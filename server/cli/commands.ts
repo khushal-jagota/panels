@@ -415,17 +415,6 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('panels_server_url', '--panels-server-url <TEXT>', text, { required: true }),
   ]);
 
-  group('legacy-agents', 'Inspect agents from an old Regular Staff build.', 'host');
-  command(
-    'legacy-agents dry-run',
-    'Read startup retirement candidates without source writes or target signals.',
-    [
-      option('database_path', '--database-path <PATH>', readable_path('any', false), {
-        required: true,
-      }),
-    ],
-  );
-
   group('machine', 'Read and register named execution destinations.', 'data');
   command('machine models', 'List enabled models from the installed tools on a machine.', [
     argument('machine_id', '<MACHINE_ID>', text, {}),
@@ -1236,7 +1225,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: 'A Ticket id (t_...). Default: your own Ticket.',
       }),
       argument('part_names', '[PART_NAMES...]', text, {
-        description: 'Parts to print. Separate them by spaces or commas.',
+        description:
+          'Parts to print. Separate them by spaces or commas. If a result has parts, RESULT.PART prints one of them.',
       }),
       option('send_back', '--send-back', boolean, {
         description: 'Read the current send-back reason and its delivery status.',

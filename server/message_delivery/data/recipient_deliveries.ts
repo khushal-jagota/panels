@@ -171,7 +171,6 @@ function admit_recipient_delivery_in_transaction(
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
  * A message that the agent took from the queue stays 'held' until its dispatch starts, and a
  * cold start comes before that. One still in the queue is in the given IDs.
- * Legacy messages that awaited workspace cleanup stay visible until startup settles them.
  * Read from the journal alone, so no conversation lock is taken.
  */
 export function accepted_unplaced_messages(
@@ -181,8 +180,8 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','held','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
-      [conversation_id, conversation_id],
+      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','held','dispatching') AND conversation_id=? ORDER BY delivery_order",
+      [conversation_id],
     )
     .flatMap(({ payload }) => {
       const stored = JSON.parse(payload) as Record<string, unknown>;
@@ -237,7 +236,6 @@ export function mark_recipient_attempt(
   conversation_id: string,
   messages: readonly Message[],
   turn_number: number,
-  native_transport: 'local' | 'mailbox',
 ): readonly RecipientAttempt[] {
   return database.write((tx) =>
     messages.flatMap((message) => {
@@ -251,8 +249,8 @@ export function mark_recipient_attempt(
       require_recipient_target(tx, submission_id);
       const attempt_id = randomUUID();
       tx.run(
-        "UPDATE recipient_deliveries SET state='dispatching',native_transport=?,attempt_id=? WHERE submission_id=? AND attempt_id=?",
-        [native_transport, attempt_id, submission_id, row.attempt_id],
+        "UPDATE recipient_deliveries SET state='dispatching',native_transport='mailbox',attempt_id=? WHERE submission_id=? AND attempt_id=?",
+        [attempt_id, submission_id, row.attempt_id],
       );
       // Remote start acknowledges mailbox placement before the machine fetches it.
       // That preparation belongs to this input attempt; an older re-held attempt does not.
@@ -517,6 +515,25 @@ export function recipient_messages_for_command(
       .all<{ payload: string; conversation_id: string }>(
         'SELECT r.payload,r.conversation_id FROM recipient_deliveries r JOIN recipient_delivery_commands c ON c.submission_id=r.submission_id AND c.attempt_id=r.attempt_id WHERE c.command_id=? ORDER BY r.delivery_order',
         [command_id],
+      )
+      .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
+  );
+}
+
+/** The messages that the first prompt command of this turn carried. A replay does not link them. */
+export function recipient_messages_for_turn(
+  database: Database,
+  turn: { conversation_id: string; turn_number: number },
+): readonly Message[] {
+  return database.read((sql) =>
+    sql
+      .all<{ payload: string; conversation_id: string }>(
+        `SELECT DISTINCT r.delivery_order,r.payload,r.conversation_id FROM executor_commands e
+        JOIN recipient_delivery_commands c USING(command_id)
+        JOIN recipient_deliveries r ON r.submission_id=c.submission_id AND r.attempt_id=c.attempt_id
+        WHERE e.conversation_id=? AND e.turn_number=? AND e.operation='write_prompt'
+        ORDER BY r.delivery_order`,
+        [turn.conversation_id, turn.turn_number],
       )
       .map((row) => decode_recipient_message(sql, row.conversation_id, row.payload)),
   );

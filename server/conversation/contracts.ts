@@ -448,7 +448,6 @@ export interface ConversationSystem {
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
-  /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
   /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
   settle_permission_asks_for_dangerous_mode?(): Promise<void>;
