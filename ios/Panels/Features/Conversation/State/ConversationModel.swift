@@ -31,9 +31,11 @@ import UniformTypeIdentifiers
     private(set) var composerRevision = 0
     private var composerConfigurationGeneration = 0
     private var clearedMessageDrafts: [String: (revision: Int, draftKey: String)] = [:]
+    var commandQuery: String?
     var draft = "" {
         didSet {
             composerRevision += 1
+            if !draft.hasPrefix("/") { commandQuery = nil }
             focusedEditor?.displayDraft(draft)
             saveDraft()
         }
@@ -74,6 +76,8 @@ import UniformTypeIdentifiers
            let saved = try? JSONDecoder().decode(ConversationDisplaySnapshot.self, from: data),
            saved.schema == 1, saved.conversationID == id, saved.lens == lens.rawValue {
             status = saved.status
+            // Restore the question without granting the display live runtime authority.
+            retainRequests([saved.status.pendingPermission, saved.status.pendingUserInput].compactMap { $0 })
             items = saved.page.items; older = saved.page.older
             loadedLens = lens; loadedConversationID = id; pageProjectionVersion = saved.page.projectionVersion
             admitHistoryScope(saved.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
@@ -96,9 +100,18 @@ import UniformTypeIdentifiers
         if attachments != storedAttachments { attachments = storedAttachments }
     }
 
+    private var resetID: String?
+
+    func didResetConversation(_ id: String) {
+        resetID = id
+        if conversationID == id { selectConversation(nil) }
+    }
+
     /// Change the displayed destination without changing the owner's unsent work
     /// or the destinations of messages already recorded in the outbox.
     func selectConversation(_ id: String?) {
+        // The store can still point at the retired conversation after a successful reset.
+        guard id == nil || id != resetID else { return }
         recoversConversationIDFromOutbox = false
         guard conversationID != id else { return }
         saveDisplay(force: true)
@@ -110,7 +123,7 @@ import UniformTypeIdentifiers
         liveConversationID = nil; displayByteSizes = [:]; lastDisplaySave = .distantPast
         replaceHistoryOnSnapshot = false; hasNewerHistory = false
         readThroughSequence = 0; readPositionConversationID = nil; hasUnread = false
-        heldPrompts = []; error = nil; loadingOlder = false
+        heldPrompts = []; machineWaitingReason = nil; error = nil; loadingOlder = false
         outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil
         outgoingText = [:]; outgoingAttachments = [:]
         backendKey = nil; selectedModel = nil; reasoningEffort = nil
@@ -352,7 +365,9 @@ import UniformTypeIdentifiers
         guard let api = persistenceAPI, let id = conversationID, let status,
               loadedConversationID == id, loadedLens == lens,
               force || Date().timeIntervalSince(lastDisplaySave) >= DisplayCacheConfiguration.checkpointInterval else { return }
-        let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest)
+        let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest,
+            pendingPermission: pendingRequests.first { $0.kind == "permission" },
+            pendingUserInput: pendingRequests.first { $0.kind == "user_input" })
         let saved = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: lens.rawValue,
             page: ConversationPage(items: items, older: older, projectionVersion: pageProjectionVersion), status: stale)
         let write = DisplayWrite(snapshot: saved, server: LocalStore.server(api.baseURL), id: displayID(id), generation: readerGeneration)
@@ -360,12 +375,18 @@ import UniformTypeIdentifiers
         if displayEncodingTask != nil { pendingDisplayWrite = write }
         else { encodeDisplay(write) }
     }
-    /// One encode plus one replaceable pending snapshot. Encoding runs off main,
-    /// then the reader generation decides whether its bytes can enter the cache.
+    #if DEBUG
+    func finishDisplayWrites() async {
+        while let task = displayEncodingTask { await task.value }
+        await LocalStore.shared.flushCache()
+    }
+    #endif
+
+    /// Keep the last checkpoint alive through Back. One encode and one replaceable
+    /// pending snapshot run off main. A changed reader still rejects old bytes.
     private func encodeDisplay(_ write: DisplayWrite) {
-        displayEncodingTask = Task { [weak self] in
+        displayEncodingTask = Task {
             let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
-            guard let self else { return }
             if let data, write.generation == self.readerGeneration {
                 LocalStore.shared.enqueueCacheResponse(server: write.server, id: write.id, data: data)
             }
@@ -596,8 +617,39 @@ import UniformTypeIdentifiers
     var items: [ConversationItem] = [] { didSet { if oldValue != items { projectionRevision += 1; credentialDrafts.settle(items) } } }
     var expandedBodies: [String: ConversationBody] = [:] { didSet { if oldValue != expandedBodies { projectionRevision += 1 } } }
     private(set) var bodyErrors: [String: String] = [:]
+    // The dock and page share the decision. A disconnected tail cannot dismiss a request.
+    private(set) var pendingRequests: [ConversationStatus.RequestIdentity] = []
+    private(set) var askDecision: ReviewAskDecision?
+    private(set) var askReadRevision = 0
+
+    private func retainRequests(_ requests: [ConversationStatus.RequestIdentity]) {
+        guard pendingRequests != requests else { return }
+        if requests.first?.kind != pendingRequests.first?.kind ||
+            requests.first?.requestId != pendingRequests.first?.requestId {
+            askDecision = requests.isEmpty ? nil : ReviewAskDecision()
+        }
+        pendingRequests = requests
+        lastDisplaySave = .distantPast
+    }
+
+    // Even an identical current frame can follow a failed read of the question.
+    private func admitStatus(_ next: ConversationStatus, transcript: Bool) {
+        if next.authority == "current", let decision = askDecision, !decision.loaded,
+           decision.error != nil || status?.authority != "current" {
+            askReadRevision += 1
+        }
+        guard status != next else { return }
+        let previous = pendingRequests
+        status = next
+        // A dock-only update can close the saved question without another transcript read.
+        if !transcript, previous != pendingRequests { saveDisplay(force: true) }
+    }
+
     var status: ConversationStatus? {
         didSet {
+            if status == nil || status?.authority == "current" {
+                retainRequests(status?.requests ?? [])
+            }
             // Requests and connection state update their controls directly.
             // Only a change to the background turn moves rows in the layout.
             if backgroundTurnKey(oldValue) != backgroundTurnKey(status) { projectionRevision += 1 }
@@ -606,6 +658,7 @@ import UniformTypeIdentifiers
     var hasUnread = false
     private var readThroughSequence = 0
     private var readPositionConversationID: String?
+    var machineWaitingReason: String?
     var heldPrompts: [ConversationConfiguration.HeldPrompt] = [] { didSet { if oldValue != heldPrompts { projectionRevision += 1 } } }
     var older: ConversationCursor?
     var error: String?
@@ -636,9 +689,20 @@ import UniformTypeIdentifiers
     var preparingDraftPhotos: Bool { draftPreparationID != nil }
     private(set) var preparingOutgoingID: String?
     private var outgoingPreparationID: UUID?
-    var preparingPhoto: Bool { !preparingVideos.isEmpty || !preparingPhotos.isEmpty || preparingDraftPhotos || preparingOutgoingID != nil }
+    var importsInFlight = 0
+    var preparingPhoto: Bool { importsInFlight > 0 || !preparingVideos.isEmpty || !preparingPhotos.isEmpty || preparingDraftPhotos || preparingOutgoingID != nil }
     private var preparedAttachments: [ConversationSend.Piece] = []
     var deliveryMode = "steer"
+    var effectiveDeliveryMode: String {
+        !pendingRequests.isEmpty && deliveryMode == "steer" ? "queue" : deliveryMode
+    }
+    var hasDraft: Bool { !draft.isEmpty || !attachments.isEmpty }
+    var resetWarning: String {
+        var words = ["This ends the current one."]
+        if !heldPrompts.isEmpty { words.append("Queued messages will be discarded.") }
+        if hasDraft { words.append("Your draft stays.") }
+        return words.joined(separator: " ")
+    }
     /// The conversation's backend can join a running turn, as the server last said.
     var supportsSteer = true
     enum QueueSteer { case hidden, disabled, enabled }
@@ -673,9 +737,10 @@ import UniformTypeIdentifiers
             guard generation == composerConfigurationGeneration else { return false }
             guard let bytes else { throw ConversationImagePreparation.Failure.unreadable }
             preparingPhotos.removeValue(forKey: identity)
-            return await attach(bytes, type: type, fileName: fileName)
+            return await attach(bytes, type: type, fileName: fileName, keepFailedPhoto: true)
         } catch {
-            if generation == composerConfigurationGeneration { self.error = error.localizedDescription }
+            guard generation == composerConfigurationGeneration else { return false }
+            attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
             return false
         }
     }
@@ -765,7 +830,7 @@ import UniformTypeIdentifiers
             return false
         }
     }
-    @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
+    @discardableResult func attach(_ data: Data, type: UTType?, fileName: String, keepFailedPhoto: Bool = false) async -> Bool {
         let image = type?.conforms(to: .image) == true
         guard image || data.count <= FileAttachments.maximumBytes else { error = FileAttachments.tooLarge; return false }
         guard image else {
@@ -797,7 +862,12 @@ import UniformTypeIdentifiers
                 return true
             }
         } catch {
-            if generation == composerConfigurationGeneration { self.error = error.localizedDescription }
+            guard generation == composerConfigurationGeneration else { return false }
+            if keepFailedPhoto {
+                attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
+            } else {
+                self.error = error.localizedDescription
+            }
             return false
         }
     }
@@ -836,7 +906,7 @@ import UniformTypeIdentifiers
     private var runningModel: String?
     private var runningEffort: String?
     private func configureIntent(_ message: inout ConversationSend) {
-        message.mode = deliveryMode
+        message.mode = effectiveDeliveryMode
         message.backendKey = conversationID == nil ? backendKey : nil
         message.model = conversationID == nil || selectedModel != runningModel ? selectedModel : nil
         let effortChanged = conversationID == nil || reasoningEffort != runningEffort
@@ -903,10 +973,10 @@ import UniformTypeIdentifiers
     /// reads as waiting; an older live row reads as a plain request.
     func isCurrentRequest(_ body: ConversationBody, rowKey: String) -> Bool {
         let permission = body.kind == "permission_ask"
-        return status?.requests.contains {
+        return pendingRequests.contains {
             $0.rowKey == rowKey && $0.kind == (permission ? "permission" : "user_input") &&
                 $0.requestId == (permission ? body.askId : body.requestId)
-        } == true
+        }
     }
 
     private func projectRows() -> [ConversationRow] {
@@ -1040,6 +1110,7 @@ import UniformTypeIdentifiers
     var deliveredHeldPromptCount: Int { heldPrompts.count - waitingPrompts.count }
     func applyConfiguration(_ configuration: ConversationConfiguration) {
         conversationMachineId = configuration.machineId
+        machineWaitingReason = configuration.machineWaitingReason
         heldPrompts = configuration.heldPrompts
         if readPositionConversationID != conversationID {
             readPositionConversationID = conversationID
@@ -1258,7 +1329,7 @@ import UniformTypeIdentifiers
                 let sizes = transcript && windowState == .current ? await bodySizes(for: changes.upserts) : [:]
                 try Task.checkCancellation()
                 guard generation == tailGeneration, id == conversationID, lens == requestedLens, tailCoverage == coverage else { return false }
-                if status != changes.status { status = changes.status }
+                admitStatus(changes.status, transcript: transcript)
                 if !transcript {
                     scopedTranscriptGeneration = nil
                     tailTranscript = false
@@ -1364,7 +1435,7 @@ import UniformTypeIdentifiers
         if tailHadSnapshot == false, tailCoverage != nil { return }
         admitServedLenses(snapshot.supportedLenses)
         guard lens == requestedLens else { return }
-        if status != snapshot.status { status = snapshot.status }
+        admitStatus(snapshot.status, transcript: transcript)
         if transcript {
             let following = windowState == .needsSnapshot && reopenAtLatest && !hasVisibleItem(in: items)
             let sameWindow = !following && !replaceHistoryOnSnapshot && loadedConversationID == id && loadedLens == requestedLens
