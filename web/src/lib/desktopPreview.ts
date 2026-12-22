@@ -29,8 +29,8 @@ export function hostDesktopPreview(event: MessageEvent): void {
       send({ href: next.url?.href, back: next.canGoBack, forward: next.canGoForward });
     },
     link(action, url) {
-      if (action === "inside") frame.contentWindow?.location.assign(url.href);
-      else window.open(url.href, "_blank", "noopener");
+      if (action === "outside") window.open(url.href, "_blank", "noopener");
+      else frame.contentWindow?.location.assign(url.href);
     },
     key(action, event) {
       if (action === "back" || action === "forward") send(action);
