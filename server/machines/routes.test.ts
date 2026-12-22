@@ -12,6 +12,7 @@ import { buildClock } from '../core/clock.ts';
 import { OWNER, CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { install_home_name } from './home_name.ts';
+import { installMiddleware } from '../core/http/middleware.ts';
 import { routes } from './routes.ts';
 import { authenticate_executor } from './executor_credentials.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -132,7 +133,34 @@ async function check_home_address_write(app: FastifyInstance, config: Config): P
     settings.origin,
   );
   mac_is('mira-studio');
-  expect((await rename()).json()).toEqual({ restarting: true });
+  config.trusted_ingress_canonical_origin = `${settings.origin}:8443`;
+  expect((await rename()).json().error.message).toContain('has a port');
+  config.trusted_ingress_canonical_origin = settings.origin;
+  // The home's own checks of each request run before the route.
+  const guarded = Fastify();
+  guarded.setErrorHandler((error, _request, reply) =>
+    reply.code(400).send((error as PlannerError).toPayload()),
+  );
+  installMiddleware(guarded, config);
+  install_home_name(guarded, config);
+  const guarded_code = async (headers: Record<string, string>) =>
+    (
+      await guarded.inject({
+        method: 'POST',
+        url: '/api/machines/home-address/renamed',
+        payload: false_name,
+        headers,
+      })
+    ).statusCode;
+  expect(await guarded_code({ host: 'mira-studio.tail3f9c2.ts.net' })).toBe(403);
+  expect(await guarded_code({ host: '127.0.0.1:8790', origin: 'http://127.0.0.1:8790' })).toBe(403);
+  // It reaches the route, which refuses the false name.
+  expect(await guarded_code({ host: '127.0.0.1:8790' })).toBe(400);
+  await guarded.close();
+  expect(restart).toHaveBeenCalledOnce();
+  // Many calls give one restart.
+  for (const answer of await Promise.all(Array.from({ length: 12 }, () => rename())))
+    expect(answer.json()).toEqual({ restarting: true });
   expect(JSON.parse(readFileSync(config_path, 'utf8'))).toEqual({
     port: 8790,
     update_repository: 'example/home',

@@ -101,10 +101,17 @@ export function write_home_name(
 }
 
 /** The home answers this and then restarts through its supervisor, which reads the settings. */
-export function restart_after(reply: FastifyReply, control_socket: string): void {
+export function restart_after(
+  reply: FastifyReply,
+  control_socket: string,
+  failed: () => void = () => {},
+): void {
   reply.raw.once('finish', () => {
-    request_control(control_socket, { version: 1, operation: 'restart' }).catch((error: unknown) =>
-      console.warn('home restart after the Tailscale settings failed', error),
+    request_control(control_socket, { version: 1, operation: 'restart' }).catch(
+      (error: unknown) => {
+        console.warn('home restart after the Tailscale settings failed', error);
+        failed();
+      },
     );
   });
 }

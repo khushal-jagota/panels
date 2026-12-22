@@ -82,6 +82,8 @@ async function read_own_place(): Promise<{ login: string; origin: string } | nul
 
 /** Outside the areas, because their admission needs an owner. */
 export function install_home_name(app: FastifyInstance, config: Config): void {
+  // The settings change only at the next start, so later calls find the old address here.
+  let accepted: string | null = null;
   app.post('/api/machines/home-address/renamed', async (request, reply) => {
     refuse_page(request);
     if (!is_from_this_machine(request))
@@ -98,10 +100,18 @@ export function install_home_name(app: FastifyInstance, config: Config): void {
       refuse('Tailscale on this Mac uses another account.', { trusted_login });
     if (place.origin !== body.origin)
       refuse('Tailscale gives this Mac another name than the app does.');
-    if (place.origin === config.trusted_ingress_canonical_origin) return { restarting: false };
+    if (accepted !== null) {
+      if (accepted !== place.origin) refuse('Regular Staff restarts now with another name.');
+      return { restarting: true };
+    }
+    const present = config.trusted_ingress_canonical_origin!;
+    if (place.origin === present) return { restarting: false };
+    // The person chose the port. The plain name does not lead there.
+    if (new URL(present).port) refuse('The address of Regular Staff has a port, so it stays.');
     const { config_path, control_socket } = restart_paths();
     write_home_name(config_path, place.origin, process.env);
-    restart_after(reply, control_socket);
+    accepted = place.origin;
+    restart_after(reply, control_socket, () => (accepted = null));
     return { restarting: true };
   });
 }

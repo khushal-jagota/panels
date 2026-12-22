@@ -3,7 +3,7 @@
 // main process supplies the window and its other parts.
 import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home_api';
 import type { SharingPlan } from './home_sharing';
-import { forgetHomeSharing, rememberHomeSharing, renameOfThisMac, sharingFromThisMac } from './home_sharing_mac';
+import { forgetHomeSharing, homeOfOldName, howToReachShared, isAnotherDevice, rememberHomeSharing, renameOfThisMac, sharingFromThisMac } from './home_sharing_mac';
 import { lastSessionIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, noteLastSessionServer, storeNextServer } from './last_session';
 import { forgetDesktopIdentity } from './client_identity';
 import { checkServerAddress, isLoopbackAddress, serverAddress } from './server_address';
@@ -76,7 +76,8 @@ async function addressThatSaves(address: string): Promise<AddressThatSaves> {
   const plan = shared ? await sharingFromThisMac() : null;
   if (plan?.origin === shared)
     return { ok: false, plan, problem: 'This Regular Staff works only through Tailscale, but it does not answer there. Continue sharing to use it.' };
-  return { ok: false, problem: 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.' };
+  return { ok: false, problem: shared ? await howToReachShared(shared)
+    : 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.' };
 }
 
 /** The address that last refused this Mac as removed. The next try there is the person's answer to it. */
@@ -151,13 +152,17 @@ let comparing: Promise<Comparison> | null = null;
 export async function renamedHome(): Promise<HomeRename | null> {
   const from = serverAddress();
   if (!from || isLoopbackAddress(from) || compared === from) return null;
-  const renamed = await renameOfThisMac(from);
+  const { home, served } = await homeOfOldName(from);
+  const renamed = await renameOfThisMac(from, home);
   if (!renamed) return null;
-  const { home, to } = renamed;
+  const { to } = renamed;
   const shared = await sharedAddress(home).catch(() => null);
   if (shared !== from && shared !== to) return null;
   const identity = await serverIdentity(home);
-  return identity.kind === 'known' && identity.id === lastSessionIdentity() ? { home, from, to } : null;
+  if (identity.kind !== 'known' || identity.id !== lastSessionIdentity()) return null;
+  // Without the entry, a loopback address can be a tunnel to the home of a device that is away.
+  if (!served && await isAnotherDevice(from) && (await serverIdentity(from)).kind === 'away') return null;
+  return { home, from, to };
 }
 
 /** How often the server was lost. A comparison from before the last time says nothing. */
@@ -210,6 +215,8 @@ async function compare(address: string, host: ServerChangeHost): Promise<Compari
   const before = losses;
   const deleted = deletedSessions;
   const identity = await serverIdentity(address);
+  // Another machine can take this Mac's old name. Then the session's own home is still on this Mac.
+  const renamed = identity.kind === 'known' && !lastSessionIsFor(address, identity.id) && await renamedHome() !== null;
   // During a change no request goes out, and the change itself decides whose the session is.
   if (identity.kind === 'away' || serverAddress() !== address || changingServer()) return 'away';
   // An answer from before a loss can be another server's. A session deleted since then stays deleted.
@@ -227,6 +234,7 @@ async function compare(address: string, host: ServerChangeHost): Promise<Compari
     compared = address;
     return 'same';
   }
+  if (renamed) return 'away';
   // Without a session that names another server, nothing says that the sharing plan is not this home's.
   const another = lastSessionNamesServer();
   const reopen = host.screensOpen();

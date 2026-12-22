@@ -527,19 +527,40 @@ test('a renamed Mac keeps its home and its drafts, and only proof of the same ho
 
   const mac = await shared('home');
   assert.equal(await renamedHome(), null, 'the name did not change');
-  // Without a clear answer from Tailscale the app asks nothing.
-  for (const state of [
-    { status: { ...studio, BackendState: 'Stopped' } },
-    { status: { ...studio, Self: { UserID: 7 } } },
-    { serve: '', serveCode: 1 },
-    { serve: JSON.stringify(entry('http://127.0.0.1:1')) },
+  // Without a clear answer from Tailscale the app asks nothing. It names the old name, if Tailscale is on.
+  for (const [state, problem] of [
+    [{ status: { ...studio, BackendState: 'Stopped' } }, /Open Tailscale, sign in/],
+    [{ status: { ...studio, Self: { UserID: 7 } } }, /Give this Mac that name again/],
   ]) {
     rename(mac, state);
     assert.equal(await renamedHome(), null, JSON.stringify(state));
-    assert.equal((await switchServer(mac.address, host)).rename, undefined, JSON.stringify(state));
+    const answer = await switchServer(mac.address, host);
+    assert.equal(answer.rename, undefined, JSON.stringify(state));
+    assert.match(answer.problem, problem);
   }
-  rename(mac);
   const question = { home: mac.address, from: SHARED, to: RENAMED };
+  // A new install of Tailscale has no old entry. Then the home is at the usual address, or the person gives it.
+  rename(mac, { serve: 'null' });
+  assert.equal(await renamedHome(), null, 'nothing answers at the usual address');
+  assert.deepEqual((await switchServer(mac.address, host)).rename, question);
+  process.env.PANELS_LOCAL_SERVER_ADDRESS = mac.address;
+  assert.deepEqual(await renamedHome(), question);
+  // A tunnel to the home of another device, which is away.
+  rename(mac, { serve: 'null', status: { ...studio, Peer: { a: { DNSName: 'mira-air.tail3f9c2.ts.net.' } } } });
+  assert.equal(await renamedHome(), null);
+  delete process.env.PANELS_LOCAL_SERVER_ADDRESS;
+
+  // Another Mac with its own home took the old name. The app compares first, as at each start and
+  // for each live connection, and must not clear the drafts before it asks.
+  rename(mac);
+  const other = await home({ id: 'another home' });
+  tailnet.set(SHARED, other.address);
+  assert.equal(await compareServer(host), 'away');
+  assert.equal(await liveServerAddress(host), null);
+  assert.deepEqual([cleared.length, reopened], [0, 0]);
+  assert.deepEqual(await renamedHome(), question);
+
+  rename(mac);
   assert.deepEqual(await renamedHome(), question);
   assert.deepEqual((await switchServer(mac.address, host)).rename, question, 'the same question for "this Mac" in setup');
   assert.equal(serverAddress(), SHARED, 'the person has not agreed yet');

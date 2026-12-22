@@ -24,7 +24,12 @@
   // Sharing can also find a new name on its way.
   const question = $derived(running ? undefined : result === null ? rename : result?.kind === "renamed" ? result.rename : undefined);
   const renaming = $derived(purpose === "rename" || question !== undefined);
-  const name = (address: string): string => new URL(address).host.split(".")[0]!;
+  /** The short names, or the full ones when only the rest changed. */
+  const names = ({ from, to }: HomeRename): string[] => {
+    const hosts = [from, to].map((address) => new URL(address).host);
+    const short = hosts.map((host) => host.split(".")[0]!);
+    return short[0] === short[1] ? hosts : short;
+  };
   const devices = $derived(purpose === "iphone" ? "your iPhone" : "your other computers");
 
   // A stopped run that never changed the home waits for the person again.
@@ -82,8 +87,9 @@
     <li>Browser: open the new address.</li>
   </ul>
 {:else if question}
+  {@const [before, after] = names(question)}
   <h1 id="setup-title">This Mac has a new name in Tailscale</h1>
-  <p class="lead">It was <b>{name(question.from)}</b> and is now <b>{name(question.to)}</b>. Regular Staff must use the new name before it works again. It restarts once, which takes about a minute. Your iPhone, browsers and other computers then need the new address.</p>
+  <p class="lead">It was <b>{before}</b> and is now <b>{after}</b>. Regular Staff must use the new name before it works again. It restarts once, which takes about a minute. Your iPhone, browsers and other computers then need the new address.</p>
 {:else if renaming}
   <h1 id="setup-title">This Mac has a new name in Tailscale</h1>
   <p class="lead">Regular Staff takes the new name and restarts once, which takes about a minute.</p>

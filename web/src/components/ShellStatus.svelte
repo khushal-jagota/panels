@@ -229,7 +229,7 @@
           </button>
         {/if}
       </div>
-      {#if !desktop && onTailscale && reachFailed && card.id === "unreachable"}<span class="status-error" role="alert">Still no answer. If the Mac that runs Regular Staff has a new name, open its new address. The app on that Mac shows it under Change server address.</span>{/if}
+      {#if !desktop && onTailscale && reachFailed && card.id === "unreachable"}<span class="status-error" role="alert">Still no answer. If the Mac that runs Regular Staff has a new name, open the app on that Mac first. Then open the new address here. The app shows it under Change server address.</span>{/if}
       {#if actionError && card.statusAction}<span class="status-error" role="alert">{actionError}</span>{/if}
     {/if}
   </div>
@@ -243,7 +243,7 @@
       <h2 id={reachTitle}>Can't reach the server</h2>
       <p>{serverAddress}</p>
       {#if reachFailed}<p class="reach-problem" role="alert">Still no answer.</p>{/if}
-      {#if serverAddress.endsWith(".ts.net")}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Change server finds it under the new name.</p>{/if}
+      {#if serverAddress.endsWith(".ts.net") && connectionState !== "offline"}<p>The computer that runs Regular Staff can be off, or it can have a new name in Tailscale. Open the app on that computer first. Then choose Change server here.</p>{/if}
       <footer>
         <a class="button button--ghost" href="panels://setup/">Change server…</a>
         <button type="button" class="button button--primary" onclick={retryServer} disabled={checking}>

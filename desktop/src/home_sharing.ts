@@ -225,9 +225,9 @@ export async function shareHome(steps: SharingSteps, asked = true): Promise<Home
       return otherAccount(answer.login);
     }
     if (now.origin !== held) {
-      if (answer.kind === 'refused') return oldNameWorks(held, answer.problem);
+      if (answer.kind === 'refused') return oldNameWorks(held, now.origin, answer.problem);
       if (!await until(steps, RESTART_WAIT_MS, async () => await steps.homeAddress() === now.origin))
-        return oldNameWorks(held, 'Regular Staff did not take the new name.');
+        return oldNameWorks(held, now.origin, 'Regular Staff did not take the new name.');
     }
   }
   const printed = await steps.serve();
@@ -241,8 +241,11 @@ export async function shareHome(steps: SharingSteps, asked = true): Promise<Home
 }
 
 /** The home has its old address, so the old name always brings it back. */
-function oldNameWorks(old: string, problem: string): HomeSharingResult {
-  return { kind: 'problem', changed: true, problem: `${problem} Try again. If that does not help, give this Mac its old name, ${new URL(old).host.split('.')[0]}, again in Tailscale, then try again.` };
+function oldNameWorks(old: string, now: string, problem: string): HomeSharingResult {
+  const [before, after] = [new URL(old).host, new URL(now).host];
+  const short = before.split('.')[0]!;
+  const name = short === after.split('.')[0] ? before : short;
+  return { kind: 'problem', changed: true, problem: `${problem} Try again. If that does not help, give this Mac its old name, ${name}, again in Tailscale, then try again.` };
 }
 
 const NOT_BACK: HomeSharingResult = { kind: 'problem', changed: true, problem: 'Regular Staff did not come back after its restart. Check that it is running, then try again.' };

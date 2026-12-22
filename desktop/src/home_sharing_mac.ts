@@ -4,7 +4,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import type { HomeRename, HomeSharingPurpose } from './bridge';
 import { homeRequest, ownerAnswer, sameServerAt, sharedAddress } from './home_api';
 import { servedFrom, serveTarget, thisMacInTailscale, type ServeReading, type SharingPlan, type SharingSteps } from './home_sharing';
-import { isLoopbackAddress, serverAddress } from './server_address';
+import { isLoopbackAddress, localServerAddress, serverAddress } from './server_address';
 import { readJson, removeJson, writeJson } from './stored_json';
 import { readTailscaleStatus, runTailscale } from './tailscale';
 
@@ -43,17 +43,36 @@ async function readServe(): Promise<ServeReading> {
 
 /**
  * This Mac's new name, when its home still has the address `from`. Null while Tailscale is off or
- * its answer is not clear. A loopback address can also be a tunnel to another machine's home. So
- * this Mac must have shared the home itself: Serve still has the entry of the old name, or this
- * app keeps the plan. Without `home`, the entry says where it is.
+ * its answer is not clear, and for an address with a port, which the home keeps. The home checks
+ * the name itself before anything changes, so a home on this Mac needs no more proof here.
  */
-export async function renameOfThisMac(from: string, home?: string): Promise<HomeRename & SharingPlan | null> {
+export async function renameOfThisMac(from: string, home: string): Promise<HomeRename & SharingPlan | null> {
   const mac = await sharingFromThisMac();
-  if (!mac || mac.origin === from) return null;
+  return mac && mac.origin !== from && !new URL(from).port ? { ...mac, home, from, to: mac.origin } : null;
+}
+
+/**
+ * Where the home of this Mac's old address answers on this Mac. Serve keeps the entry of the old
+ * name. A new install of Tailscale loses it, so the usual address is next. `served`: from the entry.
+ */
+export async function homeOfOldName(from: string): Promise<{ home: string; served: boolean }> {
   const served = servedFrom(await readServe(), from);
-  const shared = home !== undefined && (pendingHomeSharing()?.home === home || (served !== null && serveTarget(served) === serveTarget(home)));
-  const at = home === undefined ? served : shared ? home : null;
-  return at && isLoopbackAddress(at) ? { ...mac, home: at, from, to: mac.origin } : null;
+  return served && isLoopbackAddress(served) ? { home: served, served: true } : { home: localServerAddress(), served: false };
+}
+
+/** Whether Tailscale shows this address as another device now. */
+export async function isAnotherDevice(origin: string): Promise<boolean> {
+  const status = await readTailscaleStatus() as { Peer?: Record<string, { DNSName?: unknown } | undefined> | null } | null;
+  const name = `${new URL(origin).hostname}.`;
+  return Object.values(status?.Peer ?? {}).some((peer) => peer?.DNSName === name);
+}
+
+/** What to do for a shared home that the app cannot reach, when it cannot ask about a new name. */
+export async function howToReachShared(shared: string): Promise<string> {
+  const status = await readTailscaleStatus() as { BackendState?: unknown } | null;
+  return status?.BackendState === 'Running'
+    ? `This Regular Staff is shared as ${new URL(shared).host} in Tailscale, but it does not answer there. Give this Mac that name again in Tailscale, then try again.`
+    : 'This Regular Staff is shared through Tailscale. Open Tailscale, sign in, then try again.';
 }
 
 /** Drop the plan: the app leaves this home, so a later home must not be shared by it. */
