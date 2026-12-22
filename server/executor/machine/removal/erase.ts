@@ -72,9 +72,10 @@ export async function plan_erase({
     if (installed.state === root) programs.push(installed.app, installed.install);
   }
   const install = dirname(root);
-  if (basename(root) === 'data')
-    for (const name of ['releases', 'runtime'])
-      if ((await names_in(install)).includes(name)) programs.push(join(install, name));
+  // The installer made this folder for the machine code alone.
+  const beside = await names_in(install);
+  if (basename(root) === 'data' && (beside.includes('releases') || beside.includes('runtime')))
+    for (const name of beside) if (name !== 'data') programs.push(join(install, name));
   programs.push(join(root, 'updates'));
   const start_file = await own_start_file(root, home);
   const target = start_file === null ? null : await realpath(start_file);
