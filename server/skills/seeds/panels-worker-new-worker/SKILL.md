@@ -47,7 +47,7 @@ Decide the new worker's stages before touching any files. The work in Purpose an
 - The **alternatives you weighed**.
 - What you **included or excluded, and why** — a stage earns its place only as a real, separately-reviewable beat; if two always get approved together, they're one.
 
-Match the stages to how the work actually breaks. Put the final decision before worker-owned Consequences, then Done. Complete required owner-only actions during the final review. Consequences performs only the authorized follow-through and records its verified result.
+Match the stages to how the work actually breaks. End with Done. If a stage carries out approved work, put it after the decision that approves it.
 
 ### needs\_what\_good\_looks\_like\_at\_each\_stage — the design substance (the crux)
 

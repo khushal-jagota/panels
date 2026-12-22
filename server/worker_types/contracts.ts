@@ -1,7 +1,6 @@
 /** Immutable, validated workflow declarations. Runtime helpers do not modify these records. */
 export type StageOwnershipMode = 'worker' | 'user' | 'paired';
 export const BRIEF_FIELD_ID = 'brief';
-export const CONSEQUENCES_FIELD_ID = 'consequences';
 export const NEEDS_BRIEF_STAGE_ID = 'needs_brief';
 export const RETIRED_PLANNING_WORKER_TYPES: ReadonlySet<string> = new Set([
   'planning-day',
