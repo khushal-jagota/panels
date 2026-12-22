@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { workingCrews } from "../../lib/crew/workingCrews.svelte";
   import { navigationApplication } from "../../lib/navigation/application.svelte";
   import type { NavigationPresentation } from "../../lib/navigation/presentation";
   import { holderPreview } from "../../lib/navigation/views/holderPreview.svelte";
@@ -6,6 +7,7 @@
   import { leaveLink, leaveLinkPreview } from "../../lib/linkHover.svelte";
   import type { PreviewHolder } from "../../lib/linkPreview/describe";
   import type { Box } from "../../lib/linkPreview/place";
+  import { railFocus } from "../../lib/railFocus.svelte";
   import WorkspaceRailHover from "../WorkspaceRailHover.svelte";
 
   let { holder, words, line, instant, onenter, ongone, press }: {
@@ -33,7 +35,8 @@
   // The page holds only the rows near what is on screen.
   const own = selectedWorkspace(() => visible && !pageHolds ? holder : null);
   const read = $derived(own.current?.holder.id === holder.id ? own.current.workspace : null);
-  const facts = holderPreview(() => ({ holder, visible, workspace: pageHolds ? page : read }));
+  const crews = workingCrews(() => railFocus.setting === 0 ? page?.workingTickets ?? null : null);
+  const facts = holderPreview(() => ({ holder, visible, workspace: pageHolds ? page : read }), crews);
   $effect(() => { if (visible && !pageHolds && read && !holds(read)) ongone(); });
 
   let stood = $state.raw<Box | null>(null);
@@ -42,7 +45,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="at-link" data-link-hover onclick={press}>
-  <WorkspaceRailHover {visible} {instant} line={line ?? stood} title={facts.title ?? words} headline={facts.headline} worker={facts.worker}
+  <WorkspaceRailHover {visible} {instant} line={line ?? stood} title={facts.title ?? words} headline={facts.headline} worker={facts.worker} staff={facts.staff}
     signal={facts.signal} conversationId={facts.conversationId} recap={facts.recap} recapUpdatedAt={facts.recapUpdatedAt} recapTarget={facts.recapTarget}
     onKeepOpen={onenter} onLeave={leaveLinkPreview} onHeadlineOpen={leaveLink} />
 </div>

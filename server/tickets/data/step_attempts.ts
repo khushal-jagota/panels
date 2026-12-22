@@ -27,7 +27,9 @@ export type StepOpenerOutcome =
   | { readonly kind: 'delivered' }
   | { readonly kind: 'refused'; readonly reason: string | null }
   | { readonly kind: 'discarded'; readonly reason: string | null }
-  | { readonly kind: 'uncertain' };
+  | { readonly kind: 'uncertain' }
+  /** The agent took the opener, and an interrupt then left no proof that it read it. */
+  | { readonly kind: 'doubted' };
 
 /** The open attempt a guarded event expects to find: its id and state, or no open attempt. */
 export interface ExpectedAttempt {
@@ -441,15 +443,20 @@ export function settle_opener(
 ): void {
   const any = attempt_row(tx, attempt_id);
   if (any === undefined) return;
-  if (outcome.kind === 'delivered' && any.opener_dispatch === 'dispatch_started') {
+  if (
+    outcome.kind === 'doubted' ||
+    (outcome.kind === 'delivered' && any.opener_dispatch === 'dispatch_started')
+  ) {
+    const received = outcome.kind === 'delivered';
     const notes = notes_of(tx, attempt_id);
-    if (notes.some((note) => !note.received)) {
+    if (notes.some((note) => (note.received ?? false) !== received)) {
       tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
-        JSON.stringify(notes.map((note) => ({ ...note, received: true }))),
+        JSON.stringify(notes.map((note) => ({ ...note, received: received || undefined }))),
         attempt_id,
       ]);
     }
   }
+  if (outcome.kind === 'doubted') return;
   const row = holds(tx, attempt_id, 'active');
   if (row === null || (row.turn_number !== null && row.opener_dispatch === null)) return;
   // The conversation holds the opener behind a turn. It is still the step's to drop or send again.
@@ -658,7 +665,11 @@ function interrupt(
     );
     return;
   }
-  return open_next_attempt(tx, row.ticket_id, now, { resume: { count: resumes + 1, reason } });
+  return open_next_attempt(tx, row.ticket_id, now, {
+    // An interrupted turn can leave an opener that the agent took without proof of reading.
+    retry_uncertain: true,
+    resume: { count: resumes + 1, reason },
+  });
 }
 
 /**

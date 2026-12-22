@@ -73,6 +73,7 @@ export const claude_manifest: DriverManifest = {
       },
     ],
   },
+  account_install: { kind: 'npm', package: '@anthropic-ai/claude-code', runs_own_script: true },
   read_only_prompt_arguments: [
     '--print',
     // Restricted mode ignores settings files, so no hook from the checkout runs. Only tools that

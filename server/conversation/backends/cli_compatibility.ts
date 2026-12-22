@@ -19,7 +19,14 @@ function required(kind: string) {
   return found;
 }
 
-export class BackendCliIncompatible extends Error {}
+export class BackendCliIncompatible extends Error {
+  /** The same without the file's path, for a copy that an install made and removed again. */
+  readonly without_path: string;
+  constructor(message: string, options?: ErrorOptions & { readonly path?: string }) {
+    super(message, options);
+    this.without_path = options?.path ? message.replace(` at ${options.path}`, '') : message;
+  }
+}
 
 function repair(backend: string): string {
   const { name, floor } = required(backend);
@@ -29,6 +36,7 @@ function repair(backend: string): string {
 function too_old(backend: string, executable: string, version: string): BackendCliIncompatible {
   return new BackendCliIncompatible(
     `${required(backend).name} ${version} at ${executable} is too old. ${repair(backend)}`,
+    { path: executable },
   );
 }
 
@@ -39,6 +47,7 @@ export function cli_version_error(
 ): BackendCliIncompatible {
   return new BackendCliIncompatible(
     `Cannot ${kind} the ${required(backend).name} version at ${executable}. ${repair(backend)}`,
+    { path: executable },
   );
 }
 
