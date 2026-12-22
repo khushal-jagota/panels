@@ -135,7 +135,7 @@
     }
     clearProblem();
     try { follow(await desktopBridge().setUpThisMac!()); }
-    catch (error) { follow({ downloaded: 0, size: null, detail: null, address: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }); }
+    catch (error) { follow({ downloaded: 0, size: null, detail: null, address: null, kept_command_note: null, step: null, phase: "failed", problem: error instanceof Error ? error.message : "Setup could not start. Try again." }); }
   }
   function back(): void {
     if (busy || settingUp || finding) return;
@@ -270,6 +270,7 @@
               {@const at = ["download", "unpack", "install"].indexOf(thisMac.step ?? "")}
               <div data-progress={key}><OfficeLine state={thisMac.phase === "done" || index < at ? "done" : index === at ? (thisMac.phase === "failed" ? "stopped" : "runs") : "waits"}>{label}</OfficeLine></div>
             {/each}
+            {#if thisMac.kept_command_note}<p class="hint">{thisMac.kept_command_note}</p>{/if}
           </div>
         {/if}
         {#if problem || thisMac?.phase === "failed"}<p class="office-problem" role="alert">{problem || thisMac?.problem}</p>{/if}
