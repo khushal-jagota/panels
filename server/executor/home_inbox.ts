@@ -23,6 +23,7 @@ import {
   ExecutorValidationError,
 } from './protocol.ts';
 import { inspect } from 'node:util';
+import { setImmediate as let_other_work_run } from 'node:timers/promises';
 import type { BackendEventMethod } from './wire.generated.ts';
 import type { WireValue, FileOperationOptions, HeldFileLocation } from './contracts.ts';
 import { FileCleanupError } from './files.ts';
@@ -161,6 +162,7 @@ export class MachineInbox {
   private readonly publication_guards = new Map<string, FifoLock>();
   private readonly still_settling = new Map<string, Promise<Receipt>>();
   private readonly operations = new Set<Promise<unknown>>();
+  private stopping = false;
   private closed = false;
   private resolve_completion!: () => void;
   private reject_completion!: (error: unknown) => void;
@@ -210,6 +212,20 @@ export class MachineInbox {
     const receipts: Receipt[] = [];
     for (const item of batch.items) {
       const envelope = item.envelope;
+      if (receipts.length) {
+        // Saves hold the server's only thread. The pause stays between items, never inside one.
+        await let_other_work_run();
+        if (this.stopping)
+          return {
+            receipts,
+            stop: {
+              sequence: envelope.sequence,
+              reason: 'retry_later',
+              message: 'The server is stopping; send this item again',
+              missing_files: [],
+            },
+          };
+      }
       try {
         receipts.push(
           item.sender_refusal != null
@@ -686,6 +702,13 @@ export class MachineInbox {
       { retry_later_at: deadline },
     );
     return decode_value(accepted.result, 'AcceptanceReceipt');
+  }
+  /**
+   * The server stop began. A started item can finish, but no batch starts another one: the
+   * conversations are closed, so the inbox would record the item as refused and lose it.
+   */
+  begin_stop(): void {
+    this.stopping = true;
   }
   stop(options: StopOptions): Promise<void> {
     if (!this.closed) {
