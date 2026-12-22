@@ -145,9 +145,10 @@ export function deckLayerIn(node: HTMLElement, { deck }: DeckParams): Transition
 /** The artifact layer drops to close. When the decision made inside it finished the item,
  *  it goes under the next item like a card instead. */
 export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
-  if (viewerFades()) return { duration: 0 };
-  // The card and its parts under the file have left by now. What leaves next is seen.
+  // The card and its parts under the file have left by now. What leaves next is seen. A file that
+  // opened on a phone can close on a wide window, so this comes first.
   deck.covering = false;
+  if (viewerFades()) return { duration: 0 };
   node.setAttribute(LEAVING, "");
   const tokens = readDeckTokens(node);
   const under = deck.layerExit === "under";

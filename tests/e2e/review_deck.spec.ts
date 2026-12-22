@@ -411,21 +411,16 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
 
 test('a pasted proposal note keeps the artifact decisions at the bottom', async ({ railServer, newContext }) => {
   const project = await api.post(railServer, '/api/projects', { name: 'Paste proof' });
-  const created = await api.post(railServer, '/api/tickets', {
-    title: 'Paste proof', worker_type: 'coding', brief: 'Approved task.', project_id: project.id,
-    manager: { kind: 'chief', id: 'chief' },
-  });
-  const ticket = String(created.id);
-  await decide(railServer, ticket, `approve-brief-${ticket}`, {
-    decision: 'approve', field: 'brief',
-    next_ceiling: 'needs_what_changes', next_holder: { kind: 'owner', id: 'owner' },
-  });
   const { mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
-  const folder = join(railServer.root, 'files', 'tickets', ticket, 'artifacts');
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'proof.md'), '# Paste proof');
-  await proposeAsWorker(railServer, ticket, `Review [the artifact](/files/tickets/${ticket}/artifacts/proof.md).`);
+  async function cardWithFile(title: string): Promise<void> {
+    const ticket = await reviewTicket(railServer, String(project.id), title);
+    const folder = join(railServer.root, 'files', 'tickets', ticket, 'artifacts');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'proof.md'), `# ${title}`);
+    await proposeAsWorker(railServer, ticket, `Review [the artifact](/files/tickets/${ticket}/artifacts/proof.md).`);
+  }
+  await cardWithFile('Paste proof');
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const context = await newContext({ viewport, permissions: ['clipboard-read', 'clipboard-write'] });
     const page = await openReviewPass(context, railServer, '[data-review-ticket-card]');
@@ -467,4 +462,39 @@ test('a pasted proposal note keeps the artifact decisions at the bottom', async 
     });
     expect(seen).toBe('visible');
   }
+
+  // The last card of the pass, with a file that opens on a phone's width and closes on a wide one.
+  await cardWithFile('Last card');
+  const context = await newContext({ viewport: { width: 390, height: 844 } });
+  const page = await openReviewPass(context, railServer, '[data-review-ticket-card]');
+  const file = page.locator('[data-review-artifact]');
+  const open = async () => {
+    await reviewFront(page).locator('a[href*="proof.md"]').first().click();
+    await expect(file.locator('[data-send-back]')).toBeVisible();
+    await settleAnimations(page);
+  };
+  await open();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await file.locator('[data-ticket-artifact-close]').click();
+  await expect(file).toHaveCount(0);
+  await open();
+  await page.evaluate(() => {
+    const state = window as unknown as { __lastCard: { fading: number; hidden: boolean } };
+    state.__lastCard = { fading: 0, hidden: false };
+    const frame = () => {
+      const leaving = document.querySelector('[data-deck-item][data-deck-leaving]');
+      if (document.querySelector('[data-review-empty]') && document.getAnimations().some((animation) =>
+        (animation.effect as KeyframeEffect).pseudoElement?.startsWith('::view-transition'))) state.__lastCard.fading += 1;
+      if (leaving && getComputedStyle(leaving).visibility === 'hidden') state.__lastCard.hidden = true;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await file.locator('[data-review-revision-input]').fill('Shorter, please.');
+  await file.locator('[data-send-back]').click();
+  await expect(reviewFront(page).locator('[data-review-empty]')).toBeVisible();
+  await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
+  const last = await page.evaluate(() => (window as unknown as { __lastCard: { fading: number; hidden: boolean } }).__lastCard);
+  // The final page waits until the file has faded, and the card leaves on screen.
+  expect(last).toEqual({ fading: 0, hidden: false });
 });

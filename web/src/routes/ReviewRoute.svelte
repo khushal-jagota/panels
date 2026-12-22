@@ -167,20 +167,27 @@
     shown = { kind: 'end' };
     returnError = null;
   });
+  let heldFile = $state<ViewerTarget | null>(null);
   // The card a file is fading back to, while it holds still (see afterTheFile).
   let landingCard = $state.raw<ReviewItem | null>(null);
   const landing = $derived(landingCard !== null);
 
   // A card that leaves the queue by itself gives way to the next one in the same step. A step with
   // no card would put an empty page on the deck.
-  const shownNow = $derived(queueAvailable ? reconcileShown(shown, choiceQueue(), (key) => cardsByKey.has(key)) : shown);
+  // Under a file the card stays until the file has gone (see afterTheFile).
+  const shownNow = $derived(queueAvailable && !heldFile && !landing ? reconcileShown(shown, choiceQueue(), (key) => cardsByKey.has(key)) : shown);
   const currentCard = $derived.by<WebReviewCard | null>(() => {
     if (!queueAvailable || shownNow.kind !== 'card') return null;
     return cardsByKey.get(shownNow.key) ?? null;
   });
-  const currentItem = $derived<ReviewItem | null>(landingCard ?? currentCard?.item ?? null);
+  let lastItem: ReviewItem | null = null;
+  const currentItem = $derived.by<ReviewItem | null>(() => {
+    if (landingCard) return landingCard;
+    if (currentCard) return lastItem = currentCard.item;
+    return heldFile ? lastItem : null;
+  });
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
-  const showFinal = $derived(queueLoaded && (shownNow.kind === 'end' || !queueAvailable));
+  const showFinal = $derived(queueLoaded && !landing && (shownNow.kind === 'end' || !queueAvailable));
 
   const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
@@ -242,7 +249,7 @@
   // Reconcile shown card against the server queue. A card that left the server queue (read,
   // decided, answered, settled, backlogged, or deleted elsewhere) leaves immediately.
   $effect(() => {
-    if (!queueLoaded || returning || landingCard) return;
+    if (!queueLoaded || returning || landingCard || heldFile) return;
     if (!queueAvailable) {
       if (shown.kind !== 'end') untrack(() => { shown = { kind: 'end' }; });
       return;
@@ -290,8 +297,15 @@
   // A decision, reply or Skip made under a file. The file fades back to the card first and the
   // card holds still for a moment, so the reader sees what they decided on.
   async function afterTheFile(apply: () => void, phoneExit: 'under' | 'drop'): Promise<void> {
-    if (!heldFile) { apply(); return; }
-    if (!viewerFades() || !currentItem) { deck.layerExit = phoneExit; void artifact.close(); apply(); return; }
+    if (!heldFile || landing) { apply(); return; }
+    if (!viewerFades() || !currentItem) {
+      deck.layerExit = phoneExit;
+      // The file goes under the next card, and the card behind it must not show.
+      if (phoneExit === 'under') screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving])")?.style.setProperty("visibility", "hidden");
+      void artifact.close();
+      apply();
+      return;
+    }
     landingCard = currentItem;
     try {
       await artifact.close();
@@ -414,13 +428,17 @@
     }, item?.review_item_type === 'ticket' && item.messages.length === 0 && !item.ask ? 'under' : 'drop');
   }
 
-  let heldFile = $state<ViewerTarget | null>(null);
   const artifact = createArtifactOnThePage({
     shown: () => heldFile,
     keep: (file) => { heldFile = file; },
     conversationState: () => "rest",
     dismissConversation: () => undefined,
     root: () => screenElement,
+  });
+  // The card left the queue under its file: decided on another device, or a decision that waits.
+  $effect(() => {
+    if (!heldFile || landing || !queueAvailable || shown.kind !== 'card' || cardsByKey.has(shown.key)) return;
+    untrack(() => void afterTheFile(() => {}, 'under'));
   });
   let artifactCardKey: string | null = null;
   $effect(() => {
