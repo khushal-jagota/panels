@@ -1,11 +1,7 @@
-// The one question that can erase the Mac app: did its saved home refuse it as removed?
-// Free of Electron, so a plain Node test can ask it against real servers.
-
-/** The code in server/client_versions/contracts.ts. */
+/** The same code as in server/client_versions/contracts.ts. */
 const DEVICE_REMOVED_CODE = 'device_removed';
 
-/** Ask the saved home itself. A redirect fails the check: only the saved address can remove
- *  this Mac, never another address it sends the request on to. */
+/** A redirect must fail this check, since only the saved address may remove this Mac. */
 export async function savedHomeRemovedThisMac(
   address: string,
   headers: Record<string, string>,

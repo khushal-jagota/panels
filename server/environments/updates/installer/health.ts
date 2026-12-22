@@ -137,7 +137,6 @@ async function observation(
     url = next;
   }
 }
-/** A zero timeout requests one bounded observation. Positive timeouts bound the whole trial. */
 export async function healthy(
   health_url: string,
   sha: string,
@@ -152,7 +151,6 @@ export async function healthy(
     Math.ceil((timeout_seconds > 0 ? timeout_seconds : HEALTH_INACTIVITY_SECONDS) * 1000),
   );
   const lifetime = AbortSignal.any([signal, timeout]);
-  // Failed polls are expected while the server restarts, so only the last failure is logged at the deadline.
   let last_failure: unknown;
   const failed = (error: unknown) => {
     last_failure = error;

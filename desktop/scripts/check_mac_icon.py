@@ -34,7 +34,6 @@ def sha256(path):
 
 product = json.loads((Path(__file__).resolve().parents[1] / 'package.json').read_text())['productName']
 metadata = info(app)
-# Check the actual install name and the helper path that Electron derives from it.
 assert app.name == product + '.app'
 for key in ['CFBundleName', 'CFBundleDisplayName']:
     assert metadata[key] == product, (key, metadata[key])
@@ -74,10 +73,8 @@ def visible_names(pid):
     hosted runner can lack, and each refusal is kept in the report.
     """
     names = {
-        # Finder and Spotlight show this name for the bundle.
         'finder': macos('ObjC.import("AppKit"); $.NSFileManager.defaultManager.displayNameAtPath('
                         + json.dumps(str(app)) + ').js'),
-        # A saved Dock tile can keep a different name from the running process.
         'dock': macos('tell application "System Events" to tell list 1 of process "Dock" to '
                       f'get name of first UI element whose name is "Panels" or name is {json.dumps(product)}', 'AppleScript'),
         'process': macos(f'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).localizedName.js'),
@@ -88,7 +85,6 @@ def visible_names(pid):
     names['menu_bar'] = macos(f'tell application "System Events" to tell {process} to get name of menu bar item 2 of menu bar 1', 'AppleScript')
     names['app_menu'] = macos(f'tell application "System Events" to tell {process} to get name of every menu item of menu 1 of menu bar item 2 of menu bar 1', 'AppleScript')
     names['menu_bar_screen'] = screenshot('menu-bar.png')
-    # The app asks to move to Applications first. Not Now leaves the app where it is.
     names['move_dialog'] = macos(f'tell application "System Events" to tell {process}\n'
                                  'click button "Not Now" of window 1\n'
                                  'end tell', 'AppleScript')
@@ -103,8 +99,7 @@ def visible_names(pid):
     return names
 
 
-# Launch only this app, with private state, and stop that exact process afterward.
-# A Chromium helper can finish writing after the parent exits. The hosted runner owns any remainder.
+# A Chromium helper can finish writing after the parent exits, so cleanup errors are ignored.
 with tempfile.TemporaryDirectory(prefix='panels-icon-', ignore_cleanup_errors=True) as state:
     with (output / 'launch.log').open('w') as log:
         process = subprocess.Popen(

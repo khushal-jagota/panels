@@ -45,6 +45,7 @@ import { TICKET_PROJECT_ID } from './project.ts';
 import * as admission from '../logic/admission.ts';
 import { edit_reviews, initial_reviews, review_plan } from '../logic/rules/review_plan.ts';
 import * as review from '../logic/rules/review.ts';
+import { stage_ownership_mode } from '../logic/rules/stages.ts';
 import * as turns from '../logic/rules/turns.ts';
 import * as codec from '../logic/fields_codec.ts';
 import * as decisions from '../logic/rules/decisions.ts';
@@ -52,6 +53,7 @@ import { gating_field } from '../logic/rules/stages.ts';
 import * as employee from '../logic/employee_configuration.ts';
 import { derive_ticket_status } from '../logic/status_presentation.ts';
 import { resolve_destination, ticket_locale } from '../../machines/data.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import type { Decision } from '../logic/rules/decisions.ts';
 import type {
   Ticket,
@@ -59,6 +61,7 @@ import type {
   StageReviewers,
   TicketFieldApproval,
   PendingTicketProposal,
+  ProposalCommandRun,
   EmployeeLaunchConfiguration,
   ResolvedTicketCreationContext,
   SentFiles,
@@ -617,6 +620,8 @@ export function file_current_proposal(
     expected_stage?: string | null;
     /** The files that the text names, when the sender could send them. */
     files?: SentFiles | null;
+    /** The command run whose output this is. A Worker's own proposal has none. */
+    command_run?: ProposalCommandRun & { attempt_id: number };
   },
 ): { ticket: Ticket; parts: FiledParts | null } {
   requireAbove(tx, o.principal, proposalTarget(id));
@@ -633,7 +638,10 @@ export function file_current_proposal(
       { stage: t.stage, expected_stage: o.expected_stage },
     );
   const revision = step_attempts.current_send_back(tx, t);
-  if (revision !== null && revision.delivery !== 'delivered')
+  // A command reads its notes from its run, so nobody who files for it can lack a message.
+  const command_stage =
+    stage_ownership_mode(t.stage, { worker_type_definition: t.workflow }) === 'command';
+  if (revision !== null && revision.delivery !== 'delivered' && !command_stage)
     throw new PlannerError(
       'validation',
       'Delivery of the send-back reason is unconfirmed. Read it with panels ticket show --send-back.',
@@ -650,13 +658,23 @@ export function file_current_proposal(
       structure,
       body: o.body,
       files: o.files ?? null,
-      no_files: 'Update this machine: its version cannot send files with a proposal.',
+      no_files: o.command_run
+        ? 'A command cannot send files. It can print HTML in its output.'
+        : 'Update this machine: its version cannot send files with a proposal.',
+      replaces_all: o.command_run !== undefined,
     });
   const d = decisions.decide_file_proposal(t, {
     body: filed?.plain ?? o.body,
     principal: o.principal,
     now: o.now,
     worker_type_definition: t.workflow,
+    command_run:
+      o.command_run === undefined
+        ? undefined
+        : {
+            run_record: o.command_run.run_record,
+            checkout_changed: o.command_run.checkout_changed,
+          },
   });
   const updated = _apply_decision(tx, t, d, o.now, { newly_filed_proposal: true });
   // Filing the proposal ends the attempt. An auto-accept already opened the next stage's one.
@@ -758,22 +776,6 @@ export function accept_proposal(
   });
   return load_ticket_for_write(tx, id);
 }
-export function require_reject(
-  sql: ReadSql,
-  id: string,
-  o: {
-    principal: Principal;
-    has_guidance: boolean;
-  },
-): Ticket {
-  const t = load_ticket_for_write(sql, id);
-  decisions.decide_reject(t, {
-    principal: o.principal,
-    has_guidance: o.has_guidance,
-    worker_type_definition: t.workflow,
-  });
-  return t;
-}
 export function reject_proposal(
   tx: TransactionSql,
   id: string,
@@ -800,7 +802,6 @@ export function reject_proposal(
     });
   const d = decisions.decide_reject(t, {
     principal: o.principal,
-    has_guidance: o.message !== null || o.has_attachments,
     worker_type_definition: t.workflow,
   });
   const note = decision_messages.note_text(tx, t, {
@@ -1168,12 +1169,13 @@ export function clear_ticket_conversation_link(
 export function restart_worker_step(
   tx: TransactionSql,
   id: string,
-  o: { killed_conversation_id: string | null; now: number },
+  o: { killed_conversation_id: string | null; rerun_by_worker?: boolean; now: number },
 ): void {
   const ticket = load_ticket_for_write(tx, id);
   const revision = step_attempts.current_send_back(tx, ticket);
   step_attempts.open_next_attempt(tx, id, o.now, {
     retry_uncertain: revision?.delivery !== 'unknown',
+    rerun_by_worker: o.rerun_by_worker,
   });
   // An older schema could drop the attempt's note while keeping the decision. A restart is
   // explicit authority to recover the reason when the old delivery no longer has evidence.
@@ -1291,7 +1293,6 @@ export function delete_ticket_records(
   id: string,
   o: {
     now: number;
-    even_while_running?: boolean;
   },
 ): TicketDeletion {
   const t = tx.get<{
@@ -1301,10 +1302,6 @@ export function delete_ticket_records(
   }>('SELECT title,manager_id,conversation_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   require_sources_handed_off(tx, id);
-  if (!o.even_while_running && step_attempts.read_open_attempt(tx, id)?.state === 'active')
-    throw new PlannerError('already_running', 'ticket activity is still running', {
-      ticket_id: id,
-    });
   const rows = tx.all<{
     blocking_ticket_id: string;
     blocked_ticket_id: string;
@@ -1342,7 +1339,6 @@ export function delete_ticket(
   o: {
     principal: Principal;
     now: number;
-    even_while_running?: boolean;
   },
 ): TicketDeletion {
   read_deletion_subject(tx, id);
@@ -1404,7 +1400,7 @@ export function move_ticket(
     'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,updated_at=? WHERE id=?',
     [
       o.machine_id,
-      ticket_locale(o.machine_id),
+      ticket_locale(tx, o.machine_id),
       published.published_branch,
       published.published_revision,
       o.now,
@@ -1413,6 +1409,26 @@ export function move_ticket(
   );
   if (ticket.step_attempt !== null)
     step_attempts.release_for_move(tx, id, ticket.step_attempt.attempt_id, o.now);
+}
+/** The Tickets whose stored locale does not match the machine with the home mark. */
+export function tickets_with_old_home_label(sql: ReadSql): string[] {
+  return sql
+    .all<{ id: string }>(
+      "SELECT id FROM tickets WHERE locale IS NOT CASE WHEN machine_id=? THEN 'vps' ELSE 'external' END ORDER BY id",
+      [home_machine_id(sql)],
+    )
+    .map(({ id }) => id);
+}
+/** The Ticket stays on its machine. Only its label "on the home" follows the mark. */
+export function relabel_ticket_after_home_move(
+  tx: TransactionSql,
+  id: string,
+  _options: { now: number },
+): void {
+  tx.run(
+    "UPDATE tickets SET locale=CASE WHEN machine_id=? THEN 'vps' ELSE 'external' END WHERE id=?",
+    [home_machine_id(tx), id],
+  );
 }
 function ticket_published(
   sql: ReadSql,

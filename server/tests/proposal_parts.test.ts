@@ -37,7 +37,8 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 // Risk: a refused proposal keeps half of its parts, a Send back loses the parts that the Worker does
 // not send again, or a link to a file opens another Ticket's bytes. Gap: no other proposal has files,
 // or a text beside the one on the Ticket. The real upload service, writer and file route run here.
-test('a proposal in parts keeps its own files, and later filings change only what they name', async () => {
+test('a proposal in parts keeps its content and its own files, and later filings change only what they name', async () => {
+  content_that_looks_like_a_heading_stays_content();
   const database = fixture();
   const db_path = fixture_path(database);
   const uploads = new AttachmentUploadService(database, db_path, { now: () => now });
@@ -255,9 +256,8 @@ test('a proposal in parts keeps its own files, and later filings change only wha
   expect(readdirSync(dirname(folder))).toEqual([other]);
 });
 
-// Risk: a proposal that shows code or Markdown loses the lines that look like headings. The case
-// above has no such content. Pure rules prove this without a database.
-test('content that looks like a heading stays content', () => {
+// Risk: a proposal that shows code or Markdown loses the lines that look like headings.
+function content_that_looks_like_a_heading_stays_content() {
   const parts: ProposalStructure = [
     { id: 'code', kind: 'text', label: 'Code', guidance: '' },
     {
@@ -295,4 +295,4 @@ test('content that looks like a heading stays content', () => {
   const wrong = file(`=== code\nx\n${flat('A', '1')}${flat('B', 'cheap')}${flat('C', '3')}`);
   expect(wrong.refusal).toMatch(/flats 2.*rent/);
   expect(wrong.refusal).toContain('takes up to 2 items');
-});
+}

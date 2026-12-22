@@ -4900,9 +4900,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
 
   /* Selected, or its menu is open: held down. */
   :is(#key, .settings-sections-item[aria-current], .chat-foot .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
-    .button[aria-haspopup][aria-expanded="true"]:not([data-accept]), :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
+    .button[aria-haspopup][aria-expanded="true"], .stage-reviewer [data-reviewer-heading][aria-expanded="true"], :is(.stage-place, .chat-add-btn, .cv-icon-button, .cv-message-menu-more, .chat-qrow-more, .provider-filter-key)[aria-expanded="true"]):not([data-key="down"]) {
     background:var(--key-held); box-shadow:var(--key-held-shadow); color:var(--tone-strong); transition:var(--key-motion);
   }
+  :is(#key, .stage-reviewer [data-reviewer-heading][aria-expanded="true"]:not([data-key="down"])) .label { color:var(--tone-secondary); }
   .rail-wash--item { background:var(--key-held); box-shadow:var(--key-held-shadow); }
 
   /* A key comes up more softly than it goes down. */

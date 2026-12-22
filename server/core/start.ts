@@ -210,6 +210,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // Independent fences all run, even if one throws. The coordinator publishes
       // its latch/deadlines and referenced hard timer before entering this callback.
       stages.own('HTTP admission', () => request_lifetime.seal());
+      stages.own('database reads that wait', () => services.readers?.seal());
       stages.own('conversation write admission', () => conversationWrites.seal());
       stages.own('attachment admission', () => {
         services.uploads.value?.seal();
@@ -273,6 +274,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
     finalize: [
       { name: 'conversation record', run: () => areas.closeRecord() },
       { name: 'navigation detach', run: () => areas.detachNavigation() },
+      { name: 'database readers', run: () => services.readers?.close() },
       {
         name: 'database',
         run: () => {

@@ -46,7 +46,7 @@ export interface WorkflowControlStage {
   label: string;
   gating_field: string | null;
   is_terminal: boolean;
-  ownership_mode: "worker" | "user" | null;
+  ownership_mode: "worker" | "user" | "command" | null;
 }
 
 export interface WorkflowControlsManifest {

@@ -33,12 +33,9 @@ export type OwnerReadWindowAttentionTarget = {
   removeEventListener(type: "focus" | "blur", listener: AttentionListener): void;
 };
 
-/** Return the transcript position that the owner can truthfully mark as read.
- *
- * A null conversation state is the full-container form of the pane. Layered panes count
- * as open when opened. The snapshot proves that the conversation
- * exists and supplies the durable read position. Both lenses acknowledge every delivered
- * row because runtime rows can sit between owner-visible messages and system outcomes.
+/**
+ * Both lenses acknowledge every delivered row because runtime rows can sit between owner-visible
+ * messages and system outcomes.
  */
 export function eligibleOwnerReadSequence({
   conversationState,
@@ -53,7 +50,6 @@ export function eligibleOwnerReadSequence({
   return deliveredLatestSequence;
 }
 
-/** Keep the browser attention inputs current for the owner-read rule. */
 export function watchOwnerReadAttention(
   documentTarget: OwnerReadDocumentAttentionTarget,
   windowTarget: OwnerReadWindowAttentionTarget,
@@ -76,10 +72,7 @@ export function watchOwnerReadAttention(
   };
 }
 
-/** A confirmed read merits an immediate canonical refresh only when it covers an
- * owner message not covered by the prior read/refresh. Use raw rows, not a lens.
- * The backend keeps actual work and explicit owner-message/read facts authoritative.
- */
+/** Use raw rows, not a lens. */
 export function ownerReadCoversNewMessage(
   events: readonly ConversationEvent[],
   previouslyReadThrough: number,

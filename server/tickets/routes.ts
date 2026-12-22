@@ -5,20 +5,17 @@ import { apply } from './core/apply.ts';
 import { TICKET_CREATE_KEYS, TICKET_EDIT_KEYS } from './logic/body_keys.ts';
 import { is_record as record } from '../core/records.ts';
 import type { AreaServices } from '../core/authority/register.ts';
+import { read_answer } from '../database_readers/index.ts';
+import type { TicketListRequest } from './list_read.ts';
 import { requestContext } from '../core/authority/identity.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { dictionaryBody, integerQuery, QueryIntegerError } from '../list_reads/http.ts';
-import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
-import {
-  checkPage,
-  parseReadDetail,
-  rejectParameters,
-  requireFullForOne,
-} from '../list_reads/logic/index.ts';
+import { parseReadDetail } from '../list_reads/logic/index.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { parse_manager, parse_principal } from './logic/principals.ts';
 import { parse_stage_review_questions } from './logic/review_questions.ts';
 import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
@@ -26,20 +23,11 @@ import * as data from './data/index.ts';
 import { discover_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { resolve_destination } from '../machines/data.ts';
-import { TICKET_LIST_SCOPES, TICKET_NEEDS, TITLE_MAX_CHARS } from './contracts.ts';
-import type { TicketEdit, TicketListFilters, TicketListScope, TicketNeed } from './contracts.ts';
+import { TITLE_MAX_CHARS } from './contracts.ts';
+import type { TicketEdit } from './contracts.ts';
 import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
-import {
-  ticket_json,
-  ticket_creation_json,
-  ticket_detail,
-  list_tickets,
-  list_ticket_summaries,
-  list_ticket_summaries_by_flags,
-  page_ticket_summaries,
-  copy_text,
-} from './views.ts';
-import type { Json, TicketSummaryMatch } from './views.ts';
+import { ticket_json, ticket_creation_json, ticket_detail, copy_text } from './views.ts';
+import type { Json } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
@@ -69,37 +57,6 @@ function body_str_list(body: Json, key: string): string[] {
     throw new PlannerError('validation', `invalid ${key}`, { [key]: raw });
   return raw;
 }
-export function parse_principal(
-  raw: unknown,
-  field: string,
-  allow_ticket = false,
-): Principal | null {
-  if (raw == null) return null;
-  if (!record(raw) || Object.keys(raw).sort().join(',') !== 'id,kind')
-    throw new PlannerError('validation', `${field} must be a principal object with kind and id`, {
-      [field]: raw,
-    });
-  const choices = allow_ticket ? 'owner, chief, manager, or ticket' : 'owner, chief, or manager';
-  if (
-    typeof raw.kind !== 'string' ||
-    !['owner', 'chief', 'manager', ...(allow_ticket ? ['ticket'] : [])].includes(raw.kind)
-  )
-    throw new PlannerError('validation', `${field} kind must be ${choices}`, { [field]: raw });
-  if (typeof raw.id !== 'string')
-    throw new PlannerError('validation', `${field} id must be text`, { [field]: raw });
-  if (!raw.id || raw.id !== raw.id.trim())
-    throw new PlannerError(
-      'validation',
-      'principal id must be non-empty and must not contain outer whitespace',
-      { [field]: raw },
-    );
-  const singleton = raw.kind === 'owner' ? 'owner' : raw.kind === 'chief' ? 'chief' : null;
-  if (singleton !== null && raw.id !== singleton)
-    throw new PlannerError('validation', `${raw.kind} principal id must be ${singleton}`, {
-      [field]: raw,
-    });
-  return { kind: raw.kind, id: raw.id } as Principal;
-}
 function parse_reviewers(value: unknown) {
   if (!record(value) || Array.isArray(value))
     throw new PlannerError(
@@ -112,12 +69,6 @@ function parse_reviewers(value: unknown) {
       parse_principal(reviewer, 'stage_reviewers'),
     ]),
   );
-}
-function parse_manager(raw: unknown): Principal {
-  const value = parse_principal(raw, 'manager');
-  if (value === null || !['chief', 'manager'].includes(value.kind))
-    throw new PlannerError('validation', 'manager must name The Boss or a Manager');
-  return value;
 }
 function required_principal(raw: unknown, field: string): Principal {
   const value = parse_principal(raw, field);
@@ -438,177 +389,38 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       project_id = last('project_id'),
       manager_id = last('manager_id'),
       manager_kind = last('manager_kind');
-    const page = { limit: limit ?? DEFAULT_LIST_LIMIT, offset: offset ?? 0 };
-    type Read =
-      | { rows: Json[]; body: Json }
-      | { matches: TicketSummaryMatch[]; filters: TicketListFilters; not_shown: Json | null };
-    const read = services.database.read((sql): Read => {
-      const given = {
-        machine_id,
-        unblocked: unblocked || null,
-        scope,
-        needs,
-        stage,
-        exclude_stage,
-        ticket_status,
-        exclude_ticket_status,
-        is_backlogged,
-        include_terminal: include_terminal || null,
-        active: active || null,
-        worker_type,
-        search,
-        project,
-        project_id,
-        manager_id,
-        manager_kind,
-        limit,
-        offset,
-      };
-      if (id !== null) {
-        requireFullForOne(level);
-        rejectParameters('id', given);
-        const one = ticket_detail(
-          sql,
-          id,
-          services.clock.nowUnix(),
-          requestContext(request, sql).principal,
-        );
-        return { rows: [one], body: one };
-      }
-      const resolved = resolveProject(sql, project_id, project);
-      if (level === 'full') {
-        rejectParameters('detail=full', {
-          ...given,
-          stage: null,
-          project: null,
-          project_id: null,
-          manager_id: null,
-        });
-        if (stage !== null && stage.length > 1)
-          throw new PlannerError('validation', 'detail=full takes at most one stage', {
-            stages: stage,
-          });
-        const rows = list_tickets(
-          sql,
-          services.clock.nowUnix(),
-          stage?.[0] ?? null,
-          resolved?.id ?? null,
-          manager_id,
-        );
-        return { rows, body: { tickets: rows } };
-      }
-      const by_need = scope !== null || needs !== null || machine_id !== null || unblocked;
-      if (!by_need && active && (is_backlogged === true || include_terminal))
-        throw new PlannerError('validation', 'active excludes backlogged and terminal Tickets');
-      const manager =
-        manager_kind !== null || manager_id !== null
-          ? parse_manager({
-              kind: manager_kind ?? 'manager',
-              id: manager_kind === 'chief' && manager_id === null ? 'chief' : manager_id,
-            })
-          : null;
-      const registry = configured_worker_type_registry(),
-        terminal = new Set(
-          registry.registered_worker_types().map((w) => registry.require(w).stages.at(-1)!.id),
-        );
-      const requested_terminal = [...new Set(stage ?? [])].filter((s) => terminal.has(s)).sort();
-      if (!by_need) {
-        // Two callers cannot change with this server: the installed iPhone app and older
-        // `panels` CLIs, such as the one a Mac machine runs from its own release. They send the
-        // flag parameters, never scope or needs, so this read keeps its old behaviour exactly.
-        if (requested_terminal.length && !include_terminal)
-          throw new PlannerError('validation', 'terminal stages require include_terminal', {
-            stages: requested_terminal,
-          });
-        for (const [name, values] of [
-          ['ticket_status', ticket_status],
-          ['exclude_ticket_status', exclude_ticket_status],
-        ] as const)
-          for (const value of values ?? [])
-            if (
-              !['empty', 'blocked', 'agent_owned', 'awaiting_approval', 'errored'].includes(value)
-            )
-              throw new PlannerError('validation', `invalid ${name}`, { [name]: value });
-        const result = list_ticket_summaries_by_flags(
-          sql,
-          page,
-          {
-            manager,
-            ticket_statuses: ticket_status ?? [],
-            excluded_ticket_statuses: exclude_ticket_status ?? [],
-            is_backlogged,
-            include_terminal,
-            active,
-            stages: stage ?? [],
-            excluded_stages: exclude_stage ?? [],
-            worker_types: worker_type ?? [],
-            search,
-          },
-          resolved?.id ?? null,
-          manager_id,
-        );
-        return { rows: result.tickets, body: result };
-      }
-      rejectParameters('scope or needs', {
-        ticket_status,
-        exclude_ticket_status,
-        is_backlogged,
-        include_terminal: include_terminal || null,
-        active: active || null,
-      });
-      if (scope !== null && !(TICKET_LIST_SCOPES as readonly string[]).includes(scope))
-        throw new PlannerError('validation', 'invalid scope', {
-          scope,
-          allowed: TICKET_LIST_SCOPES,
-        });
-      for (const value of needs ?? [])
-        if (!(TICKET_NEEDS as readonly string[]).includes(value))
-          throw new PlannerError('validation', 'invalid needs', {
-            needs: value,
-            allowed: TICKET_NEEDS,
-          });
-      const filters: TicketListFilters = {
-        machine_id,
-        unblocked,
-        manager,
-        scope: (scope ?? 'live') as TicketListScope,
-        needs: [...new Set(needs ?? [])] as TicketNeed[],
-        stages: stage ?? [],
-        excluded_stages: exclude_stage ?? [],
-        worker_types: worker_type ?? [],
-        search,
-      };
-      if (requested_terminal.length && !['done', 'all'].includes(filters.scope))
-        throw new PlannerError('validation', 'terminal stages require scope done or all', {
-          stages: requested_terminal,
-        });
-      checkPage(page);
-      const { matches, not_shown } = list_ticket_summaries(
-        sql,
-        filters,
-        resolved?.id ?? null,
-        manager_id,
-      );
-      return { matches, filters, not_shown };
-    });
-    if ('rows' in read) {
-      await add_work_attention(services.database, read.rows);
-      return read.body;
-    }
-    // A live need reads its conversation, so need filtering and ordering precede the page.
-    await add_work_attention(
-      services.database,
-      read.matches.filter((match) => match.row.needs === undefined).map((match) => match.row),
-    );
-    const result = page_ticket_summaries(read.matches, read.filters.needs, page);
-    await add_work_attention(
-      services.database,
-      result.tickets.filter((row) => !('conversation_signal' in row)),
-    );
-    return {
-      tickets: result.tickets,
-      page: read.not_shown ? { ...result.page, not_shown: read.not_shown } : result.page,
+    const list: TicketListRequest = {
+      level,
+      id,
+      machine_id,
+      scope,
+      needs,
+      stage,
+      exclude_stage,
+      ticket_status,
+      exclude_ticket_status,
+      worker_type,
+      search,
+      project,
+      project_id,
+      manager_id,
+      manager_kind,
+      is_backlogged,
+      include_terminal,
+      unblocked,
+      active,
+      limit,
+      offset,
+      now: services.clock.nowUnix(),
+      reader: id === null ? null : services.identity(request).principal,
     };
+    // A search and a list in full read the text of every Ticket.
+    const lane = search || (level === 'full' && id === null) ? 'long' : 'short';
+    const gone = new AbortController();
+    reply.raw.once('close', () => gone.abort());
+    return reply
+      .type('application/json; charset=utf-8')
+      .send(await read_answer(services, 'ticket_list', list, lane, gone.signal));
   });
   app.get<{ Params: { ticket_id: string } }>('/tickets/:ticket_id/worker-self', async (request) => {
     const body = services.database.read((sql) => {

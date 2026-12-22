@@ -1,4 +1,3 @@
-/** Fixed external installer entry. Runs from the retained release. */
 import { writeSync } from 'node:fs';
 import { read_record_json } from '../attempts.ts';
 import { isAbsolute } from 'node:path';
@@ -64,9 +63,7 @@ async function main(): Promise<0 | 1 | 2> {
       // Cleanup and original-signal delivery must survive a closed stderr pipe.
       try {
         writeSync(2, error_detail(error).message + '\n');
-      } catch {
-        /* The original interruption still owns process termination. */
-      }
+      } catch {}
     } finally {
       controller.abort();
     }
@@ -99,7 +96,8 @@ async function main(): Promise<0 | 1 | 2> {
     if (controller.signal.aborted) return 1;
     const original = error_detail(error),
       detail = `The update stopped unexpectedly (${original.name}: ${original.message}).`;
-    // Preserve the last durable step. The supervised retry still has to verify or restore the home.
+    // Preserve the last durable step, because the supervised retry still has to verify or restore
+    // the home.
     stderr(detail + '\n');
     return 1;
   } finally {

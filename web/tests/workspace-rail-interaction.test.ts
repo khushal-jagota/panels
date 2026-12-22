@@ -8,9 +8,8 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("approved rail interaction", () => {
   it("leaves a row preview only on the person's own scrolling", () => {
-    // BoardRoute once left the preview on any scroll event, which a layout scroll under a
-    // still pointer could fire. Only these inputs dismiss now. The browser proof is the
-    // conversation-signals E2E hover.
+    // A layout scroll under a still pointer can fire a scroll event, so only the person's own
+    // scrolling may dismiss the preview.
     vi.useFakeTimers();
     const page=new EventTarget();
     const show=vi.fn(), hide=vi.fn();
@@ -132,7 +131,6 @@ describe("approved rail interaction", () => {
     input.down(pointer("touch"));
     vi.advanceTimersByTime(400);
     expect(show).toHaveBeenLastCalledWith(target, true);
-    // Worker and Manager rows share this input. Lifting the finger is not leaving.
     input.end(); hide.mockClear();
     input.leave({type:"pointerleave", pointerType:"touch"} as unknown as PointerEvent);
     input.leave({type:"blur", relatedTarget:null} as unknown as FocusEvent);
@@ -140,7 +138,6 @@ describe("approved rail interaction", () => {
     const click = {preventDefault:vi.fn()} as unknown as MouseEvent;
     expect(input.click(click)).toBe(false);
     expect(click.preventDefault).toHaveBeenCalledOnce();
-    // A canceled or abandoned completed hold must not eat the next selection.
     for (const reset of [() => input.cancel(), () => input.dispose(), () => input.down(pointer("mouse"))]) {
       input.down(pointer("touch"));
       vi.advanceTimersByTime(400);

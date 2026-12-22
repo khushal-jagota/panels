@@ -1,18 +1,6 @@
 /** Adapted from T3 Code b79d277cddaf65858418f29d73b87fcc3d1a19c5 (apps/server/scripts/acp-replay-agent.ts).
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: server/conversation/usage/T3-LICENSE.
  */
-/**
- * Frame matching with T3's strength: the same key set at every level, arrays of the same
- * length matched element by element, and exact values.
- *
- * Placeholders:
- * - `<any>`, only as a whole value, matches any value.
- * - `<id:N>` is a value the driver generated, numbered in first-seen order. Only a whole
- *   value binds it, at its first match, and later frames must repeat it. Once bound, it is
- *   also filled in inside a longer string, and an inbound frame carries it back.
- * - A fixed placeholder such as `<workspace>` or `<session>` is substituted wherever it
- *   appears inside a string.
- */
 import { is_record } from '../../../core/records.ts';
 
 export const ANY = '<any>';
@@ -20,7 +8,6 @@ const NUMBERED = /^<id:\d+>$/;
 type Primitive = string | number | boolean | null;
 
 export class ReplayBindings {
-  /** Fixed placeholder to its text, such as `<workspace>` to the run's folder. */
   readonly fixed: ReadonlyMap<string, string>;
   readonly #numbered = new Map<string, Primitive>();
   constructor(fixed: Readonly<Record<string, string>>) {
@@ -31,7 +18,6 @@ export class ReplayBindings {
     for (const [placeholder, value] of this.fixed) result = result.replaceAll(placeholder, value);
     return result;
   }
-  /** A string with its fixed placeholders and the bound string values inside it filled in. */
   materialize(text: string): string {
     return this.substitute(text).replace(/<id:\d+>/g, (placeholder) => {
       const bound = this.#numbered.get(placeholder);
@@ -43,7 +29,6 @@ export class ReplayBindings {
   numbered(placeholder: string): Primitive | undefined {
     return this.#numbered.get(placeholder);
   }
-  /** Bind several placeholders at once, or none. */
   bind_all(values: ReadonlyMap<string, Primitive>): void {
     for (const [placeholder, value] of values) this.#numbered.set(placeholder, value);
   }
@@ -125,7 +110,6 @@ function compare(
     : `${path}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
 }
 
-/** Match one frame. A match commits the numbered values it bound. A mismatch binds nothing. */
 export function match_frame(
   expected: unknown,
   actual: unknown,
@@ -138,7 +122,6 @@ export function match_frame(
   return { matched: true };
 }
 
-/** The frame the peer writes: bound numbered values and fixed placeholders filled in. */
 export function materialize_frame(frame: unknown, bindings: ReplayBindings): unknown {
   if (typeof frame === 'string') {
     if (frame === ANY) throw new Error('an inbound frame cannot hold <any>');

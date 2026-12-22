@@ -237,10 +237,15 @@ export function keep_filed_text(
     no_files: string;
     /** When a person edits the settled parts. */
     edited_at?: number;
+    /** A command prints all parts each time, so an optional part that it leaves out is gone. */
+    replaces_all?: boolean;
   },
 ): { plain: string; parts: FiledParts | null } {
   const last = read_filed_texts(tx, o.ticket_id).get(o.field) ?? null;
-  const last_text = last && (!o.ticket || is_current(o.ticket, o.field, last)) ? last.text : null;
+  const last_text =
+    last && !o.replaces_all && (!o.ticket || is_current(o.ticket, o.field, last))
+      ? last.text
+      : null;
   const last_html = new Map(last?.html.map((h) => [h.path, h]));
   const last_files = new Map(last?.files.map((f) => [f.path, f]));
   const new_html = new Map<string, string>();

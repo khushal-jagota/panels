@@ -1,4 +1,3 @@
-/** The real SDK owns the protocol and reads stdout. Panels drains its messages once. */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { copy_environment } from '../../../core/environment.ts';
 import { Writable } from 'node:stream';
@@ -128,12 +127,10 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
   private readonly compatibility_controller = new AbortController();
   private stream_failure: Error | null = null;
   private reader_started = false;
-  // SDK messages drained eagerly, waiting for the adapter to take them in.
   private readonly drained_messages: ClaudeSdkMessage[] = [];
   private drained_message_ready: Deferred<void> | null = null;
   private drain_ended = false;
   private drain_failure: { cause: unknown } | null = null;
-  // Tool uses whose assistant message the adapter has taken in.
   private readonly processed_tool_use_ids = new Set<string>();
   private readonly permission_waiters = new Set<{
     tool_use_id: string;
@@ -175,7 +172,6 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       await this.preparation;
       const { query: sdk_query } = await load_claude_sdk();
       if (this.cleanup_started) throw new Error('Claude startup stopped before SDK construction');
-      // Ownership is internal composition data, never an unknown SDK option.
       const {
         child_processes: _native,
         one_shot_children: _probes,
@@ -214,7 +210,6 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       // The SDK can invoke its synchronous spawn callback after query() returns.
       const [info] = await Promise.all([this.cli.initializationResult(), this.registered.promise]);
       this.info = object(info) ? info : null;
-      // The running process states its own version, which a wrapper or update can change.
       await confirm_reported_cli_version(
         'claude',
         this.options.pathToClaudeCodeExecutable,
@@ -238,7 +233,7 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     }
     return this.revocation;
   }
-  /** Every launch writes its supervision record before spawn. Only a Worker or a Manager gets scratch. */
+  /** Every launch writes its supervision record before spawn. */
   private async prepare_supervision(environment: Record<string, string>): Promise<void> {
     const supervisor = await WorkerSupervisor.create(
       environment,
@@ -327,7 +322,6 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
           outgoing += decoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
           const lines = outgoing.split('\n');
           outgoing = lines.pop() ?? '';
-          // Only Panels' own user frame completes its write.
           for (const line of this.pending_writes.length ? lines : []) {
             let frame: unknown;
             try {
@@ -364,9 +358,11 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
       this.break_writes(cause);
       stdin.destroy(cause);
     });
-    // Custom SDK spawns must consume stderr themselves. Exit follows stream closure.
+    // Custom SDK spawns must consume stderr themselves, and exit follows stream closure.
     return {
       stdin,
+      // The Claude SDK reads this stdout with Node readline, with no line limit, and silently
+      // skips a malformed JSON line.
       stdout: child.stdout,
       get killed() {
         return owned.killed;
@@ -420,7 +416,6 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     this.drained_message_ready = null;
     ready?.resolve();
   }
-  /** Called when the adapter resumes the reader, so it has taken the message in. */
   private note_processed(message: ClaudeSdkMessage): void {
     if (message.type === 'result') {
       this.release_permission_waiters(false);
@@ -566,7 +561,6 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
         try {
           yield message;
         } finally {
-          // Resumption means the adapter finished take_in for this message.
           this.note_processed(message);
         }
       }
@@ -604,7 +598,7 @@ class ObservedClaudeSdkClient implements ClaudeSdkClient {
     const unconfirmed = () =>
       new PromptWriteFailed('claude did not confirm queued command cancellation');
     if (this.cli === null) throw unconfirmed();
-    // Public types omit the option. The SDK sends cancel_queued and returns the receipt.
+    // Public types omit cancelQueued, but the SDK sends it.
     const native = this.cli as unknown as {
       interrupt(options: { cancelQueued: true }): Promise<unknown>;
     };

@@ -1,5 +1,3 @@
-// A stale locale in either Ticket detail or navigation can prevent clients from recognizing
-// an external machine. Check both read paths against the same seed database.
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test } from 'vitest';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';

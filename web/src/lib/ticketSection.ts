@@ -54,12 +54,13 @@ function decided(section:TicketSection,view:EffectiveNavigationView | null | und
 export function ticketSectionFacts(section:TicketSection,view:EffectiveNavigationView | null | undefined) {
   const row=section.record.value;
   const knowledge=row.conversation_id===null ? undefined : view?.conversations.get(row.conversation_id);
+  const decision=decided(section,view),signal=navigationConversationSignal(view,row.conversation_id);
   return {
-    ...decided(section,view),
+    ...decision,
     awaiting_reply:navigationKnownBoolean(knowledge?.message_for_owner),
     awaiting_answer:navigationKnownBoolean(knowledge?.awaiting_answer),
     ticket_status:row.ticket_status,
-    conversation_signal:navigationConversationSignal(view,row.conversation_id),
+    conversation_signal:decision.agent_state==='running_command' ? {...signal,running_command:true} : signal,
   };
 }
 

@@ -9,7 +9,6 @@ import { admitCommand } from '../core/authority/intake.ts';
 import { create_source, set_responsible, submit_script } from './actions.ts';
 import { admission } from './routes.ts';
 
-// Existing runs never change source owner. Exercise the saved owner on both sides of transfer.
 test('a Worker can build a source but loses access when its Manager takes it over', () => {
   const db = fixture();
   const parent: Principal = { kind: 'manager', id: manager(db, 'Supervisor') };
@@ -97,7 +96,6 @@ test('a Worker can build a source but loses access when its Manager takes it ove
     for (const actor of [parent, CHIEF, OWNER]) change(actor, path);
   }
 
-  // A manual measure has no source. Check the saved creator even when two Managers share a Project.
   const manual = db.write((tx) => {
     const definition = {
       origin: 'manual',

@@ -9,6 +9,30 @@ export type FramePage =
   /** No page came, or a preview answered with a line of text that says why. */
   | { state: "failed"; reason?: string };
 
+/** Whether words or a picture stand in the first screen of a page that is still on its way. */
+function drawsSomething(page: Document, view: Window): boolean {
+  if (!page.body) return false;
+  const nodes = page.createTreeWalker(page.body, 5 /* elements and text */);
+  // The first screen is at the start of the page, so a look at each frame stays short.
+  for (let seen = 0, node = nodes.nextNode(); node && seen < 300; seen += 1, node = nodes.nextNode()) {
+    const words = node.nodeType === 3;
+    const element = words ? node.parentElement! : node as Element;
+    if (words ? !node.textContent!.trim() || /^(script|style|template|noscript)$/i.test(element.tagName)
+      : !/^(img|svg)$/i.test(element.tagName) || (element as HTMLImageElement).complete === false) continue;
+    const box = element.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0 && box.top < view.innerHeight && box.bottom > 0 && box.left < view.innerWidth && box.right > 0
+      && element.checkVisibility({ checkOpacity: true, visibilityProperty: true })) return true;
+  }
+  return false;
+}
+
+const textOf = (page: Document): string => page.querySelector("pre")?.textContent ?? page.body?.textContent ?? "";
+
+/** The name of the file that Panels does not serve, if that is what a page says. */
+function missingFile(page: Document): string | null {
+  return page.contentType === "application/json" ? unavailableFrameFile(page.URL, window.location.origin, page.contentType, textOf(page)) : null;
+}
+
 /** The first page of a frame whose document this window can read, or null while it is on its way. */
 function arrivedPage(frame: HTMLIFrameElement): FramePage | null {
   const page = frame.contentDocument;
@@ -16,12 +40,14 @@ function arrivedPage(frame: HTMLIFrameElement): FramePage | null {
   if (!page || !view || page.URL === "about:blank") return null;
   const navigation = view.performance.getEntriesByType("navigation")[0] as
     (PerformanceNavigationTiming & { responseStatus?: number }) | undefined;
-  // The page's text is in and its own scripts ran.
-  if (page.readyState !== "complete" && !navigation?.domContentLoadedEventEnd) return null;
-  const text = () => page.querySelector("pre")?.textContent ?? page.body?.textContent ?? "";
-  const name = unavailableFrameFile(page.URL, window.location.origin, page.contentType, text());
+  // An HTML page shows from its first words or picture on. Any other page, and one that draws
+  // nothing yet, waits until its text is in and its own scripts ran.
+  if (page.readyState !== "complete" && !navigation?.domContentLoadedEventEnd) {
+    return page.contentType === "text/html" && drawsSomething(page, view) ? { state: "ready" } : null;
+  }
+  const name = missingFile(page);
   if (name) return { state: "unavailable", name };
-  if ((navigation?.responseStatus ?? 0) >= 400 && page.contentType === "text/plain") return { state: "failed", reason: text() };
+  if ((navigation?.responseStatus ?? 0) >= 400 && page.contentType === "text/plain") return { state: "failed", reason: textOf(page) };
   return { state: "ready" };
 }
 
@@ -40,12 +66,14 @@ async function givesClosedPage(address: string, signal: AbortSignal): Promise<bo
 }
 
 /** Report the first page of a new frame once. Later pages in the same frame are the page's own
- *  moves. Returns the way to stop. */
+ *  moves: of those, only a link to a file that Panels does not serve is reported, and the page
+ *  after it. Returns the way to stop. */
 export function watchFramePage(frame: HTMLIFrameElement, report: (page: FramePage) => void): () => void {
   let next = 0;
   /** A page of this window's own was in the frame. If it is closed later, it moved itself. */
   let came = false;
   const asking = new AbortController();
+  let stopFollowing = () => {};
   function stop(): void {
     asking.abort();
     cancelAnimationFrame(next);
@@ -54,6 +82,14 @@ export function watchFramePage(frame: HTMLIFrameElement, report: (page: FramePag
   function settle(page: FramePage): void {
     stop();
     report(page);
+    if (page.state === "failed") return;
+    let missing = page.state === "unavailable" ? page.name : null;
+    stopFollowing = watchFrameDocuments(frame, () => {
+      const name = frame.contentDocument && missingFile(frame.contentDocument);
+      if (name === missing) return;
+      missing = name;
+      report(name ? { state: "unavailable", name } : { state: "ready" });
+    });
   }
   function look(): void {
     next = requestAnimationFrame(look);
@@ -81,5 +117,38 @@ export function watchFramePage(frame: HTMLIFrameElement, report: (page: FramePag
   }
   frame.addEventListener("load", loaded);
   look();
-  return stop;
+  return () => { stop(); stopFollowing(); };
+}
+
+/** Call `arrived` for the page in a frame now, for each later one as it starts, and again at
+ *  its `load`, which comes only once all of it is in. Returns the way to stop. */
+export function watchFrameDocuments(frame: HTMLIFrameElement, arrived: () => void): () => void {
+  let current: Document | null = null;
+  let next = 0;
+  function take(): void {
+    if (next) cancelAnimationFrame(next);
+    next = 0;
+    current = frame.contentDocument;
+    arrived();
+    // A page of another site is closed to this window. Its load says when the next one came.
+    if (!current) return;
+    if (current.URL === "about:blank") waitForNext();
+    else frame.contentWindow?.addEventListener("pagehide", waitForNext);
+  }
+  function waitForNext(): void {
+    if (!next) next = requestAnimationFrame(look);
+  }
+  function look(): void {
+    next = 0;
+    if (frame.contentDocument === current) waitForNext();
+    else take();
+  }
+  frame.addEventListener("load", take);
+  take();
+  return () => {
+    frame.removeEventListener("load", take);
+    if (next) cancelAnimationFrame(next);
+    // The frame can be on a page of another site, which refuses the call.
+    try { frame.contentWindow?.removeEventListener("pagehide", waitForNext); } catch { /* its listeners left with it */ }
+  };
 }

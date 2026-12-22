@@ -24,6 +24,8 @@ it("tells a page swipe from a scroll, and ends it as the fingers lift", () => {
   expect(scroll([...times(8, [-25, 1] as [number, number]), [-30, 0, true], [-20, 0, true]])).toMatchObject({ begun: [-1], travel: 175, goes: true });
   // A scroll runs on only from moving fingers, so a busy moment before that event is no rest.
   expect(scroll([...times(8, [-25, 1] as [number, number]), [-30, 0, true, 120]])).toMatchObject({ goes: true });
+  // A page that was busy gets the whole flick as one event, and it is still a flick.
+  expect(scroll([...times(3, [-31, 0] as [number, number]), [-186, 0, false, 110], [-27, 0, true]])).toMatchObject({ travel: 248, goes: true });
   // Fingers that rest and lift have no speed: past half it goes, before half it returns.
   expect(scroll(times(60, [10, 0]), undefined, true)).toMatchObject({ begun: [1], goes: true });
   expect(scroll(times(30, [10, 0]), undefined, true)).toMatchObject({ begun: [1], goes: false });

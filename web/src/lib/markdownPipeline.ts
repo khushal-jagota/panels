@@ -77,7 +77,6 @@ const sanitizeSchema: SanitizeSchema = {
     code: [["className", /^language-[\w-]+$/]],
     img: ["src", "alt", "title", "dataMarkdownSourceToken", "dataMarkdownReferenceIdentifier"],
     input: [["type", "checkbox"], "checked", "disabled"],
-    // A numbered list that starts at 5 reads 5, 6, 7, not 1, 2, 3.
     ol: ["start"],
     td: ["align"],
     th: ["align"]
@@ -159,13 +158,12 @@ const reverseProcessor = unified()
     ruleSpaces: false
   });
 
-/** DOM-free exact parse, shared by the main-thread editor and parser worker. */
 export function parseMarkdown(source: string): ParsedMarkdown {
   const processor = forwardProcessor(source);
   const parsed = processor.parse(source);
   const definitions = collectReferenceDefinitions(parsed as unknown as MarkdownNode);
-  // Code blocks retain traversal order through remark-rehype and sanitization.
-  // Keep chart metadata outside HTML properties, after the sanitize boundary.
+  // Code blocks keep traversal order through remark-rehype and sanitization; keep chart metadata
+  // outside HTML properties, after the sanitize boundary.
   const candidates: Array<MarkdownChart | undefined> = [];
   visit(parsed as never, (node: MarkdownNode) => {
     if (node.type !== "code") return;
@@ -178,8 +176,8 @@ export function parseMarkdown(source: string): ParsedMarkdown {
       if (opening && closing && closing[1][0] === opening[1][0] && closing[1].length >= opening[1].length) {
         const block = parseChatChart(node.value || "");
         if (block) {
-          // Nested fences include quote/list prefixes after the opening line.
-          // Copy a standalone fence instead of a fragment with mixed prefixes.
+          // Nested fences keep quote and list prefixes after the opening line, so copy a
+          // standalone fence instead of a fragment.
           const lastLine = token.split("\n").at(-1)?.replace(/\r$/, "");
           const copiedSource = lastLine === closing[1] ? token :
             `${opening[1]}panels-chart\n${node.value || ""}\n${closing[1]}`;
@@ -202,13 +200,8 @@ export function parseMarkdown(source: string): ParsedMarkdown {
 
 export type MarkdownTextMapper = (node: Text, blockIndex: number, path: readonly number[]) => void;
 
-/** A file reference in plain words ("batcher.go:97", "web/src/app.ts") is code, as it would
- *  be had the writer put it in backticks: a path with a source-file extension that also
- *  names a line or a directory. A bare "Node.js" or "README.md" stays a word. */
 const FILE_REFERENCE = /(?<![\w./@-])(?:[\w.-]+\/)*[\w-]+\.(?:go|ts|tsx|js|jsx|mjs|cjs|svelte|vue|py|rs|swift|kt|java|rb|css|scss|html|json|ya?ml|toml|sql|sh|c|h|cc|cpp|hpp|m|mm|php|cs|lua|zig|ex|exs|txt|log|csv|md)(?::\d+(?::\d+)?)?(?![\w/])/g;
 
-/** The pieces of a text, with each file reference marked (only those naming a line or a
- *  directory), for a read-only conversation surface. */
 export function fileReferencePieces(text: string): { text: string; reference: boolean }[] {
   const pieces: { text: string; reference: boolean }[] = [];
   let at = 0;
@@ -238,7 +231,6 @@ export function renderMarkdownToElement(source: string, mapText?: MarkdownTextMa
   return renderParsedMarkdown(parseMarkdown(source), mapText, 0, options);
 }
 
-/** The link and image destinations that rendered Markdown exposes to a reader. */
 export function markdownLinkHrefs(source: string): string[] {
   const parsed = unified().use(remarkParse).use(remarkGfm).parse(source) as unknown as MarkdownNode;
   const definitions = new Map(
@@ -287,15 +279,8 @@ export function serializeMarkdownDomToSource(root: Node): string {
 
 const NO_FILE_REFERENCES_INSIDE = new Set(["CODE", "PRE", "A"]);
 
-/** Punctuation that sits against the word before it. */
 const CLOSING_PUNCTUATION = /^[.,;:!?)\]}'"’”…]/;
 
-/** v5.1: inline code spacing. A code span's chip has its own side padding; drawn as is, a
- *  full stop or comma after it reads as spaced off ("batcher.go:97 ,"), and a list item that
- *  opens with code reads as indented past the bullet's text edge. The rendering marks both
- *  cases so the stylesheet can pull the chip's edge in: "cv-code-before-punctuation" when
- *  the next text starts with closing punctuation, "cv-code-leads" when the code opens a list
- *  item. `siblings` are the parent's children as text (null for an element). */
 export function inlineCodeSpacing(parentTag: string, siblings: readonly (string | null)[], index: number): string[] {
   const classes: string[] = [];
   const next = siblings[index + 1];
@@ -315,8 +300,8 @@ function appendHastNode(parent: HTMLElement, node: HastNode, mapText?: MarkdownT
     const pieces = fileReferences && !NO_FILE_REFERENCES_INSIDE.has(parent.tagName) && parent.closest("code, pre, a") === null
       ? fileReferencePieces(value) : [];
     if (pieces.some((piece) => piece.reference)) {
-      // Each piece is its own text leaf, at its own path under this one, so a text location
-      // taken from this render is found again in the next.
+      // Keep each piece its own text leaf, since a text location taken from one render must be
+      // found again in the next.
       const pieceTexts = pieces.map((piece) => piece.reference ? null : piece.text);
       pieces.forEach((piece, index) => {
         const text = document.createTextNode(piece.text);
@@ -343,12 +328,11 @@ function appendHastNode(parent: HTMLElement, node: HastNode, mapText?: MarkdownT
     element.decoding = "async";
   }
   applySanitizedProperties(element, node.properties || {});
-  // A web link opens in its own tab or window, so Panels keeps its place and Back stays
-  // inside Panels. The desktop app sends that new window to the default browser.
   if (element instanceof HTMLAnchorElement) {
     Object.assign(element, markdownLinkAttributes(element.getAttribute("href") ?? ""));
   }
-  // Attached before its children, so a text inside code, pre or a link can see it is there.
+  // Attach the element before its children, so a text inside code, pre or a link can see it is
+  // there.
   parent.appendChild(element);
   const children = node.children || [];
   const siblingTexts = children.some((child) => child.type === "element" && child.tagName === "code") ? hastSiblingTexts(children) : null;
@@ -467,7 +451,6 @@ function domNodeToHast(
   if (element.hasAttribute("data-markdown-caret-guard")) {
     return { type: "text", value: editableText(element.textContent) };
   }
-  // A file reference drawn as code was plain words in the source, and copies as them.
   if (element.tagName === "CODE" && element.classList.contains("cv-file-ref")) {
     return { type: "text", value: editableText(element.textContent) };
   }

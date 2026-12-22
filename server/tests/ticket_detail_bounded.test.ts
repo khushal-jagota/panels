@@ -1,6 +1,5 @@
-// Distinct risk: the Ticket detail read once carried a tree of the Ticket's whole folder. A folder with
-// tens of thousands of files made the reply larger than the executor's 1 MiB bound, so
-// every `panels ticket show` on that Ticket failed. No other test reads detail=full beside a large folder.
+// A tree of the whole Ticket folder in the detail read once exceeded the executor's 1 MiB bound,
+// so `panels ticket show` failed.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Fastify from 'fastify';

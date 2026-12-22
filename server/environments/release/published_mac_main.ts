@@ -27,6 +27,7 @@ export async function check_published_mac(publication_root: string): Promise<str
       machines: () => [
         {
           machine_id: ORIGINAL_MAC_MACHINE_ID,
+          is_home: false,
           name: 'Published Mac package check',
           platform: 'darwin',
           present: false,

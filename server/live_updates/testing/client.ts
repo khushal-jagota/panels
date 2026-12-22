@@ -1,4 +1,3 @@
-/** A minimal live-socket client for tests and the smoke run. It opens one subscription. */
 import WebSocket from 'ws';
 import type { LiveEnvelope, LiveSubscriptionKind } from '../contracts.ts';
 import { LIVE_SOCKET_PATH } from '../contracts.ts';
@@ -9,10 +8,6 @@ export interface LiveSubscription {
   params?: Record<string, string>;
 }
 
-/**
- * Connects to `origin`, says hello, subscribes, and yields the frames of that subscription. It
- * ends when the subscription ends, the socket closes, or `signal` aborts.
- */
 export async function* live_frames(
   origin: string,
   subscription: LiveSubscription,

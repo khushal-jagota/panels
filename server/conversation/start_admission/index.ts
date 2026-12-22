@@ -1,7 +1,6 @@
 /** Admission owns pending launch reservations, independently of running turns. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
-import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import type { ChildReference, TurnToken } from '../backends/contracts.ts';
 import { AUTOMATIC_START_INTERVAL_SECONDS, MAX_AUTOMATIC_STARTS } from './config.ts';
 import type {
@@ -56,7 +55,8 @@ export class AutomaticStartAdmission {
   readonly #last_permit = new Map<string, string>();
   readonly #observed_turns = new Map<string, number>();
   #eligibility_sequence = 0;
-  #reachable: (destination: string) => boolean = (destination) => destination === HOME_MACHINE_ID;
+  /** The host tells which machines are present before the first start. */
+  #reachable: (destination: string) => boolean = () => true;
   constructor(options: { limit?: number; clock?: () => number } = {}) {
     this.limit = options.limit ?? MAX_AUTOMATIC_STARTS;
     if (this.limit < 2)

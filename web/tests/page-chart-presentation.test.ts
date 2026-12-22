@@ -105,7 +105,7 @@ it('uses measure-local today for formula windows and keeps future targets out of
  const inspected=chartHeadline(formula,all,'2026-10-28',projection);
  expect(inspected).toMatchObject({value:4,target:5,label:'2026-10-28',point:{difference:-1,meets_expectation:false}});
  expect(comparisonText(formula,inspected.value,inspected.target,inspected.point)).toBe('€1.00 below target');
- expect(chartTone(formula,100,0,inspected.point)).toBe('bad'); // The server comparison owns the dated tone.
+ expect(chartTone(formula,100,0,inspected.point)).toBe('bad');
  const precise=point('2026-10-28',4.99999,5);
  expect(comparisonText(formula,precise.actual.value!,precise.expected.value!,precise)).toBe('€0.00 below target');
  expect(chartTone(formula,precise.actual.value!,precise.expected.value!,precise)).toBe('bad');
@@ -256,7 +256,6 @@ it('uses the supplied server date for deadline-only tones and gives saved comple
  expect(deadlineTone(undefined,true,today)).toBe('neutral');
  expect(deadlineTone('2026-10-29',true,today)).toBe('good');
  expect(deadlineTone('2026-10-31',true,today)).toBe('good');
- // A browser calendar or its current date never replaces an absent server calendar.
  expect(deadlineTone('2026-10-29',true,undefined)).toBe('neutral');
  expect(deadlineTone('2026-10-30',false,'2026-10-31')).toBe('bad');
  expect(['bad','attention','good','neutral'].map(tone=>deadlineColor(tone as HeadlineStatus))).toEqual([
@@ -266,8 +265,8 @@ it('uses the supplied server date for deadline-only tones and gives saved comple
 
 import {headlineFor,headlineTag} from '../src/lib/pageKit/headlines';
 import type {HeadlineStatus,HolderHeadline} from '../src/lib/pageKit/contracts';
-// Risk: the sidebar tag, tint and hover each read a holder's headline. A neutral status
-// must show no tag and no tint, and the Chief's headline has no holder id.
+// Risk: the sidebar tag, tint and hover each read a holder's headline. A neutral status must show
+// no tag and no tint.
 it('gives the sidebar tag and tint from a holder headline, and none for a neutral one',()=>{
  const headline=(holder_kind:'chief'|'manager',holder_id:string|null,status:HeadlineStatus):HolderHeadline=>({holder_kind,holder_id,status,
   block:{type:'checklist',id:'steps',items:[]},deadline:null,completed:false,page_revision:1});
@@ -288,7 +287,6 @@ it('keeps the whole card for a chart with no readings or only zeros, and names t
  const linked=draw({...chart,title:'[Distance](/files/title)',caption:'[Route](/files/route.html)'});
  expect(linked).toContain('<h2>Distance</h2>');
  expect(linked).toContain('href="/files/route.html"');
- // Each card keeps its headline row and its plot. No readings says so inside the plot; zeros are a reading.
  const cases:[ChartBlock,RegExp,boolean][]=[[authored([[0,0],[0,0]]),/<canvas/,false],[{...authored([[0,null]]),kind:'line',stacked:false},/<svg/,false],[{...authored([[null,null]]),kind:'line',stacked:false},/<svg/,true],[{...chart,measure_id:undefined,series:[]},/<svg/,true],[authored([[null,null]]),/<svg/,true]];
  for(const [block,plot,empty] of cases){
   const markup=draw(block);
@@ -297,12 +295,10 @@ it('keeps the whole card for a chart with no readings or only zeros, and names t
   expect(markup.includes('No data yet')).toBe(empty);
   expect(markup).not.toContain('0 in this range');
  }
- // An empty frame is dated from its range's start, at the left, to today, at the right.
  const ends=(range:string)=>frameDays(chart,[],undefined,range,'2026-12-11').map(day=>[day.axisLabel,day.position]);
  expect(ends('month')).toEqual([['Nov 12',0],['Dec 11',1]]);
  expect(ends('week')).toEqual([['Dec 5',0],['Dec 11',1]]);
  expect(ends('all')).toEqual([['Dec 11',1]]);
- // Readings still on their way draw the same frame, with no number and no message.
  const waiting=draw({...chart,title:'First opens'},{loading:true});
  expect(waiting).toMatch(/First opens[\s\S]*class="headline"[\s\S]*<svg/);
  expect(waiting).toContain('data-current="loading"');

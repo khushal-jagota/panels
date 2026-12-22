@@ -1,4 +1,3 @@
-/** Shared public history contract. */
 export type {
   ConversationHistoryEntry,
   ConversationHistoryPage,

@@ -3,12 +3,15 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record as record } from '../core/records.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type {
+  CommandStageDeclaration,
   FieldDefinition,
   StageDefinition,
   WorkerProfile,
   WorkerTypeDefinition,
   TicketWorkflowDefinition,
 } from './contracts.ts';
+import { MAX_COMMAND_TIME_LIMIT_SECONDS } from './contracts.ts';
+import { MAX_NAME_LENGTH as MAX_CREDENTIAL_NAME_LENGTH } from '../credentials/configuration.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
 import { problem_lines } from '../tickets/logic/proposal_parts/filing.ts';
@@ -33,7 +36,41 @@ function text(value: unknown, what: string): string {
     });
   return value;
 }
+function command_declaration(raw: unknown, stage_id: unknown): CommandStageDeclaration {
+  const p = exact(
+    raw,
+    ['text', 'time_limit_seconds', 'secret_names', 'safe_to_rerun'],
+    'command stage declaration',
+  );
+  const command_text = text(p.text, 'command text');
+  const limit = p.time_limit_seconds;
+  if (
+    typeof limit !== 'number' ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > MAX_COMMAND_TIME_LIMIT_SECONDS
+  )
+    return fail(
+      `command time_limit_seconds must be a whole number from 1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}`,
+      { stage: stage_id },
+    );
+  if (!Array.isArray(p.secret_names)) return fail('command secret_names must be a list');
+  const secret_names = p.secret_names.map((name) => text(name, 'command secret name'));
+  if (secret_names.some((name) => name.length > MAX_CREDENTIAL_NAME_LENGTH))
+    return fail(`a command secret name must be at most ${MAX_CREDENTIAL_NAME_LENGTH} characters`);
+  if (new Set(secret_names).size !== secret_names.length)
+    return fail('command secret names repeat', { stage: stage_id });
+  if (typeof p.safe_to_rerun !== 'boolean')
+    return fail('command safe_to_rerun must be a boolean', { stage: stage_id });
+  return {
+    text: command_text,
+    time_limit_seconds: limit,
+    secret_names,
+    safe_to_rerun: p.safe_to_rerun,
+  };
+}
 function stage(raw: unknown): StageDefinition {
+  const command_stage = record(raw) && raw.ownership_mode === 'command';
   const payload = exact(
     record(raw) ? { instructions: '', review_questions: [], ...raw } : raw,
     [
@@ -44,6 +81,7 @@ function stage(raw: unknown): StageDefinition {
       'ownership_mode',
       'instructions',
       'review_questions',
+      ...(command_stage ? ['command'] : []),
     ],
     'stage',
   );
@@ -59,9 +97,10 @@ function stage(raw: unknown): StageDefinition {
     ownership !== null &&
     ownership !== 'worker' &&
     ownership !== 'user' &&
-    ownership !== 'paired'
+    ownership !== 'paired' &&
+    !command_stage
   )
-    return fail('stage ownership_mode must be worker, user, paired, or null', {
+    return fail('stage ownership_mode must be worker, user, paired, command, or null', {
       ownership_mode: JSON.stringify(ownership) ?? String(ownership),
     });
   return {
@@ -69,8 +108,9 @@ function stage(raw: unknown): StageDefinition {
     label: text(payload.label, 'stage label'),
     gating_field,
     is_terminal: payload.is_terminal,
-    ownership_mode: ownership,
+    ownership_mode: ownership as StageDefinition['ownership_mode'],
     instructions: payload.instructions,
+    ...(command_stage ? { command: command_declaration(payload.command, payload.id) } : {}),
     ...(questions.length ? { review_questions: questions } : {}),
   };
 }
@@ -152,6 +192,7 @@ export function definition_to_json(definition: WorkerTypeDefinition): string {
       is_terminal: s.is_terminal,
       ownership_mode: s.ownership_mode,
       instructions: s.instructions,
+      ...(s.command ? { command: s.command } : {}),
       review_questions: s.review_questions,
       structure: s.structure,
       design: s.design,

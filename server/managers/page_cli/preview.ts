@@ -1,11 +1,3 @@
-/**
- * `panels page preview` renders the owner's view of one page in a headless Chromium.
- *
- * Agents cannot open the web app, so the browser loads `web/dist` from this installation, and
- * every API read goes through the CLI read path as this agent. Writes are refused, so the render
- * changes nothing. The live socket is answered here: navigation subscriptions get the HTTP
- * snapshot of the same view, and other feeds stay quiet.
- */
 import { mkdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -37,13 +29,9 @@ const MIME: Record<string, string> = {
   '.ico': 'image/vnd.microsoft.icon',
   '.webmanifest': 'application/manifest+json',
 };
-/** The longest wait for the page to settle after its last read. */
 const SETTLE_MS = 30_000;
-/** The page counts as settled when no read is open for this long. */
 const QUIET_MS = 800;
-/** Owner-only reads of the app shell. They refuse every agent and never draw page content. */
 const OWNER_SHELL_READS = new Set(['/api/updates', '/api/work-moves/operations']);
-/** The tallest image, so one runaway page cannot make a huge file. */
 const MAX_HEIGHT = 12_000;
 
 function target_hash(values: Invocation['values']): { hash: string; label: string } {
@@ -55,7 +43,6 @@ function target_hash(values: Invocation['values']): { hash: string; label: strin
   };
 }
 
-/** The relay returns a JSON array as `{data}` and other text as `{text}`. */
 function relayed_body(invocation: Invocation, value: unknown): { body: string; type: string } {
   if (executor_client_settings(invocation.environment).root && value && typeof value === 'object') {
     const keys = Object.keys(value);
@@ -68,7 +55,6 @@ function relayed_body(invocation: Invocation, value: unknown): { body: string; t
   return { body: JSON.stringify(value), type: 'application/json' };
 }
 
-/** The reason a relayed read failed, from the error that `send` throws. */
 function failure_message(error: unknown): string {
   if (!(error instanceof CliFailure)) return error instanceof Error ? error.message : String(error);
   const text = (error.result.stderr || error.result.stdout).trim();
@@ -79,7 +65,6 @@ function failure_message(error: unknown): string {
   }
 }
 
-/** Every API read of the page, so the command knows when the page settled and what failed. */
 class Reads {
   open = 0;
   last = Date.now();
@@ -88,7 +73,6 @@ class Reads {
   constructor(invocation: Invocation) {
     this.invocation = invocation;
   }
-  /** One GET through the CLI read path. A refused read only leaves part of the page empty. */
   async get(path: string): Promise<{ value: unknown } | { failure: string }> {
     this.open++;
     try {
@@ -170,13 +154,10 @@ async function serve(
   return route.fulfill({ status: 404, body: '' });
 }
 
-/** Answers the live socket: `ready`, then a snapshot for each navigation subscription. */
 function answer_live(reads: Reads, socket: WebSocketRoute): void {
   let seq = 0;
   const send_frame = (sub: string | null, kind: string, data?: unknown) =>
     socket.send(JSON.stringify({ seq: ++seq, sub, kind, data }));
-  // The page holds the last snapshot of each subscription. A scope change gets a `rescope`
-  // frame against it: every held row leaves, and every row of the new snapshot arrives.
   const held = new Map<string, CurrentViewSnapshot>();
   const snapshot = async (id: string, params: Record<string, string> | undefined) => {
     const query = new URLSearchParams(params ?? {}).toString();
@@ -203,7 +184,6 @@ function answer_live(reads: Reads, socket: WebSocketRoute): void {
   });
 }
 
-/** The app scrolls inside its own panes. Grow the window until the tallest pane fits. */
 async function fit_height(page: Page, width: number, height: number): Promise<void> {
   const needed = await page.evaluate(() => {
     let extra = 0;

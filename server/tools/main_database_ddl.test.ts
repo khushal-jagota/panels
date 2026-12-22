@@ -1,8 +1,6 @@
 /**
- * Schema in the main database changes only through the schema steps. Runtime DDL there makes a
- * used database differ from the baseline and the seed, so the next schema step refuses it.
- * The scan reads every literal that starts a CREATE, ALTER or DROP statement in production code
- * under server/. An accepted limit: DDL assembled from a value the scan cannot read is not seen.
+ * Runtime DDL in the main database makes the next schema step refuse it; this scan misses DDL
+ * assembled from values it cannot read.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -14,7 +12,6 @@ interface DdlFinding {
   readonly line: number;
   readonly text: string;
 }
-/** Each path that may hold DDL, as a file or a directory prefix ending in '/'. */
 const DDL_EXCEPTIONS: readonly { readonly path: string; readonly reason: string }[] = [
   {
     path: 'server/core/database/schema_steps/',
@@ -31,7 +28,6 @@ const DDL_EXCEPTIONS: readonly { readonly path: string; readonly reason: string 
   },
 ];
 
-/** A literal that starts a statement, such as `CREATE ${kind}INDEX`, or holds one anywhere. */
 const DDL_START = /^\s*(?:CREATE|ALTER|DROP)\s/;
 const DDL_ANYWHERE =
   /\b(?:CREATE|ALTER|DROP)\s+(?:(?:TEMP|TEMPORARY|UNIQUE|VIRTUAL)\s+)?(?:TABLE|INDEX|TRIGGER|VIEW)\b/i;
@@ -84,7 +80,6 @@ const covered = (finding: DdlFinding, exception: { path: string }) =>
     : finding.path === exception.path;
 
 it('no production code outside the schema steps and separate databases issues DDL', () => {
-  // A runtime CREATE TABLE in the main database blocked schema step 1 on every used database.
   const root = resolve(import.meta.dirname, '../..');
   const findings = server_files(root).flatMap((path) =>
     ddl_findings(path, readFileSync(join(root, path), 'utf8')),
@@ -93,7 +88,6 @@ it('no production code outside the schema steps and separate databases issues DD
     (finding) => !DDL_EXCEPTIONS.some((exception) => covered(finding, exception)),
   );
   expect(uncovered).toEqual([]);
-  // An exception that covers nothing is stale, so the list cannot outlive its reason.
   expect(
     DDL_EXCEPTIONS.filter((exception) => !findings.some((finding) => covered(finding, exception))),
   ).toEqual([]);

@@ -1,4 +1,3 @@
-/** Pure projections of retained dataset rows and named scalar inputs. */
 import type {
   ChartBlock,
   DatasetChartBinding,
@@ -110,22 +109,15 @@ export function validate_category_references(
   if (metric_fields(binding).some((key) => !fields.has(key)))
     fail('binding references an unknown dataset field');
 }
-/** Today's day-by-day ranges, kept for iPhone builds that ask for them by name. */
+/** Today's day-by-day ranges are kept for iPhone builds that request them by name. */
 export type DayRange = 'week' | 'month' | 'all';
-/** The unit of one bar or point: a day, a week (Monday to Sunday), or a calendar month. */
 export type ChartPeriod = 'daily' | 'weekly' | 'monthly';
 export type ChartRangeId = DayRange | ChartPeriod;
 export const DAY_RANGES: readonly DayRange[] = ['week', 'month', 'all'];
 export const CHART_PERIODS: readonly ChartPeriod[] = ['daily', 'weekly', 'monthly'];
-/** A weekly dataset has no unit below a week. */
 export function chart_periods(reports_every: DatasetReportsEvery = 'day'): ChartPeriod[] {
   return CHART_PERIODS.filter((period) => reports_every === 'day' || period !== 'daily');
 }
-/**
- * The ranges a bound chart offers its viewer. A chart with a date axis (a line or stacked
- * bars) offers its units. A chart without one (grouped bars or a single reading) totals a
- * window, so it keeps Week, Month and All time.
- */
 export function range_choices(
   chart: Pick<ChartBlock, 'kind' | 'stacked'>,
   reports_every: DatasetReportsEvery = 'day',
@@ -134,15 +126,13 @@ export function range_choices(
     ? chart_periods(reports_every)
     : [...DAY_RANGES];
 }
-/** The range a chart opens on when its viewer chose none: Month, or its smallest unit. */
 export function opening_range(choices: readonly ChartRangeId[]): ChartRangeId {
   return choices.includes('month') ? 'month' : choices[0]!;
 }
-/** The ranges a read builds when no one named them: older iPhone builds read the first three. */
+/** Older iPhone builds read the first three ranges when no one named them. */
 export function built_ranges(choices: readonly ChartRangeId[]): Set<ChartRangeId> {
   return new Set([...DAY_RANGES, ...choices]);
 }
-/** How many bars each unit shows, ending with the one that holds the anchor date. */
 const PERIOD_BARS: Record<ChartPeriod, number> = { daily: 30, weekly: 12, monthly: 12 };
 function period_first(period: ChartPeriod, anchor: string): string {
   if (period === 'daily') return offset_date(anchor, -(PERIOD_BARS.daily - 1));
@@ -176,7 +166,6 @@ export function category_bounds(
     else {
       try {
         first = period_first(key, anchor);
-        // Weekly and Monthly read no further back than the period holding the oldest data.
         if (key !== 'daily') {
           const oldest = period_interval(
             [earliest, anchor].sort()[0]!,
@@ -199,18 +188,11 @@ export function category_bounds(
     return [key, first, anchor];
   });
 }
-/** One bar or point of a range: its date and the days whose values it combines. */
 interface Bar {
   date: string;
   days: string[];
-  /** One calendar day, drawn as it is. */
   single: boolean;
 }
-/**
- * The bars of a range. Day ranges and Daily draw each day. Weekly and Monthly group the days
- * by calendar week or month. A weekly dataset combines only the days it reported, and a
- * Weekly bar carries the date of its report.
- */
 function range_bars(
   id: ChartRangeId,
   days: string[],
@@ -219,8 +201,6 @@ function range_bars(
 ): Bar[] {
   if (id !== 'weekly' && id !== 'monthly')
     return days.map((day) => ({ date: day, days: [day], single: true }));
-  // `days` is consecutive, so a month is its YYYY-MM text and a week counts from the
-  // first day's weekday. No date is parsed per day: this runs for every chart in a read.
   const grouped = new Map<string, string[]>(),
     lead = id === 'weekly' && days.length ? (calendar_date(days[0]!).getUTCDay() + 6) % 7 : 0;
   let start = '';
@@ -241,10 +221,6 @@ function range_bars(
     };
   });
 }
-/**
- * A sum over a week or month has no target to meet: a chart's target is set for one day or
- * one snapshot. Such a bar keeps its reading and drops the comparison, so no line misleads.
- */
 function bar_summary(
   chart: ChartBlock,
   bar: Bar,
@@ -254,7 +230,6 @@ function bar_summary(
   if (bar.single || latest || chart.kind === 'time-budget') return found;
   return { ...found, comparison: null, difference: null, meets_expectation: null };
 }
-/** One bar's value, and the date its comparison reads: the day for a day, else the snapshot. */
 function bar_value(
   bar: Bar,
   at: (day: string) => CategoryChartValue,
@@ -308,7 +283,6 @@ function missing(reason: string, day: string | null = null): CategoryChartValue 
     reasons: [reason],
   });
 }
-/** Accumulate a partial expansion, then apply the final half-even correction. */
 function sum(values: number[]): number | null {
   const partials: number[] = [];
   for (let x of values) {
@@ -587,12 +561,9 @@ export interface ProjectionOptions {
   earliest_date: string | null;
   first_date?: string | null;
   last_date?: string | null;
-  /** Build only these ranges. Absent: every range this chart has. */
   ranges?: ReadonlySet<ChartRangeId>;
-  /** Every project by id, for a chart split by project. */
   projects?: ReadonlyMap<string, { name: string }>;
 }
-/** A dataset dimension that names projects: its codes are project ids. */
 const PROJECT_DIMENSIONS = new Set(['project', 'project_id']);
 export function dataset_chart_projection(
   input: ChartInput,
@@ -643,8 +614,6 @@ export function dataset_chart_projection(
     ratio = !('field' in metric),
     scale = 'field' in metric ? 1 : (metric.scale ?? 1);
   const grouped = chart.kind === 'bar' && !chart.stacked,
-    // A part split by project takes its project's name, matched by exact id only:
-    // a series of stacked bars or lines, or one bar of grouped bars.
     split_by_project = PROJECT_DIMENSIONS.has(binding.group_by),
     project_of = (code: string) => (split_by_project ? options.projects?.get(code) : undefined),
     latest = binding.aggregation === 'latest',
@@ -652,7 +621,6 @@ export function dataset_chart_projection(
   const ranges: CategoryChartRange[] = [];
   for (const [id, first, last] of bounds) {
     const days = date_range(first, last),
-      // A weekly dataset's range total adds only the days it reported.
       combined_days = reports_every === 'week' ? days.filter(reported) : days,
       selected =
         [...results.keys()]
@@ -726,7 +694,6 @@ export function dataset_chart_projection(
       );
       summary_date = null;
     }
-    // The headline choice does not change the plotted series or point inspections.
     let headline_value = total,
       headline_date = summary_date;
     if (chart.headline === 'total') {
@@ -743,7 +710,6 @@ export function dataset_chart_projection(
       const anchor = options.earliest_date ?? [...results.keys()].sort()[0];
       const complete = bars.filter((bar) => {
         if (reports_every === 'week' && period === 'week') {
-          // A weekly report starts on its own date, not the surrounding Monday.
           if (!bar.days.length && anchor) {
             const weekday = calendar_date(anchor).getUTCDay();
             bar.date = offset_date(bar.date, (weekday + 6) % 7);

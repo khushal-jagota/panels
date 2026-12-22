@@ -1,10 +1,6 @@
 import { navigationWorkspacePresentation, type NavigationTicket } from "../presentation";
 import { createScopedNavigationOwner, defaultViewRequest } from "./owner";
 
-/** One Ticket's row facts, as the workspace rail has them, for a surface whose page may not
- *  hold that Ticket. It reads through its own view, so the page's view keeps its own
- *  selection. The view is open while `ticketId` answers; the last facts stay after that, so a
- *  preview can fade out with its content. */
 export function selectedTicket(ticketId: () => string | null) {
   let facts = $state.raw<NavigationTicket | null>(null);
   $effect(() => {

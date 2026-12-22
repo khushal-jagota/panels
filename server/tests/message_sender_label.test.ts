@@ -1,6 +1,6 @@
-/** Risk: an agent message reaches another agent with a label that does not say who wrote or where
- * to reply. The authority test proves admission only, and the one label test covers Unidentified.
- * Reuse the Ticket fixture's real schema. No server, listener, or backend process.
+/**
+ * Risk: An agent message reaches another agent with a label that does not say who wrote or where
+ * to reply.
  */
 import { expect, test } from 'vitest';
 import { create, fixture } from './ticket_fixture.ts';
@@ -37,7 +37,6 @@ test('a Worker and a Manager label themselves by title and Manager, and may mess
   expect(label({ kind: 'manager', id: manager.id })).toBe(
     `Manager "Growth" (manager ${manager.id})`,
   );
-  // Ticket to Ticket and Manager to a Ticket outside its chain were refused before.
   admitMessage({ kind: 'ticket', id: under_manager.id }, { kind: 'ticket', id: under_chief.id });
   admitMessage({ kind: 'manager', id: manager.id }, { kind: 'ticket', id: under_chief.id });
   admitMessage({ kind: 'ticket', id: under_chief.id }, { kind: 'manager', id: manager.id });

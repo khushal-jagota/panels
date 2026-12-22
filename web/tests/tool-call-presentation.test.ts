@@ -51,8 +51,6 @@ describe("a Codex tool call", () => {
   });
 });
 
-// Every title below is one a driver really stores (rig/seed.ts mirrors
-// server/drivers/*/runtime/events.ts). Each must read as a short sentence.
 describe("a row's line reads as what was done to what", () => {
   const claude = (name: string, input: Record<string, unknown>, result: string | null) =>
     presentToolCall(row(name, name, JSON.stringify(input), result));

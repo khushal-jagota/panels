@@ -1,4 +1,3 @@
-/** A driver's executor half: what a Mac or Linux executor machine needs to run it. */
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { ModelCatalogCleanupFailed } from '../../conversation/backends/catalog_cleanup.ts';
 import type {
@@ -11,42 +10,29 @@ import type { BackendUsageAdapter } from '../../conversation/backend_usage/contr
 import type { DriverSignInController } from './sign_in.ts';
 import type { DriverStatus } from './status.ts';
 
-/** What an executor machine hands each driver. It has no Panels database. */
 export interface ExecutorDriverHost {
-  /** The machine's provider environment, with every driver's paths resolved for this machine. */
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly panels_server_url: string;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
   readonly worker_supervision: WorkerSupervisionRuntime;
-  /** The executable this driver launches: its override, else the PATH match, else the bare name. */
   readonly executable: string;
-  /** The resolved home directory of this driver's manifest. */
   readonly home: string | null;
 }
-/** The machine catalog's custody, shared by every driver's model list reads. */
 export interface ExecutorCatalogCustody {
-  /** One owned read: refused once the catalog stops, cancelled by settle and stop. */
   probe<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T>;
-  /** Keep a cleanup failure for the catalog's stop, and return the error to throw. */
   retain(error: ModelCatalogCleanupFailed): Error;
-  /** A background failure of a source this driver owns. */
   log(error: unknown): void;
-  /** The options the catalog's stop received, once it has received them. */
   stop_options(): StopOptions | undefined;
 }
-/** A driver's model list and card on an executor machine. */
 export interface ExecutorCatalogSource {
   readonly sign_in?: DriverSignInController;
   readonly allowance_usage?: BackendUsageAdapter;
   readonly status: DriverStatus;
-  /** Cancel reads this source owns outside custody.probe. */
   cancel?(reason: unknown): Promise<void>;
-  /** Release what this source owns. */
   shutdown?(): Promise<void>;
 }
 export interface ExecutorDriver {
-  /** A fresh child factory for one start. */
   child_factory(host: ExecutorDriverHost): BackendChildFactory;
   catalog(host: ExecutorDriverHost, custody: ExecutorCatalogCustody): ExecutorCatalogSource;
 }

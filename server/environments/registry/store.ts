@@ -57,6 +57,8 @@ export async function with_registry_lock<T>(
     0o600,
   );
   try {
+    // This flock wait blocks Node's event loop, so use the registry only from a command process,
+    // never a server request or background loop.
     const error = flock(descriptor, 'exclusive');
     if (error !== 0) {
       if ([11, 13, 35].includes(error))
