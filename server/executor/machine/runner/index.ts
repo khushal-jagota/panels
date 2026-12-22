@@ -180,6 +180,13 @@ export class MachineRunner implements MachineRunnerContract {
   }
   async inspect_work_move(request: WorkMoveSourceRequest): Promise<WorkMoveSourceResult> {
     this.assert_admission();
+    const unsent =
+      request.owner_kind === 'ticket'
+        ? ((await this.options.ticket_files_unsent?.(request.owner_id)) ?? null)
+        : null;
+    if (unsent !== null) return { proof: null, error: unsent };
+    if (request.files_only)
+      return { proof: { published_branch: null, published_revision: null }, error: null };
     return this.workspace_lock.run(async () => {
       try {
         if (

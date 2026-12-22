@@ -175,7 +175,7 @@ test(
 
     const script = [
       'echo "# Done"',
-      'echo "a warning" >&2',
+      'printf "\\033[31ma warning\\033[0m\\n" >&2',
       'printf "%s\\n" "$PANELS_COMMAND_CONTEXT" > "$TMPDIR_PROOF/context-path"',
       'env > "$TMPDIR_PROOF/env"',
       'git -c user.email=a@b.test -c user.name=Proof commit -q --allow-empty -m moved',
@@ -223,7 +223,9 @@ test(
     expect(record.head_at_start).toMatch(/^[0-9a-f]{40}$/);
     expect(record.head_at_end).not.toBe(record.head_at_start);
     expect(readFileSync(join(record_folder, 'output.md'), 'utf8')).toBe('# Done\n');
-    expect(readFileSync(join(record_folder, 'log.txt'), 'utf8')).toBe('a warning\n');
+    expect(readFileSync(join(record_folder, 'log.txt'), 'utf8')).toBe(
+      '\u001b[31ma warning\u001b[0m\n',
+    );
     const context_path = readFileSync(join(root, 'proof', 'context-path'), 'utf8').trim();
     expect(context_path).toBe(join(record_folder, 'context.json'));
     expect(JSON.parse(readFileSync(context_path, 'utf8'))).toEqual({

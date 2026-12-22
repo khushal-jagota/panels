@@ -136,8 +136,8 @@ function ticket_group(
   if (awaiting_answer) return 'awaiting_answer';
   if (actions.assigned) return 'assigned';
   if (actions.awaiting_agent_approval) return 'status_awaiting_approval';
-  if (state === 'errored') return 'errored';
   // The stage and the Ticket's status decide the group. What the Worker is doing does not.
+  if (value.ticket_status === 'errored' || state === 'errored') return 'errored';
   if (value.ticket_status === 'agent_owned') return 'agent';
   if (value.ticket_status === 'empty' && value.gating_field != null) return 'agent';
   return 'empty';
