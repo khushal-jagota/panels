@@ -170,7 +170,7 @@ async function localize_ticket_folder(
     ? `\n\nPanels starts you in the Ticket folder at ${folder}. ` +
       'Panels owns this Ticket workspace. ' +
       `Use the supplied worktree at ${workspace}. ` +
-      'Do not create or remove worktrees. Keep scratch and dependencies inside it. ' +
+      'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
       `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
       open_file +
       'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +

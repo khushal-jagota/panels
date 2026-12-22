@@ -22,7 +22,7 @@
   import { mutateJson } from "../lib/mutate";
   import { buildWorkspaceRail, workspaceListRecap, type WorkspaceRailItem } from "../lib/workspaceRail";
   import { RAIL_HOVER_ENTER_MS, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
-  import { correctedWorkspaceAddress, whatTheAddressOpens, workspaceAddress, type WorkspaceAddress } from "../lib/workspaceAddress";
+  import { correctedWorkspaceAddress, parseWorkspaceAddress, whatTheAddressOpens, workspaceAddress, type WorkspaceAddress } from "../lib/workspaceAddress";
   import type { ViewerTarget } from "../lib/filePreview";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
@@ -40,10 +40,11 @@
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
-  import { stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
+  import { isDesktopWindow, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
   import { layoutChangesJump } from "../lib/artifactViewer.svelte";
   import { createSidebarMotion } from "../lib/stage/sidebarMotion";
+  import { startPageSwipe } from "../lib/pageSwipe/pageSwipe";
   import FeltAvatar from "../components/avatars/FeltAvatar.svelte";
 
   import type { Snippet } from "svelte";
@@ -197,7 +198,12 @@
   // Only a sidebar toggle moves the page over the sidebar. A resize from the grip stays immediate.
   const railHidden = $derived(stageSidebar.hidden);
   let pageElement = $state<HTMLElement | null>(null);
-  const sidebarMotion = createSidebarMotion(() => shellElement, () => pageElement);
+  let pageFrame = $state<HTMLElement | null>(null);
+  let pageCopies = $state<HTMLElement | null>(null);
+  const sidebarMotion = createSidebarMotion(() => shellElement, () => pageFrame);
+  // The two-finger swipe through the visited pages, in the Mac app alone.
+  onMount(() => isDesktopWindow() ? startPageSwipe({ frame: pageFrame!, page: pageElement!, layer: pageCopies!,
+    readAhead: (hash) => { const place = parseWorkspaceAddress(hash); if (place) readPage(whatTheAddressOpens(place), navigation); } }) : undefined);
   let railHiddenBefore: boolean | null = null;
   $effect.pre(() => {
     const hidden = railHidden;
@@ -508,6 +514,8 @@
         <!-- A focusable separator implements the WAI-ARIA window splitter keyboard pattern. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div tabindex="0" class="rail-grip" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" aria-valuemin={RAIL_MIN_WIDTH} aria-valuemax={RAIL_MAX_WIDTH} aria-valuenow={Math.round(measuredRailWidth)} onpointerdown={resizePointer} onpointermove={resizeMove} onpointerup={() => resizing = false} onpointercancel={() => resizing = false} onlostpointercapture={() => resizing = false} onkeydown={resizeKey} ondblclick={() => setWidth(null)}></div>
+        <!-- The page's place in the window. The Mac app's page swipe moves the page and its copies in it. -->
+        <div class="page-frame" bind:this={pageFrame}>
         <section
           class:board-workspace-right--destination={Boolean(externalPane)}
           class:board-workspace-right--ticket={Boolean(opening.markedTicketId)}
@@ -561,6 +569,8 @@
           {/if}
           {#if wideLayout.current}<StageTopLine />{/if}
         </section>
+        <div class="page-copies" bind:this={pageCopies}></div>
+        </div>
       </div>
     </div>
 </section>
@@ -577,13 +587,25 @@
      next. The list's Managers are bubbles in the cards' colour. */
   @media(min-width:721px) {
     .approved-rail-shell { background:var(--stage-ground); }
-    .board-workspace-right { margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
+    .page-frame { position:relative; min-width:0; min-height:0; margin:var(--stage-gap) var(--stage-gap) var(--stage-gap) 0; border-radius:var(--stage-radius); overflow:clip; }
+    .board-workspace-right { height:100%; border-radius:var(--stage-radius); background:var(--surface-1); overflow:clip; }
     /* With the sidebar away, the page reaches back over the sidebar's column to the gap. */
-    .board-workspace-shell--rail-hidden .board-workspace-right { margin-left:calc(var(--stage-gap) - var(--rail-width)); }
+    .board-workspace-shell--rail-hidden .page-frame { margin-left:calc(var(--stage-gap) - var(--rail-width)); }
     /* The page stands above the sidebar, so it can slide over it. Hover cards and menus draw
        in the top layer, above both. */
-    .board-workspace-right { z-index:2; }
+    .page-frame { z-index:2; }
   }
+  /* The page swipe (lib/pageSwipe). The copies stand under the page while it slides off them, and
+     over it while the next page arrives behind them. The layer is empty at any other time. */
+  .page-copies { position:absolute; inset:0; z-index:1; contain:strict; pointer-events:none; }
+  .page-copies:empty { display:none; }
+  .page-frame:global(:is([data-page-swipe="back"], [data-page-swipe-plain])) .board-workspace-right { z-index:2; }
+  .page-frame:global([data-page-swipe-plain]) { background:var(--surface-1); }
+  .page-frame:global([data-page-swipe="back"]) > .board-workspace-right, .page-copies > :global([data-page-copy]) { box-shadow:var(--page-swipe-shadow); }
+  .page-copies > :global([data-page-copy]) { position:absolute; inset:0; }
+  /* A copy is still: an entrance must not play again in it. */
+  .page-copies :global([data-page-copy] *), .page-copies :global([data-page-copy] *::before), .page-copies :global([data-page-copy] *::after) { animation:none !important; transition:none !important; }
+  .page-copies > :global(.page-swipe-shade) { position:absolute; inset:0; background:var(--page-swipe-shade); }
   /* A size container, so the bottom card can limit an open drawer to the sidebar's height. */
   .approved-rail { container-type:size; display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; scrollbar-gutter:auto; font-size:var(--type-sm); line-height:normal; padding:0; border-right:0; background:var(--rail-column); }
   @media(min-width:721px) {
@@ -661,7 +683,7 @@
   :global(:root[data-artifact-viewer-swap]) .workspace-rail :global(:is(*, *::before, *::after)) { transition:none !important; }
   @media(prefers-reduced-motion:reduce) {
     .rail-grip::after { transition:none; }
-    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .board-workspace-right, .rail-status { transition:none; }
+    .workspace-rail, .board-workspace-shell--rail-hidden .workspace-rail, .page-frame, .rail-status { transition:none; }
     /* The ends' fades follow the scroll, not time, so they stay (the rail's reduced-motion rule
        stops every other animation in it). */
     .active-work-scroll, .workspace-rail :global(.stage-drawer-scroll) { animation:rail-fade-top linear both, rail-fade-bottom linear both !important; animation-timeline:scroll(self), scroll(self) !important;
@@ -671,6 +693,7 @@
     /* Phone shows the card above the bottom bar instead. */
     .rail-status { display:none; }
     .approved-rail-shell { grid-template-columns:1fr; }
+    .page-frame { display:contents; }
     .rail-grip { display:none; }
     .board-workspace-shell--chief .approved-rail,
     .board-workspace-shell--item .approved-rail,
