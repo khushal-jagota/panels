@@ -1,4 +1,4 @@
-import type { VideoUploadService } from './conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from './conversation/attachment_uploads/service.ts';
 import { initialize_server_location, read_server_location } from './server_link/data.ts';
 import { install_server_link } from './server_link/http.ts';
 import { install_slow_task_logging } from './core/slow_tasks.ts';
@@ -54,7 +54,7 @@ export interface AppServices {
   own_app?(app: FastifyInstance): void;
   request_lifetime?: HttpRequestScope;
   conversationSystem?: ConversationSystem;
-  uploads?: VideoUploadService;
+  uploads?: AttachmentUploadService;
   chatPreviews?: ChatPreviews;
   signalAuthority?: NavigationAuthority;
   database: Database;

@@ -1,10 +1,10 @@
 /** Distinct gap: list attention reads durable facts for named conversations only. */
 import { expect, test } from 'vitest';
 import { fixture } from './ticket_fixture.ts';
-import { readDurableFactsFor } from '../conversation/publication/durable.ts';
+import { readAllDurableFacts, readDurableFactsFor } from '../conversation/publication/durable.ts';
 
 // The read-through mark is read only beside an owner message, and only named rows return.
-test('named durable facts read each mark and omit other conversations', () => {
+test('named durable facts match the complete read and omit other conversations', () => {
   const database = fixture();
   database.write((tx) => {
     for (const [id, read_through] of [
@@ -35,7 +35,7 @@ test('named durable facts read each mark and omit other conversations', () => {
     tx.run("INSERT INTO conversation_error_acknowledgements VALUES('acknowledged',1)");
   });
   const named = database.read((sql) =>
-    readDurableFactsFor(sql, ['unread', 'read', 'failed', 'acknowledged', 'quiet', 'missing']),
+    readDurableFactsFor(sql, ['unread', 'read', 'failed', 'acknowledged', 'missing']),
   );
   const facts = (message_for_owner: boolean, last_turn_failed: boolean, task: boolean) => ({
     message_for_owner,
@@ -46,8 +46,12 @@ test('named durable facts read each mark and omit other conversations', () => {
   expect(named).toEqual([
     { conversation_id: 'acknowledged', durable: facts(false, false, false) },
     { conversation_id: 'failed', durable: facts(false, true, true) },
-    { conversation_id: 'quiet', durable: facts(false, false, false) },
     { conversation_id: 'read', durable: facts(false, false, false) },
     { conversation_id: 'unread', durable: facts(true, false, false) },
   ]);
+  expect(database.read(readAllDurableFacts)).toEqual(
+    [...named, { conversation_id: 'quiet', durable: facts(false, false, false) }].sort((a, b) =>
+      a.conversation_id.localeCompare(b.conversation_id),
+    ),
+  );
 });

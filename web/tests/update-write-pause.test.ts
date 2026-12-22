@@ -103,7 +103,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 // Progress uploads use XHR rather than fetch. The existing composer tests mock this adapter.
 it("keeps the progress-upload transport behind the same admission and explicit-refusal boundary", async () => {
-  const { videoUploadAdapter } = await import("../src/lib/conversation/videoUploads/adapter");
+  const { attachmentUploadAdapter } = await import("../src/lib/conversation/attachmentUploads/adapter");
   const { observeUpdateAdmission, updatePause } = await import("../src/lib/updates/writePause");
   observeUpdateAdmission(status(), false);
   vi.stubGlobal("document", { querySelector: () => ({ content: "old" }) });
@@ -128,7 +128,7 @@ it("keeps the progress-upload transport behind the same admission and explicit-r
   }
   vi.stubGlobal("XMLHttpRequest", UploadRequest);
   const file = new File(["upload bytes"], "attachment.bin");
-  const pending = videoUploadAdapter.transfer("upload", file, new AbortController().signal, vi.fn());
+  const pending = attachmentUploadAdapter.transfer("upload", file, new AbortController().signal, vi.fn());
   await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
   expect(sent).toEqual([file]);
   observeUpdateAdmission(status(), false);

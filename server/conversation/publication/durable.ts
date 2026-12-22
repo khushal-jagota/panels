@@ -15,7 +15,7 @@ interface DurableRow {
  * Each conversation row carries large text columns, so its read-through mark is read
  * only when the conversation has an owner message to compare it with.
  */
-const DURABLE_FACTS_SQL =
+const durable_facts_sql = (conversations: string) =>
   'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,f.turn_starting,' +
   'CASE WHEN f.latest_owner_message IS NULL THEN NULL ELSE (SELECT o.owner_read_through_sequence ' +
   'FROM conversations o WHERE o.conversation_id=f.conversation_id) END AS owner_read_through_sequence ' +
@@ -34,8 +34,7 @@ const DURABLE_FACTS_SQL =
   'WHERE b.conversation_id=c.conversation_id) AS has_live_background_task,' +
   'EXISTS(SELECT 1 FROM conversation_lifecycle_facts l WHERE l.conversation_id=c.conversation_id ' +
   "AND l.kind='turn' AND l.status='intent') AS turn_starting " +
-  'FROM conversations c WHERE c.conversation_id IN (SELECT value FROM json_each(?))) f ' +
-  'ORDER BY f.conversation_id';
+  `FROM conversations c${conversations}) f ORDER BY f.conversation_id`;
 
 function durable_facts(
   rows: DurableRow[],
@@ -53,12 +52,22 @@ function durable_facts(
   }));
 }
 
+/** Read durable facts in batches over the complete source. */
+export function readAllDurableFacts(
+  sql: ReadSql,
+): { conversation_id: string; durable: SignalDurableFacts }[] {
+  return durable_facts(sql.all<DurableRow>(durable_facts_sql('')));
+}
+
 /** Read durable facts for only the named conversations; unknown ids are omitted. */
 export function readDurableFactsFor(
   sql: ReadSql,
   conversation_ids: Iterable<string>,
 ): { conversation_id: string; durable: SignalDurableFacts }[] {
   return durable_facts(
-    sql.all<DurableRow>(DURABLE_FACTS_SQL, [JSON.stringify([...conversation_ids])]),
+    sql.all<DurableRow>(
+      durable_facts_sql(' WHERE c.conversation_id IN (SELECT value FROM json_each(?))'),
+      [JSON.stringify([...conversation_ids])],
+    ),
   );
 }

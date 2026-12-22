@@ -848,12 +848,12 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
 // Gap: a saved upload token is not delivery. This reuses the existing Worker prompt fixture,
 // streams video and binary bytes, pins the accepted decision beyond TTL, then reads the actual prompt files.
 test('an attachment-only send-back retains streamed files through refusal, TTL, and a fresh Worker retry', async () => {
-  const { VideoUploadService } = await import('../conversation/video_uploads/service.ts');
+  const { AttachmentUploadService } = await import('../conversation/attachment_uploads/service.ts');
   const { readFileSync } = await import('node:fs');
   const { db, system, options } = setup();
   const ticket = create_ticket(db);
   let upload_now = now;
-  const uploads = new VideoUploadService(db, fixture_path(db), {
+  const uploads = new AttachmentUploadService(db, fixture_path(db), {
     now: () => upload_now,
     disk_free_bytes: () => 20 * 1024 ** 3,
   });

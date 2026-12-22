@@ -8,8 +8,8 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
-import { createVideoUploadRoutes } from '../conversation/video_uploads/routes.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { fixture, fixture_path } from './ticket_fixture.ts';
@@ -45,7 +45,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     },
     close() {},
   };
-  const service = new VideoUploadService(database, fixture_path(original), {
+  const service = new AttachmentUploadService(database, fixture_path(original), {
     now: () => 100,
     signal: controller.signal,
     disk_free_bytes: () => 1024,
@@ -53,8 +53,8 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
       throw new Error('An incomplete transfer must not reach the video probe');
     },
     limits: {
-      max_video_bytes: 32,
-      video_budget_bytes: 32,
+      max_file_bytes: 32,
+      unsent_budget_bytes: 32,
       free_space_floor_bytes: 0,
       transfer_chunk_bytes: 4,
       progress_record_bytes: 8,
@@ -88,7 +88,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
       },
       {
         prefix: '/api/conversation/video-uploads',
-        routes: createVideoUploadRoutes(service, null),
+        routes: createAttachmentUploadRoutes(service, null),
       },
     ],
   });
@@ -152,7 +152,7 @@ test('shutdown waits for upload settlement and a disconnect records Python inter
     expect(unfinished).toBeInstanceOf(ServerLifecycleError);
     expect(unfinished).toHaveProperty(
       'message',
-      'Video transfers remain unfinished at the shutdown deadline.',
+      'Attachment transfers remain unfinished at the shutdown deadline.',
     );
     expect(service.status(reserved.upload_id)).toMatchObject({
       state: 'transferring',

@@ -45,12 +45,12 @@ import {
 import { PermissionAskOption, UserInputAnswer } from '../conversation/events.ts';
 import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { agent_resolve } from '../runtime/conversation_start.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { resolve_conversation_start_request } from '../conversation/logic/conversation_start_resolution.ts';
 import { ensure_started_conversation_record } from '../conversation/record/data/store.ts';
-import { CLEANUP_INTERVAL_SECONDS } from '../conversation/video_uploads/configuration.ts';
+import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -291,7 +291,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
   const wakeStop = vi.spyOn(Mover.prototype, 'stop');
   const intervals = vi.spyOn(globalThis, 'setInterval');
   const clear_interval = vi.spyOn(globalThis, 'clearInterval');
-  const video_cleanup = vi.spyOn(VideoUploadService.prototype, 'recover_and_cleanup');
+  const attachment_cleanup = vi.spyOn(AttachmentUploadService.prototype, 'recover_and_cleanup');
   const janitor = vi.spyOn(SqliteProcessConversationSystem.prototype, 'start_idle_child_janitor');
   let metrics_ready:
     { milliseconds: number; configured_read_workers: number; owns_collection: boolean } | undefined;
@@ -577,19 +577,19 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       .filter(({ args }) => args[1] === CLEANUP_INTERVAL_SECONDS * 1000);
     expect(cleanup_timer).toHaveLength(1);
     const tick_cleanup = cleanup_timer[0].args[0] as () => void;
-    const cleanup_calls = video_cleanup.mock.calls.length;
+    const cleanup_calls = attachment_cleanup.mock.calls.length;
     const cleanup_error = new Error('Synthetic transient cleanup failure');
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    video_cleanup.mockImplementationOnce(() => {
+    attachment_cleanup.mockImplementationOnce(() => {
       throw cleanup_error;
     });
     tick_cleanup();
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(errors).toHaveBeenCalledWith('Video upload cleanup failed', cleanup_error);
+    expect(errors).toHaveBeenCalledWith('Attachment upload cleanup failed', cleanup_error);
     expect(clear_interval).not.toHaveBeenCalledWith(cleanup_timer[0].timer);
     tick_cleanup();
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(video_cleanup).toHaveBeenCalledTimes(cleanup_calls + 2);
+    expect(attachment_cleanup).toHaveBeenCalledTimes(cleanup_calls + 2);
     errors.mockRestore();
     await vi.waitFor(() => expect(wakePoll).toHaveBeenCalled());
     await expect(wakePoll.mock.results[0].value).resolves.toEqual([]);

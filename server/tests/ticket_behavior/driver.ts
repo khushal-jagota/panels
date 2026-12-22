@@ -31,7 +31,7 @@ import {
 import { WAITS } from '../../stalls/registry.ts';
 import { Mover } from '../../needs/mover.ts';
 import { configured_worker_type_registry } from '../../worker_types/configuration.ts';
-import { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { issue_launch_token } from '../../agent_identity/data.ts';
 import { message_content_text } from '../../conversation/message_content.ts';
 import { BackendPromptRejected, ContextCompacted } from '../../conversation/backends/contracts.ts';
@@ -322,7 +322,7 @@ async function compose(
       worker_type_registry: configured_worker_type_registry(),
       now: () => context.clock.nowUnix(),
       message_files: new ConversationMessageFiles(context.config.db_path),
-      upload_service: new VideoUploadService(context.database, context.config.db_path),
+      upload_service: new AttachmentUploadService(context.database, context.config.db_path),
     },
   });
   return { server, context, registry, conversations: conversations!, mover, recovery };

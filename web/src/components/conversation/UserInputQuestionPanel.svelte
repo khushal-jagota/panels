@@ -19,8 +19,8 @@
   import { onDestroy, untrack } from "svelte";
   import DraftComposer from "./DraftComposer.svelte";
   import { releasePendingImages, type PendingConversationImage } from "../../lib/conversation/pendingImages";
-  import type { PendingAttachment, UploadDestination } from "../../lib/conversation/videoUploads/contracts";
-  import { clearAttachmentDraft, openAttachmentDraft, restoredPendingUploads } from "../../lib/conversation/videoUploads/uploads";
+  import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
+  import { clearAttachmentDraft, openAttachmentDraft, restoredPendingUploads } from "../../lib/conversation/attachmentUploads/uploads";
   import type { PendingConversationFile } from "../../lib/conversation/pendingFiles";
   import AskShell from "./AskShell.svelte";
   import AskOptionContent from "./AskOptionContent.svelte";

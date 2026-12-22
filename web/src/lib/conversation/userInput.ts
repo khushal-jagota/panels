@@ -4,8 +4,8 @@ import type {
   UserInputAttachment,
   UserInputQuestion
 } from "./wire";
-import { pendingUploadsAsPieces } from "./videoUploads/pieces";
-import type { PendingAttachment } from "./videoUploads/contracts";
+import { pendingUploadsAsPieces } from "./attachmentUploads/pieces";
+import type { PendingAttachment } from "./attachmentUploads/contracts";
 import { pendingFilesAsPieces, type PendingConversationFile } from "./pendingFiles";
 import { pendingImagesAsPieces, type PendingConversationImage } from "./pendingImages";
 

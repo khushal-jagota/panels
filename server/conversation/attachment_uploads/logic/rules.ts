@@ -1,6 +1,6 @@
 /** Pure filename, quota, binding, and expiry decisions. */
 import type { UploadDestination } from '../contracts.ts';
-import { VideoUploadError } from '../contracts.ts';
+import { AttachmentUploadError } from '../contracts.ts';
 export function validate_filename(filename: string): void {
   if (
     !filename ||
@@ -13,11 +13,11 @@ export function validate_filename(filename: string): void {
     filename.includes('/') ||
     filename.includes('\\')
   )
-    throw new VideoUploadError('Choose a file with a plain filename.');
+    throw new AttachmentUploadError('Choose a file with a plain filename.');
 }
 export function require_capacity(used: number, requested: number, limit: number): void {
   if (used + requested > limit)
-    throw new VideoUploadError(
+    throw new AttachmentUploadError(
       'Attachment storage is full. Remove this attachment to continue.',
       507,
     );
@@ -38,6 +38,9 @@ export function validate_binding(stored: UploadDestination, current: UploadDesti
     (stored.expected_conversation_id !== null &&
       stored.expected_conversation_id !== current.expected_conversation_id)
   ) {
-    throw new VideoUploadError('The conversation changed. Remove and attach the file again.', 409);
+    throw new AttachmentUploadError(
+      'The conversation changed. Remove and attach the file again.',
+      409,
+    );
   }
 }
