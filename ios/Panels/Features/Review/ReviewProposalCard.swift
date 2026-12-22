@@ -6,8 +6,8 @@ struct ReviewProposalCard: View {
     let isActive: Bool
     let savedWork: ReviewSavedWork
     @Bindable var decision: ReviewDecision
-    /// The server's reason for refusing a saved decision on this proposal.
-    let refusal: String?
+    /// Why a decision on this proposal, or on the version before it, came back.
+    let refusal: ReturnedDecision?
     /// Set when the proposal moved to another reviewer while on screen.
     let notice: ReviewNotice?
     @Binding var cardHeight: CGFloat
@@ -25,7 +25,7 @@ struct ReviewProposalCard: View {
     private var actionable: Bool { notice == nil && decision.ready }
     /// The connection banner explains a loss, and the card reads again when the server returns.
     private var failureNote: String? {
-        guard refusal == nil, store.connection == "Following changes" else { return nil }
+        guard refusal?.newerVersion != false, store.connection == "Following changes" else { return nil }
         return decision.failureNote(contact: store.client.serverConnection?.contact)
     }
     private var stamp: String? { store.ticketStamp(item.ticketId) }
@@ -37,7 +37,7 @@ struct ReviewProposalCard: View {
                     ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.")
                 }
                 if let refusal {
-                    ReviewInlineNote(tone: .refused, title: "Refused", text: refusal)
+                    ReviewInlineNote(tone: .info, title: refusal.title, text: refusal.text)
                 }
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
@@ -59,7 +59,7 @@ struct ReviewProposalCard: View {
                 } else if let failureNote {
                     Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
-                } else if decision.error == nil && refusal == nil {
+                } else if decision.error == nil && refusal?.newerVersion != false {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
                 if let error = decision.error, refusal == nil, decision.proposal == nil || decision.changed {
@@ -123,8 +123,8 @@ struct ReviewProposalDock: View {
     let isActive: Bool
     let savedWork: ReviewSavedWork
     @Bindable var decision: ReviewDecision
-    /// The server's reason for refusing a saved decision on this proposal.
-    let refusal: String?
+    /// Why a decision on this proposal, or on the version before it, came back.
+    let refusal: ReturnedDecision?
     /// Set when the proposal moved to another reviewer while on screen.
     let notice: ReviewNotice?
     @Binding var sheet: DecisionSheet?
@@ -142,7 +142,7 @@ struct ReviewProposalDock: View {
     private var actionable: Bool { notice == nil && decision.ready }
     private var ready: Bool { actionable && sheet == nil }
     /// A refusal and a changed proposal say so where the dock's screen shows them.
-    private var error: String? { decision.error == refusal || decision.changed ? nil : decision.error }
+    private var error: String? { decision.error == refusal?.note || decision.changed ? nil : decision.error }
 
     var body: some View {
         DecisionVoiceNote(isActive: isActive, draftID: decision.revisionDraftID, canRecord: ready && !decision.busy,

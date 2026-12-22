@@ -79,6 +79,7 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertEqual(mark(), .message)
         row.conversationSignal = ConversationSignal(activity: .working, messageForOwner: false)
         XCTAssertEqual(mark(), .review)
+        XCTAssertEqual(TicketRowMark.visible(for: row, health: nil, decided: true), .paired, "A decision saved here asks for nothing")
         row.awaitingApproval = false
         XCTAssertEqual(mark(), .paired)
         row.group = "status_awaiting_approval"

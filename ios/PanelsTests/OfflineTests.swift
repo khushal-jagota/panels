@@ -1327,6 +1327,28 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.decisionBodies.map(\.1), [body, body])
         XCTAssertEqual(OfflineProtocol.state.decisionOutcomes, 1)
     }
+    /// Risk: a decision that was taken back goes out anyway, or Undo removes one that the server may hold.
+    func testUndoTakesADecisionBackOnlyBeforeItsSubmit() async throws {
+        var outbox = Outbox(store: store)
+        OfflineProtocol.state.offline = true
+        try outbox.enqueue(try decision("undone"), api: api)
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: "undone")?.canUndo, true, "A receipt lookup is not a submit")
+        let undone = try await outbox.undoDecision("undone", server: server)
+        XCTAssertTrue(undone)
+        OfflineProtocol.state.offline = false
+        await outbox.drain(api: api)
+        XCTAssertTrue(OfflineProtocol.state.decisionBodies.isEmpty)
+        XCTAssertTrue(outbox.entries(server).isEmpty)
+
+        OfflineProtocol.state.loseDecisionAfterCommit = true
+        try outbox.enqueue(try decision("gone"), api: api)
+        await outbox.drain(api: api)
+        let late = try await outbox.undoDecision("gone", server: server)
+        XCTAssertFalse(late)
+        XCTAssertEqual(outbox.work(server, id: "gone")?.state, .waiting)
+    }
     /// Risk: a decision's pictures and files are lost before the decision is sent, are sent
     /// in bytes that differ between attempts, or make a decision land twice when its reply
     /// is lost. They are saved first inside the frozen body, resent unchanged, and land once.

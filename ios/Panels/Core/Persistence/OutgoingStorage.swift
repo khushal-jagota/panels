@@ -270,6 +270,10 @@ final class OutgoingStore {
         let kinds = ["approval", "sendBack"]
         return try sorted(#Predicate { $0.server == server && kinds.contains($0.kind) })
     }
+    /// The kinds of everything that waits to go, one for each item.
+    func waitingKinds(server: String) throws -> [String] {
+        try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && $0.state == "waiting" })).map(\.kind)
+    }
     /// What Review hides at once: decisions, mark reads, ask answers and replies that carry a read boundary.
     func reviewSummaries(server: String) throws -> [Summary] {
         let kinds = ["approval", "sendBack", "markRead", "askAnswer"]
@@ -663,6 +667,16 @@ final class OutgoingStore {
         try transaction(server) {
             guard let row = try metadata(server, id), row.kind == "voice", ["waiting", "failed", "recording"].contains(row.state) else { throw StoreError.invalidTransition }
             row.state = "waiting"; row.note = ""; row.unsettledAttempts = 0; row.expiresAt = nil
+        }
+    }
+    /// Undo. `beginAttempt` takes the same lock, so either the decision leaves the outbox or its
+    /// submit begins. Returns whether it left.
+    func removeUnsentDecision(server: String, id: String) throws -> Bool {
+        try transaction(server) {
+            guard let row = try metadata(server, id), Summary(row).canUndo else { return false }
+            context.delete(row)
+            if let payload = try raw(server, "outbox", id) { context.delete(payload) }
+            return true
         }
     }
     func remove(server: String, ids: [String]) throws {

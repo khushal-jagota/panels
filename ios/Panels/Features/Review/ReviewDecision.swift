@@ -33,6 +33,9 @@ struct DecisionGuidance: Sendable, Equatable {
         let content = Data("\(proposal.proposedBy)\u{0}\(proposal.body)".utf8)
         let source = prefix + Data(SHA256.hash(data: content)).base64EncodedString()
         let key = draftIdentity(ticketID: ticketID, proposal: proposal) + ":guidance"
+        if !discard {
+            carryReturnedNote(server: server, ticketID: ticketID, field: proposal.field, createdAt: proposal.createdAt, proposalID: proposal.proposalID)
+        }
         let prior = store.draft(server: server, id: source).flatMap(Int.init)
         let exact = store.draft(server: server, id: key)
         guard (prior ?? -1) < proposal.proposalID else { return exact ?? "" }
@@ -50,6 +53,21 @@ struct DecisionGuidance: Sendable, Equatable {
         guard let text = store.draft(server: server, id: previous), !text.isEmpty else { return "" }
         store.saveDraft(text, server: server, id: key)
         return text
+    }
+
+    /// A note of a decision that came back follows to the proposal that waits now, words and
+    /// files, unless that proposal has a note of its own. Returns whether it followed.
+    @MainActor @discardableResult
+    static func carryReturnedNote(server: String, ticketID: String, field: String, createdAt: Double, proposalID: Int) -> Bool {
+        let store = LocalStore.shared
+        let key = "review:\(ticketID):\(field):\(createdAt):\(proposalID):guidance"
+        guard let last = (try? store.outgoing.decisionSummaries(server: server, ticketID: ticketID))?
+                .lastDecision(ticketID: ticketID, field: field, through: createdAt),
+              last.refused, let from = last.draftID, from != key,
+              !["draft", "attachments"].contains(where: { (try? store.record(server: server, kind: $0, id: key)) != nil }) else { return false }
+        store.carryAttachments(server: server, from: from, to: key)
+        if let text = store.draft(server: server, id: from), !text.isEmpty { store.saveDraft(text, server: server, id: key) }
+        return true
     }
 
     static func capture(text: String, server: String, ticketID: String, proposal: TicketProposal,
@@ -127,11 +145,17 @@ struct ReviewCardExit: Equatable {
         restoringDrafts = false
     }
     /// A refused decision's card shows its saved note and attachments even when its
-    /// proposal no longer waits.
+    /// proposal no longer waits. A card that was read before the refusal takes the note now.
     func restoreRefusedNote(api: APIClient, item: ReviewItem) {
-        guard draftIdentity == nil, let proposalID = item.proposalID else { return }
+        guard let proposalID = item.proposalID else { return }
         let id = "review:\(item.ticketId):\(item.field):\(item.waitingSince):\(proposalID)"
         let server = LocalStore.server(api.baseURL)
+        let carried = DecisionGuidance.carryReturnedNote(server: server, ticketID: item.ticketId, field: item.field,
+                                                         createdAt: item.waitingSince, proposalID: proposalID)
+        guard draftIdentity == nil else {
+            if carried { refreshVoiceDraft() }
+            return
+        }
         restoringDrafts = true
         draftServer = server; draftIdentity = id
         revisionDraft = LocalStore.shared.draft(server: server, id: id + ":guidance") ?? ""
@@ -350,6 +374,8 @@ struct ReviewCardExit: Equatable {
     @ObservationIgnored private let read: (String) -> [OutgoingStore.Summary]
     private(set) var key: Key?
     private var saved: [OutgoingStore.Summary] = []
+    /// What waits to go, for the banner, the Tailscale screen and Review's summary.
+    private(set) var waiting = WaitingDecisions()
     init(outbox: Outbox = .shared, read: ((String) -> [OutgoingStore.Summary])? = nil) {
         self.outbox = outbox
         self.read = read ?? outbox.reviewSummaries
@@ -359,6 +385,10 @@ struct ReviewCardExit: Equatable {
         guard next != key else { return }
         saved = read(server)
         key = next
+    }
+    func refreshWaiting(_ server: String) {
+        let next = outbox.waitingDecisions(server)
+        if next != waiting { waiting = next }
     }
     func decisions(_ server: String) -> [OutgoingStore.Summary] { key?.server == server ? saved : [] }
     func messages(_ server: String, conversationID: String) -> [PendingWork] { outbox.entries(server, conversationID: conversationID) }
@@ -370,6 +400,10 @@ struct ReviewCardExit: Equatable {
                 decides($0, item) && $0.state == "waiting"
             }
         }.map(\.ticketId))
+    }
+    /// Tickets whose waiting proposal has a decision on this phone. Nothing there needs the owner.
+    static func decidedTickets(in items: [ReviewItem], decisions: [OutgoingStore.Summary]) -> Set<String> {
+        Set(items.filter { item in item.isProposal && decisions.contains { !$0.refused && decides($0, item) } }.map(\.ticketId))
     }
     private static func decides(_ saved: OutgoingStore.Summary, _ item: ReviewItem) -> Bool {
         ["approval", "sendBack"].contains(saved.kind) && item.proposalID != nil && saved.proposalID == item.proposalID
@@ -401,17 +435,18 @@ struct ReviewCardExit: Equatable {
             return !decisions.contains { !$0.refused && (item.isMessage ? covers($0, item) : decides($0, item)) }
         }
     }
-    /// Each proposal whose latest saved decision was refused, as a card. A card in the
-    /// window keeps its own facts; one that left takes its Ticket's title from `title`.
-    /// One that left is kept only while the view shows its proposal still waiting (`waits`
-    /// is true): a decided, replaced or unknown proposal is not shown or counted.
+    /// Each stage whose latest saved decision was refused, as a card. A card in the window keeps
+    /// its own facts, and a newer version of the proposal takes the refusal of the one before it.
+    /// A proposal that left the window takes its Ticket's title from `title`, and is kept only
+    /// while the view shows it still waiting (`waits` is true): a decided or unknown proposal is
+    /// not shown or counted.
     static func refusals(_ decisions: [OutgoingStore.Summary], live: [ReviewItem], title: (OutgoingStore.Summary) -> String?,
                          waits: (ReviewItem) -> Bool? = { _ in nil }) -> [ReviewRefusal] {
         var latest: [String: OutgoingStore.Summary] = [:]
         var order: [String] = []
-        for saved in decisions where ["approval", "sendBack"].contains(saved.kind) {
-            guard let ticket = saved.ticketID, let field = saved.proposalField, let created = saved.proposalCreatedAt else { continue }
-            let key = "\(ticket):\(field):\(created):\(saved.proposalID ?? 0)"
+        for saved in decisions where saved.isDecision {
+            guard let ticket = saved.ticketID, let field = saved.proposalField, saved.proposalCreatedAt != nil else { continue }
+            let key = "\(ticket):\(field)"
             if latest[key] == nil { order.append(key) }
             if latest[key].map({ $0.sequence < saved.sequence }) ?? true { latest[key] = saved }
         }
@@ -432,13 +467,16 @@ struct ReviewCardExit: Equatable {
         return replies + order.compactMap { key in
             guard let saved = latest[key], saved.refused, let ticket = saved.ticketID, let field = saved.proposalField,
                   let created = saved.proposalCreatedAt else { return nil }
-            if let item = live.first(where: { $0.isProposal && decides(saved, $0) }) {
-                return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt)
+            if let item = live.first(where: { $0.isProposal && $0.proposalID != nil && $0.ticketId == ticket && $0.field == field && $0.waitingSince >= created }) {
+                let returned = ReturnedDecision(saved, newerVersion: item.waitingSince > created)
+                // The old version can come back first, before the queue has the new one. Each comes back once.
+                return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt + (decides(saved, item) ? "" : ">\(item.id)"),
+                                     decision: returned)
             }
             let item = ReviewItem(reviewItemType: "proposal", ticketId: ticket, field: field, title: title(saved) ?? "Proposal",
                                   waitingSince: created, proposalID: saved.proposalID)
             guard waits(item) == true else { return nil }
-            return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt)
+            return ReviewRefusal(item: item, note: saved.note, refusalID: saved.refusalAttempt, decision: ReturnedDecision(saved, newerVersion: false))
         }
     }
 }

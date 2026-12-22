@@ -69,6 +69,7 @@ struct ReviewView: View {
                 .id("\(item.id)#\(session.exits)").transition(.identity)
         } else if session.unavailable || session.loaded {
             ReviewSummaryView(summary: session.summary, workingCount: store.runningWorkerCount ?? 0, isActive: active,
+                              waitingLine: ConnectionWait(store.serverConnection.banner).flatMap(savedWork.waiting.goes),
                               unavailable: session.unavailable) { pass in
                 Haptics.play(.selection)
                 session.startPass(pass)
@@ -263,7 +264,7 @@ private struct ReviewCardScreen<Bar: View>: View {
                           refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: { resolve($0) })
         default:
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
-                               refusal: session.refusalNotes[item.id], notice: session.notice?.item.id == item.id ? session.notice : nil,
+                               refusal: session.returnedDecision(item.id), notice: session.notice?.item.id == item.id ? session.notice : nil,
                                cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } },
                                onResolve: { resolve($0) }, busyAction: $busyAction)
         }

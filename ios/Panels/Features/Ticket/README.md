@@ -45,6 +45,8 @@ The last proposal takes one tap.
 Reviewer edits and approvals carry the original plan so that the server can refuse stale changes.
 One tap also approves when the current plan has no later Reviewer. A plan that is not current opens the sheet.
 Settings require a connection. The protected Outbox preserves decisions and checks their receipts.
+A saved decision takes the place of the note and its buttons: the note as a quote, Approved or Sent back, and Undo until its first submit starts.
+If the decision comes back, the note box returns with the note, its files and the reason. See [Offline](../../../Offline.md).
 
 ## Focused checks
 

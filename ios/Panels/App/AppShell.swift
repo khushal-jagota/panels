@@ -73,7 +73,7 @@ struct AppShell: View {
         }
         .background {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                ServerConnectionCoverPresenter(store: store, updateRequired: updateRequired,
+                ServerConnectionCoverPresenter(store: store, savedWork: savedReviewWork, updateRequired: updateRequired,
                     update: store.updateActions.cover(store.updateStatus, connected: store.updateConnected, now: context.date))
             }
         }
@@ -105,6 +105,11 @@ struct AppShell: View {
         .onChange(of: ReviewSavedWork.Key(server: LocalStore.server(store.baseURL), revision: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))), initial: true) { _, key in
             savedReviewWork.refresh(key.server)
         }
+        .onChange(of: waitingInputs, initial: true) { _, inputs in
+            if !inputs.lingers { savedReviewWork.refreshWaiting(inputs.saved.server) }
+        }
+        // Success is quiet. A decision that came back is felt on any page.
+        .onChange(of: reviewSession.decisionReturns) { old, new in if new > old { Haptics.play(.error) } }
         // The shell keeps Review's queue current wherever the owner is, so the card on
         // screen is always in the latest window and a return finds it as it is.
         .onChange(of: reviewInputs, initial: true) { _, _ in
@@ -266,6 +271,16 @@ struct AppShell: View {
         [store.baseURL.absoluteString, String(reviewQueue.entry.publication), String(reviewQueue.isStale),
          store.view?.contentVersion ?? "", savedReviewWork.key.map { "\($0.server):\($0.revision)" } ?? "",
          store.connection, String(store.connectionSession)]
+    }
+
+    private struct WaitingInputs: Equatable {
+        let saved: ReviewSavedWork.Key
+        let lingers: Bool
+    }
+    private var waitingInputs: WaitingInputs {
+        let server = LocalStore.server(store.baseURL)
+        return WaitingInputs(saved: .init(server: server, revision: LocalStore.shared.outgoingRevision(server)),
+                             lingers: store.serverConnection.bannerLingers)
     }
 
     private var reviewBadge: Int {
