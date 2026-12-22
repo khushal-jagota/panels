@@ -208,9 +208,8 @@ export class MachineHostService {
       register_workspace: (child, workspace) => this.client.register_workspace(child, workspace),
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
       // Served folders are the home's own copy, so nothing travels.
-      ticket_files_sent: async (ticket_id) => {
-        if (!this.work_folders_are_served()) await this.ticket_file_sync.sent(ticket_id);
-      },
+      ticket_files_unsent: async (ticket_id) =>
+        this.work_folders_are_served() ? null : this.ticket_file_sync.send_before_move(ticket_id),
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],

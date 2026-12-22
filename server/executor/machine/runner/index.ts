@@ -2,8 +2,6 @@ import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import { inspect_work_move } from '../../../ticket_workspaces/filesystem/work_move.ts';
 import { child_owner_start_key } from './logic/child_owner.ts';
 import type { WorkMoveSourceRequest, WorkMoveSourceResult } from '../../wire.generated.ts';
-import { observe_promise } from '../../../core/promise_observer.ts';
-import { MOVE_FILES_SENT_LIMIT_SECONDS } from '../configuration.ts';
 /** The local runner composes existing owners before any native admission can begin. */
 import type {
   BackendEventSink,
@@ -162,17 +160,13 @@ export class MachineRunner implements MachineRunnerContract {
   }
   async inspect_work_move(request: WorkMoveSourceRequest): Promise<WorkMoveSourceResult> {
     this.assert_admission();
-    if (request.owner_kind === 'ticket' && this.options.ticket_files_sent !== undefined) {
-      const sent = await observe_promise(
-        this.options.ticket_files_sent(request.owner_id),
-        MOVE_FILES_SENT_LIMIT_SECONDS * 1000,
-      );
-      if (!sent.completed)
-        return {
-          proof: null,
-          error: "The machine still sends this Ticket's files. Try the move again later.",
-        };
-    }
+    const unsent =
+      request.owner_kind === 'ticket'
+        ? ((await this.options.ticket_files_unsent?.(request.owner_id)) ?? null)
+        : null;
+    if (unsent !== null) return { proof: null, error: unsent };
+    if (request.files_only)
+      return { proof: { published_branch: null, published_revision: null }, error: null };
     return this.workspace_lock.run(async () => {
       try {
         if (

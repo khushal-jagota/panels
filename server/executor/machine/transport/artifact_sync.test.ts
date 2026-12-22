@@ -152,13 +152,23 @@ test('an item is queued while an upload still runs, and a failed or refused file
     release = resolve;
   });
   const attempts: string[] = [];
-  let answered = false;
+  let answered: string | null | undefined;
   let sent: Promise<void> | undefined;
+  let runs_elsewhere = true;
+  let offline = false;
   const f = await fixture({
     async upload_ticket_file(manifest: FileManifest) {
       attempts.push(manifest.relative_path);
       if (manifest.relative_path === 'artifacts/refused.txt')
-        throw new ExecutorHttpError(403, 'agent_forbidden', 'Ticket belongs to another machine');
+        throw new ExecutorHttpError(400, 'validation', 'invalid file');
+      if (manifest.relative_path === 'artifacts/back.txt') {
+        if (!runs_elsewhere) return;
+        throw new ExecutorHttpError(403, 'agent_forbidden', 'Ticket runs on another machine');
+      }
+      if (manifest.relative_path === 'artifacts/late.txt') {
+        if (!offline) return;
+        throw new Error('home is offline');
+      }
       if (attempts.filter((path) => path === manifest.relative_path).length === 1) {
         await held;
         throw new Error('home is offline');
@@ -183,11 +193,11 @@ test('an item is queued while an upload still runs, and a failed or refused file
     expect(f.store.pending().map((row) => row.submission_id)).toEqual(['tool_result', 'turn_end']);
     expect(attempts).toHaveLength(2);
     // A move asks for the files of a stopped Worker. The answer waits for the slow upload.
-    sent = f.sync.sent('ticket').then(() => {
-      answered = true;
+    sent = f.sync.send_before_move('ticket').then((problem) => {
+      answered = problem;
     });
     await new Promise((resolve) => setImmediate(resolve));
-    expect(answered).toBe(false);
+    expect(answered).toBeUndefined();
   } finally {
     release();
   }
@@ -200,15 +210,39 @@ test('an item is queued while an upload still runs, and a failed or refused file
   );
   await sent;
   await f.sync.settled();
-  expect(answered).toBe(true);
+  expect(answered).toBeNull();
   // One retry for the offline failure. Later passes neither send the refused file again nor
   // delete it from this disk.
-  await f.sync.sent('ticket');
+  expect(await f.sync.send_before_move('ticket')).toBeNull();
   expect(attempts.filter((path) => path === 'artifacts/refused.txt')).toHaveLength(1);
   expect(readFileSync(join(f.ticket, 'artifacts/refused.txt'), 'utf8')).toBe('never accepted');
   expect(attempts.filter((path) => path === 'artifacts/large.bin')).toHaveLength(2);
   expect(f.warnings.some((line) => line.includes('home is offline'))).toBe(true);
-  expect(f.warnings.some((line) => line.includes('artifacts/refused.txt: HTTP 403'))).toBe(true);
+  expect(f.warnings.some((line) => line.includes('artifacts/refused.txt: HTTP 400'))).toBe(true);
+
+  // A file is refused while its Ticket runs on another machine. It goes after the Ticket is back.
+  f.write('artifacts/back.txt', 'written early');
+  expect(await f.sync.send_before_move('ticket')).toBeNull();
+  const held_paths = () => f.store.home_files('ticket', 'ticket').map((row) => row.relative_path);
+  expect(held_paths()).not.toContain('artifacts/back.txt');
+  runs_elsewhere = false;
+  expect(await f.sync.send_before_move('ticket')).toBeNull();
+  expect(held_paths()).toContain('artifacts/back.txt');
+
+  // A file that does not go stops the move after 30 seconds, and the person reads its name.
+  offline = true;
+  f.write('artifacts/late.txt', 'last words');
+  const refused_move = f.sync.send_before_move('ticket');
+  await vi.waitFor(() =>
+    expect(f.warnings.some((line) => line.includes('artifacts/late.txt'))).toBe(true),
+  );
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await refused_move).toMatch(/could not send "artifacts\/late\.txt".*home is offline/);
+  // Nothing moves the timers now, so only the new request can end the pause.
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+  offline = false;
+  expect(await f.sync.send_before_move('ticket')).toBeNull();
+  expect(held_paths()).toContain('artifacts/late.txt');
 });
 
 test('Tickets share upload slots and shutdown does not start queued uploads', async () => {
@@ -234,6 +268,8 @@ test('Tickets share upload slots and shutdown does not start queued uploads', as
   mkdirSync(join(f.root, 'owners', other, 'logs'));
   for (let n = 0; n < 8; n++) f.write(`artifacts/${n}.txt`, String(n));
   f.write('artifacts/small.txt', 'other Ticket', 60, other);
+  mkdirSync(join(f.root, 'owners/moving/artifacts'), { recursive: true });
+  f.write('artifacts/plan.txt', 'moving Ticket', 60, 'moving');
   const read_versions = vi.spyOn(f.store, 'home_files');
   try {
     f.sync.request('ticket');
@@ -241,8 +277,15 @@ test('Tickets share upload slots and shutdown does not start queued uploads', as
     f.sync.request(other);
     await vi.waitFor(() => expect(read_versions).toHaveBeenCalledWith('ticket', other));
     expect(started).toHaveLength(MAX_ARTIFACT_UPLOADS);
+    // A Ticket whose move waits asks last and still gets the first free place.
+    const move = f.sync.send_before_move('moving');
+    await vi.waitFor(() => expect(read_versions).toHaveBeenCalledWith('ticket', 'moving'));
 
     active.values().next().value!();
+    await vi.waitFor(() => expect(active.has('moving/artifacts/plan.txt')).toBe(true));
+    expect(started).toHaveLength(MAX_ARTIFACT_UPLOADS + 1);
+    active.get('moving/artifacts/plan.txt')!();
+    expect(await move).toBeNull();
     await vi.waitFor(() => expect(active.has(`${other}/artifacts/small.txt`)).toBe(true));
     expect(active.size).toBe(MAX_ARTIFACT_UPLOADS);
 
@@ -255,7 +298,7 @@ test('Tickets share upload slots and shutdown does not start queued uploads', as
     for (const release of active.values()) release();
     await stopping;
     expect(active.size).toBe(0);
-    expect(started).toHaveLength(MAX_ARTIFACT_UPLOADS + 1);
+    expect(started).toHaveLength(MAX_ARTIFACT_UPLOADS + 2);
   } finally {
     for (const release of active.values()) release();
     read_versions.mockRestore();

@@ -7,11 +7,13 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY } from '../../../files/logic/ticket_folder.ts';
+import { observe_promise } from '../../../core/promise_observer.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import {
   FILE_MODIFIED_WINDOW_NS,
   MAX_ARTIFACT_UPLOADS,
+  MOVE_FILES_SENT_LIMIT_SECONDS,
   OUTBOX_RETRY_INITIAL_SECONDS,
   OUTBOX_RETRY_MAX_SECONDS,
 } from '../configuration.ts';
@@ -56,6 +58,11 @@ export interface ArtifactSyncOptions {
   readonly now_ns: () => bigint;
   readonly warn: (message: string) => void;
 }
+/** `path` is null when a whole pass failed, and not one file. */
+interface SyncProblem {
+  readonly path: string | null;
+  readonly detail: string;
+}
 interface FoundFile {
   readonly relative_path: string;
   readonly source: string;
@@ -82,6 +89,8 @@ function refused(error: unknown): boolean {
     ![404, 408, 409, 429].includes(error.status)
   );
 }
+const runs_elsewhere = (error: unknown) =>
+  error instanceof ExecutorHttpError && error.code === 'agent_forbidden';
 const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(error) ?? '');
 const unreadable = (error: unknown) =>
   ['EACCES', 'EPERM', 'ELOOP'].includes(error_code(error) ?? '');
@@ -89,7 +98,13 @@ const unreadable = (error: unknown) =>
 export class MachineArtifactSync {
   private readonly options: ArtifactSyncOptions;
   private readonly cancellation = new AbortController();
-  private readonly upload_slots = new ArtifactUploadSlots();
+  /** Tickets whose move waits for their files. They get the first slots and the short pause. */
+  private readonly moving = new Set<string>();
+  private readonly upload_slots = new ArtifactUploadSlots(this.moving);
+  /** Ends the pause between two tries of an owner. */
+  private readonly pauses = new Map<string, () => void>();
+  /** What stopped the owner's last pass, for the person whose move waits. */
+  private readonly problems = new Map<string, SyncProblem>();
   /** A present owner has a running pass. True means that another pass must follow it. */
   private readonly again = new Map<string, boolean>();
   private readonly passes = new Map<string, Promise<void>>();
@@ -110,11 +125,29 @@ export class MachineArtifactSync {
     });
     this.passes.set(owner_id, pass);
   };
-  /** Ends when the home has answered for each file that this owner's folder holds now. */
-  async sent(owner_id: string): Promise<void> {
-    this.request(owner_id);
-    await this.passes.get(owner_id);
-    if (this.closed) throw new Error('File sync stopped.');
+  /**
+   * The one wait before a Ticket moves. Null when the home has answered for each file that the
+   * Ticket's folder holds now. Otherwise it tells the person what is in the way.
+   */
+  async send_before_move(ticket_id: string): Promise<string | null> {
+    this.moving.add(ticket_id);
+    try {
+      this.request(ticket_id);
+      this.pauses.get(ticket_id)?.();
+      const sent = await observe_promise(
+        this.passes.get(ticket_id) ?? Promise.resolve(),
+        MOVE_FILES_SENT_LIMIT_SECONDS * 1000,
+      );
+      if (sent.completed && !this.closed) return null;
+      const problem = this.problems.get(ticket_id);
+      if (problem === undefined)
+        return "The machine still sends this Ticket's files. Try the move again later.";
+      return problem.path === null
+        ? `The machine could not send this Ticket's files. Try the move again later. ${problem.detail}`
+        : `The machine could not send "${problem.path}". Try the move again later. If this file fails again, rename or remove it. ${problem.detail}`;
+    } finally {
+      this.moving.delete(ticket_id);
+    }
   }
   constructor(options: ArtifactSyncOptions) {
     this.options = options;
@@ -151,21 +184,30 @@ export class MachineArtifactSync {
           return;
         }
         this.again.set(owner_id, false);
+        let problem: SyncProblem | undefined;
+        const report = (found: SyncProblem) => {
+          problem = found;
+          this.problems.set(owner_id, found);
+        };
         let complete = false;
         try {
-          complete = await this.pass(owner_id, signal);
+          complete = await this.pass(owner_id, signal, report);
         } catch (error) {
           if (this.closed) return;
+          if (problem === undefined) report({ path: null, detail: describe(error) });
           this.options.warn(
             `${this.options.scope} file sync failed ${this.options.scope}=${owner_id} retry_in=${delay}s: ${describe(error)}`,
           );
         }
+        // An earlier problem stands until a whole pass ends without one.
+        if (problem === undefined) this.problems.delete(owner_id);
         if (complete) {
           if (!this.again.get(owner_id)) return;
           delay = OUTBOX_RETRY_INITIAL_SECONDS;
           continue;
         }
         if (this.closed) return;
+        if (this.moving.has(owner_id)) delay = OUTBOX_RETRY_INITIAL_SECONDS;
         await new Promise<void>((resolve) => {
           const timer = setTimeout(done, delay * 1000);
           function done() {
@@ -173,8 +215,10 @@ export class MachineArtifactSync {
             signal.removeEventListener('abort', done);
             resolve();
           }
+          this.pauses.set(owner_id, done);
           signal.addEventListener('abort', done, { once: true });
         });
+        this.pauses.delete(owner_id);
         delay = Math.min(delay * 2, OUTBOX_RETRY_MAX_SECONDS);
       }
     } finally {
@@ -223,7 +267,11 @@ export class MachineArtifactSync {
     return { found, whole };
   }
   /** Returns false when a file changed under the pass, so another pass must follow. */
-  private async pass(owner_id: string, signal: AbortSignal): Promise<boolean> {
+  private async pass(
+    owner_id: string,
+    signal: AbortSignal,
+    report: (problem: SyncProblem) => void,
+  ): Promise<boolean> {
     const { scope, store, files, transfer, warn } = this.options;
     const inventory_owner = this.options.inventory_owner?.(owner_id) ?? owner_id;
     const checked_ns = this.options.now_ns();
@@ -260,7 +308,10 @@ export class MachineArtifactSync {
             signal,
           );
         } catch (error) {
-          if (!refused(error)) throw error;
+          if (!refused(error)) {
+            report({ path: relative_path, detail: describe(error) });
+            throw error;
+          }
           warn(
             `Home refused removal ${scope}=${owner_id} ${row.relative_path}: ${describe(error)}`,
           );
@@ -302,10 +353,15 @@ export class MachineArtifactSync {
       } catch (error) {
         if (signal.aborted) throw error;
         warn(`File not sent ${scope}=${owner_id} ${file.relative_path}: ${describe(error)}`);
-        // A refusal or an unreadable file waits for a new version. Other failures retry.
+        // A refusal or an unreadable file waits for a new version. Other failures retry. A file
+        // of work on another machine waits for the next pass, because that work can come back.
+        if (runs_elsewhere(error)) return;
         if (refused(error) || unreadable(error))
           this.refusals.set(`${owner_id}/${file.relative_path}`, file_version(file));
-        else settled = false;
+        else {
+          settled = false;
+          report({ path: file.relative_path, detail: describe(error) });
+        }
       }
     };
     if (scope === 'manager') {
