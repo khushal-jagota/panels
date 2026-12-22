@@ -6,6 +6,8 @@ import {
   attachment_test_core,
   prove_message_attachment_delivery,
 } from './testing/message_attachment_delivery.ts';
+import { routes as files } from '../files/routes.ts';
+import { prove_file_copies } from './testing/file_copies.ts';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -441,6 +443,7 @@ test('machine code on the home account reaches executor routes, and only those, 
     areas: [
       { prefix: '', routes: previews.routes },
       { prefix: '/api', routes: messages },
+      { prefix: '', routes: files },
     ],
   });
   registry.configure(attachment_core, app, undefined);
@@ -573,6 +576,11 @@ test('machine code on the home account reaches executor routes, and only those, 
         "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','chief-conversation') " +
           'ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
       );
+    });
+    await prove_file_copies(database, path, client, {
+      ticket_id: ticket.id,
+      child: child_reference,
+      server_url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`,
     });
     const chief = { authorization: `Bearer ${issue_launch_token(database, 'chief-conversation')}` };
     const chief_call = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
@@ -738,4 +746,4 @@ test('machine code on the home account reaches executor routes, and only those, 
     await app.close();
   }
   expect(existsSync(socket_path)).toBe(false);
-}, 15_000);
+}, 30_000);
