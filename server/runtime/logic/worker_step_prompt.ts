@@ -25,11 +25,10 @@ export function new_stage_request(ticket: Ticket): string {
       ? ['your Manager', `--manager ${ticket.manager_id}`]
       : ['The Boss', '--chief'];
   return (
-    'If the User asks you for a check or other work before or after a stage, that is a new stage. ' +
-    `Only ${supervisor} can add it. Ask for it with \`panels send-message ${recipient}\`, and tell the User. ` +
-    'If the Ticket moved, `panels ticket show` names its new supervisor. ' +
-    `Then stop. Do not do that work yourself, and do not run \`panels ticket propose\` before ${supervisor} answers. ` +
-    'If you file first, the Ticket passes the place for the new stage.'
+    'If the User wants a separate step before or after a stage, or a check by someone else, for example “add a security review after this”, ' +
+    `that is a new stage, and only ${supervisor} can add it. Ask with \`panels send-message ${recipient}\`, ` +
+    'tell the User, and do not run `panels ticket propose` before the answer, or the Ticket passes the place for it. ' +
+    'Any other work that the User asks for, for example “also run the slow tests before you finish”, is part of your current stage: do it.'
   );
 }
 /** How to file a stage that takes parts. After Send back, Panels still has the last text. */
