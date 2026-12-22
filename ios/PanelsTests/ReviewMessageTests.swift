@@ -360,6 +360,69 @@ import XCTest
         XCTAssertTrue(order([]).isEmpty)
     }
 
+    func testFailedQuestionRetriesOnCurrentFrameAndReopensOfflineInANewModel() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        ReviewMessageProtocol.state.ask = true
+        ReviewMessageProtocol.state.offline = true
+        defer { clean(api) }
+        let snapshot = try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(
+            #"{"page":{"items":[],"projection_version":4},"status":{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"request-1","row_key":"row","source_sequence":4}}}"#.utf8))
+        func open() -> ConversationModel {
+            let chat = ConversationModel()
+            chat.selectConversation("spoken")
+            chat.restore(owner: .chief, api: api, savedWork: [], recoverConversationID: false)
+            return chat
+        }
+        let chat = open()
+        chat.draft = "Chat words"
+        let generation = chat.beginTail()
+        _ = await chat.applyTail(.snapshot(snapshot), using: api)
+        let request = try XCTUnwrap(chat.pendingRequests.first)
+        let decision = try XCTUnwrap(chat.askDecision)
+        await decision.loadChat(request, id: "spoken", owner: .chief, api: api)
+        XCTAssertNotNil(decision.error)
+        let failedRead = chat.askReadRevision
+        ReviewMessageProtocol.state.offline = false
+        _ = await chat.applyTail(.snapshot(snapshot), using: api)
+        XCTAssertNotEqual(chat.askReadRevision, failedRead)
+        await decision.loadChat(request, id: "spoken", owner: .chief, api: api)
+        XCTAssertNil(decision.error)
+        let editor = try XCTUnwrap(decision.editors["colour"])
+        editor.draft = "Green"
+        chat.endTail(generation: generation)
+        await chat.finishDisplayWrites()
+
+        ReviewMessageProtocol.state.offline = true
+        let other = open()
+        XCTAssertEqual(other.status?.authority, "stale")
+        XCTAssertEqual(other.pendingRequests, [request])
+        let restored = try XCTUnwrap(other.askDecision)
+        await restored.loadChat(request, id: "spoken", owner: .chief, api: api)
+        XCTAssertEqual(restored.userInput?.questions.first?.question, "Which colour?")
+        XCTAssertEqual(restored.editors["colour"]?.draft, "Green")
+        XCTAssertEqual(other.draft, "Chat words")
+        XCTAssertEqual(other.effectiveDeliveryMode, "queue")
+        let wrong = ReviewAskDecision()
+        await wrong.loadChat(.init(kind: request.kind, requestId: "other", rowKey: "row", sourceSequence: 9),
+                             id: "spoken", owner: .chief, api: api)
+        XCTAssertNil(wrong.userInput)
+
+        let answer = try XCTUnwrap(restored.editors["colour"])
+        var sent = false
+        let box = ConversationComposer(model: answer, owner: .chief, reviewReply: true,
+            sendReply: { sent = true }, answeringQuestion: true, chatTurn: other)
+        let press = box.primary
+        other.status = snapshot.status
+        other.status?.pendingUserInput = nil
+        box.primaryAction(press)
+        XCTAssertFalse(sent)
+        let message = ConversationComposer(model: other, owner: .chief)
+        XCTAssertNotEqual(press, message.primary)
+        other.draft = ""
+        XCTAssertNotEqual(press, message.primary)
+    }
+
     func testChatAnswersOnlyTheMatchingLiveQuestion() async throws {
         let api = makeAPI()
         ReviewMessageProtocol.state.reset()
@@ -803,10 +866,10 @@ private final class ReviewMessageState: @unchecked Sendable {
                 events.append(["sequence": 90, "kind": "agent_message", "payload": ["text": "Internal output"]])
                 return try JSONSerialization.data(withJSONObject: ["events": events])
             }
-            if _ask, path.hasSuffix("/conversations/c") {
+            if _ask, path.hasSuffix("/conversations/c") || path.hasSuffix("/conversations/spoken") {
                 return try JSONSerialization.data(withJSONObject: ["is_running": true, "pending_permission_ask": NSNull(), "pending_user_input": [
                     "request_id": "request-1", "questions": [["question_id": "colour", "header": "", "question": "Which colour?",
-                    "options": [["label": "Blue", "description": "Calm"], ["label": "Red", "description": "Loud"]], "multi_select": false, "allow_other": false]]]])
+                    "options": [["label": "Blue", "description": "Calm"], ["label": "Red", "description": "Loud"]], "multi_select": false, "allow_other": path.hasSuffix("/spoken")]]]])
             }
             return try JSONSerialization.data(withJSONObject: ["backend_key": "codex", "is_running": false, "held_prompts": held.map { ["held_prompt_id": $0, "sender_message_id": $0, "text": "Queued once"] }, "owner_read_through_sequence": 1, "latest_sequence": 90])
         }

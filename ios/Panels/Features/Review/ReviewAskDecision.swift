@@ -84,6 +84,10 @@ extension APIClient {
         conversationID = id
         server = LocalStore.server(api.baseURL)
         error = nil
+        if let saved = api.savedReviewAsk(id), let match = saved.value.matching(request) {
+            accept(match, knownAt: saved.saved, api: api)
+            return
+        }
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
@@ -223,6 +227,14 @@ extension APIClient {
             return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
         }
         return !values.isEmpty || editor?.attachments.isEmpty == false
+    }
+
+    func submitAnswer(api: APIClient, current: @escaping () -> Bool, resolved: @escaping () -> Void) {
+        Task {
+            let shown = error
+            if await sendAnswer(api: api, current: current) { resolved() }
+            else { Haptics.playError(shown: shown, now: error) }
+        }
     }
 
     func sendAnswer(api: APIClient, current: () -> Bool = { true }) async -> Bool {

@@ -24,7 +24,6 @@ import UIKit
     func setMoving(_ moving: Bool) { self.moving = moving }
     func receiveOutput() { update { $0.receiveOutput() } }
     func returnToLatest(animated: Bool) { update { $0.returnToLatest() }; list?.scrollToLatest(animated: animated) }
-    /// Moving to a row stops following, so the move lands on that row.
     /// Another conversation opens at its newest line, with nothing of the last one's reading kept.
     func reset() { update { $0 = ConversationScrollPolicy() }; visibleRowIDs = []; list?.scrollToLatest(animated: false) }
 }

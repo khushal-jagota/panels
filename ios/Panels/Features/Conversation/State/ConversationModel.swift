@@ -76,6 +76,8 @@ import UniformTypeIdentifiers
            let saved = try? JSONDecoder().decode(ConversationDisplaySnapshot.self, from: data),
            saved.schema == 1, saved.conversationID == id, saved.lens == lens.rawValue {
             status = saved.status
+            // Restore the question without granting the display live runtime authority.
+            retainRequests([saved.status.pendingPermission, saved.status.pendingUserInput].compactMap { $0 })
             items = saved.page.items; older = saved.page.older
             loadedLens = lens; loadedConversationID = id; pageProjectionVersion = saved.page.projectionVersion
             admitHistoryScope(saved.page.scope ?? .init(kind: "timeline", key: nil), keys: Set(items.map(\.key)))
@@ -363,7 +365,9 @@ import UniformTypeIdentifiers
         guard let api = persistenceAPI, let id = conversationID, let status,
               loadedConversationID == id, loadedLens == lens,
               force || Date().timeIntervalSince(lastDisplaySave) >= DisplayCacheConfiguration.checkpointInterval else { return }
-        let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest)
+        let stale = ConversationStatus(authority: "stale", turnRunning: nil, liveOutput: nil, rest: status.rest,
+            pendingPermission: pendingRequests.first { $0.kind == "permission" },
+            pendingUserInput: pendingRequests.first { $0.kind == "user_input" })
         let saved = ConversationDisplaySnapshot(schema: 1, conversationID: id, lens: lens.rawValue,
             page: ConversationPage(items: items, older: older, projectionVersion: pageProjectionVersion), status: stale)
         let write = DisplayWrite(snapshot: saved, server: LocalStore.server(api.baseURL), id: displayID(id), generation: readerGeneration)
@@ -373,6 +377,13 @@ import UniformTypeIdentifiers
     }
     /// One encode plus one replaceable pending snapshot. Encoding runs off main,
     /// then the reader generation decides whether its bytes can enter the cache.
+    #if DEBUG
+    func finishDisplayWrites() async {
+        while let task = displayEncodingTask { await task.value }
+        await LocalStore.shared.flushCache()
+    }
+    #endif
+
     private func encodeDisplay(_ write: DisplayWrite) {
         displayEncodingTask = Task { [weak self] in
             let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
@@ -610,15 +621,31 @@ import UniformTypeIdentifiers
     // The dock and page share the decision. A disconnected tail cannot dismiss a request.
     private(set) var pendingRequests: [ConversationStatus.RequestIdentity] = []
     private(set) var askDecision: ReviewAskDecision?
+    private(set) var askReadRevision = 0
+
+    private func retainRequests(_ requests: [ConversationStatus.RequestIdentity]) {
+        guard pendingRequests != requests else { return }
+        if requests.first?.kind != pendingRequests.first?.kind ||
+            requests.first?.requestId != pendingRequests.first?.requestId {
+            askDecision = requests.isEmpty ? nil : ReviewAskDecision()
+        }
+        pendingRequests = requests
+        lastDisplaySave = .distantPast
+    }
+
+    // Even an identical current frame can follow a failed read of the question.
+    func admitStatus(_ next: ConversationStatus) {
+        if next.authority == "current", let decision = askDecision, !decision.loaded,
+           decision.error != nil || status?.authority != "current" {
+            askReadRevision += 1
+        }
+        if status != next { status = next }
+    }
+
     var status: ConversationStatus? {
         didSet {
             if status == nil || status?.authority == "current" {
-                let requests = status?.requests ?? []
-                if requests.first?.kind != pendingRequests.first?.kind ||
-                    requests.first?.requestId != pendingRequests.first?.requestId {
-                    askDecision = requests.isEmpty ? nil : ReviewAskDecision()
-                }
-                if requests != pendingRequests { pendingRequests = requests }
+                retainRequests(status?.requests ?? [])
             }
             // Requests and connection state update their controls directly.
             // Only a change to the background turn moves rows in the layout.
@@ -943,10 +970,10 @@ import UniformTypeIdentifiers
     /// reads as waiting; an older live row reads as a plain request.
     func isCurrentRequest(_ body: ConversationBody, rowKey: String) -> Bool {
         let permission = body.kind == "permission_ask"
-        return status?.requests.contains {
+        return pendingRequests.contains {
             $0.rowKey == rowKey && $0.kind == (permission ? "permission" : "user_input") &&
                 $0.requestId == (permission ? body.askId : body.requestId)
-        } == true
+        }
     }
 
     private func projectRows() -> [ConversationRow] {
@@ -1297,7 +1324,7 @@ import UniformTypeIdentifiers
                 let sizes = transcript && windowState == .current ? await bodySizes(for: changes.upserts) : [:]
                 try Task.checkCancellation()
                 guard generation == tailGeneration, id == conversationID, lens == requestedLens, tailCoverage == coverage else { return false }
-                if status != changes.status { status = changes.status }
+                admitStatus(changes.status)
                 if !transcript {
                     scopedTranscriptGeneration = nil
                     tailTranscript = false
@@ -1403,7 +1430,7 @@ import UniformTypeIdentifiers
         if tailHadSnapshot == false, tailCoverage != nil { return }
         admitServedLenses(snapshot.supportedLenses)
         guard lens == requestedLens else { return }
-        if status != snapshot.status { status = snapshot.status }
+        admitStatus(snapshot.status)
         if transcript {
             let following = windowState == .needsSnapshot && reopenAtLatest && !hasVisibleItem(in: items)
             let sameWindow = !following && !replaceHistoryOnSnapshot && loadedConversationID == id && loadedLens == requestedLens

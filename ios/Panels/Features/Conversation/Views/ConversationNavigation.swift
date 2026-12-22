@@ -573,7 +573,10 @@ private struct ConversationControls: View {
     private var decision: ReviewAskDecision? { model.askDecision }
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
     private var messageLabel: String? {
-        guard request != nil else { return nil }
+        guard let request else { return nil }
+        if isPage, request.kind == "user_input", decision?.loaded != true {
+            return "Message only · Question unavailable"
+        }
         return model.effectiveDeliveryMode == "send_now" ? "Send this message now" : "Hold this message until the turn ends"
     }
 
@@ -591,7 +594,7 @@ private struct ConversationControls: View {
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
                              resolved: { Haptics.play(.success) })
-                    .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)") {
+                    .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)|\(model.askReadRevision)") {
                         guard !decision.loaded else { decision.refreshOperation(); return }
                         await decision.loadChat(request, id: id, owner: owner, api: store.client)
                     }
@@ -604,7 +607,11 @@ private struct ConversationControls: View {
 
     private var composer: some View {
         let editor = answer
-        let send: (() -> Void)? = editor == nil ? nil : { sendAnswer() }
+        let send: (() -> Void)? = editor == nil ? nil : { [decision] in
+            guard let decision else { return }
+            decision.submitAnswer(api: store.client, current: { model.askDecision === decision },
+                                  resolved: { Haptics.play(.success) })
+        }
         return ConversationComposer(model: editor ?? model, owner: owner, reviewReply: editor != nil,
             placeholder: request == nil ? nil : "Or write a reply",
             sendReply: send,
@@ -638,15 +645,6 @@ private struct ConversationControls: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.heldPrompts.map(\.heldPromptId))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-composer-region")
-    }
-
-    private func sendAnswer() {
-        guard let decision, let id = model.conversationID else { return }
-        Task {
-            if await decision.sendAnswer(api: store.client, current: { model.conversationID == id && model.askDecision === decision }) {
-                Haptics.play(.success)
-            }
-        }
     }
 
     private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {

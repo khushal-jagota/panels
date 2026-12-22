@@ -383,6 +383,24 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.hasNewOutput)
     }
 
+    func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
+        let turn = ConversationModel()
+        turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
+        let speech = ConversationSpeech()
+        defer { speech.cancel() }
+        let editor = ConversationModel()
+        let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
+            replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
+        XCTAssertTrue(box.primaryDisabled)
+        speech.recording = true
+        XCTAssertFalse(box.primaryDisabled)
+        editor.draft = "First answer"
+        XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
+        box.primaryAction(box.primary)
+        XCTAssertTrue(speech.transcribing)
+    }
+
     func testSpeechOnlyReleasesFinishedCaptureAndRejectsLateCallbacks() {
         var capture = ConversationSpeechDraft()
         let cancelled = capture.begin()

@@ -271,10 +271,6 @@ struct AgentAskForm: View {
     }
 
     private func sendAnswer() {
-        Task {
-            let shown = decision.error
-            if await decision.sendAnswer(api: store.client, current: current) { resolved() }
-            else { Haptics.playError(shown: shown, now: decision.error) }
-        }
+        decision.submitAnswer(api: store.client, current: current, resolved: resolved)
     }
 }

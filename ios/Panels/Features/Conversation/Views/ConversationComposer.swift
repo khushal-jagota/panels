@@ -37,7 +37,7 @@ struct ConversationComposer: View {
     var passesKeyboard = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var iconSize = 18.0
-    @State private var modelSheet = false
+    @State private var modelSheet: ConversationModel?
     @State private var dropTargeted = false
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
@@ -52,7 +52,9 @@ struct ConversationComposer: View {
 
     var body: some View {
         composer
-        .sheet(isPresented: $modelSheet) { ConversationModelSheet(model: model, owner: owner) }
+        .sheet(isPresented: Binding(get: { modelSheet != nil }, set: { if !$0 { modelSheet = nil } })) {
+            if let modelSheet { ConversationModelSheet(model: modelSheet, owner: owner) }
+        }
         .onChange(of: capturingSpeech) { _, capturing in
             if capturing { textEntry?.endEditing() }
             onCaptureChanged?(capturing)
@@ -204,7 +206,8 @@ struct ConversationComposer: View {
                             .frame(width: 44, height: 44)
                     }.accessibilityLabel("Stop the turn")
                 }
-                Button { primaryAction() } label: {
+                let action = primary
+                Button { primaryAction(action) } label: {
                     Group {
                         if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
                         else {
@@ -214,14 +217,16 @@ struct ConversationComposer: View {
                     }.foregroundStyle(PanelsTheme.ink)
                         .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30).background(PanelsTheme.strong, in: Circle())
                         .frame(width: 44, height: 44)
-                }.disabled(speech.starting || speech.transcribing || model.sending || model.preparingPhoto
-                    || model.failedAttachment != nil || (card && replySendDisabled) || (waiting && !answeringQuestion && !model.hasDraft && !speech.recording))
+                }
+                    // A press cannot finish on a different editor or change from Send to Stop.
+                    .id(action)
+                    .disabled(primaryDisabled)
                     .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
     }
 
     @ViewBuilder private var configurationControls: some View {
-        Button { textEntry?.endEditing(); modelSheet = true } label: {
+        Button { textEntry?.endEditing(); modelSheet = model } label: {
             HStack(spacing: 4) {
                 ConversationBackendMark(backend: DriverCatalog.composerBackend(model.backendKey, in: store.drivers))
                 Text(model.selectedModel?.components(separatedBy: "/").last ?? "Model").lineLimit(1)
@@ -243,9 +248,35 @@ struct ConversationComposer: View {
             .modifier(ImagePaste(model: model))
             .screenTextInput(inputID)
     }
-    private func primaryAction() {
-        if speech.recording { Haptics.play(.press); speech.stop() }
-        else if card || !model.attachments.isEmpty {
+    enum Primary: Hashable {
+        case stopRecording, stopTurn, record, send(ObjectIdentifier), answer(ObjectIdentifier)
+    }
+
+    var primary: Primary {
+        if speech.recording { return .stopRecording }
+        if answeringQuestion && chatTurn != nil { return .answer(ObjectIdentifier(model)) }
+        if card || !model.attachments.isEmpty { return .send(ObjectIdentifier(model)) }
+        return stopsTurn ? .stopTurn : .record
+    }
+
+    var primaryDisabled: Bool {
+        if speech.recording { return false }
+        return speech.starting || speech.transcribing || model.sending || model.preparingPhoto ||
+            model.failedAttachment != nil || (card && replySendDisabled) ||
+            (waiting && !answeringQuestion && !model.hasDraft)
+    }
+
+    func primaryAction(_ action: Primary) {
+        guard action == primary, !primaryDisabled else { return }
+        switch action {
+        case .stopRecording: Haptics.play(.press); speech.stop()
+        case .record: startVoice()
+        case .stopTurn: stopTurn()
+        case .answer:
+            guard let decision = chatTurn?.askDecision, !decision.saved,
+                  decision.editors.values.contains(where: { $0 === model }) else { return }
+            sendReply?()
+        case .send:
             // Review's reply plays its own outcome; a send the model refuses without a
             // reason (already sending, a photo still preparing) stays silent.
             if let sendReply { sendReply(); return }
@@ -254,8 +285,7 @@ struct ConversationComposer: View {
                 let accepted = await model.send(to: owner, using: store.client)
                 if accepted { Haptics.play(.success) } else { Haptics.playError(shown: shownError, now: model.error) }
             }
-        } else if stopsTurn { stopTurn() }
-        else { startVoice() }
+        }
     }
 
     private func stopTurn() {
@@ -285,8 +315,9 @@ struct ConversationComposer: View {
     }
     private func startVoice() {
         textEntry?.endEditing()
-        let prefix = model.draft
-        Task { await speech.start { model.updateSpeechTranscript($0, prefix: prefix) } }
+        let destination = model
+        let prefix = destination.draft
+        Task { await speech.start { destination.updateSpeechTranscript($0, prefix: prefix) } }
     }
 }
 

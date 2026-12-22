@@ -27,6 +27,7 @@ struct AttachmentMenu<Trigger: View>: View {
     @ViewBuilder let trigger: () -> Trigger
 
     @Environment(\.screenTextEntry) private var textEntry
+    @State private var pickerDraft: ConversationModel?
     @State private var importFile = false
     @State private var pickPicture = false
     @State private var pictures: [PhotosPickerItem] = []
@@ -38,16 +39,19 @@ struct AttachmentMenu<Trigger: View>: View {
         Menu {
             Button("Photos", systemImage: "photo.on.rectangle") {
                 textEntry?.endEditing()
+                pickerDraft = model
                 pickPicture = true
             }
             if cameraAvailable {
                 Button("Camera", systemImage: "camera") {
                     textEntry?.endEditing()
+                    pickerDraft = model
                     camera = true
                 }
             }
             Button("Files", systemImage: "folder") {
                 textEntry?.endEditing()
+                pickerDraft = model
                 importFile = true
             }
             if let command {
@@ -65,9 +69,9 @@ struct AttachmentMenu<Trigger: View>: View {
         }
         .photosPicker(isPresented: $pickPicture, selection: $pictures, maxSelectionCount: multiple ? nil : 1, selectionBehavior: multiple ? .ordered : .default, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: pictures) { _, items in
-            guard !items.isEmpty else { return }
+            guard !items.isEmpty, let model = pickerDraft else { return }
             pictures = []
-            attaching {
+            attaching(to: model) {
                 for (index, selected) in items.enumerated() {
                     if let type = selected.supportedContentTypes.first(where: { $0.conforms(to: .movie) }) {
                         await model.attachVideo(fileName: "Video." + (type.preferredFilenameExtension ?? "mov"), load: {
@@ -88,15 +92,16 @@ struct AttachmentMenu<Trigger: View>: View {
         }
         .sheet(isPresented: $camera) {
             ConversationCamera { capture in
+                guard let model = pickerDraft else { return }
                 camera = false
                 switch capture {
                 case .photo(let image):
-                    attaching { await model.attachPhoto(fileName: "Photo.jpg") { image.jpegData(compressionQuality: 0.85) } }
+                    attaching(to: model) { await model.attachPhoto(fileName: "Photo.jpg") { image.jpegData(compressionQuality: 0.85) } }
                 case .video(let url):
-                    attaching { await model.attachVideo(fileName: url.lastPathComponent, load: { url },
+                    attaching(to: model) { await model.attachVideo(fileName: url.lastPathComponent, load: { url },
                                                   release: { try? FileManager.default.removeItem(at: $0) }) }
                 case .failure(let message):
-                    attaching {
+                    attaching(to: model) {
                         await model.attachVideo(fileName: "Video.mov", load: {
                             throw NSError(domain: "VideoAttachment", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
                         })
@@ -106,9 +111,10 @@ struct AttachmentMenu<Trigger: View>: View {
             }.ignoresSafeArea()
         }
         .fileImporter(isPresented: $importFile, allowedContentTypes: [.data], allowsMultipleSelection: multiple) { result in
+            guard let model = pickerDraft else { return }
             do {
                 let urls = try result.get()
-                attaching {
+                attaching(to: model) {
                     for url in urls {
                         let access = url.startAccessingSecurityScopedResource()
                         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -124,15 +130,16 @@ struct AttachmentMenu<Trigger: View>: View {
         }
     }
 
-    /// Attaching plays an error only when the attempt leaves a new reason in the composer's
-    /// error line. A video or file that fails to prepare shows on its own tile instead.
-    private func attaching(_ work: @escaping @MainActor () async -> Void) {
+    /// A picker failure can appear on a tile instead of the error line.
+    private func attaching(to model: ConversationModel, _ work: @escaping @MainActor () async -> Void) {
         let shown = model.error
+        let failures = model.attachments.filter { $0.preparationError != nil }.count
         Task {
             if multiple { model.importsInFlight += 1 }
             defer { if multiple { model.importsInFlight -= 1 } }
             await work()
-            Haptics.playError(shown: shown, now: model.error)
+            if model.attachments.filter({ $0.preparationError != nil }).count > failures { Haptics.play(.error) }
+            else { Haptics.playError(shown: shown, now: model.error) }
         }
     }
 }
