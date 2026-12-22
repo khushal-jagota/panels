@@ -196,6 +196,7 @@ class Stub:
             for i in range(18)
         ]
         self.items.append(row("welcome", "The plan is ready. What should I work on next?"))
+        self.queue_review = False
         self.pending: list[dict[str, Any]] = []
         self.live: dict[str, Any] | None = None
         self.offline = False
@@ -669,6 +670,15 @@ def main() -> int:
                 stub.stop_clip()
                 self.respond({})
                 return
+            if review and path == "/proof/queue":
+                with stub.lock:
+                    stub.queue_review = True
+                    stub.items.extend([
+                        row("example", "Run this check:\n\n```swift\nprint(42)\n```"),
+                        row("removed", "Skip the appendix", True, "removed", "prompt_discarded"),
+                    ])
+                self.respond({})
+                return
             if path == "/proof/recovery":
                 with stub.lock:
                     recovery = row(
@@ -855,7 +865,11 @@ def main() -> int:
                             "reasoning_effort": "medium",
                             "latest_sequence": len(stub.items),
                             "owner_read_through_sequence": len(stub.items),
-                            "held_prompts": [
+                            "held_prompts": [{
+                                "held_prompt_id": "photo",
+                                "sender_message_id": "photo",
+                                "content": [{"piece": "image", "file_name": "Garden.png"}],
+                            }] if stub.queue_review else [
                                 {
                                     "held_prompt_id": p["id"],
                                     "sender_message_id": p["id"],

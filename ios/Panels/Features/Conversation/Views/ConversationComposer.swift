@@ -29,6 +29,7 @@ struct ConversationComposer: View {
     @State private var dropTargeted = false
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
+    @State private var commandRequest = 0
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var stopsTurn: Bool { !reviewReply && model.status?.turnRunning == true && model.draft.isEmpty && model.attachments.isEmpty && !speech.recording }
     private var card: Bool { (!model.draft.isEmpty || !model.attachments.isEmpty) && !speech.recording && !speech.transcribing }
@@ -157,7 +158,9 @@ struct ConversationComposer: View {
                     Spacer(minLength: 0)
                 } else {
                     AttachmentMenu(model: model, command: answeringQuestion ? nil : {
-                        model.draft = "/"; textEntry?.requestFocus(inputID)
+                        if !model.draft.hasPrefix("/") { model.draft = "/" + model.draft }
+                        commandRequest += 1
+                        textEntry?.requestFocus(inputID)
                     }) {
                         Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
                             .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
@@ -198,7 +201,7 @@ struct ConversationComposer: View {
 
     private var field: some View {
         let prompt = placeholder ?? (reviewReply ? "Reply…" : "Message")
-        return ComposerEditor(model: model, inputID: inputID, placeholder: prompt, style: reviewReply ? .body : .subheadline)
+        return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, style: reviewReply ? .body : .subheadline)
             .overlay(alignment: .leading) {
                 if model.draft.isEmpty {
                     Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
@@ -254,6 +257,7 @@ struct ConversationComposer: View {
 private struct ComposerEditor: UIViewRepresentable {
     let model: ConversationModel
     let inputID: UUID
+    let commandRequest: Int
     let placeholder: String
     let style: UIFont.TextStyle
     @Environment(\.screenTextEntry) private var entry
@@ -279,12 +283,16 @@ private struct ComposerEditor: UIViewRepresentable {
             coordinator.editor.model.focusedEditor = nil
             model.focusedEditor = coordinator
         }
+        let startCommand = coordinator.editor.commandRequest != commandRequest
         coordinator.editor = self
         view.font = .preferredFont(forTextStyle: style)
         view.accessibilityLabel = placeholder
         coordinator.displayDraft(model.draft)
         if entry?.focus.wrappedValue == inputID, !view.isFirstResponder {
             view.becomeFirstResponder()
+        }
+        if startCommand {
+            view.selectedRange = NSRange(location: 1, length: 0)
         }
     }
 

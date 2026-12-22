@@ -315,6 +315,8 @@ enum ConversationItemPresentation {
         count <= 0 ? "" : "\(count) earlier message\(count == 1 ? "" : "s")"
     }
 
+    static let discardedNote = "discarded without being delivered"
+
     /// An own message's note, said under its bubble. A message that did not go out reads
     /// "Not delivered · <reason>"; its reason is said after the dot with a capital, as on the web.
     static func undeliveredLine(_ note: String) -> (failed: Bool, words: String) {

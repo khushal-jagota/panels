@@ -422,6 +422,12 @@ struct ConversationConfiguration: Decodable, Sendable {
         let heldPromptId: String
         let senderMessageId: String?
         let content: [ConversationBody.Piece]
+        var queueLabel: String {
+            content.compactMap { part in
+                if part.piece == "text" { return part.text }
+                return part.fileName ?? (part.isImage ? "Image message" : "File message")
+            }.filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
     }
     enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, heldPrompts, latestSequence, ownerReadThroughSequence }
@@ -542,6 +548,10 @@ extension ConversationServing {
 }
 
 struct ConversationHeldChange: Decodable, Sendable {
+    let promoted: Bool?
+    var succeeded: Bool {
+        discarded == true || (promoted == true && (fate == "started" || fate == "injected"))
+    }
     let fate: String?
     let discarded: Bool?
     let refusalReason: String?
