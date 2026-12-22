@@ -52,6 +52,8 @@ A handoff acts on the Ticket under its current supervisor. Its Manager can hand 
 
 General Ticket and Manager lists stay open. Manager workspaces, page readings and move progress follow the same ownership as their underlying records, including when a screen reads a saved resource.
 
+A Worker can also read the files in the `artifacts/` folder of its current Manager. A move to another Manager ends that access. The rest of the Manager's home stays closed, also through a link inside `artifacts/`, and the Worker can write nothing there. Ticket files are open to every caller.
+
 [Work activity](measures.md) requires the owner through trusted ingress, the authenticated Chief, or the dedicated bearer credential `Panels_work_activity_read`. Even a local request needs authentication. Any trusted source that can resolve that name in the shared [credential store](credentials.md) can read the counts. The credential grants no other access.
 
 The owner and Chief can request any agent’s recap. A Manager can request one from its current Workers. Each request names the caller and clears the old recap before delivery.
