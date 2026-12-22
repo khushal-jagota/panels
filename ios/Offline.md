@@ -147,8 +147,9 @@ Known limits:
 - Query strings are ignored, so the same file with different queries shares one copy.
 - A file that a page no longer loads stays in its copy until eviction.
 - On each return to following the server, a visible copy gives way to the server's page
-  before that page is known to load. On a half-open connection, the ring and then “No answer
-  yet” show until WebKit's load times out.
+  before that page is known to load. On a half-open connection, the ring shows until WebKit's
+  load times out. After 30 seconds “No answer yet” takes its place, or “This file did not load”
+  while the connection banner shows.
 
 All copies stay under 256 MiB, and one page's copy never takes more. The copy opened least
 recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. A Ticket's file list is a

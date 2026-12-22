@@ -227,9 +227,9 @@ private struct ConversationMediaLoad: View {
         }
         .task(id: "\(requestIdentity)|\(loaded ? 0 : store.connectionSession)") { await load() }
         .fullScreenCover(isPresented: $showing) {
-            ConversationMediaViewer(name: item.name, isImage: item.kind == .image, isVideo: item.kind == .video) {
+            ConversationMediaViewer(name: item.name, isImage: item.kind == .image, isVideo: item.kind == .video) { arriving in
                 if let original { return original }
-                return try await store.client.downloadChatOriginal(item.url(store.client), fileName: item.fileName)
+                return try await store.client.downloadChatOriginal(item.url(store.client), fileName: item.fileName, arriving: arriving)
             }
         }
     }
@@ -352,14 +352,12 @@ struct ConversationMediaViewer: View {
     let name: String
     let isImage: Bool
     let isVideo: Bool
-    let load: () async throws -> ConversationMediaFile
+    let load: (_ arriving: @escaping DownloadArrival.Report) async throws -> ConversationMediaFile
     @Environment(\.dismiss) private var dismiss
     @State private var document: ConversationMediaFile?
     @State private var image: UIImage?
     @State private var player: AVPlayer?
     @State private var wait = FileWait()
-    @State private var retry = 0
-    @Environment(AppStore.self) private var store
     private var shown: Bool { image != nil || player != nil || (document != nil && !isImage && !isVideo) }
 
     var body: some View {
@@ -371,18 +369,17 @@ struct ConversationMediaViewer: View {
                 else { Color.clear }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .fileWait($wait, place: shown ? nil : wait.place, name: name) { retry += 1 }
+            .fileWait($wait, place: shown ? nil : wait.place, name: name) { wait.readAgain() }
             .modifier(ServerConnectionBannerInset())
             .background(PanelsTheme.surface)
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("conversation-media-close") } }
         }
-        // Until the file is there, the next connection reads again.
-        .task(id: "\(retry)|\(store.connectionSession)") {
+        .task(id: wait.read) {
             guard !shown else { return }
             wait.start()
             do {
-                let original = try await load()
+                let original = try await load { [number = wait.load] in wait.answer(load: number) }
                 try Task.checkCancellation()
                 document = original
                 if isImage {

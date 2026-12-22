@@ -21,8 +21,8 @@ extension APIClient {
         return result
     }
 
-    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?) async throws -> ConversationMediaFile {
-        try await downloadChatOriginal(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName)
+    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
+        try await downloadChatOriginal(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName, arriving: arriving)
     }
 
     /// The original URL keeps its normal authorization. The preview has its own representation.
@@ -54,10 +54,10 @@ extension APIClient {
         }
     }
 
-    func downloadChatOriginal(_ original: URL, fileName: String?) async throws -> ConversationMediaFile {
+    func downloadChatOriginal(_ original: URL, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
         var request = try self.request(original)
         request.timeoutInterval = FileWait.readLimit
-        let (download, response) = try await self.download(for: request)
+        let (download, response) = try await self.download(for: request, arriving: arriving)
         do {
             // Error bodies contain server validation notes, never a media payload.
             let errorData = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } == true ? Data() : (try Data(contentsOf: download))

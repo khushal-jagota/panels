@@ -109,8 +109,8 @@ struct PanelsMarkdown: View {
         }
         .fullScreenCover(item: $selectedFile) { file in
             let kind = media(for: file)?.kind
-            ConversationMediaViewer(name: file.label, isImage: kind == "image", isVideo: kind == "video") {
-                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label)
+            ConversationMediaViewer(name: file.label, isImage: kind == "image", isVideo: kind == "video") { arriving in
+                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label, arriving: arriving)
             }
         }
     }
@@ -537,8 +537,7 @@ private struct ArtifactInlineMediaPreview: View {
     @State private var document: ArtifactDocument?
     @State private var image: UIImage?
     @State private var wait = FileWait()
-    @State private var retry = 0
-    /// Set once this preview read the server's file. Until then the next connection reads again.
+    /// Set once this preview read the server's file. Until then a failed read runs again after the next connection.
     @State private var isFresh = false
     @State private var playing = false
     private var video: Bool { ArtifactInlineMedia.isVideo(target) }
@@ -571,13 +570,13 @@ private struct ArtifactInlineMediaPreview: View {
                     .accessibilityIdentifier("inline-artifact-video")
             } else { Color.clear }
         }
-        .fileWait($wait, place: hasPicture ? nil : wait.place, name: target.title) { retry += 1 }
+        .fileWait($wait, place: hasPicture ? nil : wait.place, name: target.title, quietInLoss: true) { wait.readAgain() }
         .clipped()
-        .task(id: "\(store.baseURL)|\(target.id)|\(retry)|\(isFresh ? 0 : store.connectionSession)") { await load() }
+        .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : wait.read)") { await load() }
         .fullScreenCover(isPresented: $playing) {
-            ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) {
+            ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) { arriving in
                 let client = store.client
-                return try await client.downloadChatOriginal(client.artifactURL(target), fileName: target.path)
+                return try await client.downloadChatOriginal(client.artifactURL(target), fileName: target.path, arriving: arriving)
             }
         }
     }
@@ -587,9 +586,9 @@ private struct ArtifactInlineMediaPreview: View {
     }
     /// Keep the saved copy visible while the server checks its version.
     private func load() async {
-        if !hasPicture { wait.start() }
+        wait.start()
         do {
-            try await loadArtifact(target, client: store.client, shown: document) { result in
+            try await loadArtifact(target, client: store.client, shown: document, arriving: { [number = wait.load] in wait.answer(load: number) }) { result in
                 try Task.checkCancellation()
                 let photo = ArtifactInlineMedia.isPhoto(target)
                 let loaded = photo ? UIImage(contentsOfFile: result.localURL.path) : nil
@@ -601,7 +600,7 @@ private struct ArtifactInlineMediaPreview: View {
             isFresh = true
         } catch {
             // The server no longer has this file: its answer replaces the copy.
-            if (error as? APIError)?.status == 404 { image = nil; document = nil }
+            if (error as? APIError)?.status == 404 { image = nil; document = nil; isFresh = false }
             if !Task.isCancelled { wait.fail(error) }
         }
     }

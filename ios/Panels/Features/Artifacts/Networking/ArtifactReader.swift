@@ -34,8 +34,8 @@ extension APIClient {
 
     /// Reads the file again for a document already on screen. Nil means the server's file
     /// is the one shown, so nothing needs to draw again.
-    func refreshedArtifactDocument(_ target: ArtifactTarget, shown: ArtifactDocument?) async throws -> ArtifactDocument? {
-        guard let fresh = try await artifactDocument(target, unlessUnchanged: shown?.etag) else { return nil }
+    func refreshedArtifactDocument(_ target: ArtifactTarget, shown: ArtifactDocument?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ArtifactDocument? {
+        guard let fresh = try await artifactDocument(target, unlessUnchanged: shown?.etag, arriving: arriving) else { return nil }
         if let shown, shown.hasSameBytes(as: fresh) { return nil }
         return fresh
     }
@@ -58,13 +58,13 @@ extension APIClient {
         }
     }
 
-    private func artifactDocument(_ target: ArtifactTarget, unlessUnchanged etag: String?) async throws -> ArtifactDocument? {
+    private func artifactDocument(_ target: ArtifactTarget, unlessUnchanged etag: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ArtifactDocument? {
         let remoteURL = try artifactURL(target)
         var request = try self.request(remoteURL)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = FileWait.readLimit
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        let (download, response) = try await self.download(for: request)
+        let (download, response) = try await self.download(for: request, arriving: arriving)
         defer { try? FileManager.default.removeItem(at: download) }
         if etag != nil, (response as? HTTPURLResponse)?.statusCode == 304 { return nil }
         // The server no longer has this artifact: its copy leaves, and the caller shows why.
@@ -192,11 +192,12 @@ extension APIClient {
 /// Draws the saved copy first when nothing is on screen, then the file again when it
 /// changed. A read that fails after a copy drew throws, and the caller keeps the copy.
 @MainActor func loadArtifact(_ target: ArtifactTarget, client: APIClient, shown: ArtifactDocument?,
+                             arriving: @escaping DownloadArrival.Report = {},
                              draw: (ArtifactDocument) async throws -> Void) async throws {
     var current = shown
     if current == nil, let saved = await client.savedArtifactDocument(target) {
         try await draw(saved); current = saved
     }
-    if let fresh = try await client.refreshedArtifactDocument(target, shown: current) { try await draw(fresh) }
+    if let fresh = try await client.refreshedArtifactDocument(target, shown: current, arriving: arriving) { try await draw(fresh) }
 }
 

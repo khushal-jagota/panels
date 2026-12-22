@@ -3,19 +3,28 @@ import SwiftUI
 extension View {
     /// Lays a file's wait over the place of the file. `place` is nil once the file is there.
     /// Only the wait fades, so the file below it is never held back or moved. With `covers`, a
-    /// message hides an old page below it.
-    func fileWait(_ wait: Binding<FileWait>, place: FileWait.Place?, name: String, covers: Bool = false, again: @escaping () -> Void) -> some View {
-        overlay { FileWaitView(wait: wait, place: place, name: name, covers: covers, again: again) }
+    /// message hides an old page below it. With `quietInLoss`, the place stays empty while the
+    /// connection banner explains a loss.
+    func fileWait(_ wait: Binding<FileWait>, place: FileWait.Place?, name: String, covers: Bool = false, quietInLoss: Bool = false,
+                  again: @escaping () -> Void) -> some View {
+        overlay { FileWaitView(wait: wait, loadPlace: place, name: name, covers: covers, quietInLoss: quietInLoss, again: again) }
     }
 }
 
 private struct FileWaitView: View {
     @Binding var wait: FileWait
-    let place: FileWait.Place?
+    let loadPlace: FileWait.Place?
     let name: String
     let covers: Bool
+    let quietInLoss: Bool
     let again: () -> Void
+    @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var place: FileWait.Place? {
+        let banner = store.serverConnection.banner
+        return FileWait.shown(loadPlace, duringLoss: banner.map { !$0.isNote } ?? false, quiet: quietInLoss)
+    }
 
     var body: some View {
         ZStack {
@@ -31,6 +40,8 @@ private struct FileWaitView: View {
                 message("No answer yet", ["\(name) is still on its way, or the connection is lost."], retry: true)
             case .failed(let reason):
                 message("This file did not load", [reason ?? "The connection was lost before \(name) arrived."], retry: true)
+            case .lost:
+                message("This file did not load", [], retry: false)
             case .notServed:
                 message("This file is not available", [name, "It was moved or deleted, or Regular Staff does not serve it."], retry: false)
             }
@@ -42,8 +53,10 @@ private struct FileWaitView: View {
                 wait.update()
             }
         }
-        .onChange(of: place) { _, place in
-            if let place { AccessibilityNotification.Announcement(FileWait.spoken(place, name: name)).post() }
+        .onChange(of: store.connectionSession) { wait.returned() }
+        // The same words are not said again when the banner takes over the reason.
+        .onChange(of: place.map { FileWait.spoken($0, name: name) }) { _, words in
+            if let words { AccessibilityNotification.Announcement(words).post() }
         }
     }
 

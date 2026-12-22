@@ -589,8 +589,11 @@ PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
 supported files use Quick Look. Text wraps and previews at most 256 KB.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.
-After 30 seconds without the file the message comes too, while the read goes on, so a late
-file still appears. A file that the server does not serve has no Try again. The viewer,
+After 30 seconds with no answer the message comes too, while the read goes on, so a late file
+still appears. Once bytes arrive the ring stays. A file that the server does not serve has no
+Try again. While the connection banner explains a loss, the place says only that the file did
+not load, and a picture or video in Markdown shows nothing. When the connection or the app
+returns, a file with a message loads again, and a download that runs goes on. The viewer,
 pictures and videos in Markdown, and the full-screen attachment viewer use it. An HTML page
 is there once its text is in. The small chat previews, Review message pictures and list
 thumbnails keep their own fixed forms.
