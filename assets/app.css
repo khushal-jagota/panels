@@ -4821,8 +4821,10 @@ details:not([open]) > summary > .manager-workspace-chevron {
     )& {
       transition:var(--key-motion);
       &:hover { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; translate:0 var(--key-lift); }
-      /* A key that rises leaves the pointer at its lower edge. This keeps the hover steady there. */
+      /* A key that rises leaves the pointer at its lower edge, and one that sinks leaves it at its upper
+         edge. The reach of the key covers both, so the hover is steady and a slow press still clicks. */
       &:hover::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }
+      &:is(:active, [data-key]):hover::after { top:var(--key-press-reach); border-radius:0; }
       /* Words that carry a meaning, or that stand on a picture, keep their color. */
       &:hover:not(.c2-failed-line, .file-wait-again, .is-danger, .chat-overflow-item--confirm, .chat-att-x, .media-viewer-button) { color:var(--tone-strong); }
       &:is(:active, [data-key="down"]) { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
@@ -4833,6 +4835,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
       transition:var(--key-motion);
       &:hover { box-shadow:var(--key-bright-shadow); translate:0 var(--key-lift); }
       &:hover::after { content:""; position:absolute; inset:-1px 0 -3px; z-index:-1; border-radius:inherit; background:none; }
+      &:is(:active, [data-key]):hover::after { top:var(--key-press-reach); border-radius:0; }
       &:is(:active, [data-key="down"]) { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
     }
   }
@@ -4844,6 +4847,8 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .chat-att-x, .media-viewer-button) { --key-step:rgb(255 255 255 / 8%); --key-step-press:rgb(255 255 255 / 4%); --key-press-fill:transparent; }
   /* The keyboard's mark steps aside for the key while the pointer is on the same line. */
   :is(#key, .listbox-picker-option.cursor, .command-row.current):hover { background:none; }
+  /* The chosen option does not move. Under the pointer it has a flat fill. */
+  :is(#key, .listbox-picker-option[aria-selected="true"]):hover { background:var(--interaction-hover); }
 
   /* Selected, or its menu is open: held down. */
   :is(#key, .settings-sections-item[aria-current], .picker-rail-row[aria-pressed="true"], .chat-foot .listbox-picker-trigger.is-open, button.tile[aria-checked="true"], .avatar-editor-pick[aria-checked="true"],
@@ -4895,15 +4900,20 @@ details:not([open]) > summary > .manager-workspace-chevron {
   .settings-row:has(.archived-open:hover) { translate:0 var(--key-lift); }
   .settings-row:has(.archived-open:is(:active, [data-key="down"])) { translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
   .archived-open:hover::before { content:""; position:absolute; inset:1px calc(-1 * var(--page-row-outset)) -1px; }
+  .archived-open:is(:active, [data-key]):hover::before { top:calc(2px + var(--key-press-reach)); }
   :is(#key, .settings-row--link, .settings-row:has(.archived-open))::before { z-index:-1; transition:var(--key-motion); }
   :is(#key, .settings-row--link:hover, .settings-row:has(.archived-open:hover))::before { box-shadow:inset 0 0 0 99px var(--key-step), var(--key-shadow), inset 0 0 0 99px transparent; }
   :is(#key, .settings-row--link:is(:active, [data-key="down"]), .settings-row:has(.archived-open:is(:active, [data-key="down"])))::before { box-shadow:inset 0 0 0 99px var(--key-step-press), var(--key-press-shadow), inset 0 0 0 99px var(--key-press-fill); transition-duration:var(--motion-fast); }
   .settings-item, .settings-list { transition:border-color var(--timing-state-duration) var(--timing-ease); }
   :is(#key, .settings-item:has(> .settings-row--link:hover, .archived-open:hover), .settings-item:has(> .settings-row--link:hover, .archived-open:hover) + *, .settings-list:has(> .settings-item:first-child :is(.settings-row--link, .archived-open):hover)) { border-top-color:transparent; }
 
-  /* An open list does not cut the shadow of its last line, nor a card the reach of its own key. */
-  .page-fold.open:has(.page-line:hover) { overflow:visible; }
-  :is([data-size="slim"] > .card-button, .action[data-request-recap-action]):hover { overflow:visible; }
+  /* The checklist's button fills its header, and the header is the key, so the button has the reach. */
+  .checklist-header:hover > .header-toggle::after { content:""; position:absolute; inset:-1px 0 -3px; }
+  .checklist-header:is(:active, [data-key]):hover > .header-toggle::after { top:var(--key-press-reach); }
+
+  /* An open list does not cut the shadow of its last line, nor a slot or a card the key inside it. */
+  .page-fold.open:has(.page-line:hover), .status-slot[data-open] > div:has([data-size="slim"] > .card-button:enabled:hover) { overflow:visible; }
+  :is([data-size="slim"] > .card-button:enabled, .action[data-request-recap-action]:not([aria-disabled="true"])):hover { overflow:visible; }
 
   /* A link in a message takes its hover color, so its words stay readable on the cobalt block. */
   :is(#key, .markdown a:not(.pv-act, .pv-name, .cv-ticket-ref)):hover { color:var(--link-hover-ink); }
