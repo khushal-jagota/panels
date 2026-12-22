@@ -1,9 +1,10 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { MAX_ATTACHMENT_BYTES } from '../conversation/attachment_policy.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
-import { video_send_admission } from '../conversation/video_send_admission.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import {
   MessageFile,
@@ -22,7 +23,7 @@ import { fixture, fixture_path } from './ticket_fixture.ts';
 // Reuse the existing schema fixture, with no browser, server, probe, or network.
 test('video adoption publishes bytes and accepted retries preserve their conversation', async () => {
   const database = fixture();
-  const service = new VideoUploadService(database, fixture_path(database));
+  const service = new AttachmentUploadService(database, fixture_path(database));
   const destination = { kind: 'ticket' as const, id: 't_video', expected_conversation_id: null };
   const upload_id = 'video_adoption_fixture';
   const conversation_id = 'conv_video_adoption';
@@ -92,7 +93,7 @@ test('video adoption publishes bytes and accepted retries preserve their convers
   // Exercise the route's actual factory and content path against the same linked
   // upload. The Unit 14 file service reads the managed bytes named by the piece.
   const files = new ConversationMessageFiles(fixture_path(database));
-  const admission = video_send_admission(
+  const admission = attachment_send_admission(
     database,
     fixture_path(database),
     files,
@@ -120,9 +121,9 @@ test('video adoption publishes bytes and accepted retries preserve their convers
 });
 
 // Gap: the video-only path could reject other file types or expose active MIME at the app origin.
-test('one streamed upload path accepts unrestricted files under the shared cap with safe MIME', async () => {
+test('one streamed upload path accepts unrestricted files under its limits with safe MIME, and copies a sent file', async () => {
   const database = fixture();
-  const service = new VideoUploadService(database, fixture_path(database), {
+  const service = new AttachmentUploadService(database, fixture_path(database), {
     disk_free_bytes: () => 20 * 1024 ** 3,
     probe_video: async () => {
       throw new Error('ffprobe missing or failed');
@@ -157,6 +158,33 @@ test('one streamed upload path accepts unrestricted files under the shared cap w
       byte_count: MAX_ATTACHMENT_BYTES + 1,
     }),
   ).toThrow('250 MiB');
+
+  // Gap: sent files filled the shared total forever, so one day every upload was refused.
+  // Send again must also carry a sent file's bytes without a second transfer from the browser.
+  const small_database = fixture();
+  let free = 1024;
+  const small = new AttachmentUploadService(small_database, fixture_path(small_database), {
+    disk_free_bytes: () => free,
+    limits: { unsent_budget_bytes: 6, free_space_floor_bytes: 100 },
+  });
+  const bytes = Buffer.from('zipped');
+  const request = { destination, filename: 'notes.zip' };
+  const first = small.reserve(OWNER, { ...request, byte_count: bytes.length });
+  await small.transfer(first.upload_id, Readable.from([bytes]));
+  expect(() => small.reserve(OWNER, { ...request, byte_count: 1 })).toThrow('storage is full');
+  const checked = small.preflight(OWNER, first.upload_id, destination, 'sent-zip');
+  const kept = small.adopt(checked, 'sent_zip');
+  small.finish(checked, 'accepted');
+
+  const copy = await small.copy(OWNER, request, kept.absolute_path);
+  expect(copy).toMatchObject({ state: 'ready', filename: 'notes.zip', byte_count: bytes.length });
+  expect(copy.upload_id).not.toBe(first.upload_id);
+  expect(readFileSync(join(small.root, copy.upload_id))).toEqual(bytes);
+  expect(readFileSync(kept.absolute_path)).toEqual(bytes);
+
+  small.cancel(copy.upload_id);
+  free = 100;
+  expect(() => small.reserve(OWNER, { ...request, byte_count: 1 })).toThrow('The disk is full.');
 });
 
 // Gap: multiple ready images must stay accepted even when their total exceeds native image budgets.
@@ -164,7 +192,7 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
   const { MessageImage } = await import('../conversation/message_content.ts');
   const database = fixture();
   const db_path = fixture_path(database);
-  const service = new VideoUploadService(database, db_path, {
+  const service = new AttachmentUploadService(database, db_path, {
     disk_free_bytes: () => 20 * 1024 ** 3,
   });
   const destination = { kind: 'ticket' as const, id: 't_images', expected_conversation_id: null };
@@ -208,7 +236,7 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
     reply,
   )!.content;
   const files = new ConversationMessageFiles(db_path);
-  const admission = video_send_admission(
+  const admission = attachment_send_admission(
     database,
     db_path,
     files,
@@ -240,7 +268,7 @@ test('multiple streamed rasters keep a bounded native image and readable excess 
 // A definite refusal permits an edited answer to reuse its retained upload, while acceptance stays pinned.
 test('a retained upload can follow edited answer text after definite refusal only', async () => {
   const database = fixture();
-  const service = new VideoUploadService(database, fixture_path(database), {
+  const service = new AttachmentUploadService(database, fixture_path(database), {
     disk_free_bytes: () => 20 * 1024 ** 3,
   });
   const destination = {
@@ -275,8 +303,26 @@ test('a retained upload can follow edited answer text after definite refusal onl
     destination,
     JSON.stringify(['answer', 'q', 'original text']),
   );
-  service.adopt(original, 'answer');
+  const refused = service.adopt(original, 'answer');
   service.finish(original, 'refused');
+  // A refused answer leaves no record, so nothing stays behind in the conversation.
+  expect(existsSync(refused.absolute_path)).toBe(false);
+  expect(existsSync(refused.absolute_path + '.media-type')).toBe(false);
+
+  // A refused message stays in the record, and Send again copies this file.
+  const message = service.preflight(OWNER, upload.upload_id, destination, 'message');
+  service.adopt(message, 'answer');
+  database.write((tx) => {
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,created_at) VALUES('answer','codex','/fixture','full',1,0)",
+    );
+    tx.run(
+      "INSERT INTO conversation_events VALUES('answer',1,'prompt_delivery_refused',json_object('content',json_array(json_object('stored_file_id',?))),0)",
+      [refused.stored_file_id],
+    );
+  });
+  service.finish(message, 'refused');
+  expect(readFileSync(refused.absolute_path)).toEqual(bytes);
   const edited = service.preflight(
     OWNER,
     upload.upload_id,
@@ -296,7 +342,7 @@ test('a retained upload can follow edited answer text after definite refusal onl
 // Chief send failures). A file reserved for another conversation must still be refused.
 test('an upload reserved before its conversation was known joins the conversation its message names', async () => {
   const database = fixture();
-  const service = new VideoUploadService(database, fixture_path(database), {
+  const service = new AttachmentUploadService(database, fixture_path(database), {
     disk_free_bytes: () => 20 * 1024 ** 3,
   });
   const ready = async (expected_conversation_id: string | null) => {

@@ -9,7 +9,7 @@ export const HEALTH_POLL_SECONDS = 0.5;
 export const HEALTH_INACTIVITY_SECONDS = 5;
 export const HEALTH_MAX_REDIRECT_REPEATS = 4;
 export const HEALTH_MAX_REDIRECT_URLS = 10;
-export { STAGED_APP_PREFIX, PREVIOUS_APP_PREFIX } from '../configuration.ts';
+export { STAGED_APP_PREFIX } from '../configuration.ts';
 import { testModeFromEnvironment } from '../../../core/config.ts';
 import { assert_temporary_path } from '../../../core/test_paths.ts';
 import { isIP } from 'node:net';

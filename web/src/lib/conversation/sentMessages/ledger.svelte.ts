@@ -9,15 +9,15 @@
 import { ownerSendPath, postOwnerSend, readOwnerSend, type SendOwner } from "../ownerSend";
 import { theMachineIsOfflineRefusal, theServerRefusedTheSend } from "../outgoing";
 import { messageUploads, requestContent } from "./parts";
-import { saveAttachmentFiles } from "../videoUploads/updateHandoff";
-import { AttachmentTransfers, attachmentIsTransferring, handOverAttachment, releaseAttachment } from "../videoUploads/uploads";
-import { videoUploadAdapter } from "../videoUploads/adapter";
-import type { AttachmentUploadAdapter, PendingAttachment } from "../videoUploads/contracts";
+import { saveAttachmentFiles } from "../attachmentUploads/updateHandoff";
+import { AttachmentTransfers, attachmentIsTransferring, handOverAttachment, releaseAttachment } from "../attachmentUploads/uploads";
+import { attachmentUploadAdapter } from "../attachmentUploads/adapter";
+import type { AttachmentUploadAdapter, PendingAttachment } from "../attachmentUploads/contracts";
 import type { DeliveredMessage, OwnerSendBody } from "../wire";
 import { importLegacySentMessages } from "./legacy";
 import { holdsTheLine, nextSendDeadline, reduceSentMessages, type SentMessage, type SentMessageFate, type SentMessageInput,
   type SentMessageState } from "./fate";
-import { recallSentMessages, releaseBytes, reserveBytes, saveSentMessages } from "./store";
+import { recallSentMessages, saveSentMessages } from "./store";
 
 export type SentMessageTransport = (body: OwnerSendBody) => Promise<DeliveredMessage>;
 type Answered = (message: SentMessage, answer: DeliveredMessage) => void;
@@ -41,10 +41,6 @@ export function sentMessageLedgerFor(owner: SendOwner): SentMessageLedger {
 }
 
 /** The words for a limit a message passes. */
-export const BYTE_LIMIT_NOTES = {
-  images: "Wait for an outstanding image message to reach the conversation.",
-  files: "Wait for an outstanding file message to reach the conversation."
-} as const;
 export const NOT_SAVED_NOTE = "The file could not be saved in this browser. It was returned to the composer.";
 /** How long the ledger waits before each new try of a dropped upload. Once these are used up,
  *  the message steps out of the line. */
@@ -77,7 +73,7 @@ export class SentMessageLedger {
   #uploadTries = new WeakMap<PendingAttachment, number>();
   #uploadWaits = new Map<PendingAttachment, ReturnType<typeof setTimeout>>();
 
-  constructor(key: string, owner: SendOwner | null, uploadAdapter: AttachmentUploadAdapter = videoUploadAdapter) {
+  constructor(key: string, owner: SendOwner | null, uploadAdapter: AttachmentUploadAdapter = attachmentUploadAdapter) {
     this.key = key;
     this.owner = owner;
     this.#uploadAdapter = uploadAdapter;
@@ -104,7 +100,6 @@ export class SentMessageLedger {
     await this.load();
     const { messages, forget } = await importLegacySentMessages(sources);
     if (messages.length === 0) { forget(); return; }
-    for (const message of messages) reserveBytes(message);
     if (await this.apply({ kind: "recalled", messages })) forget();
   }
 
@@ -119,7 +114,6 @@ export class SentMessageLedger {
     for (const message of next.messages) for (const upload of messageUploads(message)) handOverAttachment(upload, () => this.touch());
     const kept = new Set(next.messages.map(message => message.messageId));
     for (const message of this.#state.messages) if (!kept.has(message.messageId)) {
-      releaseBytes(message.messageId);
       for (const upload of messageUploads(message)) {
         clearTimeout(this.#uploadWaits.get(upload));
         this.#uploadWaits.delete(upload);
@@ -162,15 +156,12 @@ export class SentMessageLedger {
         try { await saveAttachmentFiles(pendingFiles); }
         catch { return NOT_SAVED_NOTE; }
       }
-      const limit = reserveBytes(message);
-      if (limit) return BYTE_LIMIT_NOTES[limit];
       // Publish only after commit, inside the same write queue. A concurrent progress
       // update cannot persist an unconfirmed send or omit an admitted one.
       const saved = await saveSentMessages(this.key,
         () => [...this.#localMessages().filter(other => other.messageId !== message.messageId), message],
         () => void this.#apply({ kind: "add", message }, false, false));
       if (!saved) {
-        releaseBytes(message.messageId);
         return messageUploads(message).length || message.content.some(part => part.piece !== "text")
           ? NOT_SAVED_NOTE : "The message could not be saved in this browser. Your draft is still here.";
       }
