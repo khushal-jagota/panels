@@ -13,7 +13,8 @@ import {
 } from '../tests/ticket_fixture.ts';
 import { is_notice_submission, pre_dispatch_validate } from '../needs/data.ts';
 import { report_ticket_turns } from '../tickets/turn_reports.ts';
-import { decision_notes } from '../tickets/data/step_attempts.ts';
+import { add_decision_note, decision_notes } from '../tickets/data/step_attempts.ts';
+import { deployment_participants } from '../conversation/deploy_interruptions/participants.ts';
 import { PromptDispatchDecision } from '../conversation/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
@@ -23,9 +24,10 @@ import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { configure_conversation_start } from '../runtime/conversation_start.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
+import { Mover } from '../needs/mover.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
-import { explicit_start } from '../conversation/start_admission/index.ts';
 import { restart_worker } from '../tickets/worker_restart.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { delete_ticket } from '../tickets/deletion.ts';
 import { create_manager } from '../managers/data.ts';
 import { delete_manager } from '../managers/service.ts';
@@ -39,12 +41,17 @@ import type {
   RetainedBackendChildFactory,
 } from '../conversation/backends/contracts.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
-import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
+import { COMMAND_POLL_HOLD_SECONDS, MAX_ENVELOPE_BYTES } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MailboxStallSource, repeat_stop, tracked_waits } from './data/mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
+import { read_unresolved_turns } from '../conversation/deploy_interruptions/capture.ts';
+import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
+import { import_captured_turns } from '../conversation/deploy_interruptions/data.ts';
+import { set_phase } from '../conversation/runtime/state.ts';
+import { link_recipient_command } from '../message_delivery/data/recipient_deliveries.ts';
 import type { Database } from '../core/database/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
@@ -92,8 +99,11 @@ const answer: WireValue<'ChildCommand'> = {
 // A localizer fixture alone cannot prove that the home stops an older executor receiving a start.
 test('a rekeyed Manager waits for workspace handoff and a retired start does not dispatch', async () => {
   const database = fixture();
-  const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const identity = {
     protocol_version: PROTOCOL_VERSION,
@@ -211,8 +221,11 @@ test('a rekeyed Manager waits for workspace handoff and a retired start does not
 // A missing attachment must fail before it can reconstruct drains or observe a lease.
 test('run startup refuses missing conversations before effects', async () => {
   const { database, reads, writes } = observe(fixture());
-  const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const lease = vi.spyOn(presence, 'current_identity');
   try {
@@ -238,8 +251,11 @@ test('run startup refuses missing conversations before effects', async () => {
 test('answer admission refuses an exact unsafe turn before the core callback', async () => {
   const { database: real, core } = setup();
   const { database, reads, writes } = observe(real);
-  const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const emit = vi.spyOn(core, 'emit_answer');
   const unused = async () => {
@@ -381,6 +397,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
     },
     // As `areas.ts` joins the record to Tickets.
     record: {
+      ...deployment_participants('/no-captured-turns'),
       transaction_participant: (tx, transition) => report_ticket_turns(tx, transition, 100),
       pre_dispatch_validate: (tx, sender_message_id, now) =>
         new PromptDispatchDecision({
@@ -390,8 +407,11 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
         }),
     },
   });
-  const mailbox = new SqliteCommandMailbox(f.database);
-  const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(f.database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(f.database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
   if (early_result) {
@@ -696,8 +716,11 @@ test('a native no-turn refusal crosses the steer barrier and leaves a newer turn
   const { BackendSteerRefused, TurnEnded } = await import('../conversation/backends/contracts.ts');
   const { text_message_content } = await import('../conversation/message_content.ts');
   const f = setup();
-  const mailbox = new SqliteCommandMailbox(f.database);
-  const presence = new MachinePresenceService(f.database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(f.database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(f.database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(f.database, presence, mailbox);
   runs.conversations = f.core;
   try {
@@ -1046,14 +1069,17 @@ afterEach(async () => {
  * A home with one Mac over the real mailbox, presence and runs. The Mac keeps every stop, so a
  * test decides how it ends.
  */
-async function home_with_a_mac() {
-  const database = restart_ticket_database();
-  database.write((tx) =>
-    tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
-  );
-  const mailbox = new SqliteCommandMailbox(database);
-  let clock_skew = 0;
+async function home_with_a_mac(restarted?: { database: Database; clock_skew: number }) {
+  const database = restarted?.database ?? restart_ticket_database();
+  if (!restarted)
+    database.write((tx) =>
+      tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['test-runtime']),
+    );
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  let clock_skew = restarted?.clock_skew ?? 0;
+  let line_skew = 0;
   const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     changes: new ChangeSignal(),
     clock: () => Date.now() + clock_skew,
   });
@@ -1064,6 +1090,7 @@ async function home_with_a_mac() {
     core: {
       remote_recovery: executor_remote_recovery(database, () => f.core),
       backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
+      monotonic_now: () => performance.now() / 1000 + line_skew,
     },
   });
   configure_conversation_start(f.database, {
@@ -1084,7 +1111,8 @@ async function home_with_a_mac() {
   let polling = true;
   let poll_seconds = COMMAND_POLL_HOLD_SECONDS;
   let after = 0;
-  let away = false;
+  let away = restarted !== undefined;
+  const started_programs: string[] = [];
   const held_stops: WireValue<'ChildCommand'>[] = [];
   /** What the Mac says in the place of a success. */
   const answers: Partial<
@@ -1111,6 +1139,7 @@ async function home_with_a_mac() {
           crash.taken++;
           continue;
         }
+        if (command.operation === 'start') started_programs.push(command.child.conversation_id);
         if (command.operation === 'stop') held_stops.push(command);
         if (command.operation === 'stop' && !answers.stop) continue;
         const result =
@@ -1183,7 +1212,7 @@ async function home_with_a_mac() {
       cleanup_uncertainties: [...leftovers],
       driver_kinds: ['codex', 'claude'],
     });
-  await lease();
+  if (!restarted) await lease();
   poll_loop = run_poll_loop();
   const step_options = {
     connect_database: () => f.database,
@@ -1219,9 +1248,39 @@ async function home_with_a_mac() {
       identity.connection_generation = (identity.connection_generation ?? 0) + 1;
       await lease();
     },
+    /** The conversations whose programs the Mac started, in order. */
+    started_programs,
+    stop_fetching() {
+      away = true;
+    },
     leave() {
       away = true;
       clock_skew += 600_000;
+    },
+    pass_line_time(seconds: number) {
+      line_skew += seconds;
+    },
+    now_ms: () => Date.now() + clock_skew,
+    /** The real mover, over the real line of starts. */
+    mover() {
+      f.core.start_admission.configure_destinations(() => presence.is_present());
+      mailbox.start_admission = f.core.start_admission;
+      return new Mover({
+        database,
+        clock: new TestClock('2026-07-04T10:00:00+00:00'),
+        conversation_system: f.core,
+        assert_database_owned() {},
+        workspace_context: {
+          db_path: f.database_path,
+          workspace_root: dirname(f.database_path),
+        },
+        steps: step_options,
+      });
+    },
+    /** A second home process on the same database. The Mac is still away. */
+    async restart_home() {
+      await close_restart_fixture!();
+      return home_with_a_mac({ database, clock_skew });
     },
     async come_back() {
       away = false;
@@ -1240,10 +1299,115 @@ async function home_with_a_mac() {
       });
       return ticket;
     },
-    start: (ticket_id: string) =>
-      explicit_start(() => start_ready_worker_step(ticket_id, step_options)),
+    start(ticket_id: string) {
+      // The line of starts is not under test here, and its pause would hold the second start.
+      Object.assign(f.core.start_admission, { try_start: () => true, transfer: () => true });
+      return start_ready_worker_step(ticket_id, step_options);
+    },
   };
 }
+
+// Risk: starts that wait in the mailbox lose their places in an absence, new ones take them and
+// wait behind the old ones for ever, or all waiting decisions of the User start at the same time.
+// Only the real mailbox, presence and runs show the order after a return.
+test('after an absence, starts with a turn go first, then his decisions, then automatic work', async () => {
+  for (const home_restarts of [false, true]) {
+    let mac = await home_with_a_mac();
+    let mover = mac.mover();
+    const { database } = mac.f;
+    const names = new Map<string, string>();
+    const ticket = (name: string, decided_at?: number) => {
+      const { id } = mac.ticket();
+      names.set(id, name);
+      if (decided_at !== undefined)
+        database.write((tx) => {
+          tx.run(
+            "INSERT INTO api_operations(ticket_id,operation_id,actor_kind,actor_id,command_json,receipt_json,created_at) VALUES (?,?,'owner','owner','{}','{}',?)",
+            [id, `decide-${id}`, decided_at],
+          );
+          add_decision_note(tx, id, { operation_id: `decide-${id}`, text: 'Go on.' });
+        });
+      return id;
+    };
+    const waiting = () =>
+      database.read((sql) =>
+        sql.all("SELECT 1 FROM executor_commands WHERE state='waiting' AND operation='start'"),
+      ).length;
+    // One pass of the mover for each second. A start that got no place answers before the next
+    // pass, so the order does not depend on the speed of the test machine.
+    const asking = () =>
+      [...(mover as unknown as { in_flight: Map<string, unknown> }).in_flight.keys()].filter(
+        (key) => read(database, key.replace('ticket:', '')).step_attempt?.state === 'queued',
+      );
+    const passes = async (count: number) => {
+      for (let pass = 0; pass < count; pass++) {
+        mac.pass_line_time(1);
+        await mover.poll_once();
+        await vi.waitFor(() => expect(asking()).toEqual([]), 10_000);
+      }
+    };
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // The open poll still takes the first command. Then the Mac fetches nothing more.
+      mac.stop_fetching();
+      ticket('fetched');
+      await vi.waitFor(async () => {
+        await passes(1);
+        expect(mac.started_programs).toHaveLength(1);
+      }, 20_000);
+      for (const name of ['placed', 'placed']) ticket(name);
+      await vi.waitFor(async () => {
+        await passes(1);
+        expect(waiting()).toBe(2);
+      }, 20_000);
+      mac.pass_line_time(20 * 60);
+      mac.f.core.start_admission.poll_delay(1);
+      expect(logged.mock.calls.flat().join()).toMatch(/did not fetch its command from the mailbox/);
+      mac.leave();
+      for (const name of ['automatic', 'automatic']) ticket(name);
+      for (const name of ['decided', 'decided']) ticket(name, Math.floor(mac.now_ms() / 1000));
+      await passes(2);
+      if (home_restarts) {
+        mac = await mac.restart_home();
+        mover = mac.mover();
+      }
+      // The return gives the free places to others before the Mac fetches a command.
+      await mac.lease();
+      await passes(3);
+      // Also his decisions, because they waited for the Mac.
+      expect(waiting()).toBeLessThanOrEqual(3);
+      /** The kinds of programs that the Mac started after its return, in order. */
+      const order = () =>
+        mac.started_programs.slice(home_restarts ? 0 : 1).map((id) => {
+          const row = database.read((sql) =>
+            sql.get<{ ticket_id: string }>(
+              'SELECT ticket_id FROM ticket_conversations WHERE conversation_id=?',
+              [id],
+            ),
+          );
+          return names.get(row!.ticket_id);
+        });
+      await mac.come_back();
+      await vi.waitFor(async () => {
+        await passes(1);
+        expect(waiting()).toBe(0);
+        expect(order()).toHaveLength(6);
+      }, 20_000);
+      expect(order()).toEqual(['placed', 'placed', 'decided', 'decided', 'automatic', 'automatic']);
+      // While the Mac is there, his decision does not wait for the pause after another start.
+      ticket('automatic');
+      ticket('decided now', Math.ceil(mac.now_ms() / 1000));
+      await passes(1);
+      await vi.waitFor(() =>
+        expect(order().slice(-2).sort()).toEqual(['automatic', 'decided now']),
+      );
+    } finally {
+      logged.mockRestore();
+      await close_restart_fixture!();
+      close_restart_fixture = undefined;
+    }
+  }
+}, 60_000);
 
 // Risk: unit fakes reuse the same retained-run object across calls, hiding identity bugs in
 // confirm_killed_source when restarting a running Mac Ticket through ExecutorStore.retained_runs().
@@ -1346,7 +1510,9 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       );
     const unproven = () =>
       f.database
-        .read((sql) => new MailboxStallSource().tracked_waits(sql, Date.now()))
+        .read((sql) =>
+          new MailboxStallSource(ORIGINAL_MAC_MACHINE_ID).tracked_waits(sql, Date.now()),
+        )
         .filter((wait) => wait.kind === 'machine_stop_unproven')
         .map(({ wait_key, started_at_ms }) => ({ wait_key, started_at_ms }));
     await fails(held_stops[1]!.command_id);
@@ -1365,8 +1531,8 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
     // A new try is not late to its machine because the first one is old.
     f.database.write((tx) => {
       const tried_at = alarm!.started_at_ms + 600_000;
-      repeat_stop(tx, child, tried_at);
-      expect(tracked_waits(tx, tried_at)).toEqual([
+      repeat_stop(tx, child, tried_at, ORIGINAL_MAC_MACHINE_ID);
+      expect(tracked_waits(tx, tried_at, ORIGINAL_MAC_MACHINE_ID)).toEqual([
         expect.objectContaining({ kind: 'machine_command_unfetched', started_at_ms: tried_at }),
         expect.objectContaining({ kind: 'machine_stop_unproven', ...alarm }),
       ]);
@@ -1564,8 +1730,11 @@ test('a delete removes a Ticket whose Worker has no process that can prove its s
 // Gap: adjacent peers ignore unknown fields, so answer attachments must refuse before a pre-28 dispatch.
 test('attachment answers refuse old or unknown executor identity before any native answer', async () => {
   const { database } = observe(fixture());
-  const mailbox = new SqliteCommandMailbox(database);
-  const presence = new MachinePresenceService(database, mailbox, { changes: new ChangeSignal() });
+  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    changes: new ChangeSignal(),
+  });
   const runs = new MachineRuns(database, presence, mailbox);
   const identity = vi.spyOn(presence, 'current_identity');
   const command: WireValue<'ChildCommand'> = {
@@ -2315,7 +2484,8 @@ test.each(['queued', 'direct'])(
         new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }),
         { conversation_id: 'core' },
       );
-      await vi.waitFor(() => expect(f.prompts).toHaveLength(3));
+      // The start that found no session used the start of this second, so this one is the next.
+      await vi.waitFor(() => expect(f.prompts).toHaveLength(3), 3_000);
       expect(JSON.stringify(f.prompts[2].arguments)).toMatch(
         /check the build.*then write the notes/,
       );
@@ -2503,8 +2673,6 @@ test('a recovered steer settles from its exact late native result without resend
 });
 
 test('an interrupt returns each steer that the agent did not read, one time and in order', async () => {
-  const { link_recipient_command } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
   const { text_message_content, message_content_text } =
     await import('../conversation/message_content.ts');
   const { AgentMessageCompleted, ToolCallFinished, ToolCallStarted, TurnEnded } =
@@ -2613,7 +2781,8 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       ),
     );
   const start_next = async (count: number) => {
-    await vi.waitFor(() => expect(f.prompts).toHaveLength(count));
+    // An automatic start on a busy machine tries again after 1, 2 and 4 seconds.
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(count), { timeout: 10_000 });
     await vi.waitFor(() => expect(f.mailbox.has_waiter(f.prompts.at(-1)!.command_id)).toBe(true));
     await f.finish(accepted(f.prompts.at(-1)!), f.prompts.at(-1)!);
     await vi.waitFor(() => expect(f.state.phase).toBe('running'));
@@ -2699,9 +2868,57 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     // The machine goes away, so nobody can ask. The resumed step carries the note again.
     void send('go on', 'queue');
     await start_next(5);
+    await agent_does(started('fourth'));
+    await send('proved', 'steer');
+    await agent_does(finished('fourth'), said());
     await steer_opener('cut off, with note three');
     expect(note_received()).toBe(true);
-    await f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
+    await send('maybe read', 'steer');
+    const { stored_file_id } = await f.core.options.message_files.keep(
+      'core',
+      Buffer.from('image'),
+      { media_type: 'image/png' },
+    );
+    const image = { piece: 'image', media_type: 'image/png', stored_file_id };
+    const gone = { ...image, stored_file_id: 'f_gone', file_name: 'gone.png' };
+    f.database.write((tx) =>
+      tx.run(
+        "UPDATE recipient_deliveries SET payload=json_set(payload,'$.content',json(?)) WHERE submission_id='core:maybe read'",
+        [
+          JSON.stringify([
+            { piece: 'text', text: `maybe read${'\u0001'.repeat(100_000)}` },
+            image,
+            gone,
+          ]),
+        ],
+      ),
+    );
+    /** As a new machine program ends the turn: the interruption first, and then the turn. */
+    const cut = async (ending: () => Promise<unknown>) => {
+      f.database.write((tx) => {
+        const turns = read_unresolved_turns(tx, { conversation_ids: ['core'] });
+        const id = `mac-process:${turns[0]!.turn_number}`;
+        import_captured_turns(
+          tx,
+          {
+            version: 1,
+            deployment_id: id,
+            capture_id: id,
+            captured_at: 1,
+            state: 'captured',
+            detail: null,
+            turns,
+          },
+          { ended_by: 'A machine restart' },
+        );
+      });
+      f.core.start_admission.retire_remote(f.database, f.reference);
+      await ending();
+      set_phase(f.state, 'idle');
+      await recover_conversations(f.core, f.database, { conversation_ids: ['core'] });
+    };
+    const end = () => f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
+    await cut(end);
     const resumed = read(f.database, ticket.id).step_attempt!;
     expect(resumed.attempt_id).not.toBe(ticket.step_attempt!.attempt_id);
     expect(f.database.read((sql) => decision_notes(sql, resumed.attempt_id))).toEqual([
@@ -2712,7 +2929,119 @@ test('an interrupt returns each steer that the agent did not read, one time and 
         .join()
         .match(/unread, with note one/g),
     ).toHaveLength(1);
+
+    // The notice in front of the resumed step quotes what the agent possibly did not read. The
+    // step carries its own note. A second cut hides whether this notice arrived.
+    expect(f.prompts).toHaveLength(5);
+    const resumed_step = 'the resumed step, with note three';
+    void steer_opener(resumed_step).catch(() => {});
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(6));
+    const content = () => (f.prompts.at(-1)!.arguments as never)['content'] as unknown[];
+    expect(content()).toMatchObject([
+      {
+        text: expect.stringMatching(
+          /\n1 message came just before the cut[\s\S]*From Owner, at .* UTC:\nmaybe read\u0001+$/,
+        ),
+      },
+      { stored_file_id },
+      {
+        text: expect.stringMatching(
+          /"gone\.png"[\s\S]*missing now[\s\S]*too long[\s\S]*End of the messages from before the cut\.\n\nthe resumed step, with note three$/,
+        ),
+      },
+    ]);
+    expect(
+      prompt_texts()
+        .at(-1)!
+        .match(/note three/g),
+    ).toHaveLength(1);
+    expect(prompt_texts().at(-1)).not.toContain('proved');
+    expect(prompt_texts().at(-1)!.length).toBeLessThan(MAX_ENVELOPE_BYTES / 2);
+    const lost = f.prompts.at(-1)!;
+    await cut(async () => {
+      await f.finish(
+        {
+          command_id: lost.command_id,
+          child: f.reference,
+          disposition: 'uncertain',
+          result: { error_type: 'PromptWriteFailed', error_message: 'reply lost' },
+        },
+        lost,
+      );
+      await vi.waitFor(() => expect(rows()).toContain(`prompt_uncertain:${resumed_step}`));
+      // The proof that the old machine program stopped frees the conversation.
+      f.state.reserved_turn?.resolved.resolve();
+      f.state.reserved_turn = null;
+      f.state.child_is_quarantined = false;
+      f.database.write((tx) =>
+        tx.run(
+          "INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE json_extract(payload,'$.text')=? OR submission_id='core:maybe read'",
+          [lost.command_id, resumed_step],
+        ),
+      );
+    });
+    expect(f.prompts).toHaveLength(6);
+    void send('next', 'queue');
+    await start_next(7);
+    // The message was in both turns. The next step carries the note, so the notice does not.
+    expect(prompt_texts().at(-1)).toMatch(/gone\.png[\s\S]*End of the messages[\s\S]*next/);
+    expect(
+      prompt_texts()
+        .at(-1)!
+        .match(/maybe read/g),
+    ).toHaveLength(1);
+    expect(prompt_texts().at(-1)).not.toMatch(/resumed step|note three/);
+    f.database.write((tx) =>
+      apply(tx, 'worker_restarted', ticket.id, { killed_conversation_id: null, now: 100 }),
+    );
+    const next_step = read(f.database, ticket.id).step_attempt!;
+    expect(f.database.read((sql) => decision_notes(sql, next_step.attempt_id))).toMatchObject([
+      { text: resumed_step },
+    ]);
+
+    // No step resumes a Ticket that waits for a review. Only a possibly unread message starts it.
+    propose(f.database, read(f.database, ticket.id), 'Done.');
+    await cut(end);
+    expect(f.prompts).toHaveLength(7);
+    void send('hello', 'queue');
+    await start_next(8);
+    expect(prompt_texts().at(-1)).not.toContain('just before the cut');
+    await send('question', 'steer');
+    // A Ticket that takes no work, or that has a new conversation, stays quiet.
+    const change_ticket = (change: string) =>
+      f.database.write((tx) => tx.run(`UPDATE tickets SET ${change} WHERE id=?`, [ticket.id]));
+    const { stage } = read(f.database, ticket.id);
+    const recover = () => recover_conversations(f.core, f.database, { conversation_ids: ['core'] });
+    change_ticket('is_backlogged=1');
+    await cut(end);
+    change_ticket("is_backlogged=0,stage='done'");
+    await recover();
+    change_ticket(`stage='${stage}',conversation_id=NULL`);
+    await recover();
+    expect(f.prompts).toHaveLength(8);
+    change_ticket("conversation_id='core'");
+    const recovering = recover();
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(9), { timeout: 10_000 });
+    expect(prompt_texts().at(-1)).toMatch(
+      /just before the cut[\s\S]*question[\s\S]*Inspect the interrupted work/,
+    );
+    expect(prompt_texts().at(-1)).not.toMatch(/maybe read|hello/);
+    const refused = f.prompts.at(-1)!;
+    await vi.waitFor(() => expect(f.mailbox.has_waiter(refused.command_id)).toBe(true));
+    await f.finish(
+      {
+        command_id: refused.command_id,
+        child: f.reference,
+        disposition: 'refused',
+        result: { error_type: 'PromptRefused', error_message: 'too large' },
+      },
+      refused,
+    );
+    await recovering;
+    void send('after the refusal', 'queue');
+    await start_next(10);
+    expect(prompt_texts().at(-1)).not.toContain('question');
   } finally {
     await f.close();
   }
-});
+}, 30_000);
