@@ -89,11 +89,26 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   await expect.poll(() => moves.length).toBe(2);
   await expect(mover.getByText('The move was refused.')).toBeVisible();
   await review.keyboard.press('s');
+  // A scroll that hides the panel drops the focus to the page. The open popover still holds the keys.
+  await review.evaluate(() => (document.activeElement as HTMLElement).blur());
+  for (const key of ['ControlOrMeta+Enter', 'ControlOrMeta+Shift+Enter', 's']) await review.keyboard.press(key);
+  await expect(mover).toBeVisible();
+  // The Worker files again and takes the popover away. The keys wait for a press in the new card.
+  await propose(server, ticketId, BODY);
   const parked = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  expect([parked.stage, parked.pending_proposal.proposal_id, parked.ceiling_holder]).toEqual(
-    [original.stage, original.pending_proposal.proposal_id, owner],
+  const refiled = review.locator(`[data-review-card] [data-proposal-id="${parked.pending_proposal.proposal_id}"]`);
+  await expect(refiled).toBeVisible();
+  await expect(mover).toHaveCount(0);
+  for (const key of ['ControlOrMeta+Enter', 's']) await review.keyboard.press(key);
+  await expect(refiled).toBeVisible();
+  await expect(refiled.locator('[data-accept]')).toHaveAttribute('aria-expanded', 'false');
+  const kept = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
+  expect([kept.stage, kept.pending_proposal.proposal_id, kept.ceiling_holder]).toEqual(
+    [original.stage, parked.pending_proposal.proposal_id, owner],
   );
+  expect(moves).toHaveLength(2);
   await review.unroute(`**/api/tickets/${ticketId}`);
+  await review.locator('[data-review-card] [data-reviewer-heading]').click();
   const note = mover.locator('[data-review-move-note]');
   await note.fill('Does the card keep the proposal text?');
   const reroutePromise = review.waitForResponse(
