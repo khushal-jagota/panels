@@ -1,3 +1,4 @@
+import { revoke_agents } from '../../executor/data/agent_revocation.ts';
 import { require_sources_handed_off } from '../../measure_sources/responsibility.ts';
 import { isAbove, requireAbove, supervisor } from '../../core/authority/service.ts';
 import { proposalTarget } from '../../core/authority/logic.ts';
@@ -9,7 +10,7 @@ import { require_usable_model } from '../../conversation/backend_state.ts';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReadSql, TransactionSql, SqlValue } from '../../core/database/contracts.ts';
-import { PlannerError, OWNER } from '../../core/contracts.ts';
+import { PlannerError, CHIEF, OWNER } from '../../core/contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { newId } from '../../core/ids.ts';
 import { require_conversation_backend_key } from '../../conversation/contracts.ts';
@@ -1222,7 +1223,8 @@ export function delete_ticket_records(
   const t = tx.get<{
     title: string;
     manager_id: string | null;
-  }>('SELECT title,manager_id FROM tickets WHERE id=?', [id]);
+    conversation_id: string | null;
+  }>('SELECT title,manager_id,conversation_id FROM tickets WHERE id=?', [id]);
   if (!t) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
   require_sources_handed_off(tx, id);
   if (!o.even_while_running && step_attempts.read_open_attempt(tx, id)?.state === 'active')
@@ -1249,6 +1251,8 @@ export function delete_ticket_records(
     if (r.blocking_ticket_id === id) blocks.touch_blocked_ticket(tx, r.blocked_ticket_id, o.now);
   }
   capture_gate(tx, { ticket_id: id, active: false, now: o.now });
+  // A Worker that did not stop yet can do nothing more in Panels.
+  revoke_agents(tx, { kind: 'ticket', id, conversation_id: t.conversation_id }, o.now);
   tx.run('DELETE FROM tickets WHERE id=?', [id]);
   forget_notification_subject(tx, 'ticket', id);
   return {
@@ -1267,9 +1271,20 @@ export function delete_ticket(
     even_while_running?: boolean;
   },
 ): TicketDeletion {
-  load_ticket_for_write(tx, id);
+  read_deletion_subject(tx, id);
   requireAbove(tx, o.principal, { kind: 'ticket', id });
   return delete_ticket_records(tx, id, o);
+}
+/** What a delete needs to know. It reads no stored structure, so a damaged Ticket can go too. */
+export function read_deletion_subject(sql: ReadSql, id: string) {
+  const row = sql.get<{
+    title: string;
+    manager_id: string | null;
+    machine_id: string;
+    conversation_id: string | null;
+  }>('SELECT title,manager_id,machine_id,conversation_id FROM tickets WHERE id=?', [id]);
+  if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id: id });
+  return row;
 }
 export function ticket_record_sha256(sql: ReadSql, id: string): string {
   const row = sql.get<Record<string, unknown>>(
@@ -1344,17 +1359,45 @@ export function hand_over_tickets(
   if (manager_id !== null) require_manager_takes_tickets(tx, manager_id);
   for (const id of ticket_ids) {
     const t = load_ticket_for_write(tx, id);
-    const stage_reviewers: StageReviewers = {};
-    for (const [stage, p] of Object.entries(t.stage_reviewers))
-      if (p?.kind === 'manager' && p.id === t.manager_id) stage_reviewers[stage] = o.to;
     write_ticket_edit(
       tx,
       t,
       o.now,
       { project_id: manager_id === null ? t.project_id : null },
       { manager_kind: o.to.kind, manager_id },
-      Object.keys(stage_reviewers).length ? { stage_reviewers } : {},
+      reviews_passed_on(t, t.manager_id, o.to),
     );
+  }
+}
+function reviews_passed_on(t: Ticket, from: string | null, to: Principal): TicketEdit {
+  const stage_reviewers: StageReviewers = {};
+  for (const [stage, p] of Object.entries(t.stage_reviewers))
+    if (p?.kind === 'manager' && p.id === from) stage_reviewers[stage] = to;
+  return Object.keys(stage_reviewers).length ? { stage_reviewers } : {};
+}
+/** Tickets of another holder that still name this Manager as a Reviewer, in old data. */
+export function tickets_reviewed_from_outside(sql: ReadSql, manager_id: string): string[] {
+  // The stored text of a damaged Ticket may not parse, so this looks for the quoted ID.
+  const named = JSON.stringify(manager_id);
+  return sql
+    .all<{ id: string }>(
+      'SELECT id FROM tickets WHERE manager_id IS NOT ? AND (instr(stage_reviewers,?) OR instr(ceiling_holder,?)) ORDER BY id',
+      [manager_id, named, named],
+    )
+    .map((row) => row.id);
+}
+/** Their own supervisor takes those reviews, because the Manager goes. */
+export function return_reviews_to_supervisor(
+  tx: TransactionSql,
+  ticket_ids: readonly string[],
+  o: { from: string; now: number; principal: Principal },
+): void {
+  for (const id of ticket_ids) {
+    const t = load_ticket_for_write(tx, id);
+    const { manager_kind, manager_id } = t;
+    const to: Principal = manager_id === null ? CHIEF : { kind: 'manager', id: manager_id };
+    const edit = reviews_passed_on(t, o.from, to);
+    write_ticket_edit(tx, t, o.now, {}, { manager_kind, manager_id }, edit);
   }
 }
 /** A Manager's project decides its Tickets' project, so their reads change with it. */
