@@ -95,10 +95,11 @@ import XCTest
         XCTAssertEqual(ShareRequestStub.sends[0], ShareRequestStub.sends[1], "Try Again must send the same body")
         XCTAssertEqual(ShareRequestStub.reservations, 3, "Try Again must not upload the files again")
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: ShareRequestStub.sends[0]) as? [String: Any])
-        XCTAssertEqual((sent["content"] as? [Any])?.dropFirst() as NSArray?, [
+        let files = try XCTUnwrap(sent["content"] as? [[String: Any]]).dropFirst()
+        XCTAssertEqual(Array(files) as NSArray, [
             ["piece": "attachment_upload", "upload_id": "upload_1", "width": 64, "height": 48],
             ["piece": "attachment_upload", "upload_id": "upload_2", "width": 40, "height": 20],
-            ["piece": "attachment_upload", "upload_id": "upload_3"]],
+            ["piece": "attachment_upload", "upload_id": "upload_3"]] as [[String: Any]] as NSArray,
             "The chat keeps the place of the video and the photo before they load")
     }
 

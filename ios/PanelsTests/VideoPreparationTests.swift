@@ -65,6 +65,17 @@ final class VideoPreparationTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: FileAttachments.folder(in: root).path), [])
     }
 
+    func testAFullPhoneKeepsTheFileThatAnotherOldSaveNames() throws {
+        let root = try directory()
+        let old = [ConversationSend.Piece(piece: "file", data: Data("abc".utf8).base64EncodedString(), fileName: "note.txt")]
+        let draft = try FileAttachments.moveInlineBytes(old, in: root)
+        let folder = FileAttachments.folder(in: root).path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+        XCTAssertEqual(try FileAttachments.moveInlineBytes(old, in: root), draft)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(draft.first?.savedFile).fileURL(in: root)), Data("abc".utf8))
+    }
+
     func testOriginalAtLimitCopiesBeforeProviderFileDisappearsWithoutExport() async throws {
         let root = try directory()
         let source = root.appendingPathComponent("provider.mov")

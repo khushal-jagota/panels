@@ -573,7 +573,7 @@ import XCTest
         XCTAssertEqual(answers["file"]?["answers"] as? [String], [])
         XCTAssertEqual(answers["file"]?["attachments"] as? NSArray, [
             ["piece": "attachment_upload", "upload_id": "upload-1"],
-            ["piece": "attachment_upload", "upload_id": "upload-2", "width": 1, "height": 1]])
+            ["piece": "attachment_upload", "upload_id": "upload-2", "width": 1, "height": 1]] as [[String: Any]] as NSArray)
         XCTAssertEqual(ReviewMessageProtocol.state.uploads.fileNames, ["sample.txt", "photo.png"])
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.count, 1)
     }

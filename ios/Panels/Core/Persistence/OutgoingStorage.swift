@@ -191,8 +191,11 @@ final class OutgoingStore {
     /// save. A record that fails stays as it is, and the next launch tries it again.
     static func moveInlineFiles(in container: ModelContainer, root: URL, beforeSave: (() throws -> Void)? = nil) {
         let kinds = ["attachments", "outbox"], inline = Data(#""data":""#.utf8)
-        guard let records = try? makeContext(container).fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { kinds.contains($0.kind) })) else { return }
-        for key in records.filter({ $0.payload.range(of: inline) != nil }).map(\.key) {
+        let reading = makeContext(container)
+        guard let records = try? reading.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { kinds.contains($0.kind) })) else { return }
+        // A record cannot be read after its context is gone.
+        let keys = withExtendedLifetime(reading) { records.filter { $0.payload.range(of: inline) != nil }.map(\.key) }
+        for key in keys {
             try? {
                 let context = makeContext(container)
                 guard let record = try context.fetch(FetchDescriptor<LocalRecord>(predicate: #Predicate { $0.key == key })).first,

@@ -41,7 +41,10 @@ enum FileAttachments {
     }
 
     static func save(_ data: Data, fileName: String, id: String = UUID().uuidString, in directory: URL) throws -> SavedFile {
-        let saved = try save(fileName, id: id, in: directory) { try data.write(to: $0, options: .atomic) }
+        let saved = try save(fileName, id: id, in: directory) { file in
+            // Two old saves with the same bytes name one file. A failed write must not remove it.
+            if !FileManager.default.fileExists(atPath: file.path) { try data.write(to: file, options: .atomic) }
+        }
         guard saved.byteCount == data.count else { throw CocoaError(.fileWriteUnknown) }
         return saved
     }
