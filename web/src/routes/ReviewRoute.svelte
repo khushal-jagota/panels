@@ -12,6 +12,7 @@
   import ResourceState from "../components/ResourceState.svelte";
   import ReviewTicketCard from "../components/ReviewTicketCard.svelte";
   import ReviewProposalCard from "../components/ReviewProposalCard.svelte";
+  import ApproveWord from "../components/ApproveWord.svelte";
   import ReviewMessageCard from "../components/ReviewMessageCard.svelte";
   import ReviewAskCard from "../components/ReviewAskCard.svelte";
   import ReviewFinalState from "../components/ReviewFinalState.svelte";
@@ -29,6 +30,9 @@
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
+  import { isBrokenTicket } from "../lib/ticketIntegrity";
+  import { buildLifecycle, finalApprovalFor } from "../lib/lifecycle";
+  import { approvalWords } from "../../../server/tickets/logic/status_presentation";
   import { queryClient } from "../lib/queryClient";
   import { REVIEW_PASS_CONTEXT, REVIEW_PLACE_CONTEXT, reviewPlaceFacts, reviewPlaceOwner, type ReviewPassAction } from "../lib/review/pass";
   import { chooseShown, reconcileShown, sameShown, type ReviewShown } from "../lib/review/shown";
@@ -180,6 +184,14 @@
   });
   const proposals = $derived([currentItem, nextItem].flatMap(item =>
     item?.review_item_type === 'ticket' && item.proposal ? [item.proposal] : []));
+  // The shown proposal's workflow says whether its approval ends the Ticket. The card reads the same answer.
+  const proposalReads = createQueries(() => ({ queries: proposals.map(queries.reviewProposal) }));
+  const approvalEnds = $derived.by(() => {
+    if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
+    const ticket = proposalReads[0]?.data;
+    if (!ticket || isBrokenTicket(ticket)) return false;
+    return finalApprovalFor(buildLifecycle(ticket.workflow), ticket.stage);
+  });
   createQueries(() => ({ queries: (nextItem ? messagesOf(nextItem) : []).map(reviewMessages) }));
   createQueries(() => {
     const ask = nextItem?.review_item_type === 'ticket' ? nextItem.ask : nextItem?.review_item_type === 'ask' ? nextItem : null;
@@ -568,7 +580,7 @@
       registerShortcut({
         id: "approve",
         available: (from) => decisionButton("approve", from) !== null,
-        label: () => currentItem?.review_item_type === "ticket" && currentItem.proposal ? "Approve" : "Send reply",
+        label: () => currentItem?.review_item_type === "ticket" && currentItem.proposal ? approvalWords(approvalEnds).action : "Send reply",
         detail: () => currentItem?.review_item_type === "ticket" ? currentItem.title : "",
         run: (from) => decideWithKey("approve", from),
       }),
@@ -593,7 +605,7 @@
 </script>
 
 {#snippet keyHints(hints: [ShortcutId, string][])}
-  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&nbsp;·&nbsp; {/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{words} {/each}</div>
+  <div class="review-keys">{#each hints as [id, words], index (id)}{#if index > 0}&nbsp;·&nbsp; {/if}{#each shortcutCaps(id) as cap (cap)}<kbd>{cap}</kbd>{/each}{#if words === "approve"}<span class="approve-hint"><ApproveWord ends={approvalEnds} /></span>{:else}{words}{/if} {/each}</div>
 {/snippet}
 
 {#snippet messageKeys()}{@render keyHints([["approve", "send"], ["skip", "skip"], ["openTicket", "open"]])}{/snippet}
@@ -712,6 +724,7 @@
 
 <style>
   .review-root { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
+  .approve-hint { text-transform:lowercase; }
   .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
   /* Behind the page (just over the panel's own fill), and cut by the panel's edges. A phone has
      no room for it. */
