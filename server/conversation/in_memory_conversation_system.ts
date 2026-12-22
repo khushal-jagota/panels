@@ -365,7 +365,6 @@ export class InMemoryConversationSystem implements ConversationSystem {
           sender: held.sender,
           recipient: held.recipient,
           queue_reason: held.queue_reason,
-          delivery_uncertain: false,
         }),
     );
   }

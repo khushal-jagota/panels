@@ -173,7 +173,20 @@ If the model is switched off in Settings, Regular Staff refuses the send before 
 
 An absent machine does not refuse a send. A message to a conversation whose machine never joined, is away, is restarting, or runs code this home refuses is accepted the same way. It waits in the queue in order, whatever its mode. A recipient without a conversation gets one at once, and its agent starts when the machine returns. The conversation read names the wait, for example "Waiting for Build host", and the composer's queue and the CLI answer show it. When the machine leases again, its waiting messages drain in order. A machine that can never join again refuses instead: one with no machine credential, other than the home machine and the original Mac before its legacy access closed. A replaced credential still waits, because its join is pending.
 
-Recipient admission gives all producers one order and releases its locks before native preparation or delivery. A persistent generation fences restart, reset, cleanup, deletion, and move. Intake refuses promptly while such an operation remains unfinished. Waiting prompts survive a server restart. Recovery resumes unattempted work and reconciles native attempts from their command records. Without proof of an outcome, delivery stays uncertain and does not repeat automatically.
+Each message has one row in the `messages` table, with its words, its place in the queue and one state. The queue, the status reads, the receipts and the agents all read that row. The order of acceptance is the order of the queue.
+
+| State | Meaning | After a restart of the home |
+| --- | --- | --- |
+| waiting | Home holds it, and no agent has it. | It goes out in its place, when nothing holds the queue. |
+| sending | Its delivery started. | The saved command of the machine decides. Without a command, it waits again. |
+| delivered, refused, discarded | The answer is final. | Nothing. |
+| uncertain | It possibly arrived. | Only a later proof changes it. Regular Staff never sends it again by itself. |
+
+A message is `sending` with one attempt at a time. A message that waits again gets a new attempt, so a late command of the old one cannot deliver it or settle it. If the process of a machine ends before it took a prompt, the message waits again. No refusal shows. The chat history is the transcript: the row that it gets for a message also settles that message, in one write.
+
+Seven days after a message is settled, its row drops the words, if the chat history has the same words. The rest of the row stays, so a repeated send gets its first answer. Rows of messages from Regular Staff itself go completely.
+
+A persistent generation fences restart, reset, cleanup, deletion, and move. Intake refuses promptly while such an operation remains unfinished.
 
 Failed or interrupted cleanup keeps its safety fence until an explicit retry proves cleanup. Messages to that recipient receive a terminal refusal, so the sender can continue with later writes. Pending custody limits apply per recipient, and a full recipient does not block admission for another recipient.
 
@@ -189,6 +202,8 @@ The recipient's machine prepares and verifies all attachments before the steer d
 
 A model change or a refused steer waits in the queue with a visible reason. A held message promoted to steer keeps its place when the steer is refused. **Stop** interrupts the current turn.
 
+Stop also works before the agent answers a new prompt. If no machine fetched the prompt yet, the save of the Stop also refuses its messages, so nothing sends them later. The conversation says that each one was stopped before the agent got it. If a machine already fetched the prompt, Stop waits for the answer and then ends the turn. If the machine process then ends and never had the prompt, its messages are refused too. The conversation stays, also when it has no other message. Messages that wait in the queue go out after the Stop. A one-time notice from Regular Staff, such as the end of a background command, that is part of the stopped prompt is refused with it, and the conversation shows it.
+
 An agent can take a steer and not read it before an interrupt. Claude and Codex then name the steers that they did not read. Each one waits in the queue again, in its old place, and goes out one time. After **Send now**, the new message goes first. A new conversation or a Worker restart discards them with the rest of the queue. If the agent gives no such answer, for example because it crashed, nothing goes out again. A steer then counts as read only if a tool call ended after it and the agent wrote a message after that. The record of each other steer says uncertain, and the note of a decision in it counts as not received.
 
 For ACP agents, new and queued messages wait for the agent’s final reply and the original report from Regular Staff. If the reply never arrives, Regular Staff closes that connection and ignores late events. Work can resume only after Regular Staff confirms that the old turn cannot continue and reloads the same session in the same workspace. Otherwise, Regular Staff keeps the messages and explains the delay.
@@ -197,7 +212,9 @@ Regular Staff saves who requested a turn cancellation and why before it acts. Th
 
 Review finishes the card when home accepts its message. The send button keeps the plain arrow throughout the send. Delivery can come much later when the agent is busy. A refusal after acceptance appears in the conversation with Try again and Edit when available. Try again repeats the choice the message was first sent with, which Regular Staff saves with the refusal. A refusal without a saved choice uses Steer. On iPhone, the local outbox saves the message and clears its draft before delivery, even offline.
 
-Every send returns a fate. An accepted message's ID also names its later outcome, which home reads from stored rows alone: pending, delivered, refused, discarded, or uncertain. A sender without an ID still waits for the delivery fate. The fate is about delivery, not about whether the model agreed or obeyed. A proven failure before a native send is a refusal. A failure after a possible native send retains uncertainty and never authorizes a replay. An owner message refused before acceptance stores its cause and the sentence that explains it: `recipient_unavailable` for a deleted recipient, `machine_unavailable` for a machine that can never join, `refused_before_acceptance` for a lifecycle fence or an invalid choice, `conversation_save_failed`, `home_restarted_before_acceptance`, or `recipient_conversation_replaced`.
+Every send returns a fate. An accepted message's ID also names its later outcome, which home reads from stored rows alone: pending, delivered, refused, discarded, or uncertain. A sender without an ID still waits for the delivery fate. The fate is about delivery, not about whether the model agreed or obeyed. A proven failure before a native send is a refusal. A failure after a possible native send retains uncertainty and never authorizes a replay. An owner message refused before acceptance stores its cause and the sentence that explains it: `recipient_unavailable` for a deleted recipient, `machine_unavailable` for a machine that can never join, `refused_before_acceptance` for a lifecycle fence or an invalid choice, or `conversation_save_failed`. A home that stops before it accepts a message keeps no row, so a repeat of that send is a new send.
+
+If an automatic notice from Regular Staff is refused again for the same reason and with the same words as the last refusal in that conversation, the conversation keeps the first refusal and adds no new one. A message from a person or an agent always gets its own refusal.
 
 | Fate | Meaning |
 | --- | --- |
@@ -284,7 +301,7 @@ For drivers that need a prompt, Regular Staff sends a completion notice immediat
 
 Regular Staff can automatically compact a large, quiet conversation while its agent is still live and the backend's prompt cache is warm. It skips conversations with no measured size. A message sent meanwhile goes straight in unless compaction is already under way. That compaction and a Worker's memory-loss note are upkeep, not work, so they never schedule another round. Idle has one clock: the saved time of the agent's last activity. Stopping an idle child and idle compaction both read it, and the rule for when compaction is due exists once, in the saved record's query.
 
-Delivery never reads Ticket state. Two read-only hooks, set at server start, answer for the Ticket core. `may_start_turn` checks whether a message, idle compaction or native timer can start a turn. When a Ticket is blocked, backlogged or Done, only a direct message from the owner, Chief or current Manager can start one. The pause or stage stays in place. A notice from Regular Staff itself has no sender, and the hook does not ask about it. `pre_dispatch_validate` runs just before a held message is sent, and drops it when the need that it carries has ended. A refused message is suppressed with its reason, such as `ticket_is_done`. Home asks the turn rule once more before it accepts a message to a Ticket, so a sender that the rule refuses gets the refusal and its reason instead of `accepted`. An agent's message that is accepted and then discarded or refused settles in the recipient ledger, and the ledger tells its sender once, through a [notice](needs.md).
+Delivery never reads Ticket state. Two read-only hooks, set at server start, answer for the Ticket core. `may_start_turn` checks whether a message, idle compaction or native timer can start a turn. When a Ticket is blocked, backlogged or Done, only a direct message from the owner, Chief or current Manager can start one. The pause or stage stays in place. A notice from Regular Staff itself has no sender, and the hook does not ask about it. `pre_dispatch_validate` runs just before a held message is sent, and drops it when the need that it carries has ended. A refused message is suppressed with its reason, such as `ticket_is_done`. Home asks the turn rule once more before it accepts a message to a Ticket, so a sender that the rule refuses gets the refusal and its reason instead of `accepted`. An agent's message that is accepted and then discarded or refused settles in its record, and home tells its sender once, through a [notice](needs.md).
 
 A save that fails for a passing reason, such as contention, retries until it succeeds. A save that cannot succeed gives up after a few tries. Its conversation then stops its agent, ends the turn as failed, and refuses new messages until a restart. A prompt the agent may have is recorded as uncertain, so nothing resends it. A corrupt database stops all new work. Both failures raise an alarm.
 
@@ -302,7 +319,7 @@ Machine code saves exact supervision before native launch and keeps physical pro
 
 Unresolved historical ownership keeps a conversation fenced. Missing cleanup evidence alone does not prove that a child stopped. Restart accepts a successful exact stop even without a start record.
 
-A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and recovers the same way, in a fresh agent. A message the old process never fetched goes to the fresh agent instead, and nothing is interrupted. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
+A restart of a machine's executor process interrupts its turns the same way: once the machine has sent everything it held for a conversation, that turn ends interrupted and recovers the same way, in a fresh agent. A message the old process never fetched waits in the queue and goes to the fresh agent, and nothing is interrupted. A turn that the User stopped is not continued. A steer the machine does not take in time, or that later proves it never reached its turn, waits in the queue as the next message.
 
 ## Worker processes
 
@@ -375,7 +392,7 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 ## Code
 
 - `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachment uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
-- `server/message_delivery/`: Send Message.
+- `server/message_delivery/`: Send Message. `data/messages.ts` owns the one row of each message, and `recovery.ts` says what the home does with it after a restart.
 - `server/runtime/conversation_start.ts`: starting a conversation and choosing its folder.
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.
 - `web/src/components/conversation/` and `web/src/lib/conversation/`: the pane and composer.

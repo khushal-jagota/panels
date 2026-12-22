@@ -32,7 +32,6 @@ On Linux, use the machine account's `~/.local/bin` or the system bin directories
 
 Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` in the command.
 
-<!-- panels-desktop-install-command -->
 ```sh
 (panels_setup=$(mktemp) && trap 'rm -f -- "$panels_setup"' EXIT && curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$panels_setup" 'https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py' && python3 "$panels_setup" home)
 ```
@@ -160,7 +159,7 @@ For a private Project repository, configure Git access for each machine account 
 
 The home listens on loopback. Tailscale Serve supplies HTTPS and the caller's login from your other devices.
 
-On a Mac, the Regular Staff app can do this step for you. In Settings, choose Add iPhone or Add a machine, then Continue, then Turn on sharing. The app takes the login and address from Tailscale. The home restarts once. Turn on MagicDNS and HTTPS certificates for your tailnet first, or the app asks you to. The steps below do the same by hand, and they are the way for a Linux home.
+On a Mac, the Regular Staff app can do this step for you. In Settings, choose Add iPhone, or Add a machine and Continue. Then choose Turn on sharing. The app takes the login and address from Tailscale. The home restarts once. Turn on MagicDNS and HTTPS certificates for your tailnet first, or the app asks you to. The steps below do the same by hand, and they are the way for a Linux home.
 
 Configure owner access before you start Serve. Until the settings take effect, the server treats loopback callers as the owner.
 

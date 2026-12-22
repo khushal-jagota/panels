@@ -26,6 +26,7 @@ import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
 import { install_home, check_home_port } from './home.ts';
 import { UNFINISHED_FILE } from './unfinished.ts';
+import { begin_home_setup } from '../home_setup/data.ts';
 import { crash_restart_jobs, home_install_fixture as fixture } from './testing/home_fixture.ts';
 import type {
   HomeInstallDependencies,
@@ -741,7 +742,10 @@ test('setup after a power loss removes only an untouched unfinished folder that 
   const deps: HomeInstallDependencies = {
     ...f.deps,
     service: async () => ({ ...f.service, files: [], async start_home() {} }),
-    initialize_database: async (_app, path) => writeFileSync(path, 'new database'),
+    initialize_database: async (_app, path) => {
+      writeFileSync(path, 'new database');
+      begin_home_setup(path);
+    },
     healthy: async () => true,
     prepare_machine: async (_app, runtime) => mkdirSync(runtime),
   };

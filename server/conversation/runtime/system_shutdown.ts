@@ -107,8 +107,7 @@ function begin_shutdown(
     cancel_no_turn_fallback(state);
     state.backend_events.length = 0;
     state.backend_event_pump = null;
-    state.late_steer_generation += 1;
-    state.late_steers.clear();
+    state.unread_answers.clear();
     for (const barrier of state.steer_settlements) barrier.resolve();
     state.steer_settlements.clear();
     state.phase_settled.resolve();

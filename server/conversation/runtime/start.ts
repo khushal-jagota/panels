@@ -49,18 +49,15 @@ export function admit_messages(
   return starts.begin_queued(identities);
 }
 
-/** A held message knows since when it waits. */
 function waited_for_machine(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   message: Message,
 ): boolean {
-  const held_at = message.held_prompt_id ? message.snapshot_sent_at_unix_milliseconds : 0;
-  if (!held_at) return false;
   return host.options.store.start_admission_database.read((sql) =>
     machine_was_away_since(
       sql,
-      held_at,
+      message.accepted_at_unix_milliseconds,
       conversation_machine_id(sql, state.record.conversation_id) ?? HOME_MACHINE_ID,
     ),
   );
@@ -117,7 +114,7 @@ export async function start_conversation(
     // The record is the first effect, before an in-memory identity can exist.
     const record = host.options.store.create_conversation(resolved, request.machine_id);
     if (!host.conversations.has(record.conversation_id)) {
-      host.conversations.set(record.conversation_id, new ConversationState(record));
+      host.conversations.set(record.conversation_id, host.new_state(record));
     }
   });
 }

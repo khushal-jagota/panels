@@ -5,6 +5,7 @@ import type { ApplicationSchemaSeed } from '../core/database/contracts.ts';
 import { issue_home_machine_credential } from '../machines/executor_credentials.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
 import { join } from 'node:path';
+import { begin_home_setup } from '../home_setup/data.ts';
 import { bootstrap_application } from '../environments/bootstrap.ts';
 import { timezone } from '../measures/logic/dates.ts';
 
@@ -44,6 +45,7 @@ try {
         { flag: 'wx', mode: 0o600 },
       );
     }
+    begin_home_setup(path);
     checkpointDatabase(database, 'TRUNCATE');
   } finally {
     database.close();

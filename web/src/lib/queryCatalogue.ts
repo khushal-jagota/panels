@@ -212,6 +212,11 @@ export const queries = {
       ["notification-settings"],
       "/api/notifications/settings"
     ),
+  /** Only a new home answers with a step. An older home has no such address, and so no setup. */
+  homeSetup: () => queryOptions({
+    queryKey: ["home-setup"], queryFn: () => fetchJson<import("../../../server/home_setup/contracts").HomeSetup>("/api/home-setup"),
+    staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
+  }),
   dangerousMode: () =>
     jsonQuery<{ enabled: boolean; changed_at: number | null }>(["dangerous-mode"], "/api/dangerous-mode")
 };

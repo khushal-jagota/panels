@@ -174,7 +174,7 @@ test('setup or sharing on this Mac holds every restart until it ends', async () 
     assert.equal(await harness.floor(2), false);
     assert.equal(harness.prompts.length, 0, 'no prompt offers a restart');
     harness.activate();
-    await assert.rejects(harness.updater.installForUpdate(), /Setup is still running on this Mac/);
+    await assert.rejects(harness.updater.installForUpdate(), /Setup is still running/);
     assert.deepEqual(harness.requests, []);
     assert.equal(harness.restarts(), 0);
     harness.setUp(false);

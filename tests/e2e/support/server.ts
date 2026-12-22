@@ -4,6 +4,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSyn
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { finish_home_setup } from '../../../server/home_setup/data.ts';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 export const FAKE_NOW = '2026-07-04T12:00:00';
@@ -141,6 +142,8 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
   );
   if (created.status !== 0)
     throw new Error(`database_main.ts failed (${created.status}): ${created.stderr}`);
+  // Each test starts in the open app. A home that trusts Tailscale refuses the request that ends the setup.
+  finish_home_setup(dbPath);
 
   const socketDirectory = mkdtempSync(join(tmpdir(), 'ps-'));
   const listener = await loopbackListener();

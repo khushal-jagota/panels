@@ -24,6 +24,18 @@ If no extra check applies, use `Release checks: none`.
 A missing, repeated or unknown choice blocks qualification. An edit to the description starts a new run.
 For a manual rehearsal, enter the same list or `none` in the workflow input.
 
+## Withdraw a release
+
+A first install reads `newest.json`, or the file of one commit, from the permanent release `installation-files`. It does not see a pre-release mark on the release itself. Withdraw a release in this order:
+
+1. Read `newest.json`. If its `source_run.source_sha` is the commit of the bad release, delete the file: `gh release delete-asset installation-files newest.json`.
+2. Delete the file of that commit: `gh release delete-asset installation-files <commit>.json`.
+3. Delete the bad release and its tag: `gh release delete <tag> --cleanup-tag`. A second run of one build makes a second release, so do this for each `server-<commit>-*` release.
+
+First installs then use the release list, which gives the newest good release. The next release writes `newest.json` again. Do not run the job `installation-files` of the withdrawn release again. Never delete `installation-files` itself, never remove its pre-release mark, and never make it the latest release.
+
+If that job fails, the release is public and stands. First installs can still get the release before it. Run the failed job again.
+
 ## Rehearsal scripts
 
 These scripts rehearse a release on a private copy of live. The release prep Worker type (`panels-worker-release-prep`) uses them. Several hold paths and names from the VPS or from one rehearsal, so read a script before you run it.

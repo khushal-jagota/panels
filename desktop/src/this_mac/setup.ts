@@ -15,7 +15,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
-import { findMacHomeRelease, MAX_ARCHIVE_BYTES, MAX_UNPACKED_BYTES, REPOSITORY_API, type MacHomeRelease } from './release';
+import { findMacHomeRelease, macHomeReleaseAtFixedAddress, MAX_ARCHIVE_BYTES, MAX_UNPACKED_BYTES, NEWEST_RELEASE_FILE, REPOSITORY_API, type MacHomeRelease } from './release';
 
 const DEFAULT_ROOT = join(homedir(), 'Library/Application Support/PanelsHome');
 const DEFAULT_SERVICE = 'com.panels.home';
@@ -26,6 +26,9 @@ const UNFINISHED_FILE = 'installation-unfinished.json';
 const MAX_REDIRECTS = 5;
 /** macOS 15 is Darwin 24, the oldest system the home release supports. */
 const MINIMUM_DARWIN_MAJOR = 24;
+const OFFLINE_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN']);
+/** The installer's first line after its last step. The lines from there on are for a terminal. */
+const INSTALLED_LINE = 'Installed Regular Staff at ';
 const LOGIN_SHELL_SECONDS = 10;
 /** macOS holds a Unix socket path in 104 bytes, its end byte included. */
 const SOCKET_PATH_BYTES = 104;
@@ -39,6 +42,16 @@ export function installFolderPathTooLong(root: string): string | null {
   const socket = join(root, 'data/executor-link/server.sock');
   if (Buffer.byteLength(socket) < SOCKET_PATH_BYTES) return null;
   return `The install folder's path is too long for macOS: ${root}. Regular Staff needs a shorter path, such as a macOS account with a shorter name.`;
+}
+
+/** GitHub gave no answer or refused. It did not give wrong content. */
+class NotGiven extends Error {}
+
+async function orNull<T>(answer: Promise<T>): Promise<T | null> {
+  try { return await answer; } catch (error) {
+    if (error instanceof NotGiven) return null;
+    throw error;
+  }
 }
 
 export interface ThisMacSetupHost {
@@ -123,7 +136,7 @@ export class ThisMacSetup {
         throw new Error('Regular Staff needs macOS 15 or newer on this Mac.');
       // Two machine codes in one account would both claim the agents' account skill links.
       if (!target.test && present(JOINED_MACHINE_ROOT))
-        throw new Error('This Mac already does work for another Regular Staff home. One macOS account can serve one home. Use another macOS account for this one.');
+        throw new Error('This Mac already does work for another Regular Staff home. Use another macOS account for this one.');
       const unfinished = holdsUnfinishedSetup(target.root);
       if (unfinished && installerRuns(target.root))
         throw new Error('The last setup is still running. Wait for it to finish, then try again.');
@@ -132,7 +145,7 @@ export class ThisMacSetup {
         throw new Error('The last setup did not finish. Try again to remove what it left and start again.');
       }
       if (present(target.root) && !unfinished)
-        throw new Error(`Regular Staff is already installed at ${target.root}, but it does not answer at ${address}.`);
+        throw new Error('Regular Staff is already installed on this Mac, but it does not answer.');
       // The installer resolves the folder's parent, so measure the path it will use.
       const folder = await realpath(dirname(target.root)).then((parent) => join(parent, basename(target.root)), () => target.root);
       const tooLong = installFolderPathTooLong(folder);
@@ -145,11 +158,17 @@ export class ThisMacSetup {
           ? `This Mac already has a panels command, and it stays. This home's own command is ${join(target.root, 'app/bin/panels')}.`
           : null,
       });
-      const release = await findMacHomeRelease((path, accept) => this.readJson(path, signal, accept));
+      // The fixed address first. The list, with all its checks, when GitHub gives nothing there.
+      let release = macHomeReleaseAtFixedAddress(await orNull(this.readText(NEWEST_RELEASE_FILE, signal)));
+      let response = release && await orNull(this.get(release.address, 'application/octet-stream', signal));
+      if (!release || !response) {
+        release = await findMacHomeRelease((path, accept) => this.readJson(path, signal, accept));
+        response = await this.get(release.address, 'application/octet-stream', signal);
+      }
       // Node resolves its entry module. Keep the path in its resolved form, as the script does.
       work = await realpath(await mkdtemp(join(tmpdir(), 'panels-this-mac-')));
       const zip = join(work, 'mac-home.zip');
-      await this.download(release, zip, signal);
+      await this.download(release, response, zip, signal);
       this.set({ step: 'unpack' });
       const archive = await this.unpackArchive(zip, join(work, 'runtime.tar.gz'), signal);
       await checkDigest(archive, release.archiveSha256, signal);
@@ -182,20 +201,23 @@ export class ThisMacSetup {
     }
   }
 
-  /** GitHub's public API, with every redirect kept on HTTPS. */
+  /** One public GitHub address, with every redirect kept on HTTPS. */
   private async get(url: string, accept: string, signal: AbortSignal): Promise<Response> {
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
       const response = await this.host.fetch(url, {
         headers: { Accept: accept, 'User-Agent': 'panels-install' },
         redirect: 'manual',
         signal,
+      }).catch((error: unknown) => {
+        signal.throwIfAborted();
+        throw new NotGiven(error instanceof Error ? error.message : String(error), { cause: error });
       });
       const location = response.headers.get('location');
       if (response.status < 300 || response.status >= 400 || !location) {
         // GitHub answers 403 or 429 when one internet address asks too often in an hour.
         if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0'))
-          throw new Error('GitHub stopped the download, because this network asked too often. Try again in an hour.');
-        if (!response.ok) throw new Error(`GitHub refused the public release request (${response.status}).`);
+          throw new NotGiven('GitHub stopped the download, because this network asked too often. Try again in an hour.');
+        if (!response.ok) throw new NotGiven(`GitHub refused the public release request (${response.status}).`);
         return response;
       }
       url = new URL(location, url).href;
@@ -208,8 +230,15 @@ export class ThisMacSetup {
     return (await this.get(`${REPOSITORY_API}/${path}`, accept, signal)).json();
   }
 
-  private async download(release: MacHomeRelease, destination: string, signal: AbortSignal): Promise<void> {
-    const response = await this.get(`${REPOSITORY_API}/releases/assets/${release.assetId}`, 'application/octet-stream', signal);
+  private async readText(address: string, signal: AbortSignal): Promise<string> {
+    const response = await this.get(address, 'application/octet-stream', signal);
+    return response.text().catch((error: unknown) => {
+      signal.throwIfAborted();
+      throw new NotGiven('GitHub did not send the whole file.', { cause: error });
+    });
+  }
+
+  private async download(release: MacHomeRelease, response: Response, destination: string, signal: AbortSignal): Promise<void> {
     if (!response.body) throw new Error('GitHub sent no release download.');
     const length = Number(response.headers.get('content-length'));
     this.set({ size: release.size ?? (length > 0 ? length : null), downloaded: 0 });
@@ -247,11 +276,14 @@ export class ThisMacSetup {
       this.installer = child;
       let errors = '';
       let pending = '';
+      let installed = false;
       child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
         const lines = (pending + chunk).split('\n');
         pending = lines.pop() ?? '';
-        const last = lines.map((line) => line.trim()).filter(Boolean).at(-1);
-        if (last) this.set({ detail: last });
+        for (const line of lines.map((text) => text.trim()).filter(Boolean)) {
+          installed ||= line.startsWith(INSTALLED_LINE);
+          if (!installed) this.set({ detail: line });
+        }
       });
       child.stderr.setEncoding('utf8').on('data', (chunk: string) => { errors = (errors + chunk).slice(-8192); });
       child.on('error', reject);
@@ -384,8 +416,13 @@ function run(command: string, args: string[], signal: AbortSignal): Promise<void
 
 function plainProblem(error: unknown, signal: AbortSignal): string {
   if (signal.aborted) return 'Setup stopped before it finished.';
+  if (error instanceof NotGiven && error.cause !== undefined) return plainProblem(error.cause, signal);
   const message = error instanceof Error ? error.message : String(error);
   if ((error as NodeJS.ErrnoException)?.code === 'ENOSPC' || message === 'ENOSPC' || /no space left/i.test(message))
     return 'This Mac does not have enough free disk space. Free some space, then try again.';
+  if (error instanceof TypeError && /^(fetch failed|terminated)$/.test(message))
+    return OFFLINE_CODES.has((error.cause as NodeJS.ErrnoException | undefined)?.code ?? '')
+      ? 'The download stopped, because this Mac is offline.'
+      : 'The download stopped before its end. Check the internet connection, then try again.';
   return message.replace(/^Home setup refused: /, '');
 }

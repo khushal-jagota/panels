@@ -10,8 +10,7 @@ import {
   finish_recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
-import { save_messages_never_fetched } from './moved_messages.ts';
-import { owner_key, read_work, unfinished_work, write_work_destination } from './data.ts';
+import { read_work, unfinished_work, write_work_destination } from './data.ts';
 import { CHIEF_HOME, read_awaited_home } from './homes_data.ts';
 import type { WorkMoveOwner, WorkMoveProof } from './contracts.ts';
 
@@ -141,8 +140,6 @@ export function leave_removed_machine(
           ]
         : []),
   ];
-  if (work.conversation_id !== null)
-    save_messages_never_fetched(tx, work.conversation_id, owner_key(owner));
   if (owner.kind !== 'chief')
     revoke_agents(tx, { ...owner, conversation_id: work.conversation_id }, now);
   write_work_destination(

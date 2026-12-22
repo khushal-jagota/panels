@@ -10,6 +10,7 @@ import { settle_commands_of_removed_machine } from '../executor/data/mailbox.ts'
 import { read_presence } from '../executor/home_presence_store.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
+import { conversations_with_queues } from '../message_delivery/data/messages.ts';
 import { read_work } from '../work_moves/data.ts';
 import { CHIEF_HOME, read_awaited_home } from '../work_moves/homes_data.ts';
 import { write_new_operation } from '../work_moves/operations.ts';
@@ -232,13 +233,11 @@ export class MachineRemovals {
       )
       .map((row) => row.conversation_id);
     // A message can also wait for a conversation that runs nothing, such as one of a done Ticket.
-    const waiting = tx
-      .all<{ conversation_id: string }>(
-        'SELECT DISTINCT conversation_id FROM conversation_held_prompts',
-      )
-      .map((row) => row.conversation_id)
-      .filter((id) => conversation_machine_id(tx, id) === machine_id);
-    conversations.push(...waiting);
+    conversations.push(
+      ...conversations_with_queues(tx).filter(
+        (id) => conversation_machine_id(tx, id) === machine_id,
+      ),
+    );
     return { conversations, settled: write_removal(tx, machine_id, now_ms()) };
   }
   /** The removal is saved, so a failure here must not stop the start of the work elsewhere. */

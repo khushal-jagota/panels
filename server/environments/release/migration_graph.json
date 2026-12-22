@@ -333,8 +333,11 @@
     "ts_20270204_proposal_messages": [
       "ts_20270203_ticket_known_stages"
     ],
-    "ts_20270207_machine_removal": [
+    "ts_20270205_messages": [
       "ts_20270204_proposal_messages"
+    ],
+    "ts_20270207_machine_removal": [
+      "ts_20270205_messages"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

@@ -7,7 +7,7 @@
   import { fadesWhileMore } from "./fadesWhileMore";
   import { stepsBack } from "./stepBack";
 
-  let { name, title, lead, wide = false, onback, children, buttons }: {
+  let { name, title, lead, wide = false, onback, children, buttons, after }: {
     /** Names the step for tests: `data-step`. */
     name: string;
     title: string;
@@ -18,6 +18,8 @@
     onback?: () => void;
     children?: Snippet;
     buttons?: Snippet;
+    /** Stands under the buttons, for a line that waits and the help for it. */
+    after?: Snippet;
   } = $props();
 
   const office = useOffice();
@@ -54,11 +56,12 @@
 
 <svelte:window onkeydown={enter} />
 
-<section class="step" class:wide bind:this={section} aria-labelledby={heading} data-step={name} in:slide|global={{ leaves: false }} out:slide|global={{ leaves: true }} onoutrostart={() => section.setAttribute("aria-hidden", "true")}>
+<section class="step" class:wide bind:this={section} aria-labelledby={heading} data-step={name} in:slide|global={{ leaves: false }} out:slide|global={{ leaves: true }} onoutrostart={() => section.setAttribute("aria-hidden", "true")} onintrostart={() => section.removeAttribute("aria-hidden")}>
   <h1 id={heading} tabindex="-1" bind:this={h1}>{title}</h1>
   {#if lead}<p class="lead">{#if typeof lead === "string"}{lead}{:else}{@render lead()}{/if}</p>{/if}
   {#if children}<div class="content" use:fadesWhileMore>{@render children()}</div>{/if}
   {#if buttons}<div class="buttons">{@render buttons()}</div>{/if}
+  {#if after}<div class="after">{@render after()}</div>{/if}
 </section>
 
 <style>
@@ -72,6 +75,8 @@
   .content:empty { display: none; }
   .buttons { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: 16px; }
   .lead + .buttons, h1 + .buttons { margin-top: 26px; }
+  .after { flex: 0 1 auto; min-height: 0; margin-top: var(--space-2); overflow: hidden auto; scrollbar-width: none; }
+  .buttons :global(.office-link) { margin: 0 0 0 6px; }
   .buttons :global(.button) { height: 38px; padding: 0 18px; }
   @container (max-height: 780px) {
     h1 { font-size: 32px; }

@@ -13,7 +13,6 @@ import type { Database } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
 import { PromptDeliveryQueued, PromptDeliveryRefused } from '../conversation/contracts.ts';
-import { owners_with_moved_messages, send_moved_messages } from './moved_messages.ts';
 import { leave_removed_machine, pushed_branches } from './removed_machine.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
@@ -40,7 +39,6 @@ import type {
   WorkMoveSource,
 } from './contracts.ts';
 import {
-  owner_key,
   read_work,
   work_agent_key,
   write_work_destination,
@@ -211,9 +209,6 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${work_agent_key(owner)}`,
       async () => {
         const previous = read_movable_work();
-        const has_moved_messages = database.read((sql) =>
-          owners_with_moved_messages(sql).includes(owner_key(owner)),
-        );
         if (previous.machine_id !== machine_id && source_removed) {
           progress('recording');
           const branches = await pushed_branches(database, [owner]);
@@ -279,13 +274,8 @@ export async function move_work(
           });
           stays_on = undefined;
           release_agent();
-        } else if (has_moved_messages && previous.conversation_id !== null) {
-          // An earlier try started this conversation, and not all messages went.
-          await send_moved_messages(database, system, owner_key(owner), previous.conversation_id);
-          return { owner, title, machine_id, moved: true, error: null };
         } else if (
           !left_removed_machine &&
-          !has_moved_messages &&
           // An earlier move recorded this machine, but the files did not arrive. Start again.
           (owner.kind === 'ticket'
             ? database.read((sql) => awaited_ticket_files(sql, owner.id)) === null
@@ -364,9 +354,6 @@ export async function move_work(
               `The work moved, but its new conversation refused the recovery prompt: ${refusal_words(database, created_conversation_id, delivered.fate)}`,
             );
         }
-        const { conversation_id } = database.read((sql) => read_work(sql, owner));
-        if (conversation_id !== null)
-          await send_moved_messages(database, system, owner_key(owner), conversation_id);
         return {
           owner,
           title,

@@ -7,10 +7,11 @@
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
+  import { decisions as decisionOutbox, returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
   import { waitingLine } from "./lib/review/decisionWords";
   import { returnSign } from "./lib/review/returnSign";
   import { reviewSkips } from "./lib/review/skipStore.svelte";
+  import { readMarks } from "./lib/review/readMarks.svelte";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
@@ -18,6 +19,8 @@
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
   import { workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
+  import AddIPhone from "./components/AddIPhone.svelte";
+  import { addIPhone, continueAddIPhone, offerIPhone } from "./lib/iphone/addIPhone.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
@@ -72,7 +75,8 @@
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
   $effect(() => {
     const view = navigation.selectors.effective;
-    if (view?.runtimeCurrent) reviewSkips.sendTo(view.publication.authority.permit.scope);
+    if (!view?.runtimeCurrent) return;
+    for (const outbox of [decisionOutbox, readMarks, reviewSkips]) outbox.sendTo(view.publication.authority.permit.scope);
   });
   const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
   // The server's Review count, less the cards that left with a decision the server does not have yet.
@@ -99,6 +103,13 @@
   // A cover that the page starts with is already on screen: its frame does not fade in again.
   let coverBoot = $state(startedCovered);
   const pausedForPolling = $derived($updatePause.blocked || !!updateSession.progress);
+  const homeSetup = createQuery(() => queries.homeSetup());
+  const setupOpen = $derived(!!homeSetup.data?.unfinished_step);
+  let HomeSetup = $state.raw<typeof import("./components/homeSetup/HomeSetup.svelte").default>();
+  $effect(() => {
+    if (setupOpen) void import("./components/homeSetup/HomeSetup.svelte").then(module => { HomeSetup = module.default; });
+    else if (!homeSetup.isPending) document.documentElement.removeAttribute("data-office-opens");
+  });
   const updates = createQuery(() => {
     // The status follows its revision: the server announces discovery, a new attempt, and an
     // attempt that another client started. While an update runs, or the page is paused, the
@@ -341,6 +352,7 @@
 
   // The keys that work on every page. Pages register their own (lib/keyboard/layer.svelte.ts).
   function toggleOverlay(name: "commands" | "sheet"): void {
+    if (setupOpen) return;
     keyboardOverlay.open = keyboardOverlay.open === name ? null : name;
   }
   onMount(() => {
@@ -358,6 +370,7 @@
     return () => { for (const stop of stops) stop(); };
   });
 
+  onMount(() => { void continueAddIPhone(); void offerIPhone(); });
   onMount(() => {
     const stopHandoff = startUpdateHandoff();
     const bridge = desktopBridge();
@@ -367,8 +380,7 @@
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
     }
-    const stopDecisions = startDecisionSending();
-    const stopSkips = reviewSkips.start();
+    const stopOutbox = [startDecisionSending(), readMarks.start(), reviewSkips.start()];
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;
@@ -406,8 +418,7 @@
     return () => {
       window.clearInterval(macOfferTimer);
       stopHandoff();
-      stopDecisions();
-      stopSkips();
+      for (const stop of stopOutbox) stop();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("hashchange", onHash);
       stopChangeStream();
@@ -418,7 +429,7 @@
 
 <svelte:window onpointerdown={onWindowPointerDown} onkeydown={onWindowKeydown} onfocusin={onWindowFocusIn} />
 
-<div class="shell" inert={shellBlocked} aria-busy={shellBlocked}>
+<div class="shell" inert={shellBlocked || setupOpen} aria-busy={shellBlocked}>
   <main class="shell-content">
     <BoardRoute address={workspaceRouteAddress} place={route.hash} externalPane={route.name === "workspace" ? undefined : destinationPane} {railStatus}
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
@@ -446,8 +457,10 @@
   </nav>
 </div>
 
+{#if setupOpen && HomeSetup}<HomeSetup />{/if}
 <UpdatePause covered={!!cover || coverOnScreen} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
+{#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
 <UpdateConfirm bind:this={confirmDialog} onconfirm={(status) => { if (status) void runUpdate(confirmAction, status); }} />
 <UpdateCover view={cover} boot={coverBoot} error={updateError} onretry={() => void runUpdate("retry")} oncontinue={continueAfterFailure}
   onhidden={() => { if (!cover) { coverOnScreen = false; coverBoot = false; } }} />

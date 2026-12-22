@@ -13,9 +13,6 @@ import { CHIEF_HOME, read_awaited_home, write_awaited_home } from './homes_data.
 import type { AwaitedHome } from './homes_data.ts';
 import type { WorkMoveOwner, WorkMoveProof, WorkMoveStatus } from './contracts.ts';
 
-export function owner_key(owner: WorkMoveOwner): string {
-  return owner.kind === 'chief' ? 'chief' : `${owner.kind}:${owner.id}`;
-}
 export function work_agent_key(owner: WorkMoveOwner): string {
   return owner.kind === 'chief'
     ? CHIEF_SETTINGS_KEY

@@ -106,6 +106,7 @@ export function setup(
     core.send('core', text_message_content(text), {
       sender_label: 'Owner',
       sender_message_id: identity,
+      mode: 'queue',
     });
   return {
     core,

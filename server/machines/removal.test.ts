@@ -62,12 +62,7 @@ import { read_work, write_work_destination } from '../work_moves/data.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
 import { read_awaited_home, write_awaited_home } from '../work_moves/homes_data.ts';
 import { move_work } from '../work_moves/service.ts';
-import {
-  interrupt_operations,
-  read_active_operations,
-  resume_moved_messages,
-  run_operation,
-} from '../work_moves/operations.ts';
+import { read_active_operations, run_operation } from '../work_moves/operations.ts';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -139,7 +134,6 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   const s = setup();
   const { database, system, machine_id } = s;
   s.lease(0);
-  const database_resumes = () => resume_moved_messages(database);
   const ticket = create(database);
   const agents = { waits: manager(database, 'Billing'), lost: manager(database, 'Website') };
   const list = { sha256: 'a'.repeat(64), byte_count: 1 };
@@ -213,21 +207,7 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
         ],
       );
   });
-  // A person wrote three messages. The machine took only the second one.
   database.write((tx) => {
-    for (const [text, state, command] of [
-      ['One', 'dispatching', 'waiting'],
-      ['Two', 'dispatching', 'delivered'],
-      ['Three', 'held', null],
-    ] as const) {
-      const payload = { text, sender: OWNER, sender_label: 'x', system_generated: false };
-      tx.run(
-        "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}',?,?,?)",
-        [text, ticket.id, old, JSON.stringify(payload), state, text],
-      );
-      if (command)
-        tx.run('INSERT INTO recipient_delivery_commands VALUES(?,?,?)', [command, text, text]);
-    }
     tx.run(
       "INSERT INTO manager_schedules(id,actor_kind,actor_id,name,timing,ticket,next_at) VALUES('s','chief','chief','Water','{}',?,1)",
       [JSON.stringify({ input: { machine_id }, machine: 'Studio Mac' })],
@@ -285,29 +265,17 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     expect(sql.get('SELECT stop_state FROM machine_runs')).toEqual({ stop_state: 'closed' });
     expect(sql.get('SELECT 1 FROM agent_launch_tokens')).toBeUndefined();
   });
-  // The server stops before the work starts. The next start sends each message one time, in order.
-  interrupt_operations({ database });
-  const services = { ...s, now: () => now, principal: OWNER };
-  for (const resumed of database_resumes()) await run_operation(services, resumed);
-  // It stopped again between a send and its record.
-  database.write((tx) => {
-    const sent_to = read(database, ticket.id).conversation_id!;
-    tx.run(
-      "INSERT INTO moved_messages(owner_key,message_id,sender_label,text,sent_to) VALUES(?,'sent','x','One',?)",
-      [`ticket:${ticket.id}`, sent_to],
-    );
-    tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','delivered','a')",
-      [`${sent_to}:sent`, ticket.id, sent_to],
-    );
-  });
-  for (const resumed of database_resumes()) await run_operation(services, resumed);
-  expect(database_resumes()).toEqual([]);
+  await run_operation(
+    { ...s, now: () => now, principal: OWNER, left_removed_machine: true },
+    operation!,
+  );
   const fresh = read(database, ticket.id).conversation_id!;
-  system.complete_running_turn(fresh);
-  const said = system.observations(fresh).map(({ text }) => text);
-  expect(said.join('\n')).toContain('This is a fresh conversation');
-  expect(said.filter((text) => /^(?:One|Two|Three)$/.test(text ?? ''))).toEqual(['One', 'Three']);
+  expect(
+    system
+      .observations(fresh)
+      .map(({ text }) => text)
+      .join(),
+  ).toContain('This is a fresh conversation');
   expect(database.read(read_active_operations)).toEqual([]);
 
   // The machine comes back, with one commit that it never pushed.
