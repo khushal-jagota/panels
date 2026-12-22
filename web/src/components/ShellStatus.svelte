@@ -301,7 +301,7 @@
   /* The felt room: words on its empty wall, by day or, for a problem, by night. The scene has its
      own light, so its colours are the same in both themes. */
   [data-picture="cant-reach"] { --wall: var(--sidebar-card-night-wall); --ink: var(--sidebar-card-light-ink); --soft-ink: var(--sidebar-card-night-soft-ink); }
-  [data-kind="problem"] { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
+  [data-kind="problem"]:not([data-phase="done"]) { --action: var(--final-square-5); --action-ink: var(--sidebar-card-problem-action-ink); }
   [data-size="slim"] { --ink: var(--tone-strong); }
   /* The app's one focus ring reads these. The slot clips anything outside the card, so the ring
      stands inside it, in the card's own ink. */
