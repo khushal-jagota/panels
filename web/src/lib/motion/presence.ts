@@ -27,6 +27,7 @@ export function untilMoved(node: Element, { duration, finished }: { duration: nu
   if (duration === 0) return { duration };
   // Svelte can start that clock after a very short move has ended, so the next two frames look again.
   const endClock = (frames: number) => {
+    if (!node.isConnected) return;
     for (const animation of node.getAnimations()) {
       if ((animation.effect as KeyframeEffect).getKeyframes().length === 0) animation.finish();
     }
