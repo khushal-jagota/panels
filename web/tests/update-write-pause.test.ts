@@ -153,11 +153,12 @@ it("keeps the progress-upload transport behind the same admission and explicit-r
     ['{"detail":"The disk is full."}', "The disk is full."],
     ['{"error":{"code":"not_found","message":"No such Ticket."}}', "No such Ticket."],
     ["Internal Server Error", "Internal Server Error"],
+    ["word ".repeat(200), `${"word ".repeat(40).trim()}…`],
     ["<html>Bad gateway</html>", "File upload failed."],
     ['{"detail":[{"msg":"Input should be a valid dictionary"}]}', "File upload failed."]
   ]) {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 500 })));
-    await expect(attachmentUploadAdapter.status("upload")).rejects.toThrow(words);
+    await expect(attachmentUploadAdapter.status("upload")).rejects.toThrow(new Error(words));
   }
 });
 

@@ -49,7 +49,11 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 async function transact(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest): Promise<unknown> {
-  const transaction = (await openDatabase()).transaction(STORE, mode);
+  const opened = await openDatabase();
+  let transaction: IDBTransaction;
+  // The browser can close an open database. The next use opens it again.
+  try { transaction = opened.transaction(STORE, mode); }
+  catch (error) { database = null; throw error; }
   const completed = new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted"));

@@ -41,7 +41,7 @@ export function sentMessageLedgerFor(owner: SendOwner): SentMessageLedger {
 }
 
 /** The words for a limit a message passes. */
-export const NOT_SAVED_NOTE = "The file could not be saved in this browser. It was returned to the composer.";
+export const NOT_SAVED_NOTE = "The file could not be saved in this browser.";
 /** How long the ledger waits before each new try of a dropped upload. Once these are used up,
  *  the message steps out of the line. */
 export const UPLOAD_RETRY_WAITS_MILLISECONDS = [2_000, 5_000, 10_000, 20_000] as const;
@@ -412,7 +412,12 @@ export class SentMessageLedger {
     const wait = Math.min(ASK_FIRST_WAIT_MILLISECONDS * 2 ** this.#asks, ASK_LONGEST_WAIT_MILLISECONDS);
     this.#nextAsk = setTimeout(() => {
       this.#asks++;
-      void this.check(unknown()).finally(() => { this.#nextAsk = undefined; this.#scheduleAsk(); });
+      void this.check(unknown()).finally(() => {
+        // Another message can have started its own wait while home was asked.
+        clearTimeout(this.#nextAsk);
+        this.#nextAsk = undefined;
+        this.#scheduleAsk();
+      });
     }, wait);
   }
 

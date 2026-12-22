@@ -12,7 +12,7 @@ import {
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
-import { refuseDatabase, tabStorage } from "./support/tabStorage";
+import { closeDatabases, refuseDatabase, tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveDraftPieces, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
@@ -178,7 +178,7 @@ describe('the ledger', () => {
       const posted: string[] = [];
       ledger.useTransport(async body => { posted.push(body.sender_message_id!); return { fate: 'accepted', conversation_id: 'c' }; });
       const withFile = message({ kind: 'waiting' }, { content: [{ piece: 'file', data: 'AAAA', media_type: 'text/plain', file_name: 'a.txt' }] });
-      expect(await ledger.add(withFile)).toBe('The file could not be saved in this browser. It was returned to the composer.');
+      expect(await ledger.add(withFile)).toBe('The file could not be saved in this browser.');
       await ledger.pump();
       expect(posted).toEqual([]);
       expect(ledger.messages).toEqual([]);
@@ -294,6 +294,10 @@ describe('the ledger', () => {
     const store = () => import('../src/lib/conversation/sentMessages/store');
     const file = { piece: 'file' as const, data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'notes.txt' };
     expect(await (await store()).saveSentMessages('early', [message({ kind: 'waiting' }, { content: [file] })])).toBe(true);
+    // The browser can also close the store while the page has it open. One use fails, not each.
+    closeDatabases();
+    await expect((await store()).recallSentMessages('early')).rejects.toThrow('could not be read');
+    expect(await (await store()).recallSentMessages('early')).toHaveLength(1);
     vi.resetModules();
     const { NOT_READ_NOTE, SentMessageLedger } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
     const allow = refuseDatabase();

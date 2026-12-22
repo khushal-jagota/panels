@@ -316,8 +316,8 @@ it("restores File bytes after screen replacement and resumes only proven refused
   owner.dispose();
 });
 
-// An update replaces the page, so a file whose only bytes are here must be saved first. An old
-// failure, a finished upload or a removed file has nothing left to lose.
+// An update replaces the page, so a file whose only bytes are here must be saved first. A saved
+// file, a finished upload or a removed file has nothing left to lose.
 it("holds an update only while a file still needs a save that fails", async () => {
   vi.resetModules();
   const { AttachmentTransfers } = await import("../src/lib/conversation/attachmentUploads/uploads");
@@ -326,12 +326,14 @@ it("holds an update only while a file still needs a save that fails", async () =
   const transfers = new AttachmentTransfers({ reserve: vi.fn(async () => status()), transfer: vi.fn(async () => status()),
     status: vi.fn(), copy: vi.fn(), cancel: vi.fn(async () => undefined) }, () => undefined);
   let allow = refuseDatabase();
-  const uploaded = transfers.create(new File(["one"], "one.txt"), 1, destination);
-  const removed = transfers.create(new File(["two"], "two.txt"), 2, destination);
+  transfers.create(new File(["one"], "saved.txt"), 1, destination);
   await expect(prepareAttachmentUpdateHandoff()).rejects.toThrow("refused");
   allow();
   await expect(prepareAttachmentUpdateHandoff()).resolves.toBeUndefined();
   allow = refuseDatabase();
+  await expect(prepareAttachmentUpdateHandoff()).resolves.toBeUndefined();
+  const uploaded = transfers.create(new File(["two"], "uploaded.txt"), 2, destination);
+  const removed = transfers.create(new File(["three"], "removed.txt"), 3, destination);
   await transfers.start(uploaded);
   expect(uploaded.phase).toBe("ready");
   await expect(prepareAttachmentUpdateHandoff()).rejects.toThrow("refused");

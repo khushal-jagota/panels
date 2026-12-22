@@ -72,6 +72,7 @@ export class ReviewReplyComposer {
   #attachmentWrite = Promise.resolve(true);
   /** The saved draft could not be read yet, so nothing may replace it. */
   #savedDraftUnread = false;
+  #notReturned = $state.raw<readonly string[]>([]);
   #nextAttachmentId = 0;
   ready = $state(false);
   intakeBusy = $state(false);
@@ -98,11 +99,16 @@ export class ReviewReplyComposer {
   get replies(): SentMessage[] {
     return this.#ledger.messages.filter(message => message.sentFrom === this.#key && !homeHasIt(message));
   }
-  /** The destination's messages still in this tab that another screen sent: waiting in the one
-   *  line, or stepped out of it. Review shows them, so the line reads the same here. */
-  get lineFromElsewhere(): SentMessage[] {
-    return this.#ledger.messages.filter(message => !message.fromServer && message.sentFrom !== this.#key
-      && (message.fate.kind === 'waiting' || (message.fate.kind === 'refused' && message.fate.local === true)));
+  /** The messages that Review shows above the box: this composer's replies that could not come
+   *  back into it, and those another screen sent that still wait in the destination's one line
+   *  or stepped out of it. */
+  get messagesAboveTheBox(): SentMessage[] {
+    return this.#ledger.messages.filter(message => !message.fromServer && (message.sentFrom === this.#key ? this.couldNotReturn(message) && !homeHasIt(message)
+      : message.fate.kind === 'waiting' || (message.fate.kind === 'refused' && message.fate.local === true)));
+  }
+  /** The box could not be saved with this reply in it, so the reply stays out until Edit. */
+  couldNotReturn(reply: SentMessage): boolean {
+    return this.#notReturned.includes(reply.messageId);
   }
   /** Try Again on a message that stepped out of the line. A file that has to be attached again
    *  brings it into this box instead. */
@@ -298,28 +304,35 @@ export class ReviewReplyComposer {
   }
 
   #saveAttachments(): Promise<boolean> {
-    let content = this.#attachments();
     this.#attachmentWrite = this.#attachmentWrite.then(async () => {
       if (this.#savedDraftUnread) {
         const kept = await readReviewDraft(this.#options.attachmentDraftId);
         this.#savedDraftUnread = false;
-        this.#restoreAttachments([...kept, ...this.#attachments()]);
-        content = this.#attachments();
+        this.#restoreAttachments(kept, true);
       }
-      const saved = await saveReviewDraft(this.#options.attachmentDraftId, content);
+      // What the box holds now, so a change made before the restore does not leave a file out.
+      const saved = await saveReviewDraft(this.#options.attachmentDraftId, this.#attachments());
       if (!saved) this.error = new Error('The attachments could not be saved in this browser.');
       return saved;
     }).catch(problem => { this.error = problem; return false; });
     return this.#attachmentWrite;
   }
 
-  #restoreAttachments(pieces: SentMessagePiece[]) {
-    const images = restoredPendingImages(pieces, this.#nextAttachmentId);
+  /** Bring saved attachments into the box, before those already there or in their place. */
+  #restoreAttachments(pieces: SentMessagePiece[], keepThoseThere = false) {
+    const images = restoredPendingImages(pieces, this.#freeAttachmentId());
     const files = restoredPendingFiles(pieces, images.nextId);
     this.#nextAttachmentId = files.nextId;
-    releasePendingImages(this.#images);
-    this.#images = images.images;
-    this.#files = files.files;
+    if (!keepThoseThere) {
+      releasePendingImages(this.#images);
+      this.#images = this.#files = [];
+    }
+    this.#images = [...images.images, ...this.#images];
+    this.#files = [...files.files, ...this.#files];
+  }
+
+  #freeAttachmentId(): number {
+    return Math.max(this.#nextAttachmentId, ...[...this.#images, ...this.#files].map(file => file.id + 1));
   }
 
   async #restore(signal: AbortSignal): Promise<void> {
@@ -485,20 +498,22 @@ export class ReviewReplyComposer {
     }
   }
 
-  /** Put a reply that came back into the box, after anything already written there. */
+  /** Put a reply that came back into the box, before anything already written there. If the box
+   *  cannot be saved with it, the box is as it was and the reply stays above it. */
   async edit(reply: SentMessage): Promise<boolean> {
     const pausedInLine = reply.fate.kind === 'waiting' && !!reply.fate.paused;
     if (this.submitting || this.intakeBusy || (!pausedInLine && !['refused', 'no_answer', 'uncertain'].includes(reply.fate.kind))) return false;
-    const nextId = Math.max(this.#nextAttachmentId, ...[...this.#images, ...this.#files].map(file => file.id + 1));
     const pieces = reply.content as SentMessagePiece[];
-    const restoredImages = restoredPendingImages(pieces, nextId);
+    const restoredImages = restoredPendingImages(pieces, this.#freeAttachmentId());
     const restoredFiles = restoredPendingFiles(pieces, restoredImages.nextId);
     const images = [...this.images, ...restoredImages.images];
     const files = [...this.files, ...restoredFiles.files];
     this.#editing = true;
     this.error = null;
     try {
-      this.text = [messageContentText(pieces), this.text].filter(Boolean).join('\n\n');
+      const textBefore = this.text;
+      const returnedText = [messageContentText(pieces), textBefore].filter(Boolean).join('\n\n');
+      this.text = returnedText;
       this.#images = images;
       this.#files = files;
       this.#nextAttachmentId = restoredFiles.nextId;
@@ -508,11 +523,21 @@ export class ReviewReplyComposer {
       const firstId = Math.max(0, ...this.uploads.map(item => item.id)) + 1;
       const transfers = messageUploads(reply);
       transfers.forEach((upload, index) => { upload.id = firstId + index; });
+      const uploadsBefore = this.uploads;
       const uploads = transfers.length
-        ? [...this.uploads, ...transfers]
-        : restoredPendingUploads(pieces, attemptDestination, this.uploads);
+        ? [...uploadsBefore, ...transfers]
+        : restoredPendingUploads(pieces, attemptDestination, uploadsBefore);
       this.#setUploads(uploads);
-      if (!await this.#saveAttachments()) return false;
+      if (!await this.#saveAttachments()) {
+        const returned = new Set<unknown>([...restoredImages.images, ...restoredFiles.files, ...uploads.filter(upload => !uploadsBefore.includes(upload))]);
+        // What was written or attached meanwhile stays.
+        if (this.text.startsWith(returnedText)) this.text = textBefore + this.text.slice(returnedText.length);
+        this.#images = this.#images.filter(image => !returned.has(image));
+        this.#files = this.#files.filter(file => !returned.has(file));
+        this.#setUploads(this.uploads.filter(upload => !returned.has(upload)));
+        if (reply.sentFrom === this.#key && !this.couldNotReturn(reply)) this.#notReturned = [...this.#notReturned, reply.messageId];
+        return false;
+      }
       await this.#ledger.apply({ kind: 'remove', messageId: reply.messageId });
       for (const upload of messageUploads(reply)) if (upload.phase !== 'ready' && upload.file) void this.#transfers.start(upload);
       return true;

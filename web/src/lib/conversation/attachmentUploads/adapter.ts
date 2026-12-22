@@ -9,10 +9,13 @@ async function responseBody(response: Response): Promise<AttachmentUploadStatus>
   if (response.ok) return JSON.parse(raw) as AttachmentUploadStatus;
   throw new Error(refusalSentence(raw) ?? plainWords(raw) ?? "File upload failed.");
 }
+/** The most characters of a plain answer that a file's note shows. */
+const PLAIN_WORDS_LIMIT = 200;
 /** An answer in plain text. A web page is from a proxy, and unread JSON is not a sentence. */
 function plainWords(raw: string): string | null {
   const words = raw.trim();
-  return words === "" || /^[<{["]/.test(words) ? null : words;
+  if (words === "" || /^[<{["]/.test(words)) return null;
+  return words.length > PLAIN_WORDS_LIMIT ? `${words.slice(0, PLAIN_WORDS_LIMIT).trimEnd()}…` : words;
 }
 export const attachmentUploadAdapter: AttachmentUploadAdapter = {
   reserve: async (destination, file, signal) => clientFetch(ROOT, {
