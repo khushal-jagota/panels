@@ -1,3 +1,5 @@
+import { routes as schedules } from './schedules/routes.ts';
+import { schedule_clock } from './schedules/clock.ts';
 import { observe_move_delivery } from './work_moves/delivery_events.ts';
 import { Runtime as SourceRuntime } from './measure_sources/runtime/supervisor.ts';
 import { observe_shutdown } from './conversation/shutdown.ts';
@@ -32,6 +34,7 @@ import { PromptDispatchDecision } from './conversation/contracts.ts';
 import type { OwnedAreaContext } from './core/authority/register.ts';
 import { routes as managers } from './managers/routes.ts';
 import { routes as machines } from './machines/routes.ts';
+import { routes as devices } from './devices/routes.ts';
 import { routes as workMoves } from './work_moves/routes.ts';
 import { routes as messageDelivery } from './message_delivery/routes.ts';
 import { configure_manager_resources } from './managers/resource_versions.ts';
@@ -40,11 +43,6 @@ import { routes as dangerous_mode } from './dangerous_mode/routes.ts';
 import { initialize_notifications } from './notifications/data.ts';
 import { close_orphaned_home_worker_setups } from './tickets/core/worker_setups.ts';
 import { record_ticket_integrity } from './tickets/core/integrity.ts';
-import {
-  conversation_attention_snapshot,
-  advance_conversation_attention,
-  capture_conversation_attention,
-} from './notifications/attention.ts';
 import type { Clock } from './core/clock.ts';
 import type { ConversationViewRuntime } from './conversation/views/routes.ts';
 import { conversation_routes } from './tickets/conversation_routes.ts';
@@ -103,17 +101,6 @@ export function createAreasRuntime(
           is_manager_notice: is_notice_submission(sender_message_id),
           suppression_reason: pre_dispatch_validate(tx, sender_message_id, now),
         }),
-      prepare_attention(tx, conversation_id) {
-        const snapshot = conversation_attention_snapshot(tx, conversation_id);
-        if (snapshot === null) return null;
-        return (source, change) => {
-          const attention = advance_conversation_attention(source, snapshot, change.written, {
-            owner_read_through_sequence: change.owner_read_through_sequence,
-            occurred_at: change.occurred_at,
-          });
-          capture_conversation_attention(source, conversation_id, change.occurred_at, attention);
-        };
-      },
     };
   }
   let ticketStarts: ResourceProvider;
@@ -173,7 +160,6 @@ export function createAreasRuntime(
       database: Database,
       config: Config,
       clock: Clock,
-      beforeRuntime: () => void = () => {},
       open_runs: ReadonlyMap<string, OpenRunTurn> = new Map(),
     ): void {
       database.write((tx) => initialize_notifications(tx, clock.nowUnix()));
@@ -187,7 +173,6 @@ export function createAreasRuntime(
       configure_measure_resources(clock);
       configure_headline_resources(clock);
       configure_page_documents();
-      beforeRuntime();
       // The record owns the sole store, tail, reconciliation, and epoch rotation.
       conversation.initialize(database, config, recordOptions(config, clock), open_runs);
       recordReady = true;
@@ -213,7 +198,9 @@ export function createAreasRuntime(
         { prefix: '', routes: files },
         { prefix: '/api', routes: credentials },
         { prefix: '/api', routes: managers },
+        { prefix: '/api', routes: schedules },
         { prefix: '/api', routes: machines },
+        { prefix: '/api', routes: devices },
         { prefix: '/api', routes: workMoves },
         { prefix: '/api', routes: messageDelivery },
         { prefix: '/api', routes: notifications },
@@ -266,7 +253,7 @@ export function composeAreaLoops(context: OwnedAreaContext, options: AreaLoopOpt
     sources = new SourceScheduleLoop({
       database: context.database,
       clock: context.clock,
-      participants: source_participants(context, new SourceRuntime()),
+      participants: [...source_participants(context, new SourceRuntime()), schedule_clock],
       assert_database_owned: context.assert_database_owned,
       write_admission: context.conversationSystem?.write_admission,
     });

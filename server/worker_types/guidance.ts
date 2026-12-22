@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { frontmatter_bounds } from '../skills/logic.ts';
 import type {
+  StageDefinition,
   StageOwnershipMode,
   WorkflowDefinition,
   GuidanceConversionReport,
@@ -13,10 +14,22 @@ export function stage_owner_label(mode: StageOwnershipMode | null): string {
   if (mode === 'paired') return 'paired (saved mode)';
   return mode ?? 'terminal';
 }
+/** Only these parts go to the Worker through the guide, specialist skill and Ticket reads. */
+export function worker_stage({
+  id,
+  label,
+  gating_field,
+  is_terminal,
+  ownership_mode,
+  instructions,
+}: StageDefinition) {
+  return { id, label, gating_field, is_terminal, ownership_mode, instructions };
+}
+
 export function render_workflow_guide(definition: WorkflowDefinition): string {
   const sections = [`# ${definition.label}`];
   if (definition.guidance) sections.push(definition.guidance);
-  for (const stage of definition.stages) {
+  for (const stage of definition.stages.map(worker_stage)) {
     sections.push(
       `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
     );

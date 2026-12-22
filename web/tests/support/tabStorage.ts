@@ -1,5 +1,4 @@
 import { vi } from "vitest";
-import { resetSentMessageBytesForTest } from "../../src/lib/conversation/sentMessages/store";
 
 export function tabStorage(): Map<string, string> {
   const store = new Map<string, string>();
@@ -24,6 +23,5 @@ export function tabStorage(): Map<string, string> {
     });
     return request;
   }});
-  resetSentMessageBytesForTest();
   return store;
 }

@@ -6,7 +6,7 @@ A new or changed Ticket title can have at most six words, split on spaces. Exist
 
 ## What a Ticket is made of
 
-- **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow.
+- **Its own workflow.** The Ticket holds its ordered stages, result fields, ownership, and guidance. Creation copies a [preset](worker-types.md) or accepts a custom workflow. Both can include review questions.
 - **Stage text.** Each stage before Done has one blank. Filling it, and having that fill settle, moves the Ticket one stage forward. Brief holds the intake: the original ask, its boundaries, and advice that should stay readable beside the later stages.
 - **A Reviewer for each unfinished stage.** None accepts the proposal automatically. The User or the direct supervisor can review it.
 - **An assignment** to Chief or one ordinary Manager. This is who the work sits under.
@@ -37,13 +37,15 @@ Worker files a proposal for the current stage
 
 A proposal waits briefly for a busy database before it changes the record. If that wait expires, the sender receives a retryable refusal. Regular Staff never repeats a proposal commit after an uncertain result.
 
-The creator can submit the initial Brief. After creation, only the Ticket’s own Worker files proposals. The owner, Chief and current Manager can decide them. The proposal resolver is the only writer that makes stage text canonical and moves a stage. Each approval moves one stage.
+After creation, only the Ticket’s Worker files proposals. The User, The Boss and the current Manager can decide them. Only the proposal resolver records approved text and advances stages.
 
-Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. No further review clears all later reviews. On the final stage, acceptance completes the Ticket. Consequences follows the same rule when present.
+Approve advances one stage and keeps the remaining plan. The approval shortcut can choose the next review instead. It sets earlier unfinished stages to None and preserves all choices after the target. On web and desktop, the shortcut lists only stages that can review. If no later stage has a Reviewer, Approve keeps the plan and asks nothing. On iPhone and in the CLI, No further review clears all later reviews. On the final stage, acceptance completes the Ticket. Consequences follows the same rule when present.
 
 Every new workflow starts at Brief. When a Worker creates a Ticket, it must supply a written Brief and request its review. The new Ticket defaults to the same supervisor. A Worker under a Manager can explicitly assign the Ticket to The Boss. The Worker names the User or the new Ticket’s supervisor as Reviewer. The Brief identifies the source Ticket. The source conversation records the new Ticket. Until the Reviewer decides the Brief, even a direct message cannot start the new Worker.
 
 Other creators can leave the Brief blank for the Worker to draft. They can set all Reviewers at creation. At least one stage must require review. The default requests review at every stage. A creation ceiling sets earlier stages to None and applies the same Reviewer from the chosen stage onward.
+
+A Manager or The Boss gets the stage’s review questions with the proposal notice, even after a transfer. They require no answers. User Review omits them.
 
 Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request.
 
@@ -97,7 +99,11 @@ If cleanup cannot establish that the old Worker ended, restart retains the conve
 
 Backlog pauses the next automatic Worker step. After work stops, the machine can clear the [private build cache](environments.md#ticket-scratch). The stage, any parked proposal, the conversation, and the artifacts stay. Approvals still work, and a turn already running keeps running. The owner, Chief and current Manager can still reach a backlogged Ticket. A message from anyone else is refused with its reason, and a sender whose message was already accepted hears that it did not arrive. Resume clears the pause and restores eligibility under the ordinary checks. A Manager's counts by need put deferred children in their own backlog count. Their direct records retain the proposal and conversation facts.
 
-Tickets come from the owner, Chief, or Managers. If a Manager omits the assignment, the Ticket goes to that Manager. If the owner or Chief omits it, the Ticket goes to the Chief. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate.
+Tickets come from the owner, Chief, or Managers. If a Manager omits the assignment, the Ticket goes to that Manager. If the owner or Chief omits it, the Ticket goes to the Chief.
+
+A [Manager schedule](managers.md#schedules) saves the Ticket definition, including the workflow, Reviewer choices and launch settings. Preset changes leave this copy intact. At the due time, Panels creates a fresh Ticket with the same authority and checks as direct creation. The Manager needs no turn. The core decides when the Worker can start.
+
+An open Ticket from the same schedule skips the next run, even in the backlog. A deleted or Done Ticket frees the next run. Changes to a schedule affect future Tickets only.
 
 The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
 
@@ -123,7 +129,7 @@ The Ticket page shows blockers, steps, artifacts and the conversation. The curre
 
 The Artifacts row starts closed on each visit. Its count includes files in folders. A site with an index counts as one file. Open the row to see the files. Select a file to preview it in place. A second preview replaces the first.
 
-The Workspace rail and each Manager page list Tickets by the attention they need. Creation happens from the command line, the API, or by asking Chief or a Manager. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate. The browser has no new-Ticket form. A new Ticket starts from a preset or custom stages, and its stages belong to that Ticket.
+The Workspace rail and each Manager page list Tickets by the attention they need. Creation happens from the command line, the API, or by asking Chief or a Manager. The browser has no new-Ticket form. A new Ticket starts from a preset or custom stages, and its stages belong to that Ticket.
 
 ## Decisions that shape it
 
@@ -141,4 +147,4 @@ The Workspace rail and each Manager page list Tickets by the attention they need
 
 A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.
 
-_Last verified: 2026-12-17._
+_Last verified: 2026-12-22._

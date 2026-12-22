@@ -151,3 +151,50 @@ test('machines share usage by account and keep failures with the account they ch
   // Start, each answer, and the end each tell open screens to read again.
   expect(announced).toBe(4);
 });
+
+// Risk: Usage lists a backend that the owner never used, or blames a machine that answered. The
+// test above has figures for every account, so it proves neither.
+test('a backend without figures shows only when it reports usage and is signed in', () => {
+  const database = fixture();
+  const state = new BackendStateStore(database);
+  const keep = (detail: string, outcome: 'unavailable' | 'unauthenticated' = 'unavailable') =>
+    state.keep_usage_result({ ...failed, outcome, detail }, HOME_MACHINE_ID);
+  const reports = (reports_allowance_usage: boolean) =>
+    state.keep_machine_capabilities(HOME_MACHINE_ID, claude, {
+      can_sign_in: false,
+      reports_allowance_usage,
+    });
+  const accounts = () =>
+    usage_accounts_json(
+      database.read((sql) => read_usage_accounts(sql, null)),
+      ['claude'],
+    ).accounts;
+  const signed_in = card(account.account_label);
+
+  state.keep_vps_model_list(signed_in);
+  keep('This backend does not report allowance.');
+  expect(accounts()).toEqual([]);
+  reports(false);
+  expect(accounts()).toEqual([]);
+
+  reports(true);
+  keep('The machine is unavailable.');
+  expect(accounts()[0]?.failure?.reason).toBe('the machine is unavailable');
+  keep('Claude is not installed.');
+  expect(accounts()[0]?.failure?.reason).toBe('Claude is not installed');
+
+  keep('Sign in.', 'unauthenticated');
+  const signed_out = { ...signed_in.identity!, status: 'unauthenticated' as const };
+  state.keep_vps_model_list({ ...signed_in, identity: { ...signed_out, account_label: null } });
+  expect(accounts()).toEqual([]);
+  state.keep_vps_model_list({ ...signed_in, installed: false, identity: null });
+  expect(accounts()).toEqual([]);
+
+  // Once it had figures, a later sign-out keeps them and says so.
+  state.keep_usage_result(figures(40, '2026-12-01T10:00:00Z'), HOME_MACHINE_ID, account);
+  keep('Sign in.', 'unauthenticated');
+  expect(accounts()[0]).toMatchObject({
+    windows: [{ used_percent: 40 }],
+    failure: { reason: 'not signed in' },
+  });
+});

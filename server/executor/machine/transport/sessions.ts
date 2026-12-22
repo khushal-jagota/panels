@@ -261,7 +261,13 @@ export class HttpSessions {
     });
     let failure_marked = false;
     const note_failure = () => {
-      if (!failure_marked && !this.closed && !session.closing && !request.signal?.aborted) {
+      if (
+        request.loop !== 'failures' &&
+        !failure_marked &&
+        !this.closed &&
+        !session.closing &&
+        !request.signal?.aborted
+      ) {
         failure_marked = true;
         this.options.server_link?.request_failed();
       }
@@ -305,6 +311,8 @@ export class HttpSessions {
       }
     };
     const link = this.options.server_link;
+    if (input.loop === 'failures' && link?.needs_probe())
+      throw new ServerLifecycleError('Waiting for the machine link.');
     const accepted = link?.needs_probe() ? await link.prepare(probe) : link?.current();
     const current = link?.current();
     if (
@@ -320,7 +328,10 @@ export class HttpSessions {
     const origin = accepted?.server_url ?? this.address;
     if (local_server_address(origin) !== local_server_address(session.address)) {
       // The address moved between the local link and HTTPS. Fresh sessions get the right agent.
-      void this.reset('The machine changed its home address.');
+      if (input.loop === 'failures') {
+        this.sessions.delete(input.loop);
+        void this.retire([session], 'The failure report address changed.');
+      } else void this.reset('The machine changed its home address.');
       throw new ServerLifecycleError('The server address changed; the HTTP sessions restart.');
     }
     const target = new URL(input.path, request_origin(origin));
@@ -421,7 +432,8 @@ export class HttpSessions {
           )
             throw http_error(incoming.statusCode!, await read_bounded(incoming, 16384));
           if (link) {
-            await link.accept(incoming.headers[SERVER_LOCATION_HEADER], origin, probe);
+            if (input.loop !== 'failures')
+              await link.accept(incoming.headers[SERVER_LOCATION_HEADER], origin, probe);
             link.verify(incoming.headers[SERVER_LOCATION_HEADER], origin);
           }
           return consume(incoming);
@@ -484,6 +496,9 @@ export class HttpSessions {
   reset(reason = 'The machine reset its connection to the home.'): Promise<void> {
     const sessions = [...this.sessions.values()];
     this.sessions.clear();
+    return this.retire(sessions, reason);
+  }
+  private retire(sessions: Session[], reason: string) {
     const actual = (async () => {
       for (const session of sessions) {
         session.closing = true;

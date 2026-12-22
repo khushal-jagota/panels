@@ -5,6 +5,7 @@
  * cannot read fails there. `phone_wire_corpus.test.ts` fails when this file is out of date,
  * and `tools/write_phone_wire_fixture.ts` writes it again.
  */
+import { current_attention } from '../../publication/attention.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import type { Database } from '../../../core/database/index.ts';
 import { ConversationAccess, ResolvedConversationStart } from '../../contracts.ts';
@@ -400,8 +401,7 @@ export function phone_wire_corpus(database: Database): Record<string, unknown> {
         corpus[`status:${lens}:running=${running}`] = wire(
           read_status(sql, conversation_id, lens, no_live_output, {
             running,
-            permission_ids: ['ask1'],
-            input_ids: ['ui1'],
+            attention: current_attention(sql, [conversation_id]).get(conversation_id),
           }),
         );
     }

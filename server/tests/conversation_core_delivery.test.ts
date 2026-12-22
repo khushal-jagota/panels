@@ -43,7 +43,7 @@ import {
 import type { BackendChild, BackendChildFactory } from '../conversation/backends/contracts.ts';
 import { message_content_text, text_message_content } from '../conversation/message_content.ts';
 import { AgentMessageEventPayload } from '../conversation/events.ts';
-import { conversation_attention } from '../notifications/attention.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
 import { Deferred } from '../core/deferred.ts';
 import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
 import type { ScriptedBehavior } from '../conversation/testing/scripted_protocol.ts';
@@ -279,7 +279,9 @@ test('backend news waits for the accepted prompt receipt and each finished reply
   });
   // A recorded reply is not addressed to the owner: no unread mark, so no owner notification.
   expect(
-    f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.unread_message),
+    f.database.read(
+      (sql) => current_attention(sql, ['core']).get('core')?.signal.message_for_owner,
+    ),
   ).toBe(false);
   expect(
     (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
@@ -699,9 +701,9 @@ test('a saved session must pass the CLI floor and continuity check before launch
     expect(start).not.toHaveBeenCalled();
     expect(check_resume).toHaveBeenCalledOnce();
     expect(state.held_prompts.map((message) => message.sender_message_id)).toEqual(['second']);
-    expect(f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored)).toBe(
-      true,
-    );
+    expect(
+      f.database.read((sql) => current_attention(sql, ['core']).get('core')?.last_turn_failed),
+    ).toBe(true);
     expect(f.store.read_events_after('core', 0).at(-1)?.payload).toMatchObject({
       kind: 'turn_ended',
       ending: 'failed',
@@ -734,7 +736,9 @@ async function refused_resume(factory: BackendChildFactory, sends = 1) {
       fates.push(await f.send('one', `sender-${index}`));
     return {
       fates,
-      errored: f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored),
+      errored: f.database.read(
+        (sql) => current_attention(sql, ['core']).get('core')?.last_turn_failed,
+      ),
       refusals: f.store
         .read_events_after('core', 0)
         .filter((row) => row.kind === 'prompt_delivery_refused')
@@ -945,7 +949,13 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     await child.finish();
     await f.core.wait_until_quiescent();
     stub_selection_plan(f, { type: 'reject', reason: 'This session cannot switch models.' });
-    expect(await f.send('two', 'two')).toEqual(
+    expect(
+      await f.core.send('core', text_message_content('two'), {
+        sender_label: 'Owner',
+        sender_message_id: 'two',
+        mode: 'steer',
+      }),
+    ).toEqual(
       new PromptDeliveryRefused({
         refusal_reason: PromptDeliveryRefusalReason.backend_rejected_prompt,
       }),
@@ -958,6 +968,9 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     ).toMatchObject([
       {
         sender_message_id: 'two',
+        // It started a turn, so it was not delivered as a steer. The sender's choice stays.
+        mode: 'queue',
+        requested_mode: 'steer',
         refusal_reason: 'backend_rejected_prompt',
         refusal_detail: 'This session cannot switch models.',
       },

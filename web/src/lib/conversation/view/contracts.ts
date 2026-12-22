@@ -115,6 +115,8 @@ export interface RefusedPromptRowBody {
   content: Array<ViewMessagePiece>;
   sender_label: string;
   sender: ViewPrincipal | null;
+  /** What the sender chose. Absent on a refusal saved before this was kept. */
+  requested_mode?: PromptDeliveryMode;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
   /** Present when the refused prompt opened a Ticket's Worker step. */

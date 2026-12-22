@@ -22,7 +22,10 @@ import {
 import { git } from '../../../ticket_workspaces/filesystem/shared.ts';
 import { cleanup_local_workspaces } from '../../../ticket_workspaces/filesystem.ts';
 import { RETENTION_SECONDS } from '../../../ticket_workspaces/contracts.ts';
+import { failure_reason } from './logic/failure_reason.ts';
 import { Deferred } from '../../../core/deferred.ts';
+import { ChildProcess } from 'node:child_process';
+import { BackendLaunchGuard } from './backend_launch_guard.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import {
   prune_ticket_scratch,
@@ -44,7 +47,7 @@ vi.mock('node:timers/promises', async (original) => ({
   setTimeout: vi.fn(async () => undefined),
 }));
 
-test('initialization retries wait for exact cleanup, stay bounded and exclude other failures', async () => {
+test('initialization retries wait for exact cleanup, stay bounded and protect the process from updates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-start-retry-'));
   const reference = {
     executor_incarnation: 'inc',
@@ -79,7 +82,14 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       let attempts = 0;
       const cleanup_started = new Deferred<void>();
       const cleanup_release = new Deferred<void>();
+      const guard = new BackendLaunchGuard();
+      guard.register('claude', () => '/same/tool');
+      guard.register('custom', () => '/same/tool');
+      const launches: string[] = [];
+      const recovered_process = new ChildProcess();
       const owner = new MachineNativeChildren({
+        backend_launch_guard: guard,
+        on_backend_launch: (backend) => launches.push(backend),
         ...native_fixture_options({
           paths: new ExecutorPaths(join(root, mode)),
           workspace_home: root,
@@ -88,7 +98,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
           on_failure: (error) => {
             throw error;
           },
-          factory: () => () => {
+          factory: (_start, launch) => () => {
             const attempt = ++attempts;
             return {
               stop_outside_lock: false,
@@ -110,6 +120,9 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
                 if (mode === 'other') throw new BackendSpawnFailed('ordinary startup failure');
                 if (mode === 'exhaust' || attempt < 3)
                   throw new BackendInitializationTimeout('initialize');
+                const processes = new ChildProcesses();
+                vi.spyOn(processes, 'spawn').mockReturnValue(recovered_process);
+                guard.launch_processes('claude', processes, launch).spawn('synthetic', [], {});
               },
               async stop() {
                 events.push(`stop${attempt}`);
@@ -136,6 +149,13 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
       await cleanup_started.promise;
       expect(attempts).toBe(1);
       expect(vi.mocked(pause)).not.toHaveBeenCalled();
+      // A retry must retain the backend through failed start cleanup. A cancelled
+      // updater must never run later or send a stop to the child.
+      const cancelled = new AbortController();
+      const write = vi.fn(async () => {});
+      const pending = guard.write_when_idle('claude', cancelled.signal, write);
+      cancelled.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
       cleanup_release.resolve();
       const error = await outcome;
       if (mode === 'recover') expect(error).toBeNull();
@@ -143,7 +163,13 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
         expect(error).toBeInstanceOf(
           mode === 'other' ? BackendSpawnFailed : BackendInitializationTimeout,
         );
+      if (mode !== 'recover')
+        expect(failure_reason(error)).toBe(
+          mode === 'other' ? 'Cause unknown' : 'Backend initialization timed out',
+        );
       expect(attempts).toBe(mode === 'other' ? 1 : 3);
+      expect(launches).toEqual(Array(attempts).fill('claude'));
+      expect(write).not.toHaveBeenCalled();
       expect(setup_reports).toEqual(
         Array.from({ length: attempts }, () => ['preparing_workspace', 'starting_worker']).flat(),
       );
@@ -155,6 +181,37 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
           ? ['checked', 'start1', 'stop1']
           : ['checked', 'start1', 'stop1', 'checked', 'start2', 'stop2'],
       );
+      if (mode === 'recover') {
+        // The native child can remain retained after its process closes.
+        const signal = AbortSignal.timeout(2000);
+        const writing = new Deferred<void>();
+        const finish = new Deferred<void>();
+        const update = guard.write_when_idle('custom', signal, async () => {
+          writing.resolve();
+          await finish.promise;
+        });
+        // A queued update blocks only this installation, including its aliases.
+        const resumed = vi.fn();
+        const blocked = guard.begin_launch('claude', signal).then((release) => {
+          resumed();
+          release();
+        });
+        await guard.write_when_idle('other', signal, write);
+        expect(resumed).not.toHaveBeenCalled();
+        expect(writing.settled).toBe(false);
+        recovered_process.emit('close', 0);
+        await writing.promise;
+        expect(resumed).not.toHaveBeenCalled();
+        finish.resolve();
+        await Promise.all([update, blocked]);
+        expect(resumed).toHaveBeenCalledOnce();
+        const active = await guard.begin_launch('claude', signal);
+        const stale = guard.write_when_idle('claude', signal, write);
+        guard.register('claude', () => '/another/installation');
+        active();
+        await expect(stale).rejects.toThrow('installation changed');
+        expect(write).toHaveBeenCalledOnce();
+      }
       await owner.stop({ deadline: performance.now() / 1000 + 2 });
       await owner.settled();
     }
@@ -166,7 +223,7 @@ test('initialization retries wait for exact cleanup, stay bounded and exclude ot
 // Gap: on 22 Nov a scratch folder that another process kept writing failed a Worker stop, and
 // the runner faulted and stopped every Mac Worker. Reuse the synthetic native options; the
 // fixture backend stops through a real WorkerScratch whose folder cannot be deleted.
-test('a Worker stop whose scratch folder cannot be deleted does not fault the Mac runner', async () => {
+test('a busy scratch folder does not fault a Worker stop, but repeated native failures report once', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-busy-scratch-'));
   const processes = new ChildProcesses();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -184,7 +241,10 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
     throw new Error('No prompt belongs to this stop');
   };
   try {
+    const report_failure = vi.fn();
+    const stop = vi.fn(() => scratch.close());
     const owner = new MachineNativeChildren({
+      report_failure,
       ...native_fixture_options({
         paths: new ExecutorPaths(join(root, 'executor')),
         workspace_home: root,
@@ -201,39 +261,56 @@ test('a Worker stop whose scratch folder cannot be deleted does not fault the Ma
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
           async start() {},
-          stop: () => scratch.close(),
+          stop,
         }),
       }),
       event_sink: () => ({ async report() {} }),
       async report_worker_setup() {},
     });
-    await owner.start(
-      reference,
-      {
-        canonical_skill_snapshot: { required_skill_names: [], sources: [] },
-        resolved_start: {
-          conversation_id: reference.conversation_id,
-          backend_key: 'claude',
-          model: 'sample-small',
-          reasoning_effort: null,
-          access: 'full',
-          workspace_folder: root,
-          workspace_path_policy: 'absolute',
-          role_materials: {
-            role_text: '',
-            identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
+    const start = () =>
+      owner.start(
+        reference,
+        {
+          canonical_skill_snapshot: { required_skill_names: [], sources: [] },
+          resolved_start: {
+            conversation_id: reference.conversation_id,
+            backend_key: 'claude',
+            model: 'sample-small',
+            reasoning_effort: null,
+            access: 'full',
+            workspace_folder: root,
+            workspace_path_policy: 'absolute',
+            role_materials: {
+              role_text: '',
+              identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
+            },
           },
         },
-      },
-      () => {},
-    );
+        () => {},
+      );
+    await start();
     await owner.stop_child(reference, () => {});
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('Worker scratch folder stays in place'),
     );
+    expect(failures).toEqual([]);
+    expect(report_failure).not.toHaveBeenCalled();
+    owner.retire(reference);
+    stop
+      .mockRejectedValueOnce(new Error('EPERM'))
+      .mockRejectedValueOnce(new Error('EPERM'))
+      .mockResolvedValueOnce(undefined);
+    await start();
+    for (let attempt = 0; attempt < 2; attempt++)
+      await expect(owner.stop_child(reference, () => {})).rejects.toThrow('EPERM');
+    await owner.stop_child(reference, () => {});
     await owner.stop({ deadline: performance.now() / 1000 + 2 });
     await owner.settled();
-    expect(failures).toEqual([]);
+    expect(failures).toHaveLength(1);
+    expect(report_failure).toHaveBeenCalledExactlyOnceWith(
+      'worker_stop_failed',
+      'Permission denied',
+    );
   } finally {
     await chmod(locked, 0o700);
     warn.mockRestore();

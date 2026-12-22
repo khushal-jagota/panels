@@ -6,7 +6,7 @@ import type { ChangeSignal } from '../changes/index.ts';
 import { requestContext, TRUSTED_INGRESS_CONFIGURED, REQUEST_IDENTITY_READER } from './identity.ts';
 import { requestAdmission } from './intake.ts';
 import type { AdmissionDependencies } from './intake.ts';
-import type { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import type { ConversationSystem } from '../../conversation/contracts.ts';
 import type { SignalNavigationAuthority } from '../../conversation/publication/authority.ts';
 import type { ChatPreviews } from '../../files/chat_previews.ts';
@@ -14,7 +14,7 @@ import type { LiveSubscriptions } from '../../live_updates/registry.ts';
 export interface AreaServices {
   changes?: { subscribe(callback: () => void): () => void };
   conversationSystem?: ConversationSystem;
-  uploads?: VideoUploadService;
+  uploads?: AttachmentUploadService;
   chatPreviews?: ChatPreviews;
   signalAuthority?: SignalNavigationAuthority;
   /** Where each feed registers how the live socket opens it. */

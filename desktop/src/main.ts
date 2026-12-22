@@ -34,11 +34,13 @@ import {
 } from './app_scheme';
 import { bridgeChannel, RESUME_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type ServerAddressResult } from './bridge';
 import { keepLastSessionFor, lastScreenUrl, rememberLastScreen } from './last_session';
-import { holdNotificationStream } from './notifications';
+import { holdNotificationStream, onDeviceRemoved } from './notifications';
+import { eraseThisMac, homeRemovedThisMac } from './device_removal';
 import { checkServerAddress, loadStoredServerAddress, localServerAddress, serverAddress, storeServerAddress } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
+import { ConfirmedSave } from './updates/failures';
 import { startShellUpdates } from './updates';
 import { updateStore } from './updates/store';
 import { updateModal } from './updates/modal';
@@ -53,7 +55,8 @@ import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
 import { isScreensDocument, observeScreenStart } from './screens/observer';
-import { endNetLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
+import { reporter, startWorkspace, workspace } from './failures/report';
+import { endNetLog, selectFailureLog, netLogIsOn, resumeNetLog, startNetLogForADay, startPowerLog } from './connection_log';
 
 // The package supplies the visible name. Keep the original data folder across renames.
 const packagedMac = app.isPackaged && process.platform === 'darwin';
@@ -82,6 +85,7 @@ let shellUpdates: ShellUpdates | undefined;
 let screens: ScreenController;
 let modal: ReturnType<typeof updateModal> | null = null;
 let protecting = false;
+const confirmedSave = new ConfirmedSave();
 let recoveryUrl: string | null = null;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
 
@@ -215,12 +219,13 @@ async function openUpdatePage(): Promise<void> {
 }
 
 async function confirmUpdate(): Promise<DesktopUpdateView> {
-  if (protecting || updateRun.view().phase !== 'offer') return updateRun.view();
+  const offer = updateRun.view();
+  if (protecting || offer.phase !== 'offer') return offer;
   const page = modal;
   if (page) {
     protecting = true;
     try {
-      const saved = await prepareScreenReplacement(true);
+      const saved = await prepareScreenReplacement({ mac: offer.mac === 'available' });
       if (modal !== page) return updateRun.view();
       if (!saved) {
         await cancelScreenReplacement();
@@ -243,15 +248,17 @@ function withUpdatedMark(url: string): string {
   return next.href;
 }
 
-/** Pause edits and save them. `restart`: the Mac app may restart next, so the screens also keep a
- *  copy that outlives their session. */
-async function prepareScreenReplacement(restart = false): Promise<boolean> {
+/** Confirmed updates need a copy of the edits that survives a restart. */
+async function prepareScreenReplacement(update?: { mac: boolean }): Promise<boolean> {
   const window = mainWindow;
   if (!window || !isScreensDocument(window.webContents.getURL())) return !modal;
   try {
-    const options = restart ? '{ restart: true }' : '';
-    const saved = await window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`);
-    return restart ? saved === true : saved !== false;
+    const options = update ? '{ restart: true }' : '';
+    const save = () => window.webContents.executeJavaScript(`window.__panelsPrepareScreenReplacement?.(${options})`);
+    if (!update) return (await save()) !== false;
+    const page = workspace;
+    return await confirmedSave.protect(save, reporter(), update.mac, () =>
+      mainWindow === window && !window.isDestroyed() && !window.webContents.isDestroyed() && workspace === page);
   } catch (error) {
     console.warn('Desktop screen handoff:', error);
     return false;
@@ -277,7 +284,7 @@ function checkConfirmedUpdate(): void {
   if (protecting || !shellUpdates || !address || confirmationCheck || protectionDialogOpen || Date.now() < protectAgainAt) return;
   confirmationCheck = (async () => {
     let status;
-    try { status = await desktopUpdateServer(address).status(new AbortController().signal); }
+    try { status = await desktopUpdateServer(address, true).status(new AbortController().signal); }
     catch { return; } // The next check asks again.
     if (address !== serverAddress()) return;
     let paused = false;
@@ -285,7 +292,7 @@ function checkConfirmedUpdate(): void {
       if (protecting || (updateRun.current() && updateRun.view().phase !== 'failed')) return false;
       protecting = true;
       paused = true;
-      return prepareScreenReplacement(true);
+      return prepareScreenReplacement({ mac: true });
     }).finally(() => { if (paused) protecting = false; });
     if (result === 'adopted') {
       closeModal();
@@ -328,6 +335,20 @@ function returnFromUpdate(updated = false): void {
 }
 
 /** A click on a notification opens its link in the screens, and brings the window forward. */
+/** The home refused this Mac as removed, to a page or to the notification stream. Ask it
+ *  again from here, then erase and show the start, also with no window open. */
+async function eraseIfRemoved(): Promise<boolean> {
+  const address = serverAddress();
+  if (!address || !(await homeRemovedThisMac(address))) return false;
+  await eraseThisMac();
+  selectFailureLog();
+  holdNotificationStream(openRoute);
+  updateRun.stop();
+  shellUpdates?.serverChanged();
+  openWindow(`${ADDRESS_PAGE_URL}#removed`);
+  return true;
+}
+
 async function openRoute(route: string): Promise<void> {
   const url = new URL(route, SCREENS_URL);
   if (url.protocol !== 'panels:' || url.host !== SCREENS_HOST) return;
@@ -356,6 +377,7 @@ async function switchServer(typed: string): Promise<ServerAddressResult> {
     return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
   }
   storeServerAddress(result.address);
+  selectFailureLog();
   updateRun.stop();
   shellUpdates?.serverChanged();
   return result;
@@ -524,6 +546,10 @@ function answerBridgeCalls(): void {
     const address = serverAddress();
     return address ? { address, identity: desktopIdentity() } : null;
   });
+  ipcMain.handle(bridgeChannel('checkDeviceRemoved'), async (event) => {
+    if (!fromAppOrAddressPage(event)) return false;
+    return eraseIfRemoved();
+  });
   ipcMain.handle(bridgeChannel('useServerAddress'), async (event, typed: unknown) => {
     if (!fromAddressPage(event)) throw new Error('Only the address page can change the server address.');
     if (updateRun.current()) throw new Error('Finish the update before changing servers.');
@@ -619,6 +645,7 @@ void app.whenReady().then(async () => {
   startPowerLog();
   await resumeNetLog(() => Menu.setApplicationMenu(applicationMenu()));
   loadStoredServerAddress();
+  selectFailureLog();
   let reopenedUpdated = false;
   if (packagedMac) {
     updateRun.restore(app.getVersion());
@@ -670,6 +697,7 @@ void app.whenReady().then(async () => {
   }, SCREEN_CHECK_INTERVAL_MS);
   checkConfirmedUpdate();
   screenInterval.unref();
+  onDeviceRemoved(() => void eraseIfRemoved());
   holdNotificationStream(openRoute);
   // Dock activation and a direct second launch share the closed-window route.
   handleWindowActivation(app, () => mainWindow, () => {
@@ -687,6 +715,8 @@ app.on('before-quit', (event) => {
     event.preventDefault();
     return;
   }
+  confirmedSave.quit();
+  startWorkspace(false);
   updateRun.stop();
   if (screenInterval) clearInterval(screenInterval);
   screens?.stop();

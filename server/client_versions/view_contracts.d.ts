@@ -3,10 +3,13 @@ export interface ClientIdentity {
   kind: ClientKind;
   device_id: string;
   version: string;
+  /** What the Devices list calls this installation, such as "iPhone 15 Pro". */
+  name?: string;
   build?: number;
   bridge_version?: number;
   protocol_version?: number;
   outbox_format?: number;
+  failure_records_version?: number;
 }
 export interface ClientCompatibility {
   ios: { minimum_build: number };

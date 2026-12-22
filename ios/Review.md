@@ -156,9 +156,8 @@ note. The tap approves at once if no later stage has a Reviewer. The phone must 
 server's current plan, with an entry for each unfinished stage. In any doubt the tap
 opens the shared approval sheet. Approve keeps the saved plan unless the User selects
 a shortcut. The shortcut sets the next review and preserves all choices after it.
-No further review clears all later choices. Confirming the sheet shows progress while the
-phone prepares and saves the decision off the main actor. If the save fails, the
-draft stays and the error appears inline.
+Confirming the sheet shows progress while the phone prepares and saves the decision
+off the main actor. If the save fails, the draft stays and the error appears inline.
 
 Review advances after the local save, as soon as any confirmation sheet finishes
 dismissing. Delivery and receipt lookup continue in the background.

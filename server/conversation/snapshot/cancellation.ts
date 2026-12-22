@@ -6,6 +6,8 @@ export function cancellable_environment(
 ): BackendProbeEnvironment {
   if (signal === undefined) return environment;
   return {
+    site_updater: environment.site_updater?.bind(environment),
+    install_bundled: environment.install_bundled?.bind(environment),
     executable_path: (name) => {
       signal.throwIfAborted();
       return environment.executable_path(name);

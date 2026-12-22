@@ -10,6 +10,8 @@ import * as compatibility from '../../../conversation/backends/cli_compatibility
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as supervision from '../../../worker_supervision/composition.ts';
+import { BackendCommands } from '../../../conversation/snapshot/commands.ts';
 import { MachineHostService } from './service.ts';
 import { production_bindings } from './entry.ts';
 import type { MachineHostBindings, MachineHostContext, MachineInvocation } from './contracts.ts';
@@ -304,6 +306,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
       return updates;
     },
   };
+  const runtime = vi.spyOn(supervision, 'create_worker_supervision_runtime');
   let service: MachineHostService | undefined;
   const options = () => ({ deadline: performance.now() / 1000 + 10 });
   try {
@@ -314,6 +317,7 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     expect(JSON.parse(client_identity!)).toEqual({
       kind: 'machine',
       device_id: configuration.executor_id,
+      failure_records_version: 1,
       version: context.identity.application_revision,
       protocol_version: context.identity.protocol_version,
       outbox_format: context.identity.spool_format_version,
@@ -362,16 +366,27 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     expect(catalog_outcome).toBeNull();
     expect(catalog_cancelled).toBe(true);
     expect(probes).toBe(1);
-    await expect(service.stop({ deadline: performance.now() / 1000 })).rejects.toBeInstanceOf(
-      ShutdownDeadlineExceeded,
+    // A scripted child skips the launchctl probe that proves a Mac job stopped.
+    // Exercise the same command path after normal admission closes, on either platform.
+    const commands = runtime.mock.calls[0]![0].one_shot_children;
+    const cleanup = service.worker_supervision.operation(() =>
+      new BackendCommands(commands).run([process.execPath, '--version'], { timeout_seconds: 5 }),
     );
+    const stop = service.stop({ deadline: performance.now() / 1000 });
+    expect(service.one_shot_children.signal.aborted).toBe(true);
+    await Promise.all([
+      expect(stop).rejects.toBeInstanceOf(ShutdownDeadlineExceeded),
+      expect(cleanup).resolves.toMatchObject({ exit_code: 0 }),
+    ]);
     await service.settled();
+    expect(commands.signal.aborted).toBe(true);
     expect(native_probe).not.toHaveBeenCalled();
     expect(http_closed).toBe(true);
     const replacement = await MachineHostService.open(service.configuration, bindings, options());
     await replacement.stop(options());
     await replacement.settled();
   } finally {
+    runtime.mockRestore();
     credential_release.resolve();
     if (service) {
       await service.stop(options()).catch(() => {});

@@ -60,9 +60,12 @@ export const codex_manifest: DriverManifest = {
     identity_arguments: ['login', 'status'],
     login_command: 'codex login',
     registry_package_name: '@openai/codex',
+    homebrew_packages: ['codex'],
     native_path_marker: '/.codex/packages/standalone/',
     native_update_command: ['codex', 'update'],
-    manual_only_detail:
-      "Regular Staff only updates `codex` from this machine's user-local npm prefix; update this installation on the machine itself.",
+    native_update_beside_active_files: true,
+    manual_only_detail: 'Update this copy of Codex with its installer on this machine.',
   },
+  // Codex signs in through its app-server's device code (runtime/login_session.ts).
+  sign_out: { kind: 'command', arguments: ['logout'] },
 };

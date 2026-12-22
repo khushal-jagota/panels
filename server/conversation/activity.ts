@@ -21,7 +21,7 @@ export interface ConversationActivityFacts {
   readonly turn_starting: boolean;
   /** A background task outlives the turn that started it. */
   readonly live_background_task: boolean;
-  /** The newest turn ended as failed, and no one acknowledged it. */
+  /** The newest turn ended as failed, and no work started after it. */
   readonly last_turn_failed: boolean;
 }
 

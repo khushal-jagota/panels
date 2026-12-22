@@ -8,7 +8,7 @@ import {
   reconcile_attention,
   set_preference,
 } from '../notifications/data.ts';
-import type { TransactionSql } from '../core/database/contracts.ts';
+import type { Database, TransactionSql } from '../core/database/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import * as persistence from '../conversation/publication/persistence.ts';
 import { field_mutation } from '../conversation/runtime/save_attempt.ts';
@@ -21,12 +21,19 @@ function setup() {
   let fail = false;
   let owned = true;
   let changes = 0;
+  const statements = new Set<string>();
+  /** The same transaction, with each statement noted. */
+  const noted = (tx: TransactionSql): TransactionSql => ({
+    ...tx,
+    get: (statement, parameters) => (statements.add(statement), tx.get(statement, parameters)),
+    all: (statement, parameters) => (statements.add(statement), tx.all(statement, parameters)),
+  });
   const database = fixture({
     onChange: () => {
       changes += 1;
     },
     commitSteps: [
-      (tx) => producer?.finalize_signal(tx),
+      (tx) => producer?.finalize_signal(noted(tx)),
       () => {
         if (fail) throw new Error('after publication');
       },
@@ -38,20 +45,31 @@ function setup() {
       (conversation_id,backend_key,model,workspace_folder,access,created_at)
       VALUES('c','codex','model','/synthetic','full',0)`);
   });
-  producer = new SignalPublicationCoordinator({
-    database,
-    require_runtime_ownership: () => {
-      if (!owned) throw new Error('lease closed');
-    },
-  });
+  const create_producer = () =>
+    new SignalPublicationCoordinator({
+      database: {
+        ...database,
+        read: database.read,
+        write: (work, options) => database.write((tx) => work(noted(tx)), options),
+      } as Database,
+      require_runtime_ownership: () => {
+        if (!owned) throw new Error('lease closed');
+      },
+      published: (tx, id, attention) => capture_conversation_attention(tx, id, 0, attention),
+    });
   const runtime: {
     turn: {
       pending_permission_ask_ids: Set<string>;
       pending_user_input_questions: Map<string, unknown>;
+      answering_request_ids: Set<string>;
     } | null;
   } = { turn: null };
-  producer.bind_runtime(() => runtime.turn);
-  producer.initialize();
+  const start = () => {
+    producer = create_producer();
+    producer.bind_runtime(() => runtime.turn);
+    producer.initialize();
+  };
+  start();
   let attachment: SignalAttachment;
   const batches: SignalBatch[] = [];
   const attach = () => {
@@ -77,8 +95,18 @@ function setup() {
     )!;
   const saved = (work: (tx: TransactionSql) => void) => database.write(work);
   return {
-    producer,
+    get producer() {
+      return producer!;
+    },
+    /** The next server over the same record and a turn that its machine kept. */
+    restart: () => {
+      producer!.invalidate('shutdown');
+      start();
+      attach();
+    },
     database,
+    statements,
+    noted,
     runtime,
     batches,
     attach,
@@ -97,23 +125,32 @@ function setup() {
 }
 
 // SQL plus the actual producer proves dirty runtime input that idle publication cannot observe.
-test('runtime, asks, background work, unread, and failed acknowledgement share committed facts', () => {
+test('runtime, asks, background work, unread, and a failure share committed facts', () => {
   const f = setup();
+  f.saved((tx) => {
+    tx.run(`INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask"}',5)`);
+    tx.run(
+      `INSERT INTO conversation_events VALUES('c',2,'user_input_requested','{"request_id":"question"}',6)`,
+    );
+  });
   const turn = {
     pending_permission_ask_ids: new Set<string>(['ask']),
     pending_user_input_questions: new Map<string, unknown>(),
+    answering_request_ids: new Set<string>(),
   };
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', turn)]);
   expect(f.attention()).toEqual({
     activity: 'waiting_for_you',
     signal: { working: true, message_for_owner: false },
     awaiting_answer: true,
+    open_questions: [{ kind: 'permission', request_id: 'ask', sequence: 1, asked_at: 5 }],
     last_turn_failed: false,
   });
   const question = {
     ...turn,
     pending_permission_ask_ids: new Set<string>(),
     pending_user_input_questions: new Map([['question', {}]]),
+    answering_request_ids: new Set<string>(),
   };
   f.producer.save_attempt('c', () => f.saved(() => {}), [
     field_mutation(f.runtime, 'turn', question),
@@ -124,9 +161,9 @@ test('runtime, asks, background work, unread, and failed acknowledgement share c
     () =>
       f.saved((tx) => {
         tx.run("INSERT INTO conversation_background_tasks VALUES('c','task','Task')");
-        tx.run(`INSERT INTO conversation_events VALUES('c',1,'message_to_owner','{}',0)`);
+        tx.run(`INSERT INTO conversation_events VALUES('c',3,'message_to_owner','{}',0)`);
         tx.run(
-          `INSERT INTO conversation_events VALUES('c',2,'turn_ended','{"ending":"failed"}',0)`,
+          `INSERT INTO conversation_events VALUES('c',4,'turn_ended','{"ending":"failed"}',0)`,
         );
       }),
     [field_mutation(f.runtime, 'turn', null)],
@@ -135,17 +172,19 @@ test('runtime, asks, background work, unread, and failed acknowledgement share c
     activity: 'background',
     signal: { working: true, message_for_owner: true },
     awaiting_answer: false,
+    open_questions: [],
     last_turn_failed: true,
   });
   f.saved((tx) => {
-    tx.run("INSERT INTO conversation_error_acknowledgements VALUES('c',2)");
-    tx.run("UPDATE conversations SET owner_read_through_sequence=2 WHERE conversation_id='c'");
+    tx.run("INSERT INTO conversation_events VALUES('c',5,'agent_turn_started','{}',0)");
+    tx.run("UPDATE conversations SET owner_read_through_sequence=5 WHERE conversation_id='c'");
     tx.run("DELETE FROM conversation_background_tasks WHERE conversation_id='c'");
   });
   expect(f.attention()).toEqual({
     activity: 'idle',
     signal: { working: false, message_for_owner: false },
     awaiting_answer: false,
+    open_questions: [],
     last_turn_failed: false,
   });
   const accepted = f.database.read((sql) =>
@@ -172,21 +211,26 @@ test('a Chief key request keeps attention and one alert active until it is settl
     ]);
     tx.run("UPDATE conversations SET latest_sequence=1 WHERE conversation_id='c'");
     set_preference(tx, 'chief_of_staff', 'awaiting_answer', true, 0);
-    capture_conversation_attention(tx, 'c', 0);
   });
   expect(f.attention()).toEqual({
     activity: 'idle',
     signal: { working: false, message_for_owner: false },
     awaiting_answer: true,
+    open_questions: [],
     last_turn_failed: false,
   });
   // A turn starting and ending around it does not answer it.
   const turn = {
     pending_permission_ask_ids: new Set<string>(),
     pending_user_input_questions: new Map<string, unknown>(),
+    answering_request_ids: new Set<string>(),
   };
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', turn)]);
   expect(f.attention()).toMatchObject({ signal: { working: true }, awaiting_answer: true });
+  // A start reads every conversation at once. It must reach the same status as the live read.
+  const live = f.attention();
+  f.restart();
+  expect(f.attention()).toEqual(live);
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', null)]);
   expect(f.attention().awaiting_answer).toBe(true);
   // A turn-only alert check can miss the key on write or clear it at startup.
@@ -205,10 +249,105 @@ test('a Chief key request keeps attention and one alert active until it is settl
       JSON.stringify({ request: JSON.parse(card('saved')) }),
     ]);
     tx.run("UPDATE conversations SET latest_sequence=2 WHERE conversation_id='c'");
-    capture_conversation_attention(tx, 'c', 1);
   });
   expect(f.attention().awaiting_answer).toBe(false);
   expect(current()).toBe(false);
+  // Server start works out every status in one batch. A waiting key must count there too.
+  f.saved((tx) =>
+    tx.run("UPDATE credential_requests SET body=? WHERE request_id='r-1'", [card('pending')]),
+  );
+  const restarted = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+  });
+  restarted.bind_runtime(() => null);
+  restarted.initialize();
+  expect(f.attention().awaiting_answer).toBe(true);
+});
+
+// Risk: a write or a start reads the whole history of a conversation again. That made each write to
+// a long conversation take 100 ms, and each start take over a minute. Row counts cannot show it,
+// because one aggregate row can hide a full walk, so this reads the plan of every statement used.
+test('neither a write with an open question nor a start walks the history of a conversation', () => {
+  const f = setup();
+  const turn = {
+    pending_permission_ask_ids: new Set(['ask']),
+    pending_user_input_questions: new Map<string, unknown>(),
+    answering_request_ids: new Set<string>(),
+  };
+  f.saved((tx) =>
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')"),
+  );
+  f.producer.save_attempt(
+    'c',
+    () =>
+      f.saved((tx) =>
+        tx.run(
+          `INSERT INTO conversation_events VALUES('c',1,'permission_asked','{"ask_id":"ask"}',5)`,
+        ),
+      ),
+    [field_mutation(f.runtime, 'turn', turn)],
+  );
+  expect(f.attention().open_questions).toHaveLength(1);
+  const live = f.attention();
+  f.restart();
+  expect(f.attention()).toEqual(live);
+  f.saved((tx) => reconcile_attention(f.noted(tx)));
+  const reads = [...f.statements].filter((statement) => statement.includes('conversation_events'));
+  // The status, the open questions and the start reconciliation each read the events.
+  expect(reads.length).toBeGreaterThanOrEqual(3);
+  const walks = f.database.read((sql) =>
+    reads.flatMap((statement) =>
+      sql
+        .all<{ detail: string }>(
+          `EXPLAIN QUERY PLAN ${statement}`,
+          statement
+            .split('?')
+            .slice(1)
+            .map(() => '[]'),
+        )
+        .map(({ detail }) => detail)
+        .filter(
+          (detail) =>
+            /^(SCAN|SEARCH) (a|e|r|s|conversation_events)\b/.test(detail) &&
+            !/\(conversation_id=\? AND (kind|sequence)=\?/.test(detail) &&
+            // This index holds only questions. On any other, a range of sequences is a walk.
+            !/ INDEX conversation_ask_latest \(/.test(detail),
+        ),
+    ),
+  );
+  expect(walks).toEqual([]);
+});
+
+// Risk: after the upgrade dropped the mark for a failure that the User saw, the first start can
+// raise that old failure as a new alert.
+test('an old failure shows as failed at the next start and alerts nobody', () => {
+  const f = setup();
+  const now = 10_000;
+  f.saved((tx) => {
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')");
+    set_preference(tx, 'chief_of_staff', 'errored', true, 0);
+    tx.run(`INSERT INTO conversation_events VALUES('c',1,'turn_ended','{"ending":"failed"}',100)`);
+    tx.run("UPDATE conversations SET latest_sequence=1 WHERE conversation_id='c'");
+  });
+  f.saved((tx) => {
+    tx.run('DELETE FROM notification_attention_edges');
+    tx.run('DELETE FROM notification_attention_state');
+    reconcile_attention(tx);
+  });
+  expect(f.attention().last_turn_failed).toBe(true);
+  const allowed: Parameters<typeof queue_deliveries>[2] = [];
+  f.saved((tx) => queue_deliveries(tx, now, allowed));
+  const edge = {
+    subject_kind: 'agent',
+    subject_id: 'chief_of_staff',
+    notification_type: 'errored',
+    generation: 1,
+  };
+  expect(f.database.read((sql) => delivery_is_current(sql, edge, 101))).toBe(true);
+  expect(
+    allowed.filter(({ edge }) => f.database.read((sql) => delivery_is_current(sql, edge, now))),
+  ).toEqual([]);
 });
 
 // Empty replacements still carry source boundaries. This closes a synthetic-idle-cursor gap.
@@ -255,6 +394,7 @@ test('failed commit restores runtime and both cursors, then one retry publishes 
   const next = {
     pending_permission_ask_ids: new Set<string>(),
     pending_user_input_questions: new Map<string, unknown>(),
+    answering_request_ids: new Set<string>(),
   };
   const attempt = () =>
     f.producer.save_attempt(

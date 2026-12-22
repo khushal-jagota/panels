@@ -31,6 +31,8 @@ import {
   read,
 } from '../tests/ticket_fixture.ts';
 import * as needs from './data.ts';
+import { save as save_schedule, schedule } from '../schedules/data.ts';
+import { run_due } from '../schedules/clock.ts';
 
 test('a backlog pauses a review notice, and a queued one is dropped until resume', () => {
   const db = fixture();
@@ -69,10 +71,16 @@ test('a backlog pauses a review notice, and a queued one is dropped until resume
 test('a queued review that returns to the same holder names the latest mover', () => {
   const db = fixture();
   const chief = { kind: 'chief', id: 'chief' } as const;
-  const ticket = propose(db, create(db), 'Review this.');
+  const question = 'Does the change cover the Brief?';
+  const ticket = propose(
+    db,
+    create(db, { stage_review_questions: { needs_what_changes: [question] } }),
+    'Review this.',
+  );
   edit(db, ticket, { ceiling_holder: chief }, OWNER, now);
   const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
   expect(stale.message).toContain('The User moved the review of Test ticket to you.');
+  expect(stale.message).toContain('  Review questions\n  1. ' + question);
 
   edit(db, ticket, { ceiling_holder: OWNER }, OWNER, now);
   edit(db, ticket, { ceiling_holder: chief }, chief, now);
@@ -86,6 +94,7 @@ test('a queued review that returns to the same holder names the latest mover', (
     `The User took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
   );
   expect(current.message).not.toContain('The User moved the review');
+  expect(current.message.split(question)).toHaveLength(2);
 
   // The Chief returns it voluntarily. No former-holder notice goes back to the Chief.
   edit(db, ticket, { ceiling_holder: OWNER }, chief, now);
@@ -136,8 +145,60 @@ test('the mover reopens unsent notices and reaches online Managers while offline
         summary: i < starts.limit ? 'Offline' : 'Online',
         now: now - starts.limit + i,
       });
+      // At restart the mover can run before the clock replaces the online Manager's old wake.
+      if (i === starts.limit) {
+        const actor = { kind: 'manager' as const, id };
+        const name = 'Latest only';
+        const first = save_schedule(
+          tx,
+          actor,
+          name,
+          { daily: true, times: ['11:00'], zone: 'UTC', note: 'First note' },
+          now - 2 * 86400,
+          false,
+        ).next_at!;
+        run_due(tx, schedule(tx, actor, name).id, first);
+        // A time edit cannot retract a pending note. A changed note must explain the skip.
+        const edit = (patch: Record<string, unknown>) =>
+          save_schedule(tx, actor, name, patch, first + 1, true);
+        const waiting = () =>
+          tx.get("SELECT summary FROM needs WHERE kind='schedule_wake' AND state='open'");
+        edit({ times: ['11:01'] });
+        expect.soft(waiting()).toBeTruthy();
+        expect.soft(edit({ note: 'Old wake' })).toMatchObject({
+          last_at: first,
+          result: 'skipped',
+          reason: expect.stringMatching(/note changed/i),
+        });
+        expect(waiting()).toBeFalsy();
+        run_due(tx, schedule(tx, actor, name).id, schedule(tx, actor, name).next_at!);
+        // Keep only the newest failure for each schedule in the same held batch.
+        for (let day = 1; day <= 6; day++)
+          needs.write_schedule_notice(
+            tx,
+            'harvest',
+            actor,
+            'Failure day ' + day,
+            now - (7 - day) * 86400,
+            'schedule_failure',
+          );
+        needs.write_schedule_notice(
+          tx,
+          'compost',
+          actor,
+          'Other failure',
+          now - 86400,
+          'schedule_failure',
+        );
+      }
       // A stopped process took these notices but never handed them to delivery.
-      expect(needs.claim_notice_submission(tx, { kind: 'manager', id }, { now })).not.toBeNull();
+      const claimed = needs.claim_notice_submission(
+        tx,
+        { kind: 'manager', id },
+        { now: now - 86400 },
+      );
+      expect(claimed).not.toBeNull();
+      if (i === starts.limit) expect(claimed!.message).toContain('Old wake');
     });
   }
   const system = new InMemoryConversationSystem();
@@ -159,6 +220,10 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   expect(send.mock.calls.map(([, content]) => message_content_text(content))).toEqual([
     expect.stringContaining('Online'),
   ]);
+  const sent = message_content_text(send.mock.calls[0]![1]);
+  expect(sent).not.toContain('Old wake');
+  expect(sent.match(/Failure day \d/g)).toEqual(['Failure day 6']);
+  expect(sent).toContain('Other failure');
   expect(db.read((sql) => needs.notice_recipients(sql, { now: now + 5 }))).toHaveLength(
     starts.limit,
   );

@@ -34,9 +34,11 @@ Setup uses the host's time zone for attention and daily measures. To choose a di
 ```
 
 The command uses the official public releases. Anyone can download them without a GitHub login.
-It selects a publication from the trusted release workflow on `main`.
+It selects the latest server release by publication time and checks that it came from the trusted release workflow on `main`.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port.
+Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
+If the path exceeds that limit, choose a shorter `--root`.
 It starts only the new server and machine code.
 It checks the exact release health and an accepted machine connection before it reports its address.
 It refuses an existing `~/.local/bin/panels`, then writes a small command there that runs the installed app.

@@ -188,7 +188,7 @@ Files from a proposal keep its decision controls.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
 Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
-No further review clears all later reviews. A final approval takes one tap.
+A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
 Approve also takes one tap when the current plan has no later Reviewer.
 
@@ -512,10 +512,13 @@ can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
 
-One [Poster card](../docs/sidebar-cards.md) can sit above Review. The app keeps
+One [felt card](../docs/sidebar-cards.md) can sit above Review. The app keeps
 the queue across page changes and sidebar closes. Update uses the same offer,
 confirmation and retries as Settings. The top banner alone reports connection
 loss. Connection and update covers take precedence over the entire sidebar.
+With larger text the card grows and its words keep their size, up to the second
+accessibility size. An open Settled or Usage card then gets shorter, also in landscape,
+so the bottom row stays in view.
 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All
