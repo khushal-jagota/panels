@@ -4865,7 +4865,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   }
 
   /* On a raised surface, or over a fill of its own, the step is smaller. */
-  :is(#key, .chat-overflow-item, .command-row,
+  :is(#key, .chat-overflow-item, .command-row, .package-card,
     .button--secondary, .button--quiet, .button--outline, .cv-button--secondary, .cv-btn--secondary, .chat-foot .listbox-picker-trigger, .cv-ask-stop, .k-btn.second, .c2-failed-next > button) { --key-step:var(--key-step-raised); --key-step-press:var(--key-step-raised-press); }
   /* These stand on a picture, so they are the same in both themes. */
   :is(#key, .chat-att-x, .media-viewer-button) { --key-step:rgb(255 255 255 / 8%); --key-step-press:rgb(255 255 255 / 4%); --key-press-fill:transparent; }

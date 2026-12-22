@@ -111,6 +111,7 @@
     lens = $bindable("focus"),
     conversationState = $bindable(null),
     waitingOnPage = null,
+    answerShowsOnPage = false,
     emptyState,
     reader = null,
     viewAnchor = $bindable(null),
@@ -231,6 +232,8 @@
     /** A decision for the person that the page shows above the dock (a proposal awaiting
      *  their approval). The dock's line then says the conversation waits on them. */
     waitingOnPage?: "approval" | null;
+    /** The page shows what the message changes, so a sent message must not cover it. */
+    answerShowsOnPage?: boolean;
     emptyState?: Snippet;
     onSend: (
       content: SentMessagePiece[],
@@ -813,7 +816,7 @@
         return () => {
           if (!current()) return;
           if (messages.transcript.some(message => message.messageId === id)) viewport?.composed(id);
-          if (conversationState === "rest") conversationState = "opened";
+          if (conversationState === "rest" && !answerShowsOnPage) conversationState = "opened";
         };
       }}
       {onStop}

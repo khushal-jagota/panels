@@ -208,6 +208,7 @@
         readOnlyNotice={selectedPastConversationId === null && archivedAt !== null ? archivedNotice : undefined}
         bind:selectedPastConversationId
         label="Manager"
+        answerShowsOnPage={page === "package"}
         title={workspace.data?.title ?? null}
         composerPlaceholder={workspace.data?.title ? `Message ${linkLabels(workspace.data.title)}…` : "Message this manager…"}
         bind:backends
