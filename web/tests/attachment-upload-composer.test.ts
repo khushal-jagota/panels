@@ -266,15 +266,18 @@ it("keeps a pending streamed file across composer remounts and clears its ready 
   const key = "owner:ticket:t_video";
   const old = key + ":follow-up:question";
   const saved = (name: string) => ({...ready, fileKey: name, uploadId: name, fileName: name});
-  rememberDraftUploads(key, [saved("edit")]);
+  rememberDraftUploads(key, [saved("edit"), saved("expired")]);
   rememberDraftUploads(old, [saved("draft"), saved("sent")]);
   rememberDraftUploads("review-draft:c", [saved("draft"), saved("review")]);
   await importMessageFiles(key, destination, "c");
   const check = new AttachmentTransfers({...adapter, status: async id => ({
-    ...status(id), state: id === "sent" ? "linked" : "ready"
+    ...status(id), state: id === "sent" ? "linked" : id === "expired" ? "cancelled" : "ready"
   })}, () => {});
   await Promise.all(openAttachmentDraft(key).map(file => check.validate(file)));
-  expect(recallDraftUploads(key).map(file => file.uploadId)).toEqual(["edit", "draft", "review"]);
+  expect(recallDraftUploads(key).map(file => file.uploadId)).toEqual(["edit", "expired", "draft", "review"]);
+  expect(openAttachmentDraft(key).find(file => file.uploadId === "expired")).toMatchObject({
+    phase: "failed", error: "This file is no longer ready. Select it again."
+  });
   expect(recallDraftUploads(old)).toEqual([]);
   expect(recallDraftUploads("review-draft:c")).toEqual([]);
 });

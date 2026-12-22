@@ -407,6 +407,11 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await option('Staging').click();
   await expect(panel.locator('[data-user-input-back]')).toBeVisible();
   await expect(stopFile).toHaveCount(0);
+  const answerFile = box.locator('.chat-att', { hasText: 'answer-notes.txt' });
+  await box.locator('[data-conversation-file-input]').setInputFiles({
+    name: 'answer-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Added while answering.'),
+  });
+  await ready(answerFile);
   await input.fill('An answer that never goes.');
   const messages: string[] = [];
   page.on('request', (sent) => {
@@ -420,7 +425,8 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(panel).toHaveCount(0, { timeout: WAIT_MS });
   await expect(input).toHaveValue(unsent);
   await ready(stopFile);
-  await expect(box.locator('.chat-att')).toHaveCount(1);
+  await ready(answerFile);
+  await expect(box.locator('.chat-att')).toHaveCount(2);
   await box.locator('[data-conversation-file-input]').setInputFiles({
     name: fileName, mimeType: 'text/plain', buffer: Buffer.from('After stop.'),
   });
@@ -428,6 +434,7 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await page.reload();
   await openConversationLayer(page);
   await ready(stopFile);
+  await ready(answerFile);
   await ready();
   await expect(input).toHaveValue(unsent);
   const { events } = await getJson(server, `${recordPath}/events?after=${before}`);

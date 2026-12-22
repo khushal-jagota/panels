@@ -325,6 +325,28 @@
     return questions.find(each => each.question_id === questionId)?.allow_other === false;
   }
 
+  // An accepted answer clears these keys. Stop or an answer elsewhere leaves our files here.
+  let previousRequest: { messageKey: string; requestId: string; keys: string[] } | null = null;
+  $effect.pre(() => {
+    const key = draftKey;
+    const request = userInput;
+    const previous = previousRequest;
+    if (previous?.messageKey === key && previous.requestId !== request?.requestId) {
+      untrack(() => {
+        const files = previous.keys.flatMap(name => openAttachmentDraft(name));
+        if (!files.length) return;
+        const combined = withMissingUploads(openAttachmentDraft(key), files);
+        if (publishAttachmentDraft(key, combined))
+          for (const name of previous.keys) publishAttachmentDraft(name, []);
+      });
+    }
+    const conversation = destination.expected_conversation_id ?? destination.id;
+    previousRequest = request && {
+      messageKey: key, requestId: request.requestId,
+      keys: request.questions.map(question => userInputUploadDraftKey(key, conversation, request.requestId, question.question_id))
+    };
+  });
+
   function clearQuestionDraft(requestId: string): void {
     if (destroyed || userInput?.requestId !== requestId) return;
     answeredRequestId = requestId;
@@ -488,11 +510,17 @@
     };
   }
 
-  function applyComposerDraft(draft: ComposerDraft, pieces: readonly SentMessagePiece[]): void {
+  function restoreUploads(files: PendingAttachment[], messageId?: string): void {
+    publishAttachmentDraft(draftKey, files);
+    // Removing the message releases its progress listener before the draft takes over.
+    if (messageId) void sentMessages?.apply({ kind: "remove", messageId });
+    resumeDraftUploads(draftKey, files);
+  }
+
+  function applyComposerDraft(draft: ComposerDraft, pieces: readonly SentMessagePiece[], messageId?: string): void {
     setText(draft.text);
     const files = editUploads(draftKey, destination, pieces, [...(draft.pendingUploads ?? [])]);
-    publishAttachmentDraft(draftKey, files);
-    resumeDraftUploads(draftKey, files);
+    restoreUploads(files, messageId);
     // A send stored in this tab before picks were whole has no run selection.
     runSelection = draft.runSelection ?? null;
     compositionRevision = draft.compositionRevision;
@@ -693,10 +721,9 @@
     const original = messageUploads(message)[0]?.destination ?? uploadDestination;
     restoredSendContext = {messageId, expectedConversationId, destination: original ? {...original} : undefined};
     deliveryMode = message.mode;
-    applyComposerDraft(restored.draft, attempt.content);
+    applyComposerDraft(restored.draft, attempt.content, message.messageId);
     if (restored.draft.pendingUploads?.some(upload => !upload.file && (upload.phase === "interrupted" || upload.phase === "failed")))
       intakeError = "Select the missing attachments again before sending.";
-    void sentMessages.apply({ kind: "remove", messageId: message.messageId });
     void tick().then(() => returnFocusToTheField());
     return true;
   }
@@ -707,8 +734,7 @@
     const uploads = messageUploads(message);
     const kept = uploads.filter(upload => (upload.phase === "ready" && upload.uploadId) || upload.file);
     const missing = uploads.filter(upload => !kept.includes(upload));
-    if (!takeBackUnsentMessage(message.content.filter(part => !part.transfer) as SentMessagePiece[], kept)) return false;
-    void sentMessages.apply({ kind: "remove", messageId: message.messageId });
+    if (!takeBackUnsentMessage(message.content.filter(part => !part.transfer) as SentMessagePiece[], kept, message.messageId)) return false;
     if (missing.length) intakeError = `Select ${missing.map(upload => upload.fileName).join(", ")} again before sending.`;
     recordDraftChange();
     return true;
@@ -835,12 +861,11 @@
       if (!destroyed && !inputDisabled && (active === null || active === document.body)) returnFocusToTheField();
     });
   });
-  export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = []): boolean {
+  export function takeBackUnsentMessage(content: readonly SentMessagePiece[], uploads: readonly PendingAttachment[] = [], messageId?: string): boolean {
     if (saving || declining || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voice.state.phase !== "idle") return false;
     if (content.some(piece => piece.piece === "video_upload" || piece.piece === "attachment_upload")) return false;
     const files = editUploads(draftKey, destination, content, [...uploads]);
-    publishAttachmentDraft(draftKey, files);
-    resumeDraftUploads(draftKey, files);
+    restoreUploads(files, messageId);
     takeBackQueuedWords(content.flatMap(piece => piece.piece === "text" ? [piece.text] : []).join("\n\n"));
     return true;
   }

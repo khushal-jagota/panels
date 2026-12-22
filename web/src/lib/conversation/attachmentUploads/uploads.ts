@@ -109,7 +109,7 @@ export class AttachmentTransfers {
     validating.add(attachment);
     try {
       const status = await this.adapter.status(attachment.uploadId);
-      if (["linked", "admitted", "cancelled"].includes(status.state)) {
+      if (status.state === "linked" || status.state === "admitted") {
         removeDraftUploads([attachment]);
       }
       if (status.state !== "ready" || status.destination.expected_conversation_id !== attachment.destination.expected_conversation_id
