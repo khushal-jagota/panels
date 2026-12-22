@@ -18,6 +18,14 @@ private struct PressReport: ButtonStyle {
     }
 }
 
+/// A control that keeps its room in the row while it is not shown, so it moves with the box as it fades.
+private struct Standing: ViewModifier {
+    let shown: Bool
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown)
+    }
+}
+
 struct ConversationComposer: View {
     /// The buttons' row under the words in the card, with its margin.
     private static let controlsRoom: CGFloat = 45
@@ -214,11 +222,12 @@ struct ConversationComposer: View {
                     }
                     .disabled(model.importsInFlight > 0)
                     .accessibilityLabel(answeringQuestion ? "Add attachment" : "Add attachment or command")
-                    if card && !reviewReply && !typeSize.isAccessibilitySize { configurationControls }
+                    if !reviewReply && !typeSize.isAccessibilitySize { configurationControls.modifier(Standing(shown: card)) }
                     Spacer(minLength: 0)
                 }
-                if !speech.recording && !speech.starting && !speech.transcribing && (card || stopsTurn) {
+                if !capturingSpeech {
                     Button { startVoice() } label: { Image(systemName: "mic").font(.system(size: min(iconSize, 28))).frame(width: 44, height: 44) }.accessibilityLabel("Record voice input")
+                        .modifier(Standing(shown: card || stopsTurn))
                 }
                 primaryButton
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
@@ -232,7 +241,12 @@ struct ConversationComposer: View {
         return Group {
             if replySending { RingSpinner(size: .compact, color: PanelsTheme.ink) }
             else {
-                Image(systemName: primarySymbol).font(.system(size: min(iconSize, 28), weight: .medium)).contentTransition(.opacity)
+                // Each symbol stands in the circle. A new symbol would appear at the end of the circle's way.
+                ZStack {
+                    ForEach(["mic", "arrow.up", "stop.fill"], id: \.self) { symbol in
+                        Image(systemName: symbol).font(.system(size: min(iconSize, 28), weight: .medium)).opacity(symbol == primarySymbol ? 1 : 0)
+                    }
+                }
             }
         }.foregroundStyle(answerIncomplete ? PanelsTheme.faint : PanelsTheme.ink)
             .frame(width: typeSize.isAccessibilitySize ? 40 : 30, height: typeSize.isAccessibilitySize ? 40 : 30)
@@ -264,11 +278,11 @@ struct ConversationComposer: View {
         let prompt = placeholder ?? (reviewReply ? "Reply…" : "Message")
         return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, style: reviewReply ? .body : .subheadline, lines: editorLines)
             .overlay(alignment: .leading) {
-                if model.draft.isEmpty {
-                    Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
-                        .foregroundStyle(Color(uiColor: .placeholderText)).lineLimit(1)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
+                Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
+                    .foregroundStyle(Color(uiColor: .placeholderText)).lineLimit(1)
+                    // The first letter takes its place at once.
+                    .animation(nil) { $0.opacity(model.draft.isEmpty ? 1 : 0) }
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
             .modifier(ImagePaste(model: model))
             .screenTextInput(inputID)
