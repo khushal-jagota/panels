@@ -80,6 +80,13 @@ final class FirstConnectionTests: XCTestCase {
 
     @MainActor func testTheQuestionSitsAboveTheCantReachCover() {
         XCTAssertGreaterThan(ConnectionWindowLevel.question.rawValue, ConnectionWindowLevel.cover.rawValue)
+        // Risk: after Cancel, the keyboard goes to iOS's own text window and typing is lost.
+        func window(_ level: UIWindow.Level) -> UIWindow {
+            let window = UIWindow(); window.windowLevel = level; window.isHidden = false; return window
+        }
+        let app = window(.normal), systemText = window(.normal + 1), cover = window(ConnectionWindowLevel.cover)
+        XCTAssertIdentical(ConnectionWindowLevel.keyboardWindow(in: [app, systemText]), app)
+        XCTAssertIdentical(ConnectionWindowLevel.keyboardWindow(in: [app, systemText, cover]), cover)
     }
 
     @MainActor func testAScannedCodeAsksBeforeItConnects() {

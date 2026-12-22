@@ -5,6 +5,14 @@ import UIKit
 enum ConnectionWindowLevel {
     static let cover = UIWindow.Level.alert + 1
     static let question = cover + 1
+
+    /// The app's window that takes the keyboard after a question: the cover when it is up, or
+    /// else the app itself. While a keyboard shows, iOS keeps its own text window above the
+    /// app, and typing is lost there.
+    @MainActor static func keyboardWindow(in windows: [UIWindow]) -> UIWindow? {
+        let shown = windows.filter { !$0.isHidden }
+        return shown.first { $0.windowLevel == cover } ?? shown.first { $0.windowLevel == .normal }
+    }
 }
 
 /// "Connect to <host>?", the one question before the app talks to a home it was not using.
@@ -39,13 +47,12 @@ enum ConnectionWindowLevel {
         return true
     }
 
-    /// Every way the alert leaves comes here. The key window goes to the highest window that is
-    /// still shown, which is the cover when it is up.
+    /// Every way the alert leaves comes here, and typing carries on where it was.
     private static func close() {
         guard let shown = window else { return }
         window = nil
         shown.isHidden = true
-        shown.windowScene?.windows.filter { !$0.isHidden }.max { $0.windowLevel < $1.windowLevel }?.makeKey()
+        ConnectionWindowLevel.keyboardWindow(in: shown.windowScene?.windows ?? [])?.makeKey()
     }
 }
 
