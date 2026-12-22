@@ -406,7 +406,11 @@ test('a capable home must acknowledge the verified trial before the executor rec
     request_id: f.target.request_id,
     application_revision: f.target.application_revision,
     archive_sha256: f.target.archive_sha256,
-    identity: { ...f.identity, supports_work_moves: false },
+    identity: {
+      ...f.identity,
+      supports_work_moves: false,
+      supports_user_input_decline: false,
+    },
   };
   expect(f.authorizations).toEqual([authorization, authorization, authorization]);
   expect(f.downloads()).toBe(1);

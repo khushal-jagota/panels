@@ -369,6 +369,10 @@ it("restores later-question file references to their own question and refuses a 
   const fresh = initialUserInputDraft({...request, requestId:"fresh"}, null, "Keep my current draft", [{piece:"attachment_upload",upload_id:"current-file"}]);
   expect(fresh.draft.other.first).toBe("Keep my current draft");
   expect(fresh.attachmentsByQuestion.first).toEqual([{piece:"attachment_upload",upload_id:"current-file"}]);
+  // A question that takes words only never borrows the follow-up's file, or the person must remove it.
+  const wordsOnly = initialUserInputDraft({requestId:"words", questions:[{...question, text_only:true as const}]}, null, "Keep my current draft", [{piece:"attachment_upload",upload_id:"current-file"}]);
+  expect(wordsOnly.draft.other.first).toBe("Keep my current draft");
+  expect(wordsOnly.attachmentsByQuestion).toEqual({});
   const { rememberDraftVideo, recallDraftVideo } = await import("../src/lib/conversation/videoUploads/localSends");
   const { restoredPendingUploads } = await import("../src/lib/conversation/videoUploads/pieces");
   const destination = {kind:"conversation" as const,id:"conversation-one",expected_conversation_id:"conversation-one"};

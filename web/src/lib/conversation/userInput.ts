@@ -146,7 +146,8 @@ export function clearUserInputDraft(conversationId: string, requestId: string): 
   writeComposerDraft(userInputStorageKey(conversationId, requestId), "");
 }
 
-/** A fresh question inherits the current composer draft. A reload restores its exact pager. */
+/** A fresh question inherits the current composer draft. A reload restores its exact pager.
+ *  A question that takes words only leaves the draft's files alone. */
 export function initialUserInputDraft(
   request: { requestId: string; questions: readonly UserInputQuestion[] },
   saved: SavedUserInputDraft | null,
@@ -158,7 +159,7 @@ export function initialUserInputDraft(
   return { requestId: request.requestId, step: 0,
     inheritedText: first?.allow_other && ownWords ? ownWords : undefined,
     draft: first && first.allow_other && ownWords !== null ? withOwnAnswer(emptyUserInputDraft(), first, ownWords) : emptyUserInputDraft(),
-    attachmentsByQuestion: first && first.allow_other && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
+    attachmentsByQuestion: first && first.allow_other && !first.text_only && ownAttachments.length ? { [first.question_id]: ownAttachments } : {} };
 }
 
 /** Either view can submit a draft that began in the other one. */

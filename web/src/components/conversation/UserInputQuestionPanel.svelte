@@ -93,6 +93,9 @@
   let attachmentDrafts = $state<Record<string, UserInputAttachment[]>>({});
   let standaloneDrafts = $state<Record<string, { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[]; busy: boolean }>>(untrack(() => Object.fromEntries(request.questions.map((each) => [each.question_id, { images: [], files: [], uploads: [], busy: false }]))));
   let submitting = $state(false);
+  let declining = $state(false);
+  /** An answer or decline is on its way: nothing here changes the draft until it is settled. */
+  let locked = $derived(busy || submitting || declining);
   let completedRequest = $state(false);
   function releaseStandalone(): void {
     for (const entry of Object.values(standaloneDrafts)) releasePendingImages(entry.images);
@@ -140,7 +143,8 @@
   let currentAttachments = $derived(question ? allAttachments[question.question_id] ?? [] : []);
   let readingAttachments = $derived(Object.values(standaloneDrafts).some((entry) => entry.busy));
   let chosenSomething = $derived(currentAnswers.length > 0);
-  let filesNote = $derived(filesRefusedNote(question ? [question] : [], allAttachments));
+  // Once the answer went, the box holds the follow-up again.
+  let filesNote = $derived(completedRequest ? null : filesRefusedNote(question ? [question] : [], allAttachments));
   let canContinue = $derived(filesNote === null && (chosenSomething || Boolean(question?.allow_other && currentAttachments.length)));
   let isLast = $derived(step === request.questions.length - 1);
   let optionsElement = $state<HTMLDivElement | null>(null);
@@ -162,7 +166,7 @@
 
   /** Captures this question's draft before a pager move or a backend answer. */
   export function answerWith(words: string, attached: UserInputAttachment[] = ownAttachments): boolean {
-    if (!question || !question.allow_other || busy || submitting || !answerAvailable || filesNote !== null || (!words.trim() && !attached.length)) return false;
+    if (!question || !question.allow_other || locked || !answerAvailable || filesNote !== null || (!words.trim() && !attached.length)) return false;
     draft = withOwnAnswer(draft, question, words);
     attachmentDrafts = { ...attachmentDrafts, [question.question_id]: [...attached] };
     void continueOrSubmit();
@@ -174,7 +178,7 @@
   /** 1–9 choose an answer, as a permission ask's question does. Typing a number into a
    *  field means the number. */
   function onWindowKeydown(event: KeyboardEvent): void {
-    if (question === undefined || busy || submitting || readingAttachments || !answerAvailable) return;
+    if (question === undefined || locked || readingAttachments || !answerAvailable) return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
@@ -198,7 +202,7 @@
    *  the last choice sends all answers. Where several may be chosen, a row toggles and the
    *  composer's send goes on (commit()). */
   function choose(option: string): void {
-    if (question === undefined || busy || submitting || readingAttachments || !answerAvailable) return;
+    if (question === undefined || locked || readingAttachments || !answerAvailable) return;
     captureCurrent();
     const at = question.options.findIndex((each) => each.label === option);
     if (at >= 0) focusedOption = at;
@@ -221,16 +225,15 @@
   }
 
   $effect(() => {
-    commitReady = question !== undefined && canContinue && !busy && !submitting && !readingAttachments && answerAvailable;
+    commitReady = question !== undefined && canContinue && !locked && !readingAttachments && answerAvailable;
   });
 
   /** Goes on with the answers chosen so far (a several-answer question): the composer's send. */
-  export function commit(): void { captureCurrent(); void continueOrSubmit(); }
+  export function commit(): void { if (locked) return; captureCurrent(); void continueOrSubmit(); }
 
-  let declining = $state(false);
   /** Declines the whole request. Not a Stop: the turn runs on and the backend hears the decline. */
   async function decline(): Promise<void> {
-    if (!onDecline || busy || submitting || declining || !answerAvailable) return;
+    if (!onDecline || locked || !answerAvailable) return;
     declining = true;
     const letGo = holdRequestDrafts();
     try {
@@ -259,7 +262,7 @@
   }
 
   function writeOther(value: string): void {
-    if (question === undefined || busy || submitting || readingAttachments || !answerAvailable) return;
+    if (question === undefined || locked || readingAttachments || !answerAvailable) return;
     draft = {
       selected: question.multi_select
         ? draft.selected
@@ -269,7 +272,7 @@
   }
 
   async function continueOrSubmit(): Promise<void> {
-    if (question === undefined || busy || submitting || readingAttachments || !answerAvailable) return;
+    if (question === undefined || locked || readingAttachments || !answerAvailable) return;
     const given = userInputAnswerFor(draft, question);
     if (!given.length && !(question.allow_other && attachmentDrafts[question.question_id]?.length)) return;
     if (!isLast) { selectStep(step + 1); return; }
@@ -294,7 +297,7 @@
   /** v13 (5): the pager's forward arrow moves to the next question (answered or not); it is
    *  unavailable only on the last one. Back is unavailable only on the first. */
   function goForward(): void {
-    if (busy || submitting || readingAttachments || isLast) return;
+    if (locked || readingAttachments || isLast) return;
     captureCurrent();
     selectStep(step + 1);
   }
@@ -307,17 +310,17 @@
   {#if request.questions.length > 1}
     <span class="count">{step + 1} of {request.questions.length}</span>
     <button type="button" class="cv-icon-button cv-icon-button--small" data-user-input-back
-      aria-label="Previous question" title="Previous question" disabled={busy || submitting || readingAttachments || step === 0}
+      aria-label="Previous question" title="Previous question" disabled={locked || readingAttachments || step === 0}
       onclick={() => { captureCurrent(); selectStep(step - 1); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4" /></svg></button>
     <button type="button" class="cv-icon-button cv-icon-button--small" data-user-input-forward
-      aria-label="Next question" title="Next question" disabled={busy || submitting || readingAttachments || isLast}
+      aria-label="Next question" title="Next question" disabled={locked || readingAttachments || isLast}
       onclick={goForward}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg></button>
   {/if}
 {/snippet}
 
 {#snippet declineAction()}
   <button type="button" class="decline" data-user-input-decline
-    disabled={busy || submitting || declining || !answerAvailable}
+    disabled={locked || !answerAvailable}
     onclick={() => void decline()}>Decline</button>
 {/snippet}
 
@@ -353,7 +356,7 @@
           data-user-input-option={option.label}
           aria-pressed={selected}
           aria-keyshortcuts={index < 9 ? String(index + 1) : undefined}
-          disabled={busy || submitting || readingAttachments || !answerAvailable}
+          disabled={locked || readingAttachments || !answerAvailable}
           onclick={() => choose(option.label)}
           onfocus={() => (focusedOption = index)}
         >
@@ -375,9 +378,9 @@
           bind:intakeBusy={attachmentDraft.busy}
           bind:value={() => draft.other[question.question_id] ?? "", writeOther}
           placeholder="Something else…" label="Other answer" inputAttributes={{ "data-user-input-other": "" }}
-          disabled={busy || submitting || !answerAvailable}
+          disabled={locked || !answerAvailable}
           onsubmit={() => { captureCurrent(); void continueOrSubmit(); }}
-          send={{ label: "Send answer", ready: canContinue, sending: submitting, disabled: !canContinue || busy || !answerAvailable, onclick: () => { captureCurrent(); void continueOrSubmit(); } }} />
+          send={{ label: "Send answer", ready: canContinue, sending: submitting, disabled: !canContinue || locked || !answerAvailable, onclick: () => { captureCurrent(); void continueOrSubmit(); } }} />
       </div>
       {/if}
     {:else if !question.allow_other}
