@@ -70,8 +70,8 @@ export class SavedSessionMissing extends SessionContinuityFailed {
 }
 export class PromptWriteRefused extends BackendAdapterError {}
 /**
- * A pre-send refusal for a message the agent cannot read: it carries a file attachment, and the
- * agent ignores file links. It keeps every `PromptWriteRefused` rule (nothing sent, draft kept),
+ * A pre-send refusal for a message the agent cannot read: it carries an image or a file that this
+ * agent does not support. It keeps every `PromptWriteRefused` rule (nothing sent, draft kept),
  * but the delivery layer maps it to the `attachment_not_supported` reason, which the client turns
  * into an actionable sentence. The error text stays server-side and is never sent to the client.
  */

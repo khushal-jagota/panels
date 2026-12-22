@@ -45,10 +45,10 @@ describe("message-specific settlement", () => {
     // The model refusal reads before its persisted detail arrives.
     expect(fateSentence({ fate: "refused", refusal_reason: "model_resolution_failed" }))
       .toBe("Not delivered. The selected model is unavailable.");
-    // The attachment refusal tells the person to remove the file. A resend of the same file would
+    // The attachment refusal tells the person what to remove. A resend of the same attachment would
     // refuse again, so this reason never offers Resend.
     expect(fateSentence({ fate: "refused", refusal_reason: "attachment_not_supported" })).toBe(
-      "Not delivered. This agent cannot read file attachments. Remove the file, then send it again.",
+      "Not delivered. This agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again.",
     );
     expect(refusalOffersResend("attachment_not_supported")).toBe(false);
   });
