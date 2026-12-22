@@ -137,12 +137,14 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const screen = document.querySelector('[data-screen="ticket"]');
       resolve({ title: screen?.querySelector('[data-page-title]')?.textContent?.trim(),
-        state: screen?.querySelector('[data-page-state]')?.textContent?.trim(),
+        state: document.querySelector('[data-page-state]')?.textContent?.trim(),
         messageBox: Boolean(screen?.querySelector('[data-conversation-layer-host] :is(textarea, [contenteditable="true"])')) });
     }));
   }));
   expect(firstFrame).toEqual({ title: renamed, state: 'Backlogged', messageBox: true });
+  const read = page.waitForResponse((response) => bodies(new URL(response.url())));
   answer();
+  await read;
   await page.unroute(bodies);
   await page.setViewportSize(lifecycleViewport);
   await page.goto(server.base + `/#/workspace/item/${item.id}/${ticketId}`);
