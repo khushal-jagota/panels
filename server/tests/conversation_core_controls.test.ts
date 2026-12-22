@@ -792,8 +792,9 @@ async function first_start_after(absences: number): Promise<string[]> {
     for (let absence = 1; absence <= absences; absence++) {
       now += 8 * 60 * 60;
       away = false;
-      // Another start takes the only one of this second, so each message is refused.
-      expect(starts.try_start(request(`other ${absence}`))).toBe(true);
+      // A new decision takes the only start of this second, so each held message is refused.
+      const other = request(`other ${absence}`);
+      expect(starts.try_start(other, { waited_for_machine: false })).toBe(true);
       starts.finish(`other ${absence}`);
       await Promise.all(states().map((state) => f.core.drain_held_prompts(state)));
       expect(f.children).toHaveLength(0);
