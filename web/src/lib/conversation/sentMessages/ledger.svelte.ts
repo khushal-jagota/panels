@@ -15,7 +15,7 @@ import { attachmentUploadAdapter } from "../attachmentUploads/adapter";
 import type { AttachmentUploadAdapter, PendingAttachment } from "../attachmentUploads/contracts";
 import type { DeliveredMessage, OwnerSendBody } from "../wire";
 import { importLegacySentMessages } from "./legacy";
-import { holdsTheLine, nextSendDeadline, reduceSentMessages, type SentMessage, type SentMessageFate, type SentMessageInput,
+import { holdsTheLine, isKnownFromItsRowOnly, isWaitingOnTheRecord, nextSendDeadline, reduceSentMessages, type SentMessage, type SentMessageFate, type SentMessageInput,
   type SentMessageState } from "./fate";
 import { recallSentMessages, saveSentMessages } from "./store";
 
@@ -72,6 +72,8 @@ export class SentMessageLedger {
   #nextAsk: ReturnType<typeof setTimeout> | undefined;
   /** How often home was asked by the timer since every message had its answer. */
   #asks = 0;
+  /** A conversation of this destination that no page reads, so no row answers for its messages. */
+  #unread: string | null = null;
   /** Messages being added whose saved copy is not confirmed yet. Nothing sends them. */
   #saving = 0;
   #uploadAdapter: AttachmentUploadAdapter;
@@ -214,11 +216,15 @@ export class SentMessageLedger {
     if (!message?.request || !transport || this.#posting.has(messageId)) return message?.fate ?? null;
     const body: OwnerSendBody = { ...message.request, content: requestContent(message) };
     this.#posting.add(messageId);
+    let fate: SentMessageFate | null;
     try {
-      return await this.#post(messageId, message, body, transport);
+      fate = await this.#post(messageId, message, body, transport);
     } finally {
       this.#posting.delete(messageId);
     }
+    // Its conversation can be gone, and then no chat would show it.
+    if (fate?.kind === "refused" && !fate.local && body.conversation_id !== null) void this.check([messageId]);
+    return fate;
   }
 
   async #post(messageId: string, message: SentMessage, body: OwnerSendBody, transport: SentMessageTransport): Promise<SentMessageFate | null> {
@@ -362,7 +368,7 @@ export class SentMessageLedger {
     await this.load();
     const asking = this.#state.messages.filter(message => !message.fromServer && message.request
       && !this.#checking.has(message.messageId) && !this.#posting.has(message.messageId)
-      && (ids ? ids.includes(message.messageId) : ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind)));
+      && (ids ? ids.includes(message.messageId) : isWaitingOnTheRecord(message) || isKnownFromItsRowOnly(message)));
     const checked = await Promise.all(asking.map(async message => {
       this.#checking.add(message.messageId);
       try {
@@ -396,11 +402,20 @@ export class SentMessageLedger {
       Math.max(0, at - Date.now()));
   }
 
-  /** Ask home again, after a wait, about messages whose arrival is unknown, until it answers.
-   *  This only asks. It never sends the message again. */
+  /** Name the conversation whose messages only home can answer for, or null when a page reads it. */
+  followUnread(conversationId: string | null): void {
+    if (this.#unread === conversationId) return;
+    this.#unread = conversationId;
+    this.#scheduleAsk();
+  }
+
+  /** Ask home again, after a wait, about messages that only home can answer for, until it
+   *  answers. This only asks. It never sends the message again. */
   #scheduleAsk(): void {
     const unknown = () => this.#state.messages.filter(message => !message.fromServer && message.request
-      && (message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)))
+      && (message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)
+        || isKnownFromItsRowOnly(message)
+        || (this.#unread !== null && message.conversationId === this.#unread && isWaitingOnTheRecord(message))))
       .map(message => message.messageId);
     if (!this.owner || unknown().length === 0) {
       clearTimeout(this.#nextAsk);

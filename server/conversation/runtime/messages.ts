@@ -8,7 +8,7 @@ import {
   PromptDeliverySuppressed,
   PromptDeliveryUncertain,
 } from '../contracts.ts';
-import type { PromptDeliveryFate, PromptDeliveryMode } from '../contracts.ts';
+import type { PromptDeliveryFate, PromptDeliveryMode, RefusalCode } from '../contracts.ts';
 import {
   PromptDiscardedEventPayload,
   PromptDeliveryRefusedEventPayload,
@@ -44,12 +44,14 @@ export function refused_row(
   mode: PromptDeliveryMode,
   refusal_reason: PromptDeliveryRefusalReason,
   refusal_detail: string | null = null,
+  refusal_code: RefusalCode | null = null,
 ): PromptDeliveryRefusedEventPayload {
   return new PromptDeliveryRefusedEventPayload({
     ...message,
     mode,
     refusal_reason,
     refusal_detail,
+    refusal_code,
   });
 }
 export function uncertain_row(

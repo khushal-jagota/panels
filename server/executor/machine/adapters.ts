@@ -1,8 +1,9 @@
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { RELEASE_COPY, managed_root } from '../../conversation/snapshot/bundled.ts';
-import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
+import { AgentNotInstalled, BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
+import { RefusalCode } from '../../conversation/contracts.ts';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
 import {
   executable_override,
@@ -25,6 +26,7 @@ import { expand_executor_path } from './platform.ts';
 
 export interface LoadedExecutorDriver {
   readonly driver_kind: DriverKind;
+  readonly label: string;
   readonly manifest: DriverManifest;
   readonly executor: ExecutorDriver;
 }
@@ -33,9 +35,9 @@ export async function load_executor_drivers(
   machine_id?: string,
 ): Promise<readonly LoadedExecutorDriver[]> {
   const loaded = await Promise.all(
-    drivers.map(async ({ driver_kind, manifest, executor }) => {
+    drivers.map(async ({ driver_kind, client, manifest, executor }) => {
       const local = await executor(machine_id);
-      return local ? { driver_kind, manifest, executor: local } : null;
+      return local ? { driver_kind, label: client.label, manifest, executor: local } : null;
     }),
   );
   return loaded.filter((driver) => driver !== null);
@@ -53,6 +55,7 @@ export interface MachineAdapterOptions {
 }
 export interface MachineDriver {
   readonly driver_kind: DriverKind;
+  readonly label: string;
   readonly instance_id: BackendInstanceId;
   readonly manifest: DriverManifest;
   readonly executor: ExecutorDriver;
@@ -65,11 +68,12 @@ export interface MachineAdapterHost {
   factory(start: ResolvedConversationStart, launch?: LaunchLease): BackendChildFactory;
   native_skill_home(backend: string): AccountSkillHome;
 }
-/** The chat shows this. It says "agent" for the Boss, a Manager and a Worker alike. */
-export const NO_AGENT = 'This conversation needs an agent. Install one in Settings, Backends.';
 function cannot_run(backend: string): BackendSpawnFailed {
   return new BackendSpawnFailed(`This machine cannot run the ${backend} backend.`);
 }
+/** Without a program, the host keeps the bare name of the command. */
+const is_installed = ({ host, manifest }: MachineDriver) =>
+  host.executable !== manifest.executable.name;
 export function create_machine_adapter_host(options: MachineAdapterOptions): MachineAdapterHost {
   const environment: NodeJS.ProcessEnv = { ...(options.environment ?? process.env) };
   // Last, so a Worker finds the `gh` that Regular Staff installed only if there is no other. The
@@ -138,7 +142,13 @@ export function create_machine_adapter_host(options: MachineAdapterOptions): Mac
       const driver = driver_of(start.backend_key);
       const host = driver.host;
       const executable = host.executable;
-      if (executable === driver.manifest.executable.name) throw new BackendSpawnFailed(NO_AGENT);
+      if (!is_installed(driver))
+        throw new AgentNotInstalled(
+          `${driver.label} is not installed on this machine. Install it in Settings, Backends.`,
+          drivers.some(is_installed)
+            ? RefusalCode.agent_not_installed
+            : RefusalCode.no_agent_installed,
+        );
       launch?.select(executable);
       return driver.executor.child_factory({
         ...host,

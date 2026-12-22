@@ -21,18 +21,11 @@ import { delimiter, dirname, join, relative } from 'node:path';
 import { RELEASE_AGENTS } from '../../environments/release/agents.ts';
 import { is_record } from '../../core/records.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
-import type { DriverManifest } from '../../drivers/core/manifest.ts';
 import { add_copy, done, is_release_copy } from './bundled.ts';
 import { AccountInstallStopped, DISK_FULL } from './checked_download.ts';
 import { VERSION_PROBE_TIMEOUT_SECONDS } from './configuration.ts';
 import type { BackendProbeEnvironment, ProbeCommandOptions } from './contracts.ts';
-import {
-  backend_executable_path,
-  executable_override,
-  expand,
-  has_account_copy,
-  selected_executable,
-} from './environment.ts';
+import { executable_in_use, has_account_copy } from './environment.ts';
 import { parse_version } from './logic/versions.ts';
 
 /** Free space that stays when the files cannot be linked and are copied. */
@@ -134,17 +127,6 @@ export async function keep_release_copy(
   );
 }
 
-function in_use(
-  { executable }: DriverManifest,
-  environment: Readonly<NodeJS.ProcessEnv>,
-): string | null {
-  const override = executable_override(executable, environment, (path) =>
-    expand(path, environment),
-  );
-  return override === undefined
-    ? backend_executable_path(executable.name, environment)
-    : selected_executable(executable.name, override, environment);
-}
 /** Only an answer proves it. A program that does not answer in time can work later. */
 async function does_not_start(
   environment: BackendProbeEnvironment,
@@ -195,7 +177,7 @@ export async function keep_release_agents(options: {
       if ((await exists(path)) && !is_program(path))
         console.warn(`${path} does not lead to a program. It stays as it is and is not used.`);
     }
-    const path = in_use(manifest, previous);
+    const path = executable_in_use(manifest.executable, previous);
     if (path === null || !is_release_copy(path)) continue;
     try {
       await keep_release_copy(commands, name, path, {

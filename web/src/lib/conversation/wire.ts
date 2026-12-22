@@ -9,7 +9,7 @@ import { RequestLimitError } from "../requestLimit/limit";
 import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS, QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 import { subscribeLive } from "../liveSocket";
 import { DiagnosticExpiredError, isDiagnosticExpiry } from './diagnosticExpiry';
-import type { CredentialRequestRowBody } from "./view/contracts";
+import type { CredentialRequestRowBody, RefusalCode } from "./view/contracts";
 /** The conversation system's HTTP wire, as the browser speaks it.
  *
  * Every shape here is exactly what `/api/conversation` serializes, and every call is a
@@ -618,7 +618,10 @@ export type OwnerSendOutcome = {
   conversation_id: string | null;
   outcome: "pending" | "delivered" | "refused" | "discarded" | "uncertain";
   refusal_reason: PromptDeliveryRefusalReason | null;
+  refusal_code: RefusalCode | null;
   reason: string | null;
+  /** Home removed the conversation that a first message made. No row there shows this message. */
+  conversation_removed: boolean;
 };
 
 /** A request the server answered with a refusal of the request itself.

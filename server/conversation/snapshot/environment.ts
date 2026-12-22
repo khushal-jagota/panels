@@ -58,7 +58,8 @@ export function executable_override(
       : (app_root === '' ? '' : app_root.replace(/\/$/, '') + '/') +
         executable.ignored_override_path;
   const expanded = expand_path(override);
-  if (expanded === ignored) return undefined;
+  // The name alone means the program that a lookup finds.
+  if (expanded === ignored || expanded === executable.name) return undefined;
   // Releases carried agents before. A setting that names a copy which left with its release means
   // the copy that the update kept in the account.
   return is_release_copy(expanded) && !file(expanded) ? undefined : expanded;
@@ -214,6 +215,18 @@ export function backend_executable_path(
     )
       return selected_executable(name, path, environment);
   return account_copy(name, environment, [FIRST_INSTALL]);
+}
+/** The program in use: the one that the person's own setting names, or else the one that is found. */
+export function executable_in_use(
+  executable: DriverManifest['executable'],
+  environment: Readonly<NodeJS.ProcessEnv>,
+): string | null {
+  const override = executable_override(executable, environment, (path) =>
+    expand(path, environment),
+  );
+  return override === undefined
+    ? backend_executable_path(executable.name, environment)
+    : selected_executable(executable.name, override, environment);
 }
 export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironment {
   private readonly commands: BackendCommands;

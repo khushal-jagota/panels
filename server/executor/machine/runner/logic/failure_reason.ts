@@ -1,4 +1,5 @@
 import {
+  AgentNotInstalled,
   BackendPromptRejected,
   BackendInitializationTimeout,
   SessionLoadFailed,
@@ -8,6 +9,7 @@ import {
 /** Only return fixed text. Provider exceptions can quote the prompt, environment or a file. */
 export function failure_reason(error: unknown): string {
   if (error instanceof BackendInitializationTimeout) return 'Backend initialization timed out';
+  if (error instanceof AgentNotInstalled) return 'Agent not installed on this machine';
   if (error instanceof SessionContinuityFailed) return 'Session continuity check failed';
   if (error instanceof SessionLoadFailed) return 'Session load failed. Cause unknown';
   if (error instanceof BackendPromptRejected) return 'Backend rejected the prompt';
@@ -19,7 +21,6 @@ export function failure_reason(error: unknown): string {
     [/^Workspace registration failed/, 'Workspace registration failed'],
     [/^Ticket workspace changed/, 'Ticket workspace changed during start'],
     [/^Canonical skill bootstrap failed/, 'Skill setup failed'],
-    [/^This conversation needs an agent\./, 'Agent not installed on this machine'],
     [/^This machine cannot run the .+ backend\./, 'Unsupported backend on this machine'],
     [/Listener ownership/i, 'Cannot identify the listener'],
     [/no worktree/i, 'Ticket worktree not found'],

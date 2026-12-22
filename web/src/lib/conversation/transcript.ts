@@ -16,7 +16,7 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
+import type { CredentialRequestRowBody, RefusalCode, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
 import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
@@ -76,6 +76,7 @@ export type TranscriptRow =
       requestedMode?: PromptDeliveryMode;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
+      refusalCode?: RefusalCode;
       /** Present when the refused prompt opened a Ticket's Worker step. */
       workerStep?: ViewWorkerStepOpener | null;
     }
@@ -436,11 +437,15 @@ const RESEND_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> = 
   command_cannot_join_running_turn: WHILE_A_TURN_RUNS
 };
 
-const NO_AGENT = /^This conversation needs an agent\./;
-
 /** Whether a message refused for this reason offers Resend. */
 export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolean {
   return RESEND_NEXT_STEPS[reason] !== undefined;
+}
+
+/** The machine's own sentence names the agent and the next step. Another model helps only where the
+ *  machine has another agent. */
+export function agentNotInstalledStatus(title: string, code: RefusalCode): TranscriptStatus {
+  return { tone: "error", title, detail: null, action: code === "agent_not_installed" ? "choose-model" : null };
 }
 
 /** What became of a message the person sent, under the message rather than inside it: the
@@ -448,16 +453,13 @@ export function refusalOffersResend(reason: PromptDeliveryRefusalReason): boolea
  *  that offers Resend says so in its next step; one that cannot (its reason, or an
  *  attachment that cannot go out again) keeps the step that asks the person to send it. */
 export function promptOutcomeStatus(
-  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string } | { kind: "prompt_discarded" },
+  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string; refusalCode?: RefusalCode } | { kind: "prompt_discarded" },
   resendable = false
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
     return { tone: "neutral", title: "Discarded without being delivered", detail: null };
   }
-  // The machine's own sentence names the next step, and another model needs an agent too.
-  if (row.reason === "backend_did_not_start" && NO_AGENT.test(row.sentence)) {
-    return { tone: "error", title: messageNotDelivered(row.sentence), detail: null };
-  }
+  if (row.refusalCode) return agentNotInstalledStatus(messageNotDelivered(row.sentence), row.refusalCode);
   const plain = REFUSAL_SENTENCES[row.reason] ?? "the backend could not receive the message";
   return {
     tone: "error",

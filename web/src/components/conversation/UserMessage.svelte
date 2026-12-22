@@ -12,7 +12,7 @@
   import UndeliveredLine from './UndeliveredLine.svelte';
   import { sentByPanels } from './items/principalName.svelte';
   import { TRANSCRIPT_SEND_ACTIONS, uploadPresentation, type TranscriptSendActions } from '../../lib/conversation/sentMessages/display';
-  import { isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
+  import { agentNotInstalledStatus, isOwnMessage, promptOutcomeStatus, statusReason, type PromptRow, type TranscriptStatus } from '../../lib/conversation/transcript';
   import { openComposerModelPicker } from '../../lib/conversation/modelPicker';
   import { homeHasTheSend, isSending, sentMessageNote, type SentMessage } from '../../lib/conversation/sentMessages/fate';
   import { conversationHeight } from '../../lib/conversation/surfaceMotion';
@@ -92,6 +92,7 @@
     if (upload) return upload.failed ? {tone: "error", title: upload.note, detail: null} : null;
     if (row || !local) return null;
     // The machine was away: not delivered, said under the bubble, the server's words behind Copy error.
+    if (local.fate.kind === 'refused' && local.fate.code) return agentNotInstalledStatus(local.fate.reason, local.fate.code);
     if (local.fate.kind === 'refused') return { tone: 'error', title: local.fate.reason, detail: local.fate.machineOffline ? local.fate.detail || null : null };
     const note = sentMessageNote(local);
     if (note === null) return null;
@@ -175,7 +176,7 @@
     if (undelivered.action === 'choose-model') list.push({ label: "Choose another model", onSelect: () => openComposerModelPicker(root), attributes: { 'data-conversation-status-choose-model': '' } });
     list.push({ label: "Copy error", onSelect: copyError, attributes: { 'data-conversation-status-copy-error': '' } });
     if (uploadFailed && actions?.removeUpload) list.push({ label: "Remove", danger: true, disabled: busy, onSelect: () => recoverUpload('remove'), attributes: { 'data-conversation-upload-remove': '' } });
-    else if (localFailed && (machineOffline || edited)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
+    else if (localFailed && (machineOffline || edited || local?.conversationId === null)) list.push({ label: "Dismiss", danger: true, disabled: busy, title: "Stop showing this message", onSelect: stop, attributes: { 'data-conversation-held-stop-drawing': local?.messageId } });
     return list;
   });
 </script>

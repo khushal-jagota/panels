@@ -192,6 +192,11 @@ async function invoke(
   }
 }
 
+/** The prompt that follows a failed start is refused for the same cause. */
+function start_refusal_code({ result }: CommandOutcome): JsonObject {
+  return typeof result.refusal_code === 'string' ? { refusal_code: result.refusal_code } : {};
+}
+
 export async function dispatch_command(
   dependencies: MachineCommandDependencies,
   command: ChildCommand,
@@ -240,6 +245,9 @@ export async function dispatch_command(
           failed && same_reference(failed.child, command.child)
             ? outcome_detail(failed, 'unknown')
             : 'this machine has no agent for this conversation',
+        ...(failed && same_reference(failed.child, command.child)
+          ? start_refusal_code(failed)
+          : {}),
       });
     }
     if (!same_reference(child.reference, command.child))
@@ -247,7 +255,10 @@ export async function dispatch_command(
     // The start failed, and its process does not take the kill yet. This is no proof of a stop.
     const failed = start_failed.get(command.child.child_id);
     if (failed && same_reference(failed.child, command.child))
-      return outcome(command, 'refused', { error_message: outcome_detail(failed, 'unknown') });
+      return outcome(command, 'refused', {
+        error_message: outcome_detail(failed, 'unknown'),
+        ...start_refusal_code(failed),
+      });
     // A stale steer must reach the driver and refuse, so the prior turn's ending can settle.
     const waits_for_activation = command.arguments.kind !== 'steer';
     for (;;) {

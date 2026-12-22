@@ -11,6 +11,7 @@ import { messageContentOf, type HeldPrompt, type OwnerSendBody, type OwnerSendOu
   type PendingMessage, type PromptDeliveryFate, type PromptDeliveryMode, type PromptQueueReason } from "../wire";
 import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { ConversationLens } from "../lens";
+import type { RefusalCode } from "../view/contracts";
 import type { ComposerSendAttempt } from "../../../components/conversation/composer/draftTransaction";
 import { fateSentence, type RunSelection } from "../composer";
 import { completeMessage, mergeStoredFiles, type MessagePart } from "./parts";
@@ -28,8 +29,9 @@ export type SentMessageFate =
   /** Home holds it for a busy agent. A held prompt id comes from the server's queue. */
   | { kind: "held"; heldPromptId: string | null; position: number; count: number; queueReason: PromptQueueReason | null }
   | { kind: "delivered" }
-  /** Not sent. `local` is a refusal this browser made, such as a failed upload. */
-  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean }
+  /** Not sent. `local` is a refusal this browser made, such as a failed upload. `rowOnly`: a row
+   *  says it, and home did not yet say whether the row's conversation stays. */
+  | { kind: "refused"; reason: string; detail?: string; machineOffline?: boolean; local?: boolean; code?: RefusalCode; rowOnly?: true }
   | { kind: "uncertain" };
 
 export type SentMessage = {
@@ -124,10 +126,15 @@ export function isWaitingOnTheRecord(message: SentMessage): boolean {
   return ["checking", "no_answer", "accepted", "held"].includes(message.fate.kind);
 }
 
-/** It was sent before there was a conversation. Home removes the conversation that it made for
- *  such a message when the agent does not start, so the record cannot answer for a refusal. */
-export function madeItsConversation(message: SentMessage): boolean {
-  return message.request?.conversation_id === null;
+export function isKnownFromItsRowOnly(message: SentMessage): boolean {
+  return message.fate.kind === "refused" && message.fate.rowOnly === true;
+}
+
+/** The person's own message that failed and that no conversation holds. It belongs to the
+ *  recipient, so each of the recipient's chats shows it until it goes again or is removed. */
+export function failedWithoutConversation(message: SentMessage): boolean {
+  return !message.fromServer && message.conversationId === null
+    && (message.fate.kind === "refused" || message.fate.kind === "no_answer");
 }
 
 const STEP: Record<SentMessageFate["kind"], number> = {
@@ -158,14 +165,16 @@ export function fateOfOwnerSend(outcome: OwnerSendOutcome): SentMessageFate | nu
     case "delivered": return { kind: "delivered" };
     case "uncertain": return { kind: "uncertain" };
     case "discarded": return null;
-    case "refused": return fateOfAnswer({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason });
+    case "refused": return { kind: "refused",
+      reason: fateSentence({ fate: "refused", refusal_reason: outcome.refusal_reason as never, reason: outcome.reason }) ?? NOT_DELIVERED,
+      ...(outcome.refusal_code ? { code: outcome.refusal_code } : {}) };
   }
 }
 
 function fateOfReceipt(kind: MessageOutcomeRowKind): SentMessageFate | null {
   if (kind === "prompt") return { kind: "delivered" };
   if (kind === "prompt_uncertain") return { kind: "uncertain" };
-  if (kind === "prompt_refused") return { kind: "refused", reason: NOT_DELIVERED };
+  if (kind === "prompt_refused") return { kind: "refused", reason: NOT_DELIVERED, rowOnly: true };
   return null;
 }
 
@@ -180,8 +189,9 @@ export type SentMessageInput =
   | { kind: "owner_send"; messageId: string; outcome: OwnerSendOutcome | null }
   | { kind: "receipts"; receipts: readonly { sender_message_id: string; fate: MessageOutcomeRowKind }[] }
   /** The rows drawn for one conversation. A message whose row is drawn leaves; without a
-   *  transcript, a delivered message has nothing left to show. */
-  | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; transcript: boolean }
+   *  transcript, a delivered message has nothing left to show. A row can go with its conversation,
+   *  so a message in `refused` stays until home says that the conversation stays. */
+  | { kind: "rows"; conversationId: string; drawn: ReadonlySet<string>; refused?: ReadonlySet<string>; transcript: boolean }
   | { kind: "view"; conversationId: string; drawn: ReadonlySet<string>; held: readonly HeldPrompt[]; pending: readonly PendingMessage[]; shownInLenses: (prompt: HeldPrompt | PendingMessage) => readonly ConversationLens[] }
   /** The record of this conversation was read: what is still being checked never arrived. */
   | { kind: "record_read"; conversationId: string | null }
@@ -263,12 +273,18 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       return replace(input.messageId, message => {
         // Home has no record: a message being checked never arrived. A request still on its
         // way may yet arrive, so it is left to its own answer.
+        if (input.outcome === null && isKnownFromItsRowOnly(message))
+          return state.settledIds.includes(message.messageId) ? null : { ...message, fate: { kind: "refused", reason: NOT_DELIVERED } };
         if (input.outcome === null) return message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)
           ? { ...message, fate: { kind: "no_answer", neverArrived: true } } : message;
-        // Home removed the conversation that this message made. Only a stopped message keeps it.
-        if (input.outcome.outcome === "refused" && input.outcome.refusal_reason !== "stopped_before_delivery" && madeItsConversation(message))
-          return { ...message, conversationId: null, fate: fateOfOwnerSend(input.outcome)! };
-        return moveTo(message, fateOfOwnerSend(input.outcome), input.outcome.conversation_id);
+        const fate = fateOfOwnerSend(input.outcome);
+        if (input.outcome.conversation_removed && fate?.kind === "refused") return { ...message, conversationId: null, fate };
+        // The first answer can say more, such as that the machine is offline.
+        if (message.fate.kind === "refused" && !message.fate.rowOnly && fate?.kind === "refused") return message;
+        if (!isKnownFromItsRowOnly(message)) return moveTo(message, fate, input.outcome.conversation_id);
+        if (input.outcome.outcome === "pending") return message;
+        // The conversation stays, so its row answers for the message once it is drawn.
+        return state.settledIds.includes(message.messageId) ? null : fate && { ...message, fate };
       });
     case "receipts": {
       let next = state;
@@ -276,8 +292,6 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
         const index = next.messages.findIndex(message => message.messageId === receipt.sender_message_id);
         if (index < 0) continue;
         const message = next.messages[index]!;
-        // Home's own answer has the reason, and this conversation can be gone before a row shows it.
-        if (receipt.fate === "prompt_refused" && madeItsConversation(message)) continue;
         const moved = moveTo(message, fateOfReceipt(receipt.fate));
         if (moved === message) continue;
         const list = [...next.messages];
@@ -290,15 +304,21 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
       const drawn = input.drawn;
       const leaving = (message: SentMessage) => message.conversationId === input.conversationId
         && (drawn.has(message.messageId) || (!input.transcript && message.fate.kind === "delivered"));
-      let list = messages.filter(message => !leaving(message));
+      // A refusal that home answered, or that this browser made, has nothing left to ask.
+      const asksHome = (message: SentMessage) => !!message.request && !!input.refused?.has(message.messageId)
+        && (isKnownFromItsRowOnly(message) || !settled(message.fate));
+      let list = messages.flatMap(message => !leaving(message) ? [message]
+        : !asksHome(message) ? [] : isKnownFromItsRowOnly(message) ? [message]
+          : [{ ...message, fate: { kind: "refused", reason: NOT_DELIVERED, rowOnly: true } as const }]);
       const delivered = list.filter(message => message.fate.kind === "delivered");
       if (delivered.length > DELIVERED_LIMIT) {
         const dropped = new Set(delivered.slice(0, delivered.length - DELIVERED_LIMIT).map(message => message.messageId));
         list = list.filter(message => !dropped.has(message.messageId));
       }
       const newlySettled = [...drawn].filter(id => !state.settledIds.includes(id));
-      if (list.length === messages.length && newlySettled.length === 0) return state;
-      return { messages: list.length === messages.length ? messages : list,
+      const same = list.length === messages.length && list.every((message, index) => message === messages[index]);
+      if (same && newlySettled.length === 0) return state;
+      return { messages: same ? messages : list,
         settledIds: newlySettled.length ? [...state.settledIds, ...newlySettled].slice(-SETTLED_LIMIT) : state.settledIds };
     }
     case "view": {

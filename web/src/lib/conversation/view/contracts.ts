@@ -110,6 +110,9 @@ export interface ViewStepDecision {
 
 export type PromptDeliveryRefusalReason = "no_such_conversation" | "backend_did_not_start" | "model_resolution_failed" | "session_did_not_load" | "write_to_backend_failed" | "no_running_turn_to_steer_into" | "backend_cannot_steer" | "command_cannot_join_running_turn" | "remote_steer_not_delivered" | "running_turn_changed_before_steer" | "running_turn_cannot_accept_steer" | "message_cannot_be_steered" | "backend_rejected_steer" | "backend_rejected_prompt" | "stopped_before_delivery";
 
+/** The machine misses the conversation's agent. With `agent_not_installed` it has another one. */
+export type RefusalCode = "agent_not_installed" | "no_agent_installed";
+
 export interface RefusedPromptRowBody {
   kind: "prompt_refused";
   content: Array<ViewMessagePiece>;
@@ -119,6 +122,8 @@ export interface RefusedPromptRowBody {
   requested_mode?: PromptDeliveryMode;
   reason: PromptDeliveryRefusalReason;
   refusal_detail: string | null;
+  /** Absent when the reason says it all. */
+  refusal_code?: RefusalCode;
   /** Present when the refused prompt opened a Ticket's Worker step. */
   worker_step?: ViewWorkerStepOpener;
 }

@@ -96,7 +96,7 @@ The copy goes under `~/.local/share/panels/backends/`, and it is the last place 
 
 Closing the sheet does not stop an install, but no sign-in starts after it. The row in Settings then shows the install. If an install fails, the machine remembers why until it restarts. An install, its downloads included, ends after 10 minutes. What a vendor's script leaves running ends with the script, except a process that opened its own session: that one can stay.
 
-If a machine has no agent for a conversation, the message says that the conversation needs an agent and names the place in Settings where the person installs one. Everything else in the home works.
+If a machine does not have the agent of a conversation, the message names that agent and the place in Settings where the person installs it. If the machine has another agent, the person can also choose another model. When home removes the conversation of a refused first message, the message stays in the recipient's chat until the person sends it again or dismisses it. Everything else in the home works.
 
 ### Agents from an older release
 

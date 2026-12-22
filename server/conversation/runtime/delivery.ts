@@ -14,6 +14,7 @@ import { is_memory_notice_sender_message_id } from '../../runtime/worker_memory.
 /** A local prompt crosses the provider boundary once, then settles only its record. */
 import {
   BackendPromptRejected,
+  AgentNotInstalled,
   BackendSpawnFailed,
   DeliveryCancelled,
   MachineProcessReplaced,
@@ -681,6 +682,11 @@ function refusal_or_throw(state: ConversationState, error: unknown): DeliveryAtt
       continuity_failed: true,
       saved_session_missing: error instanceof SavedSessionMissing,
     };
+  if (error instanceof AgentNotInstalled)
+    return {
+      ...backend_refusal(state, R.backend_did_not_start, error, true),
+      refusal_code: error.refusal_code,
+    };
   if (error instanceof BackendSpawnFailed)
     return backend_refusal(state, R.backend_did_not_start, error, true);
   if (error instanceof SessionLoadFailed) {
@@ -1153,6 +1159,7 @@ async function deliver_and_record(
                 reservation.mode,
                 delivery.refusal_reason!,
                 delivery.refusal_detail,
+                delivery.refusal_code,
               ),
               {
                 lifecycle: index === 0 ? lifecycle : [],

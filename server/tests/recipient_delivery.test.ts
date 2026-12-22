@@ -1,6 +1,7 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
 import { scripted_instance_controls } from '../drivers/testing/registry.ts';
+import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
 import { setup } from './conversation_core_fixture.ts';
 import {
   ConversationLinkLock,
@@ -42,6 +43,7 @@ import {
 } from '../message_delivery/data/messages.ts';
 import { fixture } from './ticket_fixture.ts';
 import {
+  AgentNotInstalled,
   BackendSteerAccepted,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
@@ -934,7 +936,9 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
         conversation_id: 'new-chief',
         outcome: 'delivered',
         refusal_reason: null,
+        refusal_code: null,
         reason: null,
+        conversation_removed: false,
       }),
     );
     await vi.waitFor(() =>
@@ -956,6 +960,44 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
     expect((await child.inspect()).delivered_text).toHaveLength(1);
   } finally {
     await child.release('native');
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+// Risk: home removes the conversation of a first message that no agent took. A second quick message
+// waits there, and it was dropped without a word. Gap: no test had a second message in it.
+test('two quick first messages without an agent are both refused with the reason', async () => {
+  const { Deferred } = await import('../core/deferred.ts');
+  const f = setup();
+  configure_conversation_start(f.database, {
+    db_path: f.database_path,
+    workspace_root: f.database_path,
+  });
+  const reason = 'Codex is not installed on this machine. Install it in Settings, Backends.';
+  const starting = new Deferred<void>();
+  vi.spyOn(ScriptedChild.prototype, 'start').mockImplementation(async () => {
+    await starting.promise;
+    throw new AgentNotInstalled(reason, 'no_agent_installed');
+  });
+  const target = { kind: 'chief' as const, id: 'chief' };
+  const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
+  const owner_send = owner_sender(f, clock, target);
+  try {
+    for (const id of ['first', 'second'])
+      expect(await owner_send(id)).toMatchObject({ fate: 'accepted' });
+    starting.resolve();
+    for (const id of ['first', 'second'])
+      await vi.waitFor(() =>
+        expect(owner_send_outcome(f.database, target, id)).toMatchObject({
+          outcome: 'refused',
+          refusal_reason: 'backend_did_not_start',
+          refusal_code: 'no_agent_installed',
+          reason,
+          conversation_removed: true,
+        }),
+      );
+  } finally {
+    starting.resolve();
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });

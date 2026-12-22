@@ -16,7 +16,7 @@ import { AntigravityModelCatalog } from '../../drivers/antigravity/runtime/catal
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
-import { NO_AGENT, create_machine_adapter_host, load_executor_drivers } from './adapters.ts';
+import { create_machine_adapter_host, load_executor_drivers } from './adapters.ts';
 import { BUILT_IN_DRIVERS } from '../../drivers/built_in.ts';
 
 const { claude_launches, antigravity_flavors } = vi.hoisted(() => ({
@@ -134,6 +134,7 @@ test('a backend this build has no driver for is refused, not launched as another
   expect(() => host.native_skill_home('hermes')).toThrow(
     'This machine cannot run the hermes backend.',
   );
+  let installed: string | null = null;
   const empty = create_machine_adapter_host({
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
@@ -141,11 +142,19 @@ test('a backend this build has no driver for is refused, not launched as another
     one_shot_children: {} as OwnedOneShotChildren,
     worker_supervision: {} as WorkerSupervisionRuntime,
     environment: { HOME: home },
-    executable_path: () => null,
+    executable_path: (name) => (name === installed ? `/synthetic/bin/${name}` : null),
   });
-  expect(() => empty.factory({ backend_key: 'codex' } as ResolvedConversationStart)).toThrow(
-    new BackendSpawnFailed(NO_AGENT),
-  );
+  const refusal = () => {
+    try {
+      empty.factory({ backend_key: 'codex' } as ResolvedConversationStart);
+    } catch (error) {
+      return error;
+    }
+  };
+  const message = 'Codex is not installed on this machine. Install it in Settings, Backends.';
+  expect(refusal()).toMatchObject({ message, refusal_code: 'no_agent_installed' });
+  installed = 'claude';
+  expect(refusal()).toMatchObject({ message, refusal_code: 'agent_not_installed' });
 });
 
 // Risk: Antigravity on an executor omits GEMINI_HOME, leaks host Google credentials into agy acp,

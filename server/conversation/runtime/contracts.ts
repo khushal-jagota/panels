@@ -9,6 +9,7 @@ import type {
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
   PromptQueueReason,
+  RefusalCode,
 } from '../contracts.ts';
 import type { BackendEventSink, TurnToken } from '../backends/contracts.ts';
 import type { DriverRegistry } from '../../drivers/core/registry.ts';
@@ -69,6 +70,7 @@ export interface DeliveryAttempt {
   readonly saved_session_missing?: boolean;
   readonly refusal_reason: PromptDeliveryRefusalReason | null;
   readonly refusal_detail: string | null;
+  readonly refusal_code?: RefusalCode;
   readonly record_refusal: boolean;
   readonly suppression_reason: string | null;
   readonly composed_content_delivered: boolean;

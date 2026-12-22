@@ -1,5 +1,5 @@
 import type { Principal } from '../core/contracts.ts';
-import type { PromptDeliveryFate } from '../conversation/contracts.ts';
+import type { PromptDeliveryFate, RefusalCode } from '../conversation/contracts.ts';
 export class MessageRecordedToOwner {}
 export class MessageAcceptedForDelivery {}
 export interface MessageDeliveryResult {
@@ -13,7 +13,10 @@ export interface OwnerSendOutcome {
   readonly conversation_id: string | null;
   readonly outcome: 'pending' | 'delivered' | 'refused' | 'discarded' | 'uncertain';
   readonly refusal_reason: string | null;
+  readonly refusal_code: RefusalCode | null;
   readonly reason: string | null;
+  /** Home removed the conversation that a first message made. No row there shows this message. */
+  readonly conversation_removed: boolean;
 }
 /**
  * Why home refused an owner message before it took custody. Each comes with its sentence in

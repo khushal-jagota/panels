@@ -8,6 +8,7 @@ import {
   PromptDeliveryRefusalReason,
   DeploymentRecoveryReference,
 } from './contracts.ts';
+import type { RefusalCode } from './contracts.ts';
 
 export const ConversationEventKind = {
   credential_request: 'credential_request',
@@ -264,6 +265,8 @@ export class PromptDeliveryRefusedEventPayload {
   readonly requested_mode: PromptDeliveryMode | null;
   readonly refusal_reason: PromptDeliveryRefusalReason;
   readonly refusal_detail: string | null;
+  /** Absent when the reason says it all, and on a refusal saved before this was kept. */
+  declare readonly refusal_code?: RefusalCode;
   readonly sender_message_id: string | null;
   readonly sent_at_unix_milliseconds: number | null;
   readonly sender: Principal | null;
@@ -278,6 +281,7 @@ export class PromptDeliveryRefusedEventPayload {
     requested_mode?: PromptDeliveryMode | null;
     refusal_reason: PromptDeliveryRefusalReason;
     refusal_detail?: string | null;
+    refusal_code?: RefusalCode | null;
     sender_message_id?: string | null;
     sent_at_unix_milliseconds?: number | null;
     sender?: Principal | null;
@@ -291,6 +295,7 @@ export class PromptDeliveryRefusedEventPayload {
     this.requested_mode = values.requested_mode ?? null;
     this.refusal_reason = values.refusal_reason;
     this.refusal_detail = values.refusal_detail === undefined ? null : values.refusal_detail;
+    if (values.refusal_code) this.refusal_code = values.refusal_code;
     this.sender_message_id =
       values.sender_message_id === undefined ? null : values.sender_message_id;
     this.sent_at_unix_milliseconds =

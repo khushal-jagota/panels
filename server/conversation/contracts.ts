@@ -223,6 +223,16 @@ export class PromptDeliveryQueued {
 export class PromptDeliveryInjected {
   declare private readonly _PromptDeliveryInjected: void;
 }
+/** Names a refusal that the person can correct, where its reason does not say how. */
+export const RefusalCode = {
+  /** The machine has another agent. */
+  agent_not_installed: 'agent_not_installed',
+  no_agent_installed: 'no_agent_installed',
+} as const;
+export type RefusalCode = (typeof RefusalCode)[keyof typeof RefusalCode];
+export function refusal_code(value: unknown): RefusalCode | null {
+  return Object.values(RefusalCode).find((code) => code === value) ?? null;
+}
 export class PromptDeliveryRefused {
   readonly refusal_reason: PromptDeliveryRefusalReason;
   constructor(values: { refusal_reason: PromptDeliveryRefusalReason }) {

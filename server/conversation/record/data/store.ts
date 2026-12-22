@@ -401,10 +401,8 @@ export class ConversationStorePrimitives {
     });
   }
   /** Nothing reached the agent since an equal refusal of the same words from Panels. */
-  repeats_last_refusal(
-    conversation_id: string,
-    refusal: PromptDeliveryRefusedEventPayload,
-  ): boolean {
+  /** The last answer to a prompt here, when it was a refusal. */
+  last_refusal(conversation_id: string): PromptDeliveryRefusedEventPayload | null {
     const last = this.database.read((sql) =>
       sql.get<EventRow>(
         `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? ` +
@@ -413,9 +411,15 @@ export class ConversationStorePrimitives {
       ),
     );
     const payload = last && stored_event(last).payload;
+    return payload instanceof PromptDeliveryRefusedEventPayload ? payload : null;
+  }
+  repeats_last_refusal(
+    conversation_id: string,
+    refusal: PromptDeliveryRefusedEventPayload,
+  ): boolean {
+    const payload = this.last_refusal(conversation_id);
     return (
-      payload instanceof PromptDeliveryRefusedEventPayload &&
-      payload.sender === null &&
+      payload?.sender === null &&
       payload.refusal_reason === refusal.refusal_reason &&
       payload.refusal_detail === refusal.refusal_detail &&
       isDeepStrictEqual(payload.content, refusal.content)

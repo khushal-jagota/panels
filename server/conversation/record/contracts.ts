@@ -338,6 +338,7 @@ export interface ConversationRecordStore {
     conversation_id: string,
     sender_message_id: string,
   ): StoredConversationEvent | null;
+  last_refusal(conversation_id: string): PromptDeliveryRefusedEventPayload | null;
   repeats_last_refusal(
     conversation_id: string,
     refusal: PromptDeliveryRefusedEventPayload,

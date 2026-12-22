@@ -54,9 +54,9 @@
   import { isPanelsUnreachable, NOT_DONE_UNREACHABLE, NOT_SENT_UNREACHABLE, pressOnce, reachPanels, shownReadError } from "../../lib/connectionSign";
   import SystemLine from "./SystemLine.svelte";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
-  import { isMessageOutcomeRowKind, isWaitingOnTheRecord, madeItsConversation } from "../../lib/conversation/sentMessages/fate";
+  import { failedWithoutConversation, isKnownFromItsRowOnly, isMessageOutcomeRowKind, isWaitingOnTheRecord } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
-  import { ASK_FIRST_WAIT_MILLISECONDS, sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
+  import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
     liveAskFrom,
     liveUserInputFrom
@@ -458,8 +458,10 @@
     if (message.fromServer && message.shownInLenses && !message.shownInLenses.includes(lens)) return false;
     if (!readOnly && !message.fromServer
       && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) return true;
-    if (openedId !== null) return message.conversationId === openedId
-      && !(refusedRowIds.has(message.messageId) && madeItsConversation(message));
+    // Its row is on screen, so its copy waits here only for what home says.
+    if (admittedMessageIds.has(message.messageId) && (isKnownFromItsRowOnly(message) || failedWithoutConversation(message))) return false;
+    if (!readOnly && failedWithoutConversation(message)) return true;
+    if (openedId !== null) return message.conversationId === openedId;
     return !message.fromServer && (message.conversationId === null || message.conversationId === awaitingConversation);
   }));
   // The ledger hears what the record says: the server's held and pending lists on each read
@@ -477,15 +479,15 @@
     const id = openedId;
     const local = reader;
     const target = ledger;
-    // The row of a refused first message goes with its conversation, so the ledger keeps its copy
-    // until home answers.
-    const drawn = new Set([...admittedMessageIds].filter(messageId => {
-      const message = refusedRowIds.has(messageId) ? untrack(() => target.find(messageId)) : undefined;
-      return message === undefined || !madeItsConversation(message) || message.fate.kind === "refused";
-    }));
+    const drawn = admittedMessageIds;
+    const refused = target.owner ? refusedRowIds : undefined;
     if (id === null || local === null || local.id !== id) return;
     const transcript = local.transcript;
-    untrack(() => void target.apply({ kind: "rows", conversationId: id, drawn, transcript }));
+    untrack(() => {
+      void target.apply({ kind: "rows", conversationId: id, drawn, refused, transcript });
+      const asking = target.messages.filter(message => drawn.has(message.messageId) && isKnownFromItsRowOnly(message));
+      if (asking.length) void target.check(asking.map(message => message.messageId));
+    });
   });
   // Messages the ledger sends by itself go out the way this page sends.
   $effect(() => ledger.useTransport(sendMessage));
@@ -494,18 +496,12 @@
     if (id === null) return;
     // The live queue revision covers sends to an open conversation.
     // A first message made the conversation. It stays on screen until the page opens it.
-    if (openedId === null && conversationId === null && message.request?.conversation_id === null) awaitingConversation = id;
+    if (openedId === null && conversationId === null && message.request?.conversation_id === null) {
+      awaitingConversation = id;
+      // Home can remove that conversation before the page opens it.
+      ledger.followUnread(id);
+    }
   }));
-
-  // Home removes the conversation of a first message that no agent took, so no row answers for it.
-  const firstMessageIsUnanswered = $derived(awaitingConversation !== null && ledger.messages.some(message =>
-    message.conversationId === awaitingConversation && madeItsConversation(message) && isWaitingOnTheRecord(message)));
-  $effect(() => {
-    if (!firstMessageIsUnanswered) return;
-    const target = ledger;
-    const asking = setInterval(() => void target.check(), ASK_FIRST_WAIT_MILLISECONDS);
-    return () => clearInterval(asking);
-  });
 
   // A queued note describes traffic that a turn ending settles. A refusal or uncertainty
   // survives unrelated endings. Its own later receipt settles it.
@@ -568,10 +564,7 @@
     if (wanted === untrack(() => openedId)) return;
     if (wanted === null) {
       closeStream();
-      untrack(() => {
-        if (ledger.messages.some(message => message.conversationId === openedId && madeItsConversation(message) && isWaitingOnTheRecord(message)))
-          awaitingConversation = openedId;
-      });
+      untrack(() => ledger.followUnread(openedId));
       selectConversation(null);
       opening = false;
       view = null;
@@ -586,6 +579,7 @@
     closeStream();
     selectConversation(id);
     awaitingConversation = null;
+    ledger.followUnread(null);
     // Reading back what this tab saved is part of opening. App recovery must not start
     // a second opening while it runs. A send does not wait for it: the ledger takes it.
     opening = true;
@@ -827,7 +821,8 @@
       const message = target.find(messageId);
       if (!message || readOnly || target !== ledger) return;
       if (message.fate.kind === "refused") {
-        const pinned = message.request?.conversation_id ?? null;
+        // A message without a conversation goes to the chat that is open now.
+        const pinned = message.conversationId === null ? currentDestination() : message.request?.conversation_id ?? null;
         if ((pinned !== null && pinned !== currentDestination()) || startingDestination !== currentDestination()) {
           errorNote = "This message belongs to an earlier conversation.";
           return;
