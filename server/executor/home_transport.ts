@@ -733,6 +733,7 @@ export class HomeExecutor {
     read: WireValue<'LiveReadRequest'>,
   ): Promise<WireValue<'JsonObject'>> {
     this.require_agent_request(identity, read.child);
+    // Machine code updates after the home. Until then it still asks this before each command.
     if (read.path === '/api/executor/capabilities') {
       return { ticket_send_back: true, cli_request: true };
     }

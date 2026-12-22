@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createDatabaseFromSeed, createReadAccess } from '../core/database/index.ts';
 import { application_schema_seed } from '../core/database/admission.ts';
 import { loadConfig } from '../core/config.ts';
-import { buildClock } from '../core/clock.ts';
+import { TestClock } from '../core/clock.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { registerCoreRoutes } from '../core/routes.ts';
 import {
@@ -32,9 +32,19 @@ test('declared versions gate incompatible reads and writes and accepted device v
     PLAN_TEST_MODE: '1',
     PLAN_APP_SHA: 'a'.repeat(40),
   });
-  const clock = buildClock(config);
+  const clock = new TestClock('2026-12-22T12:00:00Z');
+  const before_write = vi.fn();
   const admission = new WriteAdmission(join(root, 'barrier'));
-  installMiddleware(app, config, admission, undefined, { database, clock });
+  installMiddleware(app, config, admission, undefined, {
+    database: {
+      ...database,
+      write(work, options) {
+        before_write();
+        return database.write(work, options);
+      },
+    },
+    clock,
+  });
   await registerCoreRoutes(app, config, clock, root, database);
   let writes = 0;
   app.post('/api/write', async () => {
@@ -118,6 +128,32 @@ test('declared versions gate incompatible reads and writes and accepted device v
       404,
     );
     expect(saved()).toEqual([latest]);
+    // Risk: each read waits for a disk write again, "last used" stops, or a failed save fails the
+    // read that it follows.
+    const last_used = () =>
+      database.read((sql) =>
+        sql.get<{ at: number }>(
+          "SELECT last_seen_at AS at FROM client_versions WHERE kind='desktop'",
+        ),
+      )!.at;
+    const read_page = async () =>
+      (await app.inject({ url: '/api/meta', headers: headers(latest) })).statusCode;
+    const first_used = last_used();
+    before_write.mockClear();
+    clock.set('2026-12-22T12:00:59Z');
+    expect(await read_page()).toBe(200);
+    expect(before_write).not.toHaveBeenCalled();
+    clock.set('2026-12-22T12:01:00Z');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    before_write.mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    expect(await read_page()).toBe(200);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+    expect(last_used()).toBe(first_used);
+    expect(await read_page()).toBe(200);
+    expect(last_used()).toBe(first_used + 60);
     config.trusted_ingress_provider = 'tailscale';
     config.trusted_ingress_allowed_login = 'owner@example.test';
     config.trusted_ingress_canonical_origin = 'https://panels.example';

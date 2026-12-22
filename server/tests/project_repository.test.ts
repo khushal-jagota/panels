@@ -1,5 +1,5 @@
 import { dirname } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
 import {
   createProject,
@@ -217,7 +217,17 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     'https://github.com/khushal-jagota/Wren.git',
   );
 
-  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const before_write = vi.fn();
+  const mailbox = new SqliteCommandMailbox(
+    {
+      ...database,
+      write(work, options) {
+        before_write();
+        return database.write(work, options);
+      },
+    },
+    { machine_id: ORIGINAL_MAC_MACHINE_ID },
+  );
   const presence = new MachinePresenceService(database, mailbox, {
     changes: new ChangeSignal(),
     machine_id: ORIGINAL_MAC_MACHINE_ID,
@@ -253,6 +263,17 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     mailbox.warm_repository(project.repository_url!);
     expect(await local).toEqual({ commands: [], warm_repository: project.repository_url });
     expect(await joined).toEqual({ commands: [] });
+    // Risk: idle polls take the write lock again.
+    expect(before_write).not.toHaveBeenCalled();
+    // A poll repeats a command until its result arrives, so two polls at once carry the same one.
+    // The machine's journal then runs it one time.
+    const both = [mailbox.poll(identity, 0, 2), mailbox.poll(identity, 0, 2)];
+    const placed = await mailbox.put_work_move_request({ owner_kind: 'manager', owner_id: 'm_x' });
+    for (const reply of await Promise.all(both)) expect(reply.commands).toEqual([placed]);
+    await mailbox.record_results(identity, {
+      outcomes: [{ command_id: placed.command_id, work_move_result: { proof: null, error: 'x' } }],
+    });
+    expect(await mailbox.poll(identity, 0, 0)).toEqual({ commands: [] });
     const retired = mailbox.poll(identity, 0, 2, { local: true });
     await new Promise<void>((resolve) => setImmediate(resolve));
     await presence.accept_lease({
