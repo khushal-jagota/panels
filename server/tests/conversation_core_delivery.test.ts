@@ -81,7 +81,7 @@ async function check_replaced_model(): Promise<void> {
   const on_model_replaced = vi.fn();
   const f = setup({ core: { on_model_replaced } });
   const source = new TicketModelSnapshots();
-  source.models = ['south-2-2', 'south', 'south-2-5-20270101', 'south-2-9', 'southern-3'];
+  source.models = ['south-2-2', 'south', 'southern-3', 'south-2-9'];
   const card = await source.snapshot(parse_backend_instance_id('codex'));
   f.database.write((tx) => {
     save_machine_model_list(tx, HOME_MACHINE_ID, {
@@ -95,7 +95,8 @@ async function check_replaced_model(): Promise<void> {
   await f.core.start_conversation(
     new ConversationStartRequest({
       conversation_id: 'core',
-      model: 'south-2-3',
+      // A release date and a variant do not hide the newer model.
+      model: 'south-2-3-20260101[1m]',
       workspace_folder: '/workspace',
     }),
   );
@@ -122,7 +123,7 @@ async function check_replaced_model(): Promise<void> {
   expect(JSON.stringify(calls.filter((call) => call.command === 'write_prompt').at(-1))).toMatch(
     /You now run on .*and this/,
   );
-  expect(on_model_replaced).toHaveBeenCalledExactlyOnceWith('core', 'south-2-3', {
+  expect(on_model_replaced).toHaveBeenCalledExactlyOnceWith('core', 'south-2-3-20260101[1m]', {
     model: 'south',
     reasoning_effort: null,
   });
@@ -146,6 +147,7 @@ async function check_replaced_model(): Promise<void> {
     .at(-1)!
     .emit(new TurnEnded({ ending: 'failed', error_summary: 'gone', model_not_found: true }));
   await f.children.at(-1)!.flush_events();
+  await f.core.wait_until_quiescent();
   expect(f.store.read_events_after('stopped', 0).at(-1)!.payload).toMatchObject({
     error_summary: 'gone',
   });
