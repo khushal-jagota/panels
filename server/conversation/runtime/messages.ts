@@ -68,7 +68,7 @@ export function refused_with_first_message(
   state: ConversationState,
   message: Message,
 ): PromptDeliveryRefusedEventPayload | null {
-  if (!state.keeps_moved_messages || message.sender?.kind !== 'owner') return null;
+  if (!state.start_taken_back || message.sender?.kind !== 'owner') return null;
   const first = host.options.store.last_refusal(state.record.conversation_id);
   return (
     first &&

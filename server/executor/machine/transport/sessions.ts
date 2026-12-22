@@ -402,7 +402,9 @@ export class HttpSessions {
         socket.once('timeout', read_timeout);
       }
     });
-    request.once('error', (error) => {
+    // A request can report a second error: Node hands a queued request that already failed to a
+    // later socket. An error that nobody hears ends machine code.
+    request.on('error', (error) => {
       note_failure();
       reject(error);
     });

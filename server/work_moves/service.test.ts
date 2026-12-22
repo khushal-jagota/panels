@@ -48,7 +48,10 @@ import {
   require_recipient_available,
 } from '../message_delivery/data/lifecycles.ts';
 import { routes } from './routes.ts';
-import { _unlink_give_back_the_claim_and_write_configuration } from '../tickets/worker_restart.ts';
+import {
+  _unlink_give_back_the_claim_and_write_configuration,
+  restart_worker,
+} from '../tickets/worker_restart.ts';
 import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
@@ -59,7 +62,7 @@ import {
   text_message_content,
 } from '../conversation/message_content.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
-import { accept_message } from '../message_delivery/data/messages.ts';
+import { accept_message, require_message_target_of } from '../message_delivery/data/messages.ts';
 import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -282,6 +285,10 @@ test('source unavailability, unproven cleanup and unpublished work never change 
       machine_id: ORIGINAL_MAC_MACHINE_ID,
     }),
   ).toMatchObject({ moved: false, error: 'cleanup remains unknown' });
+  // Nobody proved this stop, so the Worker takes no message until a later move proves one.
+  expect(() =>
+    database.read((sql) => require_recipient_available(sql, { kind: 'ticket', id: ticket.id })),
+  ).toThrow('unfinished');
   expect(registry.work_move_source).not.toHaveBeenCalled();
   kill.mockRestore();
   registry.work_move_source.mockRejectedValueOnce(new Error('unpushed work'));
@@ -290,17 +297,18 @@ test('source unavailability, unproven cleanup and unpublished work never change 
       owner: { kind: 'ticket', id: ticket.id },
       machine_id: ORIGINAL_MAC_MACHINE_ID,
     }),
-  ).toMatchObject({ moved: false, error: 'unpushed work' });
+  ).toMatchObject({
+    moved: false,
+    error: expect.stringMatching(/^unpushed work\. The agent stopped/),
+  });
   expect(read(database, ticket.id)).toMatchObject({
     machine_id: HOME_MACHINE_ID,
     conversation_id: 'conv_source',
   });
   await expect_waiting_in('conv_source');
   const target = { kind: 'ticket' as const, id: ticket.id };
-  expect(() => database.read((sql) => require_recipient_available(sql, target))).toThrow(
-    expect.objectContaining({ code: 'validation' }),
-  );
-  // Failed cleanup remains fenced, but the same explicit move can prove cleanup and recover.
+  // The stop was proven, so the Worker takes messages where it is.
+  expect(() => database.read((sql) => require_recipient_available(sql, target))).not.toThrow();
   registry.work_move_source.mockResolvedValueOnce({
     published_branch: null,
     published_revision: null,
@@ -453,6 +461,47 @@ test('a move during a command run stops the run before the proof, and no run sta
     }),
   );
   expect(database.read((sql) => moved_files_request(sql, id)).move_id).not.toBe(move_id);
+  // A move that fails keeps a command stage closed, or the stopped command starts there again. The
+  // messages of its Worker wait too, and go out after a person runs the command again.
+  await start_ticket_conversation(
+    system,
+    database,
+    ticket,
+    worker_resolve(database, read(database, id)),
+    {
+      conversation_id: 'conv_worker',
+      now,
+    },
+  );
+  const target = { kind: 'ticket' as const, id };
+  database.write((tx) => {
+    tx.run('UPDATE command_runs SET ended_at_ms=2 WHERE ended_at_ms IS NULL');
+    accept_message(tx, 'conv_worker', {
+      content: text_message_content('Read this'),
+      sender_label: 'You',
+      sender: OWNER,
+      recipient: target,
+      sender_message_id: 'waits',
+      owner_read_through_sequence: null,
+      recovery_references: [],
+      selection_change: null,
+    } as never);
+  });
+  const usable = () =>
+    database.read((sql) => require_message_target_of(sql, 'conv_worker', 'waits'));
+  registry.work_move_source.mockImplementation(async () => {
+    throw new Error('unpushed work');
+  });
+  expect(await move_work(services, { owner: target, machine_id: HOME_MACHINE_ID })).toMatchObject({
+    moved: false,
+    error: 'unpushed work',
+  });
+  expect(await start()).toBe(false);
+  expect(usable).toThrow('lifecycle');
+  const end_move = vi.spyOn(system, 'end_move').mockClear();
+  await restart_worker(system, database, OWNER, id, { now: () => now, rerun_command: true });
+  expect(usable).not.toThrow();
+  expect(end_move).toHaveBeenCalledExactlyOnceWith('conv_worker', { moved: false });
 });
 
 test('Chief and Manager moves retain their own destination after reset and receive their own record', async () => {
@@ -624,7 +673,7 @@ test('bulk moves require a completed server move and preserve individual refusal
   expect(persisted.finished_at_ms).not.toBeNull();
   expect(persisted.items[0]!.result).toMatchObject({
     moved: false,
-    error: 'Push source work first',
+    error: expect.stringMatching(/^Push source work first\./),
   });
   expect(
     persisted.items.slice(1).every((item) => item.result?.error === null && item.result?.moved),

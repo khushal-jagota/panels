@@ -2,10 +2,10 @@
   /** The choices of the avatar editor, on the wall. The Boss in the chair shows them. */
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount } from "svelte";
-  import { AVATAR_CHARACTERS, AVATAR_EYES, MANAGER_COLOURS, type AvatarColour } from "../../../../server/managers/logic/avatar";
+  import { AVATAR_CHARACTERS, AVATAR_EYES, CHARACTERS_SHOWN, EYES_SHOWN, MANAGER_COLOURS, type AvatarColour } from "../../../../server/managers/logic/avatar";
   import { saveAvatar, setDraft, shownAvatar } from "../../lib/avatars/avatars.svelte";
   import { canvasPixels, colourIndex, loadFelt, paintFelt } from "../../lib/avatars/felt";
-  import { AVATAR_COLOUR_NAMES, avatarLabel } from "../../lib/avatars/labels";
+  import { AVATAR_COLOUR_NAMES, avatarLabel, BRIGHT_COLOURS } from "../../lib/avatars/labels";
   import { queries } from "../../lib/queryCatalogue";
   import Button from "../Button.svelte";
   import OfficeStep from "../office/OfficeStep.svelte";
@@ -13,16 +13,16 @@
   let { onback, onchosen }: { onback: () => void; onchosen: () => Promise<void> } = $props();
 
   const BOSS = { kind: "chief" } as const;
-  const COLOURS: readonly AvatarColour[] = ["colour-steel", "colour-gold", ...MANAGER_COLOURS];
+  const COLOURS: readonly AvatarColour[] = MANAGER_COLOURS;
   const TILE = 44;
   const source = createQuery(() => queries.avatars());
   const look = $derived(shownAvatar(source.data, BOSS));
   const chosen = $derived(look && { colour: look.colour as string, character: look.avatar.character as string, eyes: look.avatar.eyes as string });
   type Group = "colour" | "character" | "eyes";
   const groups: { name: Group; label: string; columns: number; keys: readonly string[] }[] = [
-    { name: "colour", label: "Colour", columns: 8, keys: COLOURS },
-    { name: "character", label: "Character", columns: 6, keys: AVATAR_CHARACTERS },
-    { name: "eyes", label: "Eyes", columns: 6, keys: AVATAR_EYES },
+    { name: "colour", label: "Colour", columns: 7, keys: COLOURS },
+    { name: "character", label: "Character", columns: 6, keys: CHARACTERS_SHOWN },
+    { name: "eyes", label: "Eyes", columns: 6, keys: EYES_SHOWN },
   ];
   const nameOf = (group: Group, key: string) => group === "colour" ? AVATAR_COLOUR_NAMES[colourIndex(key)] : avatarLabel(key);
 
@@ -77,7 +77,7 @@
               {@const on = chosen[group.name] === key}
               <button type="button" role="radio" aria-checked={on} tabindex={on ? 0 : -1} aria-label={nameOf(group.name, key)} title={nameOf(group.name, key)}
                 onclick={() => pick({ [group.name]: key })} onkeydown={event => arrows(event, group, index)}>
-                {#if group.name === "colour"}<span style:background={`var(--${key}-fill)`}>{#if on}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10" /></svg>{/if}</span>
+                {#if group.name === "colour"}<span class:bright={BRIGHT_COLOURS.includes(key)} style:background={`var(--${key}-fill)`}>{#if on}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10" /></svg>{/if}</span>
                 {:else}<canvas bind:this={canvases[key]} width={canvasPixels(TILE)} height={canvasPixels(TILE)} aria-hidden="true"></canvas>{/if}
               </button>
             {/each}
@@ -104,6 +104,7 @@
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .look button:hover { background: var(--interaction-hover); } }
   .look [data-group]:not([data-group="colour"]) button[aria-checked="true"] { background: var(--surface-selected); }
   button span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-pill); color: var(--media-overlay-text); }
+  button span.bright { color: var(--felt-ink); }
   svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
   canvas { width: 44px; height: 44px; }
 </style>
