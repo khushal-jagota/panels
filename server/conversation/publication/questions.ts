@@ -9,11 +9,14 @@ import type { ConversationEventKind } from '../events.ts';
 export interface PendingTurn {
   readonly pending_permission_ask_ids: ReadonlySet<string>;
   readonly pending_user_input_questions: ReadonlyMap<string, unknown>;
+  readonly answering_request_ids: ReadonlySet<string>;
 }
 
 /**
- * Each question that the running turn still waits on the User for, oldest first. Dangerous mode
- * answers a permission that it claimed, so that one is open only after Dangerous mode gave it back.
+ * Each question that the running turn still waits on the User for, oldest first. An answer on its
+ * way leaves its question open until the agent accepts it: a refused answer is no new question, so
+ * it sends no new alert. Dangerous mode answers a permission that it claimed, so that one is open
+ * only after Dangerous mode gave it back.
  */
 export function open_questions(
   sql: ReadSql,
@@ -23,7 +26,8 @@ export function open_questions(
   if (turn === null) return [];
   const permissions = turn.pending_permission_ask_ids;
   const inputs = turn.pending_user_input_questions;
-  if (permissions.size === 0 && inputs.size === 0) return [];
+  const answering = turn.answering_request_ids;
+  if (permissions.size === 0 && inputs.size === 0 && answering.size === 0) return [];
   const rows = sql.all<OpenQuestion & { claimed: number }>(
     `SELECT CASE a.kind WHEN 'permission_asked' THEN 'permission' ELSE 'user_input' END AS kind,
        COALESCE(json_extract(a.payload,'$.ask_id'),json_extract(a.payload,'$.request_id')) AS request_id,
@@ -42,7 +46,9 @@ export function open_questions(
   return rows
     .filter(
       (row) =>
-        !row.claimed && (row.kind === 'permission' ? permissions : inputs).has(row.request_id),
+        !row.claimed &&
+        (answering.has(row.request_id) ||
+          (row.kind === 'permission' ? permissions : inputs).has(row.request_id)),
     )
     .map(({ claimed: _, ...question }) => question);
 }

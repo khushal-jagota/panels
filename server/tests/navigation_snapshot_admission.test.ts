@@ -90,21 +90,20 @@ async function setup(
   }
   producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
   const running = new Set<string>();
-  // The running turn holds each question that was asked, until a test closes it.
-  const closed = new Set<string>();
-  class Held extends Set<string> {
-    override has = (id: string) => !closed.has(id);
-    override get size() {
-      return 1;
+  // The questions that the running turn holds. A test that asks or answers one changes these.
+  const held = { permissions: new Set<string>(), inputs: new Map<string, unknown>() };
+  if (asking)
+    for (const [, kind, payload] of [...events, ...(ticketEvents ?? [])]) {
+      const { ask_id, request_id } = payload as { ask_id?: string; request_id?: string };
+      if (kind === 'permission_asked') held.permissions.add(ask_id!);
+      if (kind === 'user_input_requested') held.inputs.set(request_id!, []);
     }
-  }
   producer.bind_runtime((id) =>
     asking || running.has(id)
       ? {
-          pending_permission_ask_ids: asking ? new Held() : new Set(),
-          pending_user_input_questions: asking
-            ? (new Held() as unknown as ReadonlyMap<string, unknown>)
-            : new Map(),
+          pending_permission_ask_ids: held.permissions,
+          pending_user_input_questions: held.inputs,
+          answering_request_ids: new Set(),
         }
       : null,
   );
@@ -141,7 +140,7 @@ async function setup(
     database,
     ticketId,
     running,
-    closed,
+    held,
     admission,
     producer,
     navigation,
@@ -382,7 +381,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   };
   // An answered permission must not appear even if the conversation still awaits a key.
   const superseded = await setup(true, events('ls'), null, keyRequest);
-  superseded.closed.add('ask');
+  superseded.held.permissions.delete('ask');
   superseded.database.write((tx) =>
     tx.run(
       "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',4,'permission_answered',?,0)",
@@ -437,6 +436,7 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     // Both asks exceed the cap and share a timestamp. Only the first was skipped.
     expect(chiefEntry(oversized)?.ask?.pending_ask).toBeNull();
     skipAsk(oversized);
+    oversized.held.permissions.add('another');
     oversized.database.write((tx) =>
       tx.run(
         "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',2,'permission_asked',?,0)",
@@ -529,9 +529,10 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
           JSON.stringify(payload),
         ]),
       );
+    f.held.inputs.set('request-2', []);
     add(2, 'user_input_requested', { ...ask, request_id: 'request-2' });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-2' } } });
-    f.closed.add('request-2');
+    f.held.inputs.delete('request-2');
     add(3, 'user_input_answered', { request_id: 'request-2', answers: [] });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-1' } } });
   } finally {

@@ -37,9 +37,12 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
       save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
     },
   });
+  /** Each published answer to "does this wait on the User?". */
+  const published: boolean[] = [];
   producer = new SignalPublicationCoordinator({
     database: f.database,
     require_runtime_ownership: () => {},
+    published: (_tx, _id, attention) => published.push(attention.awaiting_answer),
   });
   producer.bind_runtime((id) => f.core.runtime_turn(id));
   producer.initialize();
@@ -72,12 +75,12 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
     (await child.inspect()).calls
       .filter((call) => call.command === 'answer_permission_ask')
       .map((call) => call.arguments?.option_id);
-  return { f, child, raise, rows, pending_ask, waiting, answer_calls };
+  return { f, child, raise, rows, pending_ask, published, waiting, answer_calls };
 }
 
 test('Dangerous mode allows an ask at once; a failed or switched-off answer and the next ask wait; agents restart', async () => {
   const dangerous_mode: { on: boolean; next?: boolean[] } = { on: true };
-  const { f, child, raise, rows, pending_ask, waiting, answer_calls } =
+  const { f, child, raise, rows, pending_ask, published, waiting, answer_calls } =
     await conversation(dangerous_mode);
   await child.configure('answer_permission_ask', { barrier: 'answer' });
   await raise('first');
@@ -145,6 +148,21 @@ test('Dangerous mode allows an ask at once; a failed or switched-off answer and 
   expect(waiting()).toHaveLength(2);
   expect(rows(PermissionAnsweredEventPayload)).toHaveLength(2);
   expect(await answer_calls()).toEqual(['allow', 'allow', 'deny']);
+
+  // The switch goes on while both asks wait on people, and the agent refuses both answers. Each ask
+  // stayed open all the time: a close and a new opening would send a second alert for it.
+  for (const _ of waiting())
+    await child.configure('answer_permission_ask', {
+      error: { name: 'PermissionAnswerWriteFailed', message: 'The agent refused the answer.' },
+    });
+  published.length = 0;
+  dangerous_mode.on = true;
+  await f.core.settle_permission_asks_for_dangerous_mode();
+  expect(await answer_calls()).toEqual(['allow', 'allow', 'deny', 'allow', 'allow']);
+  expect(waiting()).toHaveLength(2);
+  expect(pending_ask()).toBe(true);
+  expect(published).not.toContain(false);
+  dangerous_mode.on = false;
 
   // A backend that fixes Dangerous mode at its start, as Letta Code and MastraCode do, gets a
   // fresh child before the next message after the switch changed. The running turn ends first.

@@ -782,6 +782,27 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
       ]),
     ).toBe('applied');
     expect(await waits_on()).toEqual(everywhere(permission, permission));
+    // Distinct risk: a refused answer closed its question and opened it again, which sent a second
+    // alert for one question. It stays open everywhere, and takes no second answer meanwhile.
+    const alerts = () =>
+      f.database.read((sql) =>
+        sql.all(
+          "SELECT generation FROM notification_attention_edges WHERE notification_type='awaiting_answer'",
+        ),
+      );
+    const alerted = alerts();
+    await child.configure('answer_permission_ask', {
+      barrier: 'refusal',
+      error: { name: 'PermissionAnswerWriteFailed', message: 'Synthetic refusal' },
+    });
+    const refused = context.core!.answer_permission_ask(id, permission, 'allow');
+    await child.wait_for_barrier('refusal');
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
+    expect(await context.core!.answer_permission_ask(id, permission, 'allow')).toBe('refused');
+    await child.release('refusal');
+    expect(await refused).toBe('refused');
+    expect(await waits_on()).toEqual(everywhere(permission, permission));
+    expect(alerts()).toEqual(alerted);
     // The routes carry the operation ID: a repeat gets the saved fate, and the lookup finds it.
     const answers = `${server.address}/api/conversation/conversations/${id}`;
     const answer = (body: object) =>

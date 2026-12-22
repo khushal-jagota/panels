@@ -61,6 +61,7 @@ function setup() {
     turn: {
       pending_permission_ask_ids: Set<string>;
       pending_user_input_questions: Map<string, unknown>;
+      answering_request_ids: Set<string>;
     } | null;
   } = { turn: null };
   const start = () => {
@@ -135,6 +136,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
   const turn = {
     pending_permission_ask_ids: new Set<string>(['ask']),
     pending_user_input_questions: new Map<string, unknown>(),
+    answering_request_ids: new Set<string>(),
   };
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', turn)]);
   expect(f.attention()).toEqual({
@@ -148,6 +150,7 @@ test('runtime, asks, background work, unread, and a failure share committed fact
     ...turn,
     pending_permission_ask_ids: new Set<string>(),
     pending_user_input_questions: new Map([['question', {}]]),
+    answering_request_ids: new Set<string>(),
   };
   f.producer.save_attempt('c', () => f.saved(() => {}), [
     field_mutation(f.runtime, 'turn', question),
@@ -220,6 +223,7 @@ test('a Chief key request keeps attention and one alert active until it is settl
   const turn = {
     pending_permission_ask_ids: new Set<string>(),
     pending_user_input_questions: new Map<string, unknown>(),
+    answering_request_ids: new Set<string>(),
   };
   f.producer.save_attempt('c', () => f.saved(() => {}), [field_mutation(f.runtime, 'turn', turn)]);
   expect(f.attention()).toMatchObject({ signal: { working: true }, awaiting_answer: true });
@@ -269,6 +273,7 @@ test('neither a write with an open question nor a start walks the history of a c
   const turn = {
     pending_permission_ask_ids: new Set(['ask']),
     pending_user_input_questions: new Map<string, unknown>(),
+    answering_request_ids: new Set<string>(),
   };
   f.saved((tx) =>
     tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c')"),
@@ -305,7 +310,9 @@ test('neither a write with an open question nor a start walks the history of a c
         .filter(
           (detail) =>
             /^(SCAN|SEARCH) (a|e|r|s|conversation_events)\b/.test(detail) &&
-            !/\(conversation_id=\? AND (kind=\?|sequence[=>]\?)/.test(detail),
+            !/\(conversation_id=\? AND (kind|sequence)=\?/.test(detail) &&
+            // This index holds only questions. On any other, a range of sequences is a walk.
+            !/ INDEX conversation_ask_latest \(/.test(detail),
         ),
     ),
   );
@@ -387,6 +394,7 @@ test('failed commit restores runtime and both cursors, then one retry publishes 
   const next = {
     pending_permission_ask_ids: new Set<string>(),
     pending_user_input_questions: new Map<string, unknown>(),
+    answering_request_ids: new Set<string>(),
   };
   const attempt = () =>
     f.producer.save_attempt(

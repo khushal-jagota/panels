@@ -142,6 +142,8 @@ export interface RunningTurn {
   permission_provider_ids: Map<string, string>;
   user_input_provider_ids: Map<string, string>;
   pending_user_input_questions: Map<string, readonly UserInputQuestion[]>;
+  /** Requests with an answer on its way. They stay open, but take no second answer. */
+  answering_request_ids: ReadonlySet<string>;
   automatic_notice: boolean;
   memory_notice_only: boolean;
   ended: boolean;
