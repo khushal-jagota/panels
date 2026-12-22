@@ -20,6 +20,7 @@
   import {
     BackendSignInSheet,
     type SheetAction,
+    type SheetMachine,
     type SheetPorts,
     type SheetState,
     type SheetStep
@@ -80,9 +81,14 @@
   }
 
   function start(): void {
+    run(choices.filter(choice => ticked[choice.machineId])
+      .map(({ machineId, name, snapshot }) => ({ machineId, name, install: !snapshot.installed })));
+  }
+  /** The machines whose install failed. A person can try them again without the others. */
+  const notInstalled = $derived(progress?.finished ? progress.steps.filter(step => step.installFailed) : []);
+
+  function run(machines: SheetMachine[]): void {
     if (backend === null) return;
-    const machines = choices.filter(choice => ticked[choice.machineId])
-      .map(({ machineId, name, snapshot }) => ({ machineId, name, install: !snapshot.installed }));
     sheet = new BackendSignInSheet(backend.key, backend.label, action, machines, ports, next => { progress = next; });
     progress = sheet.current();
     void sheet.run();
@@ -120,7 +126,8 @@
 
   function stepLine(step: SheetStep): string {
     if (step.status === "queued") return "Waiting";
-    if (step.status === "installing") return "Installing…";
+    if (step.status === "installing")
+      return "Installing… This can take a few minutes. You can close this. The install goes on, and you sign in later.";
     if (step.status === "signing_out") return "Signing out…";
     if (step.status === "signing_in") return "Signing in";
     return step.detail ?? (step.status === "done" ? "Done." : "Did not finish.");
@@ -186,9 +193,13 @@
       {/each}
     </ol>
     <footer>
-      <Button variant={progress.finished ? "primary" : "secondary"} onclick={close} data-backend-sign-in-sheet-close>
-        {progress.finished ? "Done" : "Close"}
+      <Button variant={progress.finished && notInstalled.length === 0 ? "primary" : "secondary"} onclick={close} data-backend-sign-in-sheet-close>
+        {progress.finished && notInstalled.length === 0 ? "Done" : "Close"}
       </Button>
+      {#if notInstalled.length > 0}
+        <Button variant="primary" onclick={() => run(notInstalled.map(({ machineId, name }) => ({ machineId, name, install: true })))}
+          data-backend-install-again>Try again</Button>
+      {/if}
     </footer>
   {/if}
 </dialog>

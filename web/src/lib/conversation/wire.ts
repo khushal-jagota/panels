@@ -486,6 +486,10 @@ export type BackendSnapshot = {
   can_sign_in?: boolean;
   /** The machine has no such agent, and Regular Staff can install it there. */
   can_install?: boolean;
+  /** What to do before this machine can install the agent. */
+  install_note?: string;
+  /** Why the last install on this machine failed. The machine forgets it when it restarts. */
+  install_failure?: string;
   /** This backend reports allowance usage. The server always sends it. */
   reports_allowance_usage?: boolean;
 };

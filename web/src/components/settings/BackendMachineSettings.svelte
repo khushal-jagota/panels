@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "../Button.svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
   import type { SheetAction, SheetPorts } from "../../lib/conversation/backendSignInSheet";
   import SettingsPage from "./SettingsPage.svelte";
@@ -193,6 +194,14 @@
     }
   }
 
+  let copiedCommand = $state<string | null>(null);
+  async function copyCommand(command: string): Promise<void> {
+    await navigator.clipboard.writeText(command).then(() => {
+      copiedCommand = command;
+      setTimeout(() => (copiedCommand = null), COPIED_MARK_MS);
+    }, () => {});
+  }
+
   onMount(() => {
     void refresh();
     return () => {
@@ -236,7 +245,7 @@
         {@const failed = result?.outcome === "failed"}
         {@const pending = results[backend.key]?.outcome === "queued" ? results[backend.key] : undefined}
         <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
-          error={failed ? `${backend.label} update failed on ${machineName}. ${result.detail}` : null}>
+          error={failed ? `${backend.label} ${snapshot?.installed === false ? "install" : "update"} failed on ${machineName}. ${result.detail}` : null}>
           {#snippet control()}
             {@const { signIn: needs, nowhere, menu } = rowActions(backend)}
             <div class="backend-controls" data-backend={backend.key} aria-busy={!!updating[backend.key]}>
@@ -260,8 +269,22 @@
           {/snippet}
           {#snippet after()}
             {@const logins = loginLine(backend.key)}
-            {#if snapshot?.installed === false && !backendCanBeInstalled(snapshot) && snapshot.diagnoses[0]}
-              <p class="backend-logins" data-backend-manual-install={backend.key}>{snapshot.diagnoses[0].replaceAll("`", "")}</p>
+            {#if snapshot?.installed === false && !updating[backend.key]}
+              {@const note = snapshot.install_note ?? (backendCanBeInstalled(snapshot) ? null : snapshot.diagnoses[0])}
+              {#if snapshot.install_failure && !failed}
+                <p class="backend-logins" data-backend-install-failure={backend.key}>The last install failed. {snapshot.install_failure}</p>
+              {/if}
+              {#if note}
+                {@const parts = note.split("`")}
+                <p class="backend-logins" data-backend-manual-install={backend.key}>
+                  {#each parts as part, index}{#if index % 2 === 0}{part}{:else}<code>{part}</code>{/if}{/each}
+                  {#each parts.filter((part, index) => index % 2 === 1 && part.includes(" ")) as command}
+                    <Button variant="ghost" onclick={() => void copyCommand(command)} aria-label={`Copy the install command of ${backend.label}`}>
+                      {copiedCommand === command ? "Copied" : "Copy"}
+                    </Button>
+                  {/each}
+                </p>
+              {/if}
             {/if}
             {#if logins}
               <p class="backend-logins" data-backend-logins={backend.key}>{logins}</p>
@@ -293,6 +316,7 @@
   @media (pointer: coarse) { .backend-menu-slot { width:40px; } }
   .backend-logins { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-card-failure { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
+  .backend-logins code { font-family:var(--font-mono); overflow-wrap:anywhere; color:var(--tone-secondary); }
   .backend-after { padding:0 0 var(--space-4); }
   .backend-result { margin:0; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .backend-output summary { width:max-content; cursor:pointer; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }

@@ -27,7 +27,8 @@ export type SheetAction = "sign_in" | "sign_out" | "switch";
 /** `install`: the machine has no such agent, so its sign-in starts with an install. */
 export type SheetMachine = { machineId: string; name: string; install?: boolean };
 export type StepStatus = "queued" | "installing" | "signing_out" | "signing_in" | "done" | "failed";
-export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null };
+/** `installFailed`: the machine still has no such agent, so the person can try it again. */
+export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null; installFailed?: boolean };
 export type SheetState = {
   steps: SheetStep[];
   /** The step whose sign-in the sheet shows, or null. */
@@ -40,8 +41,8 @@ export type SheetPorts = {
   /** The sign-in requests of one machine. */
   machine(machineId: string): Pick<SignInPorts, "start" | "read" | "cancel" | "submitReturnUrl">;
   signOut(backendKey: ConversationBackendKey, machineId: string): Promise<unknown>;
-  /** Installs the agent. Rejects with what to do next. */
-  install(backendKey: ConversationBackendKey, machineId: string): Promise<void>;
+  /** Installs the agent. Rejects with what to do next. Stops waiting once `left` is true. */
+  install(backendKey: ConversationBackendKey, machineId: string, left: () => boolean): Promise<void>;
   /** Re-read one machine's cards, because its login changed. */
   reloadCards(machineId: string): Promise<void>;
   setTimer(run: () => void, ms: number): unknown;
@@ -59,7 +60,7 @@ export function createSheetPorts(reloadCards: (machineId: string) => Promise<voi
       submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id)
     }),
     signOut: (key, id) => signOutBackend(key, id),
-    install: (key, id) => installAgent(key, id, ms => new Promise(resolve => setTimeout(resolve, ms))),
+    install: (key, id, left) => installAgent(key, id, ms => new Promise(resolve => setTimeout(resolve, ms)), left),
     reloadCards,
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)
@@ -188,6 +189,9 @@ export class BackendSignInSheet {
     this.session?.leave();
     // A switch signed this machine out before its sign-in, so its card is out of date.
     if (step && this.action === "switch") void this.reload(step.machineId);
+    // An install goes on without the sheet. What shows the machine's cards can show it from here.
+    const installing = this.state.steps.find(item => item.status === "installing");
+    if (installing) void this.reload(installing.machineId);
   }
 
   /** The page itself goes away: a reload, a closed tab or a closed window. There is no later
@@ -302,9 +306,9 @@ export class BackendSignInSheet {
     if (this.action === "sign_in" && step.install) {
       this.putStep(index, { status: "installing", detail: null });
       try {
-        await this.ports.install(this.backendKey, step.machineId);
+        await this.ports.install(this.backendKey, step.machineId, () => this.left);
       } catch (problem) {
-        this.putStep(index, { status: "failed", detail: `Not installed. ${sentenceFor(problem)}` });
+        this.putStep(index, { status: "failed", installFailed: true, detail: `Not installed. ${sentenceFor(problem)}` });
         await this.reload(step.machineId);
         return;
       }

@@ -100,7 +100,6 @@ it("a page that goes away cancels its sign-in, but not one that can come back or
 // after it, or the install is started a second time because no answer came.
 it("a closed sheet starts no sign-in after the install, and a lost answer starts no second one", async () => {
   const asked: string[] = [];
-  let installed = false;
   let answer!: (response: Response) => void;
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -108,10 +107,10 @@ it("a closed sheet starts no sign-in after the install, and a lost answer starts
     const { pathname } = new URL(String(input instanceof Request ? input.url : input), "http://home.test");
     asked.push(`${init?.method ?? "GET"} ${pathname}`);
     if (pathname.endsWith("/install")) return new Promise<Response>(resolve => { answer = resolve; });
-    return json({ backends: [{ backend_key: "claude", installed, can_sign_in: true, can_install: !installed, available_models: [], diagnoses: [] }] });
+    return json({ backends: [{ backend_key: "claude", installed: false, can_sign_in: true, can_install: true, available_models: [], diagnoses: [] }] });
   });
   const missing = { ...choice("vps", "VPS 1"), snapshot: { backend_key: "claude", installed: false, can_install: true, can_sign_in: true } as BackendSnapshot };
-  const sheet = mount(BackendSignInSheet, { target: document.body, props: { ports: createSheetPorts(async () => {}) } });
+  const sheet = mount(BackendSignInSheet, { target: document.body, props: { ports: createSheetPorts(async id => { asked.push(`read again ${id}`); }) } });
   flushSync();
   sheet.open({ key: "claude", label: "Claude Code" }, "sign_in", [missing]);
   flushSync();
@@ -121,11 +120,11 @@ it("a closed sheet starts no sign-in after the install, and a lost answer starts
   flushSync();
   expect([...document.querySelectorAll("[data-step-status]")].at(-1)!.textContent).toContain("Installing…");
   [...document.querySelectorAll<HTMLButtonElement>("[data-backend-sign-in-sheet-close]")].at(-1)!.click();
-  installed = true;
+  // The row behind the sheet reads the machine at once, so it shows the install that goes on.
+  expect(asked).toEqual(["POST /api/conversation/backends/claude/install", "read again vps"]);
   answer(json({ detail: "The selected machine did not answer." }, 504));
-  await expect.poll(() => asked.length).toBe(2);
   await new Promise(resolve => setTimeout(resolve, 20));
-  expect(asked).toEqual(["POST /api/conversation/backends/claude/install", "GET /api/conversation/backends"]);
+  expect(asked.filter(request => !request.startsWith("read again"))).toEqual(["POST /api/conversation/backends/claude/install"]);
   await unmount(sheet);
   vi.unstubAllGlobals();
 });
