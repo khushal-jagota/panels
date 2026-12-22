@@ -54,7 +54,7 @@
   }
 </script>
 
-<main class="office" data-office={shown ? "shown" : "opens"} bind:clientWidth={width} bind:clientHeight={height} in:fade={fadesIn ? still(FADE) : { duration: 0 }} out:leave>
+<div class="office" data-office={shown ? "shown" : "opens"} bind:clientWidth={width} bind:clientHeight={height} in:fade|global={fadesIn ? still(FADE) : { duration: 0 }} out:leave|global>
   <div class="room">
     <div class="picture" data-avatar-gaze aria-hidden="true">
       {#if chair}<img src={picture("chair")} alt="" />{/if}
@@ -76,7 +76,7 @@
     </div>
     {@render children()}
   </div>
-</main>
+</div>
 
 <style>
   .office { position: fixed; inset: 0; z-index: var(--office-layer); container-type: size; overflow: clip; background: var(--office-wall); color: var(--tone-primary); font-family: var(--font-ui);

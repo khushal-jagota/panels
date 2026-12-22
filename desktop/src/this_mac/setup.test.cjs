@@ -21,6 +21,7 @@ writeFileSync(folder + '/request.json', JSON.stringify(request));
 console.log('Starting the server.');
 const refusal = readFileSync(folder + '/refusal', 'utf8');
 if (refusal) { console.error('Home setup refused: ' + refusal); process.exitCode = 1; }
+else console.log('Installed Regular Staff at ' + request.root + '.\\nNext steps: see ops/mac-home/installation.md, After the install.');
 `;
 
 function fixture(t) {
@@ -119,7 +120,7 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
     for (let press = 0; press < 2; press++) {
       const view = await mac.setup.start();
       assert.equal(view.phase, 'failed');
-      assert.equal(view.problem, `Regular Staff is already installed at ${mac.root}, but it does not answer at http://127.0.0.1:45678.`);
+      assert.equal(view.problem, 'Regular Staff is already installed on this Mac, but it does not answer.');
     }
   }
   assert.equal(mac.requests(), 0, 'nothing is downloaded');

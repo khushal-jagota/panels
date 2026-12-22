@@ -55,6 +55,6 @@
   {/if}
   {#snippet buttons()}
     {#if !running}<button type="button" class="button button--primary" onclick={() => void share()}>{started ? "Try again" : "Turn on sharing"}</button>{/if}
-    {#if canCancel}<button type="button" class="button button--secondary" onclick={oncancel}>Cancel</button>{/if}
+    {#if canCancel}<button type="button" class="button button--secondary" onclick={oncancel}>{purpose === "iphone" ? "Not now" : "Cancel"}</button>{/if}
   {/snippet}
 </OfficeStep>
