@@ -622,10 +622,10 @@ private struct ConversationControls: View {
 
     private var decision: ReviewAskDecision? { model.askDecision }
     private var request: ConversationStatus.RequestIdentity? { model.pendingRequests.first }
-    /// While the request loads, the box says nothing new.
+    /// While the request loads, or its answer has just left, the box says nothing new.
     private var requestLoads: Bool { isPage && decision?.loaded != true && decision?.error == nil }
     private var messageLabel: String? {
-        guard let request, !requestLoads else { return nil }
+        guard let request, !requestLoads, decision?.settling != true else { return nil }
         if isPage, request.kind == "user_input", decision?.loaded != true {
             return "Message only · Question unavailable"
         }
