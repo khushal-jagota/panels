@@ -35,7 +35,7 @@ function last_branch(sql: ReadSql, ticket_id: string): TicketBranch | null {
   const { repository_url, published_branch } = read_ticket_workspace_repository(sql, ticket_id);
   if (repository_url === null) return null;
   const workspace = sql.get<{ workspace_id: string }>(
-    'SELECT w.workspace_id FROM ticket_workspace_conversations w JOIN conversations c USING(conversation_id) WHERE w.ticket_id=? ORDER BY c.created_at DESC,c.rowid DESC LIMIT 1',
+    'SELECT workspace_id FROM ticket_workspace_conversations WHERE ticket_id=? ORDER BY rowid DESC LIMIT 1',
     [ticket_id],
   );
   const branch =

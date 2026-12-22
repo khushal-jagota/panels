@@ -25,6 +25,7 @@ import type {
   MachineWork,
   RemovedMachineWithWork,
 } from './contracts.ts';
+import { conversation_machine_id } from './conversation_machine.ts';
 import { list_machines, machine_is_removed, read_machine, read_present_machine } from './data.ts';
 import { executor_platform } from './executor_credentials.ts';
 
@@ -211,6 +212,14 @@ export class MachineRemovals {
         [machine_id],
       )
       .map((row) => row.conversation_id);
+    // A message can also wait for a conversation that runs nothing, such as one of a done Ticket.
+    const waiting = tx
+      .all<{ conversation_id: string }>(
+        'SELECT DISTINCT conversation_id FROM conversation_held_prompts',
+      )
+      .map((row) => row.conversation_id)
+      .filter((id) => conversation_machine_id(tx, id) === machine_id);
+    conversations.push(...waiting);
     return { conversations, settled: write_removal(tx, machine_id, now_ms()) };
   }
   private async end_conversations(

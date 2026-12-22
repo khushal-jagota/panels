@@ -138,6 +138,27 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
       { conversation_id: 'conv_lost', now },
     )
   ).conversation_id;
+  // The Ticket pushed its first branch, and the server knows only its checkout.
+  const repositories = folder();
+  const origin = join(repositories, 'origin.git');
+  const pushed = join(repositories, 'pushed');
+  const published_branch = `ticket/${ticket.id}-workspace-0123456789ab`;
+  git(repositories, 'init', '--bare', origin);
+  git(repositories, 'clone', origin, pushed);
+  git(pushed, 'commit', '--allow-empty', '-m', 'base');
+  git(pushed, 'push', 'origin', `HEAD:refs/heads/${published_branch}`);
+  const published_revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: pushed })
+    .toString()
+    .trim();
+  database.write((tx) => {
+    tx.run('UPDATE projects SET repository_url=? WHERE id=?', [origin, ticket.project_id]);
+    tx.run('INSERT INTO ticket_workspace_conversations VALUES(?,?,?,?)', [
+      old,
+      ticket.id,
+      machine_id,
+      '0123456789ab-and-more',
+    ]);
+  });
   const say = (text: string, sender: Principal | null) =>
     system.send(old, text_message_content(text), { sender_label: 'x', sender, mode: 'queue' });
   await say('The first task', null);
@@ -189,6 +210,9 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     conversation_id: null,
   });
   database.read((sql) => {
+    expect(
+      sql.get('SELECT published_branch,published_revision FROM tickets WHERE id=?', [ticket.id]),
+    ).toEqual({ published_branch, published_revision });
     for (const id of Object.values(agents))
       expect(agent_machine_id(sql, { kind: 'manager', id })).toBe(HOME_MACHINE_ID);
     expect(read_awaited_home(sql, agents.waits)).toMatchObject({ list });
@@ -298,9 +322,7 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     ).toBe(410);
   expect(row()).toEqual(before);
 
-  const origin = join(home, 'origin.git');
   const checkout = join(paths.ticket_folders, ticket.id, 'worktree');
-  git(home, 'init', '--bare', origin);
   mkdirSync(dirname(checkout), { recursive: true });
   git(home, 'clone', origin, checkout);
   git(checkout, 'commit', '--allow-empty', '-m', 'base');

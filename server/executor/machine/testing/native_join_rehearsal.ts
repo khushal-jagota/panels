@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { cp, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as pause } from 'node:timers/promises';
 import { createServer } from 'node:https';
 import { request as http_request } from 'node:http';
 import { userInfo } from 'node:os';
@@ -197,8 +198,33 @@ try {
   const quiesce = await run([paths.console, 'executor', 'quiesce', '--exit-when-ready']);
   assert.equal(JSON.parse(quiesce.stdout).exit_committed, true);
   steps.quiesce = 'passed';
-  await run(['launchctl', 'bootout', `${domain}/${paths.job}`]);
+
+  // The machine takes itself off, as after Remove in Settings. Only a real launchd proves the end.
+  await run(['launchctl', 'kickstart', `${domain}/${paths.job}`]);
+  const { registry } = server;
+  const wait_for = async (what: string, ready: () => Promise<boolean> | boolean) => {
+    const signal = AbortSignal.timeout(120_000);
+    while (!(await ready())) await pause(500, undefined, { signal }).catch(() => assert.fail(what));
+  };
+  await wait_for('The machine did not return', () => registry.is_present(grant.machine_id));
+  const own_file = join(account, 'Library/LaunchAgents/com.example.mine.plist');
+  await writeFile(own_file, 'the person made this');
+  const removal = await fetch(new URL(`/api/machines/${grant.machine_id}/remove`, server.address), {
+    method: 'POST',
+    headers: { 'tailscale-user-login': login },
+  });
+  assert.equal(removal.status, 202, await removal.clone().text());
+  await wait_for(
+    'The job is still loaded',
+    async () =>
+      (await run(['launchctl', 'print', `${domain}/${paths.job}`], process.env, true)).code !== 0,
+  );
   joined = false;
+  for (const path of [paths.install, paths.app, paths.plist, paths.state])
+    await assert.rejects(lstat(path), { code: 'ENOENT' }, path);
+  assert.equal(await readFile(own_file, 'utf8'), 'the person made this');
+  await rm(own_file);
+  steps.removal = 'passed';
   steps.passed = true;
 } catch (error) {
   await writeFile(join(evidence, 'failure.txt'), String((error as Error).stack ?? error));
