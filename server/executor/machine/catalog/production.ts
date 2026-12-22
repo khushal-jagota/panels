@@ -43,6 +43,9 @@ export function create_machine_catalog(options: {
       options.host.environment,
       options.host.executable_path,
     );
+  void environment
+    .remove_install_leftovers?.()
+    .catch(() => console.warn('Could not remove what an unfinished agent install left.'));
   const failed_cleanup = new Map<ModelCatalogCleanupFailed, string>();
   let environment_stop: Promise<PromiseSettledResult<void | undefined>[]> | undefined;
   let source_stop_options: StopOptions | undefined;
@@ -145,6 +148,7 @@ export function create_machine_catalog(options: {
       instance_id: driver.instance_id,
       executable_name: driver.manifest.executable.name,
       home: driver.manifest.home,
+      account_install: driver.manifest.account_install,
       source: with_sign_in(source, driver.manifest, engine),
       engine,
     };
@@ -164,15 +168,18 @@ export function create_machine_catalog(options: {
   const updates = guard ? new BackendUpdates(guard, changed) : undefined;
   const snapshots = new BackendSnapshotService({
     write_when_idle: updates?.write_when_idle.bind(updates),
-    observed: (source, card) =>
-      versions?.observe(source, card, (path) => environment.real_path(path)),
+    observed: (source, card) => {
+      if (card.installed) updates?.found(source.instance_id);
+      versions?.observe(source, card, (path) => environment.real_path(path));
+    },
     environment,
     now: options.now,
     machine_catalog: true,
-    sources: sources.map(({ instance_id, executable_name, home, source }) => ({
+    sources: sources.map(({ instance_id, executable_name, home, account_install, source }) => ({
       instance_id,
       executable_name,
       home,
+      account_install,
       status: source.status,
     })),
   });

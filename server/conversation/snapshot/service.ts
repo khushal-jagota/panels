@@ -5,6 +5,7 @@ import { updates_beside_active_files } from './advisory.ts';
 import { FifoLock } from '../runtime/state.ts';
 import type {
   BackendCardSource,
+  BackendInstaller,
   CommandOutcome,
   BackendProbeEnvironment,
   BackendSnapshot,
@@ -14,6 +15,8 @@ import type {
   SnapshotOptions,
 } from './contracts.ts';
 import { cancellable_environment } from './cancellation.ts';
+import { AccountInstallStopped, DISK_FULL, disk_is_full } from './checked_download.ts';
+import { BackendCliIncompatible } from '../backends/cli_compatibility.ts';
 import { with_previous_catalog } from './logic/catalog.ts';
 import { parse_version } from './logic/versions.ts';
 import {
@@ -22,7 +25,27 @@ import {
   UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS,
   VERSION_PROBE_TIMEOUT_SECONDS,
 } from './configuration.ts';
-export class BackendSnapshotService implements BackendSnapshotServiceContract {
+function output_tail_of(result: CommandOutcome): string {
+  return [...[result.standard_output, result.standard_error].filter(Boolean).join('\n')]
+    .slice(-UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS)
+    .join('');
+}
+/** Why the engine made no new copy, for an install and an update alike. */
+function stopped_because(backend_key: string, error: unknown): string {
+  if (error instanceof AccountInstallStopped) return error.message;
+  if (error instanceof BackendCliIncompatible) return error.without_path;
+  if (disk_is_full(error)) return DISK_FULL;
+  console.error(`agent install failed backend=${backend_key}`, error);
+  return 'It could not finish on this machine. Try again.';
+}
+function installer_failure(result: CommandOutcome): string {
+  return /ENOSPC|EDQUOT|no space left on device/i.test(
+    result.standard_output + result.standard_error,
+  )
+    ? DISK_FULL
+    : `Its installer stopped with code ${result.exit_code}. Try again.`;
+}
+export class BackendSnapshotService implements BackendSnapshotServiceContract, BackendInstaller {
   private readonly options: BackendSnapshotServiceOptions;
   private readonly now: () => Date;
   private readonly sources: ReadonlyMap<BackendInstanceId, BackendCardSource>;
@@ -202,6 +225,59 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
     if (previous === undefined) return false;
     return this.executable_stamp(source, environment) !== previous;
   }
+  async install_backend(
+    backend_key: BackendInstanceId,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<BackendUpdateResult> {
+    const source = this.source(backend_key);
+    const failed = (detail: string, output_tail = ''): BackendUpdateResult => ({
+      outcome: 'failed',
+      detail,
+      output_tail,
+    });
+    return this.update_locks.get(backend_key)!.run(async () => {
+      options.signal?.throwIfAborted();
+      const { environment } = this.options;
+      const read = () =>
+        this.snapshot(backend_key, { refresh: true, after_change: true, ...options });
+      const before = await read();
+      // Whoever put it there, an agent on the machine stays as it is.
+      if (before.installed)
+        return { outcome: 'unchanged', detail: 'It is on this machine already.', output_tail: '' };
+      if (source.account_install === undefined || !environment.install_bundled)
+        return failed('Regular Staff cannot install this agent on this machine.');
+      const setting = environment.broken_override?.(source.executable_name) ?? null;
+      if (setting !== null)
+        return failed(
+          `${setting} names a program that is missing or is not this agent. Correct or remove that setting on this machine, then try again.`,
+        );
+      let result: CommandOutcome;
+      try {
+        result = await environment.install_bundled(
+          source.executable_name,
+          source.account_install,
+          null,
+          {
+            timeout_seconds: UPDATE_COMMAND_TIMEOUT_SECONDS,
+            home: source.home,
+            signal: options.signal,
+          },
+        );
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        return failed(stopped_because(backend_key, error));
+      }
+      if (result.exit_code !== 0) return failed(installer_failure(result), output_tail_of(result));
+      const after = await read();
+      if (!after.installed)
+        return failed('The install finished, but this machine does not find the agent.');
+      return {
+        outcome: 'succeeded',
+        detail: `Installed ${after.version ?? 'the current version'}.`,
+        output_tail: '',
+      };
+    });
+  }
   async update_backend(
     backend_key: BackendInstanceId,
     options: { signal?: AbortSignal } = {},
@@ -233,12 +309,12 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       const run = () => environment.run(command, run_options);
       let result: CommandOutcome;
       try {
-        if (action && 'pkg' in action) {
+        if (action && 'source' in action) {
           if (!environment.install_bundled)
             return { outcome: 'failed', detail: unavailable, output_tail: '' };
           result = await environment.install_bundled(
             source.executable_name,
-            action.pkg,
+            action.source,
             before,
             run_options,
           );
@@ -251,6 +327,12 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         } else result = await run();
       } catch (error) {
         options.signal?.throwIfAborted();
+        if (action && 'source' in action)
+          return {
+            outcome: 'failed',
+            detail: stopped_because(backend_key, error),
+            output_tail: '',
+          };
         result = {
           exit_code: -1,
           standard_output: '',
@@ -258,11 +340,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
         };
       }
       // Never pass an administrator's command output across the machine boundary.
-      const output_tail = local
-        ? ''
-        : [...[result.standard_output, result.standard_error].filter(Boolean).join('\n')]
-            .slice(-UPDATE_OUTPUT_TAIL_MAXIMUM_CHARACTERS)
-            .join('');
+      const output_tail = local ? '' : output_tail_of(result);
       const after = await this.snapshot(backend_key, {
         refresh: true,
         after_change: true,
@@ -271,7 +349,10 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       if (result.exit_code !== 0)
         return {
           outcome: 'failed',
-          detail: `The update command exited with code ${result.exit_code}.`,
+          detail:
+            action && 'source' in action
+              ? installer_failure(result)
+              : `The update command exited with code ${result.exit_code}.`,
           output_tail,
         };
       if (!after.installed || after.version === null)

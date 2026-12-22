@@ -5,7 +5,7 @@
   import { useQueryClient } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { backendLabel } from "../../lib/drivers/presentation";
-  import { backendCanBeSignedIn } from "../../lib/conversation/backendSignIn";
+  import { backendCanBeInstalled, backendCanBeSignedIn } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import { SIGN_IN_REQUEST_EVENT, type SignInRequest } from "../../lib/conversation/signInRequest";
   import { readBackends } from "../../lib/conversation/wire";
@@ -29,8 +29,8 @@
     const cards = await readBackends(false, machine.machine_id).catch(() => null);
     if (cards === null) return { problem: `Regular Staff could not load the agents on ${machine.name}.`, canTryAgain: true };
     const snapshot = cards.find(card => card.backend_key === request.backendKey);
-    if (!snapshot?.installed) return { problem: `${label} is not installed on ${machine.name}.`, canTryAgain: true };
-    if (!backendCanBeSignedIn(snapshot)) return {
+    if (!snapshot || (!snapshot.installed && !backendCanBeInstalled(snapshot))) return { problem: `${label} is not installed on ${machine.name}.`, canTryAgain: true };
+    if (snapshot.installed && !backendCanBeSignedIn(snapshot)) return {
       problem: `Regular Staff cannot sign in to ${snapshot.machine_agent_name ?? label}. Sign in with its own tools on ${machine.name}, then send your message again.`,
       canTryAgain: false
     };

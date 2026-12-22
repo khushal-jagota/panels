@@ -514,6 +514,7 @@ export class MachinePresenceService {
     return (
       record?.lease?.backend_controls === true &&
       (operation !== 'update_backend' || (record.identity?.protocol_version ?? 0) >= 27) &&
+      (operation !== 'install_backend' || record.lease.backend_installs === true) &&
       (operation !== 'read_usage_summary' || record.lease.recorded_usage === true)
     );
   }

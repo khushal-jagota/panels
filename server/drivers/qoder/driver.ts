@@ -19,6 +19,11 @@ export const qoder_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_QODER_EXECUTABLE'],
     reserved_environment_prefixes: ['QODER_'],
+    account_install: {
+      kind: 'npm',
+      package: '@qoder-ai/qodercli',
+      vendor_path: '.qoder/bin/qoder',
+    },
     status_recipe: {
       executable_name: 'qoder',
       missing_binary_diagnosis: 'Install Qoder CLI and put `qoder` on PATH.',

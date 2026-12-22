@@ -22,6 +22,7 @@ export const mastracode_driver: AgentDriver<null> = {
       feature: 'the MastraCode session and headless APIs',
       version_pattern: /^(\d+\.\d+\.\d+)$/,
     },
+    account_install: { kind: 'npm', package: 'mastracode' },
     status_recipe: {
       executable_name: 'mastracode',
       missing_binary_diagnosis:
