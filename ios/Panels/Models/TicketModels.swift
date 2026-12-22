@@ -143,7 +143,23 @@ struct TicketProposal: Codable, Sendable, Hashable {
         try values.encodeIfPresent(card, forKey: .card)
     }
 }
-struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
+struct TicketFieldBody: Codable, Sendable {
+    let ticketId: String; let field: String; let value: String; let revision: String
+    /// A result in parts. A card that this app cannot read leaves the text to show.
+    let card: ProposalCard?
+    /// What an edit of a result in parts changes.
+    let editableText: String?
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        ticketId = try values.decode(String.self, forKey: .ticketId)
+        field = try values.decode(String.self, forKey: .field)
+        value = try values.decode(String.self, forKey: .value)
+        revision = try values.decode(String.self, forKey: .revision)
+        card = try? values.decodeIfPresent(ProposalCard.self, forKey: .card)
+        editableText = try values.decodeIfPresent(String.self, forKey: .editableText)
+    }
+}
 
 /// Each machine's model list is one shared resource, whose key names the machine.
 enum ModelResources {

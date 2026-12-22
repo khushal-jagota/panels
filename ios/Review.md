@@ -184,6 +184,11 @@ with the new Reviewer. A move needs a connection.
 It never waits, because the server does not check the proposal on this edit.
 A server without `review_note` gets the move alone, and the sheet has no note.
 The Reviewer is off while a saved decision of the same proposal waits.
+A proposal in parts is a card (`ProposalCardView`), here and on the Ticket page. If the app does not
+know a part, or the server sends no parts, the text of the proposal shows. The files of a card never
+change, so the phone reads each file once and keeps it with the
+[saved artifacts](Offline.md#artifacts). For the cards that are read ahead, it saves the HTML first and
+then the images.
 The first paragraph leads. A long recap opens from three lines. An editable Brief shows Worker setup.
 The note, Send back and Approve sit inside the card. The two decisions share a quiet fill.
 The approval that ends the Ticket says Finish, here and on the Ticket page: the next saved stage is Done.

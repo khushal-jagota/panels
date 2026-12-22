@@ -165,7 +165,8 @@ An artifact that the phone opened keeps a saved copy. The copies are files in th
 screen. A copy holds Markdown, text, HTML, an image or a PDF of up to 10 MiB. An HTML
 page's copy also holds the files that the page loaded from its own Ticket or Manager,
 such as screenshots and style files. Video, audio, other files and larger files keep no
-copy and are read each time.
+copy and are read each time. The HTML and the images of a proposal card are copies too. They
+never change, so a card with a copy does not read them again.
 
 The viewer draws the saved copy at once, then reads the file again. The server's ETag
 answers 304 for an unchanged file; without one, the phone compares the bytes. Only a

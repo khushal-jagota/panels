@@ -148,6 +148,7 @@ final class TicketTests: XCTestCase {
         let ticket = try ticket()
         try await client.setTicketWorkerConfiguration(ticket.id, backend: "codex", model: nil, effort: nil)
         try await client.editResult(ticket.id, field: "brief", value: "New brief", replacing: "First brief\n")
+        try await client.editResult("t_parts", field: "brief", value: "=== a\n2", replacing: "=== a\n1", hasParts: true)
     }
 
     // The saved note's state sits in a screen file, so its two tests need the iPhone build.
@@ -325,6 +326,10 @@ private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
                     XCTAssertEqual(request.httpMethod, "PATCH")
                     XCTAssertEqual(body as? [String: [String: String]], [
                         "field_values": ["brief": "New brief"], "replaced_field_values": ["brief": "First brief\n"]
+                    ])
+                case "/api/tickets/t_parts":
+                    XCTAssertEqual(body as? [String: [String: String]], [
+                        "filed_texts": ["brief": "=== a\n2"], "replaced_filed_texts": ["brief": "=== a\n1"]
                     ])
                 case "/api/tickets/t_02zd37tz/employee-configuration":
                     XCTAssertEqual(request.httpMethod, "PUT")

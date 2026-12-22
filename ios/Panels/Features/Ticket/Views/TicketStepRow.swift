@@ -42,7 +42,7 @@ struct TicketStepRow: View {
                     }
                     if let proposal {
                         VStack(alignment: .leading, spacing: 12) {
-                            ProposalText(proposal: proposal, lead: false)
+                            ProposalContent(proposal: proposal, lead: false, bleed: 12)
                             CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         }
                             .modifier(ProseLinkNavigation(dock: .ticketProposal(ticketID: ticket.id, source: proposal)))
@@ -154,6 +154,8 @@ private struct StageResult: View {
     @State private var original = ""
     @State private var draft = ""
     @State private var submitted = ""
+    /// The draft is then the text that the agent filed, with all its parts.
+    @State private var hasParts = false
     @State private var action = SheetAction()
     private var resource: ResourceHandle<TicketFieldBody> { store.resources.handle(TicketResources.field(ticket.id, field.id)) }
 
@@ -162,9 +164,13 @@ private struct StageResult: View {
             if let error = resource.error {
                 LoadErrorView(message: error) { await resource.refresh() }
             } else if let value = resource.value?.value ?? ticket.fieldValues[field.id] {
-                PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL)
+                if let card = resource.value?.card { ProposalCardView(card: card, home: store.baseURL, files: store.client.cardFiles, bleed: 12) }
+                else { PanelsMarkdown(source: value.isEmpty ? "Not written yet." : value, baseURL: store.baseURL) }
                 if editable {
-                    Button("Edit") { original = value; draft = value; action = SheetAction(); editing = true }
+                    Button("Edit") {
+                        hasParts = resource.value?.editableText != nil
+                        original = resource.value?.editableText ?? value; draft = original; action = SheetAction(); editing = true
+                    }
                         .frame(minHeight: 44).accessibilityLabel("Edit \(InlineMarkdown.label(field.label))")
                 }
             } else { ProgressView() }
@@ -174,7 +180,8 @@ private struct StageResult: View {
             SheetForm(title: InlineMarkdown.label(field.label), confirmTitle: "Save", canConfirm: draft != original,
                       hasUnsavedChanges: draft != original, isFullHeight: true, action: action, confirm: {
                 action.start(recorded: {
-                    guard try await store.client.ticketField(ticket.id, field: field.id).value == submitted else { return false }
+                    let saved = try await store.client.ticketField(ticket.id, field: field.id)
+                    guard (hasParts ? saved.editableText : saved.value) == submitted else { return false }
                     // The home holds the last save. A later edit replaces that text.
                     original = submitted
                     if draft != submitted { return false }
@@ -182,7 +189,7 @@ private struct StageResult: View {
                     return true
                 }, {
                     submitted = draft
-                    try await store.client.editResult(ticket.id, field: field.id, value: draft, replacing: original)
+                    try await store.client.editResult(ticket.id, field: field.id, value: draft, replacing: original, hasParts: hasParts)
                     await showSaved()
                 }, onSuccess: { editing = false })
             }) {

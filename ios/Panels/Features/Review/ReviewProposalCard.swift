@@ -45,7 +45,7 @@ struct ReviewProposalCard: View {
                         StageHeader(label: decision.fieldLabel(item.field)) { EmptyView() } reviewer: { reviewer(ticket) }
                             // The words line up with the proposal. The key reaches into the corner of the card.
                             .padding(.horizontal, -12).padding(.top, -10)
-                        ProposalText(proposal: proposal, lead: true)
+                        ProposalContent(proposal: proposal, lead: true, bleed: 14)
                         CommandRunLine(proposal: proposal, ticketID: ticket.id)
                         if proposal.field == "brief" {
                             WorkerSetupLine(ticket: ticket, refresh: refresh)

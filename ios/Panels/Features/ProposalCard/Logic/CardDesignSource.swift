@@ -15,11 +15,11 @@ struct CardDesignSource {
     func read(_ design: String, theme: SealedPage.Theme, files: CardFiles) async throws -> String {
         async let template = files.html(design)
         var pictures: [String: String] = [:], pages: [String: String] = [:]
-        for address in Set(Self.addresses(card.structure, card.values, .images)) {
+        for address in Set(card.pictureAddresses) {
             let kind = UTType(filenameExtension: (address as NSString).pathExtension)?.preferredMIMEType ?? "image/png"
             pictures[address] = "data:\(kind);base64,\(try await files.picture(address).base64EncodedString())"
         }
-        for address in Set(Self.addresses(card.structure, card.values, .html)) {
+        for address in Set(Self.addresses(card, .html)) {
             pages[address] = page.frame(try await files.html(address), theme: theme, holds: .part)
         }
         let picture: (String) -> String = { pictures[$0] ?? "" }
@@ -33,8 +33,8 @@ struct CardDesignSource {
             return part.kind == .items ? value.cardItems.flatMap { each(part.parts ?? [], $0, find) } : find(part, value)
         }
     }
-    private static func addresses(_ parts: [ProposalPart], _ values: [String: PageJSON], _ kind: ProposalPart.Kind) -> [String] {
-        each(parts, values) { part, value in
+    fileprivate static func addresses(_ card: ProposalCard, _ kind: ProposalPart.Kind) -> [String] {
+        each(card.structure, card.values) { part, value in
             guard part.kind == kind else { return [] }
             return kind == .html ? [value["address"].text] : value.cardImages.map(\.address)
         }
@@ -49,6 +49,12 @@ struct CardDesignSource {
             }
         }
     }
+}
+
+extension ProposalCard {
+    /// The design comes first.
+    var htmlAddresses: [String] { [designAddress].compactMap(\.self) + CardDesignSource.addresses(self, .html) }
+    var pictureAddresses: [String] { CardDesignSource.addresses(self, .images) }
 }
 
 /// Reads what a card names by its address at the home. The card itself has no connection.

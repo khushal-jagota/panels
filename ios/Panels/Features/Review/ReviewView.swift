@@ -238,6 +238,9 @@ struct ReviewView: View {
             }
         }
         session.retainLoaded()
+        for item in session.upcoming(Self.readAhead) where item.isProposal {
+            if let card = session.decisions.decision(for: item).proposal?.card { await api.saveFiles(of: card) }
+        }
     }
 }
 

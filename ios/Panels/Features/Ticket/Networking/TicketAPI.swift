@@ -29,8 +29,9 @@ extension APIClient {
                                   body: Body(stage_reviewers: [stage: reviewer], expected_stage_reviewers: plan, review_note: note))
     }
 
-    func editResult(_ ticketID: String, field: String, value: String, replacing original: String) async throws {
-        let change = ["field_values": [field: value], "replaced_field_values": [field: original]]
+    func editResult(_ ticketID: String, field: String, value: String, replacing original: String, hasParts: Bool = false) async throws {
+        let key = hasParts ? "filed_texts" : "field_values"
+        let change = [key: [field: value], "replaced_" + key: [field: original]]
         _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
     }
 
