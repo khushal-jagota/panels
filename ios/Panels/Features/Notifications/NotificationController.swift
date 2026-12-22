@@ -373,7 +373,9 @@ import UserNotifications
             await reportLiveActivityIfPossible()
         } catch {
             registering = false
-            registrationMessage = "Could not register this device: \(error.localizedDescription)"
+            // The shared words for a loss say it all. Another failure names what did not work.
+            let words = ServerActionFailure.message(error)
+            registrationMessage = words == error.localizedDescription ? "Could not register this device: " + words : words
         }
         // A token or server may change while registration is in flight. Refresh
         // that new pair, but leave failures to the explicit retry/next foreground.

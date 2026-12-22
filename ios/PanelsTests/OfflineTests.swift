@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import Observation
+import SQLite3
 import os
 import XCTest
 @testable import Panels
@@ -114,6 +115,46 @@ import XCTest
         XCTAssertEqual(handle.value, "Live content")
         XCTAssertEqual(store.draft(server: server, id: "composer"), "Unfinished words")
         XCTAssertEqual(store.saveError, "An earlier durable save failed.")
+    }
+
+    /// Risk: the next key press in another chat removes the warning, and words that are only in
+    /// memory look saved. A refused row stands in for storage that fails.
+    func testAFailedSaveWarnsUntilItWorksOrItsRecordLeaves() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("phone.store")
+        let store = LocalStore(url: url)
+        func sql(_ text: String) throws {
+            var database: OpaquePointer?
+            defer { sqlite3_close(database) }
+            guard sqlite3_open(url.path, &database) == SQLITE_OK, sqlite3_exec(database, text, nil, nil, nil) == SQLITE_OK else {
+                throw NSError(domain: String(cString: sqlite3_errmsg(database)), code: 1)
+            }
+        }
+        func refuse() throws {
+            try sql("CREATE TRIGGER refused BEFORE INSERT ON ZLOCALRECORD WHEN NEW.ZKEY LIKE '%refused' BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        }
+        try refuse()
+        store.saveDraft("Words", server: "a", id: "refused")
+        XCTAssertNotNil(store.saveError)
+        store.saveDraft("Other words", server: "a", id: "other")
+        XCTAssertEqual(store.draft(server: "a", id: "other"), "Other words")
+        XCTAssertNotNil(store.saveError, "Another draft does not save the first one")
+        try store.outgoing.enqueue(pending("sent", conversation: "c"), server: "a")
+        XCTAssertNotNil(store.saveError, "A message does not save it either")
+        XCTAssertNil(LocalStore(url: url).saveError, "A restart brings back no old warning")
+
+        try sql("DROP TRIGGER refused")
+        store.saveDraft("Words", server: "a", id: "refused")
+        XCTAssertEqual(store.draft(server: "a", id: "refused"), "Words")
+        XCTAssertNil(store.saveError)
+
+        try store.remove(server: "a", kind: "draft", id: "refused")
+        try refuse()
+        store.saveDraft("Words", server: "a", id: "refused")
+        XCTAssertNotNil(store.saveError)
+        try store.remove(server: "a", kind: "draft", id: "refused")
+        XCTAssertNil(store.saveError, "Nothing is left to save")
     }
 
     func testRestoredResourceEnvelopeIsStaleAndFailedLookupCannotReturnOldContent() async throws {
@@ -548,6 +589,8 @@ import XCTest
         failSave = true
         XCTAssertThrowsError(try outgoing.enqueue(work, server: "a", capturedDraft: capture))
         XCTAssertNotNil(store.outgoingError)
+        store.saveDraft("Other words", server: "a", id: "other")
+        XCTAssertNotNil(store.outgoingError, "Another draft does not save the message")
         for inspected in [store, LocalStore(url: url)] {
             XCTAssertEqual(inspected.draft(server: "a", id: "draft"), "Unsent")
             XCTAssertEqual(try inspected.record(server: "a", kind: "attachments", id: "draft")?.payload, attachments)
@@ -739,6 +782,27 @@ import XCTest
         XCTAssertEqual(bodies.count, 2); XCTAssertEqual(try json(bodies[0]), try json(bodies[1]), "A resend is the exact body that went out")
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"], "The server keeps one of each")
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
+    }
+    /// Risk: the User types the saved server in another spelling, and the unsent message stays
+    /// behind with the old one or goes out a second time.
+    func testATypedSpellingOfTheSavedServerKeepsTheUnsentMessageAndSendsItOnce() async throws {
+        let suite = "typed-server-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let saved = try XCTUnwrap(URL(string: "https://Offline-Test.example/"))
+        SettingsServerAddress.save(saved, in: defaults)
+        try store.outgoing.enqueue(message("unsent"), server: LocalStore.server(saved))
+        let outbox = relaunch()
+        XCTAssertEqual(SettingsServerAddress.saved(in: defaults), saved, "The update leaves the saved spelling")
+        let typed = try XCTUnwrap(SettingsServerAddress.typed("offline-test.example", in: defaults))
+        XCTAssertEqual(typed, saved)
+        SettingsServerAddress.save(typed, in: defaults)
+        let api = APIClient(baseURL: typed, session: self.api.session)
+        XCTAssertEqual(outbox.entries(LocalStore.server(typed)).map(\.id), ["unsent"])
+        await outbox.drain(api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["unsent"])
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["unsent"])
     }
     /// File-backed uploads are not covered by the embedded-photo cases: a lost PUT
     /// needs a new reservation, while a lost send reply must retain its ready token.
@@ -1910,7 +1974,7 @@ private final class OfflineState: @unchecked Sendable {
 }
 private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
     static let state = OfflineState()
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasPrefix("offline-test") == true }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.lowercased().hasPrefix("offline-test") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         if request.url?.path.hasSuffix("voice-transcriptions") == true { _ = Self.state.voiceGate?.wait(timeout: .now() + 10) }

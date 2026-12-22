@@ -43,6 +43,31 @@ extension HTTPURLResponse {
     }
 }
 
+/// The one rule for which errors are only a passing network fault. The connection banner, the
+/// read notes, the Review cards and the share sheet all ask it. TLS, ATS and malformed URL or
+/// response errors do not pass by themselves, so they are no fault here.
+enum ServerConnectionFailure {
+    /// The request did not reach the home.
+    case unreachable
+    /// The home gave no answer, so it can hold what the request sent.
+    case uncertain
+
+    /// The host lookups are here too: the server is reached over Tailscale, and when
+    /// Tailscale drops, its MagicDNS name stops resolving. That is the same as offline.
+    init?(_ error: any Error) {
+        // The proxy answered at once and the home did not, so this is as sure as a refused port.
+        if (error as? APIError)?.homeDidNotAnswer == true { self = .unreachable; return }
+        let error = error as NSError
+        guard error.domain == NSURLErrorDomain else { return nil }
+        switch URLError.Code(rawValue: error.code) {
+        case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet,
+             .dataNotAllowed, .internationalRoamingOff: self = .unreachable
+        case .timedOut, .networkConnectionLost: self = .uncertain
+        default: return nil
+        }
+    }
+}
+
 /// What a message send needs from a connection to the server.
 protocol MessageTransport: Sendable {
     var baseURL: URL { get }
