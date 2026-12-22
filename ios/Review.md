@@ -59,7 +59,8 @@ the summary shows. Select Review new or Review skipped to start a pass.
 A Sidebar selection clears Review’s pushed page path. Ticket-specific links still open the Ticket. The summary also shows after
 the last card and when a card left the queue while the app was away. Otherwise leaving
 and returning to the app keeps the same card, and a page or artifact opened from a card
-returns to it. Offline, nothing fresh arrives, so the card stays in place.
+returns to it. Only a queue read after the return decides that a card left. Offline, nothing
+fresh arrives, so the card stays in place.
 
 Its counts come directly from the server-evaluated cards (minus any handled outbox work and with
 any unsent local skips applied). It reads, in two tones at one upper-centre baseline:
@@ -83,7 +84,8 @@ the draft in the editor. The server sends the message to Chief's current
 conversation or starts one. Review reads delivery status from the outbox index.
 If that read fails, the draft stays editable and Retry checks status again.
 A refusal restores the draft if no newer edit exists. If a send stops without
-a reply that settles it, Retry send uses the original message and ID. Pull down
+a reply that settles it, Retry send uses the original message and ID, and a new message
+waits. If only an upload failed, nothing was sent, so a new message can go. Pull down
 to refresh works on the summary and on every card.
 
 The same two lines appear outside the app as the Review Live Activity. The server counts the cards new and skipped from the shared skips, and the activity says them in the same words (`ReviewCountWording`). See [Notifications](NOTIFICATIONS.md#review-live-activity).
@@ -198,7 +200,8 @@ the reply uses a zero read boundary and leaves the messages unread.
 A lost connection or response resends the reply with the same
 identity, and the server drops the repeat. A refused reply returns to its card with
 its words and attachments, and Try Again sends the corrected words under a new
-identity with the original read boundary. A refused reply or Mark read brings its
+identity with the original read boundary. A reply whose upload failed does the same, since
+its send never began. A refused reply or Mark read brings its
 card to the front once per refusal, with its reason; only the conversation's latest
 reply or read counts, and a later read point settles it. A reply that gave up may
 already be on the server, so Try Again sends it again as it was, under its own identity.

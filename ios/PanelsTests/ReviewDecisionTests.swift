@@ -178,6 +178,46 @@ import UniformTypeIdentifiers
         XCTAssertTrue(Outbox.shared.entries("https://review.invalid").isEmpty)
     }
 
+    /// Risk: a reviewer change leaves the note's files under the old number, where no screen
+    /// shows them. A file still in preparation at that moment must follow too. A note that a
+    /// saved send already holds stays where it is.
+    func testReviewerChangeCarriesFilesAndAFileStillInPreparation() async throws {
+        let (decision, api, _) = try await setupDecision()
+        let ticket = try XCTUnwrap(decision.ticket), proposal = try XCTUnwrap(decision.proposal)
+        let server = LocalStore.server(api.baseURL)
+        func handedOff(_ steps: Int) -> TicketProposal {
+            TicketProposal(field: proposal.field, body: proposal.body, proposedBy: proposal.proposedBy,
+                           createdAt: proposal.createdAt, proposalID: proposal.proposalID + steps)
+        }
+        func files(_ proposal: TicketProposal) throws -> [String?] {
+            let id = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal) + ":guidance"
+            guard let saved = try LocalStore.shared.record(server: server, kind: "attachments", id: id) else { return [] }
+            return try JSONDecoder().decode([ConversationSend.Piece].self, from: saved.payload).map(\.fileName)
+        }
+        // The note has files and no words.
+        let attached = await decision.noteAttachments.attach(Data("Map".utf8), type: .plainText, fileName: "map.txt")
+        XCTAssertTrue(attached)
+        let started = expectation(description: "The second file is in preparation"), release = DispatchSemaphore(value: 0)
+        let late = Task {
+            await decision.noteAttachments.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
+                started.fulfill(); release.wait(); return Data("Late".utf8)
+            })
+        }
+        await fulfillment(of: [started], timeout: 5)
+        XCTAssertEqual(DecisionGuidance.restoreNote(server: server, ticketID: ticket.id, proposal: handedOff(1)), "")
+        XCTAssertEqual(try files(handedOff(1)), ["map.txt"])
+        release.signal()
+        let accepted = await late.value
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(try files(handedOff(1)), ["map.txt", "late.txt"])
+
+        let held = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: handedOff(1)) + ":guidance"
+        try LocalStore.shared.outgoing.enqueue(PendingWork(id: "held", created: .now, kind: .sendBack, ticketID: ticket.id,
+            proposal: handedOff(1), draftID: held), server: server)
+        _ = DecisionGuidance.restoreNote(server: server, ticketID: ticket.id, proposal: handedOff(2))
+        XCTAssertEqual(try files(handedOff(2)), [])
+    }
+
     func testApprovalSendsOnlyTheDisplayedGuidanceSnapshotAndPreservesNewerDraft() async throws {
         let (decision, api, _) = try await setupDecision()
         let note = "  Keep the full note.\n\nInclude Unicode 🪶.  \n"

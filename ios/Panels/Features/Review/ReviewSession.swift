@@ -273,13 +273,14 @@ struct ReviewQueue: Equatable, Sendable {
     private(set) var unavailable = false
 
     /// Updates the session from the latest `/api/review/queue` response and saved outbox work.
-    func update(store: AppStore, savedWork: ReviewSavedWork, freshSession: Int?) {
+    func update(store: AppStore, savedWork: ReviewSavedWork) {
         let rawQueue = store.reviewQueueResource.value
-        update(review: store.review, unavailable: rawQueue?.available == false, store: store, savedWork: savedWork, freshSession: freshSession)
+        update(review: store.review, unavailable: rawQueue?.available == false, store: store, savedWork: savedWork,
+               session: store.connectionSession, connected: store.connection == "Following changes")
     }
 
     /// Updates the session from an explicit projected `ReviewResponse` (used by tests and `update(store:...)`).
-    func update(review: ReviewResponse?, unavailable: Bool = false, store: AppStore, savedWork: ReviewSavedWork, freshSession: Int?) {
+    func update(review: ReviewResponse?, unavailable: Bool = false, store: AppStore, savedWork: ReviewSavedWork, session: Int, connected: Bool) {
         let server = LocalStore.server(store.baseURL)
         let decided = savedWork.decisions(server)
         self.unavailable = unavailable
@@ -304,9 +305,10 @@ struct ReviewQueue: Equatable, Sendable {
         loadPendingSkips(server: server, installation: review?.installationId, store: store)
         // A refused decision's card acts again on a fresh read of its proposal.
         for refusal in refusals { decisions.dropResolved(refusal.item.id) }
-        reconcile(freshSession: freshSession)
+        // The queue is its own read: a live connection can still show the old one.
+        reconcile(freshSession: review?.current == true ? session : nil)
         // When following changes, flush any offline skips waiting in the store.
-        if freshSession != nil { sendSkips(store: store) }
+        if connected { sendSkips(store: store) }
     }
 
     private func loadPendingSkips(server: String, installation: String?, store: AppStore) {

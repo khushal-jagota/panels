@@ -265,6 +265,23 @@ import SwiftData
         guard let data = try? record(server: server, kind: "draft", id: id)?.payload else { return nil }
         return String(data: data, encoding: .utf8)
     }
+    /// Drafts whose files were carried to a new ID in this run. Preparation of a file ends
+    /// with the app, so this is not saved.
+    @ObservationIgnored private var carriedDrafts: [String: String] = [:]
+    /// Copies a draft's files to its new ID. A file still in preparation follows them.
+    func carryAttachments(server: String, from old: String, to new: String) {
+        carriedDrafts[Self.key(server, "attachments", old)] = new
+        // A failed save shows in `saveError`.
+        guard let files = try? record(server: server, kind: "attachments", id: old)?.payload,
+              (try? record(server: server, kind: "attachments", id: new)) == nil else { return }
+        try? put(server: server, kind: "attachments", id: new, data: files)
+    }
+    /// Where a file that was picked for this draft belongs now.
+    func attachmentsDraft(server: String, id: String) -> String {
+        var id = id
+        while let next = carriedDrafts[Self.key(server, "attachments", id)] { id = next }
+        return id
+    }
     func saveDraft(_ value: String, server: String, id: String) {
         do { try put(server: server, kind: "draft", id: id, data: Data(value.utf8)) }
         catch { saveError = "Draft could not be saved: \(error.localizedDescription)" }

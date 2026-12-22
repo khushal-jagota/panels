@@ -24,8 +24,8 @@ struct DecisionGuidance: Sendable, Equatable {
     }
 
     /// A handoff changes the decision number even when this phone was away.
-    /// Index the last draft by the exact proposal content. Only unsent words can
-    /// follow it. Outbox work and captured approvals stay on the original number.
+    /// Index the last draft by the exact proposal content. Only an unsent note can
+    /// follow it, words and files. Outbox work and captured approvals stay on the original number.
     @MainActor static func restoreNote(server: String, ticketID: String, proposal: TicketProposal, discard: Bool = false) -> String {
         let store = LocalStore.shared
         let prefix = "review:\(ticketID):\(proposal.field):\(proposal.createdAt):"
@@ -38,9 +38,9 @@ struct DecisionGuidance: Sendable, Equatable {
         store.saveDraft(String(proposal.proposalID), server: server, id: source)
         guard exact == nil, !discard, let prior else { return exact ?? "" }
         let previous = prefix + "\(prior):guidance"
-        guard let text = store.draft(server: server, id: previous), !text.isEmpty,
-              let work = try? store.outgoing.summaries(server: server, draftID: previous),
-              work.isEmpty else { return "" }
+        guard let work = try? store.outgoing.summaries(server: server, draftID: previous), work.isEmpty else { return "" }
+        store.carryAttachments(server: server, from: previous, to: key)
+        guard let text = store.draft(server: server, id: previous), !text.isEmpty else { return "" }
         store.saveDraft(text, server: server, id: key)
         return text
     }
