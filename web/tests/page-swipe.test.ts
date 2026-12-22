@@ -6,10 +6,10 @@ import { createSwipeGesture, swipeGoes } from "../src/lib/pageSwipe/logic/gestur
 it("tells a page swipe from a scroll, and ends it as the fingers lift", () => {
   let time = 0;
   /** One gesture: steps of [deltaX, deltaY, momentum?, pause before it]. */
-  function scroll(steps: [number, number, boolean?, number?][], allowed = { back: true, forward: true }, thenLift = false) {
+  function scroll(steps: [number, number, boolean?, number?][], allowed = { back: true, forward: true }, thenLift = false, changesFor = 0) {
     const seen = { begun: [] as number[], travel: 0, goes: null as boolean | null, asked: 0 };
     const gesture = createSwipeGesture({
-      allows: () => { seen.asked += 1; return allowed; },
+      allows: () => { seen.asked += 1; return seen.asked > changesFor ? allowed : null; },
       begin: (direction) => { seen.begun.push(direction); },
       travel: (px) => { seen.travel = px; },
       lift: (speed) => { seen.goes = swipeGoes(seen.travel / 1000, speed); },
@@ -22,6 +22,8 @@ it("tells a page swipe from a scroll, and ends it as the fingers lift", () => {
 
   // A quick flick goes, from the first event that runs on after the lift. The rest is ignored.
   expect(scroll([...times(8, [-25, 1] as [number, number]), [-30, 0, true], [-20, 0, true]])).toMatchObject({ begun: [-1], travel: 175, goes: true });
+  // A scroll runs on only from moving fingers, so a busy moment before that event is no rest.
+  expect(scroll([...times(8, [-25, 1] as [number, number]), [-30, 0, true, 120]])).toMatchObject({ goes: true });
   // Fingers that rest and lift have no speed: past half it goes, before half it returns.
   expect(scroll(times(60, [10, 0]), undefined, true)).toMatchObject({ begun: [1], goes: true });
   expect(scroll(times(30, [10, 0]), undefined, true)).toMatchObject({ begun: [1], goes: false });
@@ -31,6 +33,8 @@ it("tells a page swipe from a scroll, and ends it as the fingers lift", () => {
   expect(scroll([...times(4, [-3, 12] as [number, number]), ...times(20, [-30, 0] as [number, number])])).toMatchObject({ begun: [], asked: 1 });
   // A wide table with room that way keeps the whole gesture. After the lift, a new one asks again.
   expect(scroll([...times(20, [-30, 0] as [number, number]), [-9, 0, true], ...times(3, [-30, 0] as [number, number])], { back: false, forward: true })).toMatchObject({ begun: [], asked: 2 });
+  // A swipe that lands while the last page still changes waits for it, and is not lost.
+  expect(scroll([...times(14, [-25, 0] as [number, number]), [-30, 0, true]], undefined, false, 5)).toMatchObject({ begun: [-1], goes: true });
   // What runs on after a scroll never starts a swipe.
   expect(scroll(times(20, [-30, 0, true]))).toMatchObject({ begun: [], asked: 0 });
 });

@@ -79,7 +79,7 @@ The window is never narrower than 900px, so the phone layout never appears in it
 
 ## The page swipe
 
-Two fingers on the trackpad go back and forward through the visited pages, as in Safari. The swipe works over the page, not over the sidebar. The window's own history is the list of visited pages, so it starts empty when the app opens.
+Two fingers on the trackpad go back and forward through the visited pages, as in Safari. The swipe works anywhere in the window. Only the page moves: the sidebar stays, and its selection follows the page as it does after a click. The window's own history is the list of visited pages, so it starts empty when the app opens.
 
 The page slides off under the fingers, and the other page moves beneath it more slowly. The page beneath is a still copy. The app copies each page as the reader leaves it, only the part on screen, and keeps the last ten. After the lift, the live page loads behind the copy and then takes its place. It opens where the reader left it, and an open conversation opens at the same line. A slow page goes to its place when it has drawn. If the reader scrolls first, it stays where they are. Nothing counts as read, and no press works, while a copy covers the page. A page past half of the way changes at the lift, and so does a quick flick. Any other lift brings the page back. With no page to go to, the page gives a little and returns.
 

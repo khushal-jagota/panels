@@ -32,6 +32,7 @@ const layerIsOpen = () => [...document.querySelectorAll(LAYER)].some((layer) => 
 const BUSY = ":is(.skeleton-region, .skeleton, .conversation-transcript-region)[aria-busy='true'], [data-page-body-waiting]";
 
 const PRESSES = ["pointerdown", "mousedown", "mouseup", "click", "contextmenu"];
+const RELEASES = ["pointerup", "pointercancel"];
 
 const nextFrame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 
@@ -92,9 +93,13 @@ export function startPageSwipe(parts: {
   let turning = false;
   /** The copy that stands over the live page until that page has drawn. */
   let cover: PageCopy | null = null;
-  /** The place that the page on screen still has to go to. Until it is there, or the reader scrolls,
-   *  what is kept of this page stays as it is: the page itself shows the wrong place. */
+  /** The place that the page on screen still has to go to. */
   let returning: PagePlace | null = null;
+  /** The page has not drawn at its place yet, so it shows a wrong one. What is kept of it stays as it
+   *  is, until the page has drawn or the reader scrolls. */
+  let unsettled = false;
+  /** From a press until its click has landed. */
+  let pressing = false;
   let arrival = 0;
   /** The page that a swipe is on its way to, or null for a step inside a file. A change to any other
    *  page is the reader's, and it ends the swipe. */
@@ -133,7 +138,7 @@ export function startPageSwipe(parts: {
 
   /** Keeps the page as the reader leaves it, and returns its copy. */
   function keep(key: string): PageCopy | null {
-    if (returning) return null;
+    if (unsettled) return null;
     const copy = copyPage(page);
     pages.delete(key);
     pages.set(key, { place: placeOf(page), copy });
@@ -174,22 +179,31 @@ export function startPageSwipe(parts: {
   async function arrive(): Promise<void> {
     const mine = ++arrival;
     const start = performance.now();
-    for (let quiet = 0; mine === arrival && (cover || returning);) {
+    for (let quiet = 0; mine === arrival && (cover || returning || unsettled);) {
       await nextFrame();
       if (mine !== arrival) return;
       const waited = performance.now() - start;
       goToPlace(false);
       quiet = !loading() && !entering() ? quiet + 1 : 0;
       if (quiet >= 2) goToPlace(true);
-      if (quiet >= 2 || waited > PLACE_WAIT_MS) { returning = null; setReturningPlace(null); }
+      // A press can be on a link that leaves this page, so its click lands first.
+      if ((quiet >= 2 || waited > PLACE_WAIT_MS) && !pressing) stopReturning(true);
       if (cover && !settle && !swipe && (!returning || waited > ARRIVAL_WAIT_MS)) uncover();
     }
+  }
+
+  /** The page goes no further to its place. `settled`: where it stands now is where the reader is. */
+  function stopReturning(settled: boolean): void {
+    returning = null;
+    setReturningPlace(null);
+    if (settled) unsettled = false;
   }
 
   /** The loop of an earlier arrival ends here, so it cannot take this place for its own. */
   function goingTo(place: PagePlace | null): void {
     arrival += 1;
     returning = place;
+    unsettled = place !== null;
     setReturningPlace(place);
   }
 
@@ -341,7 +355,8 @@ export function startPageSwipe(parts: {
 
   const gesture = createSwipeGesture({
     allows() {
-      if (!allowedByMac || turning || !wideLayout.current || frame.closest("[inert]") || layerIsOpen()) return { back: false, forward: false };
+      if (turning) return null;
+      if (!allowedByMac || !wideLayout.current || frame.closest("[inert]") || layerIsOpen()) return { back: false, forward: false };
       const room = sidewaysRoom(swipeTarget);
       return { back: !room.back, forward: !room.forward };
     },
@@ -382,25 +397,35 @@ export function startPageSwipe(parts: {
     uncover();
   }
 
-  /** A press on a copy, or on a page in the middle of a move, would land on something else. */
+  /** A press on a copy, or on a page in the middle of a move, would land on something else. It is
+   *  ignored to its click and no further. A click that the app makes itself always lands. */
   let pressIgnored = false;
-  function ignorePress(event: Event): void {
-    if (event.type === "pointerdown") pressIgnored = layer.childElementCount > 0 || settle !== null;
+  function press(event: Event): void {
+    if (!event.isTrusted) return;
+    if (event.type === "pointerdown") {
+      pressing = true;
+      pressIgnored = layer.childElementCount > 0 || settle !== null;
+    }
     if (!pressIgnored) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }
+  /** The click comes with the release, in the same task. */
+  function released(): void {
+    setTimeout(() => { pressing = false; pressIgnored = false; });
+  }
 
-  /** Once the reader scrolls or presses, the page is theirs: nothing moves it to its old place, and no copy
-   *  hides it. The momentum of the swipe itself is not the reader. */
-  function readerScrolled(event: Event): void {
-    if (!returning && !cover) return;
+  /** Once the reader scrolls or presses, nothing moves the page to its old place, and no copy hides
+   *  it. After a press the page can still be on its way, so its kept place stays the old one until it
+   *  has drawn. The momentum of the swipe itself is not the reader. */
+  function readerActed(event: Event): void {
+    if (!returning && !unsettled && !cover) return;
     if (event.type === "wheel") {
       const { deltaX, deltaY, momentum } = event as WheelEvent & { momentum?: boolean };
       if (momentum || Math.abs(deltaY) <= Math.abs(deltaX) || !page.contains(event.target as Node)) return;
     }
-    returning = null;
-    setReturningPlace(null);
+    // A press on the scroll area itself is on its scroll bar.
+    stopReturning(event.type !== "pointerdown" || event.target === pageScroll(page));
   }
 
   // The reader changes the setting in macOS and comes back to the window.
@@ -409,10 +434,12 @@ export function startPageSwipe(parts: {
   const stopScrollEnd = bridge.onScrollEnd(lifted);
   window.addEventListener("focus", readSetting);
   window.addEventListener("blur", lifted);
-  frame.addEventListener("wheel", wheel, { passive: true });
-  const stopReaderScroll = listenForUserScroll(window, readerScrolled);
-  page.addEventListener("pointerdown", readerScrolled);
-  for (const press of PRESSES) frame.addEventListener(press, ignorePress, { capture: true });
+  // Anywhere in the window, also over the sidebar. Only the page moves.
+  window.addEventListener("wheel", wheel, { passive: true });
+  const stopReaderScroll = listenForUserScroll(window, readerActed);
+  page.addEventListener("pointerdown", readerActed);
+  for (const kind of PRESSES) frame.addEventListener(kind, press, { capture: true });
+  for (const kind of RELEASES) window.addEventListener(kind, released, { capture: true });
   history.addEventListener("currententrychange", placeChanged);
   wheelInFrame = wheel;
   return () => {
@@ -421,11 +448,12 @@ export function startPageSwipe(parts: {
     uncover();
     stopScrollEnd();
     stopReaderScroll();
-    page.removeEventListener("pointerdown", readerScrolled);
-    for (const press of PRESSES) frame.removeEventListener(press, ignorePress, { capture: true });
+    page.removeEventListener("pointerdown", readerActed);
+    for (const kind of PRESSES) frame.removeEventListener(kind, press, { capture: true });
+    for (const kind of RELEASES) window.removeEventListener(kind, released, { capture: true });
     window.removeEventListener("focus", readSetting);
     window.removeEventListener("blur", lifted);
-    frame.removeEventListener("wheel", wheel);
+    window.removeEventListener("wheel", wheel);
     history.removeEventListener("currententrychange", placeChanged);
     wheelInFrame = null;
   };
