@@ -78,6 +78,9 @@ struct AppShell: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 ServerConnectionCoverPresenter(store: store, savedWork: savedReviewWork, updateRequired: updateRequired,
                     update: store.updateActions.cover(store.updateStatus, connected: store.updateConnected, now: context.date))
+                    .onChange(of: store.updateResource.entry.lastSuccessfulReadStartedAt, initial: true) { _, startedAt in
+                        store.updateActions.observe(store.updateStatus, readStartedAt: startedAt)
+                    }
             }
         }
         .onChange(of: store.updateStatus?.answerKey, initial: true) { _, _ in

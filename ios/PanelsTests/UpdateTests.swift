@@ -120,11 +120,15 @@ import XCTest
         let resources = ResourceOwner(api: api)
         let handle = resources.handle(UpdateResources.status)
         await handle.refresh()
+        let firstRead = handle.entry.lastSuccessfulReadStartedAt
         var intervals: [TimeInterval] = []
         await UpdateStatusRefresh.follow(current: { handle.value }, refresh: { await handle.refresh() }, wait: { interval in
             intervals.append(interval)
             if intervals.count == 4 { throw CancellationError() }
-            if intervals.count == 3 { UpdateProtocol.state.withLock { $0.readData = activeData } }
+            if intervals.count == 3 {
+                XCTAssertGreaterThan(handle.entry.lastSuccessfulReadStartedAt, firstRead, "Identical replies must reach the Update cover")
+                UpdateProtocol.state.withLock { $0.readData = activeData }
+            }
         })
         XCTAssertEqual(intervals, [30, 30, 30, 3])
         XCTAssertEqual(handle.value?.state, "updating")
@@ -265,9 +269,13 @@ import XCTest
         let actions = UpdateActionsState()
         UpdateProtocol.state.withLock { $0.hold = true; $0.failure = true; $0.networkFailure = true }
         var refreshes = 0
-        let first = Task { await actions.perform(.install, status: snapshot, api: api) { refreshes += 1 } }
+        let pressedAt = Date(timeIntervalSince1970: 100)
+        let deadline = pressedAt.addingTimeInterval(15)
+        let first = Task { await actions.perform(.install, status: snapshot, api: api, pressedAt: pressedAt) { refreshes += 1 } }
         try await awaitRequests(1)
         XCTAssertTrue(actions.inFlight)
+        actions.observe(snapshot, readStartedAt: deadline)
+        XCTAssertNotNil(actions.cover(snapshot, connected: true, now: deadline), "The press still has no answer")
         await actions.perform(.install, status: snapshot, api: api) { refreshes += 1 }
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.count }, 1)
         UpdateProtocol.release()
@@ -277,7 +285,15 @@ import XCTest
         XCTAssertEqual(refreshes, 1)
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.count }, 1, "Refresh and return to the route cannot replay an update")
 
-        XCTAssertTrue(actions.starting(snapshot), "An uncertain response keeps the update visible until status answers")
+        actions.observe(snapshot, readStartedAt: pressedAt.addingTimeInterval(-1))
+        XCTAssertTrue(actions.busy(snapshot), "A read started before the press cannot settle it")
+        actions.observe(snapshot, readStartedAt: deadline.addingTimeInterval(-1))
+        XCTAssertNotNil(actions.cover(snapshot, connected: false, now: deadline))
+        XCTAssertNotNil(actions.cover(snapshot, connected: true, now: deadline), "Reconnecting alone cannot settle a lost reply")
+        XCTAssertTrue(actions.busy(snapshot))
+        actions.observe(snapshot, readStartedAt: deadline)
+        XCTAssertNil(actions.cover(snapshot, connected: true, now: deadline))
+        XCTAssertFalse(actions.busy(snapshot))
         actions.reset()
         UpdateProtocol.state.withLock { $0.hold = true; $0.networkFailure = false }
         let oldServer = Task { await actions.perform(.retryServer, status: snapshot, api: api) { refreshes += 1 } }

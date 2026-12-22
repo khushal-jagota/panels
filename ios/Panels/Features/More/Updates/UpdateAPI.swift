@@ -75,7 +75,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
     private(set) var error: String?
     private var generation = UUID()
     private var startingKey: String?
-    private var startingUntil = Date.distantPast
+    private var startingUntil: Date?
     private var accepted: PanelsUpdateStatus.Attempt?
     private(set) var observedAttempt: String?
     private var continuedAttempt: String?
@@ -85,21 +85,27 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
         inFlight = false
         error = nil
         startingKey = nil
-        startingUntil = .distantPast
+        startingUntil = nil
         accepted = nil
         observedAttempt = nil
         continuedAttempt = nil
     }
-    func starting(_ status: PanelsUpdateStatus?, now: Date = .now) -> Bool {
+    private func starting(_ status: PanelsUpdateStatus?) -> Bool {
         guard let status else { return false }
-        return startingKey == status.answerKey && (accepted != nil || now < startingUntil)
+        return startingKey == status.answerKey
     }
-    func busy(_ status: PanelsUpdateStatus?, now: Date = .now) -> Bool { inFlight || starting(status, now: now) }
+    func busy(_ status: PanelsUpdateStatus?) -> Bool { inFlight || starting(status) }
 
-    func observe(_ status: PanelsUpdateStatus?) {
+    func observe(_ status: PanelsUpdateStatus?, readStartedAt: Date = .distantPast) {
         guard let status else { return }
         if status.state == "updating" { observedAttempt = status.attempt?.attemptId }
-        if startingKey != status.answerKey { startingKey = nil; accepted = nil }
+        guard let startingKey else { return }
+        let unchangedAfterWait = startingUntil.map { readStartedAt >= $0 } ?? false
+        if startingKey != status.answerKey || unchangedAfterWait {
+            self.startingKey = nil
+            startingUntil = nil
+            accepted = nil
+        }
     }
 
     func proceed(_ status: PanelsUpdateStatus?) {
@@ -110,7 +116,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
     func cover(_ status: PanelsUpdateStatus?, connected: Bool, now: Date = .now) -> PanelsUpdateCover? {
         guard let status, status.writePauseReason != "move" else { return nil }
         let copy = status.copy
-        let starting = starting(status, now: now) || (!connected && startingKey == status.answerKey)
+        let starting = starting(status)
         if let attempt = status.attempt, attempt.state == "failed", !starting,
            (status.state == "failed" || observedAttempt == attempt.attemptId),
            continuedAttempt != attempt.attemptId {
@@ -132,7 +138,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
         return .init(phase: .updating, title: copy.updating.title, lead: copy.updating.lead)
     }
 
-    func perform(_ action: PanelsUpdateAction, status: PanelsUpdateStatus, api: APIClient, refresh: @MainActor () async -> Void) async {
+    func perform(_ action: PanelsUpdateAction, status: PanelsUpdateStatus, api: APIClient, pressedAt: Date = .now, refresh: @MainActor () async -> Void) async {
         guard !busy(status) else { return }
         let operation = generation
         inFlight = true
@@ -140,7 +146,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
         switch action {
         case .install, .retryServer:
             startingKey = status.answerKey
-            startingUntil = .now.addingTimeInterval(30)
+            startingUntil = nil
             accepted = nil
         case .retryMachine, .retryMachines: break
         }
@@ -158,6 +164,10 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
             if !(error is URLError) { startingKey = nil }
         }
         guard generation == operation else { return }
+        // A fresh read can settle a lost reply as soon as the press finishes.
+        if action.startsServer, startingKey != nil, accepted == nil {
+            startingUntil = pressedAt.addingTimeInterval(15)
+        }
         await refresh()
         guard generation == operation else { return }
         inFlight = false
