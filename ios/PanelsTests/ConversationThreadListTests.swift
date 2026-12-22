@@ -677,6 +677,17 @@ import XCTest
         }
     }
 
+    // Risk: a chat whose messages the phone has slides in empty, and they show at the end of the slide.
+    func testAChatThatOpensAgainHasItsMessagesInTheFirstFrame() async throws {
+        let model = try Self.chat(try (0..<40).map { try Self.message("m\($0)", "Harbor report \($0)") }, lens: .focus)
+        try await settle(try await mount(model), frames: 30)
+        let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
+        let again = ConversationThread(model: model, owner: .chief, pageWidth: 393, scrolledFromTop: .constant(0)).environment(store)
+        let (window, view) = try await mount(again)
+        window.layoutIfNeeded()
+        XCTAssertTrue(Self.texts(view).contains { $0.text == "Harbor report 39" }, "The newest message is there before the first wait")
+    }
+
     // Item 2. Risk: an earlier page puts the short divider above the former first message, inside
     // its row, and the words the reader reads move down 22 points. Old fix: 037ec9951.
     func testEarlierPageThatAddsADividerKeepsTheWordsInPlace() async throws {
