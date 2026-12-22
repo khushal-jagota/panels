@@ -26,6 +26,7 @@ import { issue_home_machine_credential } from '../machines/executor_credentials.
 import { write_credential } from '../executor/credential_file.ts';
 import { InstallationRecord } from '../environments/updates/installer/record.ts';
 import { FileUpdateAttemptStore } from '../environments/updates/attempts.ts';
+import { saved_attempt } from '../environments/updates/testing/attempt.ts';
 import { startServer } from '../core/start.ts';
 import type { TestCompositionContext } from '../core/start.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -695,7 +696,6 @@ test.each(['candidate', 'retained'] as const)(
           JSON.stringify({
             attempt_id: id,
             state: 'installing',
-            mode: 'now',
             from_sha: side === 'retained' ? current : other,
             to_sha: side === 'candidate' ? current : other,
             created_at: now,
@@ -948,17 +948,22 @@ test('startup puts back the previous app before admission refuses a database an 
         } finally {
           database.close();
         }
-        mkdirSync(join(root, '.app-previous-' + 'c'.repeat(40)));
+        writeFileSync(join(root, 'app/manifest.json'), JSON.stringify({ app_sha: 'a'.repeat(40) }));
+        pin_existing(root, 'a'.repeat(40));
+        const previous = join(root, '.release-' + 'c'.repeat(40));
+        mkdirSync(previous);
+        writeFileSync(join(previous, 'manifest.json'), JSON.stringify({ app_sha: 'c'.repeat(40) }));
+        new WriteAdmission(join(root, 'data/update-barrier.json')).freeze('killed');
         writeFileSync(
           join(root, 'data/update-attempt.json'),
-          JSON.stringify({
-            attempt_id: 'killed',
-            state: 'installing',
-            from_sha: 'c'.repeat(40),
-            to_sha: 'a'.repeat(40),
-            backup: null,
-            steps: { app_swapped: '2026-11-17T00:00:00+00:00' },
-          }),
+          JSON.stringify(
+            saved_attempt({
+              attempt_id: 'killed',
+              from_sha: 'c'.repeat(40),
+              to_sha: 'a'.repeat(40),
+              steps: { installer_started: '2026-12-01T00:00:00+00:00' },
+            }),
+          ),
         );
       },
       configure_environment() {
