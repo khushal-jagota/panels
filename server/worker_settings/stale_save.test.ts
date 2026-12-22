@@ -8,6 +8,8 @@ import { render_new_skill } from '../skills/logic.ts';
 import { definition_from_json, write_definition } from '../worker_types/store.ts';
 import { routes as manager_routes } from '../managers/routes.ts';
 import { routes } from './routes.ts';
+import { routes as editor_routes } from '../proposal_editor/routes.ts';
+import { keep_proposal_message } from '../proposal_editor/messages.ts';
 import { ChiefResources } from './resource_versions.ts';
 import { read_design_files, write_design_files } from '../cli/stage_designs.ts';
 import type { Invocation } from '../cli/contracts.ts';
@@ -21,7 +23,10 @@ test('preset saves keep independent model and workflow edits and reject competin
   });
   const app = await createApp(config, {
     database,
-    areas: [routes, manager_routes].map((area) => ({ prefix: '/api', routes: area })),
+    areas: [routes, manager_routes, editor_routes].map((area) => ({
+      prefix: '/api',
+      routes: area,
+    })),
   });
   try {
     const ticket = create(database, { worker_type: 'research' });
@@ -235,6 +240,96 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect((await save(copy)).statusCode).toBe(200);
     expect((await with_card()).card).toEqual(card);
     expect(database.read((sql) => read_stage_design(sql, card.design.html))).toBe(drawn);
+
+    // Risk: an answer of The Boss replaces an edit that the User made after The Boss read the stage,
+    // is shown without its change, or runs twice. It can change this stage only.
+    const { now: asked_about } = await with_card();
+    const asked = asked_about.stages[1].id;
+    for (const message_id of ['ask', 'unsure'])
+      database.write((tx) =>
+        keep_proposal_message(tx, {
+          message_id,
+          place: { worker_type: 'invented', stage: asked },
+          content: [{ piece: 'text', text: 'Call it Result' }],
+          now: 5,
+        }),
+      );
+    const reply = (id: string, payload: object) =>
+      app.inject({ method: 'POST', url: `/api/proposal-messages/${id}/answer`, payload });
+    const messages = async () =>
+      (await stored('/api/worker-types/invented/proposal-messages')).messages;
+    // The turn of The Boss with the second message ended without an answer.
+    database.write((tx) => {
+      tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+        identity_environment_variables,created_at) VALUES('talk','codex','x','full',2,'[]',1)`);
+      const prompt = {
+        text: 'Call it Result',
+        sender_label: 'You',
+        mode: 'queue',
+        sender_message_id: 'unsure',
+        sender: { kind: 'owner', id: 'owner' },
+        recipient: { kind: 'chief', id: 'chief' },
+      };
+      for (const [sequence, kind, payload] of [
+        [1, 'prompt', prompt],
+        [2, 'turn_ended', { ending: 'completed' }],
+      ] as const)
+        tx.run('INSERT INTO conversation_events VALUES(?,?,?,?,6)', [
+          'talk',
+          sequence,
+          kind,
+          JSON.stringify(payload),
+        ]);
+    });
+    expect((await messages()).map((one: { state: string }) => one.state)).toEqual([
+      'waiting',
+      'no_answer',
+    ]);
+    const seen = await stored('/api/proposal-messages/ask');
+    expect(seen).toMatchObject({ stage: asked, structure, design: card.design });
+    const renamed = [{ ...structure[0], label: 'Result' }];
+    const change = { structure: renamed, design: card.design, version: seen.version };
+    const edited = [{ ...structure[0], guidance: 'Two lines.' }];
+    expect((await put(asked_about, { structure: edited })).statusCode).toBe(200);
+    const stale = await reply('ask', { answer: 'Done.', change });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.message).toContain('panels structure show ask');
+    expect((await messages())[0]).toMatchObject({ answer: null, change: null, state: 'waiting' });
+    const { version } = await stored('/api/proposal-messages/ask');
+    const broken = await reply('ask', {
+      answer: 'Done.',
+      change: { ...change, version, structure: [{}] },
+    });
+    expect(broken.statusCode).toBe(400);
+    expect((await with_card()).card.structure).toEqual(edited);
+    expect(
+      (await reply('ask', { answer: 'Done.', change: { ...change, version } })).statusCode,
+    ).toBe(200);
+    expect((await reply('unsure', { answer: 'Which one?' })).json().saved).toBe(false);
+    const { now: answered } = await with_card();
+    expect(answered).toEqual({
+      ...asked_about,
+      stages: asked_about.stages.map((s: object, i: number) =>
+        i === 1 ? { ...s, structure: renamed } : s,
+      ),
+    });
+    expect(await messages()).toMatchObject([
+      {
+        message_id: 'ask',
+        state: 'answered',
+        answer: 'Done.',
+        change: {
+          before: { structure: edited, design: card.design },
+          after: { structure: renamed, design: card.design },
+        },
+      },
+      { message_id: 'unsure', state: 'answered', answer: 'Which one?', change: null },
+    ]);
+    expect((await reply('ask', { answer: 'Again.' })).json().error.message).toContain(
+      'already has an answer',
+    );
+    await app.inject({ method: 'DELETE', url: '/api/proposal-messages/ask' });
+    expect((await reply('ask', { answer: 'Late.' })).statusCode).toBe(404);
 
     // Homes can hold a name from before the rule.
     const old_record = { ...invented('Old-Skill'), worker_type: 'old' };

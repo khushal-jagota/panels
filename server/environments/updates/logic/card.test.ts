@@ -209,6 +209,11 @@ test('keeps old card fields readable and only promises restoration after the pre
   expect(() =>
     installed_update_labels({ ...copy, failed: { ...previous, title: current.title } }),
   ).toThrow();
+  // The server adds why it refuses the newest release. The failed-update screen must show it.
+  const refused = 'It is back. The newest release failed its trust check.';
+  expect(at('failed', { attempt: failed, detail: refused }).experience?.failure?.detail).toBe(
+    refused,
+  );
   for (const facts of [
     { ...running, app_sha: failed.to_sha },
     { ...running, writes_admitted: false },

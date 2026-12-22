@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { ReadSql } from '../core/database/contracts.ts';
-import { page_readings, page_readings_snapshot } from '../managers/pages.ts';
+import { page_readings_snapshot } from '../managers/pages.ts';
 import { configure_manager_documents } from '../managers/document_dependencies.ts';
 
 const plainPage: ReadSql = {
@@ -16,10 +16,16 @@ test('plain page refresh uses the real calendar across DST and retains fixed tes
   process.env.TZ = 'Europe/Berlin';
   try {
     const now = new Date('2026-03-29T00:30:00+01:00');
-    const real = page_readings(plainPage, null, now);
+    const real = page_readings_snapshot(plainPage, null, now, undefined, {}).read();
     expect(real.status_date).toBe('2026-03-29');
     expect(real.next_refresh_at).toBe(Date.parse('2026-03-30T00:00:00+02:00') / 1000);
-    const fixed = page_readings(plainPage, null, now, '2026-03-29T00:30:00+01:00');
+    const fixed = page_readings_snapshot(
+      plainPage,
+      null,
+      now,
+      '2026-03-29T00:30:00+01:00',
+      {},
+    ).read();
     expect(fixed.next_refresh_at).toBe(Date.parse('2026-03-30T00:00:00+01:00') / 1000);
   } finally {
     if (previous === undefined) delete process.env.TZ;

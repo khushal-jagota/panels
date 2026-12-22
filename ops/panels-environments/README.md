@@ -15,13 +15,12 @@ Install the unit files in `~/.config/systemd/user/`, then reload and enable them
 
 ```sh
 mkdir -p "$HOME/.config/systemd/user"
-cp panels-live.service panels-deployment-runner.service \
+cp panels-deployment-runner.service \
   panels-db-backup.service panels-db-backup.timer \
   panels-maintenance.service panels-maintenance.timer \
   "$HOME/.config/systemd/user/"
 
 systemctl --user daemon-reload
-systemctl --user enable --now panels-live.service
 systemctl --user enable --now panels-deployment-runner.service
 systemctl --user enable --now panels-db-backup.timer
 systemctl --user enable --now panels-maintenance.timer
@@ -30,6 +29,11 @@ systemctl --user enable --now panels-maintenance.timer
 Enable user lingering once during the host migration if these services must start
 before an interactive login. That host-level migration step is outside this repository
 change.
+
+This folder has no copy of `panels-live.service`. The one description of every home service is
+`server/installation/service_definition.ts`. Each update writes the installed unit again from it.
+The update keeps the `Environment` lines and `PrivateTmp=yes` of the unit and does not touch the files in
+`panels-live.service.d/`. Put any other local setting there, not in the unit itself.
 
 `panels-live.service` binds the app to loopback port 8767 through its explicit live
 configuration. The existing Tailscale Serve route remains unchanged.
@@ -112,7 +116,7 @@ backend execution. Stop kills that group and requires proof that it is empty. De
 do not make that daemon or its children supervised descendants. This is not a security sandbox.
 The durable record binds cleanup to that group across an application restart.
 
-The live unit and generated Linux executor unit set `Delegate=yes`. The supervisor
+The home unit and the machine units set `Delegate=yes`. The supervisor
 does not enable controllers in `cgroup.subtree_control`. The server stays in the parent
 group, and each supervised process occupies a child. The parent must keep an empty
 `cgroup.subtree_control`: cgroup v2 permits resident processes there because no domain
@@ -125,7 +129,6 @@ A process inventory alone cannot prove that unseen detached descendants ended.
 Old records retain their original evidence and do not acquire a new containment claim.
 
 For the existing live installation, add only delegation through a user-unit drop-in.
-Do not replace the installed unit with the repository unit for this update.
 At the planned update, run these commands as `vps`:
 
 ```sh

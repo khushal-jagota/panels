@@ -13,7 +13,7 @@ export const serve: OperatorHandler<'serve'> = async (_args, deps) => {
       : {
           exit_code: 1,
           stdout: '',
-          failure_message: 'Panels application exited unexpectedly.',
+          failure_message: 'Regular Staff application exited unexpectedly.',
           stderr_prefix: '',
         };
   } catch (error) {
@@ -25,7 +25,7 @@ export const serve: OperatorHandler<'serve'> = async (_args, deps) => {
 export const restart: OperatorHandler<'restart'> = async (_args, deps) => {
   try {
     await deps.request_restart();
-    return { exit_code: 0, stdout: 'Panels restart accepted.\n', stderr: '' };
+    return { exit_code: 0, stdout: 'Regular Staff restart accepted.\n', stderr: '' };
   } catch (error) {
     const { ServerRestartConnectionError, ServerRestartProtocolError } =
       await import('./contracts.ts');

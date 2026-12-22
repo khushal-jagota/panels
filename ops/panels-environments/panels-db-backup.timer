@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly Panels SQLite database backup
+Description=Nightly Regular Staff SQLite database backup
 
 [Timer]
 OnCalendar=*-*-* 02:30:00

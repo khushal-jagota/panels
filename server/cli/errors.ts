@@ -43,6 +43,7 @@ const recovery: Record<string, string> = {
   'skill edit': 'panels skill edit NAME --description TEXT < SKILL_FILE',
   'structure preview': 'panels structure schema',
   'structure save': 'panels structure schema',
+  'structure answer': 'panels structure show MESSAGE_ID --out DIR',
   'worker-type save': 'panels worker-type save < RECORD_FILE',
   'worker-type skill': 'panels worker-type skill WORKER_TYPE --description TEXT < SKILL_FILE',
 };
@@ -92,11 +93,4 @@ export function human_error(
     if (shape !== undefined) stderr += 'Use: ' + shape + '\n';
   }
   return { exit_code, stdout: '', stderr };
-}
-export function usage_error(
-  command: CommandDefinition,
-  message: string,
-  options: { recovery?: string | null; no_route?: string } = {},
-): never {
-  throw new CliFailure(human_error(command, message, 2, options));
 }

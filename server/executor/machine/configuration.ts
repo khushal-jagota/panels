@@ -9,6 +9,7 @@ import { resolve_path_sync } from '../../core/path_resolution.ts';
 import { safe_component } from './file_metadata.ts';
 import { ManagerWorkspaces } from './manager_workspaces.ts';
 import { STOP_SECONDS } from '../../worker_supervision/config.ts';
+import { UNIT_TIMEOUT_STOP_SECONDS } from '../../lifecycle/configuration.ts';
 import {
   default_executor_root,
   executor_socket_path,
@@ -20,12 +21,33 @@ export {
   MAX_WORKSPACE_STATES_BYTES,
   MAX_WORKSPACE_STATE_IDS,
 } from '../configuration.ts';
+export {
+  MAX_ENVELOPE_BYTES,
+  FILE_CHUNK_BYTES,
+  MAX_ITEM_BATCH_ITEMS,
+  TRANSFER_CHUNK_BYTES,
+  COMMAND_POLL_HOLD_SECONDS,
+  MAX_COMMAND_OUTCOMES_PER_REPORT,
+  MAX_COMMAND_OUTCOME_REPORT_BYTES,
+  MAX_ITEM_BATCH_BYTES,
+  MAX_MACHINE_UPDATE_RESPONSE_BYTES,
+  FILE_TRANSFER_STALL_SECONDS,
+  LEASE_INTERVAL_SECONDS,
+  LEASE_CONTINUITY_SECONDS,
+  MAX_MAILBOX_POLL_COMMANDS,
+  MAX_MAILBOX_POLL_BYTES,
+  STEER_DELIVERY_LIMIT_SECONDS,
+  MAX_MAC_RUNTIME_ARCHIVE_BYTES,
+  MAX_MAC_RUNTIME_EXPANDED_BYTES,
+  MAX_MAC_RUNTIME_MANIFEST_BYTES,
+  MAX_MACHINE_UPDATE_DETAIL_CHARACTERS,
+  MAC_RUNTIME_ARCHIVE_NAME,
+  MAC_RUNTIME_MANIFEST_NAME,
+  MACHINE_UPDATE_SCHEMA_VERSION,
+} from '../../execution_configuration.ts';
 
-export const MAX_ENVELOPE_BYTES = 1024 * 1024;
 export const MAX_TOOL_DETAIL_CHARACTERS = 64 * 1024;
 export const FILE_MODIFIED_WINDOW_NS = 2_000_000_000;
-export const FILE_CHUNK_BYTES = 256 * 1024;
-export const TRANSFER_CHUNK_BYTES = 64 * 1024;
 // Keep a week of retries after the normal seven-day Ticket folder lifetime.
 export const SIMULATOR_RETRY_SECONDS = 14 * 24 * 60 * 60;
 // Five minutes offline, then two minutes for discovery, retry backoff, and the answer.
@@ -36,7 +58,6 @@ export const CLI_READ_RETRY_SECONDS = 1;
 export const CLI_TRANSPORT_RESERVE_SECONDS = 5;
 export const REQUEST_TIMEOUT_SECONDS = 30;
 export const HTTP_CONNECT_TIMEOUT_SECONDS = 10;
-export const HTTP_CLOSE_TIMEOUT_SECONDS = 5;
 export const MAX_OUTBOX_SENDERS = 4;
 /** The home waits 60 seconds for a move's source check, and the Git check needs the rest. */
 export const MOVE_FILES_SENT_LIMIT_SECONDS = 30;
@@ -56,35 +77,20 @@ export const OUTBOX_ITEM_DELIVERY_SECONDS = 420;
 export const OUTBOX_RETRY_INITIAL_SECONDS = 1;
 export const OUTBOX_RETRY_MAX_SECONDS = 60;
 export const CONNECTION_FAILURE_LOG_INTERVAL_SECONDS = 60;
-export const LAUNCH_AGENT_RESTART_THROTTLE_SECONDS = 10;
-export const LEASE_INTERVAL_SECONDS = 10;
 // Only during reconnect. A prolonged outage falls back to the ordinary lease interval.
 export const RECONNECT_LEASE_SECONDS = 0.25;
 export const ACTIVATION_LEASE_SECONDS = 1;
 export const RECONNECT_WINDOW_SECONDS = 30;
 export const LEASE_TIMEOUT_SECONDS = 10;
-export const LEASE_CONTINUITY_SECONDS = 25;
 export const MAX_LEASE_WAITING_CONVERSATIONS = 64;
-export const COMMAND_POLL_HOLD_SECONDS = 50;
 export const MIRROR_WARMUP_SECONDS = 60;
 export const NETWORK_MIRROR_WARMUP_SECONDS = 5;
 export const COMMAND_POLL_TIMEOUT_SECONDS = 60;
-export const MAX_MAILBOX_POLL_COMMANDS = 32;
-export const MAX_MAILBOX_POLL_BYTES = 4 * 1024 * 1024;
-export const MAX_COMMAND_OUTCOMES_PER_REPORT = 32;
-export const MAX_COMMAND_OUTCOME_REPORT_BYTES = 4 * 1024 * 1024;
 export const COMMAND_OUTCOME_TIMEOUT_SECONDS = 10;
-export const STEER_DELIVERY_LIMIT_SECONDS = 10;
-export const MAX_ITEM_BATCH_ITEMS = 32;
-export const MAX_ITEM_BATCH_BYTES = 4 * 1024 * 1024;
 export const ITEM_BATCH_TIMEOUT_SECONDS = 30;
-export const FILE_TRANSFER_STALL_SECONDS = 60;
 export const INPUT_DOWNLOAD_RETRY_INITIAL_SECONDS = 1;
 export const INPUT_DOWNLOAD_MAX_ATTEMPTS = 3;
 export const LIVE_READ_TIMEOUT_SECONDS = 25;
-export const MAX_LIVE_EVENTS_PER_BATCH = 64;
-export const LIVE_EVENT_TIMEOUT_SECONDS = 5;
-export const AGENT_CHILD_NICE = 10;
 
 export interface MachineHttpConnectorSettings {
   readonly limit: number;
@@ -100,14 +106,13 @@ export const MACHINE_OUTCOME_CONNECTOR = connector(2, true);
 export const MACHINE_ITEMS_CONNECTOR = connector(0, false, 15);
 export const MACHINE_DOWNLOADS_CONNECTOR = connector(0, false, 15);
 export const MACHINE_READS_CONNECTOR = connector(4, false, 15);
-export const MACHINE_LIVE_CONNECTOR = connector(4, false, 5);
+export const MACHINE_FAILURES_CONNECTOR = connector(4, false, 5);
 
 export const EXECUTOR_ROOT_ENV = 'PLAN_EXECUTOR_ROOT';
 export const EXECUTOR_CHILD_ID_ENV = 'PLAN_EXECUTOR_CHILD_ID';
 export const EXECUTOR_CAPABILITY_ENV = 'PLAN_EXECUTOR_CAPABILITY';
 export const NATIVE_SKILLS_DIR_ENV = 'PLAN_NATIVE_SKILLS_DIR';
 
-export { MACHINE_UPDATE_SCHEMA_VERSION } from '../configuration.ts';
 export const MACHINE_RUNTIME_UPDATE_EXIT_CODE = 75;
 export const MACHINE_SERVICE_TRIAL_FILE = 'machine-service-trial.json';
 export const MACHINE_SERVICE_TRIAL_ENV = 'PLAN_EXECUTOR_MACHINE_SERVICE_TRIAL';
@@ -120,15 +125,10 @@ export const MACHINE_DOWNLOAD_RETRY_INITIAL_SECONDS = 5;
 export const MACHINE_DOWNLOAD_RETRY_MAX_SECONDS = 300;
 export const MAC_HANDOVER_CLOSE_RETRY_MAX_SECONDS = 60;
 export const MACHINE_RUNTIME_READY_TIMEOUT_SECONDS = 60;
+/** The whole stop limit of the machine service, and then its end. */
+export const MACHINE_SERVICE_STOP_TIMEOUT_SECONDS = UNIT_TIMEOUT_STOP_SECONDS + 20;
 export const MACHINE_UPDATE_TERMINATE_SECONDS = 10;
 export const LINUX_UPDATE_TERMINATE_SECONDS = STOP_SECONDS + 10;
-export const MAX_MAC_RUNTIME_ARCHIVE_BYTES = 2 * 1024 ** 3;
-export const MAX_MAC_RUNTIME_EXPANDED_BYTES = 4 * 1024 ** 3;
-export const MAX_MACHINE_UPDATE_RESPONSE_BYTES = 64 * 1024;
-export const MAX_MAC_RUNTIME_MANIFEST_BYTES = 16 * 1024;
-export const MAX_MACHINE_UPDATE_DETAIL_CHARACTERS = 500;
-export const MAC_RUNTIME_ARCHIVE_NAME = 'panels-mac-runtime.tar.gz';
-export const MAC_RUNTIME_MANIFEST_NAME = 'mac-runtime.json';
 
 /** The server's own folders, when machine code works in them over the local link. */
 export interface ServerFolders {

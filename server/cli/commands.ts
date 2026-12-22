@@ -975,7 +975,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   const skill_change_help =
     "The User can edit skills directly. The Boss must first get the User's explicit approval in chat for the exact change. If the proposal changes, The Boss must ask again. The server checks roles and does not check consent. Workers and Managers can propose changes but cannot edit skills.";
   const worker_type_save_help =
-    "A save also writes the skill of the Worker type. The Boss and Managers must first get the User's explicit approval in chat for the exact change. If the change is different after that, ask again. The server does not check consent. Only the User and The Boss can delete a Worker type.";
+    "A save also writes the skill of the Worker type. The Boss and Managers must first get the User's explicit approval in chat for the exact change. If the change is different after that, ask again. The one exception is a message from the Proposal part of a Worker type page: The Boss answers it with structure answer. The server does not check consent. Only the User and The Boss can delete a Worker type.";
   const skill_change_command = (
     path: string,
     summary: string,
@@ -1296,6 +1296,34 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_output(),
     ],
   ).summary('Put a structure file on one Stage of a saved Worker type.');
+  const message_id = () =>
+    argument('message_id', '<MESSAGE_ID>', text, {
+      description: 'The ID in the last line of the message.',
+    });
+  command(
+    'structure show',
+    'Write the parts and the card that a message from a Worker type page is about to files.',
+    [
+      message_id(),
+      option('out', '--out <DIR>', text, {
+        description: 'Write shape.json, and card.html for a card with its own design, here.',
+        required: true,
+      }),
+      json_output(),
+    ],
+  );
+  command(
+    'structure answer',
+    'Answer a message from the Proposal part of a Worker type page. With a structure file, save it on that Stage together with the answer. Without one, only answer, for example with a question. Each message takes one answer. Only The Boss can do this.',
+    [
+      message_id(),
+      option('input_json', '--input-json <FILE>', readable_file, {
+        description: 'The changed shape.json of structure show.',
+      }),
+      ...text_input(),
+      json_output(),
+    ],
+  ).summary('Answer a message from the Proposal part of a Worker type page.');
 
   group('worker-type', worker_type_save_help, 'config').summary(
     'Read and declare the Worker types.',

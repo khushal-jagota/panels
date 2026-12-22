@@ -13,6 +13,6 @@ try {
   const context = await resolve_unit_lifecycle_context(args, process.env, root);
   await stop_managed_supervisor(context, { deadline });
 } catch (error) {
-  console.error(error instanceof Error ? error.message : 'Panels managed stop failed');
+  console.error(error instanceof Error ? error.message : 'Regular Staff managed stop failed');
   process.exitCode = 1;
 }

@@ -2,7 +2,6 @@ import type { ItemRow, OutboxDeliveryState } from './contracts.ts';
 
 interface StoredPayload {
   payload: unknown;
-  files: { owner_id: string; relative_path: string; sha256: string }[];
   delivery?: OutboxDeliveryState;
   /** Beside `delivery`, because an older runtime reads `delivery` and must survive a rollback. */
   delivery_contact_ms?: number;

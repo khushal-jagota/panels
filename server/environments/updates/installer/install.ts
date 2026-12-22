@@ -265,6 +265,8 @@ async function install_locked(
     signal.throwIfAborted();
     await effects.schema_steps(lifetime_lock_fd, typeof attempt.backup === 'string');
     signal.throwIfAborted();
+    await effects.correct_services?.();
+    signal.throwIfAborted();
     await effects.service('start');
     signal.throwIfAborted();
     record.record('service_started');

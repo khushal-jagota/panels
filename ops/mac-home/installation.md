@@ -38,7 +38,7 @@ Setup uses the host's time zone for attention and daily measures. To choose a di
 ```
 
 The command uses the official public releases. Anyone can download them without a GitHub login.
-It selects the latest server release by publication time and checks that it came from the trusted release workflow on `main`.
+It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
 It refuses an existing installation root, service name, or occupied port.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
@@ -51,7 +51,9 @@ The Mac default root is `~/Library/Application Support/PanelsHome`. The service 
 Linux uses `~/.local/share/panels-home` and the user service `com.panels.home.service`.
 Both hosts schedule the backup at 02:30 each day, maintenance at 03:15 each day, and the stall watchdog every 30 seconds.
 Linux uses a user service and timer for each job, for example `com.panels.home.backup.service` and `com.panels.home.backup.timer`.
-The server service and its separate machine service restart after an exit.
+The server service and its separate machine service restart 5 seconds after an exit. Each gets 90 seconds to stop.
+Each update writes the home's service files again from the new release and keeps their environment.
+On Linux, put your own settings in a drop-in file, for example `com.panels.home.service.d/local.conf`.
 Apple Silicon registers the server and machine jobs for this installation and future logins.
 The machine job uses the server label plus `.machine`, for example `com.panels.home.machine`.
 Linux adds `.service` to that label.
@@ -204,6 +206,20 @@ panels machine join-command "Second machine" --home https://MACHINE.TAILNET.ts.n
 Run the printed command on the other machine. The same command supports Linux x86_64 and Apple Silicon.
 See the [Linux installation notes](../linux-executor/installation.md) or [Apple Silicon installation notes](../mac-executor/typescript-installation.md).
 The new machine signs in to its own providers, as in step 1.
+
+#### If the home gets a new address
+
+A second machine follows a moved server by itself. It cannot follow a new Tailscale name, because nothing answers under the old one. The home then shows the machine as away.
+
+1. On the home, open Settings → Machines. Under the machine that is away, open "Does Regular Staff have a new address?" and copy the line.
+2. On that machine, run the line in the account that runs Regular Staff.
+
+The machine asks the new address who answers there. It saves the address only for the same home, and then connects by itself. It needs no new installation and no new credential. The line holds no secret.
+
+The line fits a standard installation. For another one:
+
+- **Linux:** the program is `bin/panels` in the folder that `PLAN_APP_ROOT` names in `~/.config/systemd/user/panels-executor-typescript.service`. If `PLAN_EXECUTOR_ROOT` in that file is not `~/.local/share/panels/executor-typescript/data`, set the same variable before you run the line.
+- **Mac:** the program is `~/Deployments/PanelsExecutorTypeScript/bin/panels`.
 
 ## Regular Staff for iPhone
 

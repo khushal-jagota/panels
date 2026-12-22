@@ -9,7 +9,6 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy } from "svelte";
   import { PlannerFetchError } from "../../lib/api";
-  import { selectedRecap } from "../../lib/navigation/views/recap.svelte";
   import { selectedTicket } from "../../lib/navigation/views/ticket.svelte";
   import { queries } from "../../lib/queryCatalogue";
   import { workspaceAddress } from "../../lib/workspaceAddress";
@@ -51,8 +50,7 @@
     return () => action.destroy();
   });
   const facts = selectedTicket(() => (pointed && !deleted ? ticketId : null));
-  const recap = selectedRecap(() => facts.current?.recap_reference, () => pointed);
-  let worker = $derived(facts.current && recap.body !== undefined ? { ...facts.current, recap: recap.body } : facts.current);
+  let worker = $derived(facts.current);
   let visible = $derived(pointed && !deleted && worker !== null);
 
   $effect(() => {

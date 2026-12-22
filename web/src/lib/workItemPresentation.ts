@@ -76,12 +76,3 @@ export function workItemTicketOrder(
     left.id.localeCompare(right.id)
   );
 }
-
-export function workItemWorkGroups<T extends WorkItemTicketFacts>(
-  tickets: readonly T[]
-): WorkItemTicketGroup<T>[] {
-  return WORK_ITEM_TICKET_GROUPS.flatMap((definition) => {
-    const grouped = tickets.filter((ticket) => ticket.group === definition.key).sort(workItemTicketOrder);
-    return grouped.length ? [{ ...definition, tickets: grouped }] : [];
-  });
-}

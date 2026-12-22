@@ -14,9 +14,14 @@ import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { routes } from './routes.ts';
 import { authenticate_executor } from './executor_credentials.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { LINUX_EXECUTOR_SERVICE_NAME } from '../environments/linux_executor/configuration.ts';
+import { render_service } from '../environments/linux_executor/units.ts';
+import { mac_installation_paths } from '../executor/machine/platform.ts';
+import { server_address_command } from './address_command.ts';
 import { request_control } from '../lifecycle/control.ts';
 
 vi.mock('../lifecycle/control.ts', () => ({ request_control: vi.fn(async () => ({})) }));
@@ -255,7 +260,50 @@ test('machine list counts only live Tickets: a done or backlogged Ticket adds to
     )!;
     expect(mac.available).toBe(false);
     expect(mac.waiting_tickets).toBe(1);
+    // This home has no address for other machines.
+    expect(mac.server_address_command).toBeNull();
   } finally {
     await app.close();
+  }
+});
+
+// Risk: the start file of the machine code changes its form, and the copied line then names no
+// program. So a shell runs the line against the file that the installer writes.
+test('the line for a new home address finds the machine code from its start file', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'address command '));
+  try {
+    const run = (platform: string) =>
+      execFileSync('/bin/sh', ['-c', server_address_command(platform, 'https://new.example')], {
+        env: { HOME: home, PATH: process.env.PATH },
+        encoding: 'utf8',
+      });
+    const program = (path: string) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+    };
+    const runtime = join(home, 'releases/one');
+    program(join(runtime, 'bin/panels'));
+    const units = join(home, '.config/systemd/user');
+    mkdirSync(units, { recursive: true });
+    writeFileSync(
+      join(units, LINUX_EXECUTOR_SERVICE_NAME),
+      render_service(
+        {
+          installation: join(home, 'installation'),
+          data: join(home, 'data'),
+          executor_id: ORIGINAL_MAC_MACHINE_ID,
+          server_url: 'https://old.example',
+          revision: 'a'.repeat(40),
+          home,
+          node_executable: process.execPath,
+        },
+        runtime,
+      ),
+    );
+    program(mac_installation_paths(home).console);
+    for (const platform of ['linux', 'darwin'])
+      expect(run(platform)).toBe('executor server-address --url https://new.example\n');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });

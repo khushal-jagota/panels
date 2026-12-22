@@ -36,7 +36,7 @@ from datetime import datetime
 from http.client import HTTPMessage
 from pathlib import Path
 from types import FrameType
-from typing import IO, Any
+from typing import IO, Any, NoReturn
 
 def _run(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(arguments, check=check, capture_output=True, text=True, timeout=20)
@@ -49,6 +49,21 @@ def host_target() -> str:
     if pair == ("Linux", "x86_64"):
         return "linux"
     raise ValueError("Use an Apple Silicon Mac or a Linux x86_64 machine.")
+
+
+# This check runs before the download, so it cannot read server/installation/service_definition.ts.
+# A test in server/installation/home.test.ts holds these names equal to that description.
+HOME_LAUNCH_AGENTS = ("", ".machine", ".backup", ".maintenance", ".stall-watchdog")
+HOME_UNITS = (
+    ".service",
+    ".machine.service",
+    ".backup.service",
+    ".backup.timer",
+    ".maintenance.service",
+    ".maintenance.timer",
+    ".stall-watchdog.service",
+    ".stall-watchdog.timer",
+)
 
 
 def preflight(args: argparse.Namespace, target: str) -> None:
@@ -98,7 +113,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         suffixes = (
             ("",)
             if args.command == "join"
-            else ("", ".backup", ".maintenance", ".stall-watchdog")
+            else HOME_LAUNCH_AGENTS
         )
         labels = tuple(args.service + suffix for suffix in suffixes)
         for label in labels:
@@ -138,20 +153,7 @@ def preflight(args: argparse.Namespace, target: str) -> None:
         services = (
             [args.service]
             if args.command == "join"
-            else [
-                *(
-                    args.service + suffix
-                    for suffix in (
-                        ".service",
-                        ".backup.service",
-                        ".backup.timer",
-                        ".maintenance.service",
-                        ".maintenance.timer",
-                        ".stall-watchdog.service",
-                        ".stall-watchdog.timer",
-                    )
-                ),
-            ]
+            else [args.service + suffix for suffix in HOME_UNITS]
         )
         for service in services:
             unit = Path.home() / ".config/systemd/user" / service
@@ -177,10 +179,27 @@ def preflight(args: argparse.Namespace, target: str) -> None:
 # public GitHub Releases. The rest of the script uses find_release() and download_release().
 
 REPOSITORY = "khushal-jagota/panels"
-PREVIOUS_REPOSITORY = "khushal-jagota/headroom"
-# The repository ID is the same before and after the rename.
+# GitHub keeps the repository ID through a rename.
 REPOSITORY_API = "https://api.github.com/repositories/1308911820"
-PUBLICATION_WORKFLOW = "publish-typescript-release.yml"
+PUBLICATION_WORKFLOW = ".github/workflows/publish-typescript-release.yml"
+PACKAGE_FILES = {
+    None: "app.zip", "mac_home": "mac-home.zip", "mac": "mac.zip",
+    "linux_executor": "linux-executor.zip",
+}
+# The server's limits: ARCHIVE_MAX_* in server/environments/release/configuration.ts, and
+# MAX_MAC_RUNTIME_* in server/environments/updates/machine/configuration.ts for machine code.
+GIB = 1024**3
+ARCHIVE_LIMITS = {"home": (4 * GIB, 8 * GIB), "join": (2 * GIB, 4 * GIB)}
+MAX_ARCHIVE_ENTRIES = 250_000
+
+
+def _copy_limited(source: IO[bytes], destination: IO[bytes], limit: int) -> None:
+    copied = 0
+    while chunk := source.read(1024 * 1024):
+        copied += len(chunk)
+        if copied > limit:
+            raise ValueError("The release download is larger than a release package can be.")
+        destination.write(chunk)
 
 
 class DownloadRedirect(urllib.request.HTTPRedirectHandler):
@@ -201,7 +220,8 @@ class DownloadRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _api(
-    path: str, destination: Path | None = None, accept: str = "application/vnd.github+json"
+    path: str, destination: Path | None = None, accept: str = "application/vnd.github+json",
+    limit: int = 0,
 ) -> Any:
     headers = {"Accept": accept, "User-Agent": "panels-install"}
     request = urllib.request.Request(
@@ -213,7 +233,7 @@ def _api(
             if destination is None:
                 return json.load(response)
             with destination.open("xb") as stream:
-                shutil.copyfileobj(response, stream, 1024 * 1024)
+                _copy_limited(response, stream, limit)
     except urllib.error.HTTPError as error:
         raise ValueError(
             f"GitHub refused the public release request ({error.code})."
@@ -221,98 +241,119 @@ def _api(
     return None
 
 
-def _newest_release(revision: str | None) -> dict[str, Any]:
-    # Match desktop/src/this_mac/release.ts. GitHub pages are not in publication order.
-    newest = None
-    newest_time = 0.0
+def _published_releases(revision: str | None) -> list[dict[str, Any]]:
+    """Published server releases, newest first. GitHub's own list order is not that order."""
+    prefix = "server-" if revision is None else f"server-{revision}-"
+    found: list[tuple[float, dict[str, Any]]] = []
     page = 1
     while True:
         releases = _api(f"releases?per_page=100&page={page}")
         for release in releases:
-            tag = release.get("tag_name", "")
-            if release.get("draft") or release.get("prerelease") or not tag.startswith("server-"):
+            if (
+                release.get("draft") is not False
+                or release.get("prerelease") is not False
+                or not str(release.get("tag_name", "")).startswith(prefix)
+            ):
                 continue
-            if revision is not None and release.get("target_commitish") != revision:
-                continue
-            if not any(item["name"] == "publication.json" for item in release.get("assets", [])):
-                continue
-            date = release.get("published_at")
-            if date is None:
-                date = release.get("created_at")
             try:
-                published = datetime.fromisoformat(date).timestamp()
-            except (TypeError, ValueError):
-                published = 0.0
-            if newest is None or published > newest_time:
-                newest, newest_time = release, published
+                date = datetime.fromisoformat(release["published_at"]).timestamp()
+            except (KeyError, TypeError, ValueError):
+                _refuse_release(release, "it has no valid publication date")
+            found.append((date, release))
         if len(releases) < 100:
             break
         page += 1
-    if newest is None:
-        raise ValueError("No supported release exists. Publish a checked release before installation.")
-    return newest
+    return [release for _, release in sorted(found, key=lambda item: item[0], reverse=True)]
 
 
-def find_release(target: str, command: str, revision: str | None, work: Path) -> dict[str, Any]:
-    """The newest permanent trusted server release for this target and command."""
-    release = _newest_release(revision)
-    tag = release["tag_name"]
-    assets = {item["name"]: item for item in release["assets"]}
-    original = _api(
-        f"releases/assets/{assets['publication.json']['id']}",
-        accept="application/octet-stream",
-    )
-    source = original.get("source_run", {})
-    repository = source.get("repository")
-    sha = source.get("source_sha")
-    run_id, attempt = source.get("run_id"), source.get("run_attempt")
-    workflow_path = f".github/workflows/{PUBLICATION_WORKFLOW}"
+def _refuse_release(release: dict[str, Any], reason: str) -> NoReturn:
+    raise ValueError(f"The release {release['tag_name'][:16]} failed its trust check: {reason}.")
+
+
+def _matches(value: Any, pattern: str) -> bool:
+    return isinstance(value, str) and re.fullmatch(pattern, value) is not None
+
+
+def _trusted_receipt(
+    release: dict[str, Any], original: dict[str, Any], target: str, command: str
+) -> dict[str, Any] | None:
+    """The package of this release for this system, or None when the release has none."""
+    source = original.get("source_run") or {}
+    sha, run_id, attempt = (source.get(key) for key in ("source_sha", "run_id", "run_attempt"))
     if (
-        repository not in (REPOSITORY, PREVIOUS_REPOSITORY)
+        source.get("repository") != REPOSITORY
         or source.get("event") != "push"
         or source.get("ref") != "refs/heads/main"
-        or source.get("workflow_path") != workflow_path
-        or source.get("workflow_ref") != f"{repository}/{workflow_path}@refs/heads/main"
-        or not isinstance(sha, str)
-        or re.fullmatch(r"[0-9a-f]{40}", sha) is None
-        or not isinstance(run_id, str)
-        or re.fullmatch(r"[1-9][0-9]*", run_id) is None
-        or not isinstance(attempt, str)
-        or re.fullmatch(r"[1-9][0-9]*", attempt) is None
-        or tag != f"server-{sha}-{run_id}-{attempt}"
+        or source.get("workflow_path") != PUBLICATION_WORKFLOW
+        or source.get("workflow_ref") != f"{REPOSITORY}/{PUBLICATION_WORKFLOW}@refs/heads/main"
+        or not _matches(sha, r"[0-9a-f]{40}")
+        or not _matches(run_id, r"[1-9][0-9]*")
+        or not _matches(attempt, r"[1-9][0-9]*")
+        or release["tag_name"] != f"server-{sha}-{run_id}-{attempt}"
         or release.get("target_commitish") != sha
         or original.get("publication_run_id") != int(run_id)
-        or original.get("artifact_source") != "github-release"
-        or "expires_at" not in original
-        or original["expires_at"] is not None
+        or original.get("expires_at", "missing") is not None
+        or (original.get("manifest") or {}).get("app_sha") != sha
     ):
-        raise ValueError("The release identity differs from its trusted publication.")
-    asset_name = (
-        ("mac.zip" if target == "darwin" else "linux-executor.zip")
-        if command == "join"
-        else "mac-home.zip" if target == "darwin" else "app.zip"
-    )
-    receipt = select_receipt(original, target, command)
-    asset = assets.get(asset_name, {})
+        _refuse_release(release, "its publication does not prove its source")
+    files = {(item["id"], item["name"]) for item in release["assets"]}
+    for key, name in PACKAGE_FILES.items():
+        package = original if key is None else original.get(key)
+        if package is not None and (
+            package.get("artifact_source") != "github-release"
+            or type(package.get("artifact_id")) is not int
+            or (package["artifact_id"], name) not in files
+            or not _matches(package.get("archive_sha256"), r"[0-9a-f]{64}")
+        ):
+            _refuse_release(release, f"its publication names another file as {name}")
+    if command == "join":
+        selected = original.get("mac" if target == "darwin" else "linux_executor")
+        return None if selected is None else {**selected, "revision": sha}
+    selected = original.get("mac_home") if target == "darwin" else original
+    if selected is None:
+        return None
+    manifest = selected.get("manifest") or {}
+    contract = manifest.get("runtime_contract")
+    if contract is None:
+        return None
     if (
-        receipt["revision"] != sha
-        or receipt.get("artifact_source") != "github-release"
-        or not isinstance(receipt.get("artifact_id"), int)
-        or isinstance(receipt["artifact_id"], bool)
-        or receipt["artifact_id"] <= 0
-        or receipt["artifact_id"] != asset.get("id")
+        contract.get("version") != 2
+        or contract.get("system") != target
+        or contract.get("architecture") != ("arm64" if target == "darwin" else "x86_64")
+        or (target == "darwin" and contract.get("role") != "home")
+        or manifest.get("app_sha") != sha
     ):
-        raise ValueError("The release identity differs from its trusted publication.")
-    return receipt
+        _refuse_release(release, "its server package is for another system or version")
+    return {**selected, "revision": sha}
 
 
-def download_release(receipt: dict[str, Any], work: Path) -> Path:
+def find_release(target: str, command: str, revision: str | None) -> dict[str, Any]:
+    """The newest trusted release with a package for this target and command.
+
+    server/environments/release/published_releases.ts holds the same rules for the server. A
+    release on the way that fails a check stops the choice.
+    """
+    for release in _published_releases(revision):
+        proof = next(
+            (item for item in release["assets"] if item["name"] == "publication.json"), None
+        )
+        if proof is None:
+            continue
+        original = _api(f"releases/assets/{proof['id']}", accept="application/octet-stream")
+        receipt = _trusted_receipt(release, original, target, command)
+        if receipt is not None:
+            return receipt
+    raise ValueError("No release with a package for this machine exists yet.")
+
+
+def download_release(receipt: dict[str, Any], command: str, work: Path) -> Path:
     """Fetch the sealed archive that a receipt from find_release() names."""
     artifact_zip = work / "artifact.zip"
     _api(
         f"releases/assets/{receipt['artifact_id']}",
         artifact_zip,
         accept="application/octet-stream",
+        limit=ARCHIVE_LIMITS[command][0],
     )
     with zipfile.ZipFile(artifact_zip) as zipped:
         candidates = [name for name in zipped.namelist() if name.endswith(".tar.gz")]
@@ -320,7 +361,7 @@ def download_release(receipt: dict[str, Any], work: Path) -> Path:
             raise ValueError("The release must contain exactly one sealed archive.")
         archive = work / "runtime.tar.gz"
         with zipped.open(candidates[0]) as source, archive.open("xb") as stream:
-            shutil.copyfileobj(source, stream, 1024 * 1024)
+            _copy_limited(source, stream, ARCHIVE_LIMITS[command][0])
     return archive
 
 
@@ -340,8 +381,8 @@ def select_publication(
         return args.archive, select_receipt(receipt, target, args.command)
     if args.receipt is not None:
         raise ValueError("Supply --archive with --receipt.")
-    receipt = find_release(target, args.command, args.revision, work)
-    return download_release(receipt, work), receipt
+    receipt = find_release(target, args.command, args.revision)
+    return download_release(receipt, args.command, work), receipt
 
 
 def select_receipt(receipt: dict[str, Any], target: str, command: str) -> dict[str, Any]:
@@ -370,7 +411,10 @@ def select_receipt(receipt: dict[str, Any], target: str, command: str) -> dict[s
     return {**selected, "revision": revision}
 
 
-def extract_bootstrap(archive: Path, destination: Path, digest: str) -> None:
+def extract_bootstrap(archive: Path, destination: Path, digest: str, command: str) -> None:
+    packed_limit, unpacked_limit = ARCHIVE_LIMITS[command]
+    if archive.stat().st_size > packed_limit:
+        raise ValueError("The release archive is larger than a release package can be.")
     actual = hashlib.sha256()
     with archive.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
@@ -378,7 +422,13 @@ def extract_bootstrap(archive: Path, destination: Path, digest: str) -> None:
     if actual.hexdigest() != digest:
         raise ValueError("The release checksum differs from its publication. Download it again.")
     with tarfile.open(archive, "r:gz") as packed:
-        members = packed.getmembers()
+        members = []
+        unpacked = 0
+        for member in packed:
+            members.append(member)
+            unpacked += member.size
+            if unpacked > unpacked_limit or len(members) > MAX_ARCHIVE_ENTRIES:
+                raise ValueError("The unpacked release is larger than a release package can be.")
         names: set[str] = set()
         for member in members:
             path = Path(member.name)
@@ -633,7 +683,7 @@ def main() -> None:
                 raise ValueError("The publication differs from the requested --revision.")
             archive = archive.resolve()
             payload = work / "payload"
-            extract_bootstrap(archive, payload, receipt["archive_sha256"])
+            extract_bootstrap(archive, payload, receipt["archive_sha256"], args.command)
             linux_node: Path | None = None
             mac_node: Path | None = None
             if target == "darwin" and args.command == "join":

@@ -10,6 +10,7 @@
   import { returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
   import { waitingLine } from "./lib/review/decisionWords";
   import { returnSign } from "./lib/review/returnSign";
+  import { reviewSkips } from "./lib/review/skipStore.svelte";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
@@ -67,6 +68,10 @@
   const navigation = provideNavigationApplication();
   let displayed = $state.raw<import("./lib/navigation/knowledge").EffectiveNavigationView | null>(null);
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
+  $effect(() => {
+    const view = navigation.selectors.effective;
+    if (view?.runtimeCurrent) reviewSkips.sendTo(view.publication.authority.permit.scope);
+  });
   const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
   // The server's Review count, less the cards that left with a decision the server does not have yet.
   // The queue's own window holds the same members.
@@ -286,7 +291,7 @@
     closeMore();
     reviewSelection += 1;
   }
-  const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, view: "managers", openFile: null };
+  const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, openFile: null };
   let workspaceRouteAddress = $derived(route.workspace ?? emptyAddress);
   let settingsSection = $derived(route.name === "settings" ? route.params.section as SettingsSection : null);
   let selectedDestination = $derived(settingsSection === "usage" ? "usage" : route.name);
@@ -361,6 +366,7 @@
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
     }
     const stopDecisions = startDecisionSending();
+    const stopSkips = reviewSkips.start();
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;
@@ -399,6 +405,7 @@
       window.clearInterval(macOfferTimer);
       stopHandoff();
       stopDecisions();
+      stopSkips();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("hashchange", onHash);
       stopChangeStream();

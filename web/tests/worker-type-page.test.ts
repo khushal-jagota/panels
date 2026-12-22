@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
-import WorkerTypeWorkflow from "../src/components/settings/workerType/WorkerTypeWorkflow.svelte";
+import WorkerTypeWorkflow from "./fixtures/WorkerTypeWorkflowWithQueryClient.svelte";
 import { applyChange, type WorkflowChange } from "../src/lib/settings/workflowEdits";
 import type { WorkerTypeRecord } from "../src/lib/types";
 import { reactiveProps } from "./support/reactiveProps.svelte";

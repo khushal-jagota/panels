@@ -1,5 +1,5 @@
 [Unit]
-Description=Panels proof-bound local maintenance
+Description=Regular Staff proof-bound local maintenance
 After=panels-live.service
 
 [Service]

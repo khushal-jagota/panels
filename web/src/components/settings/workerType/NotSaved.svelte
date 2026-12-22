@@ -31,6 +31,7 @@
     };
     if (edit?.state === "gone") return { text: "Not saved · This stage was removed.", actions: [] };
     if (note?.kind === "changed") return { text: "Not saved · This changed somewhere else.", actions: [] };
+    if (note?.kind === "partGone") return { text: "Not saved · This part was removed.", actions: [] };
     if (note?.kind === "failed") return { text: "Could not save. Regular Staff did not change the stages.", actions: [] };
     if (note?.kind === "unknown") return { text: NO_CLEAR_ANSWER, actions: [] };
     if (note) return { text: errorMessage(note.error), actions: [] };

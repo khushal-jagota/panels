@@ -35,12 +35,11 @@ export function read_presence(sql: ReadSql, machine_id: string): PresenceRecord 
     last_contact_at_ms: number | null;
     last_lease_at_ms: number | null;
     continuous_since_ms: number | null;
-    going_to_sleep_at_ms: number | null;
     lease_json: string | null;
     refusal_json: string | null;
   }>(
     'SELECT executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,' +
-      'continuous_since_ms,going_to_sleep_at_ms,lease_json,refusal_json FROM machine_presence WHERE machine_id=?',
+      'continuous_since_ms,lease_json,refusal_json FROM machine_presence WHERE machine_id=?',
     [machine_id],
   );
   if (!row) return null;
@@ -53,7 +52,6 @@ export function read_presence(sql: ReadSql, machine_id: string): PresenceRecord 
     last_contact_at_ms: row.last_contact_at_ms,
     last_lease_at_ms: row.last_lease_at_ms,
     continuous_since_ms: row.continuous_since_ms,
-    going_to_sleep_at_ms: row.going_to_sleep_at_ms,
     lease: parse_lease(row.lease_json),
     refusal:
       row.refusal_json === null ? null : refusal(decode_json(row.refusal_json, 'ExecutorRefusal')),
@@ -152,15 +150,12 @@ export function accept_lease_in_transaction(
         : Math.max(now_ms, previous.last_contact_at_ms),
     last_lease_at_ms: now_ms,
     continuous_since_ms: continuous_since_after_lease(previous, { new_incarnation, now_ms }),
-    going_to_sleep_at_ms: request.going_to_sleep
-      ? ((new_incarnation ? null : previous?.going_to_sleep_at_ms) ?? now_ms)
-      : null,
     lease: request,
     refusal: null,
   };
   tx.run(
-    'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,continuous_since_ms,going_to_sleep_at_ms,lease_json,refusal_json) VALUES (?,?,?,?,?,?,?,?,?) ' +
-      'ON CONFLICT(machine_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,identity_json=excluded.identity_json,last_contact_at_ms=excluded.last_contact_at_ms,last_lease_at_ms=excluded.last_lease_at_ms,continuous_since_ms=excluded.continuous_since_ms,going_to_sleep_at_ms=excluded.going_to_sleep_at_ms,lease_json=excluded.lease_json,refusal_json=excluded.refusal_json',
+    'INSERT INTO machine_presence(machine_id,executor_incarnation,identity_json,last_contact_at_ms,last_lease_at_ms,continuous_since_ms,lease_json,refusal_json) VALUES (?,?,?,?,?,?,?,?) ' +
+      'ON CONFLICT(machine_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,identity_json=excluded.identity_json,last_contact_at_ms=excluded.last_contact_at_ms,last_lease_at_ms=excluded.last_lease_at_ms,continuous_since_ms=excluded.continuous_since_ms,lease_json=excluded.lease_json,refusal_json=excluded.refusal_json',
     [
       machine_id,
       incarnation,
@@ -168,7 +163,6 @@ export function accept_lease_in_transaction(
       current.last_contact_at_ms,
       now_ms,
       current.continuous_since_ms,
-      current.going_to_sleep_at_ms,
       JSON.stringify(as_object(request, 'LeaseRequest')),
       null,
     ],

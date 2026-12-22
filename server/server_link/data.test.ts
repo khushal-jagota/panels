@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import Fastify from 'fastify';
 import { fixture, fixture_path } from '../tests/ticket_fixture.ts';
 import { createDatabase } from '../core/database/index.ts';
-import { initialize_server_location, read_server_location, set_server_address } from './data.ts';
+import { initialize_server_location, read_server_location } from './data.ts';
 import { install_server_link } from './http.ts';
 import { MOVE_NUMBER_HEADER, SERVER_ID_HEADER, SERVER_LOCATION_HEADER } from './contracts.ts';
 
@@ -15,29 +15,6 @@ test('server identity survives a database reopen', () => {
   } finally {
     reopened.close();
   }
-});
-
-test('server address check refuses HTTP, failed probes and other identities without a record change', async () => {
-  const database = fixture();
-  const location = initialize_server_location(database);
-  await expect(
-    set_server_address(database, 'http://server.example', async () => location),
-  ).rejects.toThrow('Use an address such as');
-  await expect(
-    set_server_address(database, 'https://server.example', async () => {
-      throw new Error('unreachable');
-    }),
-  ).rejects.toThrow(/unreachable/);
-  await expect(
-    set_server_address(database, 'https://server.example', async () => ({
-      ...location,
-      server_id: 'other',
-    })),
-  ).rejects.toThrow(/current active server/);
-  expect(database.read(read_server_location)).toEqual(location);
-  expect(
-    await set_server_address(database, 'https://server.example/', async () => location),
-  ).toEqual({ ...location, server_url: 'https://server.example' });
 });
 
 test('authority fences machine requests before authentication and body effects', async () => {

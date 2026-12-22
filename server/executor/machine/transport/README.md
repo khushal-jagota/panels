@@ -20,7 +20,7 @@ remain retained until actual completion. `reset()` replaces sessions and joins t
 Imports start no loops or providers. The host explicitly starts `MachineLeaseLoop`.
 Its lease reports backlog and working turns, offers updates, and fences a replaced incarnation.
 It captures the journal cursor before the request so a restore cannot erase a concurrent poll advance.
-`MachineLiveSender` retains the legacy lossy transport. Current machine code sends all backend events through the ordered outbox, including text deltas and tool progress. The server emits transient frames only after the first committed intake.
+Machine code sends all backend events through the ordered outbox, including text deltas and tool progress. The server emits transient frames only after the first committed intake.
 Both owners use the host's shared stop deadline and expose their actual loop settlement.
 
 `MachineOutboxSender` uses the existing store for ordered batches and durable receipts.
