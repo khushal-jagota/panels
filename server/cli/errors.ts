@@ -43,6 +43,7 @@ const recovery: Record<string, string> = {
   'skill edit': 'panels skill edit NAME --description TEXT < SKILL_FILE',
   'structure preview': 'panels structure schema',
   'structure save': 'panels structure schema',
+  'structure answer': 'panels structure show MESSAGE_ID --out DIR',
   'worker-type save': 'panels worker-type save < RECORD_FILE',
   'worker-type skill': 'panels worker-type skill WORKER_TYPE --description TEXT < SKILL_FILE',
 };

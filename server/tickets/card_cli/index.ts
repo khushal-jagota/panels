@@ -1,12 +1,13 @@
 /** The commands that show a card before or after a proposal: `structure ...` and `ticket preview`. */
-import { readFile } from 'node:fs/promises';
-import { dirname, extname, resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, extname, join, resolve } from 'node:path';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
-import { read_json_input } from '../../cli/input.ts';
+import { read_json_input, read_text } from '../../cli/input.ts';
 import { read_design_files } from '../../cli/stage_designs.ts';
 import { is_record } from '../../core/records.ts';
 import { read_served_file } from '../../files/cli/index.ts';
+import { design_address } from '../logic/proposal_parts/addresses.ts';
 import { card_values } from '../logic/proposal_parts/card.ts';
 import {
   HTML_PART_LIMIT_BYTES,
@@ -49,11 +50,10 @@ const plain = <Value>(value: Value): Value => JSON.parse(json(value ?? null));
 const screens = (count: number) =>
   `The card takes ${count} phone screen${count === 1 ? '' : 's'}. Open the images and look at them.`;
 
-/** The two keys of a stage. One refusal names every mistake. */
-async function read_shape(
-  inv: Invocation,
-): Promise<StageSettings & { structure: ProposalStructure }> {
-  const shape = plain(await read_json_input(inv, SHAPE));
+type Shape = StageSettings & { structure: ProposalStructure };
+/** The two keys of a stage. One refusal names every mistake. `structure show` adds a version. */
+async function read_shape(inv: Invocation): Promise<Shape & { version?: unknown }> {
+  const { version, ...shape } = plain(await read_json_input(inv, SHAPE));
   await read_design_files(inv, [shape]);
   const extra = Object.keys(shape).filter((key) => !['structure', 'design'].includes(key));
   const { settings, problems } = read_stage_settings({
@@ -70,7 +70,7 @@ async function read_shape(
       `The ${SHAPE} is not right yet:\n${problem_lines(all)}\nUse: panels structure schema`,
       { keep_lines: true },
     );
-  return settings as StageSettings & { structure: ProposalStructure };
+  return { ...(settings as Shape), ...(version !== undefined && { version }) };
 }
 
 /** A filing on this computer: its own files, or the sample. */
@@ -168,7 +168,7 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
 
 async function save_structure(inv: Invocation): Promise<CommandResult> {
   const { worker_type, stage: stage_id, as_json } = inv.values;
-  const settings = await read_shape(inv);
+  const { version: _version, ...settings } = await read_shape(inv);
   const record = await send(inv, 'GET', `/api/worker-types/${encodeURIComponent(worker_type)}`);
   const stages = record.stages as { id: string; gating_field: string | null; design?: unknown }[];
   const stage = stages.find((one) => one.id === stage_id || one.gating_field === stage_id);
@@ -200,6 +200,59 @@ async function save_structure(inv: Invocation): Promise<CommandResult> {
           ]
         : []),
     ].join('\n'),
+  );
+}
+
+/** The parts and the card that a message from the Worker type page is about, as files to change. */
+async function show_message_stage(inv: Invocation): Promise<CommandResult> {
+  const { message_id, out, as_json } = inv.values;
+  const now = await send(inv, 'GET', `/api/proposal-messages/${encodeURIComponent(message_id)}`);
+  const folder = resolve(out);
+  await mkdir(folder, { recursive: true });
+  const files = [join(folder, 'shape.json')];
+  let design = now.design;
+  if (design?.html) {
+    files.push(join(folder, 'card.html'));
+    await writeFile(files[1]!, await read_served_file(inv, design_address(design.html)));
+    design = { html: '@card.html' };
+  }
+  await writeFile(
+    files[0]!,
+    json(
+      { structure: now.structure ?? [], ...(design && { design }), version: now.version },
+      { indent: 2, ensure_ascii: false },
+    ) + '\n',
+  );
+  return emit(
+    { ...now, files },
+    as_json,
+    [
+      files.join('\n'),
+      `Message for ${now.stage} of ${now.worker_type}: ${now.words}`,
+      ...(now.structure ? [] : ['This Stage has no parts now. Its proposal is free text.']),
+      `Change only what the message asks for, and keep version. Then save and answer: panels structure answer ${message_id} --input-json ${files[0]}`,
+    ].join('\n\n'),
+  );
+}
+
+async function answer_message(inv: Invocation): Promise<CommandResult> {
+  const { message_id, input_json, as_json } = inv.values;
+  if (input_json === '-')
+    fail_validation(inv, 'stdin holds the answer. Name the structure file with --input-json FILE.');
+  const change = input_json == null ? null : await read_shape(inv);
+  const answer = await read_text(inv, { inline: 'message', label: 'answer' });
+  const result = await send(
+    inv,
+    'POST',
+    `/api/proposal-messages/${encodeURIComponent(message_id)}/answer`,
+    { json_body: { answer, change } },
+  );
+  return emit(
+    result,
+    as_json,
+    change
+      ? 'Saved. The page shows your answer with an Undo. New Tickets get the change.'
+      : 'The page shows your answer. Nothing else changed.',
   );
 }
 
@@ -301,6 +354,10 @@ export async function run_card_command(inv: Invocation): Promise<CommandResult> 
       return preview_structure(inv);
     case 'structure save':
       return save_structure(inv);
+    case 'structure show':
+      return show_message_stage(inv);
+    case 'structure answer':
+      return answer_message(inv);
     case 'ticket preview':
       return preview_ticket(inv);
     default:
