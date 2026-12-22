@@ -698,6 +698,8 @@ test('a repeated first message reaches each owner once and the repeat is answere
     expect(failed.body.outcome).toEqual({
       message_id: preflight_id,
       conversation_id: null,
+      refusal_code: null,
+      conversation_removed: false,
       outcome: 'refused',
       // The stored outcome names the cause, not a backend write.
       refusal_reason: 'refused_before_acceptance',
