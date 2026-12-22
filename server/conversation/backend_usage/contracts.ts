@@ -47,6 +47,8 @@ export interface FailedBackendUsage {
   readonly detail: string | null;
   readonly failed_at: Date;
 }
+/** The detail of a refresh that never reached its machine. No machine answers with it. */
+export const MACHINE_UNAVAILABLE_DETAIL = 'The machine is unavailable.';
 export interface BackendUsageAdapter {
   refresh(options?: { signal?: AbortSignal }): Promise<BackendUsageResult>;
 }

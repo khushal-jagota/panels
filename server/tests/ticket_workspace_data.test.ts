@@ -1,5 +1,3 @@
-/** The filesystem cannot see home activity, including a task that outlives its turn.
- * Reuse the Ticket database to check the final veto and a stale cleanup request. */
 import { expect, test } from 'vitest';
 import { fixture, create, now } from './ticket_fixture.ts';
 import {
@@ -11,6 +9,17 @@ test('cleanup waits for a Done Ticket to go idle without moving its finish', () 
   const db = fixture();
   const ticket = create(db);
   const state = () => db.read((sql) => read_workspace_states_for_tickets(sql, [ticket.id])[0]!);
+  // A stale pause must not authorize removal after a resume, though neither snapshot has a Done
+  // date.
+  const live = state();
+  const backlog = (value: number) =>
+    db.write((sql) => sql.run('UPDATE tickets SET is_backlogged=? WHERE id=?', [value, ticket.id]));
+  backlog(1);
+  const paused = state();
+  expect(db.read((sql) => can_clean_workspace(sql, live))).toBe(false);
+  expect(db.read((sql) => can_clean_workspace(sql, paused))).toBe(true);
+  backlog(0);
+  expect(db.read((sql) => can_clean_workspace(sql, paused))).toBe(false);
   db.write((sql) => {
     sql.run(
       "UPDATE tickets SET stage='done',stage_reviewers='{}',ceiling='done',ceiling_holder=json_object('kind','owner','id','owner'),pending_proposal=NULL,done_at=? WHERE id=?",

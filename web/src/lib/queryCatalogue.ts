@@ -5,11 +5,10 @@ import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
 import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
-import { resourceQuery } from "./resourceVersions/query";
-import { USAGE_SCAN_LIMIT_MS } from "./requestLimit/config";
+import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query";
 import type { ConversationStartValues } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
-import { usageSummaryPath, type UsageSummaryInput, type UsageSummary } from "./conversation/recordedUsageWire";
+import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
@@ -63,6 +62,8 @@ export const queries = {
   // read. It needs no timer either. Presence moves announce a change (server/executor/home_presence.ts),
   // so the change check reads it again then, as it does after any other change.
   machines: () => ({...jsonQuery<import("./machines/contracts").MachinesResponse>(["machines"], "/api/machines"), retry: false}),
+  schedules: () => jsonQuery<import("../../../server/schedules/contracts").ScheduleGroup[]>(["schedules"], "/api/schedules"),
+  devices: () => ({...jsonQuery<import("../../../server/devices/contracts").DevicesView>(["devices"], "/api/devices"), retry: false}),
   // The latest move of the server. The change signal can be held during the pause, so an
   // active run also polls; a settled one follows the change stream alone.
   serverMove: () => {
@@ -105,19 +106,18 @@ export const queries = {
     ...versionedJsonQuery<import("./usage/usageAccounts").UsageAccounts>(["usage-accounts"], "/api/conversation/usage/accounts"),
     retry: false
   }),
-  recordedUsage: (input: UsageSummaryInput, machineId?: string) => ({
-    ...resourceQuery<UsageSummary>(["recorded-usage", input, machineId ?? null], usageSummaryPath(input, machineId), false, USAGE_SCAN_LIMIT_MS),
-    // Transcript scans follow explicit window changes and Refresh, not database commits.
-    meta: { resourceBody: true, followsChangeStream: false },
-    retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false
+  // Recorded usage of one window. Its revision moves as each machine answers. A page opens the
+  // window first: only that and Refresh start transcript scans, never this read.
+  recordedUsage: (input: UsageSummaryInput) => ({
+    ...versionedJsonQuery<RecordedUsage>(["recorded-usage", input], recordedUsagePath(input)),
+    select: (result: ResourceQueryData<RecordedUsage>): RecordedUsageRead => ({ ...result.body, window: input }),
+    retry: false
   }),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),
   reviewQueue: () => versionedJsonQuery<import("../../../server/navigation/views/review_queue_contracts").ReviewQueueResponse>(["review-queue"], "/api/review/queue"),
   managers: () => jsonQuery<ManagersResponse>(["managers"], "/api/managers?detail=full"),
+  archivedManagers: () => jsonQuery<ManagersResponse>(["managers", "archived"], "/api/managers?detail=full&archived=true"),
   managerWorkspaceContent: (itemId: string) =>
     versionedJsonQuery<ManagerWorkspaceContent>(
       ["manager", itemId, "workspace-content"],
@@ -128,6 +128,11 @@ export const queries = {
       ["manager", itemId, "workspace"],
       `/api/managers/${encodeURIComponent(itemId)}/workspace`
     ),
+  // Only the title, for a chat row that names a Ticket or a Manager.
+  ticketTitle: (ticketId: string) =>
+    versionedJsonQuery<{ title: string }>(["ticket", ticketId, "title"], `/api/tickets/${encodeURIComponent(ticketId)}/title`),
+  managerTitle: (itemId: string) =>
+    versionedJsonQuery<{ title: string }>(["manager", itemId, "title"], `/api/managers/${encodeURIComponent(itemId)}/title`),
   managerLaunchDefaults: () =>
     jsonQuery<EmployeeConfigurationSnapshot>(["manager-launch-defaults"], "/api/managers/launch-defaults"),
   managerConversationStartValues: (itemId: string) =>

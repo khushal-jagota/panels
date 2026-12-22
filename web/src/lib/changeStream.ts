@@ -4,21 +4,13 @@ import { refreshScreen, stopScreenRefresh } from "./resourceVersions/refresh";
 import { RESOURCE_REFRESH_DEBOUNCE_MS } from "./resourceVersions/config";
 import { retryLiveSocket, startLiveSocket, stopLiveSocket } from "./liveSocket";
 
-// The server sends one contentless "something changed" frame per commit over the live socket. The
-// browser probes versions for mounted resources and refetches changed bodies.
-// A read with no registered revision is read again on each round. The signal stays contentless.
-// Whether Panels is connected belongs to the socket: see `connectionStatus` in `liveSocket.ts`.
-
-// Commits inside one fixed window collapse into one round of refetches. A working agent
-// commits in bursts of dozens, and each round asks the server for everything on screen
-// again. The first commit starts the deadline so a sustained stream cannot keep the visible
-// screen stale. Own writes refresh immediately.
+// The first commit starts the deadline, so a sustained stream cannot keep the visible screen
+// stale.
 export const INVALIDATE_DEBOUNCE_MS = RESOURCE_REFRESH_DEBOUNCE_MS;
 
 let flushTimer: number | null = null;
 let started = false;
 
-// A write, reconnect or tab return also covers the changes queued before it.
 export function reconcileResources(): Promise<void> {
   if (flushTimer !== null) window.clearTimeout(flushTimer);
   flushTimer = null;
@@ -38,9 +30,8 @@ function flush(): void {
 }
 
 /**
- * A hidden tab reads nothing. Its return is the one occasion that answers for all of the
- * time away, whether a frame arrived or the stream went silent. The revision check finds
- * what changed, so the cache library's own re-read of every query on focus is off.
+ * The revision check finds what changed on tab return, so the cache library's re-read of every
+ * query on focus is off.
  */
 function onVisibilityChange(): void {
   if (document.visibilityState !== "visible") return;
@@ -68,7 +59,6 @@ export function startChangeStream(): void {
   });
 }
 
-/** The owner's Try now: read the update status again and open a new socket. */
 export function retryChangeStream(): void {
   if (!started) return;
   void queryClient.refetchQueries({ queryKey: ["updates"] });

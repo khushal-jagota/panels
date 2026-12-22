@@ -30,13 +30,14 @@ function configuration(env: DriverHost['environment']): (readonly [string, strin
   return env.KIMI_CODE_HOME ? [['KIMI_CODE_HOME', env.KIMI_CODE_HOME]] : [];
 }
 
-// Legacy Kimi also runs `kimi acp`. Before 2.9.0 a failed turn can look successful.
+// Legacy Kimi also runs kimi acp, and before 2.9.0 a failed turn can look successful.
 function source(host: Host): AcpCatalog {
   return {
-    async environment(env) {
+    async environment(env, _cwd, signal) {
       await ensure_cli_compatible(driver.driver_kind, host.executable, {
         children: host.one_shot_children,
         environment: env,
+        signal,
       });
       return configuration(env);
     },

@@ -366,6 +366,13 @@ test('a prompt whose write began when the wire failed is not handed to a fresh c
 
 // Risk: a model's effort is set against the previous model's options, or before the model.
 test('start sets the model, then the effort the new model offers', async () => {
+  const fresh = scripted({}, ordinary);
+  await fresh.child.start(new ResolvedConversationStart({ ...fresh.resolved, model: '' }), {
+    vendor_session_cursor: null,
+  });
+  expect(fresh.child.default_model_ids).toEqual(['family']);
+  expect(fresh.requests('session/set_config_option')).toEqual([]);
+  await fresh.child.stop();
   const peer = scripted({}, (method) => {
     if (method === 'session/new')
       return {
@@ -444,7 +451,7 @@ test('a refused effort rolls back the model or requires a fresh child', async ()
 test('Hermes requires exact session provenance before it can select a model', async () => {
   const loaded = (id: string) => ({
     _meta: { hermes: { sessionProvenance: { acpSessionId: SESSION, currentHermesSessionId: id } } },
-    models: { currentModelId: 'plain', availableModels: [{ modelId: 'family', name: 'Family' }] },
+    models: { currentModelId: 'plain', availableModels: [{ modelId: 'other', name: 'Other' }] },
   });
   for (const id of [null, 'other', SESSION]) {
     const peer = scripted({ session_models }, (method) =>
@@ -478,14 +485,16 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
     .start(at_start.resolved, { vendor_session_cursor: null })
     .catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(BackendSpawnFailed);
-  expect((failure as Error).message).toBe('Scripted is not signed in.');
+  const signed_out_text =
+    'Scripted is not signed in. Or sign in from Settings → Backends in Regular Staff.';
+  expect((failure as Error).message).toBe(signed_out_text);
   vi.restoreAllMocks();
   const mid_session = scripted({ requires_sign_in }, ordinary);
   await mid_session.child.start(mid_session.resolved, { vendor_session_cursor: null });
   await mid_session.prompt();
   mid_session.reply('session/prompt', signed_out);
   const ended = await mid_session.ended;
-  expect([ended.ending, ended.error_summary]).toEqual(['failed', 'Scripted is not signed in.']);
+  expect([ended.ending, ended.error_summary]).toEqual(['failed', signed_out_text]);
   await mid_session.child.stop();
 });
 
@@ -603,12 +612,27 @@ test('unsolicited ACP activity and permission share an admitted turn until expli
       schedules_native_timer: antigravity_schedules_native_timer,
       elicitation: oh_my_pi_elicitation,
     },
-    ordinary,
+    (method) =>
+      method === 'initialize'
+        ? {
+            result: {
+              protocolVersion: 1,
+              agentCapabilities: { sessionCapabilities: { systemPrompt: {} } },
+            },
+          }
+        : ordinary(method),
     { start_agent_turn },
   );
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  const notice = { text: 'Fresh checkout', delivered: vi.fn() };
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null, notice });
   // The form capability is advertised because this flavor opts in.
   expect(client_elicitation(peer)).toEqual({ form: {} });
+  expect(peer.requests('session/new')).toMatchObject([
+    {
+      params: { systemPrompt: { mode: 'append', content: [{ type: 'text', text: notice.text }] } },
+    },
+  ]);
+  expect(notice.delivered).toHaveBeenCalledOnce();
   peer.update({ sessionUpdate: 'usage_update', used: 12, size: 100 });
   peer.update({ sessionUpdate: 'available_commands_update', availableCommands: [] });
   // An update or ask for another session on this one wire reaches nothing: not this turn, the
@@ -858,9 +882,10 @@ test('an open schedule call keeps a timer, each quiet fire is its own turn, and 
 
 // Risk: a busy core can refuse admission. No unowned permission or event can escape that refusal.
 test('refused idle admission cancels a permission without inventing a turn', async () => {
-  const start_agent_turn = vi.fn(async () => null);
+  const start_agent_turn = vi.fn(async (): Promise<TurnToken | null> => null);
   const peer = scripted({}, ordinary, { start_agent_turn });
-  await peer.child.start(peer.resolved, { vendor_session_cursor: null });
+  const notice = { text: 'Fresh checkout', delivered: vi.fn() };
+  await peer.child.start(peer.resolved, { vendor_session_cursor: null, notice });
   peer.ask('refused');
   await vi.waitFor(() =>
     expect(peer.writes.some((value) => 'id' in value && value.id === 'ask-refused')).toBe(true),
@@ -883,6 +908,17 @@ test('refused idle admission cancels a permission without inventing a turn', asy
       (event) => event instanceof UserInputRequested || event instanceof UserInputFailed,
     ),
   ).toBe(false);
+  expect(notice.delivered).not.toHaveBeenCalled();
+  expect(peer.requests('session/prompt')).toHaveLength(0);
+  // A legacy peer has no session instructions. Only an admitted turn can carry them.
+  start_agent_turn.mockResolvedValueOnce({ conversation_id: 'scripted', turn_number: 1 });
+  peer.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Wake' } });
+  await vi.waitFor(() => expect(notice.delivered).toHaveBeenCalledOnce());
+  expect(peer.requests('session/prompt')).toMatchObject([
+    { params: { prompt: [{ type: 'text', text: notice.text }] } },
+  ]);
+  peer.reply('session/prompt', { result: { stopReason: 'end_turn' } });
+  await peer.ended;
   await peer.child.stop();
 });
 

@@ -1,6 +1,5 @@
 import type { ConversationView } from "./wire";
 
-/** A current conversation snapshot admits an answer even while the Mac is offline. */
 export function executorAnswerAvailable(
   view: ConversationView | null,
   kind: "permission" | "user_input",
@@ -16,8 +15,6 @@ export function executorAnswerAvailable(
 export function executorAnswerSentence(fate: "saved" | "applied" | "unconfirmed" | undefined, name = "the machine", declined = false): string | null {
   const given = declined ? "Decline" : "Answer";
   if (fate === "saved") return `${given} saved at home; delivery to ${name} is pending.`;
-  // Applied is the ordinary end of an answer, and the card already says "answered".
-  // A line for every one of them only piles up.
   if (fate === "applied") return null;
   if (fate === "unconfirmed") return `${given} saved at home; the original request on ${name} is gone. Application is unconfirmed.`;
   return null;

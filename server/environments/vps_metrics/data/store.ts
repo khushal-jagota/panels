@@ -1,3 +1,5 @@
+import { FAILURE_NAMES } from '../../../failure_records/contracts.ts';
+import { FAILURE_GROUP_MS } from '../../../failure_records/configuration.ts';
 import { existsSync, statSync } from 'node:fs';
 import { createAuxiliaryDatabase, createReadAccess } from '../../../core/database/index.ts';
 import type {
@@ -359,14 +361,38 @@ export class Store implements MetricsStore {
     events: readonly ClientEventRecord[],
   ): void {
     this.write((sql) => {
-      for (const { at, kind, ...detail } of events)
+      for (const { at, kind, ...detail } of events) {
+        if (Object.hasOwn(FAILURE_NAMES, kind)) {
+          // A lost response can repeat the same cumulative count, so only a higher count may
+          // advance it.
+          const minute = at - (at % FAILURE_GROUP_MS);
+          const previous = sql.get<{ id: number; detail: string }>(
+            "SELECT id,detail FROM client_events WHERE at>=? AND at<? AND device_id=? AND client_kind=? AND kind=? AND json_extract(detail,'$.reason')=?",
+            [
+              minute,
+              minute + FAILURE_GROUP_MS,
+              device_id,
+              client_kind,
+              kind,
+              String(detail.reason),
+            ],
+          );
+          if (previous) {
+            if (Number(detail.count) > JSON.parse(previous.detail).count)
+              sql.run('UPDATE client_events SET detail=? WHERE id=?', [
+                JSON.stringify(detail),
+                previous.id,
+              ]);
+            continue;
+          }
+        }
         sql.run(
           'INSERT INTO client_events(at,received_at,device_id,client_kind,kind,detail) VALUES(?,?,?,?,?,?)',
           [at, received_at, device_id, client_kind, kind, JSON.stringify(detail)],
         );
+      }
     });
   }
-  /** The newest rows in the window, oldest first, so a reader sees what happened in order. */
   connection_records(
     sql: ReadSql,
     query: ConnectionRecordQuery,
@@ -375,10 +401,20 @@ export class Store implements MetricsStore {
     return this.read(() => {
       const device = query.device_id === null ? '' : ' AND device_id=?';
       const extra = query.device_id === null ? [] : [query.device_id];
-      const stream_closes = sql.all<Omit<StreamCloseRecord, never>>(
-        `SELECT * FROM (SELECT route,client_kind,device_id,opened_at,closed_at,age_ms,bytes_written,closed_by,last_write_ago_ms,error_code,close_code,last_sequence FROM stream_closes WHERE closed_at>=? AND closed_at<?${device} ORDER BY closed_at DESC,id DESC LIMIT ?) ORDER BY closed_at,route`,
-        [query.since, query.until, ...extra, query.limit],
-      );
+      const kinds = Object.keys(FAILURE_NAMES);
+      const filter =
+        ' AND kind ' +
+        (query.failures ? '' : 'NOT ') +
+        'IN (' +
+        kinds.map(() => '?').join(',') +
+        ')' +
+        (query.client_kind ? ' AND client_kind=?' : '');
+      const stream_closes = query.failures
+        ? []
+        : sql.all<Omit<StreamCloseRecord, never>>(
+            `SELECT * FROM (SELECT route,client_kind,device_id,opened_at,closed_at,age_ms,bytes_written,closed_by,last_write_ago_ms,error_code,close_code,last_sequence FROM stream_closes WHERE closed_at>=? AND closed_at<?${device} ORDER BY closed_at DESC,id DESC LIMIT ?) ORDER BY closed_at,route`,
+            [query.since, query.until, ...extra, query.limit],
+          );
       const rows = sql.all<{
         at: number;
         received_at: number;
@@ -387,8 +423,15 @@ export class Store implements MetricsStore {
         kind: string;
         detail: string;
       }>(
-        `SELECT * FROM (SELECT id,at,received_at,device_id,client_kind,kind,detail FROM client_events WHERE at>=? AND at<?${device} ORDER BY at DESC,id DESC LIMIT ?) ORDER BY at,id`,
-        [query.since, query.until, ...extra, query.limit],
+        `SELECT * FROM (SELECT id,at,received_at,device_id,client_kind,kind,detail FROM client_events WHERE at>=? AND at<?${device}${filter} ORDER BY at DESC,id DESC LIMIT ?) ORDER BY at,id`,
+        [
+          query.since,
+          query.until,
+          ...extra,
+          ...kinds,
+          ...(query.client_kind ? [query.client_kind] : []),
+          query.limit,
+        ],
       );
       return {
         stream_closes,

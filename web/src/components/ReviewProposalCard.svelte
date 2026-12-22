@@ -13,12 +13,12 @@
    *
    * The Review screen (`ReviewRoute`) mounts the card.
    */
-  import { onMount, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson } from "../lib/mutate";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { queries } from "../lib/queryCatalogue";
-  import { buildLifecycle } from "../lib/lifecycle";
+  import { buildLifecycle, canSendBack } from "../lib/lifecycle";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { reviewProposalIdentity, reviewProposalDetailMatches } from "../lib/navigation/presentation";
 
@@ -27,20 +27,15 @@
   import ErrorLine from "./ErrorLine.svelte";
   import InlineEdit from "./InlineEdit.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
-  import { proposalNote } from "../lib/review/proposalState";
+  import { proposalNote, proposalNoteKey } from "../lib/review/proposalState";
+  import { shownReadError } from "../lib/connectionSign";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
   import DraftComposer from "./conversation/DraftComposer.svelte";
-  import type { PendingAttachment } from "../lib/conversation/videoUploads/contracts";
+  import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
   import type { PendingConversationImage } from "../lib/conversation/pendingImages";
-  import {
-    createVoiceCapture,
-    voiceCaptureAvailable,
-    voiceCaptureSupported,
-    type VoiceCapture,
-    type VoiceCaptureState
-  } from "../lib/conversation/voiceCapture";
+  import { voiceNoteInBox } from "../lib/conversation/voiceNotes.svelte";
 
   let {
     identity,
@@ -68,8 +63,9 @@
     /** Given, the card carries its own Skip control. */
     onSkip?: () => void;
     /** The decision has left the queue: approved, sent back, or found already
-     *  gone. Fires at most once per proposal. */
-    onResolved?: () => void;
+     *  gone. Fires at most once per proposal. `waits`: the decision is saved here
+     *  and the server does not have it yet. */
+    onResolved?: (waits: boolean) => void;
     /** Rendered under the card, only once the ask itself is on screen. */
     footer?: Snippet;
     /** The queue's own Skip / Open ticket, placed in the decision card's action row. */
@@ -83,13 +79,6 @@
   let decisionKey = $state<string | null>(null);
 
   let resolvedAnnounced = false;
-
-  // --- speaking a revision -----------------------------------------------------------------
-  // Same machine as the composer's, worn lighter: Approve is this screen's primary action,
-  // so the mic is only an affordance on the revision box.
-  let voiceSupported = $state(false);
-  let voiceState = $state<VoiceCaptureState>({ phase: "idle" });
-  let voice: VoiceCapture | null = null;
 
   // The Ticket behind the proposal on screen. The key follows the Ticket, so
   // moving to the next ask switches the query rather than re-opening a handle.
@@ -105,6 +94,8 @@
   $effect(() => { if (healthyDetail && !isStale(healthyDetail)) shownDetail = healthyDetail; });
   let cardDetail = $derived(healthyDetail && !isStale(healthyDetail) ? healthyDetail : shownDetail);
 
+  // A read ahead that a drop then fails to refresh still shows, so the owner can decide on it.
+  const readError = $derived(shownReadError(detail.error, Boolean(cardDetail)));
   let currentKey = $derived(reviewProposalIdentity(identity));
   let ticketHref = $derived(workspaceAddress({ kind: "ticket", id: ticketId }));
 
@@ -119,36 +110,16 @@
         }
       : null
   );
-  let voiceAvailable = $derived(voiceCaptureAvailable(voiceSupported, true));
+  // Approve is this screen's primary action, so the mic is only an affordance on the revision box.
+  const voice = voiceNoteInBox(() => cardDetail?.pending_proposal ? proposalNoteKey(ticketId, cardDetail.pending_proposal) : null);
 
   let manifestMissingWorkerType = $derived(Boolean(healthyDetail && !healthyDetail.workflow));
 
-  let waitingForDetail = $derived(!detail.error && !cardDetail && ((detail.isFetching && !healthyDetail) || Boolean(healthyDetail && !manifestMissingWorkerType && isStale(healthyDetail))));
+  let waitingForDetail = $derived(!readError && !cardDetail && ((detail.isFetching && !healthyDetail) || Boolean(healthyDetail && !manifestMissingWorkerType && isStale(healthyDetail))));
 
   /** The field to accept against, or null when this Ticket's Worker type has no
    *  such field — the decision is then not a Ticket field at all. */
   let acceptField = $derived(lc?.fieldIds.includes(field) ? field : null);
-
-  /** The spoken words join the revision draft the way typing them would have. An empty
-   *  transcript is a no-op. */
-  function landRevisionTranscript(transcript: string): void {
-    if (transcript === "" || !cardDetail?.pending_proposal) return;
-    const note = proposalNote(ticketId, cardDetail.pending_proposal);
-    const settled = note.text.trim();
-    note.text = settled === "" ? transcript : `${settled}\n\n${transcript}`;
-  }
-
-  onMount(() => {
-    voiceSupported = voiceCaptureSupported();
-    voice = createVoiceCapture({
-      onState: (state) => (voiceState = state),
-      onTranscript: landRevisionTranscript
-    });
-    return () => {
-      voice?.dispose();
-      voice = null;
-    };
-  });
 
   function isStale(ticketDetail: TicketDetail): boolean {
     return !reviewProposalDetailMatches(identity,ticketDetail) || ticketDetail.pending_proposal?.field !== field;
@@ -174,10 +145,10 @@
   }
 
   /** One announcement per proposal, whichever way it left the queue. */
-  async function announceResolved(): Promise<void> {
+  async function announceResolved(waits = false): Promise<void> {
     if (resolvedAnnounced) return;
     resolvedAnnounced = true;
-    onResolved?.();
+    onResolved?.(waits);
   }
 
   $effect(() => {
@@ -185,8 +156,6 @@
       decisionKey = currentKey;
 
       resolvedAnnounced = false;
-      // The box — and anything being spoken into it — belongs to one proposal.
-      voice?.cancel();
     }
   });
 
@@ -221,9 +190,9 @@
 {/snippet}
 
 <SkeletonRegion shape="block" loading={waitingForDetail} loadingText="Loading approval...">
-{#if detail.error}
+{#if readError}
   <div>
-    <ErrorLine error={detail.error} />
+    <ErrorLine error={readError} />
     {#if title !== null}<div class="quiet-line">{linkLabels(title)}</div>{/if}
     {#if embedded}{:else if decisionActions}{@render decisionActions()}{:else}
     <div class="review-card-actions">{@render queueActions()}</div>
@@ -277,11 +246,11 @@
             {#key `${ticketDetail.pending_proposal.field}:${ticketDetail.pending_proposal.created_at}:${ticketDetail.pending_proposal.proposal_id}:${lc.workerType}:${lc.stageOrder.join(",")}:${lc.ceilingRange.join(",")}`}
             <WorkerProposalCard {ticketId} conversationId={ticketDetail.conversation_id} proposal={ticketDetail.pending_proposal} lifecycle={lc} stage={ticketDetail.stage}
               ceiling={ticketDetail.ceiling} holder={ticketDetail.ceiling_holder} manager={reviewManager} briefDetail={ticketDetail}
-              canReturn={Boolean(ticketDetail.conversation_id)}
+              canReturn={canSendBack(ticketDetail)}
               onAccept={announceResolved}
               onScope={async (body) => { await write(`/api/tickets/${ticketId}`, { method:"PATCH", body }); }}
               onReturn={announceResolved}
-              {revisionEditor} {composerOnly} bind:revisionImages bind:revisionFiles bind:revisionUploads bind:attachmentReadBusy holdDecisions={voiceState.phase !== "idle"} />
+              {revisionEditor} {composerOnly} bind:revisionImages bind:revisionFiles bind:revisionUploads bind:attachmentReadBusy holdDecisions={voice.state.phase !== "idle"} />
             {/key}
           {:else if decisionActions}{@render decisionActions()}
           {/if}
@@ -304,14 +273,7 @@
             placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
-            voice={{
-              state: voiceState,
-              available: voiceAvailable,
-              start: () => void voice?.startRecording(),
-              cancel: () => voice?.cancel(),
-              stop: () => voice?.stopRecording(),
-              retry: () => voice?.retry()
-            }}
+            {voice}
           />
         </div>
       {/snippet}
@@ -324,7 +286,7 @@
 </SkeletonRegion>
 <!-- While the approval loads or is being refreshed, the queue's own actions (Skip, Open ticket)
      stay at hand at the right: they never wait on the proposal. -->
-{#if !detail.error && !cardDetail && (!healthyDetail || (!manifestMissingWorkerType && isStale(healthyDetail)))}
+{#if !readError && !cardDetail && (!healthyDetail || (!manifestMissingWorkerType && isStale(healthyDetail)))}
   <div class="review-card-actions">
     {#if embedded}{:else if decisionActions}{@render decisionActions()}{:else}{@render queueActions()}{/if}
   </div>

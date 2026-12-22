@@ -6,9 +6,7 @@ import { identity } from './identity.ts';
 import { probe_card } from './probe.ts';
 import { RecordingBackendProbeEnvironment } from './recording_environment.ts';
 
-// Gap: only the built-in drivers' cards were checked, and their sign-in comes from an identity
-// command. An identity a catalog read supplies was merged after the shared sign-in wording, so a
-// driver without an identity command had to write its own.
+// Risk: an identity that a catalog read supplies misses the shared sign-in wording.
 test('a sign-in state only the catalog read reports gets the shared card wording', async () => {
   const environment = new RecordingBackendProbeEnvironment();
   environment.executables.set('scripted', '/synthetic/scripted');

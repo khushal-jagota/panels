@@ -33,10 +33,11 @@ function configuration(env: DriverHost['environment']): (readonly [string, strin
 // Both the retired and unified CLIs understand "agent stdio". Check the banner before either ACP launch.
 function source(host: Host): AcpCatalog {
   return {
-    async environment(env) {
+    async environment(env, _cwd, signal) {
       await ensure_cli_compatible(driver.driver_kind, host.executable, {
         children: host.one_shot_children,
         environment: env,
+        signal,
       });
       return configuration(env);
     },

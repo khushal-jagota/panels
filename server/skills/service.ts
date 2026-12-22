@@ -1,8 +1,10 @@
+import { is_new_skill_name } from './new_name.ts';
 import { realpathSync, rmSync } from 'node:fs';
 import { is_record } from '../core/records.ts';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { check_edited_from } from '../core/stale_save.ts';
 import type { ManagedSkill, SkillOptions, SkillSaveIncompleteDetail } from './contracts.ts';
 import {
   delete_skill_source,
@@ -17,6 +19,7 @@ import {
   parse_skill,
   normalize_skill_patch,
   render_new_skill,
+  saved_body,
   render_skill_from_existing_frontmatter,
 } from './logic.ts';
 import { with_skill_publication_lock, atomic_replace_text } from './files.ts';
@@ -90,12 +93,27 @@ export function publish_skill(
 export function save_skill(
   database: Database,
   name: string,
-  raw: Record<string, unknown>,
+  payload: Record<string, unknown>,
   options: SkillOptions,
 ): ManagedSkill {
-  normalize_skill_patch(name, raw);
+  const { edited_from, ...raw } = payload;
+  const patch = normalize_skill_patch(name, raw);
+  if (edited_from !== undefined && !is_record(edited_from))
+    throw new PlannerError('validation', 'edited_from must be a skill record');
   return with_skill_publication_lock(options.database_parent, (root) => {
     const result = database.write((tx) => {
+      // Description and instructions are separate edits, so each is checked only when it is saved.
+      if (edited_from) {
+        const stored = read_skill(tx, name);
+        for (const field of Object.keys(patch) as (keyof typeof patch)[]) {
+          const as_saved = (text: unknown) =>
+            field === 'markdown_body' && typeof text === 'string' ? saved_body(text) : text;
+          const [opened, current, next] = [edited_from, stored, patch].map((from) =>
+            as_saved(from[field] ?? null),
+          );
+          check_edited_from(opened, current, next, 'skill', { skill_name: name, field });
+        }
+      }
       const source = render_skill_patch(tx, name, raw, options.allow_create);
       const skill = parse_skill(source, name);
       write_skill_source(tx, name, source, options);
@@ -117,7 +135,7 @@ export function apply_skills(
     if (!is_record(entry) || Object.keys(entry).sort().join(',') !== 'name,source_text')
       throw new PlannerError('validation', 'skill application must be an exact object');
     const { name, source_text } = entry as Record<string, unknown>;
-    if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/.test(name) || names.has(name))
+    if (typeof name !== 'string' || !is_new_skill_name(name) || names.has(name))
       throw new PlannerError('validation', 'skill name is invalid or duplicated');
     if (typeof source_text !== 'string')
       throw new PlannerError('validation', 'source text is invalid');

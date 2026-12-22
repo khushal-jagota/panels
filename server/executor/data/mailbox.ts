@@ -264,6 +264,32 @@ export function insert_child_command(
     turn_number,
   );
 }
+/** The row keeps the time of the first try, or the alarm for a process that stays never comes due. */
+export function repeat_stop(
+  tx: TransactionSql,
+  child: ChildReference,
+  now: number,
+  machine_id = ORIGINAL_MAC_MACHINE_ID,
+): WireValue<'MailboxCommand'> | WireValue<'CommandOutcome'> {
+  const ended =
+    "conversation_id=? AND executor_incarnation=? AND child_id=? AND operation='stop' AND state NOT IN ('waiting','delivered')";
+  const parameters = [child.conversation_id, child.executor_incarnation, child.child_id];
+  const first = tx.get<{ at: number | null }>(
+    `SELECT MIN(created_at_ms) AS at FROM executor_commands WHERE ${ended}`,
+    parameters,
+  )!.at;
+  tx.run(`DELETE FROM executor_commands WHERE ${ended}`, parameters);
+  const command_id = randomUUID();
+  const placed = insert_child_command(
+    tx,
+    { command_id, child, operation: 'stop', turn: null, arguments: { kind: 'stop' } },
+    now,
+    machine_id,
+  );
+  if (first !== null)
+    tx.run('UPDATE executor_commands SET created_at_ms=? WHERE command_id=?', [first, command_id]);
+  return placed;
+}
 export function insert_model_list_request(
   tx: TransactionSql,
   request: WireValue<'ModelListRequest'>,
@@ -329,6 +355,55 @@ export function insert_preview_request(
     incarnation,
     machine_id,
   );
+}
+/** A run's result travels through the outbox. The mailbox only carries the run there. */
+export function insert_command_run_request(
+  tx: TransactionSql,
+  request: WireValue<'CommandRunRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      command_run_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
+export function insert_command_run_stop_request(
+  tx: TransactionSql,
+  request: WireValue<'CommandRunStopRequest'>,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> {
+  const incarnation = current_incarnation(tx, machine_id);
+  if (incarnation === null) throw new ExecutorValidationError('No machine process is known.');
+  return insert(
+    tx,
+    {
+      command_sequence: 0,
+      command_id: randomUUID(),
+      created_at_vps_ms: now,
+      child_command: null,
+      model_list_request: null,
+      command_run_stop_request: request,
+    },
+    incarnation,
+    machine_id,
+  );
+}
+/** True while no machine process has taken this command. */
+export function is_waiting(sql: ReadSql, command_id: string): boolean {
+  return read_command_row(sql, command_id)?.state === 'waiting';
 }
 export function insert_work_move_request(
   tx: TransactionSql,
@@ -1068,6 +1143,15 @@ function result_refusal(
   if (row.executor_incarnation !== incarnation) return 'command_of_another_executor_process';
   if (row.state === 'withdrawn' || row.state === 'expired') return `command_${row.state}`;
   const child = row.command.child_command;
+  // A command run answers its mailbox command with an empty result.
+  if (row.command.command_run_request != null || row.command.command_run_stop_request != null)
+    return value.child_outcome != null ||
+      value.model_list != null ||
+      value.backend_result != null ||
+      value.work_move_result != null ||
+      value.preview_result != null
+      ? 'malformed_result'
+      : null;
   if (row.command.preview_request != null)
     return value.child_outcome != null ||
       value.model_list != null ||
@@ -1182,9 +1266,11 @@ export function finish_by_proof(
 export function replace_incarnation_in_transaction(
   tx: TransactionSql,
   replaced: string,
-  _current: string,
+  current: string,
   now: number,
   machine_id = ORIGINAL_MAC_MACHINE_ID,
+  /** Whether the new process's code takes command runs. */
+  retarget_runs = false,
 ): MailboxSettlements {
   const settled: MailboxSettlement[] = [];
   for (const row of tx.all<{ command_json: string }>(
@@ -1193,6 +1279,18 @@ export function replace_incarnation_in_transaction(
     [machine_id, replaced],
   )) {
     const command = decode_json(row.command_json, 'MailboxCommand');
+    // No process took this run or stop, so the new process takes it. Nothing ran twice. Previous
+    // code cannot read a run, so its process gets none.
+    if (
+      retarget_runs &&
+      (command.command_run_request != null || command.command_run_stop_request != null)
+    ) {
+      tx.run('UPDATE executor_commands SET executor_incarnation=? WHERE command_id=?', [
+        current,
+        command.command_id,
+      ]);
+      continue;
+    }
     const outcome = settlement_result(command, 'refused', 'executor_process_replaced');
     tx.run(
       "UPDATE executor_commands SET state='withdrawn',outcome_json=?,finished_at_ms=? WHERE command_id=?",
@@ -1382,12 +1480,14 @@ export function tracked_waits(
   const waits: TrackedWait[] = [];
   for (const row of sql.all<{
     command_id: string;
+    child_id: string | null;
     operation: string;
     conversation_id: string | null;
     state: string;
     created_at_ms: number;
+    tried_at_ms: number | null;
   }>(
-    "SELECT command_id,operation,conversation_id,state,created_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
+    "SELECT command_id,child_id,operation,conversation_id,state,created_at_ms,json_extract(command_json,'$.created_at_vps_ms') AS tried_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
     [machine_id],
   )) {
     if (row.state === 'waiting')
@@ -1397,27 +1497,28 @@ export function tracked_waits(
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: `The machine has not fetched a ${row.operation} command`,
-        started_at_ms: row.created_at_ms,
+        started_at_ms: row.tried_at_ms ?? row.created_at_ms,
       });
     if (row.operation === 'stop')
       waits.push({
         kind: 'machine_stop_unproven',
-        wait_key: row.command_id,
+        wait_key: row.child_id ?? row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: 'A stop has no proof that the agent stopped',
         started_at_ms: row.created_at_ms,
       });
   }
-  for (const row of sql.all<{ command_id: string; conversation_id: string; created_at_ms: number }>(
-    'SELECT c.command_id,c.conversation_id,c.created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
+  // Each repeat has a new command ID. That ID as the wait key raises a new alarm each minute.
+  for (const row of sql.all<{ child_id: string; conversation_id: string; created_at_ms: number }>(
+    'SELECT c.child_id,c.conversation_id,MIN(c.created_at_ms) AS created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
       'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN machine_presence AS p ON p.machine_id=? ' +
-      "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping'",
+      "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping' GROUP BY c.executor_incarnation,c.child_id",
     [machine_id, machine_id],
   ))
     waits.push({
       kind: 'machine_stop_unproven',
-      wait_key: row.command_id,
+      wait_key: row.child_id,
       conversation_id: row.conversation_id,
       machine_id: null,
       detail: 'A stop failed, and the agent may still be running',

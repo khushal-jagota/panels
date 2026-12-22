@@ -10,6 +10,7 @@ import { interpret_backend_event } from '../logic/backend_events.ts';
 import { TurnEnded } from '../backends/contracts.ts';
 import { TurnEndedEventPayload } from '../events.ts';
 import { field_mutation } from './save_attempt.ts';
+import { doubt_unproven_steers } from './interrupted_steers.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export async function begin_attempt(
@@ -44,13 +45,8 @@ export async function revoke_turn_requests(
   running: RunningTurn,
 ): Promise<void> {
   const facts = host.options.store
-    .lifecycle_facts(state.record.conversation_id)
-    .filter(
-      (fact) =>
-        fact.kind === K.request &&
-        fact.turn_number === running.token.turn_number &&
-        (fact.status === S.pending || fact.status === S.answering),
-    )
+    .open_requests(state.record.conversation_id)
+    .filter((fact) => fact.turn_number === running.token.turn_number)
     .map((fact) => ({ ...fact, status: S.unavailable }));
   await host.persist(state, () =>
     host.options.store.transition_lifecycle(state.record.conversation_id, facts),
@@ -59,8 +55,6 @@ export async function revoke_turn_requests(
 }
 
 export interface TurnEndingOptions {
-  /** The saved turn is still at intent, so it settles as unavailable. */
-  readonly start_never_recorded?: boolean;
   readonly saved_session_missing?: boolean;
 }
 export async function end_turn(
@@ -70,16 +64,26 @@ export async function end_turn(
   ending: import('../events.ts').ConversationTurnEnding,
   error: string | null,
   cancel_fact: LifecycleFact | null = null,
-  { start_never_recorded = false, saved_session_missing = false }: TurnEndingOptions = {},
+  { saved_session_missing = false }: TurnEndingOptions = {},
 ): Promise<StoredConversationEvent | null> {
   if (running.ended) return null;
   cancel_no_turn_fallback(state);
   await host.revoke_turn_requests(state, running);
+  // A home restart can adopt a turn before any acceptance is saved. It is still at intent.
+  const start_never_recorded = host.options.store.is_at_intent(
+    state.record.conversation_id,
+    K.turn,
+    String(running.token.turn_number),
+  );
+  // Before the ending: it can open the next attempt of a step, which takes the unread notes. An
+  // accepted cancel brings the agent's own answer later.
+  if (ending === 'interrupted' && cancel_fact?.status !== S.accepted)
+    await doubt_unproven_steers(host, state, running.token);
   const interpreted = interpret_backend_event(
     running.token,
     new TurnEnded({ ending, error_summary: error }),
     running,
-    host.options.store.lifecycle_facts(state.record.conversation_id),
+    host.options.store.open_requests(state.record.conversation_id),
   );
   const payloads = saved_session_missing
     ? interpreted.payloads.map((payload) =>
@@ -111,6 +115,7 @@ export async function end_turn(
       field_mutation(running, 'pending_permission_ask_ids', new Set()),
       field_mutation(running, 'pending_user_input_questions', new Map()),
       field_mutation(running, 'pending_user_input_can_decline', new Set()),
+      field_mutation(running, 'answering_request_ids', new Set()),
       field_mutation(running, 'permission_provider_ids', new Map()),
       field_mutation(running, 'user_input_provider_ids', new Map()),
       field_mutation(state, 'last_ended_turn_token', running.token),

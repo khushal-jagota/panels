@@ -1,9 +1,8 @@
-/** Numeric intake is scoped to the durable Review command contract. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { install_numeric_json_parser } from '../core/http/numeric_intake.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
-import { VideoUploadService } from '../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import * as operations from './core/decide.ts';
 import { apply } from './core/apply.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
@@ -35,10 +34,8 @@ export const decision_routes: FastifyPluginAsync<AreaServices> = async (app, ser
           request.body as Record<string, unknown>,
           principal,
           services.clock.nowUnix(),
-          new VideoUploadService(services.database, services.config.db_path),
+          new AttachmentUploadService(services.database, services.config.db_path),
         );
-      // The chat of the agent that decided keeps an "Approved" or "Sent back" row. A replayed
-      // or refused decision made nothing new, so it adds no row.
       return write_with_chat_rows(
         services.conversationSystem,
         conversationId,

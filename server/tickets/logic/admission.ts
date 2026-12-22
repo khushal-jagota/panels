@@ -21,8 +21,6 @@ export function validate_creation_ceiling(ceiling: string): void {
       'A new Ticket cannot use Done as its ceiling. Choose an earlier stage.',
     );
 }
-// A Brief from a different Ticket needs its source. A later proposal by the
-// new Ticket's own Worker still uses the ordinary 'worker' label.
 const SOURCE_TICKET = 'ticket:';
 export function brief_author(creator: Principal): string {
   return creator.kind === 'ticket' ? SOURCE_TICKET + creator.id : legacyActor(creator);

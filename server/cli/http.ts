@@ -81,14 +81,18 @@ export function failure_payload(status: number, data: any, text: string): any {
 }
 function fail_response(inv: Invocation, status: number, data: any, text: string): never {
   const payload = failure_payload(status, data, text);
-  if (inv.values.as_json)
-    throw new CliFailure({ exit_code: 1, stdout: '', stderr: json(payload) + '\n' });
   const error = payload.error;
+  if (inv.values.as_json)
+    throw new CliFailure(
+      { exit_code: 1, stdout: '', stderr: json(payload) + '\n' },
+      { refusal: error },
+    );
   if (error.code === 'agent_forbidden')
     throw new CliFailure(
       human_error(inv.command, 'This actor cannot perform this operation.', 1, {
         no_route: 'No panels call can perform it as this actor.',
       }),
+      { refusal: error },
     );
   const no_route =
     error.code === 'gateway_offline'
@@ -96,9 +100,17 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
       : error.code === 'http_error'
         ? 'No panels call can recover from this server response.'
         : undefined;
+  // A refusal of several lines is complete, and its lines show which part each problem is in.
+  if (/\n/.test(error.message))
+    throw new CliFailure(
+      { exit_code: 1, stdout: '', stderr: `error: ${error.message.trimEnd()}\n` },
+      { refusal: error },
+    );
   const detail =
     error.detail && Object.keys(error.detail).length ? `\nDetails: ${json(error.detail)}` : '';
-  throw new CliFailure(human_error(inv.command, String(error.message) + detail, 1, { no_route }));
+  throw new CliFailure(human_error(inv.command, String(error.message) + detail, 1, { no_route }), {
+    refusal: error,
+  });
 }
 /** Keep the native cause so a connection failure describes the actual runtime. */
 export async function connection_message(error: unknown): Promise<string> {
@@ -515,6 +527,8 @@ export async function executor_request(
     if (error instanceof ExecutorValidationError) fail_validation(inv, error.message);
     return fail_connection(inv, error);
   }
+  if (payload.operation === 'simulator.handoff' && response.unconfirmed != null)
+    fail_validation(inv, 'The Mac did not confirm the handoff. Do not pass on this device yet.');
   if (payload.operation === 'simulator.clone' && response.unconfirmed != null)
     fail_validation(
       inv,

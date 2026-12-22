@@ -64,6 +64,7 @@ export async function probe_card(
     executable_path,
     version,
     refresh: context.refresh,
+    signal: context.signal,
   });
   if (identity === null && catalog.identity !== null)
     identity = { ...catalog.identity, login_command: recipe.login_command };
@@ -80,7 +81,13 @@ export async function probe_card(
     );
   diagnoses.push(...catalog.diagnoses);
   const advisory = context.discover_update_advisory
-    ? await update_advisory(recipe, executable_path, version, environment)
+    ? await update_advisory(
+        recipe,
+        executable_path,
+        version,
+        environment,
+        parts.manifest.account_install,
+      )
     : null;
   const models = catalog.models.map((model) => {
     const resolved = model.resolved_model_id || model.model_id;

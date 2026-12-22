@@ -1,6 +1,3 @@
-/** What a file is called by a person ("CSV", "PDF", "PNG"), never its raw media type: a
- *  card reads "CSV · 1.7 KiB", not "text/csv · 1.7 KiB". The same name is used while a file
- *  waits in the composer and once it is sent. */
 const NAMES_BY_EXTENSION: Record<string, string> = {
   csv: "CSV", tsv: "TSV", json: "JSON", jsonl: "JSON Lines", ndjson: "JSON Lines",
   md: "Markdown", markdown: "Markdown", txt: "Text", text: "Text", log: "Log",
@@ -33,7 +30,6 @@ export function friendlyFileType(fileName: string, mediaType = ""): string {
   return "File";
 }
 
-/** Files a person can read as text in the browser, so the sent card offers Preview. */
 export function fileOpensAsText(fileName: string, mediaType = ""): boolean {
   const kind = friendlyFileType(fileName, mediaType);
   return ["CSV", "TSV", "JSON", "JSON Lines", "Markdown", "Text", "Log", "PDF", "YAML", "TOML", "XML", "Diff"].includes(kind)

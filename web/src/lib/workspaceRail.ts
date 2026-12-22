@@ -14,7 +14,7 @@ import { RAIL_MARK_PLACES, railMarkPlace, type RailMarkPlace } from "./railMark"
 /** Only fields the workspace presentation reads, independent of detail/config responses. */
 export type WorkspaceTicket = WorkItemTicketFacts & Pick<BoardCard, 'manager' | 'manager_id' | 'manager_title'>;
 export type WorkspaceManager = Pick<BoardManager,
-  'id' | 'title' | 'created_at' | 'updated_at' | 'settled' | 'project_id' | 'project' | 'recap' | 'recap_preview' | 'conversation_id'>
+  'id' | 'title' | 'created_at' | 'updated_at' | 'settled' | 'archived_at' | 'project_id' | 'project' | 'recap' | 'recap_preview' | 'conversation_id'>
   & WorkItemAttentionFacts & {recap_updated_at?: number | null; recap_reference?:import("./navigation/contracts").ViewContentReference|null;conversation_signal?: Partial<import('./conversationSignal').ConversationSignal>; tickets: readonly WorkItemTicketFacts[]};
 /** Settled-only membership never fabricates full recap or Project facts. */
 export type WorkspaceSettledManager = Pick<WorkspaceManager,
@@ -62,6 +62,16 @@ export function workspaceAttentionGroups(cards: readonly WorkItemTicketFacts[]):
     const rows = sorted.filter((card) => railMarkPlace(card) === key);
     return rows.length ? [{ key, cards: rows }] : [];
   });
+}
+
+export function firstRailRows(rail: WorkspaceRail, count: number): WorkspaceRail {
+  let left = count;
+  const cut = (groups: WorkspaceTicketGroup[]) => groups.flatMap((group) => {
+    const cards = group.cards.slice(0, left);
+    left -= cards.length;
+    return cards.length ? [{...group, cards}] : [];
+  });
+  return {...rail, chiefGroups: cut(rail.chiefGroups), items: rail.items.map((item) => ({...item, groups: cut(item.groups)}))};
 }
 
 /** Keep survivors in their presented order, then append arrivals and re-entries. */
@@ -127,6 +137,7 @@ export function workspaceWorkerStage(ticket: WorkItemTicketFacts): { current: st
   else if (ticket.group === "backlog") current = `Backlogged at ${stage}`;
   else if (ticket.group === "assigned") current = `Paired on ${stage}`;
   else if (ticket.conversation_signal?.working) current = `${ticket.stage_ownership === "paired" ? "Working with the User on" : "Working on"} ${stage}`;
+  else if (ticket.conversation_signal?.running_command) current = `Running the command of ${stage}`;
   else if (ticket.worker_setup) current = `At ${stage}`;
   else current = `At ${stage} · Worker idle`;
   return { current, approval };

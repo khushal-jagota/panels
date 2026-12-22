@@ -1,4 +1,3 @@
-/** Gap: private review fixtures do not prove committed authorship or job-edit refusal. */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -90,7 +89,6 @@ test('publication accepts the committed reviewer and refuses a job-edited review
   }
 }, 15_000);
 
-// The same review check must stop publication if the required build cannot reach testers.
 test('a floor above 21 requires a sufficient unexpired external TestFlight build', () => {
   const now = Date.parse('2027-01-02T00:00:00Z');
   const external = { group: 'Panels beta', build: 23, expires_at: '2027-01-03T00:00:00Z' };

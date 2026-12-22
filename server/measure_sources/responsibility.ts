@@ -1,5 +1,4 @@
 import { supervisor } from '../core/authority/service.ts';
-/** Canonical responsibility transfer; source execution stays separate. */
 import { PlannerError } from '../core/contracts.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -74,7 +73,7 @@ export function notify_episode(
     target = { kind: 'manager', id: String(source.responsible_manager_id) };
   if (source.responsible_kind === 'ticket') {
     const manager = supervisor(sql, String(source.responsible_ticket_id));
-    if (manager) target = { kind: 'manager', id: manager };
+    if (manager && !is_archived_manager(sql, manager)) target = { kind: 'manager', id: manager };
   }
   write_source_failure_notice(sql, {
     source_id: String(source.id),
@@ -93,13 +92,32 @@ export function require_sources_handed_off(sql: ReadSql, id: string) {
     );
 }
 
+function is_archived_manager(sql: ReadSql, id: string): boolean {
+  return (
+    sql.get('SELECT 1 FROM managers WHERE id=? AND archived_at IS NOT NULL', [id]) !== undefined
+  );
+}
 export function responsibility(sql: TransactionSql, p: Principal): void {
   if (!['chief', 'manager', 'ticket'].includes(p.kind) || (p.kind === 'chief' && p.id !== 'chief'))
     throw new PlannerError('validation', 'a source needs a Chief, Manager or Ticket');
   if (p.kind === 'manager' && !sql.get('SELECT 1 FROM managers WHERE id=?', [p.id]))
     throw new PlannerError('validation', 'responsible Manager does not exist');
+  if (p.kind === 'manager' && is_archived_manager(sql, p.id))
+    throw new PlannerError('validation', 'responsible Manager is archived');
   if (p.kind === 'ticket' && !sql.get('SELECT 1 FROM tickets WHERE id=?', [p.id]))
     throw new PlannerError('validation', 'responsible Ticket does not exist');
+}
+export function hand_over_sources(
+  tx: TransactionSql,
+  from: { kind: 'manager' | 'ticket'; id: string },
+  to: Principal,
+  now: number,
+): void {
+  for (const source of tx.all<{ id: string; responsibility_revision: number }>(
+    `SELECT id,responsibility_revision FROM measure_sources WHERE responsible_${from.kind}_id=? ORDER BY id`,
+    [from.id],
+  ))
+    set_responsible(tx, source.id, to, source.responsibility_revision, now);
 }
 export function set_responsible(
   sql: TransactionSql,

@@ -12,7 +12,7 @@ import XCTest
         configuration.protocolClasses = [ShareRequestStub.self]
         let session = URLSession(configuration: configuration)
         let model = ShareModel(client: ShareClient(baseURL: URL(string: "https://share-test.example")!, session: session),
-                               saved: UserDefaults(suiteName: "share-retry-\(UUID().uuidString)")!, finish: finished)
+                               saved: .memory(), finish: finished)
         await model.load([])
         return (model, session)
     }
@@ -24,7 +24,7 @@ import XCTest
         XCTAssertEqual(plain.destination, .chief)
         let manager = ShareManager(id: "launch", title: "Launch plan", project: "Demo")
         let id = ShareSuggestion.identifier(home: client.baseURL, owner: .manager(manager.id))
-        let saved = UserDefaults(suiteName: "share-suggestions-\(UUID().uuidString)")!
+        let saved = SavedShareManagers.memory()
         func open(_ suggestion: String) -> ShareModel {
             let sheet = ShareModel(client: client, suggestion: suggestion, saved: saved) { XCTFail("Unexpected send") }
             sheet.message = "A link"
@@ -46,6 +46,10 @@ import XCTest
         manual.destination = .chief
         await manual.load([])
         XCTAssertEqual(manual.destination, .chief)
+
+        // The list of this home is there at once at the next share. Another home never shows it.
+        XCTAssertEqual(ShareModel(client: client, saved: saved) {}.managers, [manager])
+        XCTAssertEqual(ShareModel(client: ShareClient(baseURL: URL(string: "https://elsewhere.example")!, session: session), saved: saved) {}.managers, [])
 
         ShareRequestStub.active = []
         let stale = open(id)
@@ -97,6 +101,15 @@ import XCTest
         XCTAssertTrue(finished)
         XCTAssertEqual(ShareRequestStub.sends.count, 2)
         XCTAssertNotEqual(try identity(ShareRequestStub.sends[0]), try identity(ShareRequestStub.sends[1]))
+    }
+}
+
+private extension SavedShareManagers {
+    /// Host tests keep the list in memory, never in the Mac's own keychain.
+    static func memory() -> SavedShareManagers {
+        final class Box: @unchecked Sendable { var data: Data? }
+        let box = Box()
+        return SavedShareManagers(read: { box.data }, store: { box.data = $0 })
     }
 }
 

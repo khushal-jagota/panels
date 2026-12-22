@@ -7,15 +7,21 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { machineUpdateStatusLabel, machineUpdateNeedsAttention } from "../../lib/machines/machineUpdateStatus";
   // Show what the Ticket is doing while its machine is away.
-  let { health, ticket, machineId }: { health?: MachineStatus; ticket?: MachineTicketFacts; machineId?: string } = $props();
+  let { health, ticket, machineId, problemsOnly = false }: { health?: MachineStatus; ticket?: MachineTicketFacts; machineId?: string; problemsOnly?: boolean } = $props();
   const machines = createQuery(() => queries.machines(), () => queryClient);
   const name = $derived(machineName(ticket?.locale, machineId, machines.data?.machines));
   const refusal = $derived(health?.presence === "refused" ? health.refusal ?? null : null);
-  const presenceLabel = $derived(machinePresenceLabel(health, undefined, undefined, name));
+  const presenceLabel = $derived(problemsOnly ? null : machinePresenceLabel(health, undefined, undefined, name));
   const ticketLabel = $derived(ticket ? machineTicketActivityLabel(health, ticket, name) : null);
   const update = $derived(health?.update);
-  const cleanup = $derived(health?.cleanup_uncertainties ?? []);
-  const cleanupTickets = createQueries(() => ({ queries: cleanup.map(item => queries.ticket(item.ticket_id)) }), () => queryClient);
+  const records = $derived(health?.cleanup_uncertainties ?? []);
+  const recordTickets = createQueries(() => ({ queries: records.map(item => queries.ticket(item.ticket_id)) }), () => queryClient);
+  // A record can outlive the Ticket's time on this machine. Settings shows it. Another Ticket's page does not.
+  const cleanup = $derived(records.map((item, index) => {
+    const record = recordTickets[index]?.data;
+    const movedTo = machineId && record?.machine_id && record.machine_id !== machineId ? machineName(record.locale, record.machine_id, machines.data?.machines) : null;
+    return { ...item, title: record?.title ?? "Affected Ticket", movedTo };
+  }).filter(item => !ticket || item.movedTo === null));
   const legacyCleanup = $derived(health?.legacy_cleanup_notice);
 </script>
 
@@ -35,12 +41,12 @@
       {#if ticketLabel}<span class="machine-status-title" data-machine-ticket-activity>{ticketLabel}</span>{/if}
       <span class="machine-contact" data-machine-presence>{presenceLabel}</span>
     {/if}
-    {#each cleanup as item, index}
-      <span class="machine-status-title" data-worker-cleanup-notice>Worker cleanup not proven</span>
-      <span class="machine-contact"><a href={workspaceAddress({kind:"ticket",id:item.ticket_id})}>{linkLabels(cleanupTickets[index]?.data?.title ?? "Affected Ticket")}</a>: {item.reason}</span>
+    {#each cleanup as item}
+      <span class="machine-status-title" data-worker-cleanup-notice>{item.movedTo ? `An old process may still run on ${name}` : "Worker cleanup not proven"}</span>
+      <span class="machine-contact"><a href={workspaceAddress({kind:"ticket",id:item.ticket_id})}>{linkLabels(item.title)}</a>{#if item.movedTo}{" "}now runs on {item.movedTo}. {name} reports{/if}: {item.reason}</span>
     {/each}
     {#if legacyCleanup}<span class="machine-contact" data-worker-cleanup-notice>{legacyCleanup}</span>{/if}
-    <span class="machine-contact">{measuredContact(health)}</span>
+    {#if !problemsOnly}<span class="machine-contact">{measuredContact(health)}</span>{/if}
   </div>
 {/if}
 
@@ -50,4 +56,6 @@
   .machine-status-title { color:var(--text-strong); font-weight:660; }
   .machine-version { color:var(--text-default); }
   .machine-contact { color:var(--text-muted); }
+  .machine-contact a { color:var(--link-ink); text-decoration:underline; text-decoration-color:var(--link-underline); text-decoration-thickness:1px; text-underline-offset:0.2em; border-radius:2px; box-shadow:0 0 0 2px transparent; transition:color var(--motion-fast) var(--motion-ease), text-decoration-color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease); }
+  .machine-contact a:hover { color:var(--link-hover-ink); text-decoration-color:transparent; background-color:var(--link-hover-block); box-shadow:0 0 0 2px var(--link-hover-block); }
 </style>

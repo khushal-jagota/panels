@@ -29,8 +29,8 @@ function invocation(args: string[], url: string) {
   };
 }
 
-// Risk: a slow server response past the read timeout previously reported an outage
-// ("The Regular Staff server is unavailable."), hiding that the request may still be running.
+// Risk: a slow response past the read timeout once reported an outage, hiding that the request
+// may still run.
 test('CLI reports a response read timeout distinctly from an unavailable server', async () => {
   const limits = { connect_ms: 1000, write_ms: 1000, read_ms: 30 };
   const sockets = new Set<import('node:net').Socket>();
@@ -96,7 +96,6 @@ test('CLI reports a response read timeout distinctly from an unavailable server'
     },
   );
 
-  // Control: an unreachable port still reports the server as unavailable.
   const closed = createServer();
   await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
   const address = closed.address() as import('node:net').AddressInfo;
@@ -119,7 +118,6 @@ test('CLI reports a response read timeout distinctly from an unavailable server'
   expect(refused.stderr).toContain('No panels call can work until the server is available.');
 });
 
-// The shared HTTP response path previously discarded server validation details in human output.
 test('CLI includes validation details from the server', async () => {
   await with_server(
     (_req, res) => {

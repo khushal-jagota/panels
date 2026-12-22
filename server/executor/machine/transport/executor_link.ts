@@ -1,4 +1,3 @@
-/** Plain HTTP to the home over the local executor link socket. */
 import http from 'node:http';
 import { lstatSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -9,10 +8,6 @@ import { chief_home_folder, served_files_root } from '../../../files/logic/paths
 import { executor_link_data_folder } from '../../../core/http/executor_link.ts';
 import type { ServerFolders } from '../configuration.ts';
 
-/**
- * Machine code on the local link works in the server's own Ticket, Chief and Manager folders.
- * The work folder and the served folder are then one folder, so their files are stored once.
- */
 export function executor_link_server_folders(socket_path: string): ServerFolders {
   const data_folder = executor_link_data_folder(socket_path);
   return {

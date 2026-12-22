@@ -8,7 +8,7 @@ export type AnyRecord = Record<string, any>;
 import type { WorkerTypeManifest } from "./lifecycle";
 export type { WorkerTypesResponse } from "./lifecycle";
 
-export type AgentState = "working" | "setting_up" | "idle" | "errored";
+export type AgentState = "working" | "setting_up" | "running_command" | "idle" | "errored";
 
 // `awaiting_approval` is a proposal the owner holds; `awaiting_agent_approval` is one
 // parked on a manager or another Ticket. The server splits them, so the same word
@@ -35,6 +35,9 @@ export type ListPageFacts = {
 
 export type ManagerSummary = WorkAttention & {
   settled?: boolean;
+  /** Unix seconds, while the Manager is archived. */
+  archived_at?: number | null;
+  ticket_needs?: Record<string, number>;
   id: string;
   title: string;
   project_id: string;
@@ -78,6 +81,8 @@ export type PendingTicketProposal = {
   proposed_by: string;
   created_at: number;
   proposal_id: number;
+  /** A command stage's proposal: its run record in the Ticket artifacts. */
+  command_run?: { run_record: string; checkout_changed: boolean };
 };
 
 export type Principal = {
@@ -100,7 +105,7 @@ export type BlockerSummary = {
   blocked_by: BlockedByTicket[];
 };
 
-export type StageOwnershipMode = "worker" | "user";
+export type StageOwnershipMode = "worker" | "user" | "command";
 
 // The stored Worker type record, exactly as GET /api/worker-types/{type} returns it
 // and POST /api/worker-types takes it back. The write door replaces the whole record
@@ -113,6 +118,16 @@ export type WorkerTypeRecordStage = {
   is_terminal: boolean;
   ownership_mode: StageOwnershipMode | null;
   instructions?: string;
+  review_questions?: string[];
+  /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */
+  command?: CommandStageDeclaration;
+};
+
+export type CommandStageDeclaration = {
+  text: string;
+  time_limit_seconds: number;
+  secret_names: string[];
+  safe_to_rerun: boolean;
 };
 
 export type WorkerTypeRecord = {
@@ -311,6 +326,8 @@ export type BoardManager = {
   updated_at: number;
   conversation_signal?: ConversationSignal;
   settled?: boolean;
+  /** Unix seconds, while the Manager is archived. */
+  archived_at?: number | null;
   project_id?: string;
   project?: string;
   id: string;

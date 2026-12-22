@@ -3,9 +3,12 @@
   import AppearanceSettings from "../components/settings/AppearanceSettings.svelte";
   import NotificationSettings from "../components/settings/NotificationSettings.svelte";
   import AgentSettings from "../components/settings/AgentSettings.svelte";
+  import ScheduleSettings from "../components/settings/ScheduleSettings.svelte";
   import WorkerSettings from "../components/settings/WorkerSettings.svelte";
+  import ArchivedSettings from "../components/settings/ArchivedSettings.svelte";
   import UsageSettings from "../components/settings/UsageSettings.svelte";
   import MachineSettings from "../components/settings/MachineSettings.svelte";
+  import DeviceSettings from "../components/settings/DeviceSettings.svelte";
   import BackendSettings from "../components/settings/BackendSettings.svelte";
   import DiagnosticsSettings from "../components/settings/DiagnosticsSettings.svelte";
   import { parseUsageSelection } from "../lib/usageAddress";
@@ -18,9 +21,18 @@
   {#if section === "appearance"}<AppearanceSettings />
   {:else if section === "notifications"}<NotificationSettings />
   {:else if section === "agents"}<AgentSettings {detail} />
+  {:else if section === "schedules"}<ScheduleSettings />
   {:else if section === "workers"}<WorkerSettings {detail} />
+  {:else if section === "archived"}<ArchivedSettings />
   {:else if section === "usage"}<UsageSettings tab={parseUsageSelection(detail ? [detail] : [])?.tab ?? "limits"} />
+  {:else if section === "devices"}<DeviceSettings {detail} />
   {:else if section === "machines"}<MachineSettings />
   {:else if section === "backends"}<BackendSettings />
   {:else}<DiagnosticsSettings />{/if}
 </div>
+
+<style>
+  /* The scroller clips at its own edge. It takes the pane's side padding, so that a control
+     whose label stands on the text line keeps its full background and focus ring. */
+  :global(.destination-pane--document > .resource > .skeleton-content:has(> .settings-screen)) { inset-inline:calc(-1 * var(--space-4)); padding-inline:var(--space-4); }
+</style>

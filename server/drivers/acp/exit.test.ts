@@ -7,8 +7,6 @@ import { AcpLauncher } from './client.ts';
 import { acp_child_environment } from './environment.ts';
 import { uncontained_worker_supervision } from '../testing/uncontained_supervision.ts';
 
-// A real child exit and a buffered reply are separate OS facts. Memory streams
-// cannot prove that the launcher preserves the latter after the former.
 test('request timeout and cancellation keep the same child until its ordered final exit', async () => {
   const child_processes = new ChildProcesses();
   const runtime = uncontained_worker_supervision(new OneShotChildren(child_processes));
@@ -33,7 +31,7 @@ test('request timeout and cancellation keep the same child until its ordered fin
         () => process.exit(0));
     });
   `;
-  const home = process.env.HOME!; // vitest supplies a private temporary home.
+  const home = process.env.HOME!;
   const resolved = new ResolvedConversationStart({
     conversation_id: 'unit16-fast-exit',
     backend_key: parse_backend_instance_id('antigravity'),
@@ -88,7 +86,7 @@ test('request timeout and cancellation keep the same child until its ordered fin
     const after = await client.request<{ pid: number }>('alive', {});
     expect(after.pid).toBe(before.pid);
     expect(client.signal.aborted).toBe(false);
-    process.kill(after.pid, 0); // Only the synthetic child that this launcher owns.
+    process.kill(after.pid, 0);
     const prompt = client.begin_request('session/prompt', { sessionId: 'synthetic', prompt: [] });
     await prompt.written;
     await expect(prompt.response).resolves.toMatchObject({ stopReason: 'end_turn' });

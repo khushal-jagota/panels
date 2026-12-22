@@ -26,6 +26,7 @@ import { issue_home_machine_credential } from '../machines/executor_credentials.
 import { write_credential } from '../executor/credential_file.ts';
 import { InstallationRecord } from '../environments/updates/installer/record.ts';
 import { FileUpdateAttemptStore } from '../environments/updates/attempts.ts';
+import { saved_attempt } from '../environments/updates/testing/attempt.ts';
 import { startServer } from '../core/start.ts';
 import type { TestCompositionContext } from '../core/start.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -164,9 +165,7 @@ async function owned_server(
   const published = release();
   const root = mkdtempSync(join(tmpdir(), 'panels-update-core-'));
   const path = join(root, 'data/planner.db');
-  // A cursor-resuming driver reports a cursor on its first start, so a restart across an installer
-  // resumes that saved session rather than looking like a conversation that lost its binding.
-  const registry = new ScriptedBackendRegistry({ binds_session_cursor: true });
+  const registry = new ScriptedBackendRegistry();
   let context!: TestCompositionContext;
   let environment!: ComposedEnvironmentRuntime;
   const mac_contexts: MachineUpdateCompositionContext[] = [];
@@ -223,30 +222,32 @@ async function owned_server(
     const server = await startServer({
       enableWorkerReadiness: startup?.worker_readiness ?? true,
       createConversationCore(value) {
-        return new SqliteProcessConversationSystem({
-          store: value.record.store,
-          delivery_model_refusal: (backend, model, conversation_id) =>
-            new BackendStateStore(value.database).delivery_model_refusal(
-              backend,
-              model,
-              conversation_id,
-            ),
-          execution_refusal: (id) =>
-            value.database.read((sql) =>
-              conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-            ),
-          backend_registry: registry.registry,
-          message_files: new ConversationMessageFiles(value.config.db_path),
-          unix_time_now: () => value.clock.nowUnix(),
-          require_runtime_ownership: value.require_runtime_ownership,
-          require_signal_current: () => value.publication.current_read(),
-          save_attempt: value.publication.save_attempt,
-          on_shutdown: value.revoke_signal,
-          publish_event: (event) => value.record.live_tail.publish_event(event),
-          publish_frame: (id, frame) => value.record.live_tail.publish_frame(id, frame),
-          publish_status_changed: (id) => value.record.live_tail.views.publish_status_changed(id),
-          emit_change: () => value.changes.emit(),
-        });
+        return registry.attach_core(
+          new SqliteProcessConversationSystem({
+            store: value.record.store,
+            delivery_model_refusal: (backend, model, conversation_id) =>
+              new BackendStateStore(value.database).delivery_model_refusal(
+                backend,
+                model,
+                conversation_id,
+              ),
+            execution_refusal: (id) =>
+              value.database.read((sql) =>
+                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+              ),
+            backend_registry: registry.registry,
+            message_files: new ConversationMessageFiles(value.config.db_path),
+            unix_time_now: () => value.clock.nowUnix(),
+            require_runtime_ownership: value.require_runtime_ownership,
+            require_signal_current: () => value.publication.current_read(),
+            save_attempt: value.publication.save_attempt,
+            on_shutdown: value.revoke_signal,
+            publish_event: (event) => value.record.live_tail.publish_event(event),
+            publish_frame: (id, frame) => value.record.live_tail.publish_frame(id, frame),
+            publish_status_changed: (id) => value.record.live_tail.views.publish_status_changed(id),
+            emit_change: () => value.changes.emit(),
+          }),
+        );
       },
       async createEnvironments(value) {
         context = value;
@@ -695,7 +696,6 @@ test.each(['candidate', 'retained'] as const)(
           JSON.stringify({
             attempt_id: id,
             state: 'installing',
-            mode: 'now',
             from_sha: side === 'retained' ? current : other,
             to_sha: side === 'candidate' ? current : other,
             created_at: now,
@@ -948,17 +948,22 @@ test('startup puts back the previous app before admission refuses a database an 
         } finally {
           database.close();
         }
-        mkdirSync(join(root, '.app-previous-' + 'c'.repeat(40)));
+        writeFileSync(join(root, 'app/manifest.json'), JSON.stringify({ app_sha: 'a'.repeat(40) }));
+        pin_existing(root, 'a'.repeat(40));
+        const previous = join(root, '.release-' + 'c'.repeat(40));
+        mkdirSync(previous);
+        writeFileSync(join(previous, 'manifest.json'), JSON.stringify({ app_sha: 'c'.repeat(40) }));
+        new WriteAdmission(join(root, 'data/update-barrier.json')).freeze('killed');
         writeFileSync(
           join(root, 'data/update-attempt.json'),
-          JSON.stringify({
-            attempt_id: 'killed',
-            state: 'installing',
-            from_sha: 'c'.repeat(40),
-            to_sha: 'a'.repeat(40),
-            backup: null,
-            steps: { app_swapped: '2026-11-17T00:00:00+00:00' },
-          }),
+          JSON.stringify(
+            saved_attempt({
+              attempt_id: 'killed',
+              from_sha: 'c'.repeat(40),
+              to_sha: 'a'.repeat(40),
+              steps: { installer_started: '2026-12-01T00:00:00+00:00' },
+            }),
+          ),
         );
       },
       configure_environment() {

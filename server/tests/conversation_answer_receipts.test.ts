@@ -1,4 +1,3 @@
-/** An answer sent with an operation ID is saved once, and a repeat gets the saved fate back. */
 import { expect, test, vi } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
 import {
@@ -17,13 +16,24 @@ import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
 import { createConversationRoutes } from '../conversation/routes.ts';
+import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import type { ConversationViewRuntime } from '../conversation/views/routes.ts';
 import { create } from './ticket_fixture.ts';
 
-// Distinct gap: the answer routes were never idempotent, and no test crossed a lost response.
-// Reuse the scripted-child core fixture; no server or browser is needed.
+// Risk: a lost response makes an answer land twice.
 async function with_asks() {
-  const f = setup();
+  // A client reads its open question from the published attention.
+  let producer: SignalPublicationCoordinator | undefined;
+  const f = setup({
+    database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
+    core: { save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations) },
+  });
+  producer = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+  });
+  producer.bind_runtime((id) => f.core.runtime_turn(id));
+  producer.initialize();
   await f.start();
   await f.send();
   const child = await f.child;
@@ -59,15 +69,19 @@ test('a repeat with the same operation ID returns the saved fate, and refusals s
   await raise('first');
   const [ask] = f.core.runtime_turn('core')!.pending_permission_ask_ids;
   expect(await f.core.answer_permission_ask('core', ask, 'allow', 'op-1')).toBe('applied');
-  // The response was lost, so the phone sends again. The ask is no longer waiting.
   expect(await f.core.answer_permission_ask('core', ask, 'allow', 'op-1')).toBe('applied');
   expect(await f.core.answer_permission_ask('core', ask, 'allow')).toBe('refused');
   expect(answer_rows()).toHaveLength(1);
   expect(f.core.answer_receipt('core', 'op-1')).toBe('applied');
+  // The backend can report an answered ask again. It must not open a second question.
+  await raise('first');
+  expect(f.core.runtime_turn('core')!.pending_permission_ask_ids.size).toBe(0);
+  expect(
+    f.store.read_events_after('core', 0).filter((row) => row.kind === 'permission_asked'),
+  ).toHaveLength(1);
   await expect(f.core.answer_permission_ask('core', ask, 'deny', 'op-1')).rejects.toThrow(
     'operation_id already names a different answer',
   );
-  // An answer to an ask that is not waiting is refused, and it leaves no receipt.
   expect(await f.core.answer_permission_ask('core', 'absent', 'allow', 'op-2')).toBe('refused');
   expect(f.core.answer_receipt('core', 'op-2')).toBeNull();
   await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
@@ -97,7 +111,6 @@ test('an answer applied as its turn ends keeps its receipt and returns applied',
   await child.configure('answer_permission_ask', { barrier: 'answer' });
   const first = f.core.answer_permission_ask('core', ask, 'allow', 'op-1');
   await child.wait_for_barrier('answer');
-  // The turn ends after the backend took the answer and before the answer is recorded.
   await child.finish();
   await vi.waitFor(() => expect(f.core.runtime_turn('core')).toBeNull());
   await child.release('answer');
@@ -125,7 +138,6 @@ test('a repeat with a saved receipt gets its fate after the Ticket moved to a ne
   const { f, raise } = await with_asks();
   await raise('first');
   const [ask] = f.core.runtime_turn('core')!.pending_permission_ask_ids;
-  // The answer routes read only the database from the record runtime.
   const record = { database: f.database, store: f.store } as unknown as ConversationViewRuntime;
   const app = await createApp(
     loadConfig(undefined, { PLAN_TEST_MODE: '1', PLAN_DB_PATH: f.database_path }),
@@ -151,7 +163,6 @@ test('a repeat with a saved receipt gets its fate after the Ticket moved to a ne
     });
   try {
     expect((await answer('op-1')).json()).toEqual({ fate: 'applied' });
-    // A Worker restart gives the Ticket a new conversation; the phone retries against the old one.
     const ticket = create(f.database);
     f.database.write((tx) => {
       tx.run(
@@ -171,8 +182,6 @@ test('a repeat with a saved receipt gets its fate after the Ticket moved to a ne
   }
 });
 
-// Gap: text-only receipts never prove uploaded bytes, per-question association, or a changed-file retry.
-// Reuse the real record/core and in-process HTTP fixture. No new host or provider connection.
 test('answer uploads retain readable files and their identity across retries and stored replay', async () => {
   const { f, child, answer_rows } = await with_asks();
   await child.request_questions();
@@ -325,7 +334,6 @@ test('answer uploads retain readable files and their identity across retries and
   }
 });
 
-// Gap: attachment-only free text and exact-choice questions need different admission rules.
 test('an attachment-only free-text answer is valid, while a closed-choice answer cannot carry files', async () => {
   const { ordered_user_input_answers } = await import('../conversation/logic/user_input.ts');
   const { MessageFile } = await import('../conversation/message_content.ts');

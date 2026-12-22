@@ -3,22 +3,56 @@ import { render } from "svelte/server";
 import UserMessage from "../src/components/conversation/UserMessage.svelte";
 import { promptOutcomeStatus, refusalOffersResend, type TranscriptRow } from "../src/lib/conversation/transcript";
 import {
-  ATTACHMENT_NOT_READ_BACK,
   RESEND_RECORDED_MESSAGE,
-  editablePiecesFromRecorded,
-  recordedContentCanBeResent,
-  sentPiecesFromRecorded,
+  editableUploadsFromRecorded,
+  uploadsFromRecorded,
   type ResendRecordedMessage
 } from "../src/lib/conversation/resendRefused";
-import type { MessagePiece } from "../src/lib/conversation/wire";
 import { fateOfOwnerSend, type SentMessage } from "../src/lib/conversation/sentMessages/fate";
+import type { AttachmentUploadAdapter } from "../src/lib/conversation/attachmentUploads/contracts";
+import type { DeliveredMessage, MessagePiece, OwnerSendBody } from "../src/lib/conversation/wire";
+import { rowForBody } from "../src/lib/conversation/view/presentation";
+import type { RefusedPromptRowBody } from "../src/lib/conversation/view/contracts";
+import { tabStorage } from "./support/tabStorage";
+import LiveConversationWithQueryClient from "./fixtures/LiveConversationWithQueryClient.svelte";
+
+type ServerComponent = (renderer: unknown, props: Record<string, unknown>) => void;
+const drawn = vi.hoisted(() => ({ row: null as unknown, tryAgain: null as (() => void) | null }));
+// Server rendering has no buttons to press, so keep what Try again runs and draw the line as usual.
+vi.mock("../src/components/conversation/UndeliveredLine.svelte", async (original) => {
+  const line = (await original<{ default: ServerComponent }>()).default;
+  return { default: ((renderer, props) => {
+    drawn.tryAgain = (props.primary as { run: () => void } | null)?.run ?? null;
+    line(renderer, props);
+  }) satisfies ServerComponent };
+});
+// The pane reads its rows in effects, which server rendering does not run. Hand it the one row.
+vi.mock("../src/components/conversation/ConversationPane.svelte", async () => {
+  const message = (await import("../src/components/conversation/UserMessage.svelte")).default as unknown as ServerComponent;
+  return { default: ((renderer) => message(renderer, {
+    lens: "full", row: drawn.row, conversationId: null, ownSenderLabel: "owner"
+  })) satisfies ServerComponent };
+});
 
 type PromptRow = Extract<TranscriptRow, { kind: "prompt_refused" }>;
 const withFiles: MessagePiece[] = [
   { piece: "text", text: "Here is the log and the chart." },
   { piece: "file", stored_file_id: "f1", media_type: "text/plain", file_name: "ci-run.txt", byte_count: 5 },
-  { piece: "image", stored_file_id: "i1", media_type: "image/png", file_name: "chart.png" }
+  { piece: "image", stored_file_id: "i1", media_type: "image/png", file_name: "chart.png" },
+  { piece: "file", stored_file_id: "v1", media_type: "video/mp4", file_name: "demo.mp4", byte_count: 200 * 1024 * 1024, width: 1280, height: 720 }
 ];
+const destination = { kind: "chief" as const, id: "chief", expected_conversation_id: "c1" };
+/** The server's copy step. It has every kept file but the ones named as gone. */
+function copying(gone: string[] = []) {
+  return {
+    copy: vi.fn(async (to, stored) => {
+      if (gone.includes(stored.storedFileId)) throw new Error("The stored file is missing.");
+      return { upload_id: `copy-${stored.storedFileId}`, destination: to, filename: stored.fileName, byte_count: 5, received_bytes: 5,
+        state: "ready", media_type: null, expires_at: 1, error: null };
+    }),
+    cancel: vi.fn(async () => undefined)
+  } as unknown as AttachmentUploadAdapter & { copy: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> };
+}
 const refused: PromptRow = {
   key: "e7", kind: "prompt_refused", sequence: 7, createdAt: 1, content: withFiles, senderLabel: "owner",
   senderMessageId: "m1", reason: "backend_did_not_start", sentence: "the backend did not start"
@@ -29,36 +63,28 @@ const drawWith = (row: PromptRow, context: ResendRecordedMessage | null) => rend
 }).body;
 
 describe("sending again a message that was not delivered", () => {
-  it("reads each kept file back from its conversation and sends it with its bytes", async () => {
-    const bytes: Record<string, Uint8Array<ArrayBuffer>> = {
-      "/api/conversation/conversations/c1/files/f1": new Uint8Array([104, 101, 108, 108, 111]),
-      "/api/conversation/conversations/c1/files/i1": new Uint8Array([137, 80, 78, 71])
-    };
-    const read = vi.fn(async (url: string | URL | Request) => new Response(bytes[String(url)]));
-    const pieces = await sentPiecesFromRecorded("c1", withFiles, read as unknown as typeof fetch);
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(pieces).toEqual([
-      { piece: "text", text: "Here is the log and the chart." },
-      { piece: "file", data: btoa("hello"), media_type: "text/plain", file_name: "ci-run.txt" },
-      { piece: "image", data: btoa(String.fromCharCode(137, 80, 78, 71)), media_type: "image/png", file_name: "chart.png" }
+  it("carries every kept file, a large video included, as a ready copy made by the server", async () => {
+    const adapter = copying();
+    const uploads = await uploadsFromRecorded("c1", withFiles, destination, adapter);
+    expect(adapter.copy.mock.calls.map(([, stored]) => stored)).toEqual([
+      { conversationId: "c1", storedFileId: "f1", fileName: "ci-run.txt" },
+      { conversationId: "c1", storedFileId: "i1", fileName: "chart.png" },
+      { conversationId: "c1", storedFileId: "v1", fileName: "demo.mp4" }
+    ]);
+    expect(uploads.map(({ uploadId, phase, width, height }) => ({ uploadId, phase, width, height }))).toEqual([
+      { uploadId: "copy-f1", phase: "ready", width: undefined, height: undefined },
+      { uploadId: "copy-i1", phase: "ready", width: undefined, height: undefined },
+      { uploadId: "copy-v1", phase: "ready", width: 1280, height: 720 }
     ]);
   });
 
-  it("sends nothing when a kept file cannot be read back", async () => {
-    const read = vi.fn(async () => new Response("gone", { status: 404 }));
-    await expect(sentPiecesFromRecorded("c1", withFiles, read as unknown as typeof fetch)).rejects.toThrow(ATTACHMENT_NOT_READ_BACK);
-    const largeFile: MessagePiece = {piece: "file", stored_file_id: "large", media_type: "application/pdf", file_name: "large.pdf", byte_count: 20 * 1024 * 1024};
-    read.mockClear();
-    expect(await editablePiecesFromRecorded("c1", [...withFiles, largeFile], read)).toEqual({
-      pieces: [withFiles[0]],
-      needsReattachment: true
-    });
-    expect(read).toHaveBeenCalledTimes(2);
-  });
-
-  it("is not offered for a video, which travels by upload rather than with the message", () => {
-    expect(recordedContentCanBeResent(withFiles)).toBe(true);
-    expect(recordedContentCanBeResent([{ piece: "file", stored_file_id: "v", media_type: "video/mp4", file_name: "a.mp4", byte_count: 9 }])).toBe(false);
+  it("sends nothing when a kept file is gone, and Edit still brings back the others", async () => {
+    const adapter = copying(["i1"]);
+    await expect(uploadsFromRecorded("c1", withFiles, destination, adapter)).rejects.toThrow("The stored file is missing.");
+    expect(adapter.cancel).toHaveBeenCalledWith("copy-f1");
+    const edited = await editableUploadsFromRecorded("c1", withFiles, destination, copying(["i1"]));
+    expect(edited.uploads.map(upload => upload.uploadId)).toEqual(["copy-f1", "copy-v1"]);
+    expect(edited.failure).toEqual(new Error("The stored file is missing."));
   });
 
   it("is offered only for refusals that sending again can get past", () => {
@@ -97,5 +123,26 @@ describe("sending again a message that was not delivered", () => {
     const drawLocal = (message: SentMessage) => render(UserMessage, { props: { lens: "full", local: message, conversationId: "c1", ownSenderLabel: "owner", onSendAgain: () => undefined } }).body;
     expect(drawLocal(local)).not.toContain("data-conversation-held-send-again");
     expect(drawLocal({ ...local, fate: { kind: "refused", reason: "gone" } })).toContain("data-conversation-held-send-again");
+  });
+
+  it.each([
+    ["the saved choice", "queue", "queue"],
+    ["Steer when no choice was saved", undefined, "steer"]
+  ] as const)("sends again with %s", async (_name, requested_mode, expected) => {
+    const body: RefusedPromptRowBody = {
+      kind: "prompt_refused", content: [{ piece: "text", text: "Check the build." }], sender_label: "owner",
+      sender: { kind: "owner", id: "owner" }, reason: "backend_did_not_start", refusal_detail: null,
+      ...(requested_mode ? { requested_mode } : {})
+    };
+    tabStorage();
+    drawn.row = rowForBody({ key: "e7", source_sequence: 7, created_at: 1, sender_message_id: "m1" }, body);
+    const sendMessage = vi.fn(async (_body: OwnerSendBody) => ({ fate: "started" }) as unknown as DeliveredMessage);
+    const page = render(LiveConversationWithQueryClient, {
+      props: { persistenceKey: `resend-${expected}`, label: "Chief", sendMessage }
+    }).body;
+    expect(page).toContain(">Try again</button>");
+    drawn.tryAgain!();
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    expect(sendMessage.mock.calls[0]![0]).toMatchObject({ mode: expected, reconciles_sequence: 7 });
   });
 });

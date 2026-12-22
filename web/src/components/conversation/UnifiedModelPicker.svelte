@@ -17,17 +17,16 @@
   import PickerRail from "./PickerRail.svelte";
   import PickerRailRow from "./PickerRailRow.svelte";
   import UsageRings from "./UsageRings.svelte";
-  import { windowCoversModel } from "../../lib/conversation/usagePresentation";
 
   let {
     readError = null,
     onRetry,
     view,
+    triggerView = view,
     snapshots = $bindable(),
     models,
     backendEffortOptions,
     disabled = false,
-    keepOpenWhenDisabled = false,
     showUsage = false,
     tonedMark = false,
     below = false,
@@ -36,37 +35,31 @@
     label = "Model",
     attributes = {},
     onOpen,
+    onClose,
     afterChoose,
     onChooseBackend,
     onChooseModel
   }: {
-    /** Scoped transport failure; it supplies no canonical launch judgment. */
     readError?: string | null;
     onRetry?: () => Promise<void>;
     view: ModelPickerView;
+    /** What the closed control shows, when it is not what the open panel lists. */
+    triggerView?: ModelPickerView;
     snapshots: readonly BackendSnapshot[];
     models: readonly BackendModel[];
     backendEffortOptions: readonly string[];
     disabled?: boolean;
-    /** Keep an open backend catalogue visible while a persisted selection saves. */
-    keepOpenWhenDisabled?: boolean;
-    /** Which chevron the trigger draws. The composer asks for the drawn one so its rail
-     *  matches the icons beside it; the setup screens keep the typed caret they had. */
     chevron?: "typed" | "drawn" | "none";
-    /** Usage belongs only beside the run choice in the conversation composer. */
     showUsage?: boolean;
-    /** The composer draws the provider mark in its chip's text tone rather than its colours. */
     tonedMark?: boolean;
     below?: boolean;
     align?: "left" | "right";
     label?: string;
     attributes?: Record<string, string | undefined>;
     onOpen?: () => void;
+    onClose?: () => void;
     afterChoose?: () => void;
-    onChooseBackend: (
-      backend: ConversationBackendKey,
-      defaults: { model: string | null; reasoningEffort: string | null }
-    ) => void;
+    onChooseBackend: (backend: ConversationBackendKey) => void;
     onChooseModel: (model: string, reasoningEffort: string | null) => void;
   } = $props();
 
@@ -83,18 +76,14 @@
   });
   let currentEffort = $derived(displayed.reasoningEffort);
   let activeBackendKey = $derived(displayed.backendKey);
-  let activeBackendName = $derived(view.backendName);
   let effortRows = $derived(view.offersReasoning && view.models.length
     ? effortOptionsFor(models, pendingModel ?? displayed.model ?? "", backendEffortOptions)
     : []);
   let rows = $derived((showing === "models" ? view.models : effortRows) as readonly ListboxPickerItem[]);
   let chosenValue = $derived(showing === "models" ? displayed.model : currentEffort ?? "");
-  let triggerFace = $derived(view.face);
-  // The Usage page's refresh. It spins while this picker asked, or while any account it shows
-  // is being checked by a refresh started anywhere.
+  let triggerFace = $derived(triggerView.face);
   let usageChecking = $derived(showUsage && snapshots.some((snapshot) => snapshot.cached_usage?.checking === true));
   let usageBusy = $derived(refreshing || usageChecking);
-  /** An account whose refresh failed keeps its figures, and the foot names it. */
   let usageFailures = $derived(showUsage
     ? view.backends.flatMap((backend) => {
         const usage = snapshotFor(backend.key)?.cached_usage;
@@ -111,14 +100,6 @@
 
   function showsBackendUsage(key: ConversationBackendKey): boolean {
     return snapshotFor(key)?.identity?.status !== "unauthenticated";
-  }
-
-  function hasModelUsage(modelId: string): boolean {
-    const snapshot = view.backendKey === null ? null : snapshotFor(view.backendKey);
-    if (snapshot?.identity?.status === "unauthenticated") return false;
-    return snapshot?.cached_usage?.windows.some(
-      (window) => windowCoversModel(window, modelId)
-    ) ?? false;
   }
 
   function preparePanel(): void {
@@ -160,7 +141,7 @@
       feedback = "Start a new conversation to use " + view.backends.find(row => row.key === key)?.name + ".";
       return;
     }
-    if (key !== activeBackendKey) onChooseBackend(key, {model: null, reasoningEffort: null});
+    if (key !== activeBackendKey) onChooseBackend(key);
     void tick().then(() => picker.setActiveValue(displayed.model));
   }
 
@@ -177,7 +158,6 @@
     refreshing = true;
     feedback = null;
     try {
-      // The one refresh: every machine's cards and every account's figures.
       await refreshUsageAccounts();
       if (onRetry) await onRetry();
       else snapshots = await readBackends();
@@ -194,8 +174,7 @@
   selectedValue={chosenValue}
   {disabled}
   selectionDisabled={pickerBusy}
-  {keepOpenWhenDisabled}
-  label={`${label}: ${activeBackendName} ${triggerFace}`.trim()}
+  label={`${label}: ${triggerView.backendName} ${triggerFace}`.trim()}
   listLabel={showing === "models" ? "Models" : "Reasoning efforts"}
   kind="rail"
   {chevron}
@@ -212,17 +191,16 @@
     "data-conversation-picker-chosen": selected ? "true" : undefined
   })}
   onOpen={preparePanel}
+  {onClose}
   onChoose={(value) => {
     const choice = rows.find((row) => row.value === value);
     if (choice) take(choice as ModelPickerChoice);
   }}
 >
   {#snippet triggerContent(open)}
-    <!-- A face that comes after the composer drew (its page's read came later) fades in on the
-         state timing. One that is known when the composer draws shows at once. -->
-    {#if view.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, timing: "state" }}>
-    {#if view.backendMark}<BackendMark mark={view.backendMark} toned={tonedMark} />{/if}
-    {#if triggerFace}<span class="model-picker-face">{view.modelFace}{#if view.effortFace}{" "}<span class="model-picker-effort">{view.effortFace}</span>{/if}</span>{/if}
+    {#if triggerView.backendMark || triggerFace}<span class="model-picker-trigger-face" in:arrive={{ from: { opacity: 0 }, timing: "state" }}>
+    {#if triggerView.backendMark}<BackendMark mark={triggerView.backendMark} toned={tonedMark} />{/if}
+    {#if triggerFace}<span class="model-picker-face">{triggerView.modelFace}{#if triggerView.effortFace}{" "}<span class="model-picker-effort">{triggerView.effortFace}</span>{/if}</span>{/if}
     </span>{/if}
   {/snippet}
   {#snippet beforeList()}
@@ -279,25 +257,13 @@
       </div>
     </PickerRail>
   {/snippet}
-  {#snippet optionContent(choice, selected)}
+  {#snippet optionContent(choice)}
     <span class="model-picker-choice-name">{choice.name}</span>
-    {#if showUsage && showing === "models" && view.backendKey !== null && hasModelUsage(choice.value)}
-      <UsageRings
-        windows={snapshotFor(view.backendKey)?.cached_usage?.windows ?? []}
-        checking={snapshotFor(view.backendKey)?.cached_usage?.checking ?? false}
-        modelId={choice.value}
-        label={`Usage allowances for ${choice.name}`}
-        compact
-      />
-    {/if}
   {/snippet}
   {#snippet afterList()}
-    <div class="model-picker-foot">
-      {#if foot}
-        <div class="model-picker-summary" data-conversation-picker-feedback aria-live="polite">{foot}</div>
-      {/if}
-      Some backends can run tools with the machine account’s permissions without User permission.
-    </div>
+    {#if foot}
+      <div class="model-picker-foot" data-conversation-picker-feedback aria-live="polite">{foot}</div>
+    {/if}
   {/snippet}
 </ListboxPicker>
 
@@ -305,13 +271,12 @@
   :global(.picker-rail-row[data-conversation-backend]) { color: var(--text-strong); }
   .model-picker-trigger-face { display: inline-flex; align-items: center; gap: inherit; min-width: 0; }
   .model-picker-face { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-default); }
-  /* A real space between the model and its effort, so the words read and copy as two. */
   .model-picker-effort { color: var(--text-faint); }
-  .model-picker-tools { margin-top: auto; padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
+  .model-picker-tools { padding-top: var(--space-1); border-top: var(--border-hairline) solid var(--border-color); }
   .model-picker-tools svg { width: 13px; height: 13px; }
   .model-picker-choice-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .model-picker-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .model-picker-foot {
+    contain: inline-size; overflow-wrap: anywhere;
     grid-column: 1 / -1; border-top: var(--border-hairline) solid var(--border-color);
     background: var(--surface-recessed); color: var(--text-muted); font-size: var(--type-xs);
     line-height: 1.45; padding: var(--space-2) var(--space-3);

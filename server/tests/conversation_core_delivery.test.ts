@@ -13,7 +13,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { fixture } from './ticket_fixture.ts';
+import { create, fixture } from './ticket_fixture.ts';
+import { OWNER } from '../core/contracts.ts';
+import { TestClock } from '../core/clock.ts';
+import {
+  configure_conversation_start,
+  replace_saved_model,
+} from '../runtime/conversation_start.ts';
+import { send_message } from '../message_delivery/service.ts';
+import { create_manager } from '../managers/data.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
@@ -30,7 +38,6 @@ import {
 import {
   AgentMessageCompleted,
   AgentMessageDelta,
-  BackendSpawnFailed,
   TokenUsageReported,
   TurnEnded,
   ToolCallStarted,
@@ -38,9 +45,10 @@ import {
 import type { BackendChild, BackendChildFactory } from '../conversation/backends/contracts.ts';
 import { message_content_text, text_message_content } from '../conversation/message_content.ts';
 import { AgentMessageEventPayload } from '../conversation/events.ts';
-import { conversation_attention } from '../notifications/attention.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
 import { Deferred } from '../core/deferred.ts';
 import { ScriptedChild } from '../conversation/testing/scripted_child.ts';
+import { ScriptedMachine } from '../conversation/testing/scripted_machine.ts';
 import type { ScriptedBehavior } from '../conversation/testing/scripted_protocol.ts';
 import type { ConversationStoreOptions } from '../conversation/record/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
@@ -57,15 +65,101 @@ import { RememberedCodexLoginRejection } from '../drivers/codex/runtime/login.ts
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import {
   BackendStateStore,
+  bind_model_source,
   save_machine_model_list,
   write_model_enablement,
 } from '../conversation/backend_state.ts';
 import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 
+/**
+ * Risk: the tool drops a model and every agent on it stops, or goes down to an older one, or
+ * tries for ever. The core, its held line and the saved list together decide this.
+ */
+async function check_replaced_model(): Promise<void> {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const on_model_replaced = vi.fn();
+  const f = setup({ core: { on_model_replaced } });
+  const source = new TicketModelSnapshots();
+  source.models = ['south-2-2', 'south', 'southern-3', 'south-2-9'];
+  const card = await source.snapshot(parse_backend_instance_id('codex'));
+  f.database.write((tx) => {
+    save_machine_model_list(tx, HOME_MACHINE_ID, {
+      ...card,
+      available_models: card.available_models.map((m) =>
+        m.model_id === 'south' ? { ...m, resolved_model_id: 'south-2-4' } : m,
+      ),
+    });
+    write_model_enablement(tx, parse_backend_instance_id('codex'), 'south-2-9', false);
+  });
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'core',
+      // A release date and a variant do not hide the newer model.
+      model: 'south-2-3-20260101[1m]',
+      workspace_folder: '/workspace',
+    }),
+  );
+  expect(await f.send('do the work', 'first')).toBeInstanceOf(PromptDeliveryStarted);
+  expect(await f.send('and this', 'waiting')).toBeInstanceOf(PromptDeliveryQueued);
+  const refuse = async () => {
+    const child = f.children.at(-1)!;
+    await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
+    await child.flush_events();
+    await f.core.wait_until_quiescent();
+  };
+  await refuse();
+  await vi.waitFor(() => expect(f.store.read_conversation('core')?.model).toBe('south'));
+  const rows = () => f.store.read_events_after('core', 0);
+  expect(rows().map((row) => row.kind)).toEqual([
+    'prompt',
+    'turn_ended',
+    'model_changed',
+    'prompt',
+    'prompt',
+  ]);
+  expect(JSON.stringify(rows()[1]!.payload)).toContain('The agent continues with');
+  const { calls } = await f.children.at(-1)!.inspect();
+  expect(JSON.stringify(calls.filter((call) => call.command === 'write_prompt').at(-1))).toMatch(
+    /You now run on .*and this/,
+  );
+  expect(on_model_replaced).toHaveBeenCalledExactlyOnceWith('core', 'south-2-3-20260101[1m]', {
+    model: 'south',
+    reasoning_effort: null,
+  });
+  // The replacement states no version, so nobody guesses. One clear message, and no new try.
+  await refuse();
+  expect(rows()).toHaveLength(6);
+  expect(JSON.stringify(rows()[5]!.payload)).toContain('Choose another model.');
+  expect(on_model_replaced).toHaveBeenCalledOnce();
+  expect(await f.core.is_running('core')).toBe(false);
+  // An agent that is stopped at that moment does not go on, and its turn does not say so.
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'stopped',
+      model: 'south-2-3',
+      workspace_folder: '/workspace',
+    }),
+  );
+  await f.core.send('stopped', text_message_content('work'), { sender_label: 'Owner' });
+  f.core.conversations.get('stopped')!.restart_retired = true;
+  await f.children
+    .at(-1)!
+    .emit(new TurnEnded({ ending: 'failed', error_summary: 'gone', model_not_found: true }));
+  await f.children.at(-1)!.flush_events();
+  await f.core.wait_until_quiescent();
+  expect(f.store.read_events_after('stopped', 0).at(-1)!.payload).toMatchObject({
+    error_summary: 'gone',
+  });
+  expect(on_model_replaced).toHaveBeenCalledOnce();
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  vi.restoreAllMocks();
+}
+
 // Inventory #8: the provider reports news while its prompt receipt is still withheld.
 // The real scripted process and real record together prove the provider/core/store boundary.
-test('a Manager starts on the enabled Claude alias and receives role text only once', async () => {
+test('launch checks switched-off models, and a model that its tool drops gets a newer one', async () => {
+  await check_replaced_model();
   const f = setup({
     behavior: { events: [{ event: { kind: 'TurnEnded', values: { ending: 'completed' } } }] },
   });
@@ -121,6 +215,90 @@ test('a Manager starts on the enabled Claude alias and receives role text only o
   expect(JSON.stringify(prompts[0])).toContain('Role');
   expect(JSON.stringify(prompts[1])).not.toContain('Role');
   expect(f.store.read_events_after('core', 0).map((row) => row.kind)).toContain('prompt');
+
+  // Fresh homes store no preference. The normal session reply is the first place
+  // a default can be checked, and the same reply must reach the conversation record.
+  const db = f.database;
+  configure_conversation_start(db, { db_path: f.database_path, workspace_root: '/synthetic' });
+  const clock = new TestClock('2026-07-04T10:00:00Z');
+  const ticket = create(db);
+  const manager = db.write((tx) => {
+    tx.run('DELETE FROM machine_backend_snapshots');
+    tx.run(
+      "UPDATE chief_settings SET employee_launch_model='',employee_launch_reasoning_effort=NULL",
+    );
+    tx.run(
+      "UPDATE tickets SET employee_launch_model='',employee_launch_reasoning_effort=NULL WHERE id=?",
+      [ticket.id],
+    );
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','',NULL)");
+    return create_manager(tx, { title: 'Fresh', project_id: 'project_other', clock });
+  });
+  const probe = vi.fn(async () => {
+    throw new Error('unexpected launch probe');
+  });
+  bind_model_source(db, () => ({ retained: () => null, snapshot: probe }));
+  const start_child = ScriptedChild.prototype.start;
+  vi.spyOn(ScriptedChild.prototype, 'start').mockImplementation(async function (
+    this: ScriptedChild,
+    start,
+    options,
+  ) {
+    expect(start.model).toBe('');
+    await start_child.call(this, start, options);
+    Object.assign(this, { default_model_ids: ['session-default', 'alias'] });
+  });
+  for (const recipient of [
+    { kind: 'ticket', id: ticket.id },
+    { kind: 'manager', id: manager.id },
+    { kind: 'chief', id: 'chief' },
+  ] as const) {
+    const sent = await send_message(
+      f.core,
+      db,
+      clock,
+      { principal: OWNER, conversationId: null },
+      recipient,
+      'fresh opener',
+    );
+    expect(sent.fate).toBeInstanceOf(PromptDeliveryStarted);
+    await f.core.wait_until_quiescent();
+    expect(f.store.read_conversation(sent.conversation_id!)?.model).toBe('session-default');
+    const { calls } = await f.children.at(-1)!.inspect();
+    expect(calls.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
+    // A replacement becomes the saved choice of each kind of agent, but only over the old model.
+    replace_saved_model(db, sent.conversation_id!, '', { model: 'new', reasoning_effort: null }, 1);
+    replace_saved_model(
+      db,
+      sent.conversation_id!,
+      '',
+      { model: 'late', reasoning_effort: null },
+      1,
+    );
+    const [table, column] = {
+      ticket: ['tickets', 'employee_launch_model'],
+      manager: ['managers', 'manager_model'],
+      chief: ['chief_settings', 'employee_launch_model'],
+    }[recipient.kind]!;
+    const rows = db.read((sql) => sql.all<{ m: string }>(`SELECT ${column} m FROM ${table}`));
+    expect(rows).toContainEqual({ m: recipient.kind === 'ticket' ? 'late' : 'new' });
+  }
+  expect(probe).not.toHaveBeenCalled();
+  db.write((tx) => write_model_enablement(tx, parse_backend_instance_id('codex'), 'alias', false));
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'disabled-default',
+      model: '',
+      workspace_folder: '/workspace',
+    }),
+  );
+  const write = vi.spyOn(ScriptedChild.prototype, 'write_prompt');
+  expect(
+    await f.core.send('disabled-default', text_message_content('blocked'), {
+      sender_label: 'test',
+    }),
+  ).toMatchObject({ refusal_reason: 'model_resolution_failed' });
+  expect(write).not.toHaveBeenCalled();
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 
@@ -205,7 +383,9 @@ test('backend news waits for the accepted prompt receipt and each finished reply
   });
   // A recorded reply is not addressed to the owner: no unread mark, so no owner notification.
   expect(
-    f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.unread_message),
+    f.database.read(
+      (sql) => current_attention(sql, ['core']).get('core')?.signal.message_for_owner,
+    ),
   ).toBe(false);
   expect(
     (await child.inspect()).calls.filter((call) => call.command === 'write_prompt'),
@@ -432,8 +612,6 @@ test('a dequeued sender writes once and late events cannot end its turn', async 
 // or that two queued automatic messages share one permit when the core dequeues them.
 test('automatic capacity waits for exact agent activity and queued messages share a permit', async () => {
   let now = 0;
-  // A cursor-resuming driver reports a cursor on its first start, so its rebind resumes rather than
-  // looking like a lost binding.
   const f = setup({ core: { monotonic_now: () => now }, binds_session_cursor: true });
   try {
     await f.start();
@@ -482,7 +660,7 @@ test('automatic capacity waits for exact agent activity and queued messages shar
     await child.flush_events();
     expect(f.core.start_admission.snapshots()).toEqual([]);
     expect(f.database.read((sql) => sql.all('SELECT * FROM automatic_start_bindings'))).toEqual([]);
-    // A model rebind replaces the child without surrendering the new turn's permit.
+    // A model rebind gives the queued message to a fresh child.
     now = 2;
     expect(await offer('rebind')).toBe(true);
     expect(await f.send('rebind', 'rebind')).toBeInstanceOf(PromptDeliveryQueued);
@@ -492,12 +670,7 @@ test('automatic capacity waits for exact agent activity and queued messages shar
     await child.finish();
     await f.core.wait_until_quiescent();
     expect(f.children).toHaveLength(2);
-    expect(f.core.start_admission.snapshots()).toMatchObject([
-      { request: { identity: 'rebind' }, state: 'active', turn: { turn_number: 3 } },
-    ]);
-    await f.children[1].emit(new AgentMessageDelta({ text_delta: 'replacement accepted' }));
-    await f.children[1].flush_events();
-    expect(f.core.start_admission.snapshots()).toEqual([]);
+    expect((await f.children[1].inspect()).delivered_text).toEqual(['rebind']);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }
@@ -568,11 +741,7 @@ test('a failed admission save releases preparation before any provider starts', 
   }
 });
 
-// A too-old CLI is refused before the launch record, so no custody needs proving afterwards.
-test('a saved session must pass the CLI floor and continuity check before launch', async () => {
-  const custody = () =>
-    f.database.read((sql) => sql.all('SELECT state FROM conversation_child_custody'));
-  const observed: unknown[] = [];
+test('a saved session must pass its continuity check before launch', async () => {
   const start = vi.fn();
   const checking = new Deferred<void>();
   const release = new Deferred<void>();
@@ -581,43 +750,27 @@ test('a saved session must pass the CLI floor and continuity check before launch
     await release.promise;
     throw new Error('The saved account changed.');
   });
-  let compatible = false;
   const factory: BackendChildFactory = () =>
     ({
-      stop_outside_lock: false,
-      async confirm_cli_compatible() {
-        if (compatible) return;
-        observed.push(custody());
-        throw new BackendSpawnFailed('Update Codex to at least 0.148.0.');
-      },
       check_resume,
       start,
+      async write_prompt() {},
       async stop() {},
+      async detach() {},
     }) as unknown as BackendChild;
   const f = setup({
     core: {
-      backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
+      backend_registry: registry_of_factories(
+        for_every_built_in_backend(() => new ScriptedMachine().factory(factory)),
+      ),
     },
   });
   try {
     await f.start();
     const state = f.core.conversations.get('core')!;
     state.record = new ConversationRecord({ ...state.record, vendor_session_cursor: 'saved' });
-    const before = custody();
-    expect(before).not.toContainEqual({ state: 'launch_pending' });
-    expect(await f.send()).toEqual(
-      new PromptDeliveryRefused({
-        refusal_reason: PromptDeliveryRefusalReason.backend_did_not_start,
-      }),
-    );
-    expect(observed).toEqual([before]);
-    expect(custody()).toEqual(before);
-    expect(start).not.toHaveBeenCalled();
-    expect(check_resume).not.toHaveBeenCalled();
-
-    // After the CLI update, a message arrives during the check. A failed
-    // check must prevent the ordinary refusal drain from sending it.
-    compatible = true;
+    // A message arrives during the check. A failed check must prevent the
+    // ordinary refusal drain from sending it.
     const sending = f.send('retry', 'retry');
     await checking.promise;
     expect(await f.send('later', 'second')).toBeInstanceOf(PromptDeliveryQueued);
@@ -627,9 +780,9 @@ test('a saved session must pass the CLI floor and continuity check before launch
     expect(start).not.toHaveBeenCalled();
     expect(check_resume).toHaveBeenCalledOnce();
     expect(state.held_prompts.map((message) => message.sender_message_id)).toEqual(['second']);
-    expect(f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored)).toBe(
-      true,
-    );
+    expect(
+      f.database.read((sql) => current_attention(sql, ['core']).get('core')?.last_turn_failed),
+    ).toBe(true);
     expect(f.store.read_events_after('core', 0).at(-1)?.payload).toMatchObject({
       kind: 'turn_ended',
       ending: 'failed',
@@ -648,7 +801,9 @@ test('a saved session must pass the CLI floor and continuity check before launch
 async function refused_resume(factory: BackendChildFactory, sends = 1) {
   const f = setup({
     core: {
-      backend_registry: registry_of_factories(for_every_built_in_backend(() => factory)),
+      backend_registry: registry_of_factories(
+        for_every_built_in_backend(() => new ScriptedMachine().factory(factory)),
+      ),
     },
   });
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -659,12 +814,22 @@ async function refused_resume(factory: BackendChildFactory, sends = 1) {
       ...state.record,
       vendor_session_cursor: 'lost-session',
     });
+    // The home waits for the session load only for a driver that asks for it.
+    Object.assign(
+      f.core.options.backend_registry.require_live(state.record.backend_key).capabilities.sessions,
+      { requiresVerifiedResume: true },
+    );
     const fates = [];
-    for (let index = 0; index < sends; index += 1)
+    for (let index = 0; index < sends; index += 1) {
       fates.push(await f.send('one', `sender-${index}`));
+      // The failed agent retires in the background before a retry.
+      await f.core.wait_until_quiescent();
+    }
     return {
       fates,
-      errored: f.database.read((sql) => conversation_attention(sql, 'core').get('core')?.errored),
+      errored: f.database.read(
+        (sql) => current_attention(sql, ['core']).get('core')?.last_turn_failed,
+      ),
       refusals: f.store
         .read_events_after('core', 0)
         .filter((row) => row.kind === 'prompt_delivery_refused')
@@ -736,8 +901,7 @@ function failing_claude(): BackendChildFactory {
       }),
     },
   );
-  // The CLI floor check would run the synthetic executable.
-  return (values) => Object.assign(claude(values), { confirm_cli_compatible: undefined });
+  return claude;
 }
 function failing_codex(standard_error: string): BackendChildFactory {
   const client: CodexClient = {
@@ -820,8 +984,6 @@ function written_prompts(child: ScriptedChild) {
 }
 
 test('a restart plan retires the child and writes once on a fresh one', async () => {
-  // A cursor-resuming driver reports a cursor on its first start, so retiring and rebinding its child
-  // resumes rather than looking like a lost binding.
   const f = setup({ binds_session_cursor: true });
   try {
     await f.start();
@@ -879,7 +1041,13 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     await child.finish();
     await f.core.wait_until_quiescent();
     stub_selection_plan(f, { type: 'reject', reason: 'This session cannot switch models.' });
-    expect(await f.send('two', 'two')).toEqual(
+    expect(
+      await f.core.send('core', text_message_content('two'), {
+        sender_label: 'Owner',
+        sender_message_id: 'two',
+        mode: 'steer',
+      }),
+    ).toEqual(
       new PromptDeliveryRefused({
         refusal_reason: PromptDeliveryRefusalReason.backend_rejected_prompt,
       }),
@@ -892,6 +1060,9 @@ test('a rejected selection refuses the prompt, records why, and logs nothing', a
     ).toMatchObject([
       {
         sender_message_id: 'two',
+        // It started a turn, so it was not delivered as a steer. The sender's choice stays.
+        mode: 'queue',
+        requested_mode: 'steer',
         refusal_reason: 'backend_rejected_prompt',
         refusal_detail: 'This session cannot switch models.',
       },

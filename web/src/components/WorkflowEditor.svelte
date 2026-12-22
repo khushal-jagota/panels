@@ -23,7 +23,7 @@
     let number = next.stages.length;
     while (next.stages.some(stage => stage.id === `needs_step_${number}`) || next.fields.some(field => field.id === `step_${number}`)) number += 1;
     const result = `step_${number}`;
-    const index = next.stages.findIndex(stage => stage.gating_field === 'consequences' || stage.is_terminal);
+    const index = next.stages.findIndex(stage => stage.is_terminal);
     next.stages.splice(index < 0 ? next.stages.length : index, 0, {
       id: `needs_${result}`, label: 'New stage', gating_field: result,
       is_terminal: false, ownership_mode: 'worker', instructions: ''
@@ -57,14 +57,20 @@
         <div class="workflow-stage-head">
           <span class="workflow-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
           <label class="workflow-stage-name">Stage name<input value={stage.label} oninput={event => updateStage(index, { label: event.currentTarget.value })} {disabled} required /></label>
-          {#if !stage.is_terminal}
+          {#if stage.ownership_mode === 'command'}
+            <span class="workflow-finish" data-workflow-command>Command</span>
+          {:else if !stage.is_terminal}
             <label class="workflow-stage-owner">Stage ownership<select value={stage.ownership_mode ?? 'worker'} onchange={event => updateStage(index, { ownership_mode: event.currentTarget.value as StageOwnershipMode })} {disabled}><option value="worker">Staff owned</option><option value="user">Paired</option></select></label>
           {:else}<span class="workflow-finish">Complete</span>{/if}
         </div>
         {#if !stage.is_terminal}
           <div class="workflow-stage-body">
             <label>Result<input value={value.fields.find(field => field.id === stage.gating_field)?.label ?? ''} oninput={event => resultName(index, event.currentTarget.value)} {disabled} required placeholder="What this stage produces" /></label>
+            {#if stage.command}
+              <div class="workflow-command">Panels runs this in the worktree, with a limit of {stage.command.time_limit_seconds} seconds{stage.command.safe_to_rerun ? '. Safe to rerun' : ''}.<pre>{stage.command.text}</pre>{#if stage.command.secret_names.length}Keys it can read: {stage.command.secret_names.join(', ')}.{/if}</div>
+            {/if}
             <label>Instructions<textarea value={stage.instructions ?? ''} oninput={event => updateStage(index, { instructions: event.currentTarget.value })} {disabled} rows="3" placeholder="What must this stage produce?"></textarea></label>
+            <label>Review questions<textarea value={stage.review_questions?.join('\n') ?? ''} oninput={event => updateStage(index, { review_questions: event.currentTarget.value.split('\n') })} {disabled} rows="2" placeholder="One question per line"></textarea></label>
             {#if stage.id !== 'needs_brief'}
               <div class="workflow-stage-actions">
                 <button type="button" disabled={disabled || index === 0 || value.stages[index - 1]?.id === 'needs_brief'} onclick={() => move(index, -1)} aria-label={`Move ${stage.label} up`}>↑ Move up</button>
@@ -102,5 +108,7 @@
   .terminal .workflow-stage-head { padding-block: var(--space-3); }
   .terminal input { background: transparent; border-color: transparent; }
   .workflow-finish { font-size: var(--type-xs); color: var(--text-faint); }
+  .workflow-command { font-size: var(--type-xs); color: var(--text-muted); }
+  .workflow-command pre { margin: var(--space-1) 0 0; white-space: pre-wrap; font-family: var(--font-mono); color: var(--text-default); }
   @media (max-width: 500px) { .workflow-stage-head { flex-wrap: wrap; } .workflow-stage-owner { margin-left: calc(var(--space-3) + 2ch); width: calc(100% - var(--space-3) - 2ch); } }
 </style>

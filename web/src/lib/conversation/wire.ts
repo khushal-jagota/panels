@@ -6,7 +6,7 @@ export type { BackendScopeRequest, TicketBackendScope, DraftBackendScope } from 
 
 import { mutationHeaders } from "../releaseMonitor";
 import { RequestLimitError } from "../requestLimit/limit";
-import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
+import { BACKEND_READ_LIMIT_MS, BACKEND_SIGN_IN_LIMIT_MS, BACKEND_UPDATE_LIMIT_MS, QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 import { subscribeLive } from "../liveSocket";
 import { DiagnosticExpiredError, isDiagnosticExpiry } from './diagnosticExpiry';
 import type { CredentialRequestRowBody } from "./view/contracts";
@@ -467,6 +467,7 @@ export type BackendUpdateAdvisory = {
 };
 
 export type BackendSnapshot = {
+  pending_update?: BackendUpdateResult;
   machine_agent_name?: string | null;
   backend_key: ConversationBackendKey;
   installed: boolean;
@@ -489,12 +490,21 @@ export type BackendSnapshot = {
   refresh_failure?: BackendCardRefreshFailure | null;
   /** Panels can sign this backend in. The server always sends it. */
   can_sign_in?: boolean;
+  /** The machine has no such agent, and Regular Staff can install it there. */
+  can_install?: boolean;
+  /** What to do before this machine can install the agent. */
+  install_note?: string;
+  /** Why the last install on this machine failed. Null: none did. Absent: this read did not ask the
+   *  machine. It forgets the reason when it restarts. */
+  install_failure?: string | null;
   /** This backend reports allowance usage. The server always sends it. */
   reports_allowance_usage?: boolean;
 };
 
 export type BackendUpdateResult = {
-  outcome: "succeeded" | "unchanged" | "failed";
+  outcome: "succeeded" | "unchanged" | "failed" | "queued" | "cancelled";
+  update_id?: string;
+  workers?: number;
   detail: string;
   output_tail: string;
 };
@@ -687,7 +697,8 @@ async function request<T>(path: string, init?: RequestInit, limitMs?: number): P
   throw new ConversationWireError(detailSentence(raw, response.status), response.status);
 }
 
-function detailSentence(raw: string, status: number): string {
+/** The sentence a refusal carries, in either error shape, or null when it has none. */
+export function refusalSentence(raw: string): string | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && "detail" in parsed) {
@@ -702,9 +713,12 @@ function detailSentence(raw: string, status: number): string {
       if (typeof message === "string" && message !== "") return message;
     }
   } catch {
-    // Not JSON. The status is all the server said.
+    // Not JSON.
   }
-  return `The server answered ${status}.`;
+  return null;
+}
+function detailSentence(raw: string, status: number): string {
+  return refusalSentence(raw) ?? `The server answered ${status}.`;
 }
 
 function postJson(body: unknown): RequestInit {
@@ -786,13 +800,6 @@ export async function readToolCallDetail(
 export async function interruptConversation(conversationId: string): Promise<void> {
   await request<Record<string, never>>(
     `/conversations/${encodeURIComponent(conversationId)}/interrupt`,
-    { method: "POST" }
-  );
-}
-
-export async function killConversation(conversationId: string): Promise<void> {
-  await request<Record<string, never>>(
-    `/conversations/${encodeURIComponent(conversationId)}/kill`,
     { method: "POST" }
   );
 }
@@ -899,6 +906,23 @@ export function updateBackend(
   }, BACKEND_UPDATE_LIMIT_MS);
 }
 
+/** Installs the agent for the machine's account, or says how the install with this number goes. */
+export function installBackend(
+  backendKey: ConversationBackendKey, machineId: string, installId: string
+): Promise<BackendUpdateResult> {
+  return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/install`, machineId),
+    postJson({ install_id: installId }), QUEUED_BACKEND_UPDATE_LIMIT_MS);
+}
+
+export function queuedBackendUpdate(
+  backendKey: ConversationBackendKey, machineId: string, updateId: string, cancel = false
+): Promise<BackendUpdateResult> {
+  const path = `/backends/${encodeURIComponent(backendKey)}/update/${encodeURIComponent(updateId)}`;
+  return request<BackendUpdateResult>(backendMachinePath(path, machineId), {
+    method: cancel ? "DELETE" : "GET"
+  }, QUEUED_BACKEND_UPDATE_LIMIT_MS);
+}
+
 export type BackendSignInState =
   | "pending"
   | "awaiting_return_url"
@@ -916,6 +940,8 @@ export type BackendSignIn = {
   deadline_at: string;
   detail: string | null;
   account_label: string | null;
+  /** While awaiting_return_url: what the person pastes back. Absent from an older machine: an address. */
+  paste?: "code" | "address" | null;
 };
 
 export function startBackendSignIn(
@@ -937,6 +963,7 @@ export function readBackendSignIn(
   );
 }
 
+/** `keepalive` lets the cancel go out while its page closes. */
 export function cancelBackendSignIn(
   backendKey: ConversationBackendKey,
   sessionId: string,
@@ -944,7 +971,7 @@ export function cancelBackendSignIn(
 ): Promise<{ sign_in: BackendSignIn }> {
   return request<{ sign_in: BackendSignIn }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}`, machineId),
-    { method: "DELETE" }
+    { method: "DELETE", keepalive: true }
   );
 }
 
@@ -959,6 +986,14 @@ export function submitBackendSignInReturnUrl(
   return request<{ sign_in: BackendSignIn }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in/${encodeURIComponent(sessionId)}/return-url`, machineId),
     postJson({ return_url: returnUrl }), BACKEND_SIGN_IN_LIMIT_MS
+  );
+}
+
+/** Sign the backend out on one machine. */
+export function signOutBackend(backendKey: ConversationBackendKey, machineId?: string): Promise<{ sign_in: null }> {
+  return request<{ sign_in: null }>(
+    backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
+    { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
   );
 }
 

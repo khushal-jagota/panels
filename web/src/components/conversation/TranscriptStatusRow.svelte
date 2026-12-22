@@ -10,9 +10,11 @@
    *
    *  A message that was not delivered says so inside its bubble (UserMessage), not here. */
   import { untrack, type Snippet } from "svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { TranscriptStatus } from "../../lib/conversation/transcript";
   import { statusReason } from "../../lib/conversation/transcript";
   import { openComposerModelPicker } from "../../lib/conversation/modelPicker";
+  import { requestSignIn } from "../../lib/conversation/signInRequest";
   import SystemLine from "./SystemLine.svelte";
   import BackendWords from "./BackendWords.svelte";
   import DetailsChevron from "./DetailsChevron.svelte";
@@ -36,7 +38,7 @@
   const detailsId = `c2-status-details-${uid}`;
 
   let turnFailed = $derived(align === "start" && status.tone === "error");
-  let hasActions = $derived(messageActions !== undefined || status.action === "choose-model" || status.detail !== null);
+  let hasActions = $derived(messageActions !== undefined || status.action != null || status.detail !== null);
   let mark = $derived(align === "end" ? null : status.tone === "error" ? "failure" as const : status.tone === "stopped" ? "stop" as const : null);
   // Drawn from the first open on, so closing has something to fold away.
   let detailsDrawn = $state(untrack(() => detailsOpen));
@@ -46,7 +48,7 @@
     try {
       await navigator.clipboard.writeText(status.detail ?? "");
       copied = true;
-      setTimeout(() => (copied = false), 1_600);
+      setTimeout(() => (copied = false), COPIED_MARK_MS);
     } catch {
       copied = false;
     }
@@ -57,6 +59,8 @@
   {#if messageActions}{@render messageActions()}{/if}
   {#if status.action === "choose-model"}
     <button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button>
+  {:else if status.action === "sign-in"}
+    <button type="button" data-conversation-status-sign-in onclick={() => requestSignIn(root)}>Sign in</button>
   {/if}
   {#if status.detail}
     <button type="button" aria-expanded={detailsOpen} aria-controls={detailsId} data-conversation-status-details onclick={() => (detailsOpen = !detailsOpen)}>
@@ -93,6 +97,8 @@
     <div class="c2-failed-next"><button type="button" data-conversation-status-choose-model onclick={() => openComposerModelPicker(root)}>Choose another model</button></div>
   {:else if status.action === "new-conversation"}
     <p class="c2-failed-next" data-conversation-status-new-conversation>{status.next}</p>
+  {:else if status.action === "sign-in"}
+    <div class="c2-failed-next"><button type="button" data-conversation-status-sign-in onclick={() => requestSignIn(root)}>Sign in</button></div>
   {/if}
 </div>
 {:else}
@@ -188,7 +194,7 @@
     visibility: hidden;
     transition: opacity var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .c2-failed-copy:hover { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .c2-failed-copy:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .c2-failed-copy:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .c2-failed.is-open > .c2-failed-copy { opacity: 1; visibility: visible; }
   @media (pointer: coarse) { .c2-failed-copy { width: 32px; height: 32px; top: 0; right: 0; } }
@@ -200,14 +206,14 @@
     padding: 0 var(--cv-s2);
     border: 0;
     border-radius: var(--cv-r-md);
-    background: none;
+    background: var(--cv-control);
     color: var(--cv-system-action-ink);
     font-family: var(--cv-font);
     font-size: var(--cv-type-meta);
     font-weight: var(--cv-weight-label);
     cursor: pointer;
   }
-  .c2-failed-next button:hover { background: rgb(var(--lift-rgb) / 8%); color: var(--cv-hover-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .c2-failed-next button:hover { background: var(--cv-control-hover, var(--cv-control)); color: var(--cv-hover-ink); } }
   .c2-failed-next button:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     .c2-failed, .c2-failed-line, .c2-failed-details, .c2-failed.is-open > .c2-failed-details, .c2-failed-copy { transition: none; }

@@ -1,4 +1,3 @@
-/** This wrapper and its provider share launchd's process group. */
 import { constants } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
@@ -38,9 +37,8 @@ async function main(): Promise<void> {
     const record = await records.read(record_path);
     if (!record.launchd || record.launch_revoked || record.state === 'complete')
       throw new Error('Mac Worker launch authorization was revoked');
-    // Pass the authenticated socket descriptors straight to the provider. The
-    // wrapper must not buffer provider output or read its input. This preserves
-    // kernel backpressure and lets the proxy drain bytes after the job exits.
+    // Pass the authenticated socket descriptors straight to the provider without buffering or
+    // reading them, which preserves kernel backpressure.
     const child = with_worker_file_mask(() =>
       children.spawn(executable, args, {
         stdio: [input!, output!, error!],
@@ -54,9 +52,8 @@ async function main(): Promise<void> {
       children.seal();
       input!.destroy();
       const exit_code = code ?? (signal ? 128 + (constants.signals[signal] ?? 1) : 1);
-      // Shut down the shared socket write sides after the provider exits. This
-      // delivers queued bytes before EOF even when a descendant retains a dup.
-      // Closing just this wrapper's descriptors cannot end those inherited pipes.
+      // End the shared socket write sides after the provider exits, since closing only this
+      // wrapper's descriptors cannot end inherited pipes.
       void Promise.all(
         [output!, error!].map((socket) => new Promise<void>((resolve) => socket.end(resolve))),
       ).then(() => {

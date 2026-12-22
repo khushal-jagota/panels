@@ -16,8 +16,6 @@ import {
   MessageFileMissing,
 } from '../conversation/record/message_files.ts';
 
-// SQL and codec proofs cannot establish byte retention, Python-compatible retry IDs,
-// sidecar reads, or replacement without truncation of an already-open attachment.
 test('a kept attachment survives retry and atomic replacement with its media type', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'panels-message-file-'));
   const files = new ConversationMessageFiles(join(directory, 'record.db'));
@@ -25,7 +23,6 @@ test('a kept attachment survives retry and atomic replacement with its media typ
   const options = { media_type: 'text/plain', sender_message_id: 'sender-雪-😀', piece_index: 2 };
   try {
     const kept = await files.keep('conversation', contents, options);
-    // Independently calculated with Python's json.dumps and hashlib.sha256.
     expect(kept.stored_file_id).toBe(
       'f_f09008bf40cd0f53f02a4d3fa7985907a59341aebbbe8421f7069b10f4a0e8ae',
     );

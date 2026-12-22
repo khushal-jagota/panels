@@ -187,10 +187,7 @@ const bindings: MachineHostBindings = {
       factory: (resolved) => {
         if (real_child_conversations.has(resolved.conversation_id)) {
           return (values) => {
-            // Every built-in driver reports its session identifier on a fresh start.
-            const child = new ScriptedChild(values.event_sink, undefined, {
-              binds_session_cursor: true,
-            });
+            const child = new ScriptedChild(values.event_sink, { binds_session_cursor: true });
             const entry: {
               child: ScriptedChild;
               dead: boolean;
@@ -283,7 +280,6 @@ const bindings: MachineHostBindings = {
               });
           };
           return {
-            stop_outside_lock: false,
             withdraw_delivery: unsupported,
             detach: unsupported,
             async start(resolved, start_options) {

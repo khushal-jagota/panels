@@ -99,6 +99,7 @@ struct AvatarEditorSheet: View {
             .padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 4)
         }
         .background(PanelsTheme.Web.raised)
+        .modifier(ServerConnectionBannerInset())
         .presentationDragIndicator(.visible)
         .presentationBackground(PanelsTheme.Web.raised)
         .interactiveDismissDisabled(action.busy)

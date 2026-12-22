@@ -1,10 +1,4 @@
-/**
- * What the iPhone app receives, from the server's own code: one event of every conversation
- * event kind goes through the real projection, and every page and status the phone can read
- * of it is written out. The phone test decodes this file, so a server shape that the phone
- * cannot read fails there. `phone_wire_corpus.test.ts` fails when this file is out of date,
- * and `tools/write_phone_wire_fixture.ts` writes it again.
- */
+import { current_attention } from '../../publication/attention.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import type { Database } from '../../../core/database/index.ts';
 import { ConversationAccess, ResolvedConversationStart } from '../../contracts.ts';
@@ -300,7 +294,6 @@ const EVENTS: [ConversationEventKind, object][] = [
   ],
   ['prompt', prompt('Fourth, still running')],
   ['agent_message', { content: text('Working on it') }],
-  // A Worker step opener: the owner's send-back with a picture, the Chief's approval, the brief.
   [
     'prompt',
     {
@@ -353,7 +346,7 @@ const no_live_output: ViewStatusLiveOutput = {
   progress: () => null,
 } as unknown as ViewStatusLiveOutput;
 
-/** Every document of the corpus, keyed by what it is. The database must be empty and private. */
+/** The database must be empty and private. */
 export function phone_wire_corpus(database: Database): Record<string, unknown> {
   const conversation_id = 'corpus';
   new ConversationStorePrimitives(database, { integer_now: () => 100 }).create_conversation(
@@ -400,13 +393,11 @@ export function phone_wire_corpus(database: Database): Record<string, unknown> {
         corpus[`status:${lens}:running=${running}`] = wire(
           read_status(sql, conversation_id, lens, no_live_output, {
             running,
-            permission_ids: ['ask1'],
-            input_ids: ['ui1'],
+            attention: current_attention(sql, [conversation_id]).get(conversation_id),
           }),
         );
     }
   });
-  // A held prompt carries its words in the shape the configuration route writes.
   corpus['held_prompts'] = [text('Plain words'), [...text('Words and a file'), file]].map(
     (content, index) => ({
       held_prompt_id: `held-${index}`,

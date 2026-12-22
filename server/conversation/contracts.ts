@@ -7,7 +7,6 @@ import type { StepDecision } from './events.ts';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import type { Principal } from '../core/contracts.ts';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../drivers/built_in_manifests.ts';
@@ -119,8 +118,8 @@ export class ConversationStartRequest {
   readonly workspace_folder: string | null;
   readonly access: ConversationAccess | null;
   readonly workspace_path_policy: WorkspacePathPolicy;
-  /** The machine that runs this conversation, fixed at its start like the backend. */
-  readonly machine_id: string;
+  /** The machine that runs this conversation, fixed at its start. Null means the home then. */
+  readonly machine_id: string | null;
   constructor(values: {
     conversation_id: string;
     model: string;
@@ -130,10 +129,10 @@ export class ConversationStartRequest {
     workspace_folder?: string | null;
     access?: ConversationAccess | null;
     workspace_path_policy?: WorkspacePathPolicy;
-    machine_id?: string;
+    machine_id?: string | null;
   }) {
     this.conversation_id = values.conversation_id;
-    this.machine_id = values.machine_id ?? HOME_MACHINE_ID;
+    this.machine_id = values.machine_id ?? null;
     this.model = values.model;
     this.backend_key = values.backend_key === undefined ? null : values.backend_key;
     this.reasoning_effort = values.reasoning_effort === undefined ? null : values.reasoning_effort;
@@ -413,7 +412,12 @@ export interface ConversationSystem {
     content: MessageContent,
     options: RecordMessageToAgentOptions,
   ): Promise<void>;
-  interrupt(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
+  /** End the running turn. With `turn_number`, end it only while that turn is the one running. */
+  interrupt(
+    conversation_id: string,
+    origin?: CancellationOrigin,
+    turn_number?: number,
+  ): Promise<void>;
   held_prompts(conversation_id: string): Promise<readonly HeldPrompt[]>;
 
   sender_message_ids_awaiting_outcome(conversation_id: string): Promise<ReadonlySet<string>>;
@@ -438,8 +442,18 @@ export interface ConversationSystem {
     finish: (check_cleanup: ((sql: TransactionSql) => void) | null) => Promise<void>,
     origin?: CancellationOrigin,
   ): Promise<void>;
+  /**
+   * End the agent's process at once, without a wait for its turn to end. True means that the
+   * process is gone. The answer can take as long as the machine is away, so the caller decides
+   * how long it waits. Messages that wait stay, and the caller keeps new work out.
+   */
+  force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean>;
+  /**
+   * The delete or the archive is saved. Discard the messages that wait, before any other work of
+   * this conversation. After a delete it also takes nothing more.
+   */
+  close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
-  /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
   /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
   settle_permission_asks_for_dangerous_mode?(): Promise<void>;
@@ -450,10 +464,21 @@ export interface ConversationSignal {
   working: boolean;
   message_for_owner: boolean;
 }
+/** One question that waits for the User's answer, named by the event that asked it. */
+export interface OpenQuestion {
+  readonly kind: 'permission' | 'user_input';
+  readonly request_id: string;
+  readonly sequence: number;
+  readonly asked_at: number;
+}
+/** What a conversation needs from the User. The coordinator decides it and publishes it once. */
 export interface ConversationAttention {
   readonly activity: ConversationActivity;
   readonly signal: ConversationSignal;
   readonly awaiting_answer: boolean;
+  /** Oldest first. A key request is not one of them, because it outlives the turn. */
+  readonly open_questions: readonly OpenQuestion[];
+  /** Work that started again clears it, also when the agent started that work itself. */
   readonly last_turn_failed: boolean;
 }
 export class ConversationSignalPublicationV1 {

@@ -1,5 +1,4 @@
 import { ClaudeUsageAdapter } from './runtime/allowance_usage.ts';
-/** Claude on an executor machine: its Agent SDK launch and its model list probe. */
 import { conversation_settings } from '../core/environment.ts';
 import { claude_manifest } from './manifest.ts';
 import type { ExecutorDriver } from '../core/executor.ts';
@@ -48,11 +47,11 @@ export const claude_executor: ExecutorDriver = {
         now: () => new Date(),
       }),
       status: create_claude_status({
-        catalog: (executable) =>
+        catalog: (executable, card_signal) =>
           custody.probe(async (signal) => {
             try {
               return await probe_claude_model_catalog(executable, host.one_shot_children, {
-                signal,
+                signal: card_signal ? AbortSignal.any([signal, card_signal]) : signal,
                 stop_options: () => custody.stop_options(),
                 environment: host.environment,
               });

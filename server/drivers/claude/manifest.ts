@@ -73,15 +73,40 @@ export const claude_manifest: DriverManifest = {
       },
     ],
   },
+  account_install: { kind: 'npm', package: '@anthropic-ai/claude-code', runs_own_script: true },
+  read_only_prompt_arguments: [
+    '--print',
+    // Restricted mode ignores settings files, so no hook from the checkout runs. Only tools that
+    // read exist in the session, no MCP server loads, and nothing may ask for more.
+    '--restricted',
+    '--tools',
+    'Read,Grep,Glob',
+    '--permission-mode',
+    'dontAsk',
+    '--strict-mcp-config',
+    '--no-session-persistence',
+    '--disable-slash-commands',
+    '--output-format',
+    'text',
+  ],
   status_recipe: {
     executable_name: 'claude',
     missing_binary_diagnosis: '`claude` is not installed or not on PATH.',
     identity_arguments: ['auth', 'status', '--json'],
     login_command: 'claude auth login',
     registry_package_name: '@anthropic-ai/claude-code',
-    native_path_marker: null,
-    native_update_command: null,
-    manual_only_detail:
-      "Regular Staff only updates `claude` from this machine's user-local npm prefix; update this installation on the machine itself.",
+    homebrew_packages: ['claude-code', 'claude-code@latest'],
+    native_path_marker: '/.local/share/claude/versions/',
+    native_update_command: ['claude', 'update'],
+    native_update_beside_active_files: true,
+    manual_only_detail: 'Update this copy of Claude Code with its installer on this machine.',
   },
+  // `auth login` prints a short claude.ai link and reads the code Anthropic's page shows.
+  sign_in: {
+    kind: 'command',
+    arguments: ['auth', 'login'],
+    link: /https:\/\/claude\.ai\/oauth\/authorize\?\S+/,
+    paste: { kind: 'code' },
+  },
+  sign_out: { kind: 'command', arguments: ['auth', 'logout'] },
 };

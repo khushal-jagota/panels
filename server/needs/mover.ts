@@ -8,15 +8,17 @@ import type { CancellationOrigin } from '../conversation/cancellations.ts';
  * ledger settles what it sent in the ledger's own write.
  *
  * Steps: each open step opener whose Ticket is ready starts, one per Ticket at a time, taking
- * machines in turn. A step never waits behind a running turn: the turn's end wakes the mover.
- * A change that stops a live turn leaves a `stopping` step need: the mover interrupts that turn,
- * and the next opener waits until it has stopped.
+ * machines in turn. A step whose opener did not arrive waits as a notice does. A step never
+ * waits behind a running turn: the turn's end wakes the mover. A change that stops a live turn
+ * leaves a `stopping` step need: the mover interrupts that turn, and the next opener waits until
+ * it has stopped.
  *
  * Memory notices: each open memory notice steers into its Ticket's conversation, as that Ticket's
  * one task at a time.
  *
- * Notices: every open notice for one recipient goes in one message, under one submission id. An
- * offline destination waits for the retry delay so other recipients get the next pass.
+ * Notices: every open notice for one recipient goes in one message, under one submission id. A
+ * recipient that a message cannot reach waits, longer each time, and holds up nobody else. Its
+ * wait ends early when what the next try depends on changes.
  */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
@@ -27,6 +29,7 @@ import {
   PromptDeliverySuppressed,
   PromptDeliveryUncertain,
 } from '../conversation/contracts.ts';
+import { AUTOMATIC_START_INTERVAL_SECONDS } from '../conversation/start_admission/config.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { conversation_machine_id } from '../machines/conversation_machine.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
@@ -39,6 +42,7 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { read_manager } from '../managers/data.ts';
 import { manager_lifecycle_lock } from '../managers/service.ts';
+import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { automatic_ticket_admitted } from '../runtime/automatic_work.ts';
 import * as tickets_data from '../tickets/data/index.ts';
@@ -48,6 +52,12 @@ import {
   tell_a_worker_it_lost_its_memory,
   type WorkerStepStartOptions,
 } from '../runtime/worker_step_start.ts';
+import {
+  is_command_stage,
+  start_ready_command_step,
+  type CommandRunTransport,
+} from '../runtime/command_step_start.ts';
+import { unowned_command_runs } from '../command_runs/home.ts';
 import { NOTICE_SUBMISSION_PREFIX, type NoticeRecipient } from './contracts.ts';
 import * as needs from './data.ts';
 
@@ -65,7 +75,12 @@ export interface MoverOptions {
     workspace_root: string | null;
   };
   /** Worker steps, when this mover starts them. Without it the mover sends notices only. */
-  steps?: Omit<WorkerStepStartOptions, 'signal' | 'automatic_tickets_created_after'> | null;
+  steps?:
+    | (Omit<WorkerStepStartOptions, 'signal' | 'automatic_tickets_created_after'> & {
+        /** Carries command stages to their machines. Without it a command stage never starts. */
+        command_runs?: CommandRunTransport | null;
+      })
+    | null;
   /** True holds every pass back, as an update in progress does. */
   before_poll?: () => boolean;
 }
@@ -99,23 +114,35 @@ interface NoticeRoute {
   readonly send: (current: string | null) => Promise<conversation_start.DeliveredMessage>;
 }
 
-/**
- * Send one notice submission. Fates that delivery settles in its ledger reach the needs from
- * there. The mover settles only what never reached the ledger: a refused start, and a recipient
- * that is gone or cannot be resolved.
- */
+type NoticeOutcome = 'sent' | 'not_sent' | 'no_start_place';
+
+/** Send one notice submission. A failure at any place returns its notices to wait. */
 async function deliver_notices(
   submission: needs.NoticeSubmission,
   options: MoverOptions & { signal: AbortSignal },
-): Promise<boolean> {
+): Promise<NoticeOutcome> {
+  try {
+    return await send_submission(submission, options);
+  } catch (error) {
+    if (!options.signal.aborted && !(error instanceof ConversationStartAborted))
+      owned_database(options.database, options.assert_database_owned).write((tx) =>
+        needs.submission_failed(tx, submission.submission_id, options.clock.nowUnix()),
+      );
+    throw error;
+  }
+}
+
+/**
+ * Fates that delivery settles in its ledger reach the needs from there. The mover settles only
+ * what never reached the ledger: a refused start, and a recipient that is gone.
+ */
+async function send_submission(
+  submission: needs.NoticeSubmission,
+  options: MoverOptions & { signal: AbortSignal },
+): Promise<NoticeOutcome> {
   const { conversation_system, clock, signal } = options;
   const database = owned_database(options.database, options.assert_database_owned);
   const now = () => clock.nowUnix();
-  const give_back = (retry_after = false) =>
-    database.write(
-      (tx) => needs.return_submission(tx, submission.submission_id, now(), { retry_after }),
-      { changeSignal: 'silent' },
-    );
   const check = () => {
     if (signal.aborted) throw new ConversationStartAborted();
     options.assert_database_owned();
@@ -162,6 +189,13 @@ async function deliver_notices(
       let resolved: ReturnType<typeof conversation_start.agent_resolve>;
       if (recipient.kind === 'manager') {
         const item = database.read((sql) => read_manager(sql, recipient.id).item);
+        // An archived Manager hears nothing. Its notices finish, as for one that is gone.
+        if (item.archived_at !== null) {
+          database.write((tx) =>
+            needs.settle_submission(tx, submission.submission_id, 'delivered', now()),
+          );
+          return 'not_sent';
+        }
         agent_key = item.manager_agent_key;
         resolved = conversation_start.manager_resolve(database, item);
       } else {
@@ -196,14 +230,13 @@ async function deliver_notices(
       database.write((tx) =>
         needs.settle_submission(tx, submission.submission_id, 'delivered', now()),
       );
-      return false;
+      return 'not_sent';
     }
     // Saved settings name a backend this build lacks. The notices wait for a new choice.
     if (error instanceof PlannerError && error.message === 'unknown agent backend') {
-      give_back(true);
-      return false;
+      database.write((tx) => needs.submission_failed(tx, submission.submission_id, now()));
+      return 'not_sent';
     }
-    give_back();
     throw error;
   }
   const starts = conversation_system.start_admission;
@@ -213,6 +246,14 @@ async function deliver_notices(
     () =>
       conversation_start.conversation_link_lock(route.lock).run(async () => {
         check();
+        // A recipient that is about to stop refuses every message. Its notices wait: it can stay.
+        if (database.read((sql) => recipient_lifecycle(sql, recipient).retiring)) {
+          database.write(
+            (tx) => needs.return_submission(tx, submission.submission_id, now(), { wait: 'short' }),
+            { changeSignal: 'silent' },
+          );
+          return 'not_sent';
+        }
         const current = route.current();
         if (starts !== undefined) {
           const destination =
@@ -233,22 +274,22 @@ async function deliver_notices(
           check();
           if (running) starts.register_queued(request);
           else if (!starts.try_start(request)) {
-            give_back(!starts.is_reachable(destination));
-            return false;
+            const offline = !starts.is_reachable(destination);
+            database.write(
+              (tx) =>
+                needs.return_submission(
+                  tx,
+                  submission.submission_id,
+                  now(),
+                  offline ? { wait: 'short' } : {},
+                ),
+              { changeSignal: 'silent' },
+            );
+            return offline ? 'not_sent' : 'no_start_place';
           }
           admitted_start = true;
         }
-        let delivered: conversation_start.DeliveredMessage;
-        try {
-          delivered = await route.send(current);
-        } catch (error) {
-          if (signal.aborted || error instanceof ConversationStartAborted) throw error;
-          // The notices may have arrived. They are not sent again.
-          database.write((tx) =>
-            needs.settle_submission(tx, submission.submission_id, 'uncertain', now()),
-          );
-          throw error;
-        }
+        const delivered = await route.send(current);
         check();
         offered = true;
         const fate = delivered.fate;
@@ -261,15 +302,15 @@ async function deliver_notices(
           database.write((tx) =>
             needs.settle_submission(tx, submission.submission_id, 'refused', now()),
           );
-          return false;
+          return 'not_sent';
         }
         if (fate instanceof PromptDeliveryUncertain) {
           database.write((tx) =>
             needs.settle_submission(tx, submission.submission_id, 'uncertain', now()),
           );
-          return false;
+          return 'not_sent';
         }
-        return true;
+        return 'sent';
       }, signal),
     signal,
   ).finally(() => {
@@ -280,6 +321,7 @@ async function deliver_notices(
 export class Mover {
   private readonly options: MoverOptions;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private timer_due = 0;
   private started = false;
   private stopped = false;
   private pass: Promise<string[]> | undefined;
@@ -287,8 +329,14 @@ export class Mover {
   private interval = 0;
   /** Deliveries in progress, by recipient. One recipient takes one message at a time. */
   private readonly in_flight = new Map<string, Promise<unknown>>();
+  /** Stops already sent to a command run, by attempt. A home restart sends them again. */
+  private readonly command_stops_sent = new Set<string>();
   /** The machine the last step started on, so the next pass starts on another one first. */
   private last_destination: string | null = null;
+  /** What the next try of each waiting recipient depends on, as the last pass read it. */
+  private waiting = new Map<string, string>();
+  /** The last error logged for each recipient. The same one is not logged again until a send. */
+  private readonly logged_errors = new Map<string, string>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly actual = new Set<Promise<void>>();
   /** Step and notice sends in progress. */
@@ -299,7 +347,7 @@ export class Mover {
   constructor(options: MoverOptions) {
     this.options = options;
     // Notices that a stopped process took and never handed to delivery are open again.
-    options.database.write((tx) => needs.release_unsent_submissions(tx, options.clock.nowUnix()), {
+    options.database.write((tx) => needs.release_unsent_submissions(tx), {
       changeSignal: 'silent',
     });
   }
@@ -327,9 +375,11 @@ export class Mover {
   }
   private async poll_admitted(): Promise<string[]> {
     if (this.stopped) return [];
+    this.end_waits();
     const started: string[] = [];
     if (this.options.steps) {
       await this.stop_turns();
+      await this.stop_unowned_command_runs();
       started.push(...this.start_steps());
       try {
         this.send_memory_notices();
@@ -339,6 +389,22 @@ export class Mover {
     }
     return [...started, ...this.send_notices()];
   }
+  /** End each wait whose cause may be gone, such as after a new model choice or a delivery. */
+  private end_waits(): void {
+    const { database, clock } = this.options;
+    const last = this.waiting;
+    this.waiting = new Map();
+    for (const recipient of database.read((sql) =>
+      needs.waiting_recipients(sql, clock.nowUnix()),
+    )) {
+      const key = recipient_key(recipient);
+      // A try that is not over can still change the conversation: a refused new one is let go.
+      if (this.in_flight.has(key)) continue;
+      if ((last.get(key) ?? recipient.depends_on) === recipient.depends_on)
+        this.waiting.set(key, recipient.depends_on);
+      else database.write((tx) => needs.end_wait(tx, recipient), { changeSignal: 'silent' });
+    }
+  }
   /** A change stopped a live turn: interrupt it if it still runs, then the stop is done. */
   private async stop_turns(): Promise<void> {
     const { database, conversation_system } = this.options;
@@ -346,15 +412,20 @@ export class Mover {
       if (this.stopped) return;
       // One stop that fails stays for the next pass, and holds up only its own Ticket.
       try {
+        const { turn_number, ...origin }: CancellationOrigin & { turn_number?: number } =
+          stop.turn_stop_origin === null
+            ? { reason: 'ticket_step_stopped', subsystem: 'worker_mover' }
+            : JSON.parse(stop.turn_stop_origin);
+        // The stop ends the turn that ran when the decision was made. The next step's opener can
+        // go before the stop is done, and a turn that it started is left running.
         if (
           stop.conversation_id !== null &&
           (await conversation_system.is_running(stop.conversation_id))
         )
           await conversation_system.interrupt(
             stop.conversation_id,
-            stop.turn_stop_origin === null
-              ? { reason: 'ticket_step_stopped', subsystem: 'worker_mover' }
-              : (JSON.parse(stop.turn_stop_origin) as CancellationOrigin),
+            origin,
+            ...(turn_number === undefined ? [] : [turn_number]),
           );
         database.write((tx) => needs.turn_stopped(tx, stop.need_key));
       } catch (error) {
@@ -362,11 +433,37 @@ export class Mover {
       }
     }
   }
+  /**
+   * Stop every run whose attempt is no longer active, whatever ended the attempt: a send back, a
+   * restart, a move, a delete or a proposal that the Worker filed. The run's row stays unfinished
+   * until its machine reports the end, and the next step waits for that.
+   */
+  private async stop_unowned_command_runs(): Promise<void> {
+    const transport = this.options.steps?.command_runs;
+    if (!transport) return;
+    const runs = this.options.database.read(unowned_command_runs);
+    const unowned = new Set(runs.map((run) => run.attempt_id));
+    for (const attempt_id of this.command_stops_sent)
+      if (!unowned.has(attempt_id)) this.command_stops_sent.delete(attempt_id);
+    for (const run of runs) {
+      if (this.stopped) return;
+      if (this.command_stops_sent.has(run.attempt_id)) continue;
+      try {
+        await transport.stop_command_run(run.machine_id, {
+          attempt_id: run.attempt_id,
+          ticket_id: run.ticket_id,
+        });
+        this.command_stops_sent.add(run.attempt_id);
+      } catch (error) {
+        console.error(`a command run could not be stopped (ticket=${run.ticket_id})`, error);
+      }
+    }
+  }
   /** Ready Tickets with an open step opener, taking machines in turn and admission's order. */
   private ready_ticket_ids(destinations: Map<string, string>): string[] {
     const database = this.options.database;
     return database.read((sql) => {
-      let ready = needs.open_step_tickets(sql).filter((id) => {
+      let ready = needs.open_step_tickets(sql, this.options.clock.nowUnix()).filter((id) => {
         try {
           const ticket = tickets_data.read_ticket(sql, id);
           if (
@@ -459,7 +556,11 @@ export class Mover {
     const work = Promise.resolve().then<unknown>(() =>
       task === 'memory'
         ? tell_a_worker_it_lost_its_memory(ticket_id, options)
-        : start_ready_worker_step(ticket_id, options),
+        : this.options.database.read((sql) =>
+              is_command_stage(tickets_data.read_ticket(sql, ticket_id)),
+            )
+          ? start_ready_command_step(ticket_id, options)
+          : start_ready_worker_step(ticket_id, options),
     );
     this.in_flight.set(key, work);
     this.tasks.add(work);
@@ -525,16 +626,19 @@ export class Mover {
       const delivery = this.deliver(submission);
       this.tasks.add(delivery);
       void delivery
-        .catch(() => {})
-        .finally(() => {
+        .catch(() => 'not_sent' as const)
+        .then((outcome) => {
           this.tasks.delete(delivery);
-          // A finished send can free a start slot, so the mover looks again.
-          this.wake();
+          // A finished send can free a start slot, so the mover looks again. One that found no
+          // slot frees none: to look again at once would only repeat it.
+          if (outcome !== 'no_start_place') this.wake();
+          else if (this.started && !this.stopped && !this.pass)
+            this.pass_after(AUTOMATIC_START_INTERVAL_SECONDS);
         });
     }
     return submissions.map((submission) => submission.submission_id);
   }
-  private deliver(submission: needs.NoticeSubmission): Promise<boolean> {
+  private deliver(submission: needs.NoticeSubmission): Promise<NoticeOutcome> {
     const key = recipient_key(submission.recipient);
     const controller = new AbortController();
     const operations = conversation_operation_scope(controller.signal);
@@ -559,12 +663,18 @@ export class Mover {
     this.actual.add(actual);
     void actual.finally(() => this.actual.delete(actual)).catch(() => {});
     return delivery
+      .then((outcome) => {
+        if (outcome === 'sent') this.logged_errors.delete(key);
+        return outcome;
+      })
       .catch((error: unknown) => {
         if (error instanceof ConversationStartAborted) throw error;
-        console.error(
-          `notice delivery ended in an uncertain failure (submission=${submission.submission_id})`,
-          error,
-        );
+        if (this.logged_errors.get(key) !== String(error))
+          console.error(
+            `notice delivery failed (recipient=${key} submission=${submission.submission_id})`,
+            error,
+          );
+        this.logged_errors.set(key, String(error));
         throw error;
       })
       .finally(() => {
@@ -577,7 +687,7 @@ export class Mover {
     if (this.started) throw new Error('mover already started');
     if (this.stopped) throw new Error('mover is stopped');
     this.started = true;
-    this.interval = interval * 1000;
+    this.interval = interval;
     // The first pass runs now, as the server starts.
     this.pass_now();
   }
@@ -588,11 +698,20 @@ export class Mover {
       this.rerun = true;
       return;
     }
-    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.pass_after(0);
+  }
+  /** One timer holds the next pass. An earlier one that already waits stays. */
+  private pass_after(seconds: number): void {
+    const due = performance.now() + seconds * 1000;
+    if (this.timer !== undefined) {
+      if (this.timer_due <= due) return;
+      clearTimeout(this.timer);
+    }
+    this.timer_due = due;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.pass_now();
-    }, 0);
+    }, seconds * 1000);
     this.timer.unref();
   }
   private pass_now(): void {
@@ -607,12 +726,10 @@ export class Mover {
           this.rerun = false;
           this.wake();
         } else {
-          if (this.timer !== undefined) clearTimeout(this.timer);
-          const delay =
-            this.options.conversation_system.start_admission?.poll_delay(this.interval / 1000) ??
-            this.interval / 1000;
-          this.timer = setTimeout(() => this.wake(), delay * 1000);
-          this.timer.unref();
+          this.pass_after(
+            this.options.conversation_system.start_admission?.poll_delay(this.interval) ??
+              this.interval,
+          );
         }
       });
   }

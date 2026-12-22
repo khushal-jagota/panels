@@ -48,11 +48,8 @@ export interface AcpFlavor {
     environment: Readonly<NodeJS.ProcessEnv>,
     start: ResolvedConversationStart,
   ): Promise<void>;
-  /** Older ACP agents expose models separately from config options. */
-  session_models?(
-    response: unknown,
-    session_id: string,
-  ): { current: string; ids: readonly string[] };
+  /** Older ACP agents expose models separately from config options. Fixed: no change in a session. */
+  session_models?(response: unknown, session_id: string): { current: string; fixed?: boolean };
   readonly use_agent_defaults?: boolean;
   /**
    * True when the agent ignores file links (`resource_link` blocks). The base then refuses a
@@ -92,4 +89,13 @@ export interface AcpFlavor {
    * schema lives here, in the agent's own driver, not in the shared ACP layer.
    */
   readonly elicitation?: AcpElicitation;
+}
+
+/**
+ * The text a signed-out agent's failure carries: the flavor's own words, then where the person
+ * signs in again without a terminal. Null when the error is not a sign-in failure.
+ */
+export function signed_out_text(flavor: AcpFlavor, error: unknown): string | null {
+  const signed_out = flavor.requires_sign_in?.(error);
+  return signed_out ? `${signed_out} Or sign in from Settings → Backends in Regular Staff.` : null;
 }

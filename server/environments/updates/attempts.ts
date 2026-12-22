@@ -1,7 +1,6 @@
-/** The cross-version update attempt file, outside SQLite and database backups. */
+/** The cross-version update attempt file lives outside SQLite and database backups. */
 import {
   closeSync,
-  existsSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -18,7 +17,7 @@ import { flock } from '../../core/locks/flock.ts';
 import { getSystemErrorName } from 'node:util';
 import type { UpdateAttempt, UpdateAttemptState } from './contracts.ts';
 import { ATTEMPT_FILE_NAME } from './configuration.ts';
-import { attempt_to_dict, is_object, merged, parse_attempt, parse_release } from './codec.ts';
+import { attempt_to_dict, is_object, merged, parse_attempt } from './codec.ts';
 
 export const SETTLED_ATTEMPT_STATES: ReadonlySet<UpdateAttemptState> = new Set(['done', 'failed']);
 export class UpdateConflict extends Error {}
@@ -50,6 +49,7 @@ function lock(fd: number, operation: 'exclusive' | 'unlock'): void {
 export function exclusive_existing_lock<T>(path: string, action: () => T): T {
   const fd = openSync(path, 'a+');
   try {
+    // Waiting for this file lock blocks Node's event loop.
     lock(fd, 'exclusive');
     try {
       return action();
@@ -64,7 +64,6 @@ export function missing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 export function read_record_json(path: string): unknown {
-  // Reject invalid UTF-8 and leave a BOM for JSON to reject.
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
     readFileSync(path),
   );
@@ -82,7 +81,6 @@ export function atomic_write_json(path: string, payload: Record<string, unknown>
   }
   replace_existing_json(path, payload);
 }
-/** Atomically replace the record in its existing parent directory. */
 export function replace_existing_json(path: string, payload: Record<string, unknown>): void {
   replace_existing_text(path, JSON.stringify(payload) + '\n');
 }
@@ -135,13 +133,14 @@ export class FileUpdateAttemptStore {
       if (is_object(previous) && previous.attempt_id === attempt.attempt_id)
         payload.release = merged(previous.release, payload.release);
     } catch (error) {
-      /* A missing or unreadable previous record does not block replacement. */
       if (!missing(error))
         console.warn('The previous update attempt record is unreadable', this.path, error);
     }
     atomic_write_json(this.path, payload);
     return attempt;
   }
+  // Notify only after the lock is released, so a synchronous subscriber can re-enter without
+  // deadlock.
   create(attempt: UpdateAttempt): UpdateAttempt {
     const result = exclusive_lock(this.lock_path, () => {
       const current = this.read();
@@ -174,60 +173,5 @@ export class FileUpdateAttemptStore {
       unlinkSync(this.path);
     });
     this.emit();
-  }
-  /** Adopt the legacy GitHub request that stopped its connected Mac before dispatch. */
-  import_legacy_request(data_directory: string, running_sha: string | null): UpdateAttempt | null {
-    const result = exclusive_lock(this.lock_path, () => {
-      if (running_sha === null || existsSync(this.path)) return null;
-      let payload: Record<string, unknown>, release;
-      try {
-        const decoded = read_record_json(join(data_directory, 'owner-update-request.json'));
-        if (
-          !is_object(decoded) ||
-          !is_object(decoded.release) ||
-          !['request_id', 'state', 'mode'].every((key) => key in decoded)
-        )
-          return null;
-        payload = decoded;
-        release = parse_release(decoded.release);
-      } catch (error) {
-        if (!missing(error))
-          console.warn('The deployment request record is not a valid update request', error);
-        return null;
-      }
-      if (
-        !['applying', 'applied'].includes(payload.state as string) ||
-        release.manifest.app_sha !== running_sha
-      )
-        return null;
-      let from_sha: unknown = '';
-      try {
-        const lifecycle = read_record_json(join(data_directory, 'deployment-lifecycle.json'));
-        if (
-          is_object(lifecycle) &&
-          lifecycle.requested_sha === running_sha &&
-          'prior_sha' in lifecycle
-        )
-          from_sha = lifecycle.prior_sha;
-      } catch (error) {
-        /* A missing or malformed lifecycle does not prevent adoption. */
-        if (!missing(error)) console.warn('The deployment lifecycle record is unreadable', error);
-      }
-      const now = this.now(),
-        created = payload.created_at;
-      const attempt = parse_attempt({
-        attempt_id: payload.request_id,
-        from_sha,
-        to_sha: running_sha,
-        state: 'done',
-        created_at: created || now,
-        updated_at: now,
-        release: payload.release,
-        steps: { done: now },
-      });
-      return this.write({ ...attempt, mac_attempt_id: attempt.attempt_id });
-    });
-    if (result !== null) this.emit();
-    return result;
   }
 }

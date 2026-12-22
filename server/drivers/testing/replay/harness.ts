@@ -1,10 +1,3 @@
-/**
- * Run one scenario through a driver's real adapter, SDK or client, and wire parser, with a
- * replay process in place of the vendor executable.
- *
- * Supervision uses the real process primitives with containment off, under a records root in
- * the run's own folder, so a stop proves cleanup by process absence on any host.
- */
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -60,13 +53,11 @@ export interface DriverEvidence {
 }
 
 const CONVERSATION_ID = 'replay';
-/** A dead address: nothing in a replay may reach a Panels server. */
 const PANELS_SERVER_URL = 'http://127.0.0.1:9';
 const EVENT_TIMEOUT_MS = 15_000;
 const STOP_SECONDS = 10;
 const PEER = new URL('./peer.ts', import.meta.url);
 
-/** The folders one run owns, all under one temporary directory. */
 export interface RunFolders {
   readonly root: string;
   readonly workspace: string;
@@ -82,11 +73,9 @@ export async function run_folders(): Promise<RunFolders> {
     home: join(root, 'home'),
   };
   for (const folder of [folders.workspace, folders.home]) await mkdir(folder, { recursive: true });
-  // Supervision refuses a records root that anyone else can read.
   await mkdir(folders.records, { mode: 0o700 });
   return folders;
 }
-/** A `#!node` file that sets its environment and imports a module, as native_rehearsal does. */
 export async function write_shim(
   path: string,
   module: URL,
@@ -96,7 +85,6 @@ export async function write_shim(
   await writeFile(path, text, { mode: 0o755 });
 }
 
-/** The native owners a production server shares between its drivers and its core. */
 export interface ReplayServices {
   readonly child_processes: ChildProcesses;
   readonly one_shot_children: OneShotChildren;
@@ -111,7 +99,6 @@ export function replay_services(): ReplayServices {
     worker_supervision: uncontained_worker_supervision(one_shot_children),
   };
 }
-/** The real factory of each built-in driver, launching `executable` in place of the vendor's. */
 export function driver_factory(
   driver_kind: string,
   executable: string,
@@ -157,7 +144,6 @@ class EventLog {
     this.events.push({ turn, event });
     for (const waiter of this.#waiters) waiter();
   };
-  /** The next event of this class that no earlier wait took. */
   async next(event_class: string, describe: () => string): Promise<ReplayEvent> {
     const wanted = (this.#taken.get(event_class) ?? 0) + 1;
     const found = () => this.events.filter(({ event }) => event.constructor.name === event_class);
@@ -184,14 +170,12 @@ export function event_class_names(events: readonly ReplayEvent[]): string[] {
   return events.map(({ event }) => event.constructor.name);
 }
 
-/** Drive one child through the scenario's steps. The child launches `executable`. */
 export async function drive_driver(options: {
   readonly driver_kind: string;
   readonly model: string;
   readonly executable: string;
   readonly folders: RunFolders;
   readonly scenario: ReplayScenario;
-  /** Called on a failed step, so the error can name what the peer saw. */
   readonly describe?: () => string;
 }): Promise<DriverEvidence> {
   const owned = replay_services();
@@ -279,7 +263,6 @@ export async function drive_driver(options: {
   }
   return { events: log.events, accepted_turns, refused_turns };
 }
-/** Every native child the run started has ended, or is killed. */
 export async function settle(child_processes: ChildProcesses): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<'late'>((resolve) => {
@@ -304,17 +287,12 @@ async function peer_status(path: string): Promise<PeerStatus | null> {
     return null;
   }
 }
-/** One transcript behind a peer shim, in a run folder of its own. */
 export interface PreparedReplay {
   readonly transcript: Transcript;
   readonly folders: RunFolders;
-  /** The shim the driver launches in place of the vendor executable. */
   readonly executable: string;
-  /** The peer's status, for a failure message, while it may still run. */
   readonly status_now: () => string;
-  /** The peer's final status. Throws unless every entry was reached and nothing failed. */
   readonly finished: () => Promise<PeerStatus>;
-  /** The peer's failure, when it recorded one, as an error that wraps `cause`. */
   readonly explain: (cause: unknown) => Promise<unknown>;
 }
 export async function prepare_replay(
@@ -357,10 +335,6 @@ export async function prepare_replay(
     },
   };
 }
-/**
- * Replay one transcript file. Every expected outbound frame must arrive, in order, and the
- * peer must report no failure. A step that fails names the peer's failure when it has one.
- */
 export async function run_replay(path: string, scenario: ReplayScenario): Promise<ReplayRun> {
   const prepared = await prepare_replay(path, scenario);
   try {

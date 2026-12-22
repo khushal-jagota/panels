@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
+import { queryClient } from "../src/lib/queryClient";
 import MachineIdentityWithQueryClient from "./fixtures/MachineIdentityWithQueryClient.svelte";
 import { machineUpdateStatusLabel } from "../src/lib/machines/machineUpdateStatus";
 import MachineStatus from "../src/components/machines/MachineStatus.svelte";
@@ -17,14 +18,16 @@ const away = (presence: "asleep" | "not_heard_from" | "never"): Health => ({ ...
 // ordinary and is told plainly, with no alarm and no claim about activity.
 describe("Mac presence", () => {
   it.each([
-    ["asleep today", away("asleep"), "Asleep since 14:02"],
-    ["not heard from on another day", { ...away("not_heard_from"), since_ms: Date.UTC(2026, 10, 7, 14, 2) }, "Not heard from since 7 Nov, 14:02"],
-    ["never connected", away("never"), "The machine has not connected yet."],
-    ["refused", refused, "The machine needs an update"],
+    ["asleep today", away("asleep"), /^Asleep since 2:02\sPM$/],
+    ["not heard from on another day", { ...away("not_heard_from"), since_ms: Date.UTC(2026, 10, 7, 14, 2) }, /^Not heard from since Nov 7, 2:02\sPM$/],
+    ["never connected", away("never"), /^The machine has not connected yet\.$/],
+    ["refused", refused, /^The machine needs an update$/],
     ["present", present, null],
     ["unknown", { last_contact_at_ms: null }, null],
   ] as const)("labels %s", (_case, health, label) => {
-    expect(machinePresenceLabel(health, now, "UTC")).toBe(label);
+    const shown = machinePresenceLabel(health, now, "UTC");
+    if (label === null) expect(shown).toBeNull();
+    else expect(shown).toMatch(label);
   });
   it("knows Mac activity only while the remote Mac is present", () => {
     expect(machineActivityKnown({ ...present, mode: "remote" })).toBe(true);
@@ -68,7 +71,7 @@ describe("Mac version evidence", () => {
     const ticket = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: true } };
     const html = render(MachineStatus, { props: { health: { ...away("asleep"), refusal: refused.refusal, since_ms: Date.now() }, ticket } }).body;
     expect(html).toContain("Paused: Remote machine is away");
-    expect(html).toMatch(/Asleep since \d{2}:\d{2}</);
+    expect(html).toMatch(/Asleep since \d{1,2}:\d{2}\s[AP]M</);
     expect(html).not.toContain("Machine needs an update");
   });
   it("gives a present Mac priority over retained old evidence", () => {
@@ -113,6 +116,17 @@ it("keeps mapped cleanup and legacy evidence visible while the executor is prese
   expect(html).toContain("#/workspace/affected-ticket");
   expect(html).toContain("Affected Ticket");
   expect(html).toContain("An older process record needs operator review");
+  // The Ticket moved away. Settings names both machines. The page of another Ticket stays quiet.
+  const cached = (body: unknown) => ({ body, epoch: null, revision: null, decodedBytes: 0 });
+  queryClient.setQueryData(["machines"], cached({ machines: [{ machine_id: "mac", name: "Mac 1" }, { machine_id: "home", name: "VPS 1" }] }));
+  queryClient.setQueryData(["ticket", "moved-ticket"], cached({ title: "Moved work", machine_id: "home", locale: "vps" }));
+  const health = { ...present, cleanup_uncertainties: [{ ticket_id: "moved-ticket", conversation_id: "source", reason: "Recorded tool remains" }] };
+  const words = (props: object) => render(MachineStatus, { props: { machineId: "mac", health, ...props } }).body.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+  const settings = words({});
+  expect(settings).toContain("An old process may still run on Mac 1");
+  expect(settings).toContain("Moved work now runs on VPS 1. Mac 1 reports: Recorded tool remains");
+  expect(words({ ticket: { locale: "external" } })).not.toContain("Moved work");
+  queryClient.clear();
 });
 
 // Existing presence checks do not prove identity lookup. One pure case checks that

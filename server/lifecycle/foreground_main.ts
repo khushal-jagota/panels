@@ -1,4 +1,3 @@
-/** Fixed foreground entry. The supervisor, not APP, owns ordinary signals. */
 import {
   application_launch,
   lifecycle_launch_root,

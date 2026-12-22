@@ -1,4 +1,3 @@
-/** Claude Code `--input-format stream-json` lines, as the Agent SDK writes and reads them. */
 import { is_record } from '../../../../core/records.ts';
 import type { ReplayWireRules } from '../transcript.ts';
 
@@ -8,7 +7,6 @@ function option(argv: readonly string[], name: string): string | undefined {
   const position = argv.indexOf(name);
   return position < 0 ? undefined : argv[position + 1];
 }
-/** An SDK control request: `{type: 'control_request', request_id, request: {subtype}}`. */
 function control_request(frame: unknown): { request_id: string; subtype: string } | null {
   if (!is_record(frame) || frame.type !== 'control_request' || !is_record(frame.request))
     return null;
@@ -19,7 +17,6 @@ function control_request(frame: unknown): { request_id: string; subtype: string 
     : null;
 }
 export const CLAUDE_STREAM_JSON_WIRE: ReplayWireRules = {
-  // The adapter mints the session and passes it on the command line.
   launch_placeholders: (argv): Record<string, string> => {
     const session = option(argv, '--session-id') ?? option(argv, '--resume');
     return session === undefined ? {} : { '<session>': session };
@@ -32,7 +29,6 @@ export const CLAUDE_STREAM_JSON_WIRE: ReplayWireRules = {
       response: { ...template.response, request_id: control_request(request)!.request_id },
     };
   },
-  // The SDK names its control requests and stamps each user message with a uuid.
   generated_values: (frame) => {
     const values: string[] = [];
     const request = control_request(frame);

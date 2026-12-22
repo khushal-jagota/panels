@@ -13,7 +13,6 @@ export interface ManagerOrderEntry {
   title: string;
   settled: boolean;
 }
-/** Route-required Manager contracts. Manager CRUD remains with the Manager area. */
 export type ManagerLaunchConfiguration = LaunchConfiguration<BackendInstanceId>;
 export interface Manager {
   id: string;
@@ -25,6 +24,7 @@ export interface Manager {
   project_name: string;
   manager_launch_configuration: ManagerLaunchConfiguration;
   settled: boolean;
+  archived_at: number | null;
   created_at: number;
   updated_at: number;
   launch_configuration_is_explicit: boolean;
@@ -32,10 +32,30 @@ export interface Manager {
   page_revision: number;
   manager_agent_key: string;
 }
+export interface TicketHolder {
+  kind: 'chief' | 'manager';
+  id: string;
+}
+export const CHIEF_HOLDER: TicketHolder = { kind: 'chief', id: 'chief' };
+export type ManagerTicketFate =
+  | { kind: 'move'; to: TicketHolder }
+  | {
+      kind: 'delete';
+      /** The preview that the caller agreed to. Without one, the Tickets of this moment go. */
+      confirmation?: string | null;
+    };
+/** What a delete of the Manager with its Tickets removes, and what it does to work outside it. */
+export interface ManagerDeletionPreview {
+  title: string;
+  open: number;
+  done: number;
+  blocks: { id: string; title: string }[];
+  /** Names these Tickets and blocks. The delete refuses it when they changed. */
+  confirmation: string;
+}
 export interface ManagerRead {
   item: Manager;
 }
-/** One avatar as `GET /api/avatars` reports it. `avatar` is the choice, or the default without one. */
 export interface AvatarEntry {
   avatar: Avatar;
   avatar_default: Avatar;
@@ -46,7 +66,6 @@ export interface ManagerAvatarEntry extends AvatarEntry {
   settled: boolean;
   id: string;
 }
-/** `GET /api/avatars`: every Manager, settled ones too, in sidebar order. */
 export interface AvatarsResponse {
   chief: AvatarEntry;
   managers: ManagerAvatarEntry[];

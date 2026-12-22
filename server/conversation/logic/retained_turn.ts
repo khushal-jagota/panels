@@ -1,4 +1,3 @@
-/** What a VPS restart keeps of an independently hosted Mac turn. */
 import type { TurnToken } from '../backends/contracts.ts';
 import type { UserInputQuestion } from '../events.ts';
 import type { OpenRunTurn, RunningTurn } from '../record/contracts.ts';
@@ -127,6 +126,7 @@ export function adopted_running_turn(
     user_input_provider_ids: new Map(),
     pending_user_input_questions: new Map(),
     pending_user_input_can_decline: new Set(),
+    answering_request_ids: new Set(),
     automatic_notice: false,
     memory_notice_only: options.memory_notice_only ?? false,
     ended: false,
@@ -135,6 +135,7 @@ export function adopted_running_turn(
       !options.executor_process_current || being_cancelled(facts, token.turn_number),
   };
   if (running.callbacks_revoked) return running;
+  const answering = new Set<string>();
   for (const value of facts) {
     if (
       value.kind !== K.request ||
@@ -144,6 +145,8 @@ export function adopted_running_turn(
     )
       continue;
     const pending = value.status === S.pending;
+    // An answer that was saved closed its request. One whose fate is unknown left it open.
+    if (!pending && !answer_was_saved(facts, value)) answering.add(value.identity);
     if (value.operation === O.permission) {
       running.permission_provider_ids.set(value.identity, value.provider_identity);
       if (pending) running.pending_permission_ask_ids.add(value.identity);
@@ -157,5 +160,16 @@ export function adopted_running_turn(
       }
     }
   }
+  running.answering_request_ids = answering;
   return running;
+}
+function answer_was_saved(facts: readonly LifecycleFact[], request: LifecycleFact): boolean {
+  return facts.some(
+    (value) =>
+      value.kind === K.attempt &&
+      value.operation === `${request.operation}_answer` &&
+      value.turn_number === request.turn_number &&
+      value.provider_identity === request.provider_identity &&
+      value.status === S.accepted,
+  );
 }

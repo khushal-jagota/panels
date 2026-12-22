@@ -1,4 +1,3 @@
-/** Model choices come from the selected CLI's startup handshake, without a prompt. */
 import { model_name } from '../../../conversation/logic/model_name.ts';
 import { is_record as object } from '../../../core/records.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
@@ -26,10 +25,18 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
       "this claude's startup handshake does not report models",
     );
   }
+  const catalog = session_models(info.models);
+  if (!catalog.models.length)
+    throw new ClaudeModelCatalogUnavailable("claude's startup handshake named no models");
+  return catalog;
+}
+
+/** A missing menu must not break a conversation. */
+export function session_models(entries: readonly unknown[]): ClaudeModelCatalog {
   const models: ClaudeModel[] = [];
   const efforts = new Set<string>();
   let default_model_id: string | null = null;
-  for (const entry of info.models) {
+  for (const entry of entries) {
     if (!object(entry) || typeof entry.value !== 'string') continue;
     const value = entry.value.trim();
     if (!value) continue;
@@ -43,8 +50,8 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
       ? entry.supportedEffortLevels.filter((level): level is string => typeof level === 'string')
       : [];
     for (const level of levels) efforts.add(level);
-    // Several releases can have the same short label. Claude includes the
-    // versioned title before the separator in its own description.
+    // Several releases can have the same short label; Claude includes the versioned title before
+    // the separator in its description.
     const short = typeof entry.displayName === 'string' ? entry.displayName.trim() : '';
     const title =
       typeof entry.description === 'string' ? entry.description.split(' · ')[0]!.trim() : '';
@@ -61,8 +68,6 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
       reasoning_effort_options: levels,
     });
   }
-  if (!models.length)
-    throw new ClaudeModelCatalogUnavailable("claude's startup handshake named no models");
   return { models, reasoning_effort_options: [...efforts], default_model_id };
 }
 
@@ -77,6 +82,5 @@ export async function probe_claude_model_catalog(
     unavailable: ClaudeModelCatalogUnavailable,
     read: (cli): Promise<unknown> => cli.initializationResult(),
   });
-  // Startup failures are wrapped by the session. Catalog transformation errors keep their own type.
   return claude_model_catalog_from_init(info);
 }

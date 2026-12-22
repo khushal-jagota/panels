@@ -1,13 +1,13 @@
 import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { JsonNumber, parse_numeric_json } from '../core/http/numeric_json.ts';
-/** Manager and Chief document HTTP surface. */
 import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { TestClock } from '../core/clock.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { check_edited_from } from '../core/stale_save.ts';
 import {
   dictionaryBody,
   integerQuery,
@@ -21,13 +21,26 @@ import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 import { order_manager } from './order.ts';
-import { parse_avatar_choice, parse_colour, read_avatars } from './avatars.ts';
+import { read_avatars } from './avatars.ts';
+import { parse_avatar_choice, parse_colour } from './logic/avatar_choice.ts';
 import {
   parse_launch_configuration,
   launch_configuration_json,
   validate_launch_configuration,
 } from './launch_settings.ts';
-import { manager_lifecycle_lock, delete_manager } from './service.ts';
+import { manager_conversation_history } from '../conversation/history/read.ts';
+import {
+  archive_manager,
+  manager_lifecycle_lock,
+  delete_manager,
+  run_manager_retirement,
+} from './service.ts';
+import {
+  CHIEF_HOLDER,
+  type ManagerDeletionPreview,
+  type ManagerTicketFate,
+  type TicketHolder,
+} from './contracts.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
@@ -38,7 +51,7 @@ import {
   conversation_message_content,
   delivery_fate_json,
 } from '../conversation/http.ts';
-import { video_send_admission } from '../conversation/video_send_admission.ts';
+import { attachment_send_admission } from '../conversation/attachment_send_admission.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send } from '../message_delivery/owner_sends.ts';
@@ -50,6 +63,28 @@ function conversations(services: AreaServices): ConversationSystem {
   if (!services.conversationSystem) throw new Error('conversation system is unavailable');
   return services.conversationSystem;
 }
+function ticket_holder(value: unknown): TicketHolder {
+  if (typeof value !== 'string' || !value.trim())
+    throw new PlannerError('validation', 'tickets_to must be chief or a Manager id');
+  return value === 'chief' ? CHIEF_HOLDER : { kind: 'manager', id: value };
+}
+function ticket_fate(query: {
+  tickets_to?: string;
+  delete_tickets?: string;
+  confirmation?: string;
+}): ManagerTicketFate | null {
+  if (query.delete_tickets !== undefined && query.delete_tickets !== 'true')
+    throw new PlannerError('validation', 'delete_tickets accepts only true');
+  if (query.delete_tickets !== undefined && query.tickets_to !== undefined)
+    throw new PlannerError('validation', 'use only one of tickets_to or delete_tickets');
+  if (query.delete_tickets !== undefined)
+    return { kind: 'delete', confirmation: query.confirmation };
+  if (query.confirmation !== undefined)
+    throw new PlannerError('validation', 'confirmation is only for delete_tickets');
+  return query.tickets_to === undefined
+    ? null
+    : { kind: 'move', to: ticket_holder(query.tickets_to) };
+}
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const { database, clock } = services;
   const files = new ConversationMessageFiles(services.config.db_path);
@@ -58,16 +93,18 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.put('/managers/launch-defaults', async (request, reply) => {
     if (!dictionaryBody(request.body, reply)) return;
-    const configuration = parse_launch_configuration(request.body);
+    const { edited_from, ...raw } = request.body;
+    const configuration = parse_launch_configuration(raw);
     await discover_model(
       database,
-      HOME_MACHINE_ID,
+      database.read(home_machine_id),
       configuration.employee_backend,
       configuration.employee_launch_model,
     );
-    return database.write((tx) =>
-      launch_configuration_json(data.update_launch_defaults(tx, configuration)),
-    );
+    return database.write((tx) => {
+      check_edited_from(edited_from, data.read_launch_defaults(tx), configuration, 'model choice');
+      return launch_configuration_json(data.update_launch_defaults(tx, configuration));
+    });
   });
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/launch-defaults', async (request) =>
     database.read((sql) =>
@@ -149,7 +186,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     if (configuration)
       await discover_model(
         database,
-        HOME_MACHINE_ID,
+        database.read(home_machine_id),
         configuration.employee_backend,
         configuration.employee_launch_model,
       );
@@ -232,23 +269,28 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return reply.code(422).send({ detail: [error.payload()] });
       throw error;
     }
-    let settled: boolean | null = null;
-    const raw = get('settled');
-    if (raw !== undefined) {
-      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw.toLowerCase())) settled = true;
-      else if (['false', 'f', 'no', 'n', 'off', '0'].includes(raw.toLowerCase())) settled = false;
+    const flags: Record<'settled' | 'archived', boolean | null> = { settled: null, archived: null };
+    for (const name of ['settled', 'archived'] as const) {
+      const raw = get(name);
+      if (raw === undefined) continue;
+      if (['true', 't', 'yes', 'y', 'on', '1'].includes(raw.toLowerCase())) flags[name] = true;
+      else if (['false', 'f', 'no', 'n', 'off', '0'].includes(raw.toLowerCase()))
+        flags[name] = false;
       else
         return reply.code(422).send({
           detail: [
             {
               type: 'bool_parsing',
-              loc: ['query', 'settled'],
+              loc: ['query', name],
               msg: 'Input should be a valid boolean, unable to interpret input',
               input: raw,
             },
           ],
         });
     }
+    const { settled, archived } = flags;
+    if (archived && settled !== null)
+      throw new PlannerError('validation', 'use only one of settled or archived');
     const level = parseReadDetail(get('detail'));
     const id = get('id');
     const search = get('search');
@@ -257,20 +299,25 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const result = database.read((sql) => {
       if (id !== undefined) {
         requireFullForOne(level);
-        rejectParameters('id', { search, settled, project, project_id, limit, offset });
+        rejectParameters('id', { search, settled, archived, project, project_id, limit, offset });
         const row = views.manager_detail(sql, current_manager_id(sql, id));
         return { response: row, rows: [row] };
       }
       const resolved = resolveProject(sql, project_id ?? null, project ?? null)?.id ?? null;
       if (level === 'full') {
         rejectParameters('detail=full', { search, settled, limit, offset });
-        const rows = views.list_managers(sql, resolved);
+        const rows = views.list_managers(sql, resolved, archived ?? false);
         return { response: { managers: rows }, rows };
       }
       const response = views.list_manager_summaries(
         sql,
         { limit: limit ?? DEFAULT_LIST_LIMIT, offset: offset ?? 0 },
-        { project_id: resolved, search: search ?? null, settled },
+        {
+          project_id: resolved,
+          search: search ?? null,
+          settled,
+          archived: archived ?? false,
+        },
       );
       return { response, rows: response.managers };
     });
@@ -286,15 +333,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/workspace', async (request) => {
     const id = request.params.item_id;
-    const workspace = database.read((sql) => ({
+    const result = database.read((sql) => ({
       ...views.manager_detail(sql, id),
       ...views.manager_workspace_document(sql, id),
       tickets: views.manager_tickets(sql, id),
+      conversation_history: manager_conversation_history(sql, id),
     }));
-    const result = {
-      ...workspace,
-      conversation_history: conversation_start.read_manager_conversation_history(database, id),
-    };
     await add_work_attention(database, result.tickets, [result]);
     return {
       ...result,
@@ -329,7 +373,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         parsed,
         async (body, remember_destination, recording_receipt) => {
           const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
-          const admission = video_send_admission(
+          const admission = attachment_send_admission(
             database,
             services.config.db_path,
             files,
@@ -379,6 +423,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     async (request) =>
       manager_lifecycle_lock(request.params.item_id).run(async () => {
         const item = database.read((sql) => data.read_manager(sql, request.params.item_id).item);
+        if (item.archived_at !== null) throw data.manager_is_archived(item);
         const conversation_id = await conversation_start.reset_agent_conversation(
           conversations(services),
           database,
@@ -388,14 +433,67 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return { conversation_id };
       }),
   );
-  app.delete<{ Params: { item_id: string } }>('/managers/:item_id', async (request) => ({
+  app.post<{ Params: { item_id: string } }>(
+    '/managers/:item_id/archive',
+    async (request, reply) => {
+      if (!dictionaryBody(request.body, reply)) return;
+      const { tickets_to = null, ...rest } = request.body;
+      if (Object.keys(rest).length)
+        throw new PlannerError('validation', 'Only tickets_to is accepted');
+      const { manager, moved_ticket_ids } = await archive_manager(
+        conversations(services),
+        database,
+        request.params.item_id,
+        {
+          tickets_to: tickets_to === null ? null : ticket_holder(tickets_to),
+          principal: services.identity(request).principal,
+          now: () => clock.nowUnix(),
+        },
+      );
+      return {
+        ...database.read((sql) => views.manager_detail(sql, manager.id)),
+        moved_ticket_ids,
+      };
+    },
+  );
+  app.post<{ Params: { item_id: string } }>('/managers/:item_id/restore', async (request) =>
+    run_manager_retirement(request.params.item_id, () =>
+      manager_lifecycle_lock(request.params.item_id).run(async () =>
+        database.write((tx) => {
+          const { id } = data.restore_manager(tx, request.params.item_id, {
+            principal: services.identity(request).principal,
+            now: clock.nowUnix(),
+          });
+          return views.manager_detail(tx, id);
+        }),
+      ),
+    ),
+  );
+  app.get<{ Params: { item_id: string } }>(
+    '/managers/:item_id/deletion',
+    async (request, reply): Promise<ManagerDeletionPreview> => {
+      reply.header('Cache-Control', 'no-store');
+      const id = request.params.item_id;
+      return run_manager_retirement(id, async () =>
+        database.read((sql) => data.preview_manager_deletion(sql, id)),
+      );
+    },
+  );
+  app.delete<{
+    Params: { item_id: string };
+    Querystring: { tickets_to?: string; delete_tickets?: string; confirmation?: string };
+  }>('/managers/:item_id', async (request) => ({
     ok: true,
     ...(await delete_manager(
       conversations(services),
       database,
       request.params.item_id,
       services.config.db_path,
-      services.identity(request).principal,
+      {
+        principal: services.identity(request).principal,
+        now: () => clock.nowUnix(),
+        tickets: ticket_fate(scalarQueries(request.query)),
+      },
     )),
   }));
   app.patch<{ Params: { item_id: string } }>('/managers/:item_id', async (request, reply) => {
@@ -442,7 +540,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       });
     },
   );
-  // Only holder page intake retains numeric token kinds. Ordinary JSON routes stay unchanged.
   await app.register(async (pageApp) => {
     pageApp.setReplySerializer((payload, statusCode) =>
       stringify_numeric_response(payload, statusCode >= 200 && statusCode < 300),
@@ -479,7 +576,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         database.read((sql) => read_page(sql, kind === 'chief' ? null : request.params.item_id!)),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
-        // Numeric metadata is an internal object, but its wire value is a scalar.
         if (request.body instanceof JsonNumber) {
           return reply.code(422).send({
             detail: [

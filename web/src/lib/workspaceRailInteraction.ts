@@ -1,4 +1,3 @@
-// Adjustable values from the approved left-panel design.
 export const RAIL_MIN_WIDTH = 232;
 export const RAIL_MAX_WIDTH = 520;
 export const RAIL_DEFAULT_WIDTH = "clamp(17rem, 22vw, 20rem)";
@@ -16,7 +15,6 @@ export function clampRailWidth(width: number): number {
     Number.isFinite(width) ? width : RAIL_MIN_WIDTH)));
 }
 
-/** A null preference uses the responsive CSS default. Storage can be unavailable. */
 export function readRailWidth(storage: PreferenceStorage | null): number | null {
   try {
     const value = storage?.getItem(RAIL_WIDTH_STORAGE_KEY);
@@ -30,7 +28,7 @@ export function saveRailWidth(storage: PreferenceStorage | null, width: number |
   try {
     if (width === null) storage?.removeItem(RAIL_WIDTH_STORAGE_KEY);
     else storage?.setItem(RAIL_WIDTH_STORAGE_KEY, String(clampRailWidth(width)));
-  } catch { /* The rail remains adjustable when local storage is disabled. */ }
+  } catch {}
 }
 
 export function railWidthForKey(current: number, key: string, shift = false): number | null {
@@ -40,7 +38,6 @@ export function railWidthForKey(current: number, key: string, shift = false): nu
   return null;
 }
 
-/** One shared panel stays open across row changes and across the gap to its content. */
 export function createRailHoverController<T>(
   show: (target: T, instant: boolean) => void,
   hide: () => void
@@ -82,11 +79,8 @@ export const RAIL_TOUCH_MOVE_TOLERANCE = 8;
 const RAIL_SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", " "]);
 
 /**
- * A row, manager or Chief preview leaves when the person scrolls: the wheel, a touch
- * drag past the hold tolerance, or a scroll key outside a text field. A scroll event
- * alone does not dismiss it. Layout, data refreshes and the browser itself also move
- * scroll positions, and a pointer that stays still on a row gets no second
- * pointerenter to bring the preview back.
+ * Do not dismiss previews on scroll events alone: layout and refreshes also scroll, and a still
+ * pointer gets no second pointerenter.
  */
 export function listenForUserScroll(page: EventTarget, scrolled: (event: Event) => void): () => void {
   const wheel = (event: Event) => scrolled(event);
@@ -122,10 +116,8 @@ export function listenForUserScroll(page: EventTarget, scrolled: (event: Event) 
 }
 
 /**
- * Touch uses a hold. Pointer hover is gated before compatibility mouse events exist.
- * Lifting the finger after a completed hold fires a touch pointerleave, and the release
- * can blur the row to nowhere. Neither is the person leaving: the held preview stays
- * until the screen dismisses it on an outside press or a scroll, or another row opens.
+ * Lifting the finger after a completed hold fires a touch pointerleave, and the release can blur
+ * the row.
  */
 export function createRailPreviewInput(show: (target: HTMLElement, immediate: boolean) => void, leave: () => void) {
   let hold: ReturnType<typeof setTimeout> | undefined;
@@ -164,7 +156,6 @@ export function createRailPreviewInput(show: (target: HTMLElement, immediate: bo
       }
     },
     end() { cancel(); },
-    /** Pass the pointerleave or blur, so the release of a completed hold is kept. */
     leave(event?: Event) { cancel(); if (!releaseOfHold(event)) leave(); },
     cancel() { cancel(); suppressClick = false; held = false; leave(); },
     click(event?: MouseEvent): boolean {
@@ -177,7 +168,6 @@ export function createRailPreviewInput(show: (target: HTMLElement, immediate: bo
 }
 
 
-/** Native buttons use the same preview input as the shared Worker rows. */
 type RailPreviewOptions = { show: (target: HTMLElement, immediate: boolean) => void; leave: () => void };
 export function railPreview(node: HTMLElement, options: RailPreviewOptions | null) {
   let current = options;
@@ -204,16 +194,14 @@ export function railPreview(node: HTMLElement, options: RailPreviewOptions | nul
 }
 
 /**
- * Sidebar rows are links to their pages. A plain left click opens the page in place, through
- * the row's own handler. Any other click (a modifier key held, or another button) is the
- * browser's own link behaviour, such as a new tab. Rows set draggable="false": a link drag
- * would take a press that moves a few pixels, and the row would not open.
+ * Rows set draggable=false, because a link drag would take a press that moves a few pixels, so
+ * the row would not open.
  */
 export function opensInPlace(event: MouseEvent): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-/** Space opens a row as it did when rows were buttons. A link alone opens on Enter only. */
+/** A link alone opens on Enter only, not Space. */
 export function spaceOpensRow(event: KeyboardEvent): void {
   if (event.key !== " " || event.metaKey || event.ctrlKey || event.altKey) return;
   event.preventDefault();

@@ -139,9 +139,10 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
       return payload.ending !== 'completed';
     case 'tool_call_started':
       return subagent;
-    // A command reply answers a command the person typed, so it stays with the prompt
-    // that asked for it.
     case 'agent_turn_started':
+      // Claude's task handback opens a real reply turn. The reason is the
+      // same outcome already drawn on the task, including in older history.
+      return !/^Background task ".*" (completed|failed|stopped|killed)$/s.test(payload.reason);
     case 'background_task_started':
     case 'background_task_ended':
     case 'command_reply':
@@ -195,7 +196,7 @@ export function opens_focus_turn(payload: ConversationEventPayload | undefined):
     return (
       payload.sender !== null || (payload.recipient === null && payload.sender_label === 'owner')
     );
-  return payload?.kind === 'agent_turn_started';
+  return payload?.kind === 'agent_turn_started' && in_focus(payload);
 }
 /**
  * An opener's decisions and the brief after them. Its pictures and files belong to the
@@ -280,6 +281,7 @@ export function row_body(
         sender_label: source.sender_label,
         sender: source.sender,
         reason: source.refusal_reason,
+        ...(source.requested_mode === null ? {} : { requested_mode: source.requested_mode }),
         refusal_detail: source.refusal_detail,
         ...(source.saved_session_missing ? { saved_session_missing: true as const } : {}),
         ...(is_worker_step_opener(source) ? { worker_step: worker_step_opener(source) } : {}),

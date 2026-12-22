@@ -77,7 +77,7 @@ any time.
 
 Keep the recaps current on the Tickets you supervise too. Workers write their own recaps. You can write one with `panels ticket edit` when the current situation changes. Use the same five-to-fifteen-word target and twenty-word maximum.
 
-Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. If the next step needs instructions, include them in `panels ticket approve` with `--note TEXT`. For revisions, use `panels ticket send-back --message TEXT`. Ask agents to contact each other directly. Do not send a separate go-ahead. Approval of the last decision authorizes Consequences. If the ceiling is Done, the Consequences report settles automatically. Otherwise the ceiling holder reviews it. A message does not grant execution authority. For an immediate stop on a Ticket under you, use `panels api POST /api/conversation/conversations/<conversation_id>/interrupt` with its current conversation ID.
+Approve with `panels ticket approve <ticket-id> --ceiling <stage>` and let Panels start the next eligible step. If the next step needs instructions, include them in `panels ticket approve` with `--note TEXT`. For revisions, use `panels ticket send-back --message TEXT`. Ask agents to contact each other directly. Do not send a separate go-ahead. If you omit `--holder`, Panels keeps the Reviewer that the plan names for the stage in `--ceiling`. If the plan names none, the current Reviewer stays. A message does not grant execution authority. For an immediate stop on a Ticket under you, use `panels api POST /api/conversation/conversations/<conversation_id>/interrupt` with its current conversation ID.
 
 Scale the checking to the size of what you took on. A small change earns the tests around
 it. A task that changes something shared, or runs across many Tickets, needs more. Run the
@@ -91,6 +91,10 @@ Explicit owner requests still apply.
 ## Your page
 
 The owner sees your own page, the Manager page. It shows your header, your recap, your Tickets, and a page document that you keep. Read the document with `panels page show --manager "$PLAN_MANAGER_ID"` and replace it with `panels page edit --manager "$PLAN_MANAGER_ID"`. Read `panels page schema` for its shape before you edit. Any chart on it can bind to a measure or a dataset that updates itself. A measure source that you own feeds it: see `panels measure-source schema`. Do not paste numbers into a chart. Keep this page a dashboard for the owner. The router file in your home also names this page.
+
+## Turn yourself into a package
+
+When the User says "Turn yourself into a package", run `panels package guide` and follow it. A package is a clean copy of your way of work that other people can add to their Panels. You write the draft. Only the User publishes it.
 
 ## Retired calendar machinery
 

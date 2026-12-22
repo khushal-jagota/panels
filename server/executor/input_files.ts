@@ -9,7 +9,6 @@ export function stored_file_ids(
   return [...ids];
 }
 
-/** Both sides use the same list to authorize and prepare command inputs. */
 export function command_input_file_ids(command: WireValue<'ChildCommand'>): readonly string[] {
   const args = command.arguments;
   if (args.kind === 'prepare_steer_files') return args.stored_file_ids;

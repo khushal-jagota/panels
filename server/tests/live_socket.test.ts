@@ -5,7 +5,9 @@ import WebSocket from 'ws';
 import { requestOrigin } from '../core/http/origin.ts';
 import { installMiddleware } from '../core/http/middleware.ts';
 import { requestContext } from '../core/authority/identity.ts';
-import { fixture } from './ticket_fixture.ts';
+import { create, fixture, now } from './ticket_fixture.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { OWNER } from '../core/contracts.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 import { registerArea } from '../core/authority/register.ts';
@@ -39,12 +41,14 @@ let changes: ChangeSignal;
 let navigation: ReturnType<typeof createSignalNavigationRuntime>;
 let producer: SignalPublicationCoordinator;
 let address: string;
+let config: ReturnType<typeof loadConfig>;
+let database: ReturnType<typeof fixture>;
 const closes: StreamCloseRecord[] = [];
 
 beforeEach(async () => {
   closes.length = 0;
   let attached = false;
-  const database = fixture({
+  database = fixture({
     commitSteps: [
       (tx) => producer?.finalize_signal(tx),
       (tx) => {
@@ -62,7 +66,7 @@ beforeEach(async () => {
   navigation = createSignalNavigationRuntime(producer);
   navigation.attach();
   attached = true;
-  const config = loadConfig(undefined, {
+  config = loadConfig(undefined, {
     PLAN_TEST_MODE: '1',
     PLAN_TRUSTED_INGRESS_PROVIDER: 'tailscale',
     PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN: LOGIN,
@@ -132,7 +136,7 @@ async function refusal(extra: Record<string, string>): Promise<number> {
   return (response as { statusCode: number }).statusCode;
 }
 
-test('the upgrade needs the login and an allowed origin, and a socket with no origin is native', async () => {
+test('the upgrade needs an allowed origin on every home and the login on a hosted one, and a socket with no origin is native', async () => {
   expect(await refusal({})).toBe(403);
   expect(await refusal(headers({ Origin: 'https://evil.example.test' }))).toBe(403);
   for (const origin of [WEB_ORIGIN, 'panels://app', undefined]) {
@@ -170,6 +174,19 @@ test('the upgrade needs the login and an allowed origin, and a socket with no or
     client.socket.close();
     await client.closed;
   }
+  // Without Tailscale, the address of the server is the Host. A raw upgrade skips the request
+  // hooks, so the HTTP write test does not cover it.
+  config.trusted_ingress_provider = null;
+  expect(await refusal({ Host: 'other.example.test' })).toBe(403);
+  for (const origin of ['https://other.example.test', 'null'])
+    expect(await refusal({ Origin: origin })).toBe(403);
+  for (const origin of [address.replace('ws:', 'http:'), 'panels://app', undefined]) {
+    const client = connect(origin ? { Origin: origin } : {});
+    await client.hello();
+    expect(await client.next(0)).toMatchObject({ kind: 'ready', data: { requests: !!origin } });
+    client.socket.close();
+    await client.closed;
+  }
 });
 
 // Distinct gap: the other tests never read the negotiated extension, so a lost compression option
@@ -194,7 +211,7 @@ test('compression is offered to a client that asks, and a client that does not a
   plain.close();
 });
 
-test('the first frame refuses invalid identities and outdated desktop and iPhone clients', async () => {
+test('the first frame refuses invalid identities, outdated clients and a removed device', async () => {
   const bad = connect();
   await once(bad.socket, 'open');
   bad.socket.send('{"op":"subscribe"}');
@@ -217,8 +234,17 @@ test('the first frame refuses invalid identities and outdated desktop and iPhone
   const supported = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
   await supported.hello();
   expect((await supported.next(0)).kind).toBe('ready');
-  supported.socket.close();
-  await supported.closed;
+
+  // Removed on another device: the open socket closes at the next change, and a new one is refused.
+  database.write((tx) =>
+    tx.run("UPDATE client_versions SET removed_at=1 WHERE kind='ios' AND device_id='phone'"),
+  );
+  changes.emit();
+  expect(await supported.closed).toBe(4004);
+  const removed = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
+  await removed.hello();
+  expect(await removed.closed).toBe(4004);
+  expect(removed.frames).toEqual([]);
 });
 
 test('a subscription carries the snapshot, a failed one leaves the socket open, and the close is recorded', async () => {
@@ -354,9 +380,72 @@ test('a scope change on an open navigation subscription answers with a rescope, 
   expect(repeat).toMatchObject({ windows: [], upserts: [] });
   expect(repeat.window_order).toHaveLength(1);
 
+  const blocker = create(database, { title: 'Blocker' });
+  const free = create(database, { title: 'Free' });
+  // 520 more Tickets go past the 512 records of a page read.
+  database.write((tx) => {
+    for (const table of ['records', 'view_index', 'view_memberships']) {
+      const columns = tx
+        .all<{ name: string }>('SELECT name FROM pragma_table_info(?)', [`navigation_${table}`])
+        .map(({ name }) => (name === 'id' ? "'quiet_'||n" : name));
+      tx.run(
+        `WITH RECURSIVE copies(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM copies WHERE n<520)
+        INSERT INTO navigation_${table} SELECT ${columns.join(',')}
+        FROM navigation_${table}, copies WHERE kind='ticket' AND id=?`,
+        [free.id],
+      );
+    }
+  });
+  type Rows = {
+    scope_generation: number;
+    upserts: Array<{ kind: string; id: string; value: { group?: string } }>;
+    windows: CurrentViewSnapshot['content']['windows'];
+  };
+  let read = 3;
+  let scope = 3;
+  /** The next frame of the asked scope that holds rows, past change signals and checkpoints. */
+  const rows = async (): Promise<Rows> => {
+    for (;;) {
+      const { kind, data } = await client.next(++read);
+      if ((kind === 'patch' || kind === 'rescope') && (data as Rows).scope_generation === scope)
+        return data as Rows;
+    }
+  };
+  const sidebar = {
+    ...JSON.parse(next),
+    windows: [{ ...JSON.parse(next).windows[0], section: 'active_tickets', limit: 0 }],
+  };
+  const ask = (selected: object | null) =>
+    client.socket.send(
+      JSON.stringify({
+        op: 'rescope',
+        id: 'nav',
+        params: { view: JSON.stringify({ ...sidebar, selected, scope_generation: ++scope }) },
+      }),
+    );
+  ask(null);
+  const whole = await rows();
+  expect(whole.windows[0]).toMatchObject({ total: 522, next: null, previous: null });
+  expect(whole.windows[0].members).toHaveLength(522);
+  expect(whole.upserts.filter((row) => row.kind === 'ticket')).toHaveLength(522);
+  ask({ kind: 'ticket', id: free.id });
+  expect(await rows()).toMatchObject({ upserts: [], windows: [] });
+  ask(null);
+  await rows();
+  const listed = (sent: Rows) => sent.windows[0].members.some((row) => row.id === free.id);
+  database.write((tx) => apply(tx, 'block', blocker.id, free.id, now));
+  changes.emit();
+  expect(listed(await rows())).toBe(false);
+  database.write((tx) => apply(tx, 'unblock', blocker.id, free.id, now));
+  changes.emit();
+  const freed = await rows();
+  expect(listed(freed)).toBe(true);
+  expect(freed.upserts.map((row) => [row.id, row.value.group])).toContainEqual([free.id, 'agent']);
+
   // A refused scope ends only that subscription, with the status a subscribe would get.
   client.socket.send(JSON.stringify({ op: 'rescope', id: 'nav', params: {} }));
-  expect(await client.next(4)).toMatchObject({ sub: 'nav', kind: 'ended', data: { status: 422 } });
+  while ((await client.next(++read)).kind !== 'ended');
+  expect(await client.next(read)).toMatchObject({ sub: 'nav', data: { status: 422 } });
   changes.emit();
-  expect(await client.next(5)).toMatchObject({ sub: null, kind: 'change' });
+  expect(await client.next(++read)).toMatchObject({ sub: null, kind: 'change' });
 });

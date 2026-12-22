@@ -1,5 +1,6 @@
 /** Shared admission and recovery risks that isolated receipt and claim tests do not cover. */
 import { expect, test, vi } from 'vitest';
+import { scripted_instance_controls } from '../drivers/testing/registry.ts';
 import { setup } from './conversation_core_fixture.ts';
 import {
   ConversationLinkLock,
@@ -19,8 +20,7 @@ import { loadConfig } from '../core/config.ts';
 import {
   ConversationStartRequest,
   PromptDeliveryQueued,
-  PromptDeliveryRefused,
-  PromptDeliveryRefusalReason,
+  PromptDispatchDecision,
   PromptQueueReason,
 } from '../conversation/contracts.ts';
 import { MessageFile, text_message_content } from '../conversation/message_content.ts';
@@ -35,11 +35,16 @@ import {
   prune_finished_recipient_deliveries,
   hold_recipient_delivery,
 } from '../message_delivery/data/recipient_deliveries.ts';
+import { confirm_remote_child_termination } from '../conversation/runtime/remote.ts';
 import { fixture } from './ticket_fixture.ts';
 import {
   BackendSteerAccepted,
+  BackgroundTaskStarted,
+  BackgroundTaskEnded,
+  NeedsRebind,
   TurnEnded,
   type BackendChild,
+  VendorSessionCursorRebound,
 } from '../conversation/backends/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
 import { row_body } from '../conversation/views/logic/bodies.ts';
@@ -105,6 +110,25 @@ test('an unmarked failed event waits for the prompt outcome', async () => {
   }
 });
 
+async function complete_background_run(fixture: ReturnType<typeof setup>, run_id: string) {
+  const state = fixture.core.conversation_state('core')!;
+  scripted_instance_controls(
+    fixture.core.options.backend_registry,
+    state.record.backend_key,
+  ).capabilities.turns.wakesOnBackgroundCompletion = false;
+  const task = { task_id: 'agent:shared', run_id };
+  await fixture.core.take_backend_event(
+    null,
+    new BackgroundTaskStarted({ ...task, task_description: 'Check' }),
+    { conversation_id: 'core' },
+  );
+  await fixture.core.take_backend_event(
+    null,
+    new BackgroundTaskEnded({ ...task, task_status: 'completed' }),
+    { conversation_id: 'core' },
+  );
+}
+
 test('a Manager reset retry retains the conversation until cleanup is proven', async () => {
   const f = setup();
   await f.start();
@@ -129,9 +153,26 @@ test('a Manager reset retry retains the conversation until cleanup is proven', a
           )?.conversation_id,
       ),
     ).toBe('core');
+    // Retirement blocks a wake prompt, but the live child can still report its result.
+    await complete_background_run(f, 'retiring');
+    expect(f.store.read_events_after('core', 0).at(-1)?.kind).toBe('background_task_ended');
+    expect(f.core.conversation_state('core')!.held_prompts).toEqual([]);
     const reopened = createDatabase(f.database_path);
     try {
       expect(await reset_agent_conversation(f.core, reopened, key)).toBe('core');
+      // The completed run remains in the original history after the conversation unlinks.
+      expect(
+        f.store.read_events_after('core', 0).filter((row) => row.kind === 'background_task_ended'),
+      ).toMatchObject([
+        {
+          payload: {
+            task_id: 'agent:shared',
+            run_id: 'retiring',
+            task_description: 'Check',
+            task_status: 'completed',
+          },
+        },
+      ]);
     } finally {
       reopened.close();
     }
@@ -199,6 +240,82 @@ test('a normal Manager reset still starts a new conversation during prompt admis
   }
 });
 
+// Risk: an agent recovers, then loses its session before its ID is saved. The mark of the healthy
+// recovery then keeps the lost conversation, and New conversation needs a second press.
+// The 'healthy' case proves that the mark still protects a recovered conversation.
+test.each(['direct', 'queued', 'healthy'])(
+  'the first Manager reset after a recovery starts anew only without a session (%s)',
+  async (path) => {
+    const f = setup();
+    await f.start();
+    const key = 'manager_recovered';
+    f.database.write((tx) =>
+      tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES (?,?)', [key, 'core']),
+    );
+    try {
+      const sending = f.send('first', 'first');
+      const broken: BackendChild = await f.child;
+      vi.spyOn(broken, 'write_prompt').mockRejectedValueOnce(
+        new NeedsRebind('The agent process ended.', { failed_child_recovery: true }),
+      );
+      expect((await sending).constructor.name).toBe('PromptDeliveryStarted');
+      expect(f.children).toHaveLength(2);
+      const recovered = f.children[1] as BackendChild & (typeof f.children)[number];
+      if (path === 'healthy') {
+        expect(await reset_agent_conversation(f.core, f.database, key)).toBe('core');
+        return;
+      }
+      if (path === 'queued')
+        expect(await f.send('again', 'again')).toBeInstanceOf(PromptDeliveryQueued);
+      else {
+        await recovered.finish();
+        await vi.waitFor(() => expect(f.core.runtime_turn('core')).toBeNull());
+      }
+      await recovered.stop();
+      await confirm_remote_child_termination(f.core, recovered.reference!);
+      if (path === 'direct') await f.send('again', 'again');
+      await f.core.wait_until_quiescent();
+      const events = f.store.read_events_after('core', 0).map(({ payload }) => payload);
+      expect(events).toContainEqual(
+        expect.objectContaining(
+          path === 'direct'
+            ? { kind: 'prompt_delivery_refused', saved_session_missing: true }
+            : {
+                kind: 'system_notice',
+                notice_text: expect.stringMatching(/saved session.*missing/),
+              },
+        ),
+      );
+      expect(f.children).toHaveLength(2);
+      // Both rows tell clients that no retry and no other model can help.
+      if (path === 'direct')
+        for (const kind of ['prompt_delivery_refused', 'turn_ended'])
+          expect(
+            row_body(
+              events.findLast((event) => event.kind === kind)!,
+              { created_at: 1 },
+            ),
+          ).toMatchObject({ kind: expect.any(String), saved_session_missing: true });
+      expect(await reset_agent_conversation(f.core, f.database, key)).toBeNull();
+      await f.core.start_conversation(
+        new ConversationStartRequest({
+          conversation_id: 'fresh',
+          model: 'model',
+          workspace_folder: '/workspace',
+        }),
+      );
+      await f.core.send('fresh', text_message_content('hello'), {
+        sender_label: 'Owner',
+        sender_message_id: 'hello',
+      });
+      expect(f.children).toHaveLength(3);
+      expect((await f.children[2].inspect()).delivered_text).toEqual(['hello']);
+    } finally {
+      await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+    }
+  },
+);
+
 // Existing native-receipt tests do not interleave two producers through the admission lock.
 // Reuse their scripted process. The second conversation proves the absence of a global wait.
 test('durable admission releases two senders and another recipient before a native receipt', async () => {
@@ -252,9 +369,19 @@ test('restart restores held prompts in order and delivers their real content onc
   const f = setup({ binds_session_cursor: true });
   await f.start();
   await f.send('running');
+  await (
+    await f.child
+  ).emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }), null);
   await f.send('pending earlier', 'earlier');
   await f.send('held one', 'one');
-  await f.send('held two', 'two');
+  // Pre-upgrade notices have no internal flag. They must survive, outside the User queue.
+  await f.core.send('core', text_message_content('older notice'), {
+    sender_message_id: 'completed-background:core:earlier',
+    sender_label: 'Background task completed',
+  });
+  await complete_background_run(f, 'first');
+  expect(await f.send('held two', 'two')).toMatchObject({ queue_position: 3 });
+  await complete_background_run(f, 'second');
   f.database.write((tx) => {
     tx.run(
       "DELETE FROM conversation_held_prompts WHERE json_extract(payload,'$.sender_message_id')='earlier'",
@@ -268,70 +395,68 @@ test('restart restores held prompts in order and delivers their real content onc
     );
   });
   await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  const restarted = setup({ restart_of: f.database });
+  const restarted = setup({ restart_of: f.database, behavior: { barrier: 'notice' } });
   try {
     expect((await restarted.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual(
       ['one', 'two'],
     );
     resume_recipient_deliveries(restarted.core);
     const child = await restarted.child;
-    await vi.waitFor(async () => {
+    await child.wait_for_barrier('notice');
+    try {
+      // A completion during a native write must form a separate prompt.
+      await complete_background_run(restarted, 'third');
       const texts = (await child.inspect()).delivered_text;
       expect(texts).toHaveLength(1);
-      expect(texts[0]).toMatch(/pending earlier[\s\S]*held one[\s\S]*held two/);
-    });
+      expect(texts[0]).toMatch(
+        /pending earlier.*held one.*older notice.*run first.*run second.*held two/s,
+      );
+      expect(texts[0]).not.toContain('run third');
+      expect(await restarted.core.held_prompts('core')).toEqual([]);
+    } finally {
+      await child.release('notice');
+    }
+    await vi.waitFor(() => expect(restarted.core.runtime_turn('core')).not.toBeNull());
+    await child.finish();
+    await vi.waitFor(
+      async () => {
+        const texts = (await child.inspect()).delivered_text;
+        expect(texts).toHaveLength(2);
+        expect(texts[1]).toContain('run third');
+        expect(texts[1]).not.toMatch(/run first|run second/);
+      },
+      { timeout: 5000 },
+    );
     await vi.waitFor(() =>
       expect(
         restarted.database.read((sql) => sql.all('SELECT * FROM conversation_held_prompts')),
       ).toEqual([]),
     );
     resume_recipient_deliveries(restarted.core);
-    expect((await child.inspect()).delivered_text).toHaveLength(1);
-    // The Brief's loss scenario on this same established conversation: remove its whole saved
-    // identifier, restart, and try twice. Its cursor is now null exactly as a fresh conversation's
-    // is, but a delivered prompt is on record, so the guard must refuse each retry before any driver
-    // starts a replacement session. No prompt row and no new child reach the agent.
-    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+    expect((await child.inspect()).delivered_text).toHaveLength(2);
+    // An older release saved a local write that started. Recovery cannot infer non-delivery.
+    await complete_background_run(restarted, 'unknown');
+    const state = restarted.core.conversations.get('core')!;
+    mark_recipient_attempt(f.database, 'core', state.held_prompts, 4);
     f.database.write((tx) =>
-      tx.run('UPDATE conversations SET vendor_session_cursor=NULL WHERE conversation_id=?', [
-        'core',
-      ]),
+      tx.run("UPDATE recipient_deliveries SET native_transport='local' WHERE state='dispatching'"),
     );
-    const delivered_before = restarted.store
-      .read_events_after('core', 0)
-      .filter((row) => row.kind === 'prompt').length;
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const lost = setup({ restart_of: f.database });
-    try {
-      const refused = new PromptDeliveryRefused({
-        refusal_reason: PromptDeliveryRefusalReason.backend_did_not_start,
-      });
-      expect(await lost.send('after one', 'after-one')).toEqual(refused);
-      expect(await lost.send('after two', 'after-two')).toEqual(refused);
-      expect(lost.children).toHaveLength(0);
-      const events = lost.store.read_events_after('core', 0);
-      expect(events.filter((row) => row.kind === 'prompt')).toHaveLength(delivered_before);
-      const failed = events.filter(
-        (row) =>
-          row.kind === 'turn_ended' && (row.payload as { ending: string }).ending === 'failed',
-      );
-      expect(failed).toHaveLength(2);
-      expect((failed[0].payload as { error_summary: string }).error_summary).toContain(
-        'saved session identifier is missing',
-      );
-      // Both rows tell clients, by type, that no retry and no other model can help.
-      const refused_rows = events.filter((row) => row.kind === 'prompt_delivery_refused');
-      expect(refused_rows).toHaveLength(2);
-      for (const row of [...failed, ...refused_rows])
-        expect(row_body(row.payload, { created_at: row.created_at })).toMatchObject({
-          saved_session_missing: true,
-        });
-    } finally {
-      await lost.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-      logged.mockRestore();
-    }
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+  const recovered = setup({ restart_of: f.database });
+  try {
+    resume_recipient_deliveries(recovered.core);
+    await vi.waitFor(() =>
+      expect(recovered.store.read_events_after('core', 0).at(-1)?.kind).toBe(
+        'prompt_delivery_uncertain',
+      ),
+    );
+    await recovered.core.drain_held_prompts(recovered.core.conversations.get('core')!);
+    expect(recovered.children).toHaveLength(0);
+    expect(await recovered.core.held_prompts('core')).toEqual([]);
+  } finally {
+    await recovered.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
 
@@ -388,57 +513,6 @@ test('an absent machine holds every mode in order through a restart and delivers
         /first queued[\s\S]*then steered[\s\S]*then sent now/,
       ),
     );
-  } finally {
-    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  }
-});
-
-// Gap: a message held for workspace cleanup has no conversation queue entry, so held-prompt
-// restore cannot settle it. Restart must give it one terminal refusal, not a delivery.
-test('restart refuses a message held for interrupted workspace cleanup exactly once', async () => {
-  const f = setup();
-  await f.start();
-  const recipient = { kind: 'ticket', id: 't_cleanup' } as const;
-  f.database.write((tx) => {
-    tx.run("INSERT INTO recipient_lifecycles VALUES('ticket','t_cleanup',1,1)");
-    tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES('fresh-core:held','ticket','t_cleanup','fresh-core',?,?,'awaiting_lifecycle','legacy-attempt')",
-      [
-        JSON.stringify({ lifecycle_generation: 1, retired_conversation_id: 'core' }),
-        JSON.stringify({
-          requested_mode: 'queue',
-          text: 'held correction',
-          sender_label: 'Chief',
-          sender: { kind: 'chief', id: 'chief' },
-          recipient,
-          sender_message_id: 'held',
-          recovery_references: [],
-        }),
-      ],
-    );
-  });
-  await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  const restarted = setup({ restart_of: f.database });
-  const refusals = () =>
-    restarted.store
-      .read_events_after('core', 0)
-      .filter((row) => row.kind === 'prompt_delivery_refused');
-  try {
-    resume_recipient_deliveries(restarted.core);
-    await vi.waitFor(() => expect(refusals()).toHaveLength(1));
-    expect(refusals()[0].payload).toMatchObject({ sender_message_id: 'held' });
-    resume_recipient_deliveries(restarted.core);
-    expect(
-      restarted.database.read((sql) =>
-        sql.get<{ state: string }>(
-          "SELECT state FROM recipient_deliveries WHERE submission_id='fresh-core:held'",
-        ),
-      ),
-    ).toEqual({ state: 'refused' });
-    expect(refusals()).toHaveLength(1);
-    expect(
-      restarted.store.read_events_after('core', 0).filter((row) => row.kind === 'prompt'),
-    ).toEqual([]);
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
@@ -765,7 +839,7 @@ test('a delayed queued result and an obsolete command cannot replace a newer att
         );
       }),
     );
-    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2, 'mailbox');
+    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2);
     finish_recipient_delivery(f.database, held, new PromptDeliveryQueued({ queue_position: 1 }));
     expect(
       f.database.read((sql) =>
@@ -789,7 +863,7 @@ test('a delayed queued result and an obsolete command cannot replace a newer att
       false,
     );
     expect(f.database.read((sql) => recipient_command_is_current(sql, 'old-attempt'))).toBe(false);
-    const [next] = mark_recipient_attempt(f.database, 'core', [message], 3, 'mailbox');
+    const [next] = mark_recipient_attempt(f.database, 'core', [message], 3);
     expect(next.attempt_id).not.toBe(dispatch.attempt_id);
     expect(f.database.read((sql) => recipient_command_is_current(sql, 'waiting-start'))).toBe(
       false,
@@ -1075,6 +1149,70 @@ test('an accepted steer is listed as pending until its prompt row lands', async 
   }
 });
 
+// Risk: a message that the agent takes from the queue is in no list until its dispatch starts,
+// which a cold start delays, so every reader drops it. A held delivery that settled without a
+// prompt must not come back. Gap: the test above covers messages that never waited in the queue.
+// The model check runs between the two moments. Reuses the scripted core.
+test('a message taken from the queue stays listed until it settles', async () => {
+  const { accepted_unplaced_messages } =
+    await import('../message_delivery/data/recipient_deliveries.ts');
+  const listed = () =>
+    f.database.read((sql) =>
+      accepted_unplaced_messages(
+        sql,
+        'core',
+        new Set(
+          f.core
+            .conversation_state('core')!
+            .held_prompts.flatMap((held) => held.sender_message_id ?? []),
+        ),
+      ).map((message) => message.sender_message_id),
+    );
+  const taken: unknown[][] = [];
+  let refusal: string | null = null;
+  const f = setup({
+    core: {
+      delivery_model_refusal: () => {
+        taken.push(listed());
+        return refusal;
+      },
+    },
+    record: {
+      pre_dispatch_validate: (_tx, sender_message_id) =>
+        new PromptDispatchDecision({
+          sender_message_id,
+          suppression_reason: sender_message_id === 'suppressed' ? 'not wanted' : null,
+        }),
+    },
+  });
+  await f.start();
+  const outcome = (id: string) => f.store.sender_message_outcome('core', id)?.payload.kind;
+  try {
+    await f.send('first', 'first');
+    const child = await f.child;
+    await f.send('removed', 'removed');
+    const [removed] = await f.core.held_prompts('core');
+    await f.core.discard_held_prompt('core', removed.held_prompt_id);
+    expect(listed()).toEqual([]);
+    await f.send('second', 'second');
+    await f.send('suppressed', 'suppressed');
+    expect(listed()).toEqual([]);
+    await child.finish();
+    await vi.waitFor(() => expect(outcome('second')).toBe('prompt'));
+    expect(taken.at(-1)).toEqual(['second', 'suppressed']);
+    expect(outcome('suppressed')).toBe('prompt_discarded');
+    expect(listed()).toEqual([]);
+    await f.send('refused', 'refused');
+    refusal = 'The model left.';
+    await child.finish();
+    await vi.waitFor(() => expect(outcome('refused')).toBe('prompt_delivery_refused'));
+    expect(taken.at(-1)).toEqual(['refused']);
+    expect(listed()).toEqual([]);
+  } finally {
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
 // Risk: an owner reply answered at acceptance no longer marks what the owner read when its row
 // lands, or marks it on a refusal that comes later. Gap: the earlier owner test names no read
 // boundary. Reuse the scripted core with a Chief conversation that already has rows.
@@ -1140,8 +1278,6 @@ test('the Chief door makes each app body whole against what runs', async () => {
   const { read_chief_settings } = await import('../worker_settings/service.ts');
   const { read_conversation_run_choice } =
     await import('../conversation/record/data/run_choice.ts');
-  // A cursor-resuming driver reports a cursor on its first start, so a fresh child for a model-default
-  // change resumes that saved session rather than looking like a lost binding.
   const f = setup({ binds_session_cursor: true });
   configure_conversation_start(f.database, {
     db_path: f.database_path,

@@ -1,4 +1,3 @@
-/** Caller-owned presence SQL. Lease admission and postcommit publication belong to the owner. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
@@ -6,7 +5,6 @@ import type { AcceptedLease, ExecutorRefusal, PresenceRecord, WireValue } from '
 import { as_object, decode_json, decode_value, ExecutorValidationError } from './protocol.ts';
 import { continuous_since_after_lease } from './logic/presence.ts';
 
-/** Stored identities need shape decoding, without ingress UUID or version admission. */
 function identity(value: WireValue<'ExecutorIdentity'>): ExecutorIdentity {
   return {
     ...value,
@@ -26,7 +24,6 @@ function parse_lease(text: string | null): WireValue<'LeaseRequest'> | null {
   try {
     return decode_json(text, 'LeaseRequest');
   } catch (error) {
-    // A lease from an older shape is diagnostic only. Other stored records remain authoritative.
     if (error instanceof ExecutorValidationError) return null;
     throw error;
   }
@@ -66,6 +63,22 @@ export function read_presence(
   };
 }
 export const read_stall_presence = read_presence;
+/**
+ * The names of the machines, except `machine_id`, whose last lease holds a cleanup record for
+ * this Ticket. An old process may still run there, also when that machine is away now.
+ */
+export function other_machines_with_cleanup_record(
+  sql: ReadSql,
+  ticket_id: string,
+  machine_id: string,
+): string[] {
+  return sql
+    .all<{ name: string }>(
+      "SELECT m.name FROM machine_presence p JOIN machines m USING(machine_id) WHERE p.machine_id<>? AND EXISTS(SELECT 1 FROM json_each(p.lease_json,'$.cleanup_uncertainties') r WHERE json_extract(r.value,'$.ticket_id')=?) ORDER BY m.name",
+      [machine_id, ticket_id],
+    )
+    .map((row) => row.name);
+}
 
 export function not_current(executor_incarnation: string): PlannerError {
   return new PlannerError(
@@ -95,7 +108,6 @@ export function require_current_incarnation_in_transaction(
     throw not_current(executor_incarnation);
 }
 
-/** Caller admits versions and samples now_ms inside its writer. Settle replaced commands in this same transaction. */
 export function accept_lease_in_transaction(
   tx: TransactionSql,
   request: WireValue<'LeaseRequest'>,
@@ -130,8 +142,8 @@ export function accept_lease_in_transaction(
     request.simulator_public_key &&
     request.simulator_public_key !== seen?.simulator_public_key
   ) {
-    // A failed update trial can lease before its replacement replays the handoff.
-    // Once a Ticket has been assigned this incarnation may have signed records.
+    // A failed update trial can lease before its replacement replays the handoff; once a Ticket
+    // is assigned, its incarnation may have signed records.
     tx.run(
       "UPDATE executor_incarnations SET simulator_public_key=? WHERE executor_incarnation=? AND NOT EXISTS (SELECT 1 FROM executor_child_assignments WHERE executor_incarnation=? AND principal_kind='ticket')",
       [request.simulator_public_key, incarnation, incarnation],
@@ -188,7 +200,6 @@ export function same_identity(
     left.connection_generation === right.connection_generation
   );
 }
-/** Version refusal precedes the current-incarnation fence. True means this commit announces a change. */
 export function record_refusal(
   tx: TransactionSql,
   value: ExecutorRefusal,
@@ -208,7 +219,6 @@ export function record_refusal(
   );
   return true;
 }
-/** Contact-only commits remain silent. No lease or incarnation authority is required. */
 export function record_contact(
   tx: TransactionSql,
   at_ms: number,
@@ -220,7 +230,6 @@ export function record_contact(
   );
 }
 
-/** An old incarnation can replay only within its original machine. */
 export function require_incarnation_owner(
   sql: ReadSql,
   incarnation: string,

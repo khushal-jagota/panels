@@ -1,4 +1,3 @@
-/** Scoped wire-3 delivery over the committed navigation projection. */
 import type { AreaServices } from '../../core/authority/register.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type {
@@ -7,7 +6,7 @@ import type {
   ViewRequest,
 } from '../../../web/src/lib/navigation/contracts.ts';
 import type { NavigationAuthority } from '../contracts.ts';
-import { compact } from '../logic/json.ts';
+import { compact, rowText } from '../logic/json.ts';
 import { windowKey } from '../logic/view.ts';
 import { coverage } from '../data/registry.ts';
 import { DELIVERY } from './configuration.ts';
@@ -66,7 +65,6 @@ function notice(sql: ReadSql, previous: Coverage | null): Notice {
   }
   return result;
 }
-/** A rescope answers a scope change on the same subscription: only the rows the client lacks. */
 export function difference(
   previous: CurrentViewSnapshot,
   current: CurrentViewSnapshot,
@@ -76,22 +74,24 @@ export function difference(
   const { event: _event, mode: _mode, content, ...common } = current;
   if (!rescope && current.content_version === previous.content_version)
     return { ...common, event: 'checkpoint', previous_coverage: previous.coverage };
-  const old = new Map(previous.content.records.map((row) => [key(row.kind, row.id), compact(row)]));
+  const old = new Map(previous.content.records.map((row) => [key(row.kind, row.id), rowText(row)]));
   const fresh = new Set(content.records.map((row) => key(row.kind, row.id)));
   return {
     ...common,
     event: rescope ? 'rescope' : 'patch',
     previous_coverage: previous.coverage,
     previous_content_version: previous.content_version,
-    upserts: content.records.filter((row) => old.get(key(row.kind, row.id)) !== compact(row)),
+    upserts: content.records.filter((row) => old.get(key(row.kind, row.id)) !== rowText(row)),
     evictions: previous.content.records
       .filter((row) => !fresh.has(key(row.kind, row.id)))
       .map(({ kind, id }) => ({ kind, id })),
     ...(rescope || windowDeltas ? changedWindows(previous, current) : { windows: content.windows }),
     counts: content.counts,
+    ...(compact(previous.content.working_tickets) === compact(content.working_tickets)
+      ? {}
+      : { working_tickets: content.working_tickets }),
   };
 }
-/** A rescope sends only the windows the client lacks, and the order of all of them. */
 function changedWindows(
   previous: CurrentViewSnapshot,
   current: CurrentViewSnapshot,
@@ -101,7 +101,6 @@ function changedWindows(
   const held = new Map(
     previous.content.windows.map((window) => [window.window_id, compact(window)]),
   );
-  // Identities must be unique on both sides, or the client could not rebuild the list.
   if (new Set(order).size !== order.length || held.size !== previous.content.windows.length)
     return { windows };
   return {
@@ -117,6 +116,7 @@ class ScopedStream {
   private previous: CurrentViewSnapshot;
   private keys: Set<string>;
   private sections = new Set<string>();
+  private wholeSidebar = false;
   private nextScope: { request: ViewRequest; snapshot: () => CurrentViewSnapshot } | undefined;
   private closed = false;
   private sending = true;
@@ -170,8 +170,8 @@ class ScopedStream {
   }
   private scope(request: ViewRequest): void {
     this.sections = new Set(request.windows.map(windowKey));
+    this.wholeSidebar = request.windows.some((window) => window.section === 'active_tickets');
   }
-  /** The client changed its scope. The next send compares the new view with what this stream sent. */
   rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void {
     if (this.closed) return;
     this.nextScope = { request, snapshot };
@@ -204,7 +204,10 @@ class ScopedStream {
     this.dirty ||=
       value.aggregate ||
       [...value.keys].some((item) => this.keys.has(item)) ||
-      [...value.sections].some((item) => this.sections.has(item));
+      [...value.sections].some(
+        (item) =>
+          this.sections.has(item) || (this.wholeSidebar && item.startsWith('["rail_tickets",')),
+      );
     void this.flush();
   }
   private flush(): Promise<void> {
@@ -280,7 +283,6 @@ class ScopedStream {
     return this.closed;
   }
 }
-/** One notice cursor serves all subscriptions. Content reads happen only for affected views. */
 export class ScopedDelivery {
   private readonly lifetime: HttpRequestScope;
   private previous: Coverage | null = null;

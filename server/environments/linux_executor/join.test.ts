@@ -1,4 +1,3 @@
-/** Real private files plus controlled service replies prove enrollment and rollback authority. */
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

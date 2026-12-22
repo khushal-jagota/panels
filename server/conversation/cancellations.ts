@@ -11,6 +11,7 @@ export type CancellationReason =
   | 'worker_restart'
   | 'conversation_reset'
   | 'ticket_deleted'
+  | 'manager_archived'
   | 'manager_deleted'
   | 'work_moved'
   | 'ticket_sent_back'
@@ -100,7 +101,6 @@ export function finish_cancellation(
   );
 }
 
-/** The home mailbox keeps the durable result. The machine can compact its command body. */
 export function read_cancellations(
   sql: ReadSql,
   conversation_id: string,

@@ -1,7 +1,6 @@
 import { net } from 'electron';
 import { desktopIdentityHeaders } from './client_identity';
 
-/** The updater reads the server's shell requirement through this one boundary. */
 export async function fetchDesktopCompatibility(
   serverAddress: string,
 ): Promise<{ minimum_bridge_version: number }> {

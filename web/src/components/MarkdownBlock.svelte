@@ -30,19 +30,15 @@
   let surface: ReadOnlyManagedMarkdownSurface | null = null;
   let presentation = $state.raw<MarkdownPresentationController | null>(null);
   let active = $state(false);
-  let pendingPresentation: { token: object; before: number } | null = null;
-  function textHeight(target: HTMLElement): number {
-    return target.querySelector('.markdown-block')?.getBoundingClientRect().height ?? 0;
-  }
-  function announce(target: HTMLElement, phase: 'before' | 'after', operation: {token:object;before:number}): void {
+  let pendingPresentation: object | null = null;
+  function announce(target: HTMLElement, phase: 'before' | 'after', token: object): void {
     untrack(() => target.dispatchEvent(new CustomEvent('conversation-text-presentation', {bubbles:true,
-      detail:{...operation,phase,after:textHeight(target)}})));
+      detail:{token,phase}})));
   }
   const large = $derived(typeof text === "string" && text.length >= MARKDOWN_WORKER_THRESHOLD);
 
   const needsPresentation = $derived(registerPresentation !== undefined);
 
-  // This facade exists before observer admission can create the managed surface.
   // Callback replacements change registry ownership, not the piece presentation.
   $effect(() => {
     if (!host || !needsPresentation) return;
@@ -90,7 +86,7 @@
     target.setAttribute("data-markdown-rendering", "");
     if (target.closest('[data-conversation-row="streaming"], [data-conversation-row="agent_message"]')) {
       if (pendingPresentation) announce(target, 'after', pendingPresentation);
-      pendingPresentation = {token:{}, before:textHeight(target)};
+      pendingPresentation = {};
       announce(target, 'before', pendingPresentation);
     }
     surface ??= createManagedMarkdownSurface(target, { mode: "read-only", linkedMedia, presentation: presentation ?? undefined, onRendered: () => {
@@ -102,9 +98,8 @@
     untrack(() => surface?.update(input));
   });
 
-  // Only in a browser. Nothing is mounted when this is rendered on a server, so there is
-  // nothing to tear down — and asking to be told about a teardown that cannot happen is
-  // what stopped this component being server-rendered at all.
+  // Keep onDestroy behind the window check, because registering it stopped this component being
+  // server-rendered.
   if (typeof window !== "undefined") {
     onDestroy(() => {
       surface?.destroy();

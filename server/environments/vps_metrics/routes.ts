@@ -1,5 +1,7 @@
-/** These routes only read retained evidence. They never construct a host collector. */
-import type { FastifyPluginAsync } from 'fastify';
+import { MAX_CLIENT_EVENT_BYTES } from '../../failure_records/configuration.ts';
+import { authenticate_machine_request } from '../../executor/app_transport.ts';
+import { failure_sources } from './data/failure_sources.ts';
+import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import type { AreaServices } from '../../core/authority/register.ts';
 import { HttpError } from '../../core/http/errors.ts';
 import { integerQuery, QueryIntegerError, scalarQueries } from '../../list_reads/http.ts';
@@ -109,6 +111,63 @@ async function stored<T>(read: () => Promise<T>): Promise<T> {
     throw error;
   }
 }
+type EventRecorder = Pick<MetricsRuntime, 'wall_clock' | 'record_client_events'>;
+function event_intake() {
+  const batches = new DeviceRateLimit(CLIENT_EVENT_BATCHES_PER_MINUTE);
+  return async (
+    runtime: EventRecorder,
+    reply: FastifyReply,
+    device_id: string,
+    kind: string,
+    body: unknown,
+    machine: boolean,
+  ) => {
+    if (!batches.admit(device_id, runtime.wall_clock() * 1000))
+      return reply
+        .code(429)
+        .header('retry-after', '60')
+        .send({
+          error: {
+            code: 'rate_limited',
+            message: 'Too many client event batches for this device.',
+            detail: {},
+          },
+        });
+    let events;
+    try {
+      events = parse_client_events(
+        body,
+        machine ? 'machine' : kind === 'desktop' ? 'desktop' : undefined,
+      );
+    } catch (error) {
+      throw new HttpError(422, (error as Error).message);
+    }
+    await stored(async () => runtime.record_client_events(device_id, kind, events));
+    return { accepted: events.length };
+  };
+}
+
+/**
+ * The local Unix socket admits only executor routes; authenticate the machine, not a declared
+ * device id.
+ */
+export function machine_event_routes(
+  runtime: EventRecorder,
+  services: Pick<AreaServices, 'database' | 'config'>,
+): FastifyPluginAsync {
+  const accept = event_intake();
+  return async (app) => {
+    app.post(
+      '/api/executor/client-events',
+      { bodyLimit: MAX_CLIENT_EVENT_BYTES },
+      async (request, reply) => {
+        const machine = authenticate_machine_request(request, services);
+        return accept(runtime, reply, machine, 'machine', request.body, true);
+      },
+    );
+  };
+}
+
 export function create_metrics_routes(
   runtime: MetricsRuntime | null,
 ): FastifyPluginAsync<AreaServices> {
@@ -116,8 +175,8 @@ export function create_metrics_routes(
     if (!runtime) throw new HttpError(503, 'VPS metrics runtime is unavailable');
     return runtime;
   }
-  const batches = new DeviceRateLimit(CLIENT_EVENT_BATCHES_PER_MINUTE);
-  return async (app) => {
+  const accept = event_intake();
+  return async (app, services) => {
     app.get('/vps-metrics/latest', async () => stored(() => current().latest()));
     app.get<{ Querystring: { sequence?: string; offset?: string; limit?: string } }>(
       '/vps-metrics/processes',
@@ -182,9 +241,16 @@ export function create_metrics_routes(
         }),
       );
     });
-    // The records are about streams, so they live in the metrics store but not under its prefix.
     app.get<{
-      Querystring: { since?: string; until?: string; device_id?: string; limit?: string };
+      Querystring: {
+        since?: string;
+        until?: string;
+        device_id?: string;
+        failures?: string;
+        machine?: string;
+        desktop?: string;
+        limit?: string;
+      };
     }>('/connection-records', async (request) => {
       const query = scalarQueries(request.query),
         errors: unknown[] = [];
@@ -202,9 +268,47 @@ export function create_metrics_routes(
       if (limit > 500)
         errors.push(issue('less_than_equal', 'limit', 'Input should be at most 500', limit));
       if (errors.length) throw new HttpError(422, errors);
+      if (query.failures === '1') {
+        const machine = query.machine,
+          desktop = query.desktop;
+        if ([machine, desktop, device_id].filter((v) => v != null).length > 1)
+          throw new HttpError(422, 'Choose one failure source filter.');
+        let sources = services.database.read((sql) =>
+          failure_sources(
+            sql,
+            Math.round(runtime.wall_clock() * 1000),
+            services.config.executor_id,
+          ),
+        );
+        const name = machine ?? desktop;
+        if (name !== undefined) {
+          sources = sources.filter(
+            (source) =>
+              source.client_kind === (machine !== undefined ? 'machine' : 'desktop') &&
+              source.name === name,
+          );
+          if (sources.length !== 1)
+            throw new HttpError(
+              422,
+              sources.length ? 'Ambiguous source name' : 'Unknown source name',
+            );
+        } else if (device_id) sources = sources.filter((source) => source.device_id === device_id);
+        const selected = name === undefined ? undefined : sources[0];
+        const records = await stored(() =>
+          runtime.connection_records({
+            since,
+            until,
+            limit,
+            device_id: selected?.device_id ?? device_id,
+            client_kind: selected?.client_kind,
+            failures: true,
+          }),
+        );
+        return { ...records, sources, since, until };
+      }
       return stored(() => runtime.connection_records({ since, until, device_id, limit }));
     });
-    app.post('/client-events', { bodyLimit: 16 * 1024 }, async (request, reply) => {
+    app.post('/client-events', { bodyLimit: MAX_CLIENT_EVENT_BYTES }, async (request, reply) => {
       let client;
       try {
         client = parse_client_identity(
@@ -217,25 +321,7 @@ export function create_metrics_routes(
       }
       if (!client) throw new HttpError(400, 'Send an X-Panels-Client header.');
       const runtime = current();
-      if (!batches.admit(client.device_id, runtime.wall_clock() * 1000))
-        return reply
-          .code(429)
-          .header('retry-after', '60')
-          .send({
-            error: {
-              code: 'rate_limited',
-              message: 'Too many client event batches for this device.',
-              detail: {},
-            },
-          });
-      let events;
-      try {
-        events = parse_client_events(request.body);
-      } catch (error) {
-        throw new HttpError(422, (error as Error).message);
-      }
-      await stored(async () => runtime.record_client_events(client.device_id, client.kind, events));
-      return { accepted: events.length };
+      return accept(runtime, reply, client.device_id, client.kind, request.body, false);
     });
     app.post('/vps-metrics/activity', async () =>
       stored(async () => ({ active_until: await current().renew_activity() })),

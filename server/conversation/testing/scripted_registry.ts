@@ -4,24 +4,14 @@ import {
   registry_of_factories,
   scripted_instance_controls,
 } from '../../drivers/testing/registry.ts';
-import type { BackendChildFactory } from '../backends/contracts.ts';
 import type { DriverRegistry } from '../../drivers/core/registry.ts';
 import type { ScriptedBehavior, ScriptedSnapshot } from './scripted_protocol.ts';
 import { ScriptedChild } from './scripted_child.ts';
-import { ScriptedCustody } from './scripted_custody.ts';
-import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
+import { ScriptedMachine } from './scripted_machine.ts';
+import type { SqliteProcessConversationSystem } from '../system.ts';
 
 export class ScriptedBackendRegistry {
-  private owned_custody: ScriptedCustody | null = null;
-  private runtime: WorkerSupervisionRuntime | null = null;
-  get custody(): ScriptedCustody {
-    return (this.owned_custody ??= new ScriptedCustody());
-  }
-  bind_runtime(runtime: WorkerSupervisionRuntime): void {
-    if (this.children.size !== 0 || this.owned_custody !== null)
-      throw new Error('Scripted custody must bind before its first child');
-    this.runtime = runtime;
-  }
+  readonly machine = new ScriptedMachine();
   readonly registry: DriverRegistry;
   private readonly current = new Map<string, ScriptedChild>();
   private readonly children = new Map<ScriptedChild, string>();
@@ -29,12 +19,10 @@ export class ScriptedBackendRegistry {
   private readonly ready = new Map<ScriptedChild, Promise<void>>();
   private readonly pending = new Map<string, { command: string; behavior: ScriptedBehavior }[]>();
 
-  constructor(options: { binds_session_cursor?: boolean } = {}) {
-    const factory: BackendChildFactory = ({ resolved_start, event_sink }) => {
+  constructor() {
+    const factory = this.machine.factory(({ resolved_start, event_sink }) => {
       const id = resolved_start.conversation_id;
-      const child = new ScriptedChild(event_sink, this.runtime ?? this.custody.runtime, {
-        binds_session_cursor: options.binds_session_cursor,
-      });
+      const child = new ScriptedChild(event_sink, { binds_session_cursor: true });
       this.current.set(id, child);
       this.children.set(child, id);
       const queued = this.pending.get(id) ?? [];
@@ -59,8 +47,13 @@ export class ScriptedBackendRegistry {
         };
       }
       return child;
-    };
+    });
     this.registry = registry_of_factories(for_every_built_in_backend(() => factory));
+  }
+
+  attach_core(core: SqliteProcessConversationSystem): SqliteProcessConversationSystem {
+    this.machine.attach(core);
+    return core;
   }
 
   /** Only these backends steer from now on, including in conversations already running. */
@@ -111,7 +104,6 @@ export class ScriptedBackendRegistry {
   async close(): Promise<void> {
     await Promise.allSettled(this.ready.values());
     await Promise.all([...this.children.keys()].map((child) => child.terminate()));
-    await this.owned_custody?.close();
     this.current.clear();
     this.children.clear();
     this.ready.clear();

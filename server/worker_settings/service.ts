@@ -1,8 +1,10 @@
+import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { HOME_MACHINE_ID } from '../execution_identity.ts';
+import { check_edited_from } from '../core/stale_save.ts';
+import { home_machine_id } from '../machines/home.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { LaunchConfiguration } from '../drivers/core/launch_configuration.ts';
@@ -35,7 +37,12 @@ import {
   publish_skill,
   with_skill_publication_lock,
 } from '../skills/service.ts';
-import { has_skill, read_skill_source, write_skill_source } from '../skills/data.ts';
+import {
+  has_skill,
+  read_skill_source,
+  read_skill_source_rows,
+  write_skill_source,
+} from '../skills/data.ts';
 import { render_skill_from_existing_frontmatter, render_new_skill } from '../skills/logic.ts';
 import type {
   ManagedChiefSettings,
@@ -49,11 +56,10 @@ export const CHIEF_SKILL_NAME = 'panels-chief-of-staff';
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
-/** The model is checked on `machine_id`: the Chief's machine for the Chief, else the home. */
 export function resolve_launch_defaults(
   sql: ReadSql,
   raw: unknown,
-  machine_id = HOME_MACHINE_ID,
+  machine_id = home_machine_id(sql),
 ): ManagedWorkerLaunchDefaults {
   const defaults = validate_launch_defaults(raw);
   require_usable_model(
@@ -122,7 +128,6 @@ export function update_worker_launch_defaults(
     read_worker_settings(sql, configured_worker_type_registry(), worker_type),
   );
 }
-/** `GET /api/workers`: the supported Workers and the Chief with its conversation signals. */
 export function read_worker_roster(sql: ReadSql) {
   return {
     workers: read_worker_management_index(configured_worker_type_registry()),
@@ -193,9 +198,11 @@ export function update_chief_recap_in_transaction(
 export function update_chief_launch_defaults(
   database: Database,
   payload: unknown,
+  edited_from?: unknown,
 ): ManagedChiefSettings {
   const d = validate_launch_defaults(payload);
   return database.write((tx) => {
+    check_edited_from(edited_from, read_chief_settings(tx).launch_defaults, d, 'model choice');
     tx.run(
       'UPDATE chief_settings SET employee_backend = ?, employee_launch_model = ?, employee_launch_reasoning_effort = ? WHERE employee_id = ?',
       [
@@ -224,11 +231,21 @@ export function save_worker_type_definition(
         tx,
         require_conversation_backend_key(profile.default_backend),
         profile.default_model,
-        HOME_MACHINE_ID,
-        stored?.worker_profile.default_backend === profile.default_backend &&
-          stored.worker_profile.default_model === profile.default_model,
+        home_machine_id(tx),
       );
       const name = profile.specialist_skill;
+      if (stored?.worker_profile.specialist_skill !== name) {
+        if (!is_new_skill_name(name))
+          fail(
+            `The skill name "${name}" is not valid. Use lowercase letters a to z, digits, hyphens and underscores. Start with a letter or a digit.`,
+            { skill_name: name },
+          );
+        // Old names can have capitals. Agent launches and Mac disks treat both spellings as one name.
+        if (read_skill_source_rows(tx).some((row) => row.skill_name.toLowerCase() === name))
+          fail(`The skill name "${name}" is taken. Choose another skill name.`, {
+            skill_name: name,
+          });
+      }
       const patch = skill === null ? null : normalize_skill_patch(name, skill);
       const body = render_workflow_guide(definition);
       if (patch && 'markdown_body' in patch && patch.markdown_body !== body)

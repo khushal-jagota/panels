@@ -2,8 +2,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { local_process_identity } from '../../worker_supervision/identity.ts';
-import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
 import * as backend from '../backends/contracts.ts';
 import type {
   BackendChild,
@@ -35,15 +33,10 @@ const error_classes = {
   NeedsRebind: backend.NeedsRebind,
 };
 
-/**
- * A stable synthetic session identifier for the faithful scripted child. A real driver mints and
- * reports its session cursor on a fresh start; a fixed value is enough to model that, because the
- * scripted process does not verify the cursor on resume.
- */
+/** The process does not check the cursor on resume, so one fixed value is enough. */
 export const SCRIPTED_SESSION_CURSOR = 'scripted-session';
 
 export class ScriptedChild implements BackendChild {
-  readonly stop_outside_lock = false;
   readonly #child = spawn(
     process.execPath,
     [fileURLToPath(new URL('./scripted_process.ts', import.meta.url))],
@@ -61,16 +54,10 @@ export class ScriptedChild implements BackendChild {
   last_observation: ScriptedSnapshot | null = null;
   #stderr = '';
   readonly #sink: BackendEventSink;
-  readonly #supervision: WorkerSupervisionRuntime | undefined;
   readonly #binds_session_cursor: boolean;
 
-  constructor(
-    sink: BackendEventSink,
-    supervision?: WorkerSupervisionRuntime,
-    options: { binds_session_cursor?: boolean } = {},
-  ) {
+  constructor(sink: BackendEventSink, options: { binds_session_cursor?: boolean } = {}) {
     this.#sink = sink;
-    this.#supervision = supervision;
     this.#binds_session_cursor = options.binds_session_cursor ?? false;
     this.#child.stdin.on('error', (error) => this.#fail(error));
     this.#child.stderr.setEncoding('utf8');
@@ -156,20 +143,8 @@ export class ScriptedChild implements BackendChild {
     resolved_start: ResolvedConversationStart,
     options: { vendor_session_cursor: string | null },
   ): Promise<void> {
-    if (this.#sink.record_local_child_custody !== undefined) {
-      const pid = this.#child.pid;
-      const identity =
-        pid === undefined || this.#supervision === undefined
-          ? null
-          : await local_process_identity(pid, this.#supervision);
-      if (identity === null)
-        throw new Error('Cannot establish the scripted child process identity');
-      await this.#sink.record_local_child_custody(identity);
-    }
     await this.#request('start', { resolved_start, ...options });
-    // A real driver mints and reports its session cursor on a fresh start, before any prompt, and
-    // resumes a saved cursor without reporting a new one. Model that so a bound conversation holds a
-    // non-null cursor and a restart resumes rather than looking like a never-bound one.
+    // Each real driver reports its session identifier on a fresh start, before any prompt.
     if (this.#binds_session_cursor && options.vendor_session_cursor === null)
       await this.#sink.report(
         null,
@@ -253,6 +228,10 @@ export class ScriptedChild implements BackendChild {
   }
 
   async detach(): Promise<void> {
+    if (this.#closed) {
+      await this.#exit;
+      return;
+    }
     await this.#request('detach');
     await this.inspect().catch(() => {});
     await this.#close();

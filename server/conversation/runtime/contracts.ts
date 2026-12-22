@@ -9,7 +9,7 @@ import type {
   PromptDeliveryRefusalReason,
   PromptQueueReason,
 } from '../contracts.ts';
-import type { BackendEventSink, BackendChild, TurnToken } from '../backends/contracts.ts';
+import type { BackendEventSink, TurnToken } from '../backends/contracts.ts';
 import type { DriverRegistry } from '../../drivers/core/registry.ts';
 import type { ConversationLiveTailFrame, StepDecision } from '../events.ts';
 import type { MessageContent } from '../message_content.ts';
@@ -39,6 +39,7 @@ export interface Message {
   readonly queue_reason: PromptQueueReason;
   readonly delivery_uncertain: boolean;
   readonly system_generated: boolean;
+  readonly internal_task_notice?: true;
   readonly dispatch_memory_note?: boolean;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;
@@ -53,6 +54,8 @@ export interface SenderAdmission {
 export interface ReservedTurn {
   readonly token: TurnToken;
   readonly resolved: Deferred<void>;
+  /** Only a replay has this. The events of its turn wait until the start is saved. */
+  readonly start_recorded?: Deferred<void>;
   readonly automatic_compaction: boolean;
   automatic_notice: boolean;
   memory_notice_only: boolean;
@@ -132,6 +135,12 @@ export interface ConversationCoreOptions {
     model: string,
     reasoning_effort: string | null,
   ) => void | Promise<void>;
+  /** The tool cannot use the model any more. The saved choice of the agent follows. */
+  readonly on_model_replaced?: (
+    conversation_id: string,
+    previous_model: string,
+    selection: SelectionChange,
+  ) => void;
   readonly remote_recovery?: {
     retire_replaced(
       reference: import('../backends/contracts.ts').ChildReference,
@@ -148,9 +157,6 @@ export interface ConversationCoreOptions {
 }
 
 /** Only synchronous persistence effects enter a retry. Provider calls never do. */
-export interface CoreBackendEventSink extends BackendEventSink {
-  readonly generation: string;
-}
 export interface DeliveryServices {
   readonly start_admission: AutomaticStartAdmission;
   accept_automatic_start(
@@ -163,8 +169,7 @@ export interface DeliveryServices {
   ): Promise<void>;
   readonly options: ConversationCoreOptions;
   readonly shutting_down: boolean;
-  make_sink(state: import('./state.ts').ConversationState): CoreBackendEventSink;
-  ensure_local_custody(state: import('./state.ts').ConversationState): Promise<void>;
+  make_sink(state: import('./state.ts').ConversationState): BackendEventSink;
   persist<T>(
     state: import('./state.ts').ConversationState,
     work: () => T,
@@ -179,7 +184,7 @@ export interface DeliveryServices {
   discard_child(
     state: import('./state.ts').ConversationState,
     child: import('../backends/contracts.ts').BackendChild,
-  ): Promise<boolean>;
+  ): void;
   retire_child_for_rebind(
     state: import('./state.ts').ConversationState,
     child: import('../backends/contracts.ts').BackendChild,

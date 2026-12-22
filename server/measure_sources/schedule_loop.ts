@@ -1,4 +1,3 @@
-/** One polling clock for source scheduling. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Clock } from '../core/clock.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
@@ -32,7 +31,11 @@ export class SourceScheduleLoop {
       if (admission && !admission.admitted) return;
       for (const participant of this.options.participants) {
         if (this.stopped) break;
-        participant.poll(this.options.database, this.options.clock);
+        try {
+          participant.poll(this.options.database, this.options.clock);
+        } catch (error) {
+          console.error('Schedule participant poll failed', error);
+        }
       }
     } finally {
       admission?.release();

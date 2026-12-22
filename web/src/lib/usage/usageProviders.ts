@@ -11,10 +11,8 @@ export const NON_DRIVER_USAGE_SOURCES: Readonly<Record<string, { label: string; 
   grok: { label: "Grok Build", color: "#a1a1aa" },
 };
 
-/** A source nobody names shows its capitalised key in the neutral colour. */
 const UNKNOWN_USAGE_SOURCE_COLOR = "#a1a1aa";
 
-/** Stacking order, bottom first: the drivers in the server's order, then the other sources. */
 export function usageSourceOrder(drivers: readonly DriverPresentation[] | undefined): readonly UsageProviderKind[] {
   return [...(drivers ?? []).map((driver) => driver.driver_kind), ...Object.keys(NON_DRIVER_USAGE_SOURCES)];
 }
@@ -24,7 +22,9 @@ export function usageSourceLabel(key: UsageProviderKind, drivers: readonly Drive
 }
 
 export function usageSourceColor(key: UsageProviderKind, drivers: readonly DriverPresentation[] | undefined): string {
-  return driverFor(key, drivers)?.accent_color ?? NON_DRIVER_USAGE_SOURCES[key]?.color ?? UNKNOWN_USAGE_SOURCE_COLOR;
+  const color = driverFor(key, drivers)?.accent_color ?? NON_DRIVER_USAGE_SOURCES[key]?.color ?? UNKNOWN_USAGE_SOURCE_COLOR;
+  // Codex's near-white cannot be seen on paper, so the light theme gives it ink (tokens.css).
+  return color === "#e6e6e6" ? "var(--usage-near-white)" : color;
 }
 
 // NativeWind red-500/amber-500 from UsageLimitsSection.tsx:70–74.

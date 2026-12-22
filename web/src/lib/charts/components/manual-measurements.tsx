@@ -9,6 +9,7 @@ import { LineChart } from './line-chart-integrated';
 import { motionTokens } from '../lib/motion-tokens';
 import { SupportingMetric } from './supporting-metric';
 import { Range } from '../ChartView';
+import { calendarDayText } from '../../calendarDay';
 import { usePhoneLayout } from '../phoneLayout';
 import { chartData, chartTone, comparisonText, formatReading, readChartPreference, referenceAt, selectedTarget, readingSuffix } from '../presentation';
 import { ChartInspectionContent } from './chart-inspection-content';
@@ -18,7 +19,6 @@ import './manual-measurements.css';
 
 const blue = 'var(--chart-primary)', green = 'var(--chart-good)', red = 'var(--chart-bad)';
 const formatCompactNumber = (number: number) => new Intl.NumberFormat('en', { notation: 'compact' }).format(number);
-const dateLabel = (date: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
 const dayBefore = (date: string, days: number) => { const value = new Date(`${date}T12:00:00Z`); value.setUTCDate(value.getUTCDate() - days); return value.toISOString().slice(0, 10); };
 
 type InlineControl = { prepare(): Promise<boolean>; focus(): void };
@@ -28,7 +28,6 @@ type InlineProps = {
   focusToken?: number; center?: boolean; control: React.Ref<InlineControl>; recovery?: RequestReceipt<ManualWriteCommand>; onEdit(): void;
 };
 
-/** Native input stays over the exact approved rolling counter. Drafts never become accepted values. */
 function InlineValue({ value, state, label, suffix = '', decimals = 0, onSave, onCancel, pending, blocked, cumulative, focusToken = 0, center = false, control, recovery, onEdit }: InlineProps) {
   const format = (number: number | undefined) => number == null ? '' : String(number);
   const recovered = recovery?.command.operation === 'replace' ? recovery : undefined;
@@ -80,7 +79,6 @@ function InlineValue({ value, state, label, suffix = '', decimals = 0, onSave, o
   const precision = Math.max(decimals, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent));
   const fractionDigits = Math.min(20, precision);
   const displayText = value == null ? '—' : precision > 20 ? String(value) : new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: fractionDigits }).format(value);
-  // Extremely small values retain their exact native-input text instead of a rounded zero.
   const showCounter = value != null && precision <= 20 && !focused && !error && draft === format(value);
   return <div data-counter-visible={showCounter || undefined} className={'inline-value' + (center ? ' centered' : '')} data-large={draft.length > 5 || undefined}>
     <div className="number-row"><span className="number-shell">
@@ -239,7 +237,7 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
     if (retryRequest.current) { const next = await refresh(); session.discard(); retryRequest.current = null; setError(''); return next; }
     return stateRef.current;
   }} recovery={recovery} onEdit={() => { if (session.current?.status === 'failed') { session.discard(); retryRequest.current = null; setError(''); } }} pending={pending} blocked={!!retryRequest.current && retryRequest.current.operation === 'increment'}
-    label={cumulative ? title : `${title} for ${selected ? dateLabel(selected) : 'selected date'}`} suffix={reading ? suffix : ''} decimals={block.format?.decimals ?? 0} center={cumulative} focusToken={focusToken} />;
+    label={cumulative ? title : `${title} for ${selected ? calendarDayText(selected) : 'selected date'}`} suffix={reading ? suffix : ''} decimals={block.format?.decimals ?? 0} center={cumulative} focusToken={focusToken} />;
   const adds = <div className="add-buttons">{block.manual!.increments?.map((amount, index) => <button type="button" key={`${index}:${amount}`} disabled={!state} aria-busy={pending || undefined} onClick={() => void increment(amount)}>{amount > 0 ? '+' : ''}{amount}</button>)}</div>;
   const currentTarget = targetAt(cumulative ? state?.latest_observation?.date ?? state?.date : selected);
   const fraction = currentTarget === undefined ? 0 : currentTarget === 0 ? current === 0 ? 1 : 0 : (current ?? 0) / currentTarget;
@@ -252,7 +250,6 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
     : current === currentTarget ? 'Target reached' : block.direction === 'atmost' ? comparison : `${numberText(current - currentTarget)} beyond target`;
   const inspectionIndex = inspectedDate === null ? -1 : dates.indexOf(inspectedDate);
   const inspectionValue = readings[inspectionIndex], inspectionTarget = targets[inspectionIndex];
-  // The switch stands in the title row, as on every chart, or under the chart on a phone.
   const rangeBelow = usePhoneLayout();
   const range = block.ranges?.length ? <Range choices={block.ranges.map(item => [item.id, item.label])} value={preferences.range} onChange={range => { void runAction(async () => {
     if (!await control.current?.prepare() || retryRequest.current) return;
@@ -273,7 +270,7 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
       {inline}{currentTarget !== undefined && <span className="denominator">of {numberText(currentTarget)}</span>}
     </GaugeVisual><div className="radial-footer"><span className="completion" style={{ color: ({ good: 'var(--accent-done)', bad: 'var(--accent-error)', attention: 'var(--accent-attention)', neutral: 'var(--accent-bright)' })[chartTone(block, current, currentTarget)] }} role="status">{completion}</span>{adds}</div></> : <>
       <div className="reading-row">{inline}{!reading && adds}</div>
-      {reading ? <div className="reading-chart"><LineChart data={dates.map((date, index) => ({ key: date, label: dateLabel(date), axisLabel: dateLabel(date), values: { actual: readings[index], target: targets[index] }, comparisons: { actual: readings[index] === undefined || targets[index] === undefined ? null : chartTone(block, readings[index], targets[index]) === 'good' } }))}
+      {reading ? <div className="reading-chart"><LineChart data={dates.map((date, index) => ({ key: date, label: calendarDayText(date), axisLabel: calendarDayText(date), values: { actual: readings[index], target: targets[index] }, comparisons: { actual: readings[index] === undefined || targets[index] === undefined ? null : chartTone(block, readings[index], targets[index]) === 'good' } }))}
         series={[{ key: 'actual', label: block.series?.[0]?.name ?? 'Reading', color: blue, area: true, datedComparisons: true, goodColor: green, badColor: block.below_target_tone === 'attention' ? 'var(--chart-attention)' : red, neutralColor: blue }, ...(targets.every(value => value === undefined) ? [] : [{ key: 'target', label: 'Target', color: 'var(--text-faintest)', dashed: true, area: false }])]}
         label={title} height={196} domain={[minimum, maximum]} formatValue={value => `${value.toFixed(block.format?.decimals ?? 0)}${suffix}`} onSelect={index => void select(dates[index], true)} /></div>
         : <div className="bar-chart" data-maximum={maximum}><div className="bar-grid" aria-hidden="true">
@@ -281,7 +278,7 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
           {target !== undefined && !block.reference?.length && <span className="target" style={{ bottom: (target - minimum) / span * 100 + '%' }}>{(target - minimum) / span > .08 ? formatCompactNumber(target) : ''}</span>}<span style={{ bottom: -minimum / span * 100 + '%' }}>0</span>
           {minimum < 0 && <span style={{ bottom: 0 }}>{formatCompactNumber(minimum)}</span>}
         </div><div className="bars" style={{ gridTemplateColumns: `repeat(${Math.max(1, dates.length)}, minmax(0, 1fr))` }} role="group" aria-label={`${title} by date`}>
-          {readings.map((value, index) => <button type="button" key={dates[index]} className="bar-pick" aria-pressed={selected === dates[index]} aria-label={`${dateLabel(dates[index])}, ${value == null ? 'no reading' : `${formatReading(block, value)} ${title.toLowerCase()}`}${targets[index] === undefined ? '' : `, target ${formatReading(block, targets[index]!)}`}`} onPointerEnter={event => { if (event.pointerType === 'mouse') inspectMouse(dates[index]); }}
+          {readings.map((value, index) => <button type="button" key={dates[index]} className="bar-pick" aria-pressed={selected === dates[index]} aria-label={`${calendarDayText(dates[index])}, ${value == null ? 'no reading' : `${formatReading(block, value)} ${title.toLowerCase()}`}${targets[index] === undefined ? '' : `, target ${formatReading(block, targets[index]!)}`}`} onPointerEnter={event => { if (event.pointerType === 'mouse') inspectMouse(dates[index]); }}
             onPointerMove={event => { if (event.pointerType === 'mouse') inspectMouse(dates[index]); }}
             onPointerDown={event => { pointerOrigin.current = { type: event.pointerType, target: event.currentTarget }; }}
             onPointerLeave={event => { if (event.pointerType === 'mouse') setInspection(current => current?.source === 'mouse' ? null : current); }}
@@ -292,11 +289,11 @@ export function ManualMeasurement({ block, values, adapter: suppliedAdapter, nar
             <span className="bar-space"><motion.span className={'bar ' + (value == null ? 'missing' : '')} initial={false}
               style={minimum < 0 ? { position: 'absolute', bottom: (Math.min(0, value ?? 0) - minimum) / span * 100 + '%' } : undefined}
               animate={{ height: value == null || value === 0 ? 2 : Math.abs(value) / span * 100 + '%', backgroundColor: value == null ? 'var(--text-faintest)' : toneColor(value, targets[index]) }} transition={{ duration: reduce ? 0 : motionTokens.duration.standard }} /></span>
-            <span className="bar-date">{dates[index] === today ? 'Today' : dateLabel(dates[index]).split(' ')[0]}</span>
+            <span className="bar-date">{dates[index] === today ? 'Today' : calendarDayText(dates[index], { day: 'numeric' })}</span>
           </button>)}
-        </div>{inspectionIndex >= 0 && <div data-chart-tooltip className={`${inspectionStyles.tooltip} bar-inspection`} aria-hidden="true"
+        </div>{inspectionIndex >= 0 && <div data-chart-tooltip className={`${inspectionStyles.tooltip} bar-inspection popover-panel`} aria-hidden="true"
           style={{ left: `${(inspectionIndex + .5) / dates.length * 100}%`, transform: `translateX(-${(inspectionIndex + .5) / dates.length * 100}%)` }}>
-          <ChartInspectionContent label={dateLabel(dates[inspectionIndex])} rows={[
+          <ChartInspectionContent label={calendarDayText(dates[inspectionIndex])} rows={[
             { key: 'actual', label: title, value: inspectionValue === undefined ? 'No reading' : formatReading(block, inspectionValue), color: toneColor(inspectionValue, inspectionTarget) },
             ...(inspectionTarget === undefined ? [] : [{ key: 'target', label: 'Target', value: formatReading(block, inspectionTarget), color: 'var(--text-faintest)', dashed: true }]),
           ]} />

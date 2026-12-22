@@ -158,15 +158,18 @@ export class BackgroundTaskStartedEventPayload {
   readonly task_id: string;
   readonly task_description: string;
   declare readonly run_id?: string;
+  declare readonly parent_task_id?: string;
   declare readonly tool_call_id?: string;
   constructor(values: {
     run_id?: string;
+    parent_task_id?: string;
     tool_call_id?: string;
     task_id: string;
     task_description: string;
   }) {
     this.task_id = values.task_id;
     if (values.run_id !== undefined) this.run_id = values.run_id;
+    if (values.parent_task_id !== undefined) this.parent_task_id = values.parent_task_id;
     if (values.tool_call_id !== undefined) this.tool_call_id = values.tool_call_id;
     this.task_description = values.task_description;
   }
@@ -262,7 +265,10 @@ export class PromptDeliveryRefusedEventPayload {
   readonly kind = ConversationEventKind.prompt_delivery_refused;
   readonly content: MessageContent;
   readonly sender_label: string;
+  /** How the delivery was tried, which can differ from the sender's choice. */
   readonly mode: PromptDeliveryMode;
+  /** What the sender chose. Null on a refusal saved before this was kept. */
+  readonly requested_mode: PromptDeliveryMode | null;
   readonly refusal_reason: PromptDeliveryRefusalReason;
   readonly refusal_detail: string | null;
   /** The saved session identifier is gone, so only a new conversation can continue. */
@@ -278,6 +284,7 @@ export class PromptDeliveryRefusedEventPayload {
     content: MessageContent;
     sender_label: string;
     mode: PromptDeliveryMode;
+    requested_mode?: PromptDeliveryMode | null;
     refusal_reason: PromptDeliveryRefusalReason;
     refusal_detail?: string | null;
     saved_session_missing?: boolean;
@@ -291,6 +298,7 @@ export class PromptDeliveryRefusedEventPayload {
     this.content = values.content;
     this.sender_label = values.sender_label;
     this.mode = values.mode;
+    this.requested_mode = values.requested_mode ?? null;
     this.refusal_reason = values.refusal_reason;
     this.refusal_detail = values.refusal_detail === undefined ? null : values.refusal_detail;
     this.saved_session_missing = values.saved_session_missing ?? false;

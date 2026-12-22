@@ -27,7 +27,7 @@ try {
     socket.on('framereceived', ({ payload }) => {
       try {
         if (JSON.parse(payload).kind === 'change') liveChanges += 1;
-      } catch { /* Non-JSON frames do not invalidate Review. */ }
+      } catch {}
     });
   });
   await review.goto(base + '/#/review');
@@ -57,8 +57,6 @@ try {
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   await restrict_to_rehearsal_origin(page.context(), base);
-  // Only the browser sees the fictional predecessor. Once the handoff starts,
-  // serve the candidate's actual boot revision and keep its live socket intact.
   const source = sha === 'f'.repeat(40) ? 'e'.repeat(40) : 'f'.repeat(40);
   const target = sha;
   const attempt = {
@@ -76,8 +74,8 @@ try {
   let installRequests = 0;
   let retryRequests = 0;
   const runningSha = () => phase === 'available' || phase === 'installing' ? source : target;
-  // A fulfilled document can lose Chromium's loopback network access. Keep the
-  // navigation real. Change only the boot marker before the application module runs.
+  // A fulfilled document can lose Chromium's loopback network access, so keep the navigation
+  // real.
   await page.addInitScript(({ source, target }) => {
     if (sessionStorage.getItem('rehearsal-replaced') === target) return;
     const observer = new MutationObserver(() => {
@@ -114,8 +112,8 @@ try {
     return { ...facts, card: update_card(facts) };
   };
   await page.route(base + '/api/updates', (route) => route.fulfill({ json: updateStatus() }));
-  // After connection the same read moves onto /api/live. Keep the server's
-  // real envelope sequence, replacing only the answer to this fixture read.
+  // After connection the same read moves onto /api/live; keep the server's real envelope
+  // sequence, replacing only the answer to this fixture read.
   let socketReads = 0;
   await page.routeWebSocket(new URL('/api/live', base.replace('http:', 'ws:')).href, (socket) => {
     const server = socket.connectToServer();

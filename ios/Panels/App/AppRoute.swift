@@ -18,7 +18,7 @@ enum AppRoute: Hashable {
     case orchestrator(String)
     case ticket(String)
     case artifact(owner: ArtifactOwner, path: String, title: String, dock: ArtifactDock)
-    case usage, vps, settings, updates
+    case usage, vps, settings, updates, devices
 
     static func artifact(_ target: ArtifactTarget, dock: ArtifactDock) -> AppRoute {
         .artifact(owner: target.owner, path: target.path, title: target.title, dock: dock)

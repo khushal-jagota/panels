@@ -5,14 +5,14 @@
    * Text still arriving is drawn at the
    * end and disappears the moment its finished row lands.
    */
+  import type { Snippet } from "svelte";
   import MarkdownBlock from "../MarkdownBlock.svelte";
   import ConversationCredentialRequestCard from './ConversationCredentialRequestCard.svelte';
-  import { MessageExits } from "../../lib/conversation/messageExits";
   import ViewItem from "./view/ViewItem.svelte";
   import UserMessage from "./UserMessage.svelte";
   import WorkerStepMessage from "./WorkerStepMessage.svelte";
   import type { SentMessage } from "../../lib/conversation/sentMessages/fate";
-  import { reconcileDisplaySlots, type MessageDisplaySlot } from "../../lib/conversation/displaySlots";
+  import type { ThreadController, MessageDisplaySlot } from "./viewport/threadController.svelte";
   import MessagePieces from "./MessagePieces.svelte";
   import MessageActions from "./MessageActions.svelte";
   import TurnAnchor from "./TurnAnchor.svelte";
@@ -55,19 +55,25 @@
     models = [],
     ownSenderLabel = null,
     projectedItems = null,
+    controller, withdrawnDisplayIds = new Set<string>(),
     narration = null,
     commandName = null,
     taskGone = false,
+    taskDetails, nested = false,
     outgoingMessages = [], onStopDrawingMessage, onSendAgain
   }: {
     outgoingMessages?: readonly SentMessage[];
     onStopDrawingMessage?: (id: string) => Promise<void> | void;
     onSendAgain?: (id: string) => Promise<void> | void;
+    controller?: ThreadController;
+    withdrawnDisplayIds?: ReadonlySet<string>;
     projectedItems?: readonly ThreadItem[] | null;
     /** The slash command a command reply answers ("/status"), when the thread holds it. */
     commandName?: string | null;
     /** A background task with no ending that the conversation no longer runs. */
     taskGone?: boolean;
+    taskDetails?: Snippet;
+    nested?: boolean;
     /** v6: whether an agent message is the turn's narration (not its final message, or any
      *  message while the turn is live), when the caller knows its turn. Null: told by toOwner. */
     narration?: boolean | null;
@@ -108,25 +114,11 @@
     )
   );
 
-  type Display = MessageDisplaySlot<ThreadItem>;
-  const exits = new MessageExits<Display>(() => lens === 'focus');
-  let exitRevision = $state(0);
-  let previousDisplay: Display[] = [];
-  let localSlots: Display[] = [];
-  let slotsConversation: string | null = null;
-  const display = $derived.by(() => {
-    exitRevision;
-    if (slotsConversation !== conversationId) { localSlots = []; previousDisplay = []; slotsConversation = conversationId; }
-    const place = new Map(shown.map((item, index) => [item, index + 1]));
-    const next = reconcileDisplaySlots(localSlots, shown, item => ({
-      key: item.key, order: { sequence: place.get(item) ?? 0, slot: 0 },
-      messageId: item.kind === 'row' && 'senderMessageId' in item.row ? item.row.senderMessageId ?? null : null
-    }), outgoingMessages);
-    const retained = exits.retain(next, previousDisplay, () => { exitRevision += 1; });
-    localSlots = retained.filter(slot => slot.local !== null);
-    previousDisplay = retained;
-    return retained;
-  });
+  // ProjectedRow also uses this renderer for a single already-selected record.
+  const display = $derived<MessageDisplaySlot<ThreadItem>[]>(
+    controller ? controller.firstPage(conversationId, shown, outgoingMessages, withdrawnDisplayIds)
+      : shown.map((item, index) => ({key:item.key, item, local:null, order:{sequence:index, slot:0}}))
+  );
 
   function runValuesLine(model: string | null, reasoningEffort: string | null): string {
     const parts = [modelDisplayName(models, model) ?? "the backend's own model"];
@@ -154,7 +146,7 @@
   {#each display as slot (slot.key)}
     {@const item = slot.item}
     {#if slot.local !== null}
-      <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={exits.register} rhythm="turn">
+      <ViewItem itemKey={item?.key ?? slot.key} displayKey={slot.key} registerDisplayNode={controller?.initialExits.register} rhythm="turn">
       <UserMessage {lens} presentationRowKey={item?.key ?? null} row={item?.kind === 'row' && isPromptRow(item.row) ? item.row : null} local={slot.local} {conversationId} {ownSenderLabel} {onStopDrawingMessage} {onSendAgain}/>
       </ViewItem>
     {:else if item !== null}
@@ -187,6 +179,7 @@
       {@const taskStatus = item.row.taskStatus}
       <ConversationItem icon={subagent ? "agent" : "background"} status={taskStatus === null && !taskGone ? "running" : "done"} turning={!activityUncertain}
         label={subagent ? SUBAGENT_LABEL : "Background task"} preview={item.row.taskDescription} ended={taskEnding(taskStatus)}
+        {nested} details={taskDetails} open={openItems.has(item.key)} onToggle={() => toggleItem(item.key)}
         data-conversation-row={item.row.kind} data-conversation-task-status={taskStatus ?? (taskGone ? "gone" : "running")}/>
     {:else if item.row.kind === "message_to_agent"}
       <MessageSentItem {lens} row={item.row} {conversationId}/>

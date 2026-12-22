@@ -1,4 +1,3 @@
-/** One short-lived Claude SDK session for a read that sends no prompt: owned, bounded, reaped. */
 import type { OwnedOneShotChildren, StopOptions } from '../../../lifecycle/contracts.ts';
 import { driver_environment } from '../../core/environment.ts';
 import { claude_manifest } from '../manifest.ts';
@@ -10,7 +9,7 @@ import { ensure_cli_compatible } from '../../../conversation/backends/cli_compat
 import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
 import { OwnedProcess } from '../../../lifecycle/owned_processes.ts';
 import { OWNED_PROCESS_KILL_WAIT_SECONDS } from '../../../lifecycle/configuration.ts';
-import { observe_shutdown } from '../../../conversation/shutdown.ts';
+import { observe_promise } from '../../../core/promise_observer.ts';
 
 export interface ClaudeProbeSessionOptions {
   readonly signal?: AbortSignal;
@@ -18,12 +17,6 @@ export interface ClaudeProbeSessionOptions {
   readonly environment?: Readonly<NodeJS.ProcessEnv>;
 }
 
-/**
- * Starts the selected claude with an input stream that never yields, so no model turn runs,
- * hands the open query to `read`, then closes the query and reaps the child. Every failure,
- * the deadline and cancellation reject as `unavailable`; a failed native close rejects as
- * `ModelCatalogCleanupFailed`, which keeps the cleanup for a later retry.
- */
 export async function run_claude_probe_session<T>(
   claude_executable: string,
   children: OwnedOneShotChildren,
@@ -45,8 +38,8 @@ export async function run_claude_probe_session<T>(
     cli: Query | null;
     expired: boolean;
     child_error: Error | null;
-    child_exited: boolean;
-  } = { owned: null, cli: null, expired: false, child_error: null, child_exited: false };
+    pipes_closed?: Promise<void>;
+  } = { owned: null, cli: null, expired: false, child_error: null };
   let release_input: () => void = () => {};
   const input_closed = new Promise<void>((resolve) => {
     release_input = resolve;
@@ -60,12 +53,10 @@ export async function run_claude_probe_session<T>(
   let failed = false;
   let actual: Promise<T> | undefined;
   let primary: unknown;
-  let cleanup_deadline: number | undefined;
   let reject_cancelled!: (error: unknown) => void;
   const cancelled = new Promise<never>((_, reject) => {
     reject_cancelled = reject;
   });
-  const cancellation_observed = cancelled.catch(() => {});
   const abort = () => reject_cancelled(signal.reason);
   signal.addEventListener('abort', abort, { once: true });
   if (signal.aborted) abort();
@@ -82,37 +73,44 @@ export async function run_claude_probe_session<T>(
       errors.push(error);
     }
     release_input();
-    try {
-      if (state.owned) {
-        stop_one_shot_child(state.owned.child);
-        cleanup_deadline ??= performance.now() / 1000 + OWNED_PROCESS_KILL_WAIT_SECONDS;
-        if (!state.child_exited) {
-          await observe_shutdown(
-            Promise.race([state.owned.exited, cancellation_observed]),
-            {
-              deadline: Math.min(cleanup_deadline, options.stop_options?.()?.deadline ?? Infinity),
-            },
-            'the Claude probe process did not exit after SIGKILL',
-          );
-        }
-        if (!state.child_exited)
-          await observe_shutdown(
-            state.owned.exited,
-            {
-              deadline: Math.min(cleanup_deadline, options.stop_options?.()?.deadline ?? Infinity),
-            },
-            'the Claude probe process did not exit after SIGKILL',
-          );
-        // The leader is reaped. The shared owner now closes pipes without another signal.
-        await state.owned.stop();
+    const cleanup_end_ms = Math.min(
+      performance.now() + OWNED_PROCESS_KILL_WAIT_SECONDS * 1000,
+      (options.stop_options?.()?.deadline ?? Infinity) * 1000,
+    );
+    const owned = state.owned;
+    if (owned) {
+      // A late exit must still close the pipes, even if nobody refreshes this tool again.
+      if (!state.pipes_closed) {
+        state.pipes_closed = owned.exited.then(() => owned.stop());
+        void state.pipes_closed.catch(() => {
+          state.pipes_closed = undefined;
+        });
       }
-    } catch (error) {
-      errors.push(error);
+      try {
+        stop_one_shot_child(owned.child);
+        const exit = await observe_promise(state.pipes_closed, cleanup_end_ms - performance.now());
+        if (!exit.completed)
+          errors.push(
+            Object.assign(new Error('Claude probe exit unconfirmed after SIGKILL'), {
+              code: 'SIGKILL_EXIT_TIMEOUT',
+            }),
+          );
+      } catch (error) {
+        errors.push(error);
+      }
     }
-    // A rejected probe retains this closure, its native owner, and the SDK operation.
+    // The SDK handshake can stay pending even after the subprocess exits.
+    if (!errors.length && actual) {
+      const settled = actual.catch(() => {});
+      const read = await observe_promise(settled, cleanup_end_ms - performance.now());
+      if (!read.completed)
+        errors.push(
+          Object.assign(new Error('Claude probe SDK read did not settle'), {
+            code: 'SDK_READ_TIMEOUT',
+          }),
+        );
+    }
     if (errors.length) throw new ModelCatalogCleanupFailed(primary, errors, cleanup);
-    await actual?.catch(() => {});
-    signal.removeEventListener('abort', abort);
   };
   try {
     const operation = async (): Promise<T> => {
@@ -140,15 +138,10 @@ export async function run_claude_probe_session<T>(
           spawnClaudeCodeProcess(options) {
             const started = children.spawn(options.command, options.args, {
               cwd: options.cwd,
-              // The SDK adds and removes launch variables.
-              // The configured environment stays canonical.
               env: child_environment,
               stdio: ['pipe', 'pipe', 'pipe'],
             });
             state.owned = new OwnedProcess(started as ChildProcessWithoutNullStreams);
-            void state.owned.exited.then(() => {
-              state.child_exited = true;
-            });
             started.once('error', (error) => {
               state.child_error = error;
             });
@@ -179,6 +172,7 @@ export async function run_claude_probe_session<T>(
           });
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
     await cleanup();
   }
   if (failed) throw failure;

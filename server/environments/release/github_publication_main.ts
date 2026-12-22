@@ -1,4 +1,3 @@
-/** Only the workflow's final checked-publication step calls this entry. */
 import { publish_github_release } from './github_publication.ts';
 import { publication_text } from './publication_identity.ts';
 

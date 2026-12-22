@@ -1,4 +1,3 @@
-/** Offline source-author guidance for the JavaScript contract; starts no runtime. */
 import { DEFAULT_LIMITS, FAILED_REPLY_EXCERPT_CHARACTERS } from './configuration.ts';
 import type { RuntimeLimits } from './contracts.ts';
 import {
@@ -19,7 +18,6 @@ export const SCALAR_EXAMPLE = `export default async function ({context, request,
 }
 `;
 
-/** App Store Connect: the script signs its own short-lived ES256 token from a fields credential. */
 export const SIGNED_TOKEN_EXAMPLE = `import { sign } from 'node:crypto';
 
 const base64url = (value) => Buffer.from(value).toString('base64url');
@@ -43,7 +41,6 @@ export default async function ({context, request, credential_fields, record}) {
 }
 `;
 
-/** Helper, context, example, and note fields for CLI guidance. */
 export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
   return {
     helpers: {
@@ -162,10 +159,8 @@ export function runtime_guidance(limits: RuntimeLimits = DEFAULT_LIMITS) {
   };
 }
 
-/** Public offline guidance entry point. */
 export const runtime_guide = runtime_guidance;
 
-/** Offline request declarations share the JavaScript authoring contract. */
 export const CREATE = CREATE_REFERENCE;
 export const SCRIPT = {
   ...SCRIPT_REFERENCE,

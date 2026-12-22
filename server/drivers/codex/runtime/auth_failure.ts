@@ -1,4 +1,3 @@
-/** Read only what a failed turn establishes about its own Codex login. */
 export const CodexAuthReading = {
   login_is_rejected: 'login_is_rejected',
   authorization_was_refused: 'authorization_was_refused',
@@ -18,7 +17,8 @@ const AUTHORIZATION_WAS_REFUSED =
   /unauthorized|forbidden|authentication failed|(?<![\p{L}\p{N}_])(?:401|403)(?![\p{L}\p{N}_])/u;
 export const LOGIN_IS_REJECTED_SUMMARY =
   'Codex is signed out: it has a saved login and the server rejected it. ' +
-  'Run `codex login` on this machine, then send this again.';
+  'Run `codex login` on this machine, or sign in from Settings → Backends in Regular Staff, ' +
+  'then send this again.';
 
 export function read_a_failed_turn(options: {
   error_summary: string | null;

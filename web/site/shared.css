@@ -1,0 +1,12 @@
+:root{--sheet:#fbf7f0;--sheet-2:#f4ecdf;--well:#ece1d1;--hair:rgb(60 40 20 / 12%);--ink-3:#6b5e50;--ease:cubic-bezier(.2,.8,.2,1)}
+.pic{position:relative;display:block;container-type:size;overflow:hidden;background:#111}
+.pic canvas{position:absolute;left:3cqh;bottom:-8cqh;width:98cqh;height:98cqh}
+.illustration{position:absolute;inset:0;overflow:hidden;--shadow:#090909;
+  --mist:color-mix(in srgb,var(--art-color) 76%,#a7a7a7);--honey:var(--mist);--coral:var(--mist);--gleam:var(--mist);
+  --depth:color-mix(in srgb,var(--art-deep) 64%,#0e0e0e);--dusk:var(--art-deep);--mid:#242424;
+  --ink:color-mix(in srgb,var(--art-ink) 65%,#626262);--aqua:var(--ink);--cream:color-mix(in srgb,#dadada 70%,var(--art-color));
+  background-color:color-mix(in srgb,var(--paint) 64%,transparent)}
+.illustration svg{display:block;width:100%;height:100%;opacity:.9}
+.illustration::after{content:"";position:absolute;inset:0;background-image:url(./pictures/grain.png);background-size:120px;opacity:.2;mix-blend-mode:soft-light}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}

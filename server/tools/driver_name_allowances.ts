@@ -3,6 +3,12 @@ import type { DriverImportAllowance, DriverNameAllowance } from './check_driver_
 
 export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
   {
+    path: 'server/drivers/oh_my_pi/driver.ts',
+    driver_kind: 'pi_coding_agent',
+    reason: 'Oh My Pi publishes its own npm package as @oh-my-pi/pi-coding-agent.',
+    until: 'Permanent',
+  },
+  {
     path: 'server/drivers/oh_my_pi/runtime.ts',
     driver_kind: 'pi_coding_agent',
     name: 'PI_CODING_AGENT_DIR',
@@ -49,6 +55,41 @@ export const DRIVER_NAME_ALLOWANCES: readonly DriverNameAllowance[] = [
     driver_kind: 'claude',
     reason:
       "The Chief's home has a .claude folder that the file route must never serve. It is a folder name on disk, not driver behavior.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/maki/driver.ts',
+    driver_kind: 'codex',
+    reason:
+      "Its sign-in uses OpenAI's ChatGPT device login, whose page is auth.openai.com/codex/device and whose provider id names Codex. These are OpenAI's names, not the codex driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/mastracode/driver.ts',
+    driver_kind: 'codex',
+    reason:
+      "Its sign-in uses OpenAI's ChatGPT device login, whose page is auth.openai.com/codex/device and whose provider id names Codex. These are OpenAI's names, not the codex driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/oh_my_pi/driver.ts',
+    driver_kind: 'codex',
+    reason:
+      "Its sign-in uses OpenAI's ChatGPT device login, whose page is auth.openai.com/codex/device and whose provider id names Codex. These are OpenAI's names, not the codex driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/opencode/driver.ts',
+    driver_kind: 'codex',
+    reason:
+      "Its sign-in uses OpenAI's ChatGPT device login, whose page is auth.openai.com/codex/device and whose provider id names Codex. These are OpenAI's names, not the codex driver.",
+    until: 'Permanent',
+  },
+  {
+    path: 'server/drivers/pi_coding_agent/driver.ts',
+    driver_kind: 'codex',
+    reason:
+      "Its sign-in uses OpenAI's ChatGPT device login, whose page is auth.openai.com/codex/device and whose provider id names Codex. These are OpenAI's names, not the codex driver.",
     until: 'Permanent',
   },
 ];

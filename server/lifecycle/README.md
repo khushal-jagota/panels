@@ -1,6 +1,6 @@
 The supervisor owns one replaceable application child and retains its lifecycle lease through actual child, control-server and capability cleanup. Application restart uses the existing control socket. A failed or terminal stop never launches a replacement child. The APP completion callback, sealed process owner and required shutdown deadlines remain application contracts.
 
-Managed Linux stop uses the [accepted intent protocol](../DEVIATIONS.md#managed-linux-supervisor-stop). A private capability authorizes a short-lived intent for the current incarnation. The stop client pins that exact supervisor with a Linux pidfd, checks the authorization reply, sends TERM through the retained handle and waits for exit. A bare INT/TERM/HUP without current intent refuses. Foreground launches accept ordinary signals, and HUP stops and waits like TERM. Linux-specific functions load only on the managed path.
+Managed Linux stop uses the accepted intent protocol. A private capability authorizes a short-lived intent for the current incarnation. The stop client pins that exact supervisor with a Linux pidfd, checks the authorization reply, sends TERM through the retained handle and waits for exit. A bare INT/TERM/HUP without current intent refuses. Foreground launches accept ordinary signals, and HUP stops and waits like TERM. Linux-specific functions load only on the managed path.
 
 APP holds a pipe at fd 4 whose other end only its supervisor holds. When the supervisor dies for any reason, SIGKILL included, the pipe closes. APP then logs that its supervisor is gone and stops as it does for TERM. Each restarted APP gets a new pipe. Node marks the inherited descriptor close-on-exec, so no process that APP starts keeps the pipe or delays the supervisor's wait for APP.
 
@@ -19,7 +19,7 @@ The configured control socket is `0600` inside its owned real `0700` parent. Res
 | Managed stop client | 80 | Derived 60 plus two 10-second exchanges |
 | Rendered outer unit phase | 90 | Derived 60 plus 30 margin, per systemd phase |
 
-Repeated stop signals and application restart reuse the same first APP stop flight. At 60 seconds the supervisor logs, attempts SIGKILL only on its still-unreaped APP group and exits 1. It never signals a reaped or replacement PID. APP nonzero completion remains a failure after a requested stop. JavaScript timers cannot preempt synchronous work. Independent Worker services are outside the Regular Staff cgroup, so external fallback cannot prove them gone if APP never delivered its own force request.
+Repeated stop signals and application restart reuse the same first APP stop flight. At 60 seconds the supervisor logs, attempts SIGKILL only on its still-unreaped APP group and exits 1. It never signals a reaped or replacement PID. APP nonzero completion remains a failure after a requested stop. JavaScript timers cannot preempt synchronous work.
 
 The fixed foreground/managed/stop entries share one config/control/lease resolver. It loads a copy of the environment, so APP retains the consumed refusal switch. The managed runtime directory stays private. The stop entry anchors its original 80-second deadline before asynchronous setup. Existing APP completion, owner seal, and shutdown deadlines remain unchanged.
 
@@ -30,15 +30,6 @@ Start rejects a symlinked application root, holds its physical working directory
 Systemd's 90-second value applies separately to each stop command and the later service-stop phase.
 
 ## Isolated trial settings
-
-`PLAN_WORKER_UNIT_PREFIX=panels-trial-` gives Worker services a separate namespace
-and uses `panels-trial-workers.slice`. Install that slice with CPUWeight at most 10.
-The process owner rejects cleanup handles from another namespace. The default stays
-`panels-worker-` and `panels-workers.slice`.
-
-`PLAN_WORKER_READ_ONLY_PATHS` is a colon-separated list of absolute paths mounted
-read-only in each Worker unit. The original trial protects the incumbent Linux deployment's installed tree.
-The server's own unit needs the same protection for Manager and Chief children.
 
 `PLAN_NOTIFICATIONS_ENABLED=true` keeps notification delivery active when
 `PLAN_DISPATCH_ENABLED=false` disables automatic work. Notification delivery still

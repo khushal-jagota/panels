@@ -1,5 +1,4 @@
 import { CLAUDE_CAPABILITIES, claude_selection_transition } from './models.ts';
-/** The Claude driver. Its runtime loads only when an instance is created. */
 import { NO_DRIVER_CONFIG } from '../core/driver.ts';
 import type { AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
@@ -10,7 +9,6 @@ import { claude_readable_tool_call_detail } from './tool_detail.ts';
 export const claude_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('claude'),
   client: claude_client,
-  resolves_saved_models: true,
   manifest: claude_manifest,
   home_instructions_file: 'CLAUDE.md',
   capabilities: CLAUDE_CAPABILITIES,

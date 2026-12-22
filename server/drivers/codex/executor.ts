@@ -1,7 +1,6 @@
 import { CodexSignInService } from './runtime/login_session.ts';
 import { CodexUsageAdapter } from './runtime/allowance_usage.ts';
 import { read_codex_rate_limits } from './runtime/usage.ts';
-/** Codex on an executor machine: its app-server launch and its model list probe. */
 import type { ExecutorDriver } from '../core/executor.ts';
 import {
   codex_app_server_child_launch,
@@ -48,15 +47,14 @@ export const codex_executor: ExecutorDriver = {
       }),
       shutdown: () => sign_in.shutdown(),
       status: create_codex_status({
-        catalog: (executable) =>
+        catalog: (executable, card_signal) =>
           custody.probe((signal) =>
             probe_codex_model_catalog(executable, {
               child_processes: host.child_processes,
-              signal,
+              signal: card_signal ? AbortSignal.any([signal, card_signal]) : signal,
               environment: host.environment,
             }),
           ),
-        // Machine cards read login standing independently of each child factory.
         read_login_standing: () => read_codex_login_standing(null, host.home!),
       }),
     };

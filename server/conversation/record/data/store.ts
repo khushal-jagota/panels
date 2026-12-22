@@ -1,29 +1,17 @@
 import { append_facts, fact_progress } from './facts.ts';
 import { sender_event } from './sender.ts';
-import {
-  record_cancellation,
-  finish_cancellation,
-  type CancellationOrigin,
-} from '../../cancellations.ts';
 import { settle_recipient_event } from '../../../message_delivery/data/recipient_deliveries.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 import { settle_held_prompt } from '../held_prompts.ts';
 import { clear_owner_send_payload } from '../owner_send_receipts.ts';
 import { LAUNCH_TOKEN_ENVIRONMENT_NAME } from '../../../agent_identity/contracts.ts';
-import { HOME_MACHINE_ID } from '../../../execution_identity.ts';
+import { home_machine_id } from '../../../machines/home.ts';
 import { conversation_machine_id } from '../../../machines/conversation_machine.ts';
 import { write_bindings } from '../../start_admission/index.ts';
 import type { AdmissionDatabase, StartRequest } from '../../start_admission/contracts.ts';
-import type {
-  LocalChildCustodyRow,
-  RecordedSourceSettlement,
-} from '../../local_child_custody_contracts.ts';
-import type { TurnToken } from '../../backends/contracts.ts';
 import { AUTOMATIC_COMPACTION_MINIMUM_INPUT_TOKENS } from '../../runtime/configuration.ts';
-import { read_unresolved_turns } from '../../deploy_interruptions/capture.ts';
-import * as custody from './child_custody.ts';
-import { SUPERVISED_CHILD_GENERATION_PREFIX } from '../../child_custody.ts';
 import { read_ticket } from '../../../tickets/data/index.ts';
+import { has_current_filed_text } from '../../../tickets/data/filed_texts.ts';
 import {
   conversation_holds_an_unanswered_memory_loss,
   new_memory_notice_message_id,
@@ -63,13 +51,11 @@ import type {
   AppendOptions,
   EventMutation,
   EventTransactionResult,
-  PreparedAttention,
   DeliveredPromptOptions,
   OpenRunTurn,
   ConversationRecordStore,
   AcceptedRecordEvent,
   RecordCommitParticipant,
-  ConversationAttentionFacts,
   WorkerStepMemoryNote,
   PromptAdmission,
   DeliveryEvidence,
@@ -82,7 +68,13 @@ import {
   recovery_refusal,
 } from '../lifecycle.ts';
 import type { ConversationTransactionParticipant, LifecycleFact } from '../lifecycle.ts';
-import { apply_facts, participate, read_facts } from './lifecycle.ts';
+import {
+  apply_facts,
+  participate,
+  read_fact,
+  read_facts,
+  read_open_requests,
+} from './lifecycle.ts';
 import { RecordSettlement } from '../settlement.ts';
 import type { RecordingSettlementOptions } from '../settlement.ts';
 import { facts_after_restart } from '../../logic/retained_turn.ts';
@@ -172,7 +164,6 @@ function worker_step_ticket(
 
 /** Common record reads and reservation primitives shared by the complete store. */
 export class ConversationStorePrimitives {
-  readonly blocked_local_conversations = new Set<string>();
   protected readonly database: Database;
   protected readonly integer_now: () => number;
   protected readonly transaction_participant: ConversationTransactionParticipant | null;
@@ -189,7 +180,7 @@ export class ConversationStorePrimitives {
   }
   create_conversation(
     start: ResolvedConversationStart,
-    machine_id: string = HOME_MACHINE_ID,
+    machine_id: string | null = null,
   ): ConversationRecord {
     const value = record_from_start(start, this.integer_now());
     try {
@@ -219,7 +210,7 @@ export class ConversationStorePrimitives {
             value.automatic_compaction_attempted_through_sequence,
             value.owner_read_through_sequence,
             value.created_at,
-            machine_id,
+            machine_id ?? home_machine_id(tx),
           ],
         );
       });
@@ -269,19 +260,22 @@ export class ConversationStorePrimitives {
         sql.get('SELECT 1 FROM tickets WHERE conversation_id=?', [conversation_id]) === undefined
           ? 'supervisor'
           : 'worker',
-      destination: conversation_machine_id(sql, conversation_id) ?? HOME_MACHINE_ID,
+      destination: conversation_machine_id(sql, conversation_id) ?? home_machine_id(sql),
     }));
   }
   reserve_turn_number_in_transaction(tx: TransactionSql, conversation_id: string): number {
-    const facts = tx.get<{ maximum: number }>(
-      'SELECT COALESCE(MAX(turn_number),0) AS maximum FROM conversation_lifecycle_facts WHERE conversation_id=?',
-      [conversation_id],
-    )!;
-    const occurrence = tx.get<{ maximum: number }>(
-      'SELECT COALESCE(MAX(turn_number),0) AS maximum FROM conversation_turn_occurrences WHERE conversation_id=?',
-      [conversation_id],
-    )!;
-    const number = Math.max(facts.maximum, occurrence.maximum) + 1;
+    // Each number is reserved here above every earlier one, so the latest occurrence is the
+    // maximum. Only a conversation from before occurrences needs its facts.
+    const latest =
+      tx.get<{ maximum: number | null }>(
+        'SELECT MAX(turn_number) AS maximum FROM conversation_turn_occurrences WHERE conversation_id=?',
+        [conversation_id],
+      )!.maximum ??
+      tx.get<{ maximum: number | null }>(
+        'SELECT MAX(turn_number) AS maximum FROM conversation_lifecycle_facts WHERE conversation_id=?',
+        [conversation_id],
+      )!.maximum;
+    const number = (latest ?? 0) + 1;
     const epoch = tx.get<{ epoch: string }>(
       'SELECT epoch FROM conversation_runtime_epoch WHERE singleton=1',
     );
@@ -319,7 +313,6 @@ export class ConversationStorePrimitives {
         ]);
         participate(tx, this.transaction_participant, {
           conversation_id,
-          facts: read_facts(tx, conversation_id),
           receipt_sequences: [],
           contract_version: LIFECYCLE_CONTRACT_VERSION,
         });
@@ -330,6 +323,19 @@ export class ConversationStorePrimitives {
   }
   lifecycle_facts(conversation_id: string): readonly LifecycleFact[] {
     return this.database.read((sql) => read_facts(sql, conversation_id));
+  }
+  open_requests(conversation_id: string): readonly LifecycleFact[] {
+    return this.database.read((sql) => read_open_requests(sql, conversation_id));
+  }
+  is_at_intent(conversation_id: string, kind: LifecycleFact['kind'], identity: string): boolean {
+    return this.database.read(
+      (sql) => read_fact(sql, conversation_id, kind, identity)?.status === S.intent,
+    );
+  }
+  has_request(conversation_id: string, identity: string): boolean {
+    return this.database.read(
+      (sql) => read_fact(sql, conversation_id, K.request, identity) !== undefined,
+    );
   }
   read_events_after(
     conversation_id: string,
@@ -433,12 +439,21 @@ export class ConversationStorePrimitives {
   }
   /** The recorded permission ask with this Panels ask ID, if any. */
   permission_ask(conversation_id: string, ask_id: string): StoredConversationEvent | null {
+    return this.newest_question(conversation_id, 'permission_asked', [ask_id]);
+  }
+  /** The newest recorded question with one of these identities, if any. */
+  newest_question(
+    conversation_id: string,
+    kind: 'permission_asked' | 'user_input_requested',
+    identities: Iterable<string>,
+  ): StoredConversationEvent | null {
+    const field = kind === 'permission_asked' ? '$.ask_id' : '$.request_id';
     return this.database.read((sql) => {
       const row = sql.get<EventRow>(
-        `SELECT ${EVENT_COLUMNS} FROM conversation_events ` +
-          "WHERE conversation_id=? AND kind='permission_asked' " +
-          "AND json_extract(payload,'$.ask_id')=? ORDER BY sequence DESC LIMIT 1",
-        [conversation_id, ask_id],
+        `SELECT ${EVENT_COLUMNS} FROM conversation_events WHERE conversation_id=? AND kind=? ` +
+          'AND json_extract(payload,?) IN (SELECT value FROM json_each(?)) ' +
+          'ORDER BY sequence DESC LIMIT 1',
+        [conversation_id, kind, field, JSON.stringify([...identities])],
       );
       return row === undefined ? null : stored_event(row);
     });
@@ -453,42 +468,6 @@ export class ConversationStorePrimitives {
             "AND json_extract(payload,'$.ask_id')=? LIMIT 1",
           [conversation_id, ask_id],
         ) !== undefined,
-    );
-  }
-  latest_turn_ended_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number> {
-    const ids = [...new Set(conversation_ids)];
-    if (!ids.length) {
-      return new Map();
-    }
-    return this.database.read(
-      (sql) =>
-        new Map(
-          sql
-            .all<{ conversation_id: string; latest: number }>(
-              'SELECT conversation_id,MAX(sequence) AS latest FROM conversation_events ' +
-                `WHERE kind='turn_ended' AND conversation_id IN (${ids.map(() => '?').join(',')}) GROUP BY conversation_id ORDER BY conversation_id`,
-              ids,
-            )
-            .map((row) => [row.conversation_id, row.latest]),
-        ),
-    );
-  }
-  owner_read_through_sequences(conversation_ids: readonly string[]): ReadonlyMap<string, number> {
-    const ids = [...new Set(conversation_ids)];
-    if (!ids.length) {
-      return new Map();
-    }
-    return this.database.read(
-      (sql) =>
-        new Map(
-          sql
-            .all<{ conversation_id: string; owner_read_through_sequence: number }>(
-              'SELECT conversation_id,owner_read_through_sequence FROM conversations ' +
-                `WHERE conversation_id IN (${ids.map(() => '?').join(',')}) ORDER BY conversation_id`,
-              ids,
-            )
-            .map((row) => [row.conversation_id, row.owner_read_through_sequence]),
-        ),
     );
   }
   has_delivered_prompt(conversation_id: string): boolean {
@@ -579,296 +558,6 @@ export class ConversationStore
     return this.#settlement.database_unusable_error;
   }
 
-  readonly #startup_source_proofs = new Map<
-    string,
-    { row: LocalChildCustodyRow; ticket_worker: boolean }
-  >();
-  readonly #settled_recorded_turns = new Map<string, TurnToken>();
-  #reconciliation_prepared = false;
-
-  async has_recorded_source(conversation_id: string): Promise<boolean> {
-    return this.database.read((sql) => custody.read(sql, conversation_id) !== undefined);
-  }
-  async recorded_source_retirement_proven(conversation_id: string): Promise<boolean> {
-    return this.database.read((sql) => {
-      const row = custody.read(sql, conversation_id);
-      const proof = this.#startup_source_proofs.get(conversation_id);
-      return (
-        row !== undefined &&
-        (row.state === 'retired' ||
-          (proof !== undefined &&
-            custody.same(row, proof.row) &&
-            custody.is_ticket_conversation(sql, conversation_id) === proof.ticket_worker))
-      );
-    });
-  }
-  async recorded_source_block_reason(conversation_id: string): Promise<string> {
-    // A marked pending row without a record never spawned, so no reboot is needed for it.
-    const needs_reboot = this.database.read((sql) => {
-      const row = custody.read(sql, conversation_id);
-      return (
-        row?.state === 'launch_pending' &&
-        row.supervision_record === null &&
-        !row.generation.startsWith(SUPERVISED_CHILD_GENERATION_PREFIX)
-      );
-    });
-    return needs_reboot
-      ? "The home stopped before it saved the agent's process identity. Your conversation is safe: a second agent cannot start. Reboot this same host, reopen Regular Staff, select Stop, then send your message again. A restart of Regular Staff alone does not clear this block."
-      : 'The home stopped during agent startup. A second agent cannot start. Select Stop to end the previous agent before another can start. If Stop fails, the previous process still needs cleanup.';
-  }
-  settled_recorded_turn(conversation_id: string): TurnToken | null {
-    return this.#settled_recorded_turns.get(conversation_id) ?? null;
-  }
-  async retire_idle_recorded_source(
-    conversation_id: string,
-    options: { inspect_only?: boolean; deadline?: number } = {},
-  ): Promise<boolean> {
-    return this.#settlement.retain_recording(
-      (async () => {
-        const { source, ticket_worker } = this.database.read((sql) => ({
-          source: custody.read(sql, conversation_id),
-          ticket_worker: custody.is_ticket_conversation(sql, conversation_id),
-        }));
-        const stop = options.deadline === undefined ? undefined : { deadline: options.deadline };
-        const inspector = this.#participants.local_child_custody;
-        if (source === undefined) return false;
-        let proven =
-          source.state === 'retired' ||
-          (await inspector?.retirement_row_proven(source, stop, ticket_worker)) === true;
-        const identity = custody.identity(source);
-        if (!proven && !options.inspect_only && source.state === 'started' && identity !== null)
-          proven =
-            (await inspector?.stop_recorded_child(identity, source.host, stop, ticket_worker)) ===
-            true;
-        if (!proven) return false;
-        return this.#settlement.write_recording(() =>
-          this.#write_custody((tx) => {
-            if (
-              !custody.same(custody.read(tx, conversation_id), source) ||
-              custody.is_ticket_conversation(tx, conversation_id) !== ticket_worker ||
-              tx.get(
-                "SELECT 1 FROM conversation_lifecycle_facts WHERE conversation_id=? AND ((kind='turn' AND status IN ('intent','running','unknown')) OR (kind='attempt' AND status IN ('intent','unknown')) OR (kind='request' AND status IN ('pending','answering'))) LIMIT 1",
-                [conversation_id],
-              ) !== undefined
-            )
-              return false;
-            custody.write_retired(tx, conversation_id, source.generation);
-            return true;
-          }),
-        );
-      })(),
-    );
-  }
-  async #stop_recorded_turn(
-    source: LocalChildCustodyRow,
-    origin: CancellationOrigin | undefined,
-    stop: () => Promise<boolean | undefined> | undefined,
-  ): Promise<boolean | undefined> {
-    if (!origin) return stop();
-    const conversation_id = source.conversation_id;
-    const turn = this.database.read((sql) =>
-      sql.get<{ turn_number: number }>(
-        'SELECT turn_number FROM conversation_turn_occurrences WHERE conversation_id=? AND occurrence_id=? AND runtime_epoch=?',
-        [conversation_id, source.occurrence_id, source.runtime_epoch],
-      ),
-    );
-    if (!turn) return stop();
-    const cancellation = await this.#settlement.write_recording(() =>
-      record_cancellation(
-        this.database,
-        { conversation_id, turn_number: turn.turn_number },
-        { child_id: source.generation },
-        'stop',
-        origin,
-        this.integer_now() * 1000,
-      ),
-    );
-    const proven = await stop();
-    await this.#settlement.write_recording(() =>
-      finish_cancellation(
-        this.database,
-        cancellation,
-        proven ? 'succeeded' : 'uncertain',
-        this.integer_now() * 1000,
-      ),
-    );
-    return proven;
-  }
-
-  async settle_recorded_source(
-    conversation_id: string,
-    options: { inspect_only?: boolean; deadline?: number; origin?: CancellationOrigin } = {},
-  ): Promise<RecordedSourceSettlement | null> {
-    return this.#settlement.retain_recording(
-      (async () => {
-        const { source, ticket_worker } = this.database.read((sql) => ({
-          source: custody.read(sql, conversation_id),
-          ticket_worker: custody.is_ticket_conversation(sql, conversation_id),
-        }));
-        const stop = options.deadline === undefined ? undefined : { deadline: options.deadline };
-        if (source === undefined) return null;
-        const inspector = this.#participants.local_child_custody;
-        if (!inspector && source.state !== 'retired') return null;
-        let result: RecordedSourceSettlement;
-        if (source.state === 'launch_pending') {
-          const proven =
-            source.supervision_record !== null
-              ? options.inspect_only
-                ? await inspector?.inspect_supervision(source.supervision_record, undefined, stop)
-                : await this.#stop_recorded_turn(source, options.origin, () =>
-                    inspector?.stop_supervision(source.supervision_record!, undefined, stop),
-                  )
-              : await inspector?.retirement_row_proven(source, stop, ticket_worker);
-          if (proven !== true) return null;
-          result = 'undelivered';
-        } else if (source.state === 'retired') result = 'retired';
-        else {
-          const identity = custody.identity(source);
-          if (identity === null) return null;
-          const proven = options.inspect_only
-            ? await inspector?.retirement_row_proven(source, stop, ticket_worker)
-            : await this.#stop_recorded_turn(source, options.origin, () =>
-                inspector?.stop_recorded_child(identity, source.host, stop, ticket_worker),
-              );
-          if (proven !== true) return null;
-          result = 'retired';
-        }
-        const token = await this.#settlement.write_recording(() =>
-          this.#write_custody((tx) => {
-            if (
-              !custody.same(custody.read(tx, conversation_id), source) ||
-              custody.is_ticket_conversation(tx, conversation_id) !== ticket_worker
-            )
-              return null;
-            const occurrence = tx.get<{ turn_number: number }>(
-              'SELECT turn_number FROM conversation_turn_occurrences WHERE conversation_id=? AND occurrence_id=? AND runtime_epoch=?',
-              [conversation_id, source.occurrence_id, source.runtime_epoch],
-            );
-            if (occurrence === undefined) return null;
-            const number = occurrence.turn_number;
-            const facts = read_facts(tx, conversation_id);
-            let settled: readonly LifecycleFact[];
-            if (result === 'undelivered') {
-              const turn = facts.find((f) => f.kind === K.turn && f.turn_number === number);
-              const prompt = facts.find(
-                (f) => f.kind === K.attempt && f.identity === `prompt:${number}`,
-              );
-              if (
-                turn === undefined ||
-                prompt === undefined ||
-                (turn.status !== S.intent && turn.status !== S.unavailable) ||
-                (prompt.status !== S.intent && prompt.status !== S.suppressed)
-              )
-                return null;
-              settled = [
-                { ...turn, status: S.unavailable },
-                { ...prompt, status: S.suppressed },
-              ];
-            } else {
-              custody.write_retired(tx, conversation_id, source.generation);
-              settled = facts_after_restart(facts, null);
-            }
-            apply_facts(tx, conversation_id, [
-              ...settled,
-              {
-                kind: K.attempt,
-                identity: `cancel:recorded:${number}:${source.generation}`,
-                turn_number: number,
-                operation: O.cancel,
-                status: S.accepted,
-                provider_identity: null,
-              },
-            ]);
-            this.#participate(tx, conversation_id, []);
-            tx.run(
-              'DELETE FROM automatic_start_bindings WHERE conversation_id=? AND turn_number=?',
-              [conversation_id, number],
-            );
-            return { conversation_id, turn_number: number };
-          }),
-        );
-        if (token === null) return null;
-        this.#settled_recorded_turns.set(conversation_id, token);
-        this.blocked_local_conversations.delete(conversation_id);
-        return result;
-      })(),
-    );
-  }
-  async prepare_reconciliation(open_runs: ReadonlyMap<string, OpenRunTurn>): Promise<void> {
-    return this.#settlement.retain_recording(
-      (async () => {
-        this.#startup_source_proofs.clear();
-        // One-release upgrade cleanup only. Delete this path after every home runs one
-        // start of this release. New conversations never create physical custody rows.
-        const legacy = this.database.read((sql) =>
-          sql
-            .all<LocalChildCustodyRow>(
-              "SELECT * FROM conversation_child_custody WHERE state!='retired'",
-            )
-            .map((row) => ({
-              row,
-              ticket_worker: custody.is_ticket_conversation(sql, row.conversation_id),
-            })),
-        );
-        const inspector = this.#participants.local_child_custody;
-        const origin: CancellationOrigin = {
-          reason: 'home_startup_cleanup',
-          subsystem: 'home_lifecycle',
-        };
-        for (const { row, ticket_worker } of legacy) {
-          let proven =
-            (await inspector?.retirement_row_proven(row, undefined, ticket_worker)) === true;
-          if (
-            !proven &&
-            inspector &&
-            row.state === 'launch_pending' &&
-            row.supervision_record !== null
-          )
-            proven =
-              (await this.#stop_recorded_turn(row, origin, () =>
-                inspector.stop_supervision(row.supervision_record!),
-              )) === true;
-          const identity = custody.identity(row);
-          if (!proven && inspector && row.state === 'started' && identity !== null)
-            proven =
-              (await this.#stop_recorded_turn(row, origin, () =>
-                inspector.stop_recorded_child(identity, row.host, undefined, ticket_worker),
-              )) === true;
-          if (proven)
-            this.#write_custody((tx) => {
-              if (custody.same(custody.read(tx, row.conversation_id), row))
-                custody.write_retired(tx, row.conversation_id, row.generation);
-            });
-        }
-        const candidates = this.database.read((sql) =>
-          read_unresolved_turns(sql, { include_custody_unavailable: true }),
-        );
-        for (const turn of candidates) {
-          if (open_runs.has(turn.conversation_id)) continue;
-          const { source, ticket_worker } = this.database.read((sql) => ({
-            source: custody.read(sql, turn.conversation_id),
-            ticket_worker: custody.is_ticket_conversation(sql, turn.conversation_id),
-          }));
-          if (
-            source !== undefined &&
-            (source.state === 'retired' ||
-              (await this.#participants.local_child_custody?.retirement_row_proven(
-                source,
-                undefined,
-                ticket_worker,
-              )) === true)
-          )
-            this.#startup_source_proofs.set(turn.conversation_id, { row: source, ticket_worker });
-        }
-        this.#reconciliation_prepared = true;
-      })(),
-    );
-  }
-
-  #write_custody<T>(operation: (tx: TransactionSql) => T): T {
-    return this.database.write(operation, { changeSignal: 'silent' });
-  }
-
   bind_interruption_delivery(
     conversation_id: string,
     turn_number: number,
@@ -923,30 +612,6 @@ export class ConversationStore
     return row;
   }
 
-  #prepare_attention(tx: TransactionSql, conversation_id: string): PreparedAttention | null {
-    const prepare = this.#participants.prepare_attention;
-    return prepare === undefined ? null : synchronously(() => prepare(tx, conversation_id));
-  }
-
-  #finish_attention(
-    tx: TransactionSql,
-    conversation_id: string,
-    prepared: PreparedAttention | null,
-    written: readonly StoredConversationEvent[],
-    occurred_at: number,
-  ): void {
-    if (prepared !== null) {
-      const current = this.#require_record(tx, conversation_id);
-      synchronously(() =>
-        prepared(tx, {
-          written,
-          owner_read_through_sequence: current.owner_read_through_sequence,
-          occurred_at,
-        }),
-      );
-    }
-  }
-
   #participate(
     tx: TransactionSql,
     conversation_id: string,
@@ -954,7 +619,6 @@ export class ConversationStore
   ): void {
     participate(tx, this.transaction_participant, {
       conversation_id,
-      facts: read_facts(tx, conversation_id),
       receipt_sequences: written.map((event) => event.sequence),
       contract_version: LIFECYCLE_CONTRACT_VERSION,
     });
@@ -1069,7 +733,6 @@ export class ConversationStore
     if (payloads.length === 0 && (options.lifecycle?.length ?? 0) === 0) {
       return [];
     }
-    const prepared = this.#prepare_attention(tx, conversation_id);
     const written = this.#insert_rows(tx, conversation_id, payloads, options);
     if (written.length === 0) {
       this.#participate(tx, conversation_id, written);
@@ -1112,7 +775,6 @@ export class ConversationStore
         [options.owner_read_through_sequence, conversation_id],
       );
     }
-    this.#finish_attention(tx, conversation_id, prepared, written, last.created_at);
     this.#participate(tx, conversation_id, written);
     return written;
   }
@@ -1167,7 +829,6 @@ export class ConversationStore
     const prompts = [options.prompt, ...(options.extra_prompts ?? [])];
     const payloads = options.model_change === null ? prompts : [options.model_change, ...prompts];
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       const written = this.#insert_rows(tx, conversation_id, payloads, {
         lifecycle: options.lifecycle,
         recording_receipt: options.recording_receipt,
@@ -1195,13 +856,6 @@ export class ConversationStore
           [through, conversation_id],
         );
       }
-      this.#finish_attention(
-        tx,
-        conversation_id,
-        prepared,
-        written,
-        written[written.length - 1].created_at,
-      );
       this.#participate(tx, conversation_id, written);
       return { value: written, payloads };
     });
@@ -1228,7 +882,6 @@ export class ConversationStore
       throw new Error('through_sequence must be non-negative');
     }
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       tx.run(
         'UPDATE conversations SET owner_read_through_sequence=MAX(owner_read_through_sequence,MIN(?,latest_sequence)) ' +
           'WHERE conversation_id=?',
@@ -1237,9 +890,6 @@ export class ConversationStore
       const row = tx.get<ConversationRow>('SELECT * FROM conversations WHERE conversation_id=?', [
         conversation_id,
       ]);
-      if (row !== undefined) {
-        this.#finish_attention(tx, conversation_id, prepared, [], this.integer_now());
-      }
       return { value: row === undefined ? null : record(row), payloads: [], always_announce: true };
     });
   }
@@ -1274,10 +924,11 @@ export class ConversationStore
       for (const sender_message_id of sender_message_ids) {
         const ticket_id = worker_step_ticket(sql, conversation_id, sender_message_id);
         if (ticket_id === null) continue;
+        const ticket = read_ticket(sql, ticket_id);
         return {
           after_sender_message_id: sender_message_id,
           sender_message_id: new_memory_notice_message_id(),
-          text: worker_step_memory_loss_prompt(read_ticket(sql, ticket_id)),
+          text: worker_step_memory_loss_prompt(ticket, has_current_filed_text(sql, ticket)),
         };
       }
       return null;
@@ -1338,7 +989,6 @@ export class ConversationStore
     } = {},
   ): PromptAdmission {
     return this.#write((tx) => {
-      const prepared = this.#prepare_attention(tx, conversation_id);
       const discarded: PromptDiscardedEventPayload[] = [];
       const decisions = messages.map((message) => {
         // A held message that carries a need goes only while the need still wants it.
@@ -1434,9 +1084,6 @@ export class ConversationStore
           : [];
       if (discarded.length > 0 || lifecycle.length > 0) {
         const written = this.#insert_rows(tx, conversation_id, discarded, { lifecycle });
-        if (discarded.length > 0) {
-          this.#finish_attention(tx, conversation_id, prepared, written, this.integer_now());
-        }
         this.#participate(tx, conversation_id, written);
       }
       return {
@@ -1642,49 +1289,6 @@ export class ConversationStore
     );
   }
 
-  attention_facts(
-    conversation_ids: readonly string[],
-  ): ReadonlyMap<string, ConversationAttentionFacts> {
-    const ids = [...new Set(conversation_ids)];
-    if (ids.length === 0) {
-      return new Map();
-    }
-    return this.database.read(
-      (sql) =>
-        new Map(
-          sql
-            .all<{
-              conversation_id: string;
-              owner_read_through_sequence: number;
-              latest_owner_message: number | null;
-              has_live_background_task: number;
-              last_turn_ending: string | null;
-            }>(
-              'SELECT c.conversation_id,c.owner_read_through_sequence,e.latest_owner_message,' +
-                'EXISTS(SELECT 1 FROM conversation_background_tasks b WHERE b.conversation_id=c.conversation_id) AS has_live_background_task,' +
-                "(SELECT CASE WHEN te.kind='turn_ended' THEN json_extract(te.payload,'$.ending') ELSE NULL END " +
-                "FROM conversation_events te WHERE te.conversation_id=c.conversation_id AND te.kind IN ('prompt','turn_ended') " +
-                'AND te.sequence>COALESCE((SELECT a.through_sequence FROM conversation_error_acknowledgements a ' +
-                'WHERE a.conversation_id=c.conversation_id),0) ORDER BY te.sequence DESC LIMIT 1) AS last_turn_ending ' +
-                'FROM conversations c LEFT JOIN (SELECT conversation_id,MAX(sequence) AS latest_owner_message ' +
-                "FROM conversation_events WHERE kind='message_to_owner' GROUP BY conversation_id) e ON e.conversation_id=c.conversation_id " +
-                `WHERE c.conversation_id IN (${ids.map(() => '?').join(',')}) ORDER BY c.conversation_id`,
-              ids,
-            )
-            .map((row) => [
-              row.conversation_id,
-              {
-                unread_message_to_owner:
-                  row.latest_owner_message !== null &&
-                  row.latest_owner_message > row.owner_read_through_sequence,
-                last_turn_failed: row.last_turn_ending === 'failed',
-                has_live_background_task: Boolean(row.has_live_background_task),
-              },
-            ]),
-        ),
-    );
-  }
-
   read_answer_events_in_transaction(
     tx: TransactionSql,
     conversation_id: string,
@@ -1752,43 +1356,9 @@ export class ConversationStore
   }
 
   reconcile_in_transaction(tx: TransactionSql, open_runs: ReadonlyMap<string, OpenRunTurn>): void {
-    if (this.#participants.local_child_custody !== undefined && !this.#reconciliation_prepared)
-      throw new Error('Local custody proofs must be prepared before reconciliation');
-    const unresolved = read_unresolved_turns(tx, { include_custody_unavailable: true }).filter(
-      (turn) =>
-        !open_runs.has(turn.conversation_id) &&
-        custody.read(tx, turn.conversation_id) !== undefined,
-    );
-    this.blocked_local_conversations.clear();
-    for (const turn of unresolved) {
-      const proof = this.#startup_source_proofs.get(turn.conversation_id);
-      if (
-        proof === undefined ||
-        !custody.same(custody.read(tx, turn.conversation_id), proof.row) ||
-        custody.is_ticket_conversation(tx, turn.conversation_id) !== proof.ticket_worker ||
-        !custody.occurrence_matches(
-          tx,
-          turn.conversation_id,
-          turn.occurrence_id,
-          turn.runtime_epoch,
-        )
-      )
-        this.blocked_local_conversations.add(turn.conversation_id);
-    }
-    for (const id of this.blocked_local_conversations) this.#startup_source_proofs.delete(id);
     const reconcile = this.#participants.reconcile_deployment;
     if (reconcile !== undefined) {
-      synchronously(() =>
-        reconcile(tx, this.integer_now(), {
-          open_runs,
-          blocked: unresolved.filter((turn) =>
-            this.blocked_local_conversations.has(turn.conversation_id),
-          ),
-          proven: unresolved.filter(
-            (turn) => !this.blocked_local_conversations.has(turn.conversation_id),
-          ),
-        }),
-      );
+      synchronously(() => reconcile(tx, this.integer_now(), { open_runs }));
     } else {
       // Deployment reconciliation imports evidence before rotating the epoch.
       // The standalone record still claims a fresh epoch when that owner is absent.
@@ -1804,7 +1374,6 @@ export class ConversationStore
         "WHERE status IN ('intent','running','pending','answering') ORDER BY conversation_id",
     );
     for (const { conversation_id } of ids) {
-      if (this.blocked_local_conversations.has(conversation_id)) continue;
       const facts = facts_after_restart(
         read_facts(tx, conversation_id),
         open_runs.get(conversation_id) ?? null,

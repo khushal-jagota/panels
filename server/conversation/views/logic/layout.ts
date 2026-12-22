@@ -1,4 +1,3 @@
-/** Turn boundaries enclose the rows that can share a heading or a run of calls. */
 import type { ConversationEventPayload, ConversationTurnEnding } from '../../events.ts';
 import type { ConversationViewLens, ViewHistoryScope, ViewRowKind } from '../contracts.ts';
 import { opens_focus_turn, sent_at_milliseconds } from './bodies.ts';
@@ -16,7 +15,9 @@ export interface Source {
   tool_status: 'completed' | 'failed' | null;
   changed_sequence: number;
   removed: boolean;
+  parent_task_key?: string;
   skipped_calls?: number;
+  skipped_work?: { messages: number; calls: number };
   first_finish?: number;
 }
 export interface RowRecord extends Source {
@@ -73,8 +74,8 @@ export interface Segment {
   repair: number;
 }
 
-// A command can arrive on either side of the message it sent. An unmatched
-// finish releases the command, so a failed invocation stays visible.
+// A command can arrive on either side of the message it sent; an unmatched finish releases the
+// command, so a failed invocation stays visible.
 function pair_messages(events: Source[], last: number) {
   const calls = new Map<string, Source>();
   let messages = 0;
@@ -107,8 +108,6 @@ function pair_messages(events: Source[], last: number) {
   return calls.size > 0;
 }
 
-// A subscription only needs the rows that can still contribute to status or
-// the next run of calls. Historical pages always start from the event record.
 export interface OpenTurn {
   first: number;
   last: number;
@@ -186,7 +185,8 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
         }
       } else if (row_kind !== 'token_usage') group = null;
       if (row_kind === 'agent_message' && turn) {
-        turn.full_message_count++;
+        turn.full_message_count += 1 + (row.skipped_work?.messages ?? 0);
+        turn.tool_call_count += row.skipped_work?.calls ?? 0;
         turn.latest_full_message_sequence = sequence;
         if (effect.focus_visible) {
           turn.focus_message_count++;
@@ -229,6 +229,7 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
         turn.changed_sequence = changed;
       }
     }
+    if (row_kind === 'agent_turn_started' && !effect.focus_visible) continue;
     candidates.push({
       kind: 'row',
       changes_focus: effect.focus_visible || row_kind === 'tool_call',
@@ -271,28 +272,20 @@ export function layout(first: number, last: number, events: Source[], prior?: Op
     rows,
     candidates,
     pending_send,
-    compact: events.some((e) => e.skipped_calls),
+    compact: events.some((e) => e.skipped_calls || e.skipped_work),
     repair,
   };
 }
 
-/** Whether a lens shows this row on its own, outside a run of calls. */
 export function shown_in(effect: EventEffect, lens: ConversationViewLens): boolean {
   if (lens === 'full') return true;
   return lens === 'team' ? effect.team_visible : effect.focus_visible;
 }
-/** Whether a lens hears a change to this member. Full hears every change. */
 export function changes_lens(candidate: Candidate, lens: ConversationViewLens): boolean {
   if (lens === 'full') return true;
   return lens === 'team' ? candidate.changes_team : candidate.changes_focus;
 }
 
-/**
- * Whether a lens draws this segment's turn line. A turn's gap and its line go together: when
- * a lens draws any row of the turn, it draws the line that ends it too. Full draws every turn.
- * Focus and Team also draw a turn that a person or an agent opened or that spoke to the owner
- * (its Focus head), and leave out a turn they draw nothing of.
- */
 export function turn_drawn_in(s: Segment, lens: ConversationViewLens): boolean {
   const turn = s.turn;
   if (!turn) return false;

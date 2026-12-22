@@ -1,4 +1,3 @@
-/** Operational errors that environment commands report to the caller. */
 import { is_os_error } from '../core/system_errors.ts';
 import { AppManifestValidationFailure } from './command_contracts.ts';
 

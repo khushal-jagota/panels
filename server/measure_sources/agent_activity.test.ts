@@ -290,8 +290,6 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
     await dispatcher.stop({ deadline: performance.now() / 1000 + 5 });
   }
 
-  // The same Ticket has two sessions, and the Manager received a batch. Distinct
-  // agents and elapsed hours cannot prove the number of work turns started.
   event('older-worker', '2026-10-08T03:00:00Z', start());
   event(
     'older-worker',
@@ -324,6 +322,20 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
       { now, key_path: config.credential_key_path },
     ),
   );
+  // The Manager's Project wins over the Ticket's own, and each date counts on its own UTC day.
+  const dates = (id: string, created: string, done: string | null) =>
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET created_at=?,done_at=? WHERE id=?', [
+        unix(created),
+        done && unix(done),
+        id,
+      ]),
+    );
+  const managed = create(database, { project_id: 'project_other' });
+  edit(database, managed, { manager_id: supervisor });
+  dates(ticket.id, '2026-10-07T23:59:59Z', null);
+  dates(managed.id, '2026-10-08T00:00:00Z', '2026-10-10T23:59:59Z');
+  dates(create(database).id, '2026-10-05T12:00:00Z', '2026-10-08T12:00:00Z');
   const app = Fastify();
   installCompatibility(app);
   registerArea(app, { prefix: '/api', routes: work_activity_routes }, { database, clock, config });
@@ -340,10 +352,16 @@ test('a source reads daily work starts and a page sees corrected Wednesday activ
     expect(days[0]).toMatchObject({ unavailable_reason: expect.any(String), projects: [] });
     const project = (index: number, id: string | null) =>
       days[index].projects.find((row) => row.project_id === id);
-    expect(project(2, 'project_vylo')).toMatchObject({ tickets_worked_on: 1, agent_runs: 1 });
-    expect(project(3, 'project_vylo')).toMatchObject({ tickets_worked_on: 1, agent_runs: 3 });
-    expect(project(4, null)).toMatchObject({ tickets_worked_on: 0, agent_runs: 1 });
-    expect(project(5, 'project_vylo')).toMatchObject({ tickets_worked_on: 0, agent_runs: 0 });
+    const counts = (index: number, id: string | null) => {
+      const row = project(index, id)!;
+      return [row.tickets_worked_on, row.agent_runs, row.tickets_created, row.tickets_finished];
+    };
+    expect(counts(2, 'project_vylo')).toEqual([1, 1, 1, 0]);
+    expect(counts(3, 'project_vylo')).toEqual([1, 3, 1, 0]);
+    expect(counts(3, 'project_other')).toEqual([0, 0, 0, 0]);
+    expect(counts(3, null)).toEqual([0, 0, 0, 1]);
+    expect(counts(4, null)).toEqual([0, 1, 0, 0]);
+    expect(counts(5, 'project_vylo')).toEqual([0, 0, 0, 1]);
   } finally {
     await app.close();
   }

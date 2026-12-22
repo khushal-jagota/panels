@@ -5,11 +5,13 @@ import {
   type TicketCreateKey,
   type TicketEditKey,
 } from '../tickets/logic/body_keys.ts';
+import { MAX_COMMAND_TIME_LIMIT_SECONDS } from '../worker_types/contracts.ts';
 
 const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
-  workflow:
-    'For presets and custom workflows, needs_brief must come first and gate the first field, brief. Consequences is optional. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match.',
+  stage_review_questions:
+    'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
+  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal.`,
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model: 'Model on that backend.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
@@ -48,6 +50,18 @@ const EDIT: Record<TicketEditKey, string> = {
   expected_stage_reviewers: 'Optional plan from ticket show. An edit fails if reviews changed.',
   ceiling: 'A new review stage.',
   ceiling_holder: 'Reviewer: User, The Boss, or a Manager, as {"kind","id"}.',
+  review_note:
+    'Only the User. Goes with a move of the waiting review to The Boss or a Manager. Each line is one more review question.',
+};
+const PRESET_EXAMPLE = {
+  worker_type: 'coding',
+  title: 'Export the report',
+  brief: 'Export all 12 rows of the sample report to CSV. Keep the column names.',
+  manager: { kind: 'chief', id: 'chief' },
+  ceiling_holder: { kind: 'chief', id: 'chief' },
+  stage_review_questions: {
+    needs_implementation: ['Do the column names match the report?'],
+  },
 };
 const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
   create: {
@@ -76,6 +90,20 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
           instructions: 'Do the work.',
         },
         {
+          id: 'needs_checks',
+          label: 'Checks',
+          gating_field: 'checks',
+          is_terminal: false,
+          ownership_mode: 'command',
+          instructions: 'Panels runs the tests. Their output is the proposal.',
+          command: {
+            text: 'npm test',
+            time_limit_seconds: 1800,
+            secret_names: [],
+            safe_to_rerun: true,
+          },
+        },
+        {
           id: 'done',
           label: 'Done',
           gating_field: null,
@@ -87,6 +115,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
       fields: [
         { id: 'brief', label: 'Brief' },
         { id: 'work', label: 'Work' },
+        { id: 'checks', label: 'Checks' },
       ],
     },
   },
@@ -102,6 +131,7 @@ export function ticket_schema_document(operations: string[]) {
         {
           command: `panels ticket ${operation}${operation === 'edit' ? ' TICKET_ID' : ''} < FILE`,
           keys: Object.fromEntries(keys.map((key) => [key, meaning[key]])),
+          ...(operation === 'create' ? { preset_example: PRESET_EXAMPLE } : {}),
           example: EXAMPLES[operation as 'create' | 'edit'],
         },
       ];
@@ -114,6 +144,9 @@ export function ticket_schema_text(document: ReturnType<typeof ticket_schema_doc
     return [
       `ticket ${operation} takes one JSON object: ${entry.command}`,
       ...Object.entries(entry.keys).map(([key, meaning]) => `  ${key.padEnd(width)}${meaning}`),
+      ...(entry.preset_example
+        ? ['Worker type with extra review questions:', '  ' + JSON.stringify(entry.preset_example)]
+        : []),
       'Example:',
       `  ${JSON.stringify(entry.example)}`,
     ].join('\n');

@@ -1,4 +1,3 @@
-/** One ACP session's model and reasoning effort, set through its config options, and its wire state. */
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import type {
   NewSessionResponse,
@@ -16,9 +15,7 @@ import type { AcpFlavor } from './flavor.ts';
 import type { AcpClient } from './client.ts';
 import { CONTROL_REQUEST_TIMEOUT_SECONDS } from './configuration.ts';
 
-/** The agent's own error text. A closed connection reads the same whichever side noticed it. */
 export function acp_error_text(error: unknown): string {
-  // Preserve a provider's stated RequestError text, even when it matches the SDK.
   if (
     !(error instanceof RequestError) &&
     error instanceof Error &&
@@ -30,10 +27,6 @@ export function acp_error_text(error: unknown): string {
 export class ConfigurationNotApplied extends Error {}
 export class AcpSessionConfiguration {
   session_id: string | null = null;
-  /**
-   * The session's model and reasoning effort: what the agent last reported, or what this child
-   * last set. Null: the agent advertises no such option.
-   */
   model: string | null = null;
   reasoning_effort: string | null = null;
   wire_broken = false;
@@ -41,21 +34,19 @@ export class AcpSessionConfiguration {
   private options: readonly SessionConfigOption[] = [];
   readonly client: AcpClient;
   private readonly flavor: Pick<AcpFlavor, 'label' | 'session_models'>;
-  private model_ids?: readonly string[];
+  private session_model: ReturnType<NonNullable<AcpFlavor['session_models']>> | null = null;
   constructor(client: AcpClient, flavor: Pick<AcpFlavor, 'label' | 'session_models'>) {
     this.client = client;
     this.flavor = flavor;
   }
   bind(session_id: string, response: Pick<NewSessionResponse, 'configOptions'>): void {
     if (this.flavor.session_models) {
-      const models = this.flavor.session_models(response, session_id);
-      this.model_ids = models.ids;
-      this.model = models.current;
+      this.session_model = this.flavor.session_models(response, session_id);
+      this.model = this.session_model.current;
     }
     this.session_id = session_id;
     this.adopt(response.configOptions ?? []);
   }
-  /** Take the agent's options and the values it reports as current. */
   private adopt(options: readonly SessionConfigOption[]): void {
     this.options = options;
     const current = (category: string) => {
@@ -65,16 +56,13 @@ export class AcpSessionConfiguration {
     this.model = current('model') ?? this.model;
     this.reasoning_effort = current('thought_level') ?? this.reasoning_effort;
   }
-  /** Keep the first reason the wire failed, so a later refusal can say why. */
   break_wire(cause: unknown): void {
     this.wire_broken = true;
     this.wire_failure ??= { why: acp_error_text(cause), cause };
   }
-  /** Whether this child can take no further request: its wire failed or its process ended. */
   get wire_ended(): boolean {
     return this.wire_broken || this.client.signal.aborted;
   }
-  /** Why the wire ended, for a refusal. */
   wire_failure_text(): { why: string | null; cause: unknown } {
     const failure =
       this.wire_failure ??
@@ -115,9 +103,8 @@ export class AcpSessionConfiguration {
     try {
       return await this.client.request<T>(method, params, { signal: controller.signal });
     } catch (error) {
-      // A stalled ordered reader must not close the healthy wire or fail other requests. A
-      // reply that did not arrive leaves the applied value unknown, so the core must retire
-      // this child before another prompt.
+      // A timed-out config request leaves the applied value unknown, so the child must be retired
+      // before another prompt.
       if (timed_out)
         throw new NeedsRebind(
           `the ${this.flavor.label} configuration request timed out before its result was known`,
@@ -131,7 +118,7 @@ export class AcpSessionConfiguration {
   }
   async start_values(start: ResolvedConversationStart): Promise<void> {
     try {
-      await this.apply_values(start.model, start.reasoning_effort);
+      await this.apply_values(start.model || null, start.reasoning_effort);
     } catch (error) {
       if (!(error instanceof ConfigurationNotApplied) && !(error instanceof NeedsRebind))
         throw error;
@@ -155,10 +142,6 @@ export class AcpSessionConfiguration {
       throw new ConfigurationNotApplied(error.message, { cause: error });
     }
   }
-  /**
-   * The agent answers with every option again: a new model can bring other effort values. The
-   * value the agent then reports for this option, or null when its reply leaves it out.
-   */
   private async set_option(configId: string, value: string): Promise<string | null> {
     const sessionId = this.config_session();
     const response = await this.configuration_request<SetSessionConfigOptionResponse>(
@@ -171,10 +154,10 @@ export class AcpSessionConfiguration {
   }
   private async apply_model(model: string): Promise<void> {
     if (model === this.model) return;
-    if (this.model_ids) {
-      if (!this.model_ids.includes(model))
+    if (this.session_model) {
+      if (this.session_model.fixed)
         throw new ConfigurationNotApplied(
-          `${this.flavor.label} does not offer ${model} in this session.`,
+          `${this.flavor.label} cannot change to ${model} in this session.`,
         );
       await this.configuration_request('session/set_model', {
         sessionId: this.config_session(),
@@ -200,10 +183,8 @@ export class AcpSessionConfiguration {
     this.reasoning_effort = (await this.set_option(option.id, effort)) ?? effort;
   }
   /**
-   * Puts the session back on the values it had before a refused selection. When that fails the
-   * session no longer matches its record, so the wire is marked failed: this child takes no other
-   * prompt, and the next one starts a fresh child. A rebind now would start that fresh child on
-   * the very selection the agent just refused.
+   * If restoring the previous values fails, the wire is marked failed, since a rebind now would
+   * start a fresh child on the refused selection.
    */
   async restore(previously: readonly [string | null, string | null]): Promise<void> {
     const [model, effort] = previously;

@@ -6,7 +6,6 @@ import { Readable } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
 import { load_machine_baseline, machine_baseline_pin } from './machine_baselines.ts';
 
-// ZIP parsing has its own boundary. These tests exercise source selection and digest custody.
 vi.mock('../updates/zip.ts', () => ({
   with_zip_member: async (_path: string, _name: string, consume: (stream: Readable) => unknown) =>
     consume(Readable.from(['inner archive'])),

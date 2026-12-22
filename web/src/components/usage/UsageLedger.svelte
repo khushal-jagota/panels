@@ -10,6 +10,11 @@
     accounts: readonly UsageAccount[]; drivers: readonly DriverPresentation[] | undefined; now: number;
   } = $props();
   const UPDATED_SHOWS_MS = 1800;
+  /** A near-white accent is for the dark ground only, so its bar takes the page's own ink. */
+  function meterColor(key: string): string {
+    const color = usageSourceColor(key, drivers);
+    return /^#([ef].)\1\1$/i.test(color) ? "var(--tone-primary)" : color;
+  }
   // An account that just answered draws its bars and numbers once at their value, and says
   // "Updated" for a moment. Both follow the server's own answer, never a timer of the page.
   let answered = $state<ReadonlySet<string>>(new Set());
@@ -37,7 +42,7 @@
     {@const icon = driverFor(account.backend_key, drivers)?.icon}
     {@const failure = failureNote(account, now)}
     {@const fresh = answered.has(account.account_key) && !account.checking}
-    <section class="account" class:is-reading={account.checking} style:--account-color={usageSourceColor(account.backend_key, drivers)}
+    <section class="account" class:is-reading={account.checking} style:--account-color={meterColor(account.backend_key)}
       data-usage-account={account.backend_key} aria-busy={account.checking}>
       <div class="head">
         {#if icon}<img class="mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}
@@ -77,7 +82,7 @@
 </div>
 
 <style>
-  .ledger { background:var(--page-card-fill); border-radius:var(--page-card-radius); padding:var(--space-1) 0; }
+  .ledger { background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
   .account { padding:var(--space-3) var(--page-card-pad) var(--space-2); min-width:0; }
   .account + .account { border-top:var(--border-hairline) solid var(--border-color); }
   .head { display:flex; align-items:center; gap:var(--space-2); min-width:0; min-height:28px; }

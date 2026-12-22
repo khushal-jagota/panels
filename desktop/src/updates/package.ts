@@ -12,6 +12,8 @@ import { app, autoUpdater, net } from 'electron';
 import { AppUpdater } from 'electron-updater';
 import type { DownloadUpdateOptions } from 'electron-updater/out/AppUpdater';
 import type { VerifiedDesktopUpdate } from './contracts';
+import { reporter } from '../failures/report';
+import { UpdateFault, refused } from './failures';
 import { updateFeed } from './feed';
 
 const run = promisify(execFile);
@@ -21,7 +23,6 @@ async function removeVerificationFiles(folder: string): Promise<void> {
   await run('/bin/rm', ['-rf', folder]);
 }
 
-/** Reuse release discovery and manifest parsing without handing a check to Squirrel. */
 export class DesktopReleaseSource extends AppUpdater {
   private verified: VerifiedDesktopUpdate | null = null;
 
@@ -40,14 +41,15 @@ export class DesktopReleaseSource extends AppUpdater {
   async prepare(): Promise<VerifiedDesktopUpdate> {
     this.verified = null;
     await this.downloadUpdate();
-    if (!this.verified) throw new Error('The Mac package did not pass verification.');
+    if (!this.verified) throw new UpdateFault('verify', 'The Mac package did not pass verification.');
     return this.verified;
   }
 
   protected async doDownloadUpdate(options: DownloadUpdateOptions) {
+    const report = reporter();
     const { info, provider } = options.updateInfoAndProvider;
     const archive = provider.resolveFiles(info).find(file => file.url.pathname.endsWith('-arm64.zip'));
-    if (!archive?.info.sha512) throw new Error('The Mac release has no ZIP checksum.');
+    if (!archive?.info.sha512) throw new UpdateFault('metadata', 'The Mac release has no ZIP checksum.');
     const folder = await mkdtemp(join(app.getPath('userData'), 'desktop-update-'));
     try {
       const file = join(folder, 'update.zip');
@@ -55,9 +57,15 @@ export class DesktopReleaseSource extends AppUpdater {
         headers: options.requestHeaders as HeadersInit,
         signal: AbortSignal.timeout(10 * 60_000),
       });
-      if (!response.ok || !response.body) throw new Error(`The Mac download failed (${response.status}).`);
+      if (!response.ok || !response.body) {
+        refused(response, 'download', report);
+        throw new Error(`The Mac download failed (${response.status}).`);
+      }
       await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), createWriteStream(file, { mode: 0o400 }));
-      const resumesMachines = await verifyPackage(file, archive.info.sha512, info.version, folder);
+      const resumesMachines = await verifyPackage(file, archive.info.sha512, info.version, folder).catch(error => {
+        if (error instanceof UpdateFault) throw error;
+        throw new UpdateFault('verify', 'The Mac package did not pass verification.', error);
+      });
       const bridge = (info as { panelsBridgeVersion?: unknown }).panelsBridgeVersion;
       this.verified = {
         file, folder, resumesMachines, version: info.version, sha512: archive.info.sha512,
@@ -83,7 +91,7 @@ async function hashFile(stream: AsyncIterable<Buffer>): Promise<string> {
 }
 
 async function verifyPackage(file: string, sha512: string, version: string, folder: string): Promise<boolean> {
-  if (await hashFile(createReadStream(file)) !== sha512) throw new Error('The Mac ZIP checksum did not match.');
+  if (await hashFile(createReadStream(file)) !== sha512) throw new UpdateFault('checksum', 'The Mac ZIP checksum did not match.');
   const unpacked = join(folder, 'check');
   await run('/usr/bin/ditto', ['-x', '-k', file, unpacked]);
   try {
@@ -99,7 +107,7 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
       '-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
     ]);
     if (bundleVersion.trim() !== version) throw new Error('The signed Mac bundle version did not match the offer.');
-    // Read the capability from the signed bundle. An older app clears a receipt at restart.
+    // Read the capability from the signed bundle; an older app clears a receipt at restart.
     const capability = await run('/usr/bin/plutil', [
       '-extract', 'PanelsResumesMachineUpdates', 'raw', '-o', '-', join(bundle, 'Contents', 'Info.plist'),
     ]).catch(() => null);
@@ -110,7 +118,6 @@ async function verifyPackage(file: string, sha512: string, version: string, fold
   }
 }
 
-/** Squirrel only sees the approved ZIP, via a private feed for the life of this request. */
 export async function prepareNativeInstall(candidate: VerifiedDesktopUpdate): Promise<void> {
   const file = await open(candidate.file, 'r');
   const token = randomBytes(32).toString('hex');
@@ -129,7 +136,7 @@ export async function prepareNativeInstall(candidate: VerifiedDesktopUpdate): Pr
   let size = 0;
   try {
     const digest = await hashFile(file.createReadStream({ start: 0, autoClose: false }));
-    if (digest !== candidate.sha512) throw new Error('The verified Mac ZIP changed before install.');
+    if (digest !== candidate.sha512) throw new UpdateFault('checksum', 'The verified Mac ZIP changed before install.');
     size = (await file.stat()).size;
     await new Promise<void>((resolve, reject) => {
       feed.once('error', reject);
@@ -144,7 +151,7 @@ export async function prepareNativeInstall(candidate: VerifiedDesktopUpdate): Pr
         else resolve();
       };
       const downloaded = () => complete();
-      const unavailable = () => complete(new Error('macOS did not accept the Mac update.'));
+      const unavailable = () => complete(new UpdateFault('refused', 'macOS did not accept the Mac update.'));
       rejectDownload = complete;
       autoUpdater.once('update-downloaded', downloaded);
       autoUpdater.once('update-not-available', unavailable);

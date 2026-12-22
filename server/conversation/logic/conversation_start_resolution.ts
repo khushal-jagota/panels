@@ -1,4 +1,3 @@
-/** Apply exactly the floor defaults from the conversation contract. */
 import { DEFAULT_BACKEND_INSTANCE_ID } from '../../drivers/built_in.ts';
 import { isAbsolute } from 'node:path';
 import {
@@ -29,8 +28,8 @@ export function resolve_conversation_start_request(
 ): ResolvedConversationStart {
   if (!request.conversation_id || request.conversation_id !== request.conversation_id.trim())
     throw new Error('conversation id must be non-empty and trimmed');
-  if (!request.model || request.model !== request.model.trim())
-    throw new Error('model must be non-empty and trimmed');
+  if (typeof request.model !== 'string' || request.model !== request.model.trim())
+    throw new Error('model must be trimmed');
   const workspace_folder = request.workspace_folder ?? FLOOR_DEFAULT_WORKSPACE_FOLDER;
   if (!isAbsolute(workspace_folder)) throw new Error('workspace folder must be an absolute path');
   return new ResolvedConversationStart({

@@ -1,7 +1,4 @@
-/** Past incidents with a Ticket-core cause, numbered as in past-failures.md. Incidents that
- * other files already cover: #3 and #23 in stage_flow; #8, #11, #14, #26, #27, #29, #31, #33,
- * #34 and #37 in runners_and_recovery. */
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { open_world } from './driver.ts';
 
 test('#7: a review notice that waited behind a busy Manager is dropped once resolved', async () => {
@@ -13,7 +10,6 @@ test('#7: a review notice that waited behind a busy Manager is dropped once reso
     ceiling: 'needs_what_changes',
     holder: { manager },
   });
-  // The Manager is still in its first turn, so the notice waits for it.
   await world.settle({ busy_supervisors: true });
   await world.work(ticket);
   await world.settle({ busy_supervisors: true });
@@ -137,18 +133,77 @@ test('a send-back held behind a running turn cannot release the proposal gate', 
   );
 });
 
+test('a stop retried after the next step began leaves that step running (found by this suite)', async () => {
+  // No incident number. A send back without a note stops the turn, and its opener does not wait
+  // for that stop: the conversation holds it until the turn ends. If the stop fails and is retried after the old
+  // turn ended on its own, the running turn is the new step's. A stop names its own turn, so the
+  // retry leaves that one running.
+  const world = await open_world();
+  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  world.stop_steering();
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+  await world.settle();
+  world.take();
+  world.interrupts_fail(true);
+  expect((await world.owner.send_back(ticket, null)).status).toBe(200);
+  await world.settle();
+  expect(world.take()).toEqual([]);
+  // The old turn ends on its own, and the conversation starts the held opener before the
+  // mover's next pass retries the stop.
+  await world.end_turn(ticket);
+  await vi.waitFor(async () => expect(await world.turn_running(ticket)).toBe(true));
+  await world.settle();
+  const [opener, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' });
+  world.interrupts_fail(false);
+  await world.settle();
+  expect(await world.turn_running(ticket)).toBe(true);
+});
+
+test('a second send back stops its own turn while an older stop still waits (found by this suite)', async () => {
+  // No incident number. An older attempt's stop row once stood for every later one. The second
+  // send back then wrote no stop, and its opener waited behind a turn that nothing stopped.
+  // The stage is Paired: its attempt waits while the turn runs, and keeps no turn number.
+  const world = await open_world();
+  const ticket = await world.create({
+    worker_type: 'exploration',
+    ceiling: 'needs_understanding',
+    holder: 'owner',
+  });
+  world.stop_steering();
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
+  await world.settle();
+  world.interrupts_fail(true);
+  expect((await world.owner.send_back(ticket, null)).status).toBe(200);
+  await world.settle();
+  await world.end_turn(ticket);
+  await vi.waitFor(async () => expect(await world.turn_running(ticket)).toBe(true));
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
+  await world.settle();
+  world.take();
+  expect((await world.owner.send_back(ticket, null)).status).toBe(200);
+  await world.settle();
+  world.interrupts_fail(false);
+  await world.settle();
+  const [opener, ...rest] = world.take();
+  expect(rest).toEqual([]);
+  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_understanding' });
+});
+
 test('#28: a step queued behind a running turn opens the stage the Ticket is at', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_implementation' });
   expect((await world.owner.backlog(ticket)).status).toBe(200);
-  // A direct message starts a turn that no step owns.
   expect((await world.owner.message({ ticket }, 'Look around.')).body).toMatchObject({
     fate: 'started',
   });
   expect((await world.owner.resume(ticket)).status).toBe(200);
   await world.settle();
   world.take();
-  // In that turn the Worker files What Changes, which approves itself below the ceiling.
   expect((await world.worker(ticket).propose(ticket, 'What changes.')).status).toBe(200);
   await world.end_turn(ticket);
   await world.settle();
@@ -158,10 +213,7 @@ test('#28: a step queued behind a running turn opens the stage the Ticket is at'
 });
 
 test('#30: a Manager message to a blocked Worker reaches it, and a refile does not notify twice', async () => {
-  // A block stops new work, not a message sent on purpose. The Manager sends as an agent does,
-  // through the CLI, and hears `accepted` before delivery, so the message must reach the Worker.
-  // The Worker files its proposal again over the parked one. The Manager already heard of that
-  // review, so it hears nothing more.
+  // A block stops new work, not a message sent on purpose.
   const world = await open_world();
   const manager = await world.create_manager();
   const blocker = await world.create();
@@ -198,8 +250,6 @@ test('#30: a Manager message to a blocked Worker reaches it, and a refile does n
 });
 
 test('#36: a resume opener the backend refuses errors the Ticket and tells its Manager', async () => {
-  // The deploy's resume now comes from the core's recovery rule as a step opener, so the refusal
-  // reaches the attempt through the opener's outcome, and the alert names the resume opener.
   const world = await open_world();
   const manager = await world.create_manager();
   const ticket = await world.create({
@@ -217,5 +267,4 @@ test('#36: a resume opener the backend refuses errors the Ticket and tells its M
   expect(rest).toEqual([]);
   expect(notice).toMatchObject({ to: `manager:${manager}`, kind: 'notice', ticket });
   expect(notice!.text).toContain('the resume opener was refused');
-  // The initial start and deploy restart both compose a server before the notice can arrive.
 }, 10_000);

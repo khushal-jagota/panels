@@ -19,15 +19,26 @@ export const qoder_driver: AgentDriver<null> = {
     },
     launcher_environment_names: ['PLAN_QODER_EXECUTABLE'],
     reserved_environment_prefixes: ['QODER_'],
+    account_install: {
+      kind: 'npm',
+      package: '@qoder-ai/qodercli',
+      vendor_path: '.qoder/bin/qoder',
+    },
     status_recipe: {
       executable_name: 'qoder',
       missing_binary_diagnosis: 'Install Qoder CLI and put `qoder` on PATH.',
       identity_arguments: null,
       login_command: 'qoder login',
       registry_package_name: '@qoder-ai/qodercli',
-      native_path_marker: null,
-      native_update_command: null,
+      native_path_marker: ['/.qoder/bin/qoder', '/.qoder/bin/qodercli/', '/.local/bin/qoder'],
+      native_update_command: ['qoder', 'update'],
       manual_only_detail: 'Update Qoder CLI on the machine that runs it.',
+    },
+    // Qoder's link carries everything. It has no logout command and no ACP logout.
+    sign_in: {
+      kind: 'command',
+      arguments: ['login'],
+      link: /https:\/\/qoder\.com\/device\/\S+/,
     },
   },
   home_instructions_file: 'AGENTS.md',

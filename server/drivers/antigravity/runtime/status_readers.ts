@@ -1,4 +1,3 @@
-/** Antigravity's card reader: the models and thinking levels a throwaway agy session offers. */
 import type {
   SessionConfigOption,
   SessionConfigSelectOption,
@@ -12,11 +11,9 @@ import type { AntigravityCatalogSource } from './contracts.ts';
 type SelectOption = Extract<SessionConfigOption, { type: 'select' }>;
 export interface AntigravityCatalog {
   readonly models: readonly BackendModel[];
-  /** Every level any model offers, in the order agy first lists them. */
   readonly reasoning_effort_options: readonly string[];
   readonly default_model_id: string;
   readonly default_reasoning_effort: string | null;
-  /** False when some model's levels could not be read. */
   readonly complete: boolean;
 }
 export function select_option(
@@ -27,7 +24,6 @@ export function select_option(
     (option): option is SelectOption => option.type === 'select' && option.category === category,
   );
 }
-/** A select's values, with any groups flattened. */
 export function select_values(option: SelectOption): readonly SessionConfigSelectOption[] {
   return option.options.flatMap((entry) => ('value' in entry ? [entry] : entry.options));
 }
@@ -36,7 +32,6 @@ function levels(options: readonly SessionConfigOption[]): readonly string[] | nu
   const values = thought === undefined ? [] : select_values(thought).map((entry) => entry.value);
   return values.length ? values : null;
 }
-/** Null: the session offers no model choice. */
 export function antigravity_catalog(
   initial: readonly SessionConfigOption[],
   after_selecting: ReadonlyMap<string, readonly SessionConfigOption[]>,
@@ -73,7 +68,7 @@ export function antigravity_catalog_reader(
     let read;
     try {
       if (source === null) throw new Error('this instance reads no catalog');
-      read = await source(request.executable_path);
+      read = await source(request.executable_path, request.signal);
     } catch (error) {
       return answer({
         identity: identity('unknown'),

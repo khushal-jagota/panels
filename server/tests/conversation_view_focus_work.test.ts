@@ -69,7 +69,6 @@ function decision(decided_by: object, note: string | null, attachment_count = 0)
       `${who} sent back the Wireframe proposal #2` + (note ? ` with this note:\n${note}` : '.'),
   };
 }
-/** A Worker step opener whose words are its decisions' words, then the brief. */
 function opener(decisions: ReturnType<typeof decision>[], files: object[] = []) {
   return {
     sender_label: 'loop',
@@ -117,10 +116,7 @@ function projected(recorded: [ConversationEventKind, unknown][] = events, backen
   return database;
 }
 
-// Focus keeps tool activity visible: its turn head counts the calls and opening that turn
-// reaches them, while the Focus timeline itself stays free of tool rows.
 test('Focus reaches a settled turn’s tool calls through its head', () => {
-  // A final tool without a reply remains available to the Focus preview through Full.
   projected([...events.slice(0, 5), events[6]]).read((sql) => {
     expect(
       read_status(sql, 'c', 'focus', live, { running: false }).rest.latest_tool?.tool_call_id,
@@ -174,8 +170,6 @@ test('Focus change frames carry tool calls only to an opened turn’s scopes', (
   });
 });
 
-// Full opens a settled turn whole from its first page, with no request per turn or run.
-// The live-change door must agree with that page, or a change lands where nothing is drawn.
 test('Full’s timeline holds a settled turn whole, and its change frames agree', () => {
   const narration = (text: string): [ConversationEventKind, unknown] => [
     'agent_message',
@@ -221,7 +215,6 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
         failed_count: 1,
       },
     });
-    // A run of one call is drawn as its call, so it needs no summary.
     expect(timeline.items.find((item) => item.key === 'work:e8')).not.toHaveProperty(
       'call_summary',
     );
@@ -245,8 +238,6 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
     );
   });
 
-  // Reuse the same history one event at a time. Compare an uninterrupted
-  // subscriber with a new reader, including the failed call and turn end.
   const growing = projected([]);
   const tails = new Map<string, ReturnType<typeof open_turn>>();
   let now = 100;
@@ -281,9 +272,6 @@ test('Full’s timeline holds a settled turn whole, and its change frames agree'
   });
 });
 
-// The one Focus rule decides every client's Focus, so each kind it adds or keeps out is
-// pinned here, at the rule, rather than through each lens.
-// Each case is [kind, payload, subagent, Focus shows it, Team shows it].
 test('Focus and Team seeks in both directions match a full walk of the visibility fixtures', () => {
   const chief = { kind: 'chief', id: 'chief' };
   const cases: [ConversationEventKind, object, boolean, boolean, boolean?][] = [
@@ -378,16 +366,12 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
       true,
     ],
   ];
-  // Team is Focus plus what agents said to each other and what this agent decided. A decision
-  // it received, in a Worker step opener, keeps Focus's rule.
   for (const [kind, values, subagent, shown, team = shown] of cases) {
     const payload = conversation_event_payload_from_canonical_json(kind, JSON.stringify(values));
     expect([kind, in_focus(payload, subagent)]).toEqual([kind, shown]);
     const effect = event_effect(payload, subagent);
     expect([kind, effect.focus_visible, effect.team_visible]).toEqual([kind, shown, team]);
   }
-  // Put each kind beyond two silent batches. A shortcut that drops a newly
-  // visible kind must disagree with the unfiltered walk in both directions.
   const gap = Array.from({ length: TIMELINE_TURN_BATCH * 2 + 1 }, () => events[6]);
   const isolated: typeof events = [...gap];
   for (const [kind, value] of cases) isolated.push([kind, value], ...gap);
@@ -417,8 +401,6 @@ test('Focus and Team seeks in both directions match a full walk of the visibilit
   });
 });
 
-// The order matters. The record can land before the machine
-// reports its call. A subagent leaving its run is layout state no other test reaches.
 test('a send-message call stands behind its record, and a subagent stands alone', () => {
   const bash = (id: string, command: string) =>
     [
@@ -471,8 +453,6 @@ test('a send-message call stands behind its record, and a subagent stands alone'
     'claude',
   );
   database.read((sql) => {
-    // Shown calls and their runs: s1 hid after its record, s2 before it; s3 reached no
-    // record, and a search for the words is no send. The subagent a1 is in no run.
     expect(
       [...new Selection(sql, 'c').segments(1, false)].flatMap((s) =>
         [...s.rows.values()]
@@ -509,7 +489,6 @@ test('a queued message taken back to edit leaves no row; a plain discard keeps i
       }),
     );
   const edited = discarded({ withdrawn_for_edit: true });
-  // The mark survives the record, so a reload draws no ghost either.
   const stored = conversation_event_payload_to_canonical_json(edited);
   expect(JSON.parse(stored).withdrawn_for_edit).toBe(true);
   expect(
@@ -541,7 +520,6 @@ test('a resend folds the refused message it sends again away, in both lenses', (
     ],
     ['prompt', { ...words, mode: 'queue', sender_message_id: 'b', reconciles_sequence: 1 }],
   ]);
-  // A history page can end before the retry. Only the later page shows a message.
   expect(history_message_rows({ database }, 'c', [{ sequence: 1 }])).toEqual({});
   expect(history_message_rows({ database }, 'c', [{ sequence: 2 }])).toEqual({ 2: 'prompt' });
   database.read((sql) => {
@@ -591,7 +569,6 @@ test('Focus times overlapping background tasks through cancellation on their own
     projected(rows).read(
       (sql) => read_status(sql, 'c', 'focus', live, { running: false }).rest.background_work,
     );
-  // A reused ID belongs to the nearest start, not both rows.
   projected([...first, ['background_task_started', build], cancelled]).read((sql) => {
     const tasks = read_page(sql, 'c', 'full').items.filter(
       (i) => i.kind === 'row' && i.row_kind === 'background_task_started',
@@ -602,14 +579,11 @@ test('Focus times overlapping background tasks through cancellation on their own
       { body: { value: { task_status: 'cancelled' } } },
     ]);
   });
-  // A task that preceded the prompt belongs to no turn.
   expect(
     timing([['background_task_started', build], first[0], first[3], cancelled]),
   ).toBeUndefined();
-  // Losing the task without an end row must not invent a finish time.
   expect(timing(first)).toBeUndefined();
   first.push(['background_task_ended', { ...check, task_status: 'completed' }]);
-  // Concurrent tasks share one interval. Cancellation ends it at the last event.
   expect(timing([...first, cancelled])).toEqual({
     key: 'turn:e1',
     started_at_unix_milliseconds: 100750,
@@ -638,18 +612,20 @@ test('Focus times overlapping background tasks through cancellation on their own
     expect(status.rest.latest_turn?.started_at_unix_milliseconds).toBe(106000);
     expect(status.rest.background_work).toBeUndefined();
   });
-  // Even after the second turn settles, the old build belongs to the first.
+  // A late parent link in the second turn must not restart the build clock.
+  next.push(['background_task_started', { ...build, parent_task_id: 'agent' }]);
   expect(
     timing([...next, ['turn_ended', { ending: 'completed', error_summary: null }], cancelled]),
-  ).toMatchObject({ key: 'turn:e1', duration_seconds: 7 });
+  ).toMatchObject({ key: 'turn:e1', duration_seconds: 8 });
 });
 
-// A prompted turn no longer supplies every turn boundary. Prove the new start opens
-// its own projected turn so status can name it and tools cannot attach to the old turn.
 test('an agent-started turn owns its work and keeps background task history', () => {
-  // The launch settles before its link arrives. A later outcome must replace
-  // that launch on the live tail and on a fresh page, across the turn boundary.
   const link = { task_id: 'archive', run_id: 'run', task_description: 'Check tests' };
+  const monitor = {
+    task_id: 'watch',
+    parent_task_id: link.task_id,
+    task_description: 'Watch results',
+  };
   const linked = projected(
     [
       events[0],
@@ -662,10 +638,13 @@ test('an agent-started turn owns its work and keeps background task history', ()
         { tool_call_id: 'call', tool_call_status: 'completed', detail: 'Launched' },
       ],
       ['background_task_started', link],
+      ['background_task_started', { task_id: 'watch', task_description: 'Watch results' }],
       ['turn_ended', { ending: 'completed' }],
-      ['agent_turn_started', { turn_number: 2, reason: 'Reply' }],
+      ['agent_turn_started', { turn_number: 2, reason: 'Background task "Watch results" stopped' }],
       ['background_task_started', { ...link, tool_call_id: 'call' }],
+      ['background_task_started', monitor],
       ['background_task_ended', { ...link, task_status: 'failed' }],
+      ['background_task_ended', { ...monitor, task_status: 'stopped' }],
     ],
     'claude',
   );
@@ -673,18 +652,23 @@ test('an agent-started turn owns its work and keeps background task history', ()
     linked.read((sql) => {
       for (const lens of ['focus', 'full'] as const) {
         const status = read_status(sql, 'c', lens, live, { running: true });
-        const changes = conversation_view_changes(sql, 'c', lens, 5, [], status)!;
+        const changes = conversation_view_changes(sql, 'c', lens, 6, [], status)!;
         expect(changes.removed_keys).toEqual(expect.arrayContaining(['e2', 'e4']));
         expect(changes.status.background_tasks).toEqual([]);
         for (const items of [changes.upserts, read_page(sql, 'c', lens).items]) {
+          expect(items.map((item) => item.key)).toContain('turn:e7');
+          expect(items.map((item) => item.key)).not.toContain('e7');
           expect(
-            items.filter(
-              (item) =>
-                item.kind === 'row' &&
-                (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
-            ),
+            items
+              .filter(
+                (item) =>
+                  item.kind === 'row' &&
+                  (item.row_kind === 'tool_call' || item.row_kind.startsWith('background_')),
+              )
+              .sort((a, b) => a.order.sequence - b.order.sequence),
           ).toMatchObject([
-            { key: 'e7', body: { value: { launches_subagent: true, task_status: 'failed' } } },
+            { key: 'e5', parent_task_key: 'e8', body: { value: { task_status: 'stopped' } } },
+            { key: 'e8', body: { value: { launches_subagent: true, task_status: 'failed' } } },
           ]);
         }
       }
@@ -692,8 +676,8 @@ test('an agent-started turn owns its work and keeps background task history', ()
   check_link();
   linked.write((tx) => build_facts_batch(tx, 'c'));
   check_link();
-  // Legacy launches and tasks can have identical descriptions. An absent
-  // link must preserve both rows, even alongside a later run of the same task.
+  // Legacy launches and tasks can have identical descriptions; an absent link must preserve both
+  // rows.
   const legacy = { task_id: link.task_id, task_description: link.task_description };
   const resumed = { ...link, run_id: 'second' };
   projected(
@@ -716,8 +700,6 @@ test('an agent-started turn owns its work and keeps background task history', ()
       ['turn_ended', { ending: 'completed' }],
       ['background_task_ended', { ...legacy, task_status: 'completed' }],
       ['background_task_started', { ...link, tool_call_id: 'next' }],
-      // Both orders in the same turn must keep the linked row. The next
-      // turn settles each run separately, even with identical descriptions.
       ['background_task_started', link],
       ['background_task_started', resumed],
       ['background_task_started', { ...resumed, tool_call_id: 'resumed' }],
@@ -777,7 +759,6 @@ test('an agent-started turn owns its work and keeps background task history', ()
       started_at_unix_milliseconds: 105000,
       tool_call_count: 1,
     });
-    // The task is one row in both lenses: its ending settles the row its start drew.
     for (const lens of ['focus', 'full'] as const)
       expect(
         read_page(sql, 'c', lens)
@@ -822,7 +803,6 @@ test('decisions split from their Worker brief, keep through storage, and every t
     },
   ];
   const database = projected([
-    // 1-3: the Chief's question opens a turn in which only agents speak.
     [
       'prompt',
       {
@@ -835,13 +815,11 @@ test('decisions split from their Worker brief, keep through storage, and every t
     ],
     sent(chief),
     ended,
-    // 4-5: a send-back from the owner and an approval from the Chief, with a file each.
     [
       'prompt',
       opener([decision(owner, 'Make it one line.', 1), decision(chief, null, 1)], [image, file]),
     ],
     ended,
-    // 6-7: an opener recorded before decisions were recorded, with a picture.
     ['prompt', opener([], [image])],
     ended,
   ]);
@@ -850,12 +828,7 @@ test('decisions split from their Worker brief, keep through storage, and every t
       read_page(sql, 'c', lens).items.flatMap((item) =>
         item.kind === 'work_group' ? [] : [item.key],
       );
-    // The first turn keeps its line in Focus, though its rows leave. The decision row is a row
-    // of its turn, so that turn ends with its line after it. The opener with no decision
-    // draws nothing in Focus, so its turn draws no line and no gap.
     expect(keys('focus')).toEqual(['turn:e1', 'e4', 'turn:e4']);
-    // Team brings the agents' messages back, keeps every turn line where Focus has it, and
-    // shows a received decision as Focus does. Its live changes admit the same rows.
     expect(keys('team')).toEqual(['e1', 'turn:e1', 'e2', 'e4', 'turn:e4']);
     const changed = conversation_view_changes(
       sql,
@@ -912,7 +885,6 @@ test('decisions split from their Worker brief, keep through storage, and every t
         brief_attachments: [],
       },
     });
-    // An old opener is all brief, its note and picture included.
     expect(body(6)).toMatchObject({
       worker_step: {
         decisions: [],
@@ -921,8 +893,8 @@ test('decisions split from their Worker brief, keep through storage, and every t
       },
     });
   });
-  // A steer whose delivery is uncertain is sent again later from its stored record, and a
-  // refused opener still shows who decided what. Both records must keep the decisions.
+  // An uncertain steer is resent from its stored record, and a refused opener shows who decided;
+  // both records must keep the decisions.
   const values = {
     ...opener([decision(owner, 'Make it one line.')]),
     mode: 'steer',
@@ -934,14 +906,20 @@ test('decisions split from their Worker brief, keep through storage, and every t
     );
     expect(JSON.parse(stored).step_decisions).toEqual(values.step_decisions);
   }
-  // A step that did not reach the Worker needs a restart, so Focus shows it, with its
-  // decisions, even when no decision has a note.
   projected([
     [
       'prompt_delivery_refused',
       { ...opener([decision(chief, null)]), refusal_reason: 'backend_did_not_start' },
     ],
     ['prompt_delivery_uncertain', opener([decision(chief, null)])],
+    [
+      'prompt_delivery_refused',
+      {
+        ...opener([decision(chief, null)]),
+        requested_mode: 'send_now',
+        refusal_reason: 'backend_did_not_start',
+      },
+    ],
   ]).read((sql) => {
     const rows = read_page(sql, 'c', 'focus').items.flatMap((item) =>
       item.kind === 'row' && item.body.kind === 'inline' ? [item.body.value] : [],
@@ -949,14 +927,15 @@ test('decisions split from their Worker brief, keep through storage, and every t
     expect(rows).toMatchObject([
       { kind: 'prompt_refused', worker_step: { decisions: [{ decided_by: chief, note: null }] } },
       { kind: 'prompt_uncertain', worker_step: { decisions: [{ decided_by: chief, note: null }] } },
+      { kind: 'prompt_refused', requested_mode: 'send_now' },
     ]);
+    expect(rows[0]).not.toHaveProperty('requested_mode');
   });
   every_drawn_row_has_its_turn_line();
 });
 
-// Risk: a lens draws a turn's rows but not its line, so a gap between turns says nothing.
-// Web and iPhone both draw a gap where the turn changes, and both read these pages, so the
-// pages must carry a turn's line wherever they carry a row of it.
+// Risk: A lens that draws a turn's rows but not its line leaves a gap between turns saying
+// nothing; web and iPhone both read these pages.
 function every_drawn_row_has_its_turn_line() {
   const ended = (ending: string): [ConversationEventKind, unknown] => [
     'turn_ended',
@@ -980,18 +959,14 @@ function every_drawn_row_has_its_turn_line() {
   ];
   const database = projected(
     [
-      // An owner's turn that answers.
       ...events,
-      // A step turn that only starts a subagent: the gap that stood alone in Focus.
       ['prompt', step],
       ...subagent('a'),
       ['agent_message', { content: [{ piece: 'text', text: 'Note' }] }],
       ended('completed'),
-      // A step turn that draws nothing in Focus or Team: no line and no gap there.
       ['prompt', step],
       ['agent_message', { content: [{ piece: 'text', text: 'Note' }] }],
       ended('completed'),
-      // A turn the agent started when a subagent finished, then one that was stopped.
       [
         'background_task_ended',
         { task_id: 'task-a', task_description: 'a', task_status: 'completed' },
@@ -1001,7 +976,6 @@ function every_drawn_row_has_its_turn_line() {
       ended('completed'),
       woken('Background task "b" completed'),
       ended('interrupted'),
-      // A Chief's turn that failed.
       ['prompt', chief],
       ...subagent('c'),
       ended('failed'),
@@ -1014,15 +988,12 @@ function every_drawn_row_has_its_turn_line() {
       const turns = new Set(items.flatMap((item) => (item.kind === 'turn' ? [item.key] : [])));
       for (const item of items) {
         if (item.kind !== 'row') continue;
-        // A row that opens a turn belongs to it; a row between turns belongs to none.
         const opens = item.row_kind === 'prompt' || item.row_kind === 'agent_turn_started';
         const turn = item.turn_key ?? (opens ? `turn:e${item.order.sequence}` : null);
         if (turn !== null)
           expect(turns, `${lens}: ${item.key} draws without its turn's line`).toContain(turn);
       }
-      // The step turn that drew nothing in the lens has no line there.
       expect(turns.has('turn:e14'), lens).toBe(lens === 'full');
-      // Live changes admit the same turns as the page.
       const changed = conversation_view_changes(
         sql,
         'c',

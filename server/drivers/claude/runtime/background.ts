@@ -12,6 +12,7 @@ interface Task {
   task_id: string;
   run_id?: string;
   task_description: string;
+  parent_task_id?: string;
   tool_call_id?: string;
   agent: boolean;
   listed: boolean;
@@ -38,15 +39,18 @@ function run_id(frame: Record<string, unknown>) {
   return typeof frame.run_id === 'string' ? frame.run_id : undefined;
 }
 
-/** Claude sends the launch, the live list and the result independently. Only a
- * list that included this run can later report its disappearance. */
+/**
+ * Claude sends the launch, live list and result independently, so only a list including a run can
+ * report its removal.
+ */
 export class ClaudeBackground {
   readonly commands = new BackgroundCommands();
   private readonly live = new Map<string, Task>();
   private readonly foreground = new Map<string, Task>();
-  // Both the first list and removal can precede task_started. Neither
-  // creates an agent. Keep that evidence until the matching start arrives.
+  // Both the first list and removal can precede task_started, so keep that evidence until the
+  // matching start arrives.
   private readonly before_start = new Map<string, { task_id: string; removed: boolean }>();
+  private readonly parents = new Map<string, string>();
   private readonly seen_lists = new Map<string, true>();
   private readonly early = new Map<string, Notice>();
   private readonly ended = new Map<string, Task>();
@@ -65,6 +69,7 @@ export class ClaudeBackground {
     this.foreground.clear();
     this.seen_lists.clear();
     this.before_start.clear();
+    this.parents.clear();
     this.early.clear();
   }
 
@@ -125,8 +130,8 @@ export class ClaudeBackground {
     let task = this.live.get(task_id);
     const pending = this.foreground.get(task_id);
     const last = this.ended.get(task_id);
-    // SDKTaskStartedMessage.run_id and SDKBackgroundTasksChangedMessage.tasks[].run_id
-    // guarantee plain string order for runs of one task only (Claude Agent SDK 0.3.334).
+    // Claude Agent SDK 0.3.334 orders run_id strings only within one task, so runs are compared
+    // per task.
     if (last && (!run || (last.run_id && run <= last.run_id))) return;
     if (task?.run_id && task.run_id !== run) {
       if (!run || run < task.run_id) return;
@@ -148,6 +153,7 @@ export class ClaudeBackground {
       listed: listed || prior !== undefined,
       reported: false,
     };
+    task.parent_task_id ??= this.parents.get(JSON.stringify([task_id, run_id(frame)]));
     if (!listed && typeof frame.tool_use_id === 'string' && !task.tool_call_id) {
       task.tool_call_id = frame.tool_use_id;
       task.reported = false;
@@ -172,6 +178,22 @@ export class ClaudeBackground {
     }
     await this.report(task);
     if (notice) await this.notify(task, notice);
+  }
+
+  private async remember_parent(frame: Record<string, unknown>) {
+    if (typeof frame.parent_task_id !== 'string' || !frame.parent_task_id) return;
+    const run = run_id(frame);
+    const current = this.live.get(String(frame.task_id));
+    if (current && (!current.agent || current.run_id === run)) {
+      if (!current.parent_task_id) {
+        // The SDK can add the link to an already listed task.
+        current.parent_task_id = frame.parent_task_id;
+        current.reported = false;
+        await this.report(current);
+      }
+      return;
+    }
+    remember(this.parents, JSON.stringify([frame.task_id, run]), frame.parent_task_id);
   }
 
   async take_background(
@@ -207,8 +229,7 @@ export class ClaudeBackground {
       };
       if (task) await this.notify(task, notice);
       else if ((!pending || pending.run_id !== notice.run_id) && !message.ambient) {
-        // Never wake on an unknown task. The matching background start supplies
-        // its type and description; nested and stale notices alone do nothing.
+        // Never wake on an unknown task. Nested and stale notices alone do nothing.
         const key = JSON.stringify([message.task_id, notice.run_id]);
         if (!this.early.has(key)) remember(this.early, key, notice);
       }
@@ -217,6 +238,7 @@ export class ClaudeBackground {
     if (message.subtype === 'task_progress' && typeof message.task_id === 'string')
       this.commands.progress(message.task_id);
     if (message.subtype === 'task_started') {
+      if (!message.ambient) await this.remember_parent(message);
       if (message.task_type === 'local_agent' && !message.ambient) await this.start(message, false);
       return true;
     }
@@ -244,16 +266,17 @@ export class ClaudeBackground {
         if (current && (!current.agent || current.run_id === run_id(task))) ambient.add(id);
         continue;
       }
+      await this.remember_parent(task);
       if (task.task_type === 'local_agent') {
         const run = run_id(task);
         const known = this.live.get(id) ?? this.foreground.get(id);
         if (!known?.agent || known.run_id !== run) {
           const key = JSON.stringify([id, run]);
-          // A fresh list supersedes any omission before the start.
           remember(this.before_start, key, { task_id: id, removed: false });
           continue;
         }
         known.listed = true;
+        known.parent_task_id ??= this.parents.get(JSON.stringify([id, run]));
         if (this.foreground.has(id)) await this.promote(known);
         continue;
       }

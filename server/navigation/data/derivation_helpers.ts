@@ -1,6 +1,8 @@
 import { markdown_text } from '../../core/markdown_text.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { is_complete_attention } from '../../conversation/publication/attention_shape.ts';
+import { published_attention } from '../../conversation/publication/persistence.ts';
+import { read_question, shown_question } from '../../conversation/publication/questions.ts';
 import type {
   LifecycleSummary,
   PendingAsk,
@@ -53,7 +55,7 @@ export function storedWorkflow(raw: string, context: DerivationContext): Workflo
       typeof stage.is_terminal !== 'boolean' ||
       (stage.gating_field !== null && typeof stage.gating_field !== 'string') ||
       (stage.ownership_mode !== null &&
-        !['worker', 'user', 'paired'].includes(stage.ownership_mode))
+        !['worker', 'user', 'paired', 'command'].includes(stage.ownership_mode))
     )
       throw new Error('saved Ticket workflow stage is malformed');
   }
@@ -67,7 +69,10 @@ export function proposal(raw: string | null): Row | null {
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    Object.keys(value).sort().join(',') !== 'body,created_at,field,proposed_by' ||
+    ![
+      'body,created_at,field,proposed_by',
+      'body,command_run,created_at,field,proposed_by',
+    ].includes(Object.keys(value).sort().join(',')) ||
     ['field', 'body', 'proposed_by'].some((key) => typeof value[key] !== 'string') ||
     !Number.isInteger(value.created_at)
   )
@@ -133,8 +138,10 @@ export function currentAttention(sql: ReadSql, id: string): CurrentAttentionKnow
   const current = JSON.parse(row.attention);
   if (!is_complete_attention(current))
     throw new Error('Signal attention requires exact complete facts');
+  // The clients read the flags. Only the shown question goes out, as the record's pending ask.
+  const { open_questions: _, ...flags } = current;
   return {
-    current,
+    current: flags,
     durable: {
       message_for_owner: current.signal.message_for_owner,
       last_turn_failed: current.last_turn_failed,
@@ -175,62 +182,15 @@ function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
   };
 }
 
-/**
- * The newest question or permission ask, as `latest_ask_at` reads it, while it is still open:
- * its turn has not ended and it was not answered. A key request also awaits an answer and
- * outlives its turn, so the waiting attention alone does not say that this ask still waits.
- */
+/** The question that the conversation shows. A key request outlives its turn, so it is not one. */
 function openTurnAsk(sql: ReadSql, id: string): WaitingAsk | null {
-  const event = sql.get<{ sequence: number; kind: string; payload: string; created_at: number }>(
-    "SELECT sequence,kind,payload,created_at FROM conversation_events WHERE conversation_id=? AND kind IN ('permission_asked','user_input_requested') ORDER BY sequence DESC LIMIT 1",
-    [id],
-  );
-  if (!event) return null;
-  const stored = JSON.parse(event.payload);
-  const [answered, identity, value] =
-    event.kind === 'permission_asked'
-      ? ['permission_answered', '$.ask_id', stored.ask_id]
-      : ['user_input_answered', '$.request_id', stored.request_id];
-  // A refused answer leaves the ask waiting; an answer with no fate is an applied one. This
-  // reads the events after the ask, which is only while the conversation awaits an answer.
-  const closed = sql.get(
-    "SELECT 1 FROM conversation_events WHERE conversation_id=? AND sequence>? AND (kind='turn_ended' OR (kind=? AND json_extract(payload,?)=? AND COALESCE(json_extract(payload,'$.fate'),'applied')<>'refused')) LIMIT 1",
-    [id, event.sequence, answered, identity, value],
-  );
-  if (closed) return null;
-  const ask: PendingAsk =
-    event.kind === 'permission_asked'
-      ? {
-          kind: 'permission',
-          ask_id: stored.ask_id,
-          title: stored.title,
-          detail: stored.detail ?? null,
-          options: stored.options.map((option: Row) => ({
-            option_id: option.option_id,
-            label: option.label,
-            option_kind: option.option_kind,
-          })),
-        }
-      : {
-          kind: 'user_input',
-          request_id: stored.request_id,
-          ...(stored.can_decline ? { can_decline: true } : {}),
-          questions: stored.questions.map((question: Row) => ({
-            question_id: question.question_id,
-            header: question.header,
-            question: question.question,
-            options: question.options.map((option: Row) => ({
-              label: option.label,
-              description: option.description,
-            })),
-            multi_select: question.multi_select,
-            allow_other: question.allow_other,
-            ...(question.text_only ? { text_only: true } : {}),
-          })),
-        };
+  const published = published_attention(sql, [id]).get(id);
+  const question = published ? shown_question(published) : null;
+  if (!question) return null;
+  const asked = question.kind === 'permission' ? 'permission_asked' : 'user_input_requested';
   return {
-    identity: digest([id, event.kind, event.sequence]),
-    created_at: event.created_at,
-    body: ask,
+    identity: digest([id, asked, question.sequence]),
+    created_at: question.asked_at,
+    body: read_question(sql, id, question),
   };
 }

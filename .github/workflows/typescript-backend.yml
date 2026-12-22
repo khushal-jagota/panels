@@ -11,7 +11,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Each push gets its own group, so that a later merge never cancels its run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_id) || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -28,9 +29,9 @@ jobs:
 
   browser:
     name: Browser gates (${{ matrix.backend }}, Node 22)
-    # Browser gates run on the schedule and on manual runs, not on pull requests
-    # or pushes.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Browser gates run on each merge into staging, on the schedule and on manual runs, not on
+    # pull requests.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

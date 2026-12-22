@@ -15,10 +15,7 @@ import type { AvatarsResponse } from '../managers/contracts.ts';
 
 const clock = new TestClock(new Date(now * 1000).toISOString());
 
-// Distinct risks: stored defaults must spread and stay put when another Manager goes, the two
-// avatar writes must refuse keys outside the catalog and clear with null, and the one read
-// must report every Manager, settled ones included, and an avatar edit must not move a settled
-// Manager in the recent-first Settled list. No other test touches avatars.
+// An avatar edit must not move a settled Manager in the recent-first Settled list.
 test('Manager defaults spread and stay; owner choices and resets reach the one avatar read', async () => {
   const database = fixture();
   database.write((tx) =>
@@ -29,8 +26,7 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
   const a = create('Apple'),
     b = create('Birch', 'project_other'),
     c = create('Cedar');
-  database.write((tx) => delete_manager_rows(tx, b));
-  // Birch's toadstool and stern are free again; Apple and Cedar keep theirs.
+  database.write((tx) => delete_manager_rows(tx, b, now));
   const d = create('Daisy', 'project_other');
   database.write((tx) => set_manager_settled(tx, c, { settled: true, principal: OWNER, clock }));
 
@@ -60,7 +56,6 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     const wizard = { character: 'wizard', eyes: 'round' };
     const racer = { character: 'racer', eyes: 'worried' };
     const toadstool = { character: 'toadstool', eyes: 'stern' };
-    // Birch freed the second colour. Two Managers on Vylo keep independent defaults.
     expect(await avatars()).toEqual({
       chief,
       managers: [
@@ -91,7 +86,6 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       ],
     });
 
-    // A saved Violet occupies Purple, so all colours are taken and the least used wins.
     const used = MANAGER_COLOURS.map((colour) => (colour === 'colour-13' ? 'colour-7' : colour));
     expect(next_manager_colour([...used, 'colour-1'])).toBe('colour-2');
     const before = revision();
@@ -119,7 +113,6 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
       colour_default: 'colour-3',
     });
     expect(revision()).not.toBe(before);
-    // A look is not work: the settled Manager keeps its place in the recent-first Settled list.
     expect(updated_at()).toBe(settled_at);
     for (const colour of ['colour-steel', 'colour-gold', 'colour-14', 'colour-0', 2]) {
       const bad = await app.inject({
@@ -168,7 +161,6 @@ test('Manager defaults spread and stay; owner choices and resets reach the one a
     expect((await put({ avatar: flare, colour: 'colour-gold' })).json().colour).toBe('colour-gold');
     expect((await put({ avatar: null, colour: null })).json()).toEqual(chief);
     expect((await avatars()).chief).toEqual(chief);
-    // Cedar is settled, and the Chief now holds its colour. New defaults skip the Chief.
     await put({ avatar: null, colour: 'colour-3' });
     const e = create('Elm');
     expect((await avatars()).managers.find((row) => row.id === e)?.colour).toBe('colour-4');

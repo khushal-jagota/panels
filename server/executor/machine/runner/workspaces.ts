@@ -1,4 +1,3 @@
-/** Physical workspace custody shares the native-start lock and exact-stop publication owner. */
 import { join } from 'node:path';
 import type { FifoLock } from '../../../conversation/runtime/state.ts';
 import type { WorkspaceIdentity, WorkspaceState } from '../../../ticket_workspaces/contracts.ts';
@@ -83,13 +82,15 @@ export class MachineWorkspaceCleanup {
   ): Promise<string | null> {
     const hold = this.local_hold(state.ticket_id);
     if (hold) return hold;
-    const children = this.dependencies.native_children
-      .retained_children()
-      .filter(
-        (child) =>
-          child_ticket_id(child.owner) === state.ticket_id &&
-          same_workspace(child.workspace, workspace),
-      );
+    const children = state.is_backlogged
+      ? []
+      : this.dependencies.native_children
+          .retained_children()
+          .filter(
+            (child) =>
+              child_ticket_id(child.owner) === state.ticket_id &&
+              same_workspace(child.workspace, workspace),
+          );
     if (children.length && !(await this.dependencies.retire_workspace(state, workspace)))
       return 'home refused workspace cleanup';
     for (const child of children) {
@@ -117,7 +118,6 @@ export class MachineWorkspaceCleanup {
     const { paths, workspace_home, workspace_lock, workspace_git, native_children } =
       this.dependencies;
     const by_ticket = new Map(states.map((state) => [state.ticket_id, state]));
-    // Acquire and release the start lock for one verified clone at a time.
     const expired_simulator_records = await this.dependencies.simulators?.cleanup(
       by_ticket,
       now,
@@ -131,7 +131,8 @@ export class MachineWorkspaceCleanup {
       git_execution: workspace_git,
       mirror_root: join(paths.root, 'cache', 'git-mirrors'),
       npm_dependency_cache_root: npm_dependency_cache_root(paths.root),
-      // The server's own Ticket folder can be shared with the server, which writes its own report.
+      // The server's own Ticket folder is shared with the server's report file, so report_path
+      // must stay distinct from it.
       report_path: join(paths.root, 'ticket-workspaces-cleanup.json'),
       expired_simulator_records,
       extra_roots: [join(workspace_home, 'panels-session-evidence')],
@@ -146,8 +147,8 @@ export class MachineWorkspaceCleanup {
       ),
       guard_in_place: (ticket_id, change) =>
         workspace_lock.run(async () => {
-          // A served copy has no checkout identity. Ask the home again under
-          // the start lock so remote activity can veto a stale batch result.
+          // A served copy has no checkout identity, so the home must be checked again under the
+          // start lock before a stale batch result is trusted.
           const state = by_ticket.get(ticket_id);
           if (
             !state ||

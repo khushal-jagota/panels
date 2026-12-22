@@ -1,7 +1,4 @@
-/** Port of test_retained_turn_logic.py: seven functions, eight collected cases.
- * Risk: restart/adoption disagree about asks, unresolved attempts, or the retained turn.
- * SQL comparison cannot prove adopted in-memory callback and provider-ID state.
- */
+/** Risk: restart and adoption disagree about asks, unresolved attempts, or the retained turn. */
 import { expect, it } from 'vitest';
 import { UserInputQuestion } from '../events.ts';
 import { adopted_running_turn, facts_after_restart, kept_turn_number } from './retained_turn.ts';
@@ -114,6 +111,17 @@ it('the adopted turn comes back with its open asks', () => {
   );
   expect(running!.pending_user_input_questions).toEqual(new Map([['2:user_input:q', questions]]));
   expect(running!.user_input_provider_ids).toEqual(new Map([['2:user_input:q', 'q']]));
+  // An answer with an unknown fate leaves its question open. An answer that was saved closed it.
+  expect(running!.answering_request_ids).toEqual(new Set(['2:permission:b']));
+  const saved = {
+    ...fact(K.attempt, 'answer-1', 2, O.permission_answer, S.accepted),
+    provider_identity: 'b',
+  };
+  expect(
+    adopted_running_turn(TOKEN, [TURN, ANSWERING, saved], new Map(), {
+      executor_process_current: true,
+    })!.answering_request_ids,
+  ).toEqual(new Set());
   expect(running!.callbacks_revoked).toBe(false);
 });
 it('a turn nobody can answer takes no new asks', () => {

@@ -55,7 +55,7 @@ describe("the opened pane's top bar", () => {
     expect(conversationState({ ...all, activity: "background", failure: "not_delivered" }).state).toBe("undelivered");
     expect(conversationState({ ...all, activity: "working", failure: null }).state).toBe("working");
     expect(conversationState({ ...all, activity: "idle", failure: null }).state).toBe("setting-up");
-    expect(conversationState({ ...all, activity: "idle", failure: null, workerSetup: false })).toMatchObject({ state: "interrupted", text: "Interrupted", mark: "stop" });
+    expect(conversationState({ ...all, activity: "idle", failure: null, workerSetup: false })).toMatchObject({ state: "interrupted", text: "Stopped", mark: "stop" });
     expect(conversationState(quiet)).toMatchObject({ state: "idle", text: "", mark: null });
   });
 
@@ -124,16 +124,14 @@ describe("the options menu's workspace fact", () => {
 
 describe("the open conversation's options in the page's ••• menu", () => {
   const actions = { stop: () => {}, startNew: () => {}, openHistory: () => {}, copyWorkspace: () => {} };
-  const rows = (readOnly: boolean, stoppable: boolean) => conversationMenuRows(
-    { readOnly, stoppable, hasHistory: true, workspaceFolder: "/srv/t/worktree" }, actions)
-    .map(row => "run" in row && row.confirm ? `${row.label} (asks)` : row.label);
+  const rows = (readOnly: boolean, stoppable: boolean, messagesWaitInTheQueue = false) => conversationMenuRows(
+    { readOnly, stoppable, messagesWaitInTheQueue, hasHistory: true, workspaceFolder: "/srv/t/worktree" }, actions)
+    .map(row => "run" in row && row.confirm ? `${row.label}: ${row.confirm}` : row.label);
 
-  it("leads with Stop while a turn is open, and asks before New conversation ends the current one", () => {
-    expect(rows(false, true)).toEqual(["Stop the turn", "New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
-    expect(rows(false, false)).toEqual(["New conversation (asks)", "Earlier conversations…", "Copy workspace path"]);
-  });
-
-  it("offers a read-only conversation nothing that changes it", () => {
+  it("leads with Stop while a turn is open, says what New conversation ends, and changes nothing when read-only", () => {
+    const ends = "New conversation: Confirm — this ends the current one";
+    expect(rows(false, true)).toEqual(["Stop the turn", ends, "Earlier conversations…", "Copy workspace path"]);
+    expect(rows(false, false, true)).toEqual([`${ends}. Queued messages will be discarded.`, "Earlier conversations…", "Copy workspace path"]);
     expect(rows(true, true)).toEqual(["Earlier conversations…", "Copy workspace path"]);
   });
 });

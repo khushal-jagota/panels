@@ -1,4 +1,3 @@
-/** Admit a release before private credential and exclusive unit publication. */
 import { chmod, lstat, mkdir, open, readdir, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {

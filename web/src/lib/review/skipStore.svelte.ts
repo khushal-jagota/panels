@@ -16,12 +16,16 @@ import {
   type SkipList,
 } from './skips';
 
-/** The skips this browser made that the server has not accepted yet. */
 const UNSENT_PREFIX = 'panels:review-skips-unsent:';
 const NONE: SkipList = Object.freeze({});
-/** Unsent skips nobody touched for this long belong to a server that is gone. */
 const ABANDONED_MS = 30 * 24 * 60 * 60 * 1000;
 const RETRY_MS = [2_000, 5_000, 15_000, 60_000] as const;
+
+/** A 4xx answer, except 408 and 429, which ask for another attempt. */
+function isRefusal(error: unknown): boolean {
+  const status = error instanceof PlannerFetchError ? error.status : undefined;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
 
 // A tab can write before it hears about another tab's skip. Give each target its own key.
 function storagePrefix(scope: string): string {
@@ -41,7 +45,6 @@ function removeIfUnchanged(name: string, value: string): void {
   try {
     if (window.localStorage.getItem(name) === value) window.localStorage.removeItem(name);
   } catch {
-    // The in-memory list still works.
   }
 }
 
@@ -58,20 +61,13 @@ function limitedPending(scope: string, list: SkipList): SkipList {
   return next;
 }
 
-/**
- * Persists and flushes unsent Review skips for one server installation.
- *
- * The server evaluates all accepted skips directly on `GET /api/review/queue`. This store only
- * buffers skips made while offline or in flight so they survive reloads and retry automatically.
- */
 class ReviewSkipStore {
   #unsent = new Map<string, SkipList>();
-  // Send the previous version's list in the first batch. No extra storage is needed to upgrade.
+  // Send the previous version's skip list in the first batch; that is the upgrade path.
   #previousLists = new Map<string, string>();
   #sending = new Set<string>();
   #retries = new Map<string, { timer: ReturnType<typeof setTimeout> | null; attempt: number }>();
   #version = $state(0);
-  /** Skips the server accepted that the last queue read may not show yet. Memory only. */
   #confirmed = new Map<string, SkipList>();
 
   constructor() {
@@ -79,7 +75,6 @@ class ReviewSkipStore {
       window.addEventListener('storage', (event) => this.#fromOtherTab(event));
   }
 
-  /** Unsent skips for one server installation. Reactive. */
   pending(scope: string | null): SkipList {
     void this.#version;
     if (scope === null) return NONE;
@@ -87,7 +82,6 @@ class ReviewSkipStore {
     return this.#unsent.get(scope) ?? NONE;
   }
 
-  /** Queues a server-stamped skip mark and sends it to `POST /api/review-skips`. */
   skip(
     scope: string,
     target: { kind: 'ticket' | 'conversation'; id: string; marks: ReviewSkipMarks },
@@ -102,23 +96,20 @@ class ReviewSkipStore {
       whole: true,
     };
     const unsent = this.#unsent.get(scope) ?? NONE;
-    // Two cards can share one entry (a conversation's message and its ask), so an unsent skip
-    // merges with the one already waiting rather than replacing it.
+    // Two cards can share one entry, so merge an unsent skip; do not replace it.
     const held = unsent[key];
     let next = held ? merge_entry(held, entry) : entry;
     try {
       next = saveSkip(scope, key, next);
     } catch {
-      // When storage is blocked, the skip lasts for this visit.
     }
     this.#setUnsent(scope, { ...unsent, [key]: next });
     this.#send(scope);
   }
 
   /**
-   * What Review hides locally: unsent skips, and accepted skips that the queue may not show yet.
-   * Without the second, a card counts as new between the server's answer and the next queue read.
-   * Reactive.
+   * Hide accepted skips too, or a card counts as new between the server's answer and the next
+   * queue read.
    */
   mask(scope: string | null): SkipList {
     const unsent = this.pending(scope);
@@ -130,7 +121,6 @@ class ReviewSkipStore {
     return merged;
   }
 
-  /** Forgets accepted skips that a queue read now shows, or that no longer apply. */
   settle(scope: string, caughtUp: (entry: ReviewSkipEntry) => boolean): void {
     const confirmed = this.#confirmed.get(scope);
     if (!confirmed) return;
@@ -141,7 +131,6 @@ class ReviewSkipStore {
     this.#version += 1;
   }
 
-  /** Attempts to flush any queued offline skips for `scope` now. */
   flush(scope: string | null): void {
     if (scope === null) return;
     this.#open(scope);
@@ -180,9 +169,11 @@ class ReviewSkipStore {
           this.#accepted(scope, sent);
         },
         (error: unknown) => {
-          // A server refusal says these skips can never be saved, so drop them.
-          if (error instanceof PlannerFetchError && error.code !== 'timeout' && error.code !== 'network')
+          // Only a clear refusal says these skips can never be saved, so drop them.
+          if (isRefusal(error)) {
+            this.#retries.delete(scope);
             return this.#accepted(scope, sent);
+          }
           const attempt = (this.#retries.get(scope)?.attempt ?? -1) + 1;
           this.#retries.set(scope, {
             attempt,
@@ -232,7 +223,6 @@ class ReviewSkipStore {
         else delete next[key];
         this.#setUnsent(scope, next);
       } catch {
-        // Keep this tab's skips when storage is blocked.
       }
     }
   }
@@ -268,7 +258,6 @@ class ReviewSkipStore {
           for (const key of keys) storage.removeItem(key);
       }
     } catch {
-      // Storage errors leave the current session working.
     }
     return limitedPending(scope, list);
   }

@@ -19,10 +19,8 @@ export interface PrincipalValue {
   id: string;
 }
 
-/** A Worker being prepared: its machine clones the Ticket workspace, then launches the agent. */
 export interface WorkerSetup {
   step: "preparing_workspace" | "starting_worker";
-  /** Unix seconds when setup began. */
   began_at: number;
   machine_id: string;
 }
@@ -99,6 +97,7 @@ export interface ManagerValue {
   created_at: number;
   project_id: string;
   settled: boolean;
+  archived_at?: number;
   conversation_id: string | null;
 }
 
@@ -141,7 +140,6 @@ export interface SignalBits {
 }
 
 export interface CompleteAttention {
-  /** What the agent is doing now: the one answer every surface draws. */
   activity: ConversationActivity;
   signal: SignalBits;
   awaiting_answer: boolean;
@@ -160,7 +158,6 @@ export interface CurrentAttentionKnowledge {
 
 export type AttentionKnowledge = CurrentAttentionKnowledge;
 
-/** An ask in the conversation route's shape, so a Review card can answer it from the window. */
 export type PendingAsk =
   | {
       kind: "permission";
@@ -185,27 +182,20 @@ export type PendingAsk =
       }>;
     }
   | {
-      /** A key request the owner has not answered. It waits after its turn ends. */
       kind: "credential_request";
       request: CredentialRequestRowBody;
     };
 
 export interface ConversationValue {
   first_unread_owner_message_at: number | null;
-  /** When the waiting ask was raised: the newest question or permission ask, or the key request
-   *  that waits. A stored record from before the field has none. */
   latest_ask_at?: number | null;
-  /** The newest message to the owner. A stored record from before the field has none. */
   latest_owner_message_sequence?: number | null;
-  /** The ask that waits on the owner, while it waits and fits the record. */
   pending_ask?: PendingAsk | null;
-  /** Review retains the request identity even when the body exceeds the record budget. */
   pending_ask_identity?: string | null;
   latest_sequence: number;
   owner_read_through_sequence: number;
   latest_agent_activity_sequence: number;
   latest_agent_activity_at: number | null;
-  error_acknowledged_through_sequence: number;
   lifecycle_summary: LifecycleSummary;
   attention: AttentionKnowledge;
 }
@@ -367,7 +357,7 @@ export interface ReplayPage {
   has_more: boolean;
 }
 
-export type ViewSection = "rail_parents" | "rail_tickets" | "children" | "settled" | "unread";
+export type ViewSection = "rail_parents" | "rail_tickets" | "active_tickets" | "children" | "settled" | "unread";
 
 export type ViewGroup = "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
 
@@ -377,7 +367,7 @@ export interface ViewOwner {
 }
 
 export interface ViewWindowRequest {
-  section: "rail_parents" | "rail_tickets" | "children" | "settled" | "unread";
+  section: "rail_parents" | "rail_tickets" | "active_tickets" | "children" | "settled" | "unread";
   owner: ViewOwner | null;
   group: "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
   child_filter: "all" | "active" | "backlogged" | "done";
@@ -411,7 +401,6 @@ export interface ViewContentReference {
   utf8_bytes: number;
 }
 
-/** The server's decision about a Ticket goes out with it. A stored record does not hold it. */
 export interface ViewTicketValue extends TicketPresentation {
   stage_display?: { label: string; mark: string };
   title: string;
@@ -481,6 +470,7 @@ export interface ViewManagerValue {
   created_at: number;
   project_id: string;
   settled: boolean;
+  archived_at?: number;
   conversation_id: string | null;
   recap_reference: ViewContentReference | null;
 }
@@ -499,7 +489,6 @@ export interface ViewConversationValue {
   latest_owner_message_sequence?: number | null;
   pending_ask?: PendingAsk | null;
   owner_read_through_sequence: number;
-  error_acknowledged_through_sequence: number;
   attention: AttentionKnowledge;
 }
 
@@ -548,10 +537,21 @@ export interface ViewCounts {
   settled: number;
 }
 
+/** A Ticket that is not Done and whose Worker works now, with the card it belongs to. */
+export interface ViewWorkingTicket {
+  id: string;
+  parent_kind: "chief" | "manager";
+  parent_id: string;
+  machine_id: string;
+  locale: string;
+}
+
 export interface ViewContent {
   records: Array<ViewRecord>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
+  /** Every one of them, in ID order. The windows hold only some of a card's Tickets. */
+  working_tickets: Array<ViewWorkingTicket>;
 }
 
 export interface ViewIdentity {
@@ -594,10 +594,11 @@ export interface ViewPatch {
   previous_content_version: string;
   upserts: Array<ViewRecord>;
   evictions: Array<RecordKey>;
-  /** Present when `windows` holds only the changed windows: the identities of all windows, in order. */
   window_order?: Array<string>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
+  /** The whole new list, or absent while it did not change. */
+  working_tickets?: Array<ViewWorkingTicket>;
 }
 
 export interface ViewCheckpoint {
@@ -621,7 +622,6 @@ export interface ViewReset {
   reason: "authority_changed" | "source_changed" | "overflow" | "view_unavailable";
 }
 
-/** The answer to a scope change on the same subscription: a patch that also moves the view and scope. */
 export interface ViewRescope extends Omit<ViewPatch, "event"> {
   event: "rescope";
 }
@@ -655,7 +655,6 @@ export interface ReviewMessageItem {
   owner_id: string;
   title: string;
   waiting_since: number;
-  /** The newest message to the owner in this conversation. The device's skip list reads it to tell a changed card. */
   latest_sequence?: number | null;
   recap: string;
   recap_reference: ViewContentReference | null;
@@ -670,12 +669,10 @@ export interface ReviewTicketItem {
   messages: Array<ReviewMessageItem>;
 }
 
-/** A question, permission ask or key request waits on an answer only the owner can give. */
 export interface ReviewAskItem {
   request_identity: string;
   review_item_type: "ask";
   conversation_id: string;
-  /** The Manager's or Chief's canonical address, which is how the queue holds this card. A Ticket's ask is held by the Ticket. */
   address_id: string | null;
   owner_kind: "ticket" | "manager" | "chief";
   owner_id: string;
@@ -683,7 +680,6 @@ export interface ReviewAskItem {
   waiting_since: number;
   recap: string;
   recap_reference: ViewContentReference | null;
-  /** The ask as the conversation's record names it. Null when the record does not carry it. */
   pending_ask: PendingAsk | null;
 }
 

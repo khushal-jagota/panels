@@ -1,4 +1,3 @@
-/** Bounded libproc evidence. No command text or PID-only ownership enters admission. */
 import { realpath } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { path_is_within } from '../core/path_containment.ts';
@@ -83,7 +82,7 @@ export class DarwinProcessInspector implements ProcessInspector {
       const bytes = this.observe(() => this.native.socket(pid, descriptor));
       this.deadline(deadline);
       if (!bytes) continue;
-      // XNU socket_fdinfo: socket at 24, protocol union at 264, in_sockinfo first.
+      // XNU socket_fdinfo layout: socket at offset 24, protocol union at 264, in_sockinfo first.
       if (bytes.readInt32LE(256) !== 2 || bytes.readInt32LE(180) !== 6) continue;
       const ipv4 = bytes.readInt32LE(184) === 2;
       result.push({

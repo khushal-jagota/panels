@@ -1,4 +1,3 @@
-/** Plain JSON records for persisted updates. */
 import type {
   PublishedUpdate,
   ArtifactSource,
@@ -148,8 +147,6 @@ const KNOWN_FIELDS = new Set([
   'attempt_id',
   'from_sha',
   'to_sha',
-  'mode',
-  'confirm_activity',
   'state',
   'created_at',
   'updated_at',
@@ -188,8 +185,7 @@ export function parse_attempt(payload: unknown): UpdateAttempt {
 }
 export function attempt_to_dict(attempt: UpdateAttempt): Record<string, unknown> {
   const { extra, ...known } = attempt;
-  // Earlier releases require these two fields, and a rollback runs an earlier release.
-  return { ...extra, mode: 'now', confirm_activity: true, ...known };
+  return { ...extra, ...known };
 }
 export function merged(previous: unknown, current: unknown): unknown {
   if (!is_object(previous) || !is_object(current)) return current;

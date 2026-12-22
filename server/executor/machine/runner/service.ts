@@ -1,3 +1,6 @@
+import { CommandSettlementReason } from '../../contracts.ts';
+import { child_owner } from './logic/child_owner.ts';
+import { failure_reason } from './logic/failure_reason.ts';
 /** Command identity survives failed durable steps. Actual work ends independently of dedupe. */
 import { same_reference } from '../../child_reference.ts';
 import {
@@ -24,6 +27,7 @@ import type {
 import { command_input_file_ids } from '../../input_files.ts';
 import { dispatch_command } from './commands.ts';
 import {
+  CHILD_START_FAILED,
   error_message,
   error_outcome,
   outcome,
@@ -138,8 +142,8 @@ export class MachineCommandService implements MachineCommandServiceContract {
         new ExecutorValidationError('command id reused with different content'),
       );
     if (record && !same_wire(record.outcome!, result, 'CommandOutcome')) {
-      // An unjournaled stop with no owed output publishes no proof. A later
-      // maintenance attempt can learn a new fate, just as Python replaces that record.
+      // An unjournaled stop with no owed output publishes no proof, because a later maintenance
+      // attempt can learn a new fate.
       if (
         command.operation === 'stop' &&
         record.task === null &&
@@ -220,8 +224,11 @@ export class MachineCommandService implements MachineCommandServiceContract {
   }
   private async execute(record: Record): Promise<CommandOutcome> {
     let result: CommandOutcome;
+    let cause: unknown;
+    let prepared = false;
     try {
       await this.prepare(record);
+      prepared = true;
       result =
         record.command.operation === 'prepare_steer_files'
           ? outcome(record.command, 'succeeded', {})
@@ -229,6 +236,7 @@ export class MachineCommandService implements MachineCommandServiceContract {
               this.mark_invoking(record),
             );
     } catch (error) {
+      cause = error;
       result = error_outcome(record.command, error);
     }
     const child_id = record.command.child.child_id;
@@ -241,8 +249,54 @@ export class MachineCommandService implements MachineCommandServiceContract {
       this.start_failed.set(child_id, result);
     // Retain the known provider fate before any output derivation or storage can fail.
     record.outcome = result;
+    this.report_failure(record, result, cause, prepared);
     await this.settle(record);
     return result;
+  }
+  private report_failure(
+    record: Record,
+    result: CommandOutcome,
+    cause: unknown,
+    prepared: boolean,
+  ) {
+    const { report_failure: report, state } = this.dependencies;
+    const { command } = record;
+    if (!report || state.admission_stopped || this.withdrawn.has(command.command_id)) return;
+
+    // Once invoked, an uncertain delivery is not proof of failure.
+    if (
+      result.disposition !== 'refused' &&
+      (cause === undefined || (record.invoking && command.operation !== 'start'))
+    )
+      return;
+    if (
+      cause instanceof MachineChildAdmissionRefused &&
+      (cause.message === 'executor is quiescing' ||
+        cause.message === 'source child identity is retiring')
+    )
+      return;
+    if (
+      cause instanceof BackendSpawnFailed &&
+      cause.message === 'source child identity was retired'
+    )
+      return;
+
+    const code = result.result.reason;
+    switch (code) {
+      case CommandSettlementReason.cancel_turn_no_longer_active:
+      case 'child_stop_in_progress':
+      case 'incarnation_gone':
+        return;
+      case CHILD_START_FAILED: {
+        const failed = this.start_failed.get(command.child.child_id);
+        if (failed && same_reference(failed.child, command.child)) return;
+      }
+    }
+    const reason = (prepared ? '' : 'Input preparation failed. ') + failure_reason(cause ?? code);
+    const args = command.arguments;
+    if (args.kind === 'start' && child_owner(args.resolved_start).kind === 'ticket')
+      report('worker_start_failed', reason);
+    else report('command_failed', command.operation.replaceAll('_', ' ') + ': ' + reason);
   }
   private async finish_known(record: Record): Promise<CommandOutcome> {
     await this.settle(record);
@@ -317,6 +371,11 @@ export class MachineCommandService implements MachineCommandServiceContract {
   ): Promise<void> {
     const command = decode_json(await borrowed_bytes(command_reader), 'MailboxCommand');
     const result = decode_json(await borrowed_bytes(result_reader), 'CommandResult');
+    // A run that this process holds sends its own result. Any other run reports itself here.
+    if (command.command_run_request != null) {
+      if (!this.dependencies.command_runs) throw new Error('This runner takes no command runs.');
+      return this.dependencies.command_runs.replay(command.command_id, command.command_run_request);
+    }
     if (command.child_command != null && result.child_outcome != null)
       for (const entry of owed_outputs(command.child_command, result.child_outcome))
         await this.dependencies.publication.add(entry);

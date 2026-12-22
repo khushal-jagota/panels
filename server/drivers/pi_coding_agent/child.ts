@@ -73,7 +73,7 @@ interface Turn {
 }
 
 export class PiChild implements BackendChild {
-  readonly stop_outside_lock = false;
+  default_model_ids?: string[];
   private readonly host: Host;
   private readonly options: Options;
   private readonly environment: Record<string, string>;
@@ -180,7 +180,8 @@ export class PiChild implements BackendChild {
       const actual = JSON.stringify({ file: resolve(cwd, state.sessionFile), id: state.sessionId });
       if (cursor !== null && actual !== cursor)
         throw new SessionLoadFailed('Pi did not reload the saved session.');
-      await this.select(start.model);
+      if (start.model) await this.select(start.model);
+      else if (state.model) this.default_model_ids = [state.model.provider + '/' + state.model.id];
       if (!cursor)
         await sink.report(null, new VendorSessionCursorRebound({ vendor_session_cursor: actual }));
     } catch (cause) {

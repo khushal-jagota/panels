@@ -1,4 +1,3 @@
-/** Share compilation results while each Ticket keeps its own Xcode build directories. */
 import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';

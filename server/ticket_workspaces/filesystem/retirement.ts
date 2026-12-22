@@ -1,9 +1,11 @@
 import { constants, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { constants as os_constants } from 'node:os';
 import { setTimeout } from 'node:timers/promises';
 import { open, mkdir, readdir, rename, rmdir, unlink } from 'node:fs/promises';
 import { LOGS_DIRECTORY } from '../../agent_homes/agent_home.ts';
 import { basename, dirname, join } from 'node:path';
+import { record_checkout } from './checkout_record.ts';
 import { clean_mirrors } from './mirror.ts';
 import { clean_npm_dependency_cache } from '../npm_dependency_cache.ts';
 import { flock } from '../../core/locks/flock.ts';
@@ -19,6 +21,7 @@ import {
 } from '../../files/logic/ticket_folder.ts';
 import type {
   CleanupResult,
+  CheckoutHeads,
   DirectoryIdentity,
   WorkspaceIdentity,
   MaybePromise,
@@ -51,7 +54,8 @@ import {
   reason_to_keep,
   remove_throwaway_files,
   remove_anchored,
-  unpublished_work,
+  published_checkout,
+  checkout_heads,
   workspace_ticket_owners,
 } from './safety.ts';
 
@@ -65,6 +69,7 @@ function clear_checkout(path: string): void {
     'preparing',
     'initial_commit',
     'checkout_kind',
+    'fresh_copy_notice',
     'temporary',
   ] as const)
     delete marker[key];
@@ -238,9 +243,7 @@ async function remove_retired(path: string, options: WorkspaceOptions): Promise<
       return `cannot recover retained Ticket folder ownership: ${String(error)}`;
     }
   }
-  // The seven-day removal keeps the agent's logs in the Ticket folder. A retry
-  // after an interruption returns them the same way. If a reopened Ticket has
-  // a file with the same name, that newer file stays.
+  // Return the logs to the Ticket folder. A newer file with the same name stays.
   const logs = join(path, LOGS_DIRECTORY);
   if (!record.checkout_only && (await entry_stat(logs))?.isDirectory()) {
     const kept = join(record.source, LOGS_DIRECTORY);
@@ -257,16 +260,12 @@ async function remove_retired(path: string, options: WorkspaceOptions): Promise<
     signal: options.signal,
     admit_path: options.admit_path,
     git_execution: options.git_execution,
-    // The pass decided before the folder moved. A retired copy goes without a second Git proof.
     own_work: 'discard',
   });
 }
 /**
- * Once a Ticket ends, its throwaway files go with no check of origin: build output,
- * dependencies, caches and scratch, including scratch clones that name other Tickets. The
- * clean waits while the checkout is on another Ticket's branch or holds a live Ticket's
- * worktree, and while a Worker of the Ticket is busy or uncertain. It is best effort: a
- * checkout that Git cannot clean fails the checks that follow.
+ * The clean waits while the checkout is on another Ticket's branch, holds a live Ticket's
+ * worktree, or a Worker is busy.
  */
 async function remove_own_throwaway_files(
   path: string,
@@ -297,25 +296,21 @@ function in_place(
     ? options.guard_in_place(ticket_id, change)
     : change().then(() => true);
 }
-/**
- * Within seven days of a Ticket's end, the checkout goes when origin holds its commits.
- * Otherwise its code and history wait for day seven.
- */
-async function done_checkout_problem(
+async function done_checkout(
   path: string,
   ticket_id: string,
   states: ReadonlyMap<string, WorkspaceState>,
   active: ReadonlySet<string>,
   options: WorkspaceCleanupOptions,
-): Promise<string | null> {
+): Promise<string | CheckoutHeads> {
   const checkout = ticket_worktree(path);
   if (!(await entry_stat(join(checkout, '.git')))) return 'Ticket artifacts remain for seven days';
   if ((await workspace_ticket_owners(checkout, options)).some((owner) => owner !== ticket_id))
     return 'mixed Ticket ownership requires User review';
   const kept = await reason_to_keep(checkout, states, active, options, 'discard');
   if (kept) return kept;
-  const unpublished = await unpublished_work(path, options);
-  return unpublished && `${unpublished}; the code waits for day seven`;
+  const published = await published_checkout(path, options);
+  return typeof published === 'string' ? `${published}; the code waits for day seven` : published;
 }
 export async function retry_retired_workspaces(
   retired: string,
@@ -347,7 +342,6 @@ export async function retry_retired_workspaces(
   }
   return result;
 }
-/** The disk that removing `root` frees. A file with another hard link outside it frees nothing. */
 async function allocated_bytes(root: string): Promise<number> {
   const info = await entry_stat(root);
   if (!info) return 0;
@@ -409,6 +403,7 @@ async function cleanup_pass(
       path: string;
       served_files: boolean;
       checkout_only: boolean;
+      published?: CheckoutHeads;
       workspace: DirectoryIdentity;
       identity?: WorkspaceIdentity;
       keep: boolean;
@@ -416,6 +411,8 @@ async function cleanup_pass(
       report: { build_cache: string };
     }[] = [];
   const active = options.active_ticket_ids ?? new Set<string>();
+  const cache_hold = (path: string, state: WorkspaceState) =>
+    reason_to_keep(path, states, active, options, state.is_backlogged ? 'cache' : 'discard');
   for (let root of [tickets_root, ...(options.extra_roots ?? [])]) {
     root = admit(root, options);
     const info = await entry_stat(root);
@@ -428,6 +425,7 @@ async function cleanup_pass(
         state = states.get(ticket_id ?? ''),
         eligible_at = state?.done_at == null ? null : state.done_at + RETENTION_SECONDS,
         expired = state?.deleted || (eligible_at !== null && now >= eligible_at);
+      let published: CheckoutHeads | undefined;
       let cache: DirectoryIdentity | undefined;
       let identity: WorkspaceIdentity | undefined;
       let cache_outcome = 'absent';
@@ -444,25 +442,23 @@ async function cleanup_pass(
         else if (entry?.isDirectory() && (await readdir(path)).join('/') === LOGS_DIRECTORY)
           reason = 'only logs remain';
         else if (!state) reason = 'Ticket owner or end date is unknown; User review required';
-        else if (active.has(ticket_id!) || (!state.deleted && state.done_at === null))
+        else if (
+          active.has(ticket_id!) ||
+          (!state.deleted && state.done_at === null && !state.is_backlogged)
+        )
           reason = 'Ticket is active';
-        // A folder without a workspace marker or a checkout holds only served files, such as the
-        // home's copy of another machine's Ticket artifacts. It follows the same seven-day clock.
         else if (
           !(await entry_stat(join(path, OWNERSHIP_FILE))) &&
           !(await checkouts(path)).length
         ) {
           served_files = true;
           reason = expired ? null : 'Ticket artifacts remain for seven days';
-        }
-        // Delete just deletes, and so does day seven: the whole folder goes now, without proof
-        // that origin holds the work. Only the checks that protect other Tickets' work remain.
-        else {
+        } else {
           if (output?.isDirectory()) {
             identity = read_workspace_identity(path, state.ticket_id);
             // A repository inside the cache can still own another Ticket's worktree.
             const cache_path = join(path, BUILD_CACHE_DIRECTORY);
-            const hold = await reason_to_keep(cache_path, states, active, options, 'discard');
+            const hold = await cache_hold(cache_path, state);
             if (hold) {
               cache_outcome = hold;
               result.skipped.push({ path: cache_path, reason: hold });
@@ -471,10 +467,17 @@ async function cleanup_pass(
               cache_outcome = 'pending';
             }
           }
-          await remove_own_throwaway_files(path, ticket_id!, states, active, options);
-          reason = expired
-            ? await reason_to_keep(path, states, active, options, 'discard')
-            : await done_checkout_problem(path, ticket_id!, states, active, options);
+          // A pause never authorizes Git clean or retirement of the checkout.
+          if (state.is_backlogged) reason = 'Ticket is backlogged';
+          else {
+            await remove_own_throwaway_files(path, ticket_id!, states, active, options);
+            if (expired) reason = await reason_to_keep(path, states, active, options, 'discard');
+            else {
+              const result = await done_checkout(path, ticket_id!, states, active, options);
+              reason = typeof result === 'string' ? result : null;
+              if (typeof result !== 'string') published = result;
+            }
+          }
         }
       } catch (error) {
         options.signal?.throwIfAborted();
@@ -500,6 +503,7 @@ async function cleanup_pass(
           path,
           served_files,
           checkout_only: !expired,
+          published,
         });
     }
   }
@@ -547,16 +551,36 @@ async function cleanup_pass(
         ? []
         : await (options.snapshot_ticket_scratch ?? snapshot_ticket_scratch)(state.ticket_id);
       let target: string | undefined;
-      // Recheck the contents under the start lock after any Worker stop. The
-      // same inode can gain a repository while the initial inventory waits.
+      let heads = item.published;
+      // Recheck the contents under the start lock after any Worker stop, because the same inode
+      // can gain a repository while the initial inventory waits.
       const inspect = async () => {
-        if (!cache) return null;
         if (!same_directory(path, item.workspace)) return 'Ticket directory changed';
+        const checkout = ticket_worktree(path);
+        if (item.published) {
+          if (
+            !(await entry_stat(checkout))?.isDirectory() ||
+            !isDeepStrictEqual(await checkout_heads(checkout, options), item.published)
+          )
+            return 'Ticket branches changed before cleanup';
+          const status = await git(checkout, ['status', '--porcelain'], options);
+          if (status.returncode || status.stdout.trim())
+            return 'Ticket checkout contains uncommitted work';
+        } else if (
+          !keep &&
+          !state.deleted &&
+          !checkout_only &&
+          (await entry_stat(checkout))?.isDirectory() &&
+          (await entry_stat(join(checkout, '.git')))
+        ) {
+          heads = (await checkout_heads(checkout, options)) ?? undefined;
+        }
+        if (!cache) return null;
         if (!same_directory(cache_path, cache)) return 'Build cache changed before removal';
-        return reason_to_keep(cache_path, states, active, options, 'discard');
+        return cache_hold(cache_path, state);
       };
-      // Finish the slow preparation before the final check. No await between
-      // the locked identity checks and the renames, even when both can go.
+      // No await may fall between the locked identity checks and the renames, even when both can
+      // go.
       const detach = () => {
         options.signal?.throwIfAborted();
         if (!same_directory(path, item.workspace)) throw new Error('Ticket directory changed');
@@ -574,6 +598,7 @@ async function cleanup_pass(
         }
         if (!keep) {
           target = record_retirement(path, retired, state, identity, scratch, checkout_only);
+          if (heads) record_checkout(path, heads);
           detach_workspace(path, target, checkout_only);
         }
       };

@@ -37,20 +37,15 @@ describe("the permission ask", () => {
     const order = [...body.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map((match) => match[1]);
     expect(order).toEqual(["allow", "always", "deny"]);
     expect(body).toMatch(/data-conversation-ask-action="deny"[^>]*aria-keyshortcuts="3"/);
-    // Standing alone (not docked), every answer, Deny too, is a tile.
     const alone = render(PermissionAskCard, { props: { ask, onAnswer: () => {} } }).body;
     expect([...alone.matchAll(/data-conversation-ask-action="([^"]+)"/g)].map((match) => match[1])).toEqual(["allow", "always", "deny"]);
     expect(alone).toMatch(/data-conversation-ask-action="deny"[^>]*aria-keyshortcuts="3"/);
-    // No row of big buttons on the composer: rows, each with its number key.
     expect(body).not.toContain("cv-button--primary");
     expect(body).not.toContain("cv-button--outline");
-    // One tile style for every ask. No row is pre-highlighted (each row is the action),
-    // and Deny is labelled in the same tone as the others.
     expect(count(body, "is-selected")).toBe(0);
     expect(body).not.toContain("aria-pressed");
     expect(count(body, "is-quiet")).toBe(0);
     expect(body).toMatch(/data-conversation-ask-action="allow"[^>]*aria-keyshortcuts="1"/);
-    // The command is read before the answers.
     expect(body.indexOf("xcrun altool")).toBeLessThan(body.indexOf('data-conversation-ask-action="allow"'));
   });
 
@@ -58,7 +53,6 @@ describe("the permission ask", () => {
     const { body } = render(PermissionAskCard, { props: { ask, onAnswer: () => {}, onStop: () => {} } });
     expect(count(body, "data-conversation-stop")).toBe(1);
     expect(body).toMatch(/<button type="button" class="cv-ask-stop[^"]*"[^>]*data-conversation-stop[^>]*><svg class="cv-ask-stop-mark[^"]*" viewBox="0 0 16 16"[^>]*><rect[^>]*><\/rect><\/svg>Stop turn<\/button>/);
-    // In the header row, before the question and the answers.
     expect(body.indexOf("data-conversation-ask-stop")).toBeLessThan(body.indexOf(ask.title));
     expect(body.indexOf("data-conversation-ask-stop")).toBeLessThan(body.indexOf('data-conversation-ask-action="allow"'));
   });
@@ -76,8 +70,8 @@ describe("the permission ask", () => {
   });
 });
 
-// Risk: the thread's record of a permission names what was granted. A denial, or a grant for
-// the session, read as "allowed once" would misstate what the agent may now do.
+// Risk: A denial, or a grant for the session, read as allowed once would misstate what the agent
+// may now do.
 describe("the permission ask in the thread", () => {
   const permissionRow = {
     key: "p1", kind: "permission_ask" as const, sequence: 1, createdAt: 1, askId: ask.askId, title: ask.title,
@@ -98,7 +92,7 @@ describe("the permission ask in the thread", () => {
     expect(live).toContain(">Needs User permission<");
     expect(live).not.toContain("<button");
     const answered = render(AskItem, { props: { conversationId: "c", row: { ...permissionRow, answerFate: "saved" } } }).body;
-    // The command stays closed, but the delivery note must precede its hidden region.
+    // The delivery note must precede the command's hidden region.
     expect(answered.split(" inert")[0]).toContain("Answer saved at home");
     expect(answered).toMatch(/data-conversation-ask-state="answered"/);
     expect(answered).toContain(`>${ask.title}<`);
@@ -134,22 +128,17 @@ describe("the question panel", () => {
       }
     });
     expect(body).toContain("1 of 2");
-    // No category label beside the pager.
     expect(body).not.toContain(">Style<");
     expect(body).not.toContain('class="topic');
     expect(body).toContain("Needs User answer");
     expect(body).toContain("Which illustration direction?");
-    // No confirm pill, standing alone or docked; no row is pre-highlighted. Back is
-    // unavailable on the first question; forward moves on (unavailable on the last).
     expect(body).not.toContain("data-user-input-continue");
     expect(body).not.toContain("cv-button--primary");
     expect(body).toMatch(/data-user-input-back[^>]*disabled/);
     expect(body).not.toMatch(/data-user-input-forward[^>]*disabled/);
     expect(body).not.toContain("is-focused");
     expect(body).not.toContain("is-selected");
-    // The options are the one ask row, the same as a permission ask's answers.
     expect(body).toMatch(/class="cv-ask-row[^"]*"[^>]*data-user-input-option="Soft shapes"/);
-    // Every option carries its number key, and the field for something else is offered.
     expect(body).toMatch(/aria-keyshortcuts="1"/);
     expect(body).toContain("Something else…");
   });
@@ -165,11 +154,8 @@ describe("the question panel", () => {
         }
       }
     });
-    // A several-answer question has no pill of its own either: rows toggle, and the
-    // composer's send goes on. Nothing is pre-highlighted.
     expect(body).not.toContain("data-user-input-continue");
     expect(body).not.toContain("is-focused");
-    // Its stop row is the same one a permission ask ends in.
     expect(count(body, "data-conversation-ask-stop")).toBe(1);
   });
 });
@@ -192,8 +178,8 @@ describe("the credential request", () => {
     delivery: null
   };
 
-  // Risk: the field hides a paste, so the owner cannot see spaces or a "Bearer " prefix that
-  // break the key. The note says what the save keeps, without the key.
+  // Risk: The field hides a paste, so the owner cannot see spaces or a Bearer prefix that break
+  // the key.
   it("says the length a save keeps and what it removes, never the key", () => {
     expect(pastedKeyNote("", true)).toBeNull();
     expect(pastedKeyNote("phx_abc", true)).toEqual({ text: "7 characters", removes: false });
@@ -202,7 +188,7 @@ describe("the credential request", () => {
     expect(pastedKeyNote("Bearer sk_1", false)).toEqual({ text: "11 characters", removes: false });
   });
 
-  it("has a title saying what the key is for, labelled fields and a worded help toggle", () => {
+  it("has a title saying what the key is for, labelled fields, a worded help toggle, and Save held until there is a key", () => {
     const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toContain("Sentry API key");
     expect(body).toContain(request.use);
@@ -210,14 +196,8 @@ describe("the credential request", () => {
     expect(body).toContain("Key name");
     expect(body).toContain("How to get a key");
     expect(body).not.toMatch(/>\?<\/button>/);
-    // The open card's row: the ring and "Needs a key", in the accent, before the form.
     expect(body).toMatch(/class="key-request[^"]*is-open[^"]*is-waiting/);
     expect(body).toMatch(/aria-expanded="true"[^>]*>[^]*data-conversation-live-mark[^]*>Needs a key<\/span>/);
-    expect(body).toMatch(/class="k-btn prim[^"]*"[^>]*>Save key</);
-  });
-
-  it("holds Save until there is a key, as a question holds Next until there is an answer", () => {
-    const { body } = render(ConversationCredentialRequestCard, { props: { request } });
     expect(body).toMatch(/<button[^>]*class="k-btn prim[^"]*"[^>]*data-credential-save[^>]*disabled[^>]*>Save key</);
   });
 
@@ -248,7 +228,6 @@ describe("the credential request", () => {
     expect(body).not.toMatch(/class="key-request[^"]*is-(open|waiting)/);
     expect(body).not.toContain("<input");
     expect(body).not.toContain("<button");
-    // One row: the key's icon, then what happened in the Decline button's word, then the provider.
     expect(body.replace(/<!--[^]*?-->/g, "")).toMatch(/<div class="k-row is-still[^"]*"[^>]*data-credential-record[^>]*><span class="k-icon-slot[^]*>API key declined<\/span> <span class="k-row-preview[^"]*"[^>]*>Sentry<\/span>/);
     expect(body).not.toContain("Rejected");
   });
@@ -335,7 +314,6 @@ describe("an own answer written in the composer", () => {
     const own = withOwnAnswer(chosen, single, "Hand-drawn ink");
     expect(own.selected.style).toEqual([]);
     expect(completeUserInputAnswers(own, [single])).toEqual({ style: { answers: ["Hand-drawn ink"] } });
-    // Clearing the words takes the own answer back and leaves nothing chosen.
     expect(completeUserInputAnswers(withOwnAnswer(own, single, ""), [single])).toBeNull();
   });
 
@@ -367,19 +345,14 @@ describe("an own answer written in the composer", () => {
     const { body } = render(UserInputQuestionPanel, {
       props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-own", questions: [single] }, ownAnswer: "", onSubmit: () => {} }
     });
-    // The composer line itself is the place for an own answer: no field and no row here,
-    // and no primary of its own (the composer's pill is it).
     expect(body).not.toContain("data-user-input-other");
     expect(body).not.toContain("data-user-input-own");
     expect(body).not.toContain("data-user-input-continue");
-    // Standing alone (no composer under it) it keeps its own field.
     const alone = render(UserInputQuestionPanel, { props: { messageKey: "question-conversation", uploadDestination: { kind: "conversation", id: "question-conversation", expected_conversation_id: "question-conversation" }, request: { requestId: "q-own", questions: [single] }, onSubmit: () => {} } }).body;
     expect(alone).toContain("data-user-input-other");
   });
 });
 
-// The outer conversation restores one active upload list. The saved pager position must
-// associate those refs with their original question, never the first question after reload.
 it("restores later-question file references to their own question and refuses a replaced request", async () => {
   const { rememberUserInputDraft, recallUserInputDraft, clearUserInputDraft, initialUserInputDraft, userInputUploadDraftKey } = await import("../src/lib/conversation/userInput");
   const stored = stubDraftStorage();
@@ -398,16 +371,16 @@ it("restores later-question file references to their own question and refuses a 
   const wordsOnly = initialUserInputDraft({requestId:"words", questions:[{...question, text_only:true as const}]}, null, "Keep my current draft", [{piece:"attachment_upload",upload_id:"current-file"}]);
   expect(wordsOnly.draft.other.first).toBe("Keep my current draft");
   expect(wordsOnly.attachmentsByQuestion).toEqual({});
-  const { rememberDraftVideo, recallDraftVideo } = await import("../src/lib/conversation/videoUploads/localSends");
-  const { restoredPendingUploads } = await import("../src/lib/conversation/videoUploads/pieces");
+  const { rememberDraftUploads, recallDraftUploads } = await import("../src/lib/conversation/attachmentUploads/localSends");
+  const { restoredPendingUploads } = await import("../src/lib/conversation/attachmentUploads/pieces");
   const destination = {kind:"conversation" as const,id:"conversation-one",expected_conversation_id:"conversation-one"};
-  rememberDraftVideo(userInputUploadDraftKey("composer", "conversation-one", request.requestId, "later"), [{id:2,fileName:"interrupted-later.bin",byteCount:33,mediaType:"application/octet-stream",destination,phase:"uploading",receivedBytes:12,uploadId:"pending-later"}]);
+  rememberDraftUploads(userInputUploadDraftKey("composer", "conversation-one", request.requestId, "later"), [{id:2,fileName:"interrupted-later.bin",byteCount:33,mediaType:"application/octet-stream",destination,phase:"uploading",receivedBytes:12,uploadId:"pending-later"}]);
   const activeId = request.questions[initialized.step].question_id;
-  const recovered = restoredPendingUploads(initialized.attachmentsByQuestion[activeId], destination, recallDraftVideo(userInputUploadDraftKey("composer", "conversation-one", request.requestId, activeId)));
+  const recovered = restoredPendingUploads(initialized.attachmentsByQuestion[activeId], destination, recallDraftUploads(userInputUploadDraftKey("composer", "conversation-one", request.requestId, activeId)));
   expect(activeId).toBe("later");
   expect(recovered.find((file) => file.fileName === "interrupted-later.bin")).toMatchObject({phase:"interrupted",uploadId:"pending-later"});
-  expect(recallDraftVideo(userInputUploadDraftKey("composer", "conversation-one", "replacement", activeId))).toEqual([]);
-  expect(recallDraftVideo(userInputUploadDraftKey("composer", "conversation-one", request.requestId, "first"))).toEqual([]);
+  expect(recallDraftUploads(userInputUploadDraftKey("composer", "conversation-one", "replacement", activeId))).toEqual([]);
+  expect(recallDraftUploads(userInputUploadDraftKey("composer", "conversation-one", request.requestId, "first"))).toEqual([]);
   expect(restored.step).toBe(1);
   expect(restored.attachmentsByQuestion.first).toEqual([]);
   expect(restored.attachmentsByQuestion.later).toEqual([{piece:"attachment_upload",upload_id:"later-file"}]);
@@ -420,7 +393,7 @@ it("restores later-question file references to their own question and refuses a 
   // Chat and Review each find a file that only the other one saved for this answer.
   const savedFor = (requestId: string) => savedAnswerFiles("composer", "conversation-one", { ...request, requestId });
   expect(savedFor(request.requestId).map((file) => file.fileName)).toEqual(["interrupted-later.bin"]);
-  rememberDraftVideo(reviewUploadDraftKey("conversation-one", "in-review", "later"), [{id:3,fileKey:"review-file",fileName:"review.txt",byteCount:5,mediaType:"text/plain",destination,phase:"ready",receivedBytes:5,uploadId:"from-review"}]);
+  rememberDraftUploads(reviewUploadDraftKey("conversation-one", "in-review", "later"), [{id:3,fileKey:"review-file",fileName:"review.txt",byteCount:5,mediaType:"text/plain",destination,phase:"ready",receivedBytes:5,uploadId:"from-review"}]);
   expect(savedFor("in-review").map((file) => file.uploadId)).toEqual(["from-review"]);
   expect(declineLosesAnswer(request.questions, emptyUserInputDraft(), savedFor("in-review"), nothingBorrowed)).toBe(true);
   expect(savedFor("nothing-saved")).toEqual([]);
@@ -429,7 +402,7 @@ it("restores later-question file references to their own question and refuses a 
   const { filesNotInAnswer, withMissingUploads } = await import("../src/lib/conversation/userInput");
   const draftFile = (id: number, name: string) => ({id,fileKey:"key-"+name,fileName:name,byteCount:5,mediaType:"text/plain",destination,phase:"ready" as const,receivedBytes:5,uploadId:"upload-"+name});
   const names = (files: readonly { fileName: string }[]) => files.map((file) => file.fileName);
-  const drafted = (...files: ReturnType<typeof draftFile>[]) => { rememberDraftVideo("composer", files); return recallDraftVideo("composer"); };
+  const drafted = (...files: ReturnType<typeof draftFile>[]) => { rememberDraftUploads("composer", files); return recallDraftUploads("composer"); };
   const unsent = draftFile(1, "unsent.txt"), edited = draftFile(1, "edited.txt");
   const taken = withMissingUploads([unsent], drafted(unsent, edited));
   expect(names(taken)).toEqual(["unsent.txt", "edited.txt"]);
@@ -443,11 +416,11 @@ it("restores later-question file references to their own question and refuses a 
   expect(withMissingUploads(before, drafted(unsent))).toBe(before);
   expect(withMissingUploads([], drafted())).toEqual([]);
   expect(names(filesNotInAnswer({first:{answers:[],attachments:[{piece:"attachment_upload",upload_id:"upload-edited.txt"}]}}, [], [], taken).uploads)).toEqual(["unsent.txt"]);
-  rememberDraftVideo("composer", []);
+  rememberDraftUploads("composer", []);
   expect([...stored.values()].join("")).not.toContain("legacy-bytes");
   expect(recallUserInputDraft("conversation-one", {...request, requestId:"replacement"})).toBeNull();
   expect(recallUserInputDraft("replacement-conversation", request)).toBeNull();
-  expect(recallDraftVideo(userInputUploadDraftKey("composer", "replacement-conversation", request.requestId, activeId))).toEqual([]);
+  expect(recallDraftUploads(userInputUploadDraftKey("composer", "replacement-conversation", request.requestId, activeId))).toEqual([]);
   clearUserInputDraft("conversation-one", request.requestId);
   expect(recallUserInputDraft("conversation-one", request)).toBeNull();
 });

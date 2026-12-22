@@ -9,12 +9,8 @@
   import ItemIcon from './items/ItemIcon.svelte';
   import ItemRing from './items/ItemRing.svelte';
 
-  /** A key request in the thread, under the row that needed it. While it waits it is an open
-   *  card on the well: a row with the ring and "Needs a key", then the form. Once settled it
-   *  is one still row, "API key saved" + the provider, with the key's icon back in the slot. */
   let { request, requester }: {
     request: CredentialRequestRowBody;
-    /** Who asked, at the row's end, where the card stands outside its conversation. */
     requester?: string;
   } = $props();
   const paneReadOnly = getContext<(() => boolean) | undefined>(CREDENTIAL_REQUEST_READ_ONLY);
@@ -60,26 +56,23 @@
     }
   });
   const replacement = $derived(current.replacement !== null);
-  /** A fields request asks for several named values in place of one key. */
   const requestedFields = $derived(current.auth_kind === 'fields' ? current.fields ?? [] : null);
   const hasSecret = $derived(requestedFields
     ? requestedFields.every((field) => !!draft.fields[field.name]?.trim())
     : !!draft.secret.trim());
-  /** "How to get a key" is offered only where the request says how. */
   const hasHelp = $derived(!!(current.help || current.help_url));
-  /** Save goes once there is a key to save, as a question's Next goes once there is an answer. */
   const canSave = $derived(hasSecret && (replacement || !!draft.name.trim()));
   function enterField(name: string, value: string): void {
     draft.fields = { ...draft.fields, [name]: value };
     corrected('secret', value);
   }
-  /** A file field reads the file here and keeps only its text in memory, never in storage. */
+  /** A key file's text is kept in memory only, never in storage. */
   async function chooseFile(name: string, input: HTMLInputElement): Promise<void> {
     const target = draft;
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    // The server keeps at most 16384 characters per field; a larger file is not a key.
+    // The server keeps at most 16384 characters per field, so the client cap must match.
     const text = file.size > 65536 ? null : await file.text();
     // A save, decline or another request can settle while the file reads.
     if (target !== draft || target.busy || current.state !== 'pending') return;
@@ -89,20 +82,17 @@
     target.files = { ...target.files, [name]: file.name };
     enterField(name, text);
   }
-  /** The one key input, or the first field that still needs a value. */
   function focusSecret(): void {
     if (!requestedFields) { secretInput?.focus(); return; }
     const empty = requestedFields.find((field) => !draft.fields[field.name]?.trim()) ?? requestedFields[0];
     if (empty) root?.querySelector<HTMLElement>(`[data-credential-field="${empty.name}"]`)?.focus();
   }
-  /** The record says what the person did, in the button's word: Decline is "declined". */
   const settledLabel = $derived(
     current.state === 'rejected' ? 'API key declined'
       : current.state === 'replaced' ? 'API key replaced'
       : current.state === 'reused' ? 'API key reused'
       : 'API key saved'
   );
-  /** The waiting card folds to its row and back from the row itself. */
   let cardOpen = $state(true);
   function ownsFocus(): boolean { return !!root?.contains(document.activeElement); }
   async function focusResult(): Promise<void> { await tick(); if (ownsFocus() || document.activeElement === document.body) result?.focus(); }
@@ -205,15 +195,12 @@
     <div id={`${uid}-card`} class="k-details" inert={!cardOpen}><div class="k-details-inner">
     <form class="k-body" autocomplete="off" aria-labelledby={`${uid}-label`} aria-describedby={draft.error && !draft.invalid ? `${uid}-error` : undefined}
       onsubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <!-- Each field says what it is: the name the key is saved under (in the mono of a
-           variable, editable unless it replaces one) and the secret itself. -->
       <div class="k-field">
         <span class="k-label" aria-hidden={replacement ? undefined : 'true'}>Key name</span>
         {#if replacement}<span class="k-fixed-name">{current.name}</span>
         {:else}<label class="k-input"><input bind:this={nameInput} bind:value={draft.name} aria-label="Key name" placeholder="KEY_NAME" autocomplete="off" spellcheck="false" disabled={draft.busy} aria-invalid={draft.invalid === 'name' ? 'true' : undefined} aria-describedby={draft.invalid === 'name' ? `${uid}-error` : undefined} onkeydown={inputKey} oninput={(event) => corrected('name', event.currentTarget.value)} /></label>{/if}
       </div>
       {#if !draft.stale && requestedFields}
-        <!-- A fields request: one private input per named value; a file field takes a file. -->
         {#each requestedFields as field (field.name)}
           <div class="k-field">
             <span class="k-label" aria-hidden="true">{field.name}</span>
@@ -254,12 +241,11 @@
 </section>
 
 <style>
-  /* The card: the row and, while it waits open, the form, on the well. The geometry is the
-     conversation item's (items/ConversationItem.svelte), so the row never moves. */
-  .key-request{position:relative;min-width:0;margin:0 calc(var(--cv-s2) * -1);padding:0 var(--cv-s2);border-radius:var(--cv-r-lg);overflow-wrap:anywhere;font-family:var(--cv-font);transition:background-color var(--cv-dur-expand) var(--cv-ease-out),margin-bottom var(--cv-dur-expand) var(--cv-ease-out)}
-  .key-request.is-open{background:var(--cv-well);margin-bottom:var(--cv-s1)}
+  /* The geometry is the conversation item's (items/ConversationItem.svelte), so the row never
+   * moves. */
+  .key-request{position:relative;min-width:0;margin:0 calc(var(--cv-s2) * -1);padding:0 var(--cv-s2);border-radius:var(--cv-r-lg);overflow-wrap:anywhere;font-family:var(--cv-font);transition:background-color var(--cv-dur-expand) var(--cv-ease-out),box-shadow var(--cv-dur-expand) var(--cv-ease-out),margin-bottom var(--cv-dur-expand) var(--cv-ease-out)}
+  .key-request.is-open{background:var(--cv-list-card);box-shadow:var(--page-card-lift);margin-bottom:var(--cv-s1)}
 
-  /* The row: 32 tall, one sentence. */
   .k-row{display:flex;align-items:center;gap:var(--cv-s2);box-sizing:border-box;width:calc(100% + var(--cv-s4));min-width:0;height:32px;margin:0 calc(var(--cv-s2) * -1);padding:0 var(--cv-s2);border:0;border-radius:var(--cv-r-md);background:transparent;color:var(--cv-t3);font:var(--cv-weight-body) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);text-align:start;cursor:pointer;transition:background-color var(--cv-dur-fast) var(--cv-ease-out)}
   .k-row.is-still{cursor:default}
   .k-row:focus-visible{outline:var(--cv-focus-width) solid var(--cv-accent);outline-offset:calc(var(--cv-focus-width) * -1)}
@@ -267,12 +253,10 @@
   .key-request.is-open>.k-row{border-radius:var(--cv-r-lg) var(--cv-r-lg) var(--cv-r-md) var(--cv-r-md);padding-right:40px}
   .k-icon-slot{flex:none;display:flex;width:var(--cv-mark-slot);height:var(--cv-mark-slot);color:var(--cv-t3)}
   .k-row-label{flex:none;white-space:nowrap;color:var(--cv-narration-ink)}
-  /* What needs the person stays in the accent, hovered or not. */
   .key-request.is-waiting .k-row-label{color:var(--cv-accent)}
   .k-row-preview{flex:0 1 auto;min-width:0;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--cv-system-ink)}
   .k-row-ended{flex:none;white-space:nowrap;color:var(--cv-system-ink);font-size:var(--cv-type-caption);line-height:var(--cv-leading-caption)}
 
-  /* The form grows from the row and folds back into it; out of reach while folded. */
   .k-details{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows var(--cv-dur-expand) var(--cv-ease-out),opacity var(--cv-dur-expand) var(--cv-ease-out),visibility 0s linear var(--cv-dur-expand)}
   .key-request.is-open>.k-details{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows var(--cv-dur-expand) var(--cv-ease-out),opacity var(--cv-dur-expand) var(--cv-ease-out)}
   .k-details-inner{min-height:0;overflow:hidden}
@@ -281,16 +265,16 @@
   .k-body p{margin:0}
   .k-field{display:flex;flex-direction:column;gap:6px;min-width:0}
   .k-label{color:var(--cv-t2);font:var(--cv-weight-label) var(--cv-type-code)/var(--cv-leading-meta) var(--cv-font)}
-  .k-input{display:flex;align-items:center;box-sizing:border-box;height:36px;min-width:0;padding:0 var(--cv-s1) 0 var(--cv-s3);border-radius:var(--cv-r-md);background:var(--cv-canvas);box-shadow:inset 0 0 0 1px transparent;transition:box-shadow var(--cv-dur-fast) var(--cv-ease-out)}
+  .k-input{display:flex;align-items:center;box-sizing:border-box;height:36px;min-width:0;padding:0 var(--cv-s1) 0 var(--cv-s3);border-radius:var(--cv-r-md);background:var(--cv-field);box-shadow:inset 0 0 0 1px transparent;transition:box-shadow var(--cv-dur-fast) var(--cv-ease-out)}
   .k-input:focus-within{box-shadow:inset 0 0 0 1px var(--cv-accent-line)}
   .k-input input{all:unset;flex:1;min-width:0;height:100%;color:var(--cv-t1);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
-  /* The design's placeholder grey: the pane's placeholder token is lighter than drawn. */
   .k-input input::placeholder{color:var(--cv-disabled-ink);font-family:var(--cv-font)}
+  :global(html[data-theme=light]) .k-input input::placeholder{color:var(--cv-placeholder)}
   .k-input input:disabled{opacity:.6}
   .k-fixed-name{align-self:flex-start;padding:2px var(--cv-s2);border-radius:var(--cv-r-sm);background:var(--cv-control);color:var(--cv-t1);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
   .k-reveal{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--cv-r-sm);background:transparent;color:var(--cv-t3);cursor:pointer;transition:background-color var(--cv-dur-fast) var(--cv-ease-out)}
   .k-reveal:hover,.k-reveal[aria-pressed="true"]{color:var(--cv-t1)}
-  .k-reveal:hover{background:var(--cv-control)}
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .k-reveal:hover{background:var(--cv-control)} }
   .k-file{display:flex;flex-wrap:wrap;align-items:center;gap:var(--cv-s2);min-width:0}
   .k-file-name{min-width:0;color:var(--cv-t2);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-code) var(--cv-mono)}
   .k-help{display:inline-flex;align-items:center;gap:2px;margin-right:auto;padding:0;border:0;background:transparent;color:var(--cv-t3);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-meta) var(--cv-font);cursor:pointer;transition:color var(--cv-dur-fast) var(--cv-ease-out)}
@@ -304,16 +288,14 @@
   .k-btn.prim{background:var(--cv-primary-fill);color:var(--cv-primary-ink)}
   .k-btn.prim:disabled{opacity:.35;cursor:default}
   .k-btn.second{background:var(--cv-control);color:var(--cv-t2)}
-  .k-btn.second:hover:not(:disabled){background:var(--cv-control-hover)}
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .k-btn.second:hover:not(:disabled){background:var(--cv-control-hover)} }
   .k-btn.second:disabled{opacity:.6;cursor:default}
   .k-review{align-self:flex-start}
   .k-btn:focus-visible,.k-reveal:focus-visible,.k-help:focus-visible,.k-help-text a:focus-visible{outline:var(--cv-focus-width) solid var(--cv-accent);outline-offset:var(--cv-focus-offset)}
 
-  /* Quiet notes: what a save keeps, a replacement, and where a settled result stands. */
   .k-note,.k-error{margin:0;color:var(--cv-t3);font:var(--cv-weight-body) var(--cv-type-code)/var(--cv-leading-meta) var(--cv-font)}
   .k-note.is-caution{color:var(--cv-caution)}
   .k-error{color:var(--cv-danger)}
-  /* Under a settled row, in line with its label. */
   .k-after{margin:0 0 var(--cv-s1) var(--cv-s5)}
   .k-delivery{display:flex;flex-wrap:wrap;align-items:center;gap:var(--cv-s2)}
   .k-row[role="status"]:focus{outline:none}
