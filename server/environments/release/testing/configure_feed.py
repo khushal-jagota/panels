@@ -103,7 +103,8 @@ def configure(root, operation, service):
     token.write_text("local-qualification\n")
     token.chmod(0o600)
     values = {
-        "PLAN_UPDATE_REPOSITORY": "qualification/panels",
+        # A home from before the rename still has this name saved, and must find each new release.
+        "PLAN_UPDATE_REPOSITORY": "khushal-jagota/headroom",
         "PLAN_UPDATE_TOKEN_FILE": str(token),
         "HTTPS_PROXY": "http://127.0.0.1:" + str(int(operation)),
         "NO_PROXY": "127.0.0.1,localhost,::1",

@@ -12,6 +12,3 @@ function slug(length: number): string {
 export function newId(prefix: string): string {
   return `${prefix}_${slug(8)}`;
 }
-export function newClaim(): string {
-  return `claim_${slug(12)}`;
-}

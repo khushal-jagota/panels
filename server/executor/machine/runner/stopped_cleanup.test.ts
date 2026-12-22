@@ -87,7 +87,6 @@ test('cleanup of a killed process goes on after a restart, and stop evidence rel
     outbox: stores.store,
     cleanup,
     now_ms: () => 100,
-    live: null,
     inputs: {
       async download_inputs() {
         throw new Error('No inputs belong to cleanup');

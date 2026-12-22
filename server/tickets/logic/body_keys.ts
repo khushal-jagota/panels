@@ -31,6 +31,8 @@ export const TICKET_EDIT_KEYS = [
   'replaced_field_values',
   'filed_texts',
   'replaced_filed_texts',
+  'add_stages',
+  'remove_stages',
   'expected_stage_reviewers',
   'stage_reviewers',
   'ceiling',

@@ -1,22 +1,15 @@
-import { createHash } from 'node:crypto';
-import { mkdtemp, open, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path, create } from '../../tests/ticket_fixture.ts';
 import { createDatabase } from '../../core/database/index.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
-import type { AcceptedAgentMessage, RetainedMessageFile } from '../contracts.ts';
+import type { AcceptedAgentMessage } from '../contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../../execution_identity.ts';
 import { PROTOCOL_VERSION } from '../../execution_configuration.ts';
-import { InboxStore, type PublishedFiles } from '../../executor/data/inbox.ts';
+import { InboxStore } from '../../executor/data/inbox.ts';
 import type { FileStaging } from '../../executor/home_files.ts';
 import {
-  pending_agent_messages,
   read_agent_message,
   replay_agent_message,
-  retained_agent_message_files,
-  retain_published_message_files,
   write_agent_message_receipt,
 } from './agent_acceptances.ts';
 
@@ -98,9 +91,9 @@ function world() {
       },
     };
   };
-  const accept = (value: ReturnType<typeof message>, files: readonly RetainedMessageFile[] = []) =>
+  const accept = (value: ReturnType<typeof message>) =>
     database.write((tx) => {
-      const result = write_agent_message_receipt(tx, value, files);
+      const result = write_agent_message_receipt(tx, value);
       store.write_position(tx, value.envelope, result.receipt);
       return result;
     });
@@ -164,21 +157,12 @@ test('replay authenticates source and rejects changed message, mode, destination
     'No retained acceptance',
   );
 });
-test('a storage failure rolls custody, file bytes and the sender position back together', () => {
+test('a storage failure rolls custody and the sender position back together', () => {
   const { database, store, message } = world();
   const value = message('fails');
-  const bytes = Buffer.from('retained bytes');
-  const manifest = {
-    scope: 'ticket' as const,
-    owner_id: value.source.id,
-    relative_path: 'artifacts/file.txt',
-    byte_count: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-  };
-  value.envelope.file_dependencies = [manifest];
   expect(() =>
     database.write((tx) => {
-      write_agent_message_receipt(tx, value, [{ manifest, bytes }]);
+      write_agent_message_receipt(tx, value);
       const fault: TransactionSql = {
         ...tx,
         get: tx.get.bind(tx),
@@ -192,7 +176,6 @@ test('a storage failure rolls custody, file bytes and the sender position back t
     }),
   ).toThrow('disk full');
   expect(database.read((sql) => read_agent_message(sql, value.submission_id))).toBeNull();
-  expect(database.read((sql) => sql.all('SELECT * FROM agent_message_files'))).toEqual([]);
   expect(database.read((sql) => sql.all('SELECT * FROM machine_inbox_positions'))).toEqual([]);
 });
 test('pending capacity is isolated by recipient and refuses without a retry or partial acceptance', () => {
@@ -202,12 +185,14 @@ test('pending capacity is isolated by recipient and refuses without a retry or p
   accept(a);
   accept(b);
   expect(
-    database
-      .read((sql) => pending_agent_messages(sql, a.recipient))
-      .map((row) => [row.submission_id, row.recipient_order]),
+    database.read((sql) =>
+      sql.all(
+        'SELECT submission_id,recipient_order FROM agent_message_acceptances WHERE pending=1 ORDER BY recipient_order',
+      ),
+    ),
   ).toEqual([
-    ['a', 1],
-    ['b', 2],
+    { submission_id: 'a', recipient_order: 1 },
+    { submission_id: 'b', recipient_order: 2 },
   ]);
   expect(() => accept({ ...message('c', 3), pending: true, recipient: a.recipient })).toThrow(
     expect.objectContaining({
@@ -228,47 +213,8 @@ test('pending capacity is isolated by recipient and refuses without a retry or p
     recipient: { kind: 'ticket' as const, id: 'another' },
   };
   expect(accept(other).submission_id).toBe('other');
-  expect(database.read((sql) => pending_agent_messages(sql, other.recipient))).toHaveLength(1);
   database.write((tx) => tx.run('UPDATE agent_message_acceptances SET pending=0'));
   const huge = { ...message('huge', 3), pending: true, message: 'é'.repeat(4000) };
   expect(() => accept(huge)).toThrow('cannot retain');
   expect(database.read((sql) => read_agent_message(sql, 'huge'))).toBeNull();
-});
-test('home retains verified bytes while missing or changed file bytes cannot receive acceptance', async () => {
-  const { database, message, accept } = world();
-  const value = message('with-file');
-  const bytes = Buffer.from('original bytes');
-  const manifest = {
-    scope: 'ticket' as const,
-    owner_id: value.source.id,
-    relative_path: 'artifacts/file.txt',
-    byte_count: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-  };
-  value.envelope.file_dependencies = [manifest];
-  expect(() => accept(value)).toThrow('not retained');
-  expect(() => accept(value, [{ manifest, bytes: Buffer.from('wrong bytes') }])).toThrow(
-    'no longer match',
-  );
-  const dir = await mkdtemp(join(tmpdir(), 'message-custody-'));
-  const target = join(dir, 'file.txt');
-  const parent = await open(dir, 'r');
-  const published = {
-    files: [{ manifest, target, parent, leaf: 'file.txt' }],
-  } as unknown as PublishedFiles;
-  try {
-    await expect(retain_published_message_files(published)).rejects.toThrow();
-    await writeFile(target, 'changed bytes');
-    await expect(retain_published_message_files(published)).rejects.toThrow('no longer match');
-    await writeFile(target, bytes);
-    const retained = await retain_published_message_files(published);
-    accept(value, retained);
-    await writeFile(target, 'later change');
-    expect(database.read((sql) => retained_agent_message_files(sql, value.submission_id))).toEqual([
-      { manifest, bytes },
-    ]);
-  } finally {
-    await parent.close();
-    await rm(dir, { recursive: true, force: true });
-  }
 });
