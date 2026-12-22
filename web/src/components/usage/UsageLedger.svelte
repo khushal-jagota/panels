@@ -82,7 +82,7 @@
 </div>
 
 <style>
-  .ledger { background:var(--page-card-fill); border-radius:var(--page-card-radius); }
+  .ledger { background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
   .account { padding:var(--space-3) var(--page-card-pad) var(--space-2); min-width:0; }
   .account + .account { border-top:var(--border-hairline) solid var(--border-color); }
   .head { display:flex; align-items:center; gap:var(--space-2); min-width:0; min-height:28px; }

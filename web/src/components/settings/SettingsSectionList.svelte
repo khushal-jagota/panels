@@ -43,7 +43,7 @@
   /* A phone's first Settings screen: the page title, then each group as a card of rows. */
   .settings-sections--page { padding:var(--space-4) 0 var(--space-page-tail); }
   .settings-sections-title { margin:var(--space-3) 0 var(--space-4); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); }
-  .settings-sections--page .settings-sections-group { overflow:clip; background:var(--page-card-fill); border-radius:var(--page-card-radius); }
+  .settings-sections--page .settings-sections-group { overflow:clip; background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
   .settings-sections--page .settings-sections-group + .settings-sections-group { margin-top:var(--space-5); }
   .settings-sections--page .settings-sections-item { gap:var(--space-3); min-height:54px; padding:0 var(--page-card-pad); border-radius:0; color:var(--tone-primary); font-size:var(--type-body); }
   .settings-sections--page .settings-sections-item > :global(svg:first-child) { width:18px; height:18px; margin:0 3px; }

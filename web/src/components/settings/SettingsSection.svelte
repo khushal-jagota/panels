@@ -34,5 +34,5 @@
   .settings-section-head--lead h2 { display:flex; align-items:center; gap:var(--space-2); }
   .settings-section-head small { margin-left:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .settings-section-note { margin:0 0 var(--space-3); font-size:var(--type-small); color:var(--tone-tertiary); }
-  .settings-list { background:var(--page-card-fill); border-radius:var(--page-card-radius); overflow:clip; }
+  .settings-list { background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); overflow:clip; }
 </style>

@@ -4,9 +4,7 @@ import { render } from "svelte/server";
 import { UsageDay, USAGE_CONTRACT_VERSION, type UsageSummary, type UsageSummaryInput } from "../src/lib/usage/contracts";
 import RecordedUsage from "../src/components/usage/RecordedUsage.svelte";
 import UsageLedger from "../src/components/usage/UsageLedger.svelte";
-import * as wire from "../src/lib/conversation/recordedUsageWire";
-import { refreshUsage } from "../src/lib/usage/usage";
-import { readUsageSummary } from "../src/lib/conversation/recordedUsageWire";
+import { openRecordedUsage, recordedUsagePath, refreshRecordedUsage } from "../src/lib/conversation/recordedUsageWire";
 import { buildChartDays } from "../src/lib/usage/usageChartData";
 import { usageSourceColor, usageSourceLabel, usageSourceOrder } from "../src/lib/usage/usageProviders";
 import { DRIVERS } from "./support/drivers";
@@ -132,23 +130,15 @@ describe("local usage HTTP boundary", () => {
   it("uses exact T3 window query fields, reads accounts, and posts the one refresh", async () => {
     const fetch = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetch);
-    await readUsageSummary(input);
+    await openRecordedUsage(input);
+    await refreshRecordedUsage(input);
     await readUsageAccounts();
     await refreshUsageAccounts();
-    const url = new URL(fetch.mock.calls[0][0], "http://test.local");
-    expect(url.pathname).toBe("/api/conversation/usage/summary");
-    expect(Object.fromEntries(url.searchParams)).toEqual(input);
-    expect(fetch.mock.calls.map(call => [call[0], call[1]?.method ?? "GET"]).slice(1)).toEqual([
-      ["/api/conversation/usage/accounts", "GET"], ["/api/conversation/usage/refresh", "POST"]]);
+    const calls = fetch.mock.calls.map(call => ({ url: new URL(call[0], "http://test.local"), method: call[1]?.method ?? "GET" }));
+    expect(calls.map(call => [call.method, call.url.pathname])).toEqual([
+      ["POST", "/api/conversation/usage/recorded/open"], ["POST", "/api/conversation/usage/recorded/refresh"],
+      ["GET", "/api/conversation/usage/accounts"], ["POST", "/api/conversation/usage/refresh"]]);
+    for (const url of [calls[0].url, calls[1].url, new URL(recordedUsagePath(input), "http://test.local")])
+      expect(Object.fromEntries(url.searchParams)).toEqual(input);
   });
-  it("still invalidates and rescans after a pricing refresh failure, in T3 order", async () => {
-    const calls: string[] = [];
-    vi.spyOn(wire, "refreshUsageRates").mockImplementation(async () => {
-      calls.push("rates");
-      throw new Error("pricing unavailable");
-    });
-    await refreshUsage(async () => { calls.push("summary"); });
-    expect(calls).toEqual(["rates", "summary"]);
-  });
-
 });

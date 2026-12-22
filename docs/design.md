@@ -1,6 +1,6 @@
 # Design
 
-Regular Staff's interface is meant to feel like a quiet desktop: near-black surfaces, or warm beige paper in the light theme, matched to the landing page, almost no chrome, and content that is the thing itself. The owner built the tool, so the screen does not explain it back to him. [`DESIGN.md`](../DESIGN.md) holds the principles and `assets/tokens.css` the values. This page is how they show up in the product and how screens are assembled.
+Regular Staff's interface is meant to feel like a quiet desktop: near-black surfaces, or near-white, slightly warm paper in the light theme, almost no chrome, and content that is the thing itself. The owner built the tool, so the screen does not explain it back to him. [`DESIGN.md`](../DESIGN.md) holds the principles and `assets/tokens.css` the values. This page is how they show up in the product and how screens are assembled.
 
 ## How the principles show up
 
@@ -10,7 +10,7 @@ Regular Staff's interface is meant to feel like a quiet desktop: near-black surf
 - **Depth without borders.** Wells are recessed, scroll areas fade into their bars, and menus share one shadow. A hairline appears only where a list has a real seam. Selection is a sunken surface, not a border.
 - **Feedback for anything that waits.** A running agent shows streaming dots or a working mark, and loading shows a skeleton shaped like what is coming. A file has no known shape, so it shows one small ring, and a message with Try again if it does not load. A surface is never silent while work is in flight. On the iPhone, pages use no skeleton blocks: the title and any saved copy show at once, the rest in one frame, and a small ring only after 1 s.
 - **Shared scales.** Type, space, and radius come from one set of tokens, with a single sans face. Monospace remains for code, diffs, and tool output.
-- **Two themes.** Dark and one warm light theme. Settings → Appearance chooses System, Light or Dark for each device; System follows the device and changes with it. Web pages and native iPhone views use the same palette. The iPhone shares its choice with the share sheet. Avatars are the same in both: the felt is an object, not a surface.
+- **Two themes.** Dark and one light theme, close to Claude's with a little of its warmth. In light, nearer is lighter: the frame is the darkest, the page stands on it, and cards are the lightest and wear one thin edge. Settings → Appearance chooses System, Light or Dark for each device; System follows the device and changes with it. Web pages and native iPhone views use the same dark palette. The iPhone still has the earlier beige light palette. The iPhone shares its choice with the share sheet. Avatars are the same in both: the felt is an object, not a surface.
 
 ## The page kit
 

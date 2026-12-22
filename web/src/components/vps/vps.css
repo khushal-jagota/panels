@@ -7,7 +7,7 @@
 .vps-controls .asof-mark { width:var(--space-1); height:var(--space-1); flex:none; border-radius:var(--radius-pill); background:currentColor; }
 .vps-controls .asof[data-current="false"] { color:var(--accent-attention); }
 [data-screen="vps"] .instruments { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
-[data-screen="vps"] .instrument { min-width:0; overflow:hidden; background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); --vps-line:var(--tone-secondary); }
+[data-screen="vps"] .instrument { min-width:0; overflow:hidden; background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); --vps-line:var(--tone-secondary); }
 [data-screen="vps"] .instrument[data-state="raised"] { --vps-line:var(--accent-attention); }
 [data-screen="vps"] .instrument[data-state="wrong"] { --vps-line:var(--accent-error); }
 [data-screen="vps"] .instrument-body { display:flex; flex-direction:column; gap:var(--space-1); padding:var(--space-3) var(--page-card-pad); }
@@ -44,7 +44,7 @@
 [data-screen="vps"] .instrument-value:has(> .vps-block) { min-height:1.2em; }
 [data-screen="vps"] .section-heading { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); min-height:var(--button-height); margin:var(--page-block-gap) 0 var(--space-1); color:var(--tone-primary); font-size:var(--type-page-section); font-weight:var(--weight-page-section); }
 [data-screen="vps"] .section-heading-count { color:var(--tone-tertiary); font-size:var(--type-small); font-weight:var(--weight-small); }
-[data-screen="vps"] .rows { min-width:0; overflow:clip; background:var(--page-card-fill); border-radius:var(--page-card-radius); }
+[data-screen="vps"] .rows { min-width:0; overflow:clip; background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }
 [data-screen="vps"] .list-row { position:relative; display:flex; align-items:center; gap:var(--space-4); min-height:40px; padding:0 var(--page-card-pad); }
 [data-screen="vps"] .list-row + .list-row::before { content:""; position:absolute; top:0; left:var(--page-card-pad); right:var(--page-card-pad); border-top:var(--border-hairline) solid var(--border-color); }
 [data-screen="vps"] .row-share { position:absolute; inset:0 auto 0 0; z-index:0; background:rgb(var(--lift-rgb) / 5%); }
@@ -53,6 +53,9 @@
 [data-screen="vps"] :is(.row-count,.row-partial) { flex:none; color:var(--tone-tertiary); font-size:var(--type-small); font-variant-numeric:tabular-nums; }
 [data-screen="vps"] .row-value { flex:none; min-width:76px; text-align:right; color:var(--tone-secondary); font-variant-numeric:tabular-nums; font-size:var(--type-row); }
 [data-screen="vps"][data-current="false"] :is(.instrument-unit,.instrument-unavailable,.instrument-of,.waiting,.trend,.list-row) { opacity:.55; }
+/* On paper, old data dims its drawings and keeps its words readable. */
+:root[data-theme="light"] [data-screen="vps"][data-current="false"] :is(.instrument-unit,.instrument-unavailable,.instrument-of,.waiting,.trend,.list-row) { opacity:1; }
+:root[data-theme="light"] [data-screen="vps"][data-current="false"] :is(.waiting-track,.trend-plot,.trend-legend i,.row-share) { opacity:.55; }
 /* The line keeps its height while its text is on the way, so the page under it stays in place. */
 .vps-machine { display:flex; align-items:center; min-height:1.55em; }
 :is([data-screen="vps"], .vps-controls, .vps-machine) .vps-block { display:block; width:calc(var(--space-7) + var(--space-2)); height:var(--type-small); border-radius:var(--radius-sm); background:var(--skeleton-line); animation:vps-shimmer var(--motion-loop-bounce) linear infinite alternate; }

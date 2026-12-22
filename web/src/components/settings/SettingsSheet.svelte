@@ -50,6 +50,7 @@
 
 <style>
   .settings-sheet { width:440px; max-width:calc(100% - 2 * var(--space-4)); max-height:calc(100% - 2 * var(--space-4)); margin:auto; padding:0; overflow-y:auto; border:0; border-radius:var(--radius-lg); background:var(--surface-raised); color:var(--tone-primary); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
+  :global(:root[data-theme="light"]) .settings-sheet { background:var(--surface-2); }
   .settings-sheet--wide { width:520px; }
   .settings-sheet:focus { outline:0; }
   .settings-sheet::backdrop { background:var(--scrim); }
