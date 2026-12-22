@@ -9,7 +9,7 @@ enum VideoAttachments {
                             maximumBytes: Int64 = VideoAttachmentPolicy.maximumBytes,
                             progress: @escaping @Sendable (Double) -> Void,
                             export: @escaping Export) async throws -> SavedVideo {
-        try await Task.detached(priority: .userInitiated) {
+        let work = Task.detached(priority: .userInitiated) {
             let manager = FileManager.default
             try manager.createDirectory(at: directory, withIntermediateDirectories: true)
             let id = UUID().uuidString
@@ -44,7 +44,9 @@ enum VideoAttachments {
                 return SavedVideo(id: id, fileName: fileName, filePath: directory.lastPathComponent + "/" + original.lastPathComponent,
                                   byteCount: byteCount, preparationError: error.localizedDescription)
             }
-        }.value
+        }
+        // Remove on a video in preparation stops its compression.
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
     /// The size a video shows at: its picture track, turned by its transform. The chat

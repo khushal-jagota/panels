@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Observation
 import UniformTypeIdentifiers
 
@@ -762,14 +763,19 @@ import UniformTypeIdentifiers
         guard supportsSteer else { return .hidden }
         return status?.turnRunning == true ? .enabled : .disabled
     }
+    @ObservationIgnored private var attachmentsUnsaved = false
     var attachments: [ConversationSend.Piece] = [] {
         didSet {
             composerRevision += 1
+            attachmentsUnsaved = false
             guard !restoring, let api = persistenceAPI else { return }
             do {
                 try store.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
             }
-            catch { composerError = "Attachments could not be saved: \(error.localizedDescription)" }
+            catch {
+                attachmentsUnsaved = true
+                composerError = "Attachments could not be saved: \(error.localizedDescription)"
+            }
         }
     }
     @discardableResult func attachPhoto(fileName: String, data: @escaping @Sendable () -> Data?) async -> Bool {
@@ -779,29 +785,31 @@ import UniformTypeIdentifiers
     }
 
     /// Keep the draft busy while the picker or camera supplies the photo.
-    @discardableResult func attachPhoto(fileName: String, type: UTType, load: () async throws -> Data?) async -> Bool {
-        await addFile(fileName, kind: .photo) { _ in
+    /// A dropped or pasted photo that fails has no tile, so the box says why.
+    @discardableResult func attachPhoto(fileName: String, type: UTType, tileOnFailure: Bool = true,
+                                        load: @escaping @MainActor () async throws -> Data?) async -> Bool {
+        await addFile(fileName, kind: .photo, tileOnFailure: tileOnFailure) { _ in
             guard let bytes = try await load() else { throw ConversationImagePreparation.Failure.unreadable }
-            return try await photo(bytes, type: type, fileName: fileName)
-        }
+            try Task.checkCancellation()
+            return try await self.photo(bytes, type: type, fileName: fileName)
+        } != nil
     }
     /// The source stays alive until its file is copied into the persistent video store.
-    @discardableResult func attachVideo(fileName: String, load: () async throws -> URL,
-                                       release: (URL) -> Void = { _ in }) async -> Bool {
-        var failed = false
+    @discardableResult func attachVideo(fileName: String, load: @escaping @MainActor () async throws -> URL,
+                                       release: @escaping @MainActor (URL) -> Void = { _ in }) async -> Bool {
         let store = self.store
         let added = await addFile(fileName, kind: .video) { identity in
             let source = try await load()
             defer { release(source) }
+            try Task.checkCancellation()
             let video = try await VideoAttachments.importFile(source, fileName: fileName) { progress in
                 Task { @MainActor in store.setPreparationProgress(progress, of: identity) }
             }
-            failed = video.preparationError != nil
             return .init(piece: "attachment_upload",
                          mediaType: UTType(filenameExtension: (video.fileName as NSString).pathExtension)?.preferredMIMEType ?? "video/mp4",
                          fileName: video.fileName, localVideo: video)
         }
-        return added && !failed
+        return added?.localVideo.map { $0.preparationError == nil } ?? false
     }
     /// Non-image Files picks inspect metadata before allocating their contents.
     /// Images use ImageIO's file-backed downsampling and the existing photo budget.
@@ -810,13 +818,13 @@ import UniformTypeIdentifiers
         read: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }) async -> Bool {
         let image = type?.conforms(to: .image) == true
         return await addFile(url.lastPathComponent, kind: image ? .photo : .file) { _ in
-            if image { return try await ConversationImagePreparation.prepareFile(url, imageWorkStarted: imageWorkStarted) }
+            if image { return try await ConversationImagePreparation.prepareFile(url, imageWorkStarted: self.imageWorkStarted) }
             return try await Task.detached(priority: .userInitiated) {
                 try FileAttachments.piece(url, type: type, fileSize: fileSize, read: read)
             }.value
-        }
+        } != nil
     }
-    /// Pasted or dropped bytes. A photo that fails here has no tile, so the box says why.
+    /// Pasted bytes.
     @discardableResult func attach(_ data: Data, type: UTType?, fileName: String) async -> Bool {
         guard type?.conforms(to: .image) == true else {
             guard data.count <= FileAttachments.maximumBytes else { composerError = FileAttachments.tooLarge; return false }
@@ -824,12 +832,15 @@ import UniformTypeIdentifiers
                 mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: fileName))
             return true
         }
-        return await addFile(fileName, kind: .photo, tileOnFailure: false) { _ in try await photo(data, type: type, fileName: fileName) }
+        return await attachPhoto(fileName: fileName, type: .image, tileOnFailure: false) { data }
     }
-    private func photo(_ data: Data, type: UTType?, fileName: String) async throws -> ConversationSend.Piece {
-        let mediaType = type?.preferredMIMEType ?? "image/jpeg"
+    /// `UTType.image` names no format, so the bytes name it.
+    private func photo(_ data: Data, type: UTType, fileName: String) async throws -> ConversationSend.Piece {
         let piece = await Task.detached(priority: .userInitiated) {
-            ConversationSend.Piece(piece: "image", data: data.base64EncodedString(), mediaType: mediaType, fileName: fileName)
+            let format = type != .image ? type
+                : CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap { UTType($0 as String) } ?? .png
+            let name = (fileName as NSString).pathExtension.isEmpty ? fileName + "." + (format.preferredFilenameExtension ?? "png") : fileName
+            return ConversationSend.Piece(piece: "image", data: data.base64EncodedString(), mediaType: format.preferredMIMEType ?? "image/jpeg", fileName: name)
         }.value
         guard let prepared = try await ConversationImagePreparation.prepare([piece], imageWorkStarted: imageWorkStarted).first else {
             throw ConversationImagePreparation.Failure.unreadable
@@ -838,40 +849,66 @@ import UniformTypeIdentifiers
     }
     /// The one way that a file enters a draft after some preparation. The file belongs to the
     /// draft that it was picked for, even if navigation or a reviewer change comes first.
+    /// Nil when the file failed, or when the User removed it first.
     private func addFile(_ fileName: String, kind: LocalStore.FilePreparation.Kind, tileOnFailure: Bool = true,
-                         prepare: (UUID) async throws -> ConversationSend.Piece) async -> Bool {
+                         prepare: @escaping @MainActor (UUID) async throws -> ConversationSend.Piece) async -> ConversationSend.Piece? {
         let origin = filesDraft
-        let identity = store.beginPreparation(fileName, kind: kind, for: origin)
+        let identity = UUID()
+        let (results, result) = AsyncThrowingStream<ConversationSend.Piece, Error>.makeStream()
+        let work = Task {
+            do {
+                result.yield(try await prepare(identity))
+                result.finish()
+            } catch { result.finish(throwing: error) }
+        }
+        // Remove ends the wait at once, even if the load itself does not stop.
+        store.beginPreparation(fileName, kind: kind, for: origin, identity: identity) { work.cancel(); result.finish() }
         defer { store.endPreparation(identity) }
         do {
-            try await finish(try await prepare(identity), in: origin)
-            return true
+            var ready: ConversationSend.Piece?
+            for try await piece in results { ready = piece }
+            guard let ready, store.isInPreparation(identity) else { return nil }
+            try await finish(ready, preparation: identity, in: origin)
+            return store.isInPreparation(identity) ? ready : nil
         } catch {
-            if !tileOnFailure, store.currentDraft(origin) == filesDraft { composerError = error.localizedDescription; return false }
-            do { try await finish(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription), in: origin) }
-            catch { composerError = "Attachment could not be saved: \(error.localizedDescription)" }
-            return false
+            guard store.isInPreparation(identity) else { return nil }
+            if !tileOnFailure, store.currentDraft(origin) == filesDraft { composerError = error.localizedDescription; return nil }
+            do {
+                try await finish(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription), preparation: identity, in: origin)
+            } catch { composerError = "Attachment could not be saved: \(error.localizedDescription)" }
+            return nil
         }
     }
-    /// Adds a file that is ready to its draft's saved list, which each page of the draft shares.
-    private func finish(_ piece: ConversationSend.Piece, in origin: LocalStore.FilesDraft) async throws {
-        func files(of draft: LocalStore.FilesDraft) throws -> [ConversationSend.Piece] {
-            guard let server = draft.server else { return attachments }
-            return try store.record(server: server, kind: "attachments", id: draft.id)
-                .map { try JSONDecoder().decode([ConversationSend.Piece].self, from: $0.payload) } ?? []
+    /// A draft's list of files: the saved list, or the list of a page whose last save failed.
+    private struct DraftFiles: Equatable {
+        let page: [ConversationSend.Piece]?
+        let saved: Data?
+        /// The list holds the bytes of each file, so it is read off the main actor.
+        func pieces() async throws -> [ConversationSend.Piece] {
+            if let page { return page }
+            guard let saved else { return [] }
+            return try await Task.detached(priority: .userInitiated) { try JSONDecoder().decode([ConversationSend.Piece].self, from: saved) }.value
         }
-        while true {
+    }
+    private func files(of draft: LocalStore.FilesDraft) throws -> DraftFiles {
+        guard let server = draft.server else { return DraftFiles(page: attachments, saved: nil) }
+        if let unsaved = store.unsavedFiles(of: draft) { return DraftFiles(page: unsaved, saved: nil) }
+        return DraftFiles(page: nil, saved: try store.record(server: server, kind: "attachments", id: draft.id)?.payload)
+    }
+    /// Adds a file that is ready to its draft's list, which each page of the draft shares.
+    private func finish(_ piece: ConversationSend.Piece, preparation identity: UUID, in origin: LocalStore.FilesDraft) async throws {
+        while store.isInPreparation(identity) {
             let draft = store.currentDraft(origin)
-            var next = try files(of: draft)
+            let list = try files(of: draft)
+            var next = try await list.pieces() + [piece]
             if piece.piece == "image" {
-                // The photos of one message share a budget. Another file can arrive, or leave,
-                // while they are fitted. Photos that are already prepared skip ImageIO.
-                let previous = next
-                next = try await ConversationImagePreparation.prepare(previous + [piece],
+                // The photos of one message share a budget. Photos that are already prepared skip ImageIO.
+                next = try await ConversationImagePreparation.prepare(next,
                     alreadyPrepared: preparedAttachments + [piece], imageWorkStarted: imageWorkStarted)
-                guard store.currentDraft(origin) == draft, try files(of: draft) == previous else { continue }
-                if draft == filesDraft { preparedAttachments = next }
-            } else { next.append(piece) }
+            }
+            // Another file can arrive, or leave, during this work, and so can this one.
+            guard store.isInPreparation(identity), store.currentDraft(origin) == draft, try files(of: draft) == list else { continue }
+            if piece.piece == "image", draft == filesDraft { preparedAttachments = next }
             guard let server = draft.server else { attachments = next; return }
             do { try store.saveFinishedFile(next, server: server, id: draft.id) }
             catch {
@@ -882,6 +919,10 @@ import UniformTypeIdentifiers
             return
         }
     }
+    /// This page's list, while its last save failed.
+    var unsavedFiles: [ConversationSend.Piece]? { attachmentsUnsaved ? attachments : nil }
+    /// Remove, on a file that is not ready yet. It also stops the load.
+    func removeInPreparation(_ identity: UUID) { store.removePreparation(identity) }
     func showFiles(_ files: [ConversationSend.Piece]) {
         restoring = true
         attachments = files
@@ -905,6 +946,8 @@ import UniformTypeIdentifiers
             throw error
         }
         guard revision == composerRevision, generation == composerConfigurationGeneration else { throw CancellationError() }
+        // The User can pick a file after the tap on Send.
+        guard importsInFlight == 0, filesInPreparation.isEmpty else { throw CancellationError() }
         if updateDraft {
             if prepared != attachments { attachments = prepared }
             preparedAttachments = prepared

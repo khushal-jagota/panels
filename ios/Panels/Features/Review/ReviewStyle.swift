@@ -168,6 +168,8 @@ struct DecisionNoteActions: View {
     var accessory: AnyView? = nil
     /// The note's pictures and files, where the note takes them (Review and the Ticket page).
     var attachments: ConversationModel? = nil
+    /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
+    var takesFiles = true
     var focusRequest = 0
     var blurRequest = 0
     let onApprove: () -> Void
@@ -185,7 +187,9 @@ struct DecisionNoteActions: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let attachments, !attachments.attachments.isEmpty || attachments.preparingPhoto {
                     ConversationAttachmentTray(pieces: attachments.attachments, inPreparation: attachments.filesInPreparation,
-                        preparing: attachments.preparingDraftPhotos, remove: noteEnabled && busyAction == nil ? { index in
+                        preparing: attachments.preparingDraftPhotos,
+                        removeInPreparation: noteEnabled && busyAction == nil ? { attachments.removeInPreparation($0) } : nil,
+                        remove: noteEnabled && busyAction == nil ? { index in
                             guard attachments.attachments.indices.contains(index) else { return }
                             attachments.attachments.remove(at: index)
                         } : nil)
@@ -200,7 +204,7 @@ struct DecisionNoteActions: View {
                             Image(systemName: "plus").font(.system(size: 16, weight: .medium)).frame(width: 40, height: 40).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).foregroundStyle(PanelsTheme.Web.secondary)
-                        .disabled(!noteEnabled || busyAction != nil)
+                        .disabled(!noteEnabled || !takesFiles || busyAction != nil)
                         .accessibilityLabel("Add a picture or file")
                         .accessibilityIdentifier("review.attach")
                     }
@@ -250,7 +254,7 @@ struct DecisionNoteActions: View {
             .frame(minHeight: 32).padding(.vertical, 5)
             .disabled(!noteEnabled || busyAction != nil)
             .accessibilityIdentifier("review.revision")
-            .modifier(NotePaste(model: attachments))
+            .modifier(NotePaste(model: attachments, enabled: takesFiles))
             .screenTextInput(inputID)
     }
     /// The decision's mark, a return arrow or a tick, before its word, in the word's font and colour.
@@ -262,7 +266,8 @@ struct DecisionNoteActions: View {
 /// Pasted pictures join the note, as they join a message.
 private struct NotePaste: ViewModifier {
     let model: ConversationModel?
+    let enabled: Bool
     @ViewBuilder func body(content: Content) -> some View {
-        if let model { content.modifier(ImagePaste(model: model)) } else { content }
+        if let model { content.modifier(ImagePaste(model: model, enabled: enabled)) } else { content }
     }
 }

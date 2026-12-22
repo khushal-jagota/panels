@@ -118,7 +118,8 @@ struct ConversationComposer: View {
         }
         if !model.attachments.isEmpty || model.preparingPhoto {
             ConversationAttachmentTray(pieces: model.attachments, inPreparation: model.filesInPreparation,
-                preparing: model.preparingDraftPhotos, conversationText: !reviewReply) { index in
+                preparing: model.preparingDraftPhotos, conversationText: !reviewReply,
+                removeInPreparation: { model.removeInPreparation($0) }) { index in
                 guard model.attachments.indices.contains(index) else { return }
                 model.attachments.remove(at: index)
             }
@@ -127,7 +128,7 @@ struct ConversationComposer: View {
             HStack {
                 Text(statusNote).frame(maxWidth: .infinity, alignment: .leading)
                 if retryReply {
-                    Button("Retry reply") { Haptics.play(.tap); sendReply?() }
+                    Button("Retry reply") { Haptics.play(.tap); reply() }
                         .frame(minHeight: 44).disabled(capturingSpeech || model.preparingPhoto)
                 }
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -294,12 +295,19 @@ struct ConversationComposer: View {
         case .answer:
             guard let decision = chatTurn?.askDecision, !decision.saved,
                   decision.editors.values.contains(where: { $0 === model }) else { return }
-            sendReply?()
+            reply()
         case .send:
             // Review's reply plays its own outcome.
-            if let sendReply { sendReply(); return }
+            if sendReply != nil { reply(); return }
             Task { if await model.send(to: owner) { Haptics.play(.success) } }
         }
+    }
+
+    /// A reply that Review or a question sends itself. It is an action in the box, so an earlier reason leaves.
+    private func reply() {
+        model.composerError = nil
+        chatTurn?.composerError = nil
+        sendReply?()
     }
 
     private func stopTurn() {
@@ -311,19 +319,27 @@ struct ConversationComposer: View {
             do {
                 try await store.client.interruptConversation(id)
                 await turn.refresh(using: store.client, transcript: true)
-            } catch { turn.composerError = error.localizedDescription }
+            } catch {
+                // The box can show another chat by now.
+                if turn.conversationID == id { turn.composerError = error.localizedDescription }
+            }
         }
     }
-    /// Loads one dropped image in its own format, then attaches it.
+    /// Loads one dropped image in its own format. It belongs to the draft from the drop.
     private func receiveImage(_ provider: NSItemProvider, fallbackName: String) {
         let type = provider.registeredContentTypes.first { $0.conforms(to: .image) } ?? .png
+        let (loads, load) = AsyncThrowingStream<Data, Error>.makeStream()
+        // The system gives the bytes only to a load that begins with the drop.
+        let progress = provider.loadDataRepresentation(for: type) { data, error in
+            if let data { load.yield(data) }
+            load.finish(throwing: data == nil ? error : nil)
+        }
+        load.onTermination = { _ in progress.cancel() }
         let name = provider.suggestedName ?? fallbackName
-        _ = provider.loadDataRepresentation(for: type) { data, error in
-            Task { @MainActor in
-                if let data {
-                    let fileName = (name as NSString).pathExtension.isEmpty ? name + "." + (type.preferredFilenameExtension ?? "png") : name
-                    await model.attach(data, type: type, fileName: fileName)
-                } else if let error { model.composerError = error.localizedDescription }
+        Task {
+            await model.attachPhoto(fileName: name, type: type, tileOnFailure: false) {
+                for try await data in loads { return data }
+                return nil
             }
         }
     }
@@ -465,7 +481,11 @@ struct ConversationAttachmentTray: View {
     var inPreparation: [LocalStore.FilePreparation] = []
     var preparing = false
     var conversationText = true
+    var removeInPreparation: ((UUID) -> Void)? = nil
     var remove: ((Int) -> Void)? = nil
+    private func removal(_ file: LocalStore.FilePreparation) -> AttachmentRemoval {
+        AttachmentRemoval(name: file.fileName, remove: removeInPreparation.map { action in { action(file.id) } })
+    }
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -478,7 +498,10 @@ struct ConversationAttachmentTray: View {
                         ProgressView(value: video.progress).frame(width: 150)
                         PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }.font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).padding(10)
+                        .padding(.trailing, removeInPreparation == nil ? 0 : 20)
                         .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                        .modifier(removal(video))
+                        .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("conversation-video-preparing")
                 }
                 ForEach(inPreparation.filter { $0.kind != .video }) { file in
@@ -489,7 +512,10 @@ struct ConversationAttachmentTray: View {
                             Text(file.kind == .photo ? "Preparing photo…" : "Preparing file…").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
                         }.font(PanelsTheme.TypeScale.small)
                     }
-                    .padding(10).background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                    .padding(10).padding(.trailing, removeInPreparation == nil ? 0 : 20)
+                    .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                    .modifier(removal(file))
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("conversation-photo-preparing")
                 }
             }.padding(.vertical, 2)
@@ -498,6 +524,28 @@ struct ConversationAttachmentTray: View {
         .scrollClipDisabled()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-attachments")
+    }
+}
+
+/// The one Remove button of a tile, on a finished file and on a file in preparation.
+private struct AttachmentRemoval: ViewModifier {
+    let name: String
+    let remove: (() -> Void)?
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                if let remove {
+                    Button { Haptics.play(.tap); remove() } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(PanelsTheme.text)
+                            .frame(width: 22, height: 22).background(PanelsTheme.surface, in: Circle())
+                            .overlay(Circle().stroke(PanelsTheme.border))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .offset(x: 14, y: -14)
+                    .accessibilityLabel("Remove \(name)")
+                }
+            }
+            .padding(.top, remove == nil ? 0 : 8).padding(.trailing, remove == nil ? 0 : 8)
     }
 }
 
@@ -554,19 +602,7 @@ struct ConversationAttachmentTile: View {
                     .padding(3).background(PanelsTheme.surface)
             }
         }
-        .overlay(alignment: .topTrailing) {
-            if let remove {
-                Button { Haptics.play(.tap); remove() } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(PanelsTheme.text)
-                        .frame(width: 22, height: 22).background(PanelsTheme.surface, in: Circle())
-                        .overlay(Circle().stroke(PanelsTheme.border))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .offset(x: 14, y: -14)
-                .accessibilityLabel("Remove \(name)")
-            }
-        }
-        .padding(.top, remove == nil ? 0 : 8).padding(.trailing, remove == nil ? 0 : 8)
+        .modifier(AttachmentRemoval(name: name, remove: remove))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
         .accessibilityIdentifier("conversation-attachment")
@@ -587,20 +623,15 @@ struct ConversationAttachmentTile: View {
 /// Pasted pictures join the model's attachments.
 struct ImagePaste: ViewModifier {
     let model: ConversationModel
+    /// Checked at the paste, so a change keeps the field and its keyboard.
     var enabled = true
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *), enabled {
+        if #available(iOS 27.0, *) {
             content.pasteDestination(for: Data.self) { items in
+                guard enabled else { return }
                 model.composerError = nil
-                for data in items {
-                    Task {
-                        let type = await Task.detached(priority: .userInitiated) {
-                            CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap { UTType($0 as String) } ?? .png
-                        }.value
-                        await model.attach(data, type: type, fileName: "Pasted image." + (type.preferredFilenameExtension ?? "png"))
-                    }
-                }
+                for data in items { Task { await model.attach(data, type: .image, fileName: "Pasted image") } }
             } validator: { $0 }
         } else { content }
         #else

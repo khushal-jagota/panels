@@ -18,6 +18,8 @@ import SwiftData
 /// A page that shows a draft's files.
 @MainActor protocol DraftFilesPage: AnyObject {
     var filesDraft: LocalStore.FilesDraft { get }
+    /// The page's own list, while its last save failed.
+    var unsavedFiles: [ConversationSend.Piece]? { get }
     func showFiles(_ files: [ConversationSend.Piece])
 }
 
@@ -338,10 +340,12 @@ import SwiftData
     struct FilesDraft: Equatable { let server: String?; let id: String }
     struct FilePreparation: Identifiable {
         enum Kind { case photo, video, file }
-        let id = UUID()
+        let id: UUID
         let draft: FilesDraft
         let fileName: String
         let kind: Kind
+        /// Stops the load and the wait for it.
+        let cancel: @MainActor () -> Void
         var progress: Double = 0
     }
     /// Each file from the moment the User picks it until it is in its draft's list. Every page
@@ -350,10 +354,14 @@ import SwiftData
     func filesInPreparation(for draft: FilesDraft) -> [FilePreparation] {
         filesInPreparation.filter { currentDraft($0.draft) == draft }
     }
-    func beginPreparation(_ fileName: String, kind: FilePreparation.Kind, for draft: FilesDraft) -> UUID {
-        let file = FilePreparation(draft: draft, fileName: fileName, kind: kind)
-        filesInPreparation.append(file)
-        return file.id
+    func beginPreparation(_ fileName: String, kind: FilePreparation.Kind, for draft: FilesDraft, identity: UUID, cancel: @escaping @MainActor () -> Void) {
+        filesInPreparation.append(FilePreparation(id: identity, draft: draft, fileName: fileName, kind: kind, cancel: cancel))
+    }
+    func isInPreparation(_ id: UUID) -> Bool { filesInPreparation.contains { $0.id == id } }
+    /// The User removed the file before it was ready.
+    func removePreparation(_ id: UUID) {
+        guard let at = filesInPreparation.firstIndex(where: { $0.id == id }) else { return }
+        filesInPreparation.remove(at: at).cancel()
     }
     func setPreparationProgress(_ progress: Double, of id: UUID) {
         guard let at = filesInPreparation.firstIndex(where: { $0.id == id }) else { return }
@@ -367,6 +375,13 @@ import SwiftData
     }
     @ObservationIgnored private let filesPages = NSHashTable<AnyObject>.weakObjects()
     func openFilesPage(_ page: any DraftFilesPage) { filesPages.add(page) }
+    /// The list of a page of this draft whose last save failed. It holds files that no saved list has.
+    func unsavedFiles(of draft: FilesDraft) -> [ConversationSend.Piece]? {
+        for case let page as any DraftFilesPage in filesPages.allObjects where page.filesDraft == draft {
+            if let files = page.unsavedFiles { return files }
+        }
+        return nil
+    }
     /// Saves a draft's list with a file that finished, and shows it on every open page of the
     /// draft. A page that kept its older list saved it over the new file.
     func saveFinishedFile(_ files: [ConversationSend.Piece], server: String, id: String) throws {
