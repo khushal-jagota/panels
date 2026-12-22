@@ -162,8 +162,8 @@ struct HolderTickets: View {
 
     private func load() async {
         await withTaskGroup(of: Void.self) { group in
-            for handle in allHandles { group.addTask { await handle.refresh() } }
-            for handle in activeHandles { group.addTask { await handle.refresh() } }
+            for handle in allHandles { group.addTask { await handle.refreshNow() } }
+            for handle in activeHandles { group.addTask { await handle.refreshNow() } }
         }
     }
 
