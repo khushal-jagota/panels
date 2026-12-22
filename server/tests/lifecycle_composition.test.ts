@@ -802,7 +802,7 @@ test('notification deadline fences late web and native results and bounds adapte
   expect(nativeRecord).not.toHaveBeenCalled();
 });
 
-test('startServer reconciles before core construction and a route collision starts no producers', async () => {
+test('startServer reconciles alerts from what it published and a route collision starts no producers', async () => {
   const { database, path } = setup();
   database.write((sql) =>
     sql.run("INSERT INTO navigation_meta VALUES(1,'unit21',?,'unit21-epoch',0)", [SCHEMA_VERSION]),
@@ -851,7 +851,7 @@ test('startServer reconciles before core construction and a route collision star
     await expect(
       startServer({
         createConversationCore(context) {
-          expect(trace).toEqual(['reconcile']);
+          expect(trace).toEqual([]);
           expect(existsSync(uploads)).toBe(false);
           expect(() => acquireRuntimeOwnership(path)).toThrow();
           trace.push('core');
@@ -889,6 +889,8 @@ test('startServer reconciles before core construction and a route collision star
     ).rejects.toThrow(/already declared/);
     for (const producer of producers) expect(producer).not.toHaveBeenCalled();
     expect(background).not.toHaveBeenCalled();
+    // The alerts read the published status, which needs the core. An earlier run reads stale state.
+    expect(trace).toEqual(['core', 'reconcile']);
     expect(reconcile).toHaveBeenCalledTimes(1);
     const owner = acquireRuntimeOwnership(path);
     owner.close();
@@ -924,7 +926,6 @@ test('startServer closes both services after a background start failure while re
     await expect(
       startServer({
         createConversationCore(context) {
-          expect(reconcile).toHaveBeenCalledOnce();
           const no_provider = (): never => {
             throw new Error('provider outside failed-start proof');
           };
@@ -970,6 +971,7 @@ test('startServer closes both services after a background start failure while re
         }),
       }),
     ).rejects.toThrow('synthetic service refusal');
+    expect(reconcile).toHaveBeenCalledOnce();
     expect(trace).toEqual([
       'notification start',
       'stall start',

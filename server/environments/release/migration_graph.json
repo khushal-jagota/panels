@@ -288,6 +288,9 @@
     "ts_20270104_device_notifications": [
       "ts_20270103_device_records"
     ],
+    "ts_20270105_one_attention": [
+      "ts_20270104_device_notifications"
+    ],
     "worker_cleanup_recheck": [
       "worker_supervision"
     ],

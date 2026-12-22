@@ -37,7 +37,9 @@ const snapshotPath = `/api/navigation/view/snapshot?view=${view}`;
 
 async function setup(
   asking = false,
-  events: Array<[number, string, object, number?]> = [],
+  events: Array<[number, string, object, number?]> = asking
+    ? [[1, 'permission_asked', { ask_id: 'ask', title: 'Run', detail: 'ls', options: [] }]]
+    : [],
   ticketEvents: Array<[number, string, object]> | null = null,
   keyRequest: object | null = null,
 ) {
@@ -88,11 +90,21 @@ async function setup(
   }
   producer = new SignalPublicationCoordinator({ database, require_runtime_ownership: () => {} });
   const running = new Set<string>();
+  // The running turn holds each question that was asked, until a test closes it.
+  const closed = new Set<string>();
+  class Held extends Set<string> {
+    override has = (id: string) => !closed.has(id);
+    override get size() {
+      return 1;
+    }
+  }
   producer.bind_runtime((id) =>
     asking || running.has(id)
       ? {
-          pending_permission_ask_ids: new Set(asking ? ['ask'] : []),
-          pending_user_input_questions: new Map(),
+          pending_permission_ask_ids: asking ? new Held() : new Set(),
+          pending_user_input_questions: asking
+            ? (new Held() as unknown as ReadonlyMap<string, unknown>)
+            : new Map(),
         }
       : null,
   );
@@ -129,6 +141,7 @@ async function setup(
     database,
     ticketId,
     running,
+    closed,
     admission,
     producer,
     navigation,
@@ -352,11 +365,6 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
   const answered = await setup(false, events('ls'));
   const large = permission('x'.repeat(4096));
   const oversized = await setup(true, [[1, 'permission_asked', large]]);
-  // An answered permission must not appear even if the conversation still awaits an answer.
-  const superseded = await setup(true, [
-    ...events('ls'),
-    [4, 'permission_answered', { ask_id: 'ask', option_id: 'allow' }],
-  ]);
   const keyRequest = {
     kind: 'credential_request',
     request_id: 'key',
@@ -372,8 +380,17 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
     credential: null,
     delivery: null,
   };
+  // An answered permission must not appear even if the conversation still awaits a key.
+  const superseded = await setup(true, events('ls'), null, keyRequest);
+  superseded.closed.add('ask');
+  superseded.database.write((tx) =>
+    tx.run(
+      "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',4,'permission_answered',?,0)",
+      [JSON.stringify({ ask_id: 'ask', option_id: 'allow' })],
+    ),
+  );
   const keyed = await setup(
-    false,
+    true,
     [[1, 'permission_asked', permission('ls'), 20]],
     null,
     keyRequest,
@@ -427,7 +444,9 @@ test('a Chief with an open ask joins Review and not the unread list', async () =
       ),
     );
     expect(chiefEntry(oversized)?.ask).toMatchObject({ pending_ask: null, skipped: false });
-    expect(chiefEntry(superseded)).toMatchObject({ ask: { pending_ask: null } });
+    expect(chiefEntry(superseded)).toMatchObject({
+      ask: { pending_ask: { kind: 'credential_request', request: keyRequest } },
+    });
     // Navigation snapshots never spend their record budget on pending_ask.
     const outside = (await answerable.app.inject(snapshotPath)).json() as CurrentViewSnapshot;
     const plain = outside.content.records.find(
@@ -512,6 +531,7 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
       );
     add(2, 'user_input_requested', { ...ask, request_id: 'request-2' });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-2' } } });
+    f.closed.add('request-2');
     add(3, 'user_input_answered', { request_id: 'request-2', answers: [] });
     expect(waiting()).toMatchObject({ ask: { pending_ask: { request_id: 'request-1' } } });
   } finally {

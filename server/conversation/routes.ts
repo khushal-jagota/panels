@@ -1,3 +1,5 @@
+import { current_attention } from './publication/attention.ts';
+import { read_question, shown_question } from './publication/questions.ts';
 import { attachment_size } from './views/linked_media.ts';
 import { read_cancellations } from './cancellations.ts';
 import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
@@ -36,12 +38,7 @@ import {
   ConversationStartRequest,
 } from './contracts.ts';
 import type { ConversationAccess } from './contracts.ts';
-import {
-  PermissionAskedEventPayload,
-  UserInputRequestedEventPayload,
-  ToolCallFinishedEventPayload,
-  UserInputAnswer,
-} from './events.ts';
+import { ToolCallFinishedEventPayload, UserInputAnswer } from './events.ts';
 import {
   conversation_message_content,
   delivery_fate_json,
@@ -184,24 +181,11 @@ async function state_json(
   if (record === null) throw new HttpError(404, `no conversation ${conversation_id}`);
   const is_running = (await runtime.core?.is_running(conversation_id)) ?? false;
   const held_prompts = (await runtime.core?.held_prompts(conversation_id)) ?? [];
-  const permissions = await runtime.core?.pending_permission_ask_ids(conversation_id);
-  const permission_events = permissions?.size
-    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-    : [];
-  const permission = permission_events.find(
-    (event) =>
-      event.payload instanceof PermissionAskedEventPayload &&
-      permissions?.has(event.payload.ask_id),
-  )?.payload;
-  const inputs = await runtime.core?.pending_user_input_request_ids(conversation_id);
-  const input_events = inputs?.size
-    ? [...runtime.record.store.read_events_after(conversation_id, 0)].reverse()
-    : [];
-  const input = input_events.find(
-    (event) =>
-      event.payload instanceof UserInputRequestedEventPayload &&
-      inputs?.has(event.payload.request_id),
-  )?.payload;
+  const ask = runtime.record.database.read((sql) => {
+    const attention = current_attention(sql, [conversation_id]).get(conversation_id);
+    const question = attention ? shown_question(attention) : null;
+    return question && read_question(sql, conversation_id, question);
+  });
   return {
     conversation_id: record.conversation_id,
     machine_id: runtime.record.database.read(
@@ -245,35 +229,11 @@ async function state_json(
       delivery_uncertain: held.delivery_uncertain,
     })),
     pending_permission_ask:
-      permission instanceof PermissionAskedEventPayload
-        ? {
-            ask_id: permission.ask_id,
-            title: permission.title,
-            detail: permission.detail,
-            options: permission.options.map((option) => ({
-              option_id: option.option_id,
-              label: option.label,
-              option_kind: option.option_kind,
-            })),
-          }
+      ask?.kind === 'permission'
+        ? { ask_id: ask.ask_id, title: ask.title, detail: ask.detail, options: ask.options }
         : null,
     pending_user_input:
-      input instanceof UserInputRequestedEventPayload
-        ? {
-            request_id: input.request_id,
-            questions: input.questions.map((question) => ({
-              question_id: question.question_id,
-              header: question.header,
-              question: question.question,
-              options: question.options.map((option) => ({
-                label: option.label,
-                description: option.description,
-              })),
-              multi_select: question.multi_select,
-              allow_other: question.allow_other,
-            })),
-          }
-        : null,
+      ask?.kind === 'user_input' ? { request_id: ask.request_id, questions: ask.questions } : null,
   };
 }
 function direct_send_body(body: unknown, reply: FastifyReply) {

@@ -11,7 +11,8 @@ import {
 } from '../conversation/events.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { row_body } from '../conversation/views/logic/bodies.ts';
-import { conversation_attention } from '../notifications/attention.ts';
+import { current_attention } from '../conversation/publication/attention.ts';
+import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 
 const allow = new PermissionAskOption({
   option_id: 'allow',
@@ -28,9 +29,20 @@ const deny = new PermissionAskOption({
 // whose asks and answers cross the same core path as every backend's, local or remote.
 // `next` holds the switch's next reads, so a test can turn it off between two of them.
 async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
+  let producer: SignalPublicationCoordinator | undefined;
   const f = setup({
-    core: { dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on },
+    database: { commitSteps: [(tx) => producer?.finalize_signal(tx)] },
+    core: {
+      dangerous_mode: () => dangerous_mode.next?.shift() ?? dangerous_mode.on,
+      save_attempt: (id, work, mutations) => producer!.save_attempt(id, work, mutations),
+    },
   });
+  producer = new SignalPublicationCoordinator({
+    database: f.database,
+    require_runtime_ownership: () => {},
+  });
+  producer.bind_runtime((id) => f.core.runtime_turn(id));
+  producer.initialize();
   await f.start();
   await f.send();
   const child = await f.child;
@@ -54,7 +66,7 @@ async function conversation(dangerous_mode: { on: boolean; next?: boolean[] }) {
       .map((row) => row.payload)
       .filter((payload): payload is T => payload instanceof type);
   const pending_ask = () =>
-    f.database.read((sql) => conversation_attention(sql, 'core').get('core')!.pending_ask);
+    f.database.read((sql) => current_attention(sql, ['core']).get('core')!.awaiting_answer);
   const waiting = () => [...f.core.runtime_turn('core')!.pending_permission_ask_ids];
   const answer_calls = async () =>
     (await child.inspect()).calls

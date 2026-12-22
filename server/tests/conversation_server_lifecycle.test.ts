@@ -40,7 +40,13 @@ import {
   PermissionAskRaised,
   BackgroundTaskStarted,
   BackgroundTaskEnded,
+  AgentTurnStarted,
+  TurnEnded,
+  UserInputFailed,
+  UserInputRequested,
 } from '../conversation/backends/contracts.ts';
+import type { ConversationViewStatus } from '../conversation/views/contracts.ts';
+import { read_review_queue } from '../navigation/views/review_cards.ts';
 import { PermissionAskOption, UserInputAnswer } from '../conversation/events.ts';
 import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
 import { read_page } from '../conversation/views/data/storage.ts';
@@ -705,10 +711,62 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     await settle_backend_events();
     await child.request_questions();
     await settle_backend_events();
-    expect((await attention()).awaiting_answer).toBe(true);
     const turn = context.core!.runtime_turn(id)!;
     const [permission] = turn.pending_permission_ask_ids;
     const [question] = turn.pending_user_input_questions.keys();
+    // Distinct risk: each place that says "this waits on the User" decided it alone, so an answer
+    // to the newer question lost the older one. All five must name the same question.
+    const waits_on = async () => {
+      const conversation = `${server.address}/api/conversation/conversations/${id}`;
+      const record = (await (await fetch(conversation)).json()) as {
+        pending_permission_ask: { ask_id: string } | null;
+        pending_user_input: { request_id: string } | null;
+      };
+      const { status } = (await (await fetch(`${conversation}/view?lens=focus`)).json()) as {
+        status: ConversationViewStatus;
+      };
+      const review = f.database.read(read_review_queue).entries.find((entry) => entry.ask);
+      const review_ask = review?.ask?.pending_ask;
+      const alert = f.database.read((sql) =>
+        sql.get<{ active: number }>(
+          "SELECT active FROM notification_attention_state WHERE notification_type='awaiting_answer' AND active=1",
+        ),
+      );
+      return {
+        sidebar: (await attention()).awaiting_answer,
+        alert: alert !== undefined,
+        open_conversation: (status.pending_permission ?? status.pending_user_input)?.request_id,
+        review:
+          review_ask?.kind === 'permission'
+            ? review_ask.ask_id
+            : review_ask?.kind === 'user_input'
+              ? review_ask.request_id
+              : undefined,
+        record: record.pending_permission_ask?.ask_id ?? record.pending_user_input?.request_id,
+      };
+    };
+    const everywhere = (request_id: string | undefined) => ({
+      sidebar: request_id !== undefined,
+      alert: request_id !== undefined,
+      open_conversation: request_id,
+      review: request_id,
+      record: request_id,
+    });
+    expect(await waits_on()).toEqual(everywhere(question));
+    // A question that failed waits for nobody, so the one before it shows again.
+    await child.emit(new UserInputRequested({ request: { request_id: 'broken', questions: [] } }));
+    await settle_backend_events();
+    expect(await waits_on()).toEqual(everywhere(`${turn.token.turn_number}:user_input:broken`));
+    await child.emit(new UserInputFailed({ request_id: 'broken', detail: 'Synthetic' }));
+    await settle_backend_events();
+    expect(await waits_on()).toEqual(everywhere(question));
+    expect(
+      await context.core!.answer_user_input(id, question, [
+        new UserInputAnswer({ question_id: 'scope', answers: ['Composer'] }),
+        new UserInputAnswer({ question_id: 'proof', answers: ['Browser test'] }),
+      ]),
+    ).toBe('applied');
+    expect(await waits_on()).toEqual(everywhere(permission));
     // The routes carry the operation ID: a repeat gets the saved fate, and the lookup finds it.
     const answers = `${server.address}/api/conversation/conversations/${id}`;
     const answer = (body: object) =>
@@ -728,14 +786,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     expect(await (await fetch(`${answers}/answer-receipts/phone-op-2`)).json()).toEqual({
       receipt: null,
     });
-    expect((await attention()).awaiting_answer).toBe(true);
-    expect(
-      await context.core!.answer_user_input(id, question, [
-        new UserInputAnswer({ question_id: 'scope', answers: ['Composer'] }),
-        new UserInputAnswer({ question_id: 'proof', answers: ['Browser test'] }),
-      ]),
-    ).toBe('applied');
-    expect((await attention()).awaiting_answer).toBe(false);
+    expect(await waits_on()).toEqual(everywhere(undefined));
     await child.emit(new BackgroundTaskStarted({ task_id: 'task', task_description: 'Task' }));
     await settle_backend_events();
     await child.finish();
@@ -750,13 +801,17 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     await child.finish({ ending: 'failed', error_summary: 'Synthetic failure' });
     await settle_backend_events();
     expect((await attention()).last_turn_failed).toBe(true);
-    const through = context.record.store.read_conversation(id)!.latest_sequence;
-    // The acknowledgment's domain policy belongs elsewhere. Exercise its actual
-    // source transaction and producer trigger without a fabricated route.
-    context.record.database.write((tx) =>
-      tx.run('INSERT INTO conversation_error_acknowledgements VALUES(?,?)', [id, through]),
+    // The agent starts work again alone, and that work is still running.
+    await context.core!.take_backend_event(
+      null,
+      new AgentTurnStarted({ reason: 'Synthetic wake' }),
+      { conversation_id: id },
     );
-    expect((await attention()).last_turn_failed).toBe(false);
+    expect(await attention()).toMatchObject({ activity: 'working', last_turn_failed: false });
+    await context.core!.take_backend_event(
+      context.core!.runtime_turn(id)!.token,
+      new TurnEnded({ ending: 'completed' }),
+    );
     await child.configure('write_prompt', { barrier: 'shutdown' });
     const pending = post('shutdown').then(
       () => null,
