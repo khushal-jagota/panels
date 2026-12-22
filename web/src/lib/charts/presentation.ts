@@ -1,4 +1,5 @@
 import { linkLabels } from '../markdownLinks';
+import { calendarDayText } from '../calendarDay';
 import type { ChartBlock, ChartSeries, MeasureValue, HeadlineStatus, ChartProjection, ScalarChartPoint, CategoryChartRange, CategoryChartSummary, CategoryChartValue } from '../pageKit/contracts';
 import type { LineChartDatum } from './components/line-chart-integrated';
 
@@ -88,8 +89,7 @@ export function measureHeadlineLabel(block: ChartBlock, headline: Pick<ChartHead
   if (block.aggregate === 'sum' && headline.label === undefined) return 'Total';
   if (!headline.label) return undefined;
   if (headline.label === today) return 'Today so far';
-  const day = new Date(headline.label + 'T12:00:00Z');
-  return Number.isNaN(day.getTime()) ? headline.label : day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return calendarDayText(headline.label);
 }
 
 /**
@@ -99,7 +99,7 @@ export function measureHeadlineLabel(block: ChartBlock, headline: Pick<ChartHead
  */
 export function frameDays(block: ChartBlock, data: LineChartDatum[], projection: ChartProjection | undefined, range: string, today?: string): LineChartDatum[] {
   const day = (date: string, position: number): LineChartDatum => ({ key: date, label: date, position, values: {},
-    axisLabel: /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : date });
+    axisLabel: /^\d{4}-\d{2}-\d{2}$/.test(date) ? calendarDayText(date) : date });
   const selected = categoryRange(projection, range);
   let first = selected?.first_date ?? data[0]?.axisLabel ?? data[0]?.key, last = selected?.last_date ?? data.at(-1)?.axisLabel ?? data.at(-1)?.key;
   if (block.measure_id && !selected) {
@@ -125,7 +125,7 @@ export function categoryRange(projection: ChartProjection | undefined, range = '
 
 /** A bar's words: its day, its week or its month. */
 function periodLabels(range: CategoryChartRange['id'], date: string): { label: string; axisLabel: string } {
-  const day = new Date(date + 'T12:00:00Z'), format = (options: Intl.DateTimeFormatOptions) => day.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  const format = (options: Intl.DateTimeFormatOptions) => calendarDayText(date, options);
   if (range === 'monthly') return { label: format({ month: 'long', year: 'numeric' }), axisLabel: format({ month: 'short' }) };
   const short = format({ month: 'short', day: 'numeric' });
   return range === 'weekly' ? { label: `Week of ${short}`, axisLabel: short } : { label: short, axisLabel: short };
@@ -207,7 +207,7 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     const first = Date.parse(points[0]?.date ?? ''), last = Date.parse(points.at(-1)?.date ?? '');
     return points.map(point => ({
       key: point.date, label: point.date,
-      axisLabel: new Date(point.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      axisLabel: calendarDayText(point.date),
       ...(last > first ? { position: (Date.parse(point.date) - first) / (last - first) } : {}),
       values: { actual: point.actual.status === 'value' ? point.actual.value ?? undefined : undefined, target: point.expected.status === 'value' ? point.expected.value ?? undefined : undefined },
       breakBefore: { target: point.break_before },
@@ -226,7 +226,7 @@ export function chartData(block: ChartBlock, values: MeasureValue[], range: Char
     const cutoff = latest ? Date.parse(latest) - (range === 'week' ? 6 : range === 'month' ? 29 : Infinity) * 86400000 : -Infinity;
     data = actual.filter(v => Date.parse(v.date) >= cutoff).map(v => ({
       key: v.date, label: v.date,
-      axisLabel: new Date(v.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      axisLabel: calendarDayText(v.date),
       values: { actual: v.value ?? undefined }, observation: v, coverage_status: v.coverage_status, coverage_reasons: v.coverage_reasons,
     }));
   } else {
