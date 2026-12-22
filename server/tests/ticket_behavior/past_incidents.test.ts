@@ -169,8 +169,13 @@ test('a stop retried after the next step began leaves that step running (found b
 test('a second send back stops its own turn while an older stop still waits (found by this suite)', async () => {
   // No incident number. An older attempt's stop row once stood for every later one. The second
   // send back then wrote no stop, and its opener waited behind a turn that nothing stopped.
+  // The stage is Paired: its attempt waits while the turn runs, and keeps no turn number.
   const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
+  const ticket = await world.create({
+    worker_type: 'exploration',
+    ceiling: 'needs_understanding',
+    holder: 'owner',
+  });
   world.stop_steering();
   await world.settle();
   expect((await world.worker(ticket).propose(ticket, 'First.')).status).toBe(200);
@@ -190,7 +195,7 @@ test('a second send back stops its own turn while an older stop still waits (fou
   await world.settle();
   const [opener, ...rest] = world.take();
   expect(rest).toEqual([]);
-  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' });
+  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_understanding' });
 });
 
 test('#28: a step queued behind a running turn opens the stage the Ticket is at', async () => {

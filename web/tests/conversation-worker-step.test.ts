@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import ConversationTranscript from "../src/components/conversation/ConversationTranscript.svelte";
 import ProjectedMessage from "../src/components/conversation/view/ProjectedMessage.svelte";
 import { rowForBody } from "../src/lib/conversation/view/presentation";
-import { MAY_RECEIVE_TWICE, workerErrorWords } from "../src/lib/workerError";
+import { commandErrorWords, MAY_RECEIVE_TWICE, workerErrorWords } from "../src/lib/workerError";
 import type { UnresolvedDecisionFeedback } from "../src/lib/ticketWorkspace/contracts";
 
 vi.mock("@tanstack/svelte-query", async (actual) => ({ ...(await actual<object>()), createQuery: () => ({ data: undefined }) }));
@@ -83,5 +83,11 @@ describe("a Worker step opener", () => {
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss's approval of Brief may not have reached the Worker.");
     expect(uncertain.warn).toBe(MAY_RECEIVE_TWICE);
+    // A command's reason carries its last lines and one served path. The page links the path.
+    const log = "/files/tickets/t_1/artifacts/command-runs/7/log.txt";
+    expect(commandErrorWords(`the command exited with status 3. Its log ends:\nE: no space. Stop\nLog: ${log}`)).toEqual({
+      line: "The command failed.", body: ["The command exited with status 3."], warn: null,
+      ends: "E: no space. Stop", link: { label: "Log", href: log },
+    });
   });
 });

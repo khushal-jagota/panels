@@ -223,6 +223,7 @@ export function native_wire_fixtures(): WireTypes {
       exit_status: 0,
       output: 'All tests passed.',
       output_too_large: false,
+      log_tail: 'a warning',
       checkout_changed: false,
       run_record: 'command-runs/sa_0123456789',
       detail: null,

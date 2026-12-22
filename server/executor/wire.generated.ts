@@ -217,6 +217,7 @@ export type CommandRunEnded = {
   ended_at_ms: number;
   ending: CommandRunEnding;
   exit_status: number | null;
+  log_tail: string | null;
   output: string | null;
   output_too_large: boolean;
   run_record: string;

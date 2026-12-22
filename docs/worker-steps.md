@@ -35,7 +35,7 @@ All of these must hold:
 
 The Reviewer determines what happens after a proposal. A Worker can start the stage before review. Manager settlement does not gate a step either.
 
-A busy conversation does not hold a step back. A send-back with guidance joins the turn that already runs. The conversation holds any other opener until the turn ends. If the attempt ends or the Ticket pauses while its opener waits, the opener drops as soon as that change commits. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
+A busy conversation does not hold a step back. A send-back with guidance joins the turn that already runs. The conversation holds any other opener until the turn ends. If the attempt ends or the Ticket pauses while its opener waits, delivery drops the opener when that turn ends. The loop keeps one hand-over per Ticket in flight, with no per-machine hand-over limit.
 
 Automatic starts share the existing gate with supervisor notices and recovery notices. Each destination has its own pacing and pending capacity. Each destination reserves capacity for the Chief and Managers that run there. A busy or absent destination cannot consume another destination's permits.
 
@@ -51,7 +51,7 @@ Regular Staff saves the decision and opens a step in one write. Review returns o
 
 A replacement proposal needs a confirmed receipt for the applicable send-back. A queued, refused, discarded, or uncertain prompt leaves the proposal gate closed. The recipient ledger settles delivery, and the attempt keeps the receipt with the decision notes. A definite refusal can return the notes for retry. An uncertain result requires an explicit restart before the notes can travel again.
 
-A send-back without guidance or an approval to Done asks the mover to interrupt the current turn. A send-back stops only the turn of its own step, so a late stop never ends the next one. Done opens no new step. See [Review](review.md).
+A send-back without guidance or an approval to Done asks the mover to interrupt the current turn. The stop keeps the turn that ran when the decision was made, so a late stop never ends the next step's turn. Done opens no new step. See [Review](review.md).
 
 One guarded write repeats every readiness check and moves the queued attempt to active, so two passes cannot both win. The loop starts or reuses the conversation and builds its opener from the current Ticket and saved workflow. The idle path uses Queue mode, so it waits if a turn starts before delivery. Recipient custody saves the opener and its decision notes before native preparation starts. It releases the admission lock at that boundary. Acceptance alone does not complete the attempt or prove a turn started. The recipient restores waiting input after a restart and preserves uncertain attempts without automatic replay.
 
@@ -86,7 +86,7 @@ A command stage's step is one run of its command, not a prompt. The mover starts
    interrupted, safe to rerun ──► the recovery rule below
 ```
 
-The home's one receiver judges each result. Exit 0 is a pass: the output becomes the stage's proposal through the same checks and ceiling as a Worker's, with a link to its run record. A nonzero exit, a timeout, a folder that could not be prepared, or output that a check refuses is a fail. A fail errors the attempt, shows its reason on the Ticket, and tells the supervisor once. It never wakes the Worker, because an automatic fix-and-rerun is a loop. An interrupted command that is safe to rerun goes through the recovery rule below. Any other interruption is a fail, so a command that sends or deploys never acts twice by accident. A run with proof that it never started is due again. The Worker or a supervisor can also file the stage's proposal, and the card shows who did.
+The home's one receiver judges each result. Exit 0 is a pass: the output becomes the stage's proposal through the same checks and ceiling as a Worker's, with a link to its run record. A nonzero exit, a timeout, a folder that could not be prepared, or output that a check refuses is a fail. A fail errors the attempt, shows its reason on the Ticket, and tells the supervisor once. The reason holds the last lines of the command's log, or of its output when the log is empty, and the path of that file. It never wakes the Worker, because an automatic fix-and-rerun is a loop. An interrupted command that is safe to rerun goes through the recovery rule below. Any other interruption is a fail, so a command that sends or deploys never acts twice by accident. A run with proof that it never started is due again. The Worker or a supervisor can also file the stage's proposal, and the card shows who did.
 
 **One rule stops a run.** Each run has a row that stays unfinished until its machine reports the end. The mover stops an unfinished run whose attempt is no longer active, whatever ended the attempt: a send back, a restart, a move, a delete or a proposal that someone filed. No step starts in that folder, and no cleanup clears it, until the run ends. A move waits for that end before it checks the folder, as it does for a Worker.
 

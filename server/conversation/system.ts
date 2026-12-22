@@ -658,7 +658,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     held_prompt_id: string,
     withdrawn_for_edit = false,
     operation_id?: string,
-    suppression_reason?: string,
   ): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
     return state
@@ -670,7 +669,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
             held_prompt_id,
             withdrawn_for_edit,
             operation_id,
-            suppression_reason,
           ),
         )
       : false;

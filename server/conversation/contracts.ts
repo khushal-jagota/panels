@@ -422,16 +422,12 @@ export interface ConversationSystem {
     mode: HeldPromptPromotionMode,
     origin?: CancellationOrigin,
   ): Promise<HeldPromptPromotionFate | null>;
-  /**
-   * ``withdrawn_for_edit``: the person took the message back to edit it (no transcript row).
-   * ``suppression_reason``: the owner of the message's need dropped it, as delivery would.
-   */
+  /** ``withdrawn_for_edit``: the person took the message back to edit it (no transcript row). */
   discard_held_prompt(
     conversation_id: string,
     held_prompt_id: string,
     withdrawn_for_edit?: boolean,
     operation_id?: string,
-    suppression_reason?: string,
   ): Promise<boolean>;
   kill(conversation_id: string, origin?: CancellationOrigin): Promise<void>;
   kill_for_agent_reset(conversation_id: string, origin?: CancellationOrigin): Promise<boolean>;

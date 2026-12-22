@@ -351,7 +351,6 @@ export class Mover {
     if (this.options.steps) {
       await this.stop_turns();
       await this.stop_unowned_command_runs();
-      await this.drop_dead_held_openers();
       started.push(...this.start_steps());
       try {
         this.send_memory_notices();
@@ -368,23 +367,20 @@ export class Mover {
       if (this.stopped) return;
       // One stop that fails stays for the next pass, and holds up only its own Ticket.
       try {
-        const origin: CancellationOrigin =
+        const { turn_number, ...origin }: CancellationOrigin & { turn_number?: number } =
           stop.turn_stop_origin === null
             ? { reason: 'ticket_step_stopped', subsystem: 'worker_mover' }
-            : (JSON.parse(stop.turn_stop_origin) as CancellationOrigin);
-        // Done ends the work, so it stops whatever turn runs. Any other stop ends only its own
-        // attempt's turn: the next step's opener can go before the stop is done, and a turn that
-        // it started is left running. An attempt that never had a turn has nothing to stop.
-        const done = origin.reason === 'ticket_completed';
+            : JSON.parse(stop.turn_stop_origin);
+        // The stop ends the turn that ran when the decision was made. The next step's opener can
+        // go before the stop is done, and a turn that it started is left running.
         if (
-          (done || stop.turn_number !== null) &&
           stop.conversation_id !== null &&
           (await conversation_system.is_running(stop.conversation_id))
         )
           await conversation_system.interrupt(
             stop.conversation_id,
             origin,
-            done ? undefined : stop.turn_number!,
+            ...(turn_number === undefined ? [] : [turn_number]),
           );
         database.write((tx) => needs.turn_stopped(tx, stop.need_key));
       } catch (error) {
@@ -415,30 +411,6 @@ export class Mover {
         this.command_stops_sent.add(run.attempt_id);
       } catch (error) {
         console.error(`a command run could not be stopped (ticket=${run.ticket_id})`, error);
-      }
-    }
-  }
-  /**
-   * A backlog, a block or an ended attempt drops a step opener that waits behind a turn, with the
-   * reason delivery would give. The attempt hears of it as it would at delivery.
-   */
-  private async drop_dead_held_openers(): Promise<void> {
-    const { database, conversation_system } = this.options;
-    for (const held of database.read(needs.dead_held_step_openers)) {
-      if (this.stopped) return;
-      try {
-        await conversation_system.discard_held_prompt(
-          held.conversation_id,
-          held.held_prompt_id,
-          false,
-          undefined,
-          held.reason,
-        );
-      } catch (error) {
-        console.error(
-          `a held step opener could not be dropped (conversation=${held.conversation_id})`,
-          error,
-        );
       }
     }
   }

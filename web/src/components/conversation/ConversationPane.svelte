@@ -60,6 +60,7 @@
     title = null,
     subtitle = null,
     workerSetup = null,
+    runningCommand = false,
     roleLabel = "Worker",
     backendKey = null,
     machineId = null,
@@ -143,6 +144,8 @@
     subtitle?: string | null;
     /** The owning Ticket's Worker being prepared; the status line says so until a turn runs. */
     workerSetup?: import("../../lib/navigation/contracts").WorkerSetup | null;
+    /** The owning Ticket's stage runs its command; the status line says so while no turn runs. */
+    runningCommand?: boolean;
     roleLabel?: "Worker" | "Manager" | "Chief";
     backendKey?: ConversationBackendKey | null;
     /** The machine the conversation runs on, for a Sign in pressed in a failed turn. Null: the home. */
@@ -310,6 +313,7 @@
       waitingFor: askWaitingFor(reader?.status),
       waitingOnPage,
       workerSetup: workerSetup !== null,
+      runningCommand,
       elapsed: headElapsed.seconds === null ? null : formatDuration(headElapsed.seconds),
       failure: headFailure,
       interrupted: headInterrupted

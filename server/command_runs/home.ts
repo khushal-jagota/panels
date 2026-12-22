@@ -125,6 +125,7 @@ export function ended_without_report(
     exit_status: null,
     output: null,
     output_too_large: false,
+    log_tail: null,
     checkout_changed: false,
     run_record: command_run_record_path(row.attempt_id),
     detail,

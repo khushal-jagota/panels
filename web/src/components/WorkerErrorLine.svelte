@@ -32,6 +32,8 @@
     {#if open}
       <div class="worker-error-card" id={`worker-error-${uid}`}>
         {#each words.body as sentence}<p>{sentence}</p>{/each}
+        {#if words.ends}<pre class="worker-error-ends">{words.ends}</pre>{/if}
+        {#if words.link}<p><a href={words.link.href} target="_blank" rel="noopener" data-worker-error-link>{words.link.label}</a></p>{/if}
         {#if words.warn}<p>{words.warn}</p>{/if}
         {#if restart.error}<p class="worker-error-failure" role="alert">{errorMessage(restart.error)}</p>{/if}
         <div class="worker-error-actions">
@@ -52,6 +54,7 @@
   .is-open .worker-error-line { border-radius: var(--radius-md) var(--radius-md) 0 0; }
   .worker-error-card { background: var(--error-surface); border-radius: 0 0 var(--radius-md) var(--radius-md); padding: 0 var(--space-3) var(--space-3) calc(var(--space-3) + 6px + var(--space-2)); color: var(--tone-secondary); }
   .worker-error-card p { margin: 0 0 var(--space-1); }
+  .worker-error-ends { margin:0 0 var(--space-2); white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:var(--type-xs); color:var(--tone-primary); }
   .worker-error-failure { color: var(--accent-error); }
   .worker-error-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 </style>

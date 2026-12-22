@@ -41,13 +41,13 @@ import {
   MAX_COMMAND_OUTPUT_FILE_BYTES,
   command_run_record_path,
   command_run_stream,
+  last_lines,
 } from './contracts.ts';
 import type { CommandRunEnded, CommandRunRequest, CommandRunStopRequest } from './contracts.ts';
 import { RedactedStream, RunSecrets } from './redaction.ts';
 
 /** Output still in the pipes after the command exits, for example from a child it left behind. */
 const OUTPUT_DRAIN_SECONDS = 2;
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export interface MachineCommandRunsOptions {
   readonly ticket_folders: string;
@@ -120,6 +120,7 @@ function ended_without_exit(
     exit_status: null,
     output: null,
     output_too_large: false,
+    log_tail: null,
     checkout_changed: false,
     run_record: command_run_record_path(safe_component(request.attempt_id)),
     detail,
@@ -135,6 +136,15 @@ async function write_atomically(path: string, text: string): Promise<void> {
 async function read_record(path: string): Promise<RunRecord | null> {
   try {
     return JSON.parse(await readFile(path, 'utf8')) as RunRecord;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+/** The last lines of the run's log. Null when it is missing or empty. */
+async function log_tail(record_folder: string): Promise<string | null> {
+  try {
+    return last_lines(await readFile(join(record_folder, 'log.txt'), 'utf8'));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
@@ -542,6 +552,7 @@ export class MachineCommandRuns {
       exit_status: ending === 'exited' ? exit_status : null,
       output: text,
       output_too_large: too_large,
+      log_tail: await log_tail(record_folder),
       checkout_changed,
       run_record: record_path,
       detail: details.length ? details.join(' ') : null,
@@ -606,14 +617,10 @@ export class MachineCommandRuns {
       throw new Error(cleanup ? `${message(error)} ${cleanup}` : message(error));
     }
     const command = owned;
-    // A timer holds at most about 24 days. A longer limit waits that long.
-    const timer = setTimeout(
-      () => {
-        run.halted ??= 'timed_out';
-        run.halt.resolve();
-      },
-      Math.min(run.request.time_limit_seconds * 1000, MAX_TIMER_MS),
-    );
+    const timer = setTimeout(() => {
+      run.halted ??= 'timed_out';
+      run.halt.resolve();
+    }, run.request.time_limit_seconds * 1000);
     let halted_by: LiveRun['halted'];
     try {
       await Promise.race([command.exited, run.halt.promise]);
@@ -675,6 +682,7 @@ export class MachineCommandRuns {
       exit_status: record.exit_status,
       output,
       output_too_large: too_large,
+      log_tail: await log_tail(record_folder),
       checkout_changed: record.checkout_changed,
       run_record: command_run_record_path(safe_component(request.attempt_id)),
       detail: record.detail,

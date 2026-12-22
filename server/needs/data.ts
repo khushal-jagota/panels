@@ -172,7 +172,10 @@ export function reconcile_ticket_needs(
   );
   const stored = new Map(rows.map((row) => [row.need_key, row.state]));
   const turn_stop_origin = options.turn_stop_origin
-    ? JSON.stringify(options.turn_stop_origin)
+    ? JSON.stringify({
+        ...options.turn_stop_origin,
+        turn_number: latest_turn_number(tx, ticket_id) ?? undefined,
+      })
     : null;
   // A stop row left from an older attempt does not cover this one: each stop names its own turn.
   let turn_stopping = false;
@@ -278,34 +281,28 @@ export function open_step_tickets(sql: ReadSql): string[] {
 }
 
 /**
- * Running turns that a change asked to stop, with the conversation each runs in. `turn_number` is
- * the turn the stopped attempt followed, or null when its opener never started a turn.
+ * The latest turn of the Ticket's conversation. A stop keeps it, so a turn that starts after the
+ * decision, such as the next step's, runs on.
  */
+function latest_turn_number(sql: ReadSql, ticket_id: string): number | null {
+  const turn = sql.get<{ turn_number: number }>(
+    'SELECT turn_number FROM conversation_lifecycle_facts INDEXED BY navigation_lifecycle_latest_turn ' +
+      "WHERE conversation_id=(SELECT conversation_id FROM tickets WHERE id=?) AND kind='turn' ORDER BY turn_number DESC,identity DESC LIMIT 1",
+    [ticket_id],
+  );
+  return turn === undefined ? null : Number(turn.turn_number);
+}
+
+/** Running turns that a change asked to stop, with the conversation each runs in. */
 export function stopping_turns(sql: ReadSql): {
   need_key: string;
   ticket_id: string;
   conversation_id: string | null;
   turn_stop_origin: string | null;
-  turn_number: number | null;
 }[] {
-  return sql
-    .all<{
-      need_key: string;
-      ticket_id: string;
-      conversation_id: string | null;
-      turn_stop_origin: string | null;
-    }>(
-      "SELECT n.need_key,n.ticket_id,t.conversation_id,n.turn_stop_origin FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
-    )
-    .map((row) => {
-      // The key names the attempt whose turn stops (`step_opener_key`).
-      const attempt_id = Number(row.need_key.slice(row.need_key.lastIndexOf(':') + 1));
-      const turn_number = sql.get<{ turn_number: number | null }>(
-        'SELECT turn_number FROM ticket_step_attempts WHERE attempt_id=?',
-        [attempt_id],
-      )?.turn_number;
-      return { ...row, turn_number: turn_number == null ? null : Number(turn_number) };
-    });
+  return sql.all(
+    "SELECT n.need_key,n.ticket_id,t.conversation_id,n.turn_stop_origin FROM needs n LEFT JOIN tickets t ON t.id=n.ticket_id WHERE n.kind='step_opener' AND n.state='stopping'",
+  );
 }
 
 /** The turn has stopped, or was not running: the stop is done. */
@@ -784,56 +781,28 @@ export function pre_dispatch_validate(
   if (sender_message_id === null) return null;
   if (is_notice_submission(sender_message_id))
     return admit_notice_submission(tx, sender_message_id, now);
-  const reason = need_drop_reason(tx, sender_message_id);
-  if (reason === 'need_ended')
-    tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
-  return reason;
-}
-
-/** Why delivery drops a held step opener or memory notice, or null while its need wants it. */
-function need_drop_reason(sql: ReadSql, sender_message_id: string): string | null {
-  const need = sql.get<{ state: string; kind: NeedKind; ticket_id: string }>(
+  const need = tx.get<{ state: string; kind: NeedKind; ticket_id: string }>(
     "SELECT state,kind,ticket_id FROM needs WHERE submission_id=? AND kind IN ('step_opener','memory_notice')",
     [sender_message_id],
   );
   if (need !== undefined) {
-    if (need.state === 'stopping') return 'need_ended';
+    if (need.state === 'stopping') {
+      tx.run("DELETE FROM needs WHERE submission_id=? AND state='stopping'", [sender_message_id]);
+      return 'need_ended';
+    }
     // A step opener held behind a turn starts no step on a Ticket paused meanwhile. Its attempt
     // queues again, and the step opens when the pause ends.
-    if (need.kind === 'step_opener' && ticket_is_paused(sql, need.ticket_id))
-      return 'ticket_paused';
+    if (need.kind === 'step_opener' && ticket_is_paused(tx, need.ticket_id)) return 'ticket_paused';
     return null;
   }
   // The need has gone with its attempt.
   if (sender_message_id.startsWith(MEMORY_NOTICE_MESSAGE_PREFIX)) return 'need_ended';
-  const opener = sql.get(
+  const opener = tx.get(
     'SELECT 1 FROM ticket_step_attempts WHERE opener_message_id=? AND ' +
       "(state IN ('closed','errored') OR (turn_number IS NOT NULL AND opener_dispatch IS NULL))",
     [sender_message_id],
   );
   return opener === undefined ? null : 'need_ended';
-}
-
-/**
- * Step openers that a conversation holds behind a turn, and that delivery would drop: their
- * Ticket was paused, or their attempt ended. The mover drops them when the change commits, so
- * the queue never shows an opener that will not go.
- */
-export function dead_held_step_openers(
-  sql: ReadSql,
-): { conversation_id: string; held_prompt_id: string; reason: string }[] {
-  return sql
-    .all<{ conversation_id: string; held_prompt_id: string; sender_message_id: string }>(
-      'SELECT h.conversation_id,h.held_prompt_id,a.opener_message_id AS sender_message_id FROM conversation_held_prompts h ' +
-        "JOIN ticket_step_attempts a ON a.opener_message_id=json_extract(h.payload,'$.sender_message_id') " +
-        'WHERE h.dispatching=0 ORDER BY h.conversation_id,h.position',
-    )
-    .flatMap((row) => {
-      const reason = need_drop_reason(sql, row.sender_message_id);
-      return reason === null
-        ? []
-        : [{ conversation_id: row.conversation_id, held_prompt_id: row.held_prompt_id, reason }];
-    });
 }
 
 /**

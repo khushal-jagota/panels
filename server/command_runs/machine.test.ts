@@ -200,6 +200,7 @@ test(
       exit_status: 3,
       output: '# Done\n',
       output_too_large: false,
+      log_tail: 'a warning',
       checkout_changed: true,
       run_record: 'command-runs/a_one',
       detail: null,

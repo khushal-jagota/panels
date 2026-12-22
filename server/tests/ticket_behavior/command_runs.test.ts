@@ -87,6 +87,7 @@ function result(ticket_id: string, attempt_id: string): CommandRunEnded {
     exit_status: 0,
     output: 'All checks pass.\n',
     output_too_large: false,
+    log_tail: null,
     checkout_changed: false,
     run_record: `command-runs/${attempt_id}`,
     detail: null,

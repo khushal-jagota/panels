@@ -55,12 +55,14 @@
     conversationId: currentWorker?.conversation_id ?? conversationId,
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
-  // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
-  let workerSetup = $derived(preview.currentActivity && activity_holds_work(preview.currentActivity) ? null : currentWorker?.worker_setup ?? null);
+  // A Worker being prepared and a command that runs are Ticket facts, often without any conversation; the conversation's own work outranks them.
+  const holdsWork = $derived(Boolean(preview.currentActivity && activity_holds_work(preview.currentActivity)));
+  let workerSetup = $derived(holdsWork ? null : currentWorker?.worker_setup ?? null);
   const previewSignal = $derived(currentWorker?.conversation_signal ?? signal);
+  const runningCommand = $derived(!holdsWork && previewSignal?.running_command === true);
   const showWorkClock = $derived(preview.activity === "Working");
   let activity = $derived(showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
-    : workerSetup ? "Setting up" : preview.activity);
+    : runningCommand ? "Running command" : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));

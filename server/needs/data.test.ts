@@ -279,10 +279,6 @@ test('a send-back without guidance stops the turn once across retries', async ()
         "SELECT turn_stop_origin FROM needs WHERE state='stopping'",
       ),
     );
-  // The stop names the turn of the attempt that it ends.
-  db.write((tx) =>
-    tx.run('UPDATE ticket_step_attempts SET turn_number=1 WHERE ticket_id=?', [ticket.id]),
-  );
   decide();
   expect(stopping().map((row) => JSON.parse(row.turn_stop_origin))).toEqual([
     { reason: 'ticket_sent_back', principal: OWNER, subsystem: 'worker_mover' },
@@ -319,11 +315,11 @@ test('a send-back without guidance stops the turn once across retries', async ()
   });
   try {
     await loop.poll_once();
-    expect(interrupt).toHaveBeenCalledExactlyOnceWith(
-      conversation_id,
-      { reason: 'ticket_sent_back', principal: OWNER, subsystem: 'worker_mover' },
-      1,
-    );
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(conversation_id, {
+      reason: 'ticket_sent_back',
+      principal: OWNER,
+      subsystem: 'worker_mover',
+    });
     decide();
     await loop.poll_once();
     expect(interrupt).toHaveBeenCalledTimes(1);

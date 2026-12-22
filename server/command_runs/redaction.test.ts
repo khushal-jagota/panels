@@ -36,6 +36,12 @@ test('a key is replaced whole, however its chunks split and whatever other key i
       ['out SECRE'],
       'out [redacted:k]',
     ],
+    [
+      'a key without the newline that the shell removes',
+      { k: 'multi\nline\n' },
+      ['Bearer multi\nli', 'ne; ok'],
+      'Bearer [redacted:k]; ok',
+    ],
     ['a key with a letter of the marker', { d: 'd' }, ['dd'], '[redacted:d]'],
   ];
   for (const [name, values, chunks, expected] of cases)

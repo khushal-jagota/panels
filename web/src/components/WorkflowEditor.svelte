@@ -67,7 +67,7 @@
           <div class="workflow-stage-body">
             <label>Result<input value={value.fields.find(field => field.id === stage.gating_field)?.label ?? ''} oninput={event => resultName(index, event.currentTarget.value)} {disabled} required placeholder="What this stage produces" /></label>
             {#if stage.command}
-              <div class="workflow-command">Panels runs this in the worktree, with a limit of {stage.command.time_limit_seconds} seconds{stage.command.safe_to_rerun ? '. Safe to rerun' : ''}.<pre>{stage.command.text}</pre></div>
+              <div class="workflow-command">Panels runs this in the worktree, with a limit of {stage.command.time_limit_seconds} seconds{stage.command.safe_to_rerun ? '. Safe to rerun' : ''}.<pre>{stage.command.text}</pre>{#if stage.command.secret_names.length}Keys it can read: {stage.command.secret_names.join(', ')}.{/if}</div>
             {/if}
             <label>Instructions<textarea value={stage.instructions ?? ''} oninput={event => updateStage(index, { instructions: event.currentTarget.value })} {disabled} rows="3" placeholder="What must this stage produce?"></textarea></label>
             <label>Review questions<textarea value={stage.review_questions?.join('\n') ?? ''} oninput={event => updateStage(index, { review_questions: event.currentTarget.value.split('\n') })} {disabled} rows="2" placeholder="One question per line"></textarea></label>

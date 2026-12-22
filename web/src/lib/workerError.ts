@@ -12,6 +12,10 @@ export type WorkerErrorWords = {
   body: string[];
   /** Said only when a retry can repeat a message that may have arrived. */
   warn: string | null;
+  /** The last lines that a failed command wrote. */
+  ends?: string;
+  /** The file that keeps the rest: the command's log or output, or its run record. */
+  link?: { label: string; href: string };
 };
 
 export const MAY_RECEIVE_TWICE = "Restart and retry sends it again, so the Worker may receive it twice.";
@@ -29,9 +33,13 @@ export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]):
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** A command stage's error is its command's own: the reason says how the run ended. */
+/** A command stage's error is its command's own. The server's reason says how the run ended, then
+ *  its last lines, then the served path of the file that keeps the rest (`receive_command_result`). */
+const COMMAND_REASON = /^(.*?)\. (?:Its (?:log|output) ends:\n(.*)\n)?(Log|Output|Run record): (\/files\/\S+)$/s;
 export function commandErrorWords(reason: string): WorkerErrorWords {
-  return { line: "The command failed.", body: [`${capitalized(reason)}.`], warn: null };
+  const [, said = reason, ends, label, href] = COMMAND_REASON.exec(reason) ?? [];
+  return { line: "The command failed.", body: [`${capitalized(said)}.`], warn: null,
+    ...(ends ? { ends } : {}), ...(label && href ? { link: { label, href } } : {}) };
 }
 
 export function workerErrorWords(reason: string, feedback: readonly UnresolvedDecisionFeedback[], machine: string): WorkerErrorWords {

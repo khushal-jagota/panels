@@ -13,7 +13,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationConversationSignal, type NavigationTicketMasthead } from "../lib/navigation/presentation";
-  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
+  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState, ticketSectionRunLabel } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
@@ -395,6 +395,7 @@
                   pending={current && !!detail.pending_proposal} save={updateScope} />
               {/snippet}
               {#snippet work()}
+                {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>{ticketSectionRunLabel(section,currentView)}</p>{/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
               {/snippet}
               <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}
@@ -454,6 +455,7 @@
             {historyOwner}
             bind:selectedPastConversationId
             workerSetup={selectedPastConversationId === null ? masthead.worker_setup : null}
+            runningCommand={selectedPastConversationId === null && sectionFacts?.agent_state === "running_command"}
             readOnly={selectedPastConversationId !== null}
             persistenceKey={messageDraftKey(historyOwner)}
             uploadOwner={historyOwner}
@@ -476,6 +478,7 @@
 
 <style>
   .ticket-col { padding-top:0; }
+  .command-running { margin:0; color:var(--tone-secondary); }
   .ticket-doc { scrollbar-gutter:auto; isolation:isolate; }
   .ticket-head { padding-top:var(--page-top); }
   .ticket-title-row { display:block; }

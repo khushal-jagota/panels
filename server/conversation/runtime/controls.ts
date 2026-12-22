@@ -253,7 +253,6 @@ export async function discard_held_prompt(
   identity: string,
   withdrawn_for_edit = false,
   operation_id?: string,
-  suppression_reason?: string,
 ): Promise<boolean> {
   return state.lock.run(async () => {
     const index = state.held_prompts.findIndex((message) => message.held_prompt_id === identity);
@@ -270,7 +269,7 @@ export async function discard_held_prompt(
     const rows = await host.persist(state, () =>
       host.options.store.append_events(
         state.record.conversation_id,
-        [discarded_row(message, suppression_reason ?? null, withdrawn_for_edit, request)],
+        [discarded_row(message, null, withdrawn_for_edit, request)],
         { recording_receipt: message.recording_receipt },
       ),
     );

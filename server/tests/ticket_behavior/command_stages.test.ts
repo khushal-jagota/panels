@@ -149,10 +149,10 @@ test('a fail stops the stage, tells the supervisor once, and a restart runs the 
   const world = await open_world();
   const { ticket, manager } = await at_checks(world);
   expect(world.command_runs).toHaveLength(1);
-  world.end_command(ticket, { exit_status: 1, output: '3 checks fail.\n' });
+  world.end_command(ticket, { exit_status: 1, output: '3 checks fail.\n', log_tail: 'E: disk' });
   await world.settle();
   const first = world.command_runs[0]!.attempt_id;
-  const reason = `the command exited with status 1. Run record: /files/tickets/${ticket}/artifacts/command-runs/${first}/run.json`;
+  const reason = `the command exited with status 1. Its log ends:\nE: disk\nLog: /files/tickets/${ticket}/artifacts/command-runs/${first}/log.txt`;
   expect(await world.ticket(ticket)).toMatchObject({
     stage: 'needs_checks',
     ticket_status: 'errored',
@@ -235,34 +235,27 @@ test("a Worker can file a command stage's proposal, and the next stage opens onc
 });
 
 // Risk: a command moves the Ticket to Done, and a Worker's turn from before goes on for good.
-test('a command that completes the Ticket stops the turn that its Worker still runs', async () => {
+test('an approval that completes the Ticket stops the turn that its Worker still runs', async () => {
   const world = await open_world();
   const [brief, work, checks, , done] = workflow().stages;
-  // The person's approval finishes the first Ticket. The output finishes the second by itself.
-  for (const approved of [true, false]) {
-    const ticket = await world.create({
-      ceiling: 'needs_checks',
-      workflow: {
-        ...workflow(),
-        stages: [brief, work, checks, done],
-        fields: workflow().fields.filter((field) => field.id !== 'review'),
-      },
-    });
-    await world.settle();
-    expect((await world.worker(ticket).propose(ticket, 'The work.')).status).toBe(200);
-    await world.settle();
-    if (!approved) expect((await world.owner.edit(ticket, { ceiling: 'done' })).status).toBe(200);
-    expect(await world.turn_running(ticket)).toBe(true);
-    world.end_command(ticket);
-    await world.settle();
-    if (approved) {
-      expect(await world.turn_running(ticket)).toBe(true);
-      expect((await world.owner.approve(ticket)).status).toBe(200);
-      await world.settle();
-    }
-    expect(await world.ticket(ticket)).toMatchObject({ stage: 'done' });
-    expect(await world.turn_running(ticket)).toBe(false);
-  }
+  const ticket = await world.create({
+    ceiling: 'needs_checks',
+    workflow: {
+      ...workflow(),
+      stages: [brief, work, checks, done],
+      fields: workflow().fields.filter((field) => field.id !== 'review'),
+    },
+  });
+  await world.settle();
+  expect((await world.worker(ticket).propose(ticket, 'The work.')).status).toBe(200);
+  await world.settle();
+  world.end_command(ticket);
+  await world.settle();
+  expect(await world.turn_running(ticket)).toBe(true);
+  expect((await world.owner.approve(ticket)).status).toBe(200);
+  await world.settle();
+  expect(await world.ticket(ticket)).toMatchObject({ stage: 'done' });
+  expect(await world.turn_running(ticket)).toBe(false);
 });
 
 // Risk: a deploy command runs twice, or a run that never started stops the stage.

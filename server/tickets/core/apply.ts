@@ -43,7 +43,7 @@ import { observe_ticket_signal_sources } from '../../conversation/publication/pe
 import { observe_ticket_artifact_links } from '../../files/catalog/links.ts';
 import { observe_ticket_navigation } from '../../navigation/data/ticket_changes.ts';
 import { stops_live_turn, type TicketChange as TurnChange } from '../logic/rules/turns.ts';
-import type { DecisionOperationResponse, Ticket } from '../contracts.ts';
+import type { DecisionOperationResponse } from '../contracts.ts';
 
 type Writer = (tx: TransactionSql, ...rest: never[]) => unknown;
 type Rest<F> = F extends (tx: TransactionSql, ...rest: infer R) => unknown ? R : never;
@@ -279,12 +279,9 @@ const observe_ticket_attention: TicketObserver = (tx, change) => {
  * The turn rule's name for what an intent did, when a decision did it in this call. A replayed
  * decision returns its saved receipt and changes nothing. Restart, move and delete stop their
  * conversation through their own paths, so the mover has nothing to carry for them. A
- * command run needs no rule here: the mover stops any run whose attempt is no longer active. Its
- * output can finish the Ticket with no decision, while the Worker is in a turn of its own.
+ * command run needs no rule here: the mover stops any run whose attempt is no longer active.
  */
 function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
-  if (intent === 'command_run_ended')
-    return (result as Ticket | null)?.stage === 'done' ? 'done' : null;
   if (intent !== 'decide') return null;
   const response = result as DecisionOperationResponse;
   const receipt = response.receipt;
