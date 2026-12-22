@@ -77,19 +77,44 @@ extension View {
     func pageActionMenu(_ groups: [[PageAction]], radius: CGFloat = PanelsTheme.Radius.md,
                         can: (PageAction) -> Bool, run: @escaping (PageAction) -> Void) -> some View {
         // Read here, so the row redraws its menu when a choice becomes possible again.
-        let off = Set(groups.joined().filter { !can($0) })
-        return contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: radius))
-            .contextMenu {
-                ForEach(groups, id: \.first) { group in
-                    Section {
-                        ForEach(group) { action in
-                            Button(action.title, systemImage: action.systemImage, role: action == .delete ? .destructive : nil) { run(action) }
-                                .disabled(off.contains(action))
-                        }
+        modifier(PageActionMenu(groups: groups, off: Set(groups.joined().filter { !can($0) }), radius: radius, run: run))
+    }
+}
+
+private struct PageActionMenu: ViewModifier {
+    let groups: [[PageAction]]
+    let off: Set<PageAction>
+    let radius: CGFloat
+    let run: (PageAction) -> Void
+    @State private var latest = Latest()
+
+    func body(content: Content) -> some View {
+        latest.run = run
+        return content
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: radius))
+            .contextMenu { Items(groups: groups, off: off, latest: latest).equatable() }
+            .menuOrder(.fixed)
+    }
+
+    /// The row redraws on each live update. The menu must not: a tap during its redraw is lost.
+    /// So it compares only what it shows, and it finds the newest `run` here.
+    @MainActor final class Latest { var run: (PageAction) -> Void = { _ in } }
+
+    struct Items: View, Equatable {
+        let groups: [[PageAction]]
+        let off: Set<PageAction>
+        let latest: Latest
+        nonisolated static func == (old: Items, new: Items) -> Bool { old.groups == new.groups && old.off == new.off }
+        var body: some View {
+            ForEach(groups, id: \.first) { group in
+                Section {
+                    ForEach(group) { action in
+                        Button(action.title, systemImage: action.systemImage, role: action == .delete ? .destructive : nil) { latest.run(action) }
+                            .disabled(off.contains(action))
                     }
                 }
             }
-            .menuOrder(.fixed)
+        }
     }
 }
 
