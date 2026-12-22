@@ -5,14 +5,14 @@ import { card_values } from "../../../../server/tickets/logic/proposal_parts/car
 import type { ProposalStructure } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
 import { filed_values, send_html_apart } from "../../../../server/tickets/logic/proposal_parts/filing.ts";
 import { sample_filing } from "../../../../server/tickets/logic/proposal_parts/sample.ts";
-import type { CardValues, ProposalPart } from "./layout";
+import { cardValue, type CardValues, type ProposalPart } from "./layout";
 
 /** The part that keeps the free text of a stage when it gets its first other part. */
 export const SUMMARY = "summary";
 
 const MOST_SAMPLES = 12;
 
-function sampleValues(full: ProposalStructure): CardValues {
+export function sampleValues(full: ProposalStructure, limit = MOST_SAMPLES): CardValues {
   // A package can supply these words. Keep them on one line so they cannot start another sample part.
   const oneLine = (text: string) => text.replace(/[\r\n]+/g, " ");
   // A person can type any number for "At least", and the card draws at each key.
@@ -20,7 +20,9 @@ function sampleValues(full: ProposalStructure): CardValues {
     ...part,
     ...(part.kind === "choice" ? { options: part.options.map(oneLine) } : {}),
     ...(part.kind === "table" ? { columns: part.columns.map(oneLine) } : {}),
-    ...("min" in part && part.min ? { min: Math.min(part.min, MOST_SAMPLES) } : {}),
+    ...(part.kind === "items" || part.kind === "images" ? {
+      min: Math.min(part.min ?? 1, limit), max: Math.min(part.max ?? limit, limit)
+    } : {}),
     ...(part.kind === "items" ? { parts: part.parts.map(few) } : {})
   });
   const structure = full.map(few);
@@ -51,9 +53,9 @@ function fits(part: ProposalPart, old: ProposalPart | undefined, value: unknown)
 
 export function exampleValues(structure: ProposalStructure, example: StageExample | undefined): CardValues {
   const old = new Map(example?.card?.structure.map((part) => [part.id, part]));
-  const values: Record<string, CardValues[string]> = { ...sampleValues(structure) };
+  const values: Record<string, CardValues[string]> = sampleValues(structure);
   for (const part of structure) {
-    const value = example?.card?.values[part.id];
+    const value = example?.card ? cardValue(example.card.values, part.id) : undefined;
     if (value !== undefined && fits(part, old.get(part.id), value)) values[part.id] = value;
     else if (part.id === SUMMARY && part.kind === "text" && example?.text) values[part.id] = example.text;
   }

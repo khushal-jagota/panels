@@ -37,7 +37,8 @@ const guidance = (text: string) => text.trim() ? html`<h4>Guidance</h4><div clas
 function stage_text(stage: Stage): Html {
   if (stage.ends) return html`<h3>${stage.name}</h3><p class="end">The work ends here.</p>`;
   return html`<h3>${stage.name}<small>${stage.paired ? "Paired" : "Worker owned"}</small></h3>${guidance(stage.text)}${
-    stage.questions.length ? html`<h4>Review questions</h4><ol class="qs">${stage.questions.map((question, index) => html`<li><i>${index + 1}</i>${question}</li>`)}</ol>` : null}`;
+    stage.questions.length ? html`<h4>Review questions</h4><ol class="qs">${stage.questions.map((question, index) => html`<li><i>${index + 1}</i>${question}</li>`)}</ol>` : null}${
+    stage.proposal ? html`<h4>Worker instructions</h4><div class="md proposal">${stage.proposal}</div>` : null}`;
 }
 interface Part { mark: string; name: string; text: Html; }
 function parts_of(key: string): Part[] {

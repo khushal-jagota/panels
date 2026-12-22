@@ -77,6 +77,10 @@ test('the documented workflow round trips, and stale values or a Brief out of pl
     }
     return '';
   };
+  for (const id of ['__proto__', 'constructor', 'toString'])
+    expect(
+      refusals({ structure: [{ id, kind: 'text', label: 'Part', guidance: 'Write it.' }] }),
+    ).toContain('reserved');
   const wrong_parts = refusals({
     structure: [
       { id: 'a b', kind: 'text', label: 'A', guidance: '' },

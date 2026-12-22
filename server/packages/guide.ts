@@ -1,6 +1,7 @@
 import {
   NAME_MAX_LENGTH,
   PACKAGE_MAX_BYTES,
+  PACKAGE_MAX_PARTS,
   PACKAGE_MAX_TICKET_TYPES,
   TEXT_LIMITS,
 } from './logic/limits.ts';
@@ -49,6 +50,8 @@ File names use lowercase letters, digits and hyphens. A file name, and the name 
 - \`how_it_works\` and \`responsible_for\` are one sentence each, with at most ${TEXT_LIMITS.how_it_works} characters.
 - Each instruction needs a title of at most ${TEXT_LIMITS.instruction_title} characters.
 - A package has at most ${PACKAGE_MAX_TICKET_TYPES} Worker types. Each one needs a line of at most ${TEXT_LIMITS.ticket_type_line} characters. The \`label\` in its file has at most ${TEXT_LIMITS.ticket_type_label}.
+- Each stage and each list of items can have up to ${PACKAGE_MAX_PARTS} proposal parts. A layout can have up to ${PACKAGE_MAX_PARTS} entries and name up to ${PACKAGE_MAX_PARTS} parts, including those in folds and columns.
+- Part IDs can have up to ${NAME_MAX_LENGTH} characters. Avoid names on Object.prototype, such as constructor and __proto__. Each label, choice, column name, unit and fold title must be one plain line of up to ${TEXT_LIMITS.proposal_line} characters.
 - Each title, line and sentence with a limit is one line of text.
 - In \`rules/\`, say when to read each file in \`howto/\`. Only \`rules/\` is read at every start.
 - Ask only the questions that the new Manager needs before it can start.

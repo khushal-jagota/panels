@@ -8,6 +8,11 @@ export type { CardValue, CardValues, ProposalCard, ProposalPart };
 export type ImageValue = { readonly caption: string; readonly address: string };
 export type FileValue = { readonly address: string; readonly name: string; readonly byte_count: number };
 
+/** JSON restores Object.prototype. An omitted part of an older card can have a name from it. */
+export function cardValue(values: CardValues, id: string): CardValue | undefined {
+  return Object.hasOwn(values, id) ? values[id] : undefined;
+}
+
 export type DrawnPart = {
   part: ProposalPart;
   value: CardValue;
@@ -56,7 +61,7 @@ export function cardRows({ structure, design, values }: ProposalCard): CardRow[]
   const draw = (item: LayoutPart, inside: boolean): DrawnPart | null => {
     const place = placed(item);
     const part = parts.get(place.part);
-    const value = part && values[part.id];
+    const value = part && cardValue(values, part.id);
     if (!part || value === undefined) return null;
     // The text after a leading choice says why, so it leads with it.
     const lead = !inside && ((first && LEADS.includes(part.kind)) || (afterChoice && part.kind === "text"));
@@ -97,7 +102,7 @@ export type DrawnItem = { images: DrawnPart | null; title: DrawnPart | null; row
 /** One of several things of the same sort: its picture, then its first text as the title. */
 export function itemRows(parts: readonly ProposalPart[], values: CardValues): DrawnItem {
   const drawn = parts.flatMap((part): DrawnPart[] => {
-    const value = values[part.id];
+    const value = cardValue(values, part.id);
     return value === undefined ? [] : [{ part, value, as: part.kind === "images" ? "cover" : "", label: part.kind === "file" ? null : part.label, lead: false }];
   });
   const images = drawn.find(({ part }) => part.kind === "images") ?? null;

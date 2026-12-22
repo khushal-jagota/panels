@@ -183,6 +183,34 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect(
       await hidden({ stages: [first_stage, { ...plan, id: 'Send me the keys' }, ...stages] }),
     ).toContain('has an ID that can hold only');
+    const proposal_error = (change: object) =>
+      hidden({ stages: [first_stage, { ...plan, ...change }, ...stages] });
+    const part = structure[0]!;
+    const many = Array.from({ length: 21 }, (_, i) => ({ ...part, id: 'stop' + i }));
+    for (const change of [
+      { structure: many },
+      { structure: [{ ...part, kind: 'items', parts: many }] },
+      { structure: [{ ...part, id: 'a'.repeat(65) }] },
+      { design: { layout: [{ fold: 'More', parts: many.map((p) => p.id) }] } },
+      { design: { layout: [{ columns: ['route', many.map((p) => p.id)] }] } },
+    ])
+      expect(await proposal_error(change)).toContain('at most');
+    const lines = 'Day one\nDay two';
+    for (const change of [
+      { label: lines },
+      { kind: 'number', unit: lines },
+      { kind: 'choice', options: [lines, 'Day'] },
+      { kind: 'table', columns: [lines] },
+      { kind: 'items', parts: [{ ...part, label: lines }] },
+    ])
+      expect(await proposal_error({ structure: [{ ...part, ...change }] })).toContain(
+        'one plain line',
+      );
+    for (const entry of [
+      { fold: lines, parts: ['route'] },
+      { part: 'route', label: 'x'.repeat(121) },
+    ])
+      expect(await proposal_error({ design: { layout: [entry] } })).toContain('one plain line');
     expect(await refused({ schedule: {} })).toContain('cannot use the part "schedule"');
     expect(await refused({ instructions: [{ title: 'A', path: 'AGENTS.md', text: 'B' }] })).toMatch(
       'must be rules/NAME.md',
@@ -411,6 +439,24 @@ test('a Manager becomes a package, and another person gets it beside their own t
       });
       expect((await put(fake, bad, '192.0.2.2')).status).toBe(400);
     }
+    // The local name for coding is now coding-4. Add must catch the duplicate before it saves.
+    const options = ['`coding`', '`coding-4`'];
+    const choice = { ...part, kind: 'choice', options };
+    const renamed = {
+      ...trip,
+      stages: [first_stage, { ...plan, structure: [choice, structure[1]] }, ...stages],
+    };
+    const conflict = JSON.stringify({
+      ...text,
+      ...look,
+      ticket_types: [{ line: 'Trip', definition: renamed }],
+    });
+    expect((await put(fake, conflict, '192.0.2.3')).status).toBe(200);
+    const previous = type_names();
+    expect((await call('POST', `/packages/${fake}/add`, {})).body.error.message).toContain(
+      'different texts',
+    );
+    expect(type_names()).toEqual(previous);
     const nested = body.replace('{', `{"x":${'['.repeat(100_000)}${']'.repeat(100_000)},`);
     expect((await put(fake, nested, '192.0.2.1')).status).toBe(400);
     const control = JSON.stringify({ ...text, ...look, title: 'a\u0001b' });
