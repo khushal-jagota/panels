@@ -54,6 +54,7 @@ import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
 import { MachinePreviews } from '../../../previews/machine.ts';
+import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
@@ -355,6 +356,13 @@ export class MachineHostService {
       outbox,
       journal,
       runner: this.runner,
+      deleted_manager_folders: new DeletedManagerFolders({
+        paths: configuration.paths,
+        folders_are_served: () => this.work_folders_are_served(),
+        client: this.client,
+        children: () => this.runner.native_children.retained_children(),
+        warn: console.warn,
+      }),
       updates: this.updates,
       server_move: this.server_move,
       after_lease: () => this.follow_file_sync(),

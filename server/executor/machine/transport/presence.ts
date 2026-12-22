@@ -164,6 +164,7 @@ export interface MachineLeaseOptions {
     cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
     seal(): void;
   };
+  readonly deleted_manager_folders: { cleanup(signal: AbortSignal): Promise<void> };
   readonly updates: { offer(update: MacUpdateCheck): void };
   /** Each accepted lease hands its server move notice, or null, to the move runner. */
   readonly server_move?: { notice(notice: ServerMoveNotice | null): void };
@@ -317,9 +318,18 @@ export class MachineLeaseLoop {
       },
     );
     try {
-      resolve(this.cleanup_workspaces());
+      resolve(this.cleanup_manager_folders().then(() => this.cleanup_workspaces()));
     } catch (error) {
       reject(error);
+    }
+  }
+  private async cleanup_manager_folders(): Promise<void> {
+    const signal = this.cancellation.signal;
+    try {
+      await this.options.deleted_manager_folders.cleanup(signal);
+    } catch (error) {
+      if (!(signal.aborted && is_shutdown_business_cancellation(error)))
+        this.options.warn(`Manager folder cleanup failed: ${failure_detail(error)}`);
     }
   }
   private async cleanup_workspaces(): Promise<void> {
