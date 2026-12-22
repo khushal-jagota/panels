@@ -44,9 +44,9 @@ enum ConversationItemPresentation {
         let fromLabel = nameFromSenderLabel(senderLabel ?? "")
         if !fromLabel.isEmpty { return fromLabel }
         switch principal?.kind {
-        case "ticket": return "Ticket \(principal!.id)"
+        case "ticket": return "Worker \(principal!.id)"
         case "manager": return "Manager \(principal!.id)"
-        default: return principal?.id ?? "another staff member"
+        default: return principal?.id ?? "another Manager or Worker"
         }
     }
 
@@ -120,7 +120,7 @@ enum ConversationItemPresentation {
     }
 
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
-        let name = RoleName.title(decision.decidedBy.kind, fallback: "Staff")
+        let name = RoleName.title(decision.decidedBy.kind, fallback: "Manager or Worker")
         let approved = decision.decision == "approve"
         return ConversationItemLine(mark: .icon(approved ? .check : .sendBack),
             label: (approved ? "Approved " : "Sent back ") + decision.fieldLabel, preview: "by \(name)")
@@ -162,7 +162,7 @@ enum ConversationItemPresentation {
     }
 
     static func ticketCreated(_ title: String, deleted: Bool) -> ConversationItemLine {
-        ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Ticket deleted" : "Ticket created", preview: title)
+        ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Worker deleted" : "Worker created", preview: title)
     }
 
     static func ask(_ body: ConversationBody, current: Bool, activityUnknown: Bool, machine: String?) -> ConversationItemLine {

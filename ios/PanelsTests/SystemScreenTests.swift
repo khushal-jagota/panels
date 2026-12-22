@@ -384,7 +384,7 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(child.integrityError?.reason, summary.integrityError?.reason)
         XCTAssertEqual(WorkerGroup.classify(summary), .errored)
         XCTAssertThrowsError(try APIClient.decoder().decode(TicketRead.self, from: data)) { error in
-            XCTAssertEqual(error.localizedDescription, "Broken Ticket: Worker type is missing")
+            XCTAssertEqual(error.localizedDescription, "Broken Worker: Worker type is missing")
         }
         XCTAssertThrowsError(try APIClient.decoder().decode(TicketSummary.self, from: Data(#"{"id":"healthy-but-incomplete"}"#.utf8)))
     }

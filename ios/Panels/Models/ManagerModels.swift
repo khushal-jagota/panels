@@ -39,10 +39,11 @@ struct ManagerTicket: Codable, Identifiable, Sendable {
     var awaitingApproval: Bool
     var awaitingAgentApproval: Bool
     var agentState: String
+    var stageDisplay: ViewTicketValue.StageDisplay? = nil
     let assigned: Bool
     let activityAt: Double?
     var conversationSignal: ConversationSignal?
-    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, recap, recapPreview, stage, ticketStatus, group, workerType, isBacklogged, blocked, hasPendingProposal, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, agentState, assigned, activityAt, conversationSignal }
+    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, recap, recapPreview, stage, ticketStatus, group, workerType, isBacklogged, blocked, hasPendingProposal, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, agentState, stageDisplay, assigned, activityAt, conversationSignal }
 }
 
 extension ManagerTicket {
@@ -72,6 +73,7 @@ extension ManagerTicket {
         awaitingApproval = try required(Bool.self, .awaitingApproval, broken: false)
         awaitingAgentApproval = try required(Bool.self, .awaitingAgentApproval, broken: false)
         agentState = try required(String.self, .agentState, broken: "errored")
+        stageDisplay = try c.decodeIfPresent(ViewTicketValue.StageDisplay.self, forKey: .stageDisplay)
         assigned = try required(Bool.self, .assigned, broken: false)
         activityAt = try c.decodeIfPresent(Double.self, forKey: .activityAt)
         conversationSignal = try ConversationSignal.row(from: decoder)

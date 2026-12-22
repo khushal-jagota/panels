@@ -11,12 +11,20 @@ enum UserAttentionLabel {
 enum ConversationActivity: String, Codable, Sendable {
     case starting, working, waitingForYou = "waiting_for_you", background, idle, failed
     var holdsWork: Bool { self != .idle && self != .failed }
+    var busyWords: String {
+        switch self {
+        case .starting: "Starting"
+        case .waitingForYou: UserAttentionLabel.input
+        default: "Working"
+        }
+    }
 }
 /// A conversation's mark: what its agent is doing, and whether a message waits for the owner.
 struct ConversationSignal: Codable, Equatable, Sendable {
     let activity: ConversationActivity
     let messageForOwner: Bool
     var working: Bool { activity.holdsWork }
+    var spokenState: String { messageForOwner ? "Unread message" : working ? activity.busyWords : "" }
     init(activity: ConversationActivity, messageForOwner: Bool) {
         self.activity = activity
         self.messageForOwner = messageForOwner
@@ -82,8 +90,9 @@ struct TicketSummary: Codable, Identifiable, Sendable {
     var awaitingAgentApproval: Bool
     let assigned: Bool
     var agentState: String
+    var stageDisplay: ViewTicketValue.StageDisplay? = nil
     var conversationSignal: ConversationSignal?
-    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, workerType, stage, ticketStatus, group, isBacklogged, blocked, recapPreview, activityAt, projectId, project, manager, managerId, managerTitle, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, assigned, agentState, conversationSignal }
+    enum CodingKeys: String, CodingKey { case integrityError, locale, machineId, id, title, workerType, stage, ticketStatus, group, isBacklogged, blocked, recapPreview, activityAt, projectId, project, manager, managerId, managerTitle, awaitingReply, awaitingAnswer, awaitingApproval, awaitingAgentApproval, assigned, agentState, stageDisplay, conversationSignal }
 }
 protocol LiveMarkedWorker {
     var stage: String { get set }
@@ -261,6 +270,7 @@ extension TicketSummary {
         awaitingAgentApproval = try required(Bool.self, .awaitingAgentApproval, broken: false)
         assigned = try required(Bool.self, .assigned, broken: false)
         agentState = try required(String.self, .agentState, broken: "errored")
+        stageDisplay = try c.decodeIfPresent(ViewTicketValue.StageDisplay.self, forKey: .stageDisplay)
         conversationSignal = try ConversationSignal.row(from: decoder)
     }
 }

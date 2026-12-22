@@ -45,7 +45,7 @@ struct WorkerTypeStageForm: View {
             VStack(alignment: .leading, spacing: 22) {
                 head
                 if stage?.isDone == true {
-                    Text("The Ticket ends here.").font(.subheadline).foregroundStyle(PanelsTheme.faint)
+                    Text("The work ends here.").font(.subheadline).foregroundStyle(PanelsTheme.faint)
                 } else {
                     if let command = stage?.raw["command"], stage?.isCommand == true { commandPart(command) }
                     guidance
@@ -109,12 +109,12 @@ struct WorkerTypeStageForm: View {
     }
 
     @ViewBuilder private func ownership(_ stage: WorkerTypeRecord.Stage) -> some View {
-        let words = stage.isCommand ? "Command" : stage.isPaired ? "Paired" : "Staff owned"
+        let words = stage.isCommand ? "Command" : stage.isPaired ? "Paired" : "Worker owned"
         Group {
             if stage.isCommand { Text(words).frame(minHeight: 44) } else {
                 Menu {
                     Picker("Stage ownership", selection: Binding(get: { stage.ownership }, set: { choose($0, stage.id) })) {
-                        Text("Staff owned").tag("worker")
+                        Text("Worker owned").tag("worker")
                         Text("Paired").tag(stage.isPaired ? stage.ownership : "user")
                     }
                 } label: { Text(words).frame(minHeight: 44).contentShape(Rectangle()) }

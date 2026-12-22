@@ -8,7 +8,7 @@ struct SchedulesView: View {
         List {
             if let groups = resource.value {
                 if groups.isEmpty {
-                    MoreSelectableText("No Tickets or Manager wakes are scheduled.", color: PanelsTheme.muted).listRowBackground(Color.clear)
+                    MoreSelectableText("No Workers or Manager wakes are scheduled.", color: PanelsTheme.muted).listRowBackground(Color.clear)
                 }
                 ForEach(groups) { group in
                     Section {
