@@ -17,7 +17,7 @@
   h2 { margin:0; font-size:var(--type-page-section); font-weight:var(--weight-page-section); letter-spacing:0; line-height:20px; color:var(--tone-primary); }
   button { font-family:inherit; }
   button:focus-visible,[role=slider]:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:2px; }
-  .metric-card { min-width:0; border:1px solid var(--chart-card-border); background:var(--chart-surface); border-radius:var(--radius-lg); padding:var(--space-5); }
+  .metric-card { min-width:0; border:1px solid var(--chart-card-border); background:var(--chart-surface); box-shadow:var(--page-card-lift); border-radius:var(--radius-lg); padding:var(--space-5); }
   .hero-card { padding:var(--space-5); }
   .metric-top { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; min-height:40px; }
   .metric-top h2 { flex:1 1 170px; }
@@ -64,7 +64,7 @@
   .caption a { color:var(--accent-bright); text-decoration:underline; text-underline-offset:0.15em; }
   .compact .caption { font-size:var(--type-small); }
   /* A chart the page already framed: the page owns the card, the chart owns its content. */
-  .integrated-card { border:0; background:transparent; border-radius:0; padding:0; }
+  .integrated-card { border:0; background:transparent; box-shadow:none; border-radius:0; padding:0; }
   .integrated-card.compact { padding:0; --text-3xl:var(--page-reading); }
   /* The measure's name is small print over its reading. */
   .integrated-card .metric-top { min-height:18px; }
