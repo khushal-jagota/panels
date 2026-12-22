@@ -1,6 +1,6 @@
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
-import { conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
+import { askWaitingFor, conversationState, copyText, dockStatusFrom, type ConversationStateFacts, type DockStatus, interruptedFrom, paneFailureFrom, paneHeadStatus, paneTitleFor } from "../src/lib/conversation/dockPresentation";
 import ConversationDockRow from "../src/components/conversation/ConversationDockRow.svelte";
 import { conversationMenuRows } from "../src/lib/pageHeader/logic/conversationMenu";
 
@@ -88,8 +88,13 @@ describe("the dock's status line", () => {
       { failure: "turn_failed" as const }, { failure: "not_delivered" as const }, { interrupted: true }]) {
       expect(status(facts)).toEqual({ kind: "idle", clock: null });
     }
-    // A proposal on the page does not stop the agent: a running turn still says Working.
-    expect(status({ activity: "working", waitingOnPage: "approval" })).toEqual({ kind: "working", clock: "2m 14s" });
+    const proposal = { waitingOnPage: "approval" as const };
+    for (const activity of ["working", "background"] as const) {
+      expect(status({ activity, ...proposal })).toEqual({ kind: "working", clock: "2m 14s" });
+      expect(status({ activity, failure: "not_delivered" }).kind).toBe("working");
+    }
+    expect(status({ workerSetup: true, ...proposal }).kind).toBe("setting-up");
+    expect(status({ workerSetup: true, failure: "turn_failed" }).kind).toBe("setting-up");
   });
   it("says only Machine offline while the machine cannot be read, setting up or not", () => {
     expect(status({ activityUncertain: true, workerSetup: true }, true)).toEqual({ kind: "offline", clock: null });
@@ -101,7 +106,11 @@ describe("the dock's status line", () => {
   // said it waits. Every reader draws the server's one activity. The open row is the open
   // conversation's only live clock, so it must keep its status, readable, once opened.
   it("says a running turn with an open ask waits, in the closed and the open dock row and the conversation state", () => {
-    for (const waitingFor of ["approval", "answer"] as const) {
+    const permission = { kind: "permission" as const, request_id: "a", row_key: "e1", source_sequence: 1 };
+    const input = { kind: "user_input" as const, request_id: "b", row_key: "e2", source_sequence: 2 };
+    for (const pending_user_input of [null, input]) {
+      const waitingFor = askWaitingFor({ pending_permission: permission, pending_user_input });
+      expect(waitingFor).toBe(pending_user_input ? "answer" : "approval");
       const facts = { ...quiet, activity: "waiting_for_you" as const, waitingFor, elapsed: "41s" };
       const words = waitingFor === "approval" ? "Needs User permission" : "Needs User answer";
       const dock = dockStatusFrom({ conversation: facts, offline: false, turnClock: "41s" });
