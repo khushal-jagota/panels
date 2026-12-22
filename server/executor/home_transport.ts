@@ -125,8 +125,6 @@ export class HomeExecutor {
     this.presence.incarnation_replaced = (replaced, current) =>
       this.runs.incarnation_replaced(replaced, current);
     this.presence.returned = async () => this.catalog.connected();
-    this.presence.cleanup_proved = (conversation_id) =>
-      this.runs.repeat_unproven_stop(conversation_id);
     void this.actual_settlement.catch(() => {});
   }
   private admit(): void {

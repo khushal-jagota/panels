@@ -7,10 +7,11 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { ChildProcesses, OneShotChildren } from '../../../lifecycle/owned_processes.ts';
 import { uncontained_worker_supervision } from '../../../drivers/testing/uncontained_supervision.ts';
 import * as records from '../../../worker_supervision/records.ts';
+import { reconcile } from '../../../worker_supervision/index.ts';
 import type { ChildCommand, ChildReference } from '../../wire.generated.ts';
 import { ExecutorPaths } from '../configuration.ts';
 import {
@@ -26,7 +27,7 @@ import { MachineRunner } from './index.ts';
 
 const stop_options = () => ({ deadline: performance.now() / 1000 + 10 });
 
-test('a leftover process stays blocked until a repeat ends it, and stop evidence releases only its exact source', async () => {
+test('cleanup of a killed process goes on after a restart, and stop evidence releases only its exact source', async () => {
   const root = await mkdtemp(join(tmpdir(), 'stopped-cleanup-'));
   const failures: Error[] = [];
   const stores = await open_fixture_stores(
@@ -88,7 +89,7 @@ test('a leftover process stays blocked until a repeat ends it, and stop evidence
     arguments: { kind: 'recheck_cleanup', source: reference, ticket_id: 't_one' },
   });
   try {
-    // An earlier machine process left a real agent process. The first try cannot end it.
+    // An earlier machine process killed this agent, and the process still hangs.
     const leftover = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
       detached: true,
       stdio: 'ignore',
@@ -99,7 +100,8 @@ test('a leftover process stays blocked until a repeat ends it, and stop evidence
     const root_process = (await primitives.snapshot(supervision.clock() + 5)).get(leftover.pid!)!;
     const folder = join(paths.run, 'worker-processes');
     await mkdir(folder, { recursive: true, mode: 0o700 });
-    await records.write(join(folder, 'a'.repeat(32) + '.json'), {
+    const record_path = join(folder, 'a'.repeat(32) + '.json');
+    await records.write(record_path, {
       version: 1,
       ticket_id: 't_left',
       ...host,
@@ -113,18 +115,21 @@ test('a leftover process stays blocked until a repeat ends it, and stop evidence
       source_child_id: 'left-child',
       source_incarnation: 'old-inc',
     });
-    const blocked = [
-      { ticket_id: 't_left', conversation_id: 'left', reason: 'Recorded Worker processes remain' },
-    ];
+    // The kill was accepted before the restart, so the Ticket is free while the process hangs.
+    expect((await reconcile(folder, { runtime: supervision })).complete).toBe(true);
     await runner.refresh_worker_cleanup();
-    const signal = vi.spyOn(primitives, 'signal').mockResolvedValue(false);
-    await runner.repeat_unproven_stops();
-    expect(signal).toHaveBeenCalled();
-    expect(runner.cleanup_uncertainties).toEqual(blocked);
-    signal.mockRestore();
-    await runner.repeat_unproven_stops();
-    await exited;
     expect(runner.cleanup_uncertainties).toEqual([]);
+    const repeat = async () => {
+      supervision.unfinished.set(record_path, { delay: 60, due: 0 });
+      await runner.repeat_open_cleanups();
+      return (await records.read(record_path)).state;
+    };
+    expect(await repeat()).toBe('not_proven');
+    expect(leftover.exitCode).toBeNull();
+    leftover.kill('SIGKILL');
+    await exited;
+    expect(await repeat()).toBe('complete');
+    expect(supervision.unfinished.size).toBe(0);
 
     expect((await snapshot_cleanup(paths, cleanup, { ticket_id: 't_one' })).sources).toEqual([]);
     expect(await run(recheck('before-stop'))).toMatchObject({

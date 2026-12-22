@@ -1,13 +1,27 @@
 /** Synthetic journals and native contracts prove custody without a service manager or cgroup host. */
-import { mkdtemp, mkdir, readFile, readdir, rm, chmod, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  chmod,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Deferred } from '../core/deferred.ts';
+import { WorkerScratch } from '../conversation/worker_scratch.ts';
+import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import {
   WorkerSupervisor,
   WorkerSupervisionRuntime,
+  cleanup_uncertainties,
   inspect_record,
+  repeat_open_cleanups,
   stop_record,
   reconcile,
 } from './index.ts';
@@ -280,25 +294,23 @@ test('reused PIDs do not authorize signals and copied journals cannot certify cl
   expect(f.native.table.has(30)).toBe(true);
   // Linux used the number of the ended session again, and the new leader left a helper behind.
   // A repeated stop must not take that helper for an orphan of the agent. The cgroup names a real
-  // orphan. Without a cgroup, only the launcher's own first stop trusts the session.
+  // orphan. Without a cgroup, only a stop by the launcher itself trusts the session.
   const cgroups = new Cgroups();
   const linux = await setup({ cgroups });
   linux.native.owns_isolated_session_members = true;
   linux.native.on_signal = (pid) => linux.native.table.delete(pid);
   linux.native.table.set(31, { ...process_record(31, 'helper'), session: 20 });
   const contained = { cgroup: cgroups.identity, cgroup_joined: true };
-  const owner = process_record(process.pid, 'owner');
-  for (const evidence of [contained, { owner, killed: true }, { owner: process_record(10) }]) {
+  for (const evidence of [contained, { owner: process_record(10) }]) {
     await records.write(linux.path, { ...linux.record, ...evidence });
     const deadline = linux.runtime.clock() + 0.2;
-    const stopped = await stop_record(linux.path, { runtime: linux.runtime, deadline });
-    expect(stopped.complete).toBe(false);
+    await stop_record(linux.path, { runtime: linux.runtime, deadline });
     expect(linux.native.signals).toEqual([]);
   }
   cgroups.pids = [31];
-  await records.write(linux.path, { ...linux.record, ...contained, killed: true });
+  await records.write(linux.path, { ...linux.record, ...contained });
   expect((await stop_record(linux.path, { runtime: linux.runtime })).complete).toBe(true);
-  expect(linux.native.signals).toEqual([[31, 9]]);
+  expect(linux.native.signals).toEqual([[31, 15]]);
   await records.write(f.path, { ...f.record, host: 'another-machine' });
   expect((await inspect_record(f.path, { runtime: f.runtime })).complete).toBe(false);
   expect(f.native.signals).toEqual([]);
@@ -365,21 +377,84 @@ test('Linux cleanup escalates after transient TERM evidence failure and leaves s
   expect(f.native.signals).toEqual([[20, 15]]);
   await records.write(f.path, f.record);
   expect((await inspect_record(f.path, { runtime: f.runtime })).complete).toBe(false);
+
+  // Every check fails after SIGTERM. The kill still goes out, but a refused one never counts.
+  const contained = { ...f.record, cgroup: cgroups.identity, cgroup_joined: true };
+  snapshot.mockImplementation(async () => {
+    offset += 1;
+    throw new Error('inventory unavailable');
+  });
+  f.native.on_signal = undefined;
+  cgroups.populated = true;
+  kill.mockRejectedValueOnce(new Error('cgroup refused the kill'));
+  await records.write(f.path, contained);
+  expect(await stop_record(f.path, { runtime: f.runtime })).toMatchObject({
+    complete: false,
+    reason: expect.stringContaining('cgroup refused the kill'),
+  });
+  expect(await stop_record(f.path, { runtime: f.runtime })).toMatchObject({
+    complete: true,
+    remains: true,
+  });
+  expect(kill).toHaveBeenCalledTimes(3);
 });
 
-test('failed ownership observation retains prior evidence and never calls the native stopper', async () => {
-  const f = await setup();
+test('a failed first check still kills, and a hung process holds its scratch folder but no new Worker', async () => {
+  let offset = 0;
+  const cgroups = new Cgroups();
+  const clock = () => performance.now() / 1000 + offset;
+  const f = await setup({ cgroups, clock });
+  const home = join(f.root, 'home');
+  const processes = new ChildProcesses();
+  const scratch = () => WorkerScratch.create({ PLAN_TICKET_ID: 'ticket' }, { home, processes });
+  await mkdir(home);
+  const old = await scratch();
   const worker = await WorkerSupervisor.create(f.environment, f.root, f.worker);
-  await records.write(worker.path, f.record);
-  f.native.fail = true;
-  const native_stop = vi.fn(async () => {});
-  expect((await worker.stop(native_stop)).complete).toBe(false);
-  expect(native_stop).not.toHaveBeenCalled();
-  expect(await records.read(worker.path)).toMatchObject({
-    state: 'not_proven',
-    processes: f.record.processes,
-    observation_error: expect.stringContaining('inventory unavailable'),
+  const contained = { cgroup: cgroups.identity, cgroup_joined: true };
+  await records.write(worker.path, { ...f.record, ...contained, scratch: old.directory });
+  // The process stays in the kernel after its kill, and no check gives an answer.
+  const kill = vi.spyOn(cgroups, 'kill').mockResolvedValue();
+  const snapshot = vi.spyOn(f.native, 'snapshot').mockImplementation(async () => {
+    offset += 1;
+    throw new Error('inventory unavailable');
   });
+  const native_stop = vi.fn(async () => {});
+  expect(await worker.stop(native_stop)).toMatchObject({ complete: true, remains: true });
+  // A failed check gives no right to the driver's own stop.
+  expect(native_stop).not.toHaveBeenCalled();
+  expect(kill).toHaveBeenCalledOnce();
+  expect(await records.read(worker.path)).toMatchObject({ state: 'not_proven', killed: true });
+  snapshot.mockRestore();
+  f.native.table.set(20, process_record(20));
+
+  // Neither the stopped driver nor the next start touches the folder of the hung process.
+  await old.close();
+  const next = await scratch();
+  expect((await stat(old.directory)).isDirectory()).toBe(true);
+  expect(next.directory).not.toBe(old.directory);
+
+  // The restarted machine code reads the accepted kill from the record. The Ticket is free.
+  const restarted = new WorkerSupervisionRuntime({ primitives: f.native, cgroups, clock });
+  runtimes.push(restarted);
+  expect((await reconcile(f.root, { runtime: restarted })).complete).toBe(true);
+  expect(await cleanup_uncertainties(f.root, { runtime: restarted })).toEqual([]);
+  const second = { ...f.worker, runtime: restarted };
+  await WorkerSupervisor.create(f.environment, f.root, second);
+  expect(f.native.signals).toEqual([]);
+  expect(kill).toHaveBeenCalledOnce();
+
+  // Cleanup finds the end later. The next start then removes the old folder.
+  offset += 61;
+  expect(await repeat_open_cleanups(restarted)).toBe(false);
+  f.native.table.delete(20);
+  cgroups.populated = false;
+  offset += 61;
+  await repeat_open_cleanups(restarted);
+  expect((await records.read(worker.path)).state).toBe('complete');
+  await scratch();
+  await expect(stat(old.directory)).rejects.toThrow('ENOENT');
+  processes.seal();
+  await processes.settled();
 });
 
 test('native transport failure does not skip owned-process escalation and reconciliation isolates bad records', async () => {

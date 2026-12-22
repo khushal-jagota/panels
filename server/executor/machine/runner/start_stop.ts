@@ -4,7 +4,6 @@ import { start_session } from '../../../conversation/backends/session.ts';
 import { ticket_folder } from '../../../files/logic/ticket_folder.ts';
 import type { SessionNotice } from '../../../conversation/backends/contracts.ts';
 import type { WorkerSetupReport } from '../../wire.generated.ts';
-import { NATIVE_START_CLEANUP_FAILED } from '../../contracts.ts';
 import { same_reference } from '../../child_reference.ts';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname } from 'node:path';
@@ -14,6 +13,7 @@ import {
 } from '../../../conversation/backends/contracts.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { BACKEND_START_RETRY_DELAY_SECONDS } from './configuration.ts';
+import { UNSENT_KILL_REPEAT_SECONDS } from '../../../worker_supervision/config.ts';
 import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
@@ -56,8 +56,8 @@ interface Entry {
   child: MachineRunningChild | null;
   start: Promise<MachineRunningChild> | undefined;
   stop: Promise<void> | undefined;
-  /** Why the last stop of this process is not proved. Its owner starts no other agent until then. */
-  unproven?: string;
+  /** Why the last stop could not kill this process. Its owner starts no other agent until then. */
+  unkilled?: string;
   native_stop: Promise<void> | undefined;
 }
 export class MachineNativeChildren implements MachineNativeChildrenContract {
@@ -67,6 +67,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
   private readonly owner_start_locks = new Map<string, { lock: FifoLock; users: number }>();
   private readonly starts = new Set<Promise<MachineRunningChild>>();
   private closed = false;
+  private readonly closing = new AbortController();
   private cleanup: Promise<void> | undefined;
   private readonly logged_failures = new Set<unknown>();
   private readonly callback_failures = new Set<unknown>();
@@ -168,7 +169,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     )
       return Promise.reject(new BackendSpawnFailed('Ticket already has a retained source child'));
     const key = child_owner_start_key(owner);
-    if (this.unproven_entries().some((entry) => child_owner_start_key(entry.owner) === key))
+    if (this.unkilled_entries().some((entry) => child_owner_start_key(entry.owner) === key))
       return Promise.reject(
         new BackendSpawnFailed('Conversation already has retained agent process custody'),
       );
@@ -406,12 +407,9 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         entry.retiring = true;
         entry.preparation?.abort();
         try {
-          await this.stop_locked(entry);
+          await this.stop_until_killed(entry);
         } catch (cleanup) {
-          throw Object.assign(
-            new AggregateError([error, cleanup], 'Native start and cleanup failed.'),
-            { name: NATIVE_START_CLEANUP_FAILED },
-          );
+          throw new AggregateError([error, cleanup], 'Native start and cleanup failed.');
         }
       }
       if (this.entries.get(entry.reference.child_id) === entry)
@@ -462,13 +460,28 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     }
     const task = Promise.resolve().then(async () => {
       await entry.start?.catch(() => {});
-      await this.stop_locked(entry, invoking);
+      await this.stop_until_killed(entry, invoking);
     });
     entry.stop = task;
     void task.catch(() => {
       if (entry.stop === task) entry.stop = undefined;
     });
     return entry.stop;
+  }
+  /**
+   * The caller gets its answer when the system accepted the kill. Until then only this owner
+   * waits, and the stop repeats. The end of this machine code ends the wait.
+   */
+  private async stop_until_killed(entry: Entry, invoking?: () => void): Promise<void> {
+    for (let delay = UNSENT_KILL_REPEAT_SECONDS; ; delay = Math.min(delay * 2, 60)) {
+      try {
+        return await this.stop_locked(entry, invoking);
+      } catch (error) {
+        if (this.closed || error instanceof MachineChildAdmissionRefused) throw error;
+        await pause(delay * 1000, undefined, { signal: this.closing.signal }).catch(() => {});
+        if (this.closed) throw error;
+      }
+    }
   }
   private async stop_locked(entry: Entry, invoking?: () => void): Promise<void> {
     if (entry.stopped) {
@@ -503,55 +516,48 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
         invoking?.();
         return native.stop();
       })
+      .catch((error: unknown) => {
+        // A driver can still wait for the exit of a process that hangs after its kill.
+        if (!this.options.kill_accepted?.(entry.reference.child_id)) throw error;
+      })
       .then(() => {
         entry.stopped = true;
-        if (entry.unproven !== undefined)
-          console.warn(`Agent stop is now proved: conversation=${entry.reference.conversation_id}`);
+        if (entry.unkilled !== undefined)
+          console.warn(`Agent is stopped now: conversation=${entry.reference.conversation_id}`);
       });
     entry.native_stop = task;
     void task.catch((error) => {
-      if (!(error instanceof MachineChildAdmissionRefused)) this.note_unproven_stop(entry, error);
+      if (!(error instanceof MachineChildAdmissionRefused)) this.note_unkilled(entry, error);
       if (entry.native_stop === task) entry.native_stop = undefined;
     });
     return entry.native_stop;
   }
   /** Only this process's owner is blocked. Every other agent here continues. */
-  private note_unproven_stop(entry: Entry, error: unknown): void {
+  private note_unkilled(entry: Entry, error: unknown): void {
     const reason = failure_reason(error);
     // Repeated stops of one process give one log line and one report.
-    if (entry.unproven === undefined) {
+    if (entry.unkilled === undefined) {
       const { conversation_id } = entry.reference;
-      console.warn(`Agent stop is not proven: conversation=${conversation_id}`, error);
+      console.warn(`Agent could not be stopped yet: conversation=${conversation_id}`, error);
       const worker = entry.owner.kind === 'ticket';
       this.options.report_failure?.(
         worker ? 'worker_stop_failed' : 'command_failed',
         (worker ? '' : 'Stop agent: ') + reason,
       );
     }
-    entry.unproven = reason;
+    entry.unkilled = reason;
   }
-  private unproven_entries(): Entry[] {
+  private unkilled_entries(): Entry[] {
     return [...this.entries.values()].filter(
-      (entry) => entry.unproven !== undefined && !entry.stopped,
+      (entry) => entry.unkilled !== undefined && !entry.stopped,
     );
   }
-  unproven_stops(): readonly WorkerCleanupUncertainty[] {
-    return this.unproven_entries().map((entry) => ({
+  unkilled_children(): readonly WorkerCleanupUncertainty[] {
+    return this.unkilled_entries().map((entry) => ({
       ticket_id: child_ticket_id(entry.owner) ?? '',
       conversation_id: entry.reference.conversation_id,
-      reason: entry.unproven!,
+      reason: entry.unkilled!,
     }));
-  }
-  async repeat_unproven_stops(): Promise<boolean> {
-    const proved = await Promise.all(
-      this.unproven_entries().map((entry) =>
-        this.stop_process(entry).then(
-          () => true,
-          () => false,
-        ),
-      ),
-    );
-    return proved.includes(true);
   }
   retire(reference: ChildReference): void {
     const entry = this.entries.get(reference.child_id);
@@ -570,6 +576,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     if (notify && !this.faulted) {
       this.faulted = true;
       this.closed = true;
+      this.closing.abort();
       try {
         this.options.on_failure(error instanceof Error ? error : new Error(String(error)));
       } catch (callback) {
@@ -586,6 +593,7 @@ export class MachineNativeChildren implements MachineNativeChildrenContract {
     }
     const actual = this.actual;
     this.closed = true;
+    this.closing.abort();
     const entries = [...this.entries.values()];
     for (const entry of entries) {
       entry.retiring = true;

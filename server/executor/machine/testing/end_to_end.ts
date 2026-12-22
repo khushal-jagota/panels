@@ -120,10 +120,8 @@ const opened = (gate: Promise<void>, signal?: AbortSignal) =>
         }),
       ]);
 let final_event_on_stop = false;
-/** Conversations whose agent process ignores every stop. */
+/** Conversations whose agent process cannot get its kill. */
 let ignored_stops: string[] = [];
-/** Conversations whose agent process fails to start. */
-let failed_starts: string[] = [];
 const catalog_observed = { calls: 0, cancelled: 0 };
 const calls = {
   starts: 0,
@@ -280,8 +278,6 @@ const bindings: MachineHostBindings = {
             detach: unsupported,
             async start(resolved, start_options) {
               await record_scripted_worker(resolved);
-              if (failed_starts.includes(resolved.conversation_id))
-                throw new Error('The scripted start failed');
               if (held_start) {
                 calls.held_starts.push(resolved.conversation_id);
                 await held_start;
@@ -753,7 +749,6 @@ try {
       } else if (command.operation === 'claude_hold_cleanup') claude_cleanup!.hold_cleanup();
       else if (command.operation === 'claude_release_cleanup') claude_cleanup!.release_cleanup();
       else if (command.operation === 'emit') await emit(command.kind, command.native_id, command);
-      else if (command.operation === 'repeat_stops') await service.runner.repeat_unproven_stops();
       else if (command.operation === 'lease') service.lease.wake();
       else if (command.operation === 'configure') {
         if ('expected_input' in command) expected_input = command.expected_input;
@@ -762,7 +757,6 @@ try {
         if ('catalog_model' in command) catalog_model = command.catalog_model;
         if ('catalog_models' in command) catalog_models = command.catalog_models;
         if ('catalog_complete' in command) catalog_complete = command.catalog_complete;
-        if ('failed_starts' in command) failed_starts = command.failed_starts;
         if ('ignored_stops' in command) ignored_stops = command.ignored_stops;
         if ('final_event_on_stop' in command) final_event_on_stop = command.final_event_on_stop;
         if ('hold_start' in command) {

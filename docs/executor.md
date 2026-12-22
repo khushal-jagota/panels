@@ -135,9 +135,11 @@ An executor restart preserves its journal and outbox. The home separates command
 
 Each executor uses the shared Worker supervisor. It records exact process ownership and retains cleanup fences when termination remains unknown. Each machine stops only its own processes. On Mac, the supervisor can still check and stop its launchd jobs after the executor stops new work.
 
-If machine code cannot prove that an agent process stopped, it blocks only the owner of that process: one Ticket, The Boss, one Manager or one other conversation. That owner gets no second agent, and every other agent continues. Machine code repeats the stop once a minute until it has the proof, also for a process that an earlier machine process left behind. A process number alone never gives the right to stop anything. The record names the machine, its start, and the exact birth time of the process or its launchd job. After a restart of the machine itself, the old process is gone, and the record closes without a signal.
+A stop ends with a kill of everything that the agent started: the cgroup on Linux, the launchd job on Mac. The kill goes out even when a check of the processes fails. Once the system accepts it, the stop is done and the owner can start a new agent. A killed process runs no more code of its own, but it can hang in the kernel. Machine code saves the accepted kill and looks once a minute until the process is gone, also after a restart. Until then the old scratch folder stays. A Git lock file that the old agent left also stays. The new agent sees Git's own message about it.
 
-Settings → Machines shows the blocked owner and the reason. When the machine no longer reports the process, the home asks for the stop again and gets the proof. The block ends, and waiting messages continue. Machine code still ends all its work when something that all agents share fails: its saved queue, file worker, skill publisher, model list store, or one of its connection loops.
+If the kill cannot be sent, only the owner waits: one Ticket, The Boss, one Manager or one other conversation. Machine code tries again after 5 seconds, then less often, up to once a minute. Settings → Machines shows that owner and the reason. Every other agent continues. A process number alone never gives the right to stop anything. The record names the machine, its start, and the exact birth time of the process, its cgroup or its launchd job.
+
+Machine code still ends all its work when something that all agents share fails: its saved queue, file worker, skill publisher, model list store, or one of its connection loops.
 
 ## Moving the server
 

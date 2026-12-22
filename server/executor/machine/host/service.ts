@@ -42,7 +42,7 @@ import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import { MachineRunner } from '../runner/index.ts';
-import { MachineUnprovenStops } from '../runner/unproven_stops.ts';
+import { MachineCleanupLoop } from '../runner/cleanup_loop.ts';
 import { MachineMailbox } from '../mailbox/index.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import { MachineHttpClient } from '../transport/http.ts';
@@ -96,7 +96,7 @@ export class MachineHostService {
   readonly transfer: MachineFileTransport;
   readonly presence: MachinePresence;
   readonly runner: MachineRunner;
-  readonly unproven_stops: MachineUnprovenStops;
+  readonly cleanup_loop: MachineCleanupLoop;
   readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
@@ -245,7 +245,7 @@ export class MachineHostService {
         on_failure,
       },
     });
-    this.unproven_stops = new MachineUnprovenStops(this.runner);
+    this.cleanup_loop = new MachineCleanupLoop(this.runner);
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
       report_failure: this.reports.report,
@@ -525,7 +525,7 @@ export class MachineHostService {
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
-        this.unproven_stops.start();
+        this.cleanup_loop.start();
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();
@@ -593,7 +593,7 @@ export class MachineHostService {
         this.manager_file_sync,
         this.live,
         this.catalog,
-        this.unproven_stops,
+        this.cleanup_loop,
         this.runner,
         this.client,
       ])

@@ -46,12 +46,16 @@ export interface WorkerJobIdentity {
 export interface WorkerJobPrimitives {
   identity(root: string, token: string): WorkerJobIdentity;
   status(job: WorkerJobIdentity, deadline: number): Promise<'absent' | 'loaded' | 'running'>;
-  stop(job: WorkerJobIdentity, deadline: number): Promise<void>;
+  /** `accepted`: launchd took the removal, and its own kill is due, but the job is still listed. */
+  stop(job: WorkerJobIdentity, deadline: number): Promise<'absent' | 'accepted'>;
   /** Best effort only, after the caller proves that the job is absent. */
   sweep(job: WorkerJobIdentity, deadline: number): Promise<void>;
 }
 export interface CleanupResult {
+  /** The processes ended, or the system accepted their kill. */
   readonly complete: boolean;
+  /** Set after an accepted kill whose end is not proved yet. Cleanup continues later. */
+  readonly remains?: boolean;
   readonly reason: string;
   readonly scope: string;
 }
@@ -114,8 +118,13 @@ export interface WorkerProcessRecord {
   cgroup?: CgroupIdentity;
   cgroup_joined?: boolean;
   cgroup_error?: string;
-  /** A stop already sent SIGKILL to every owned process. A repeated stop starts there. */
+  /**
+   * The system accepted the kill of the whole cgroup or launchd job. The agent runs no more code
+   * of its own, so its owner can start another one. A process can still hang in the kernel.
+   */
   killed?: boolean;
+  /** The Worker scratch folder of this launch. It stays while a killed process remains. */
+  scratch?: string;
   observation_error?: string;
   unattributed_session_members?: WorkerProcess[];
   launchd?: WorkerJobIdentity;

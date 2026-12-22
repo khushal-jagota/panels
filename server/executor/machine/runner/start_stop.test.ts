@@ -47,6 +47,12 @@ vi.mock('node:timers/promises', async (original) => ({
   setTimeout: vi.fn(async () => undefined),
 }));
 
+// A repeat of a stop that could not send its kill comes after 20 ms here, not 5 s.
+vi.mock('../../../worker_supervision/config.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../worker_supervision/config.ts')>()),
+  UNSENT_KILL_REPEAT_SECONDS: 0.02,
+}));
+
 test('initialization retries wait for exact cleanup, stay bounded and protect the process from updates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-start-retry-'));
   const reference = {
@@ -223,7 +229,7 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
 // Gap: on 22 Nov a scratch folder that another process kept writing failed a Worker stop, and
 // the runner faulted and stopped every Mac Worker. Reuse the synthetic native options; the
 // fixture backend stops through a real WorkerScratch whose folder cannot be deleted.
-test('a stop that is not proved blocks only its own Ticket or Manager until a repeat proves it', async () => {
+test('a kill that could not be sent holds only its own Ticket or Manager, and a sent one holds nobody', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-busy-scratch-'));
   const processes = new ChildProcesses();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -242,7 +248,9 @@ test('a stop that is not proved blocks only its own Ticket or Manager until a re
   };
   try {
     const report_failure = vi.fn();
-    const ignoring = new Set<string>();
+    const ignoring = new Set<string>(),
+      accepted = new Set<string>();
+    let tries = 0;
     const owner = new MachineNativeChildren({
       report_failure,
       ...native_fixture_options({
@@ -262,6 +270,7 @@ test('a stop that is not proved blocks only its own Ticket or Manager until a re
           answer_user_input: unexpected,
           async start() {},
           async stop() {
+            tries++;
             if (ignoring.has(resolved.conversation_id)) throw new Error('EPERM');
             await scratch.close();
           },
@@ -269,6 +278,7 @@ test('a stop that is not proved blocks only its own Ticket or Manager until a re
       }),
       event_sink: () => ({ async report() {} }),
       async report_worker_setup() {},
+      kill_accepted: (child_id) => accepted.has(child_id),
     });
     const start = (
       child = 'child',
@@ -311,14 +321,17 @@ test('a stop that is not proved blocks only its own Ticket or Manager until a re
     await start('manager', manager);
     await start('sibling', [['PLAN_TICKET_ID', 't_sibling']]);
     ignoring.add('child').add('manager');
-    for (let attempt = 0; attempt < 2; attempt++)
-      for (const id of ignoring)
-        await expect(owner.stop_child(child(id), () => {})).rejects.toThrow('EPERM');
-    // The machine code stays open, and each blocked owner is named once.
+    let answered = 0;
+    const stops = ['child', 'manager'].map((id) =>
+      owner.stop_child(child(id), () => {}).then(() => answered++),
+    );
+    // The first answer waits for a sent kill. The machine code stays open meanwhile.
+    await vi.waitFor(() => expect(tries).toBeGreaterThanOrEqual(6));
+    expect(answered).toBe(0);
     expect(failures).toEqual([]);
     expect(owner.admission_stopped).toBe(false);
     expect(owner.healthy_sources()).toEqual([child('sibling')]);
-    expect(owner.unproven_stops()).toEqual([
+    expect(owner.unkilled_children()).toEqual([
       { ticket_id: 't_one', conversation_id: 'child', reason: 'Permission denied' },
       { ticket_id: '', conversation_id: 'manager', reason: 'Permission denied' },
     ]);
@@ -326,19 +339,16 @@ test('a stop that is not proved blocks only its own Ticket or Manager until a re
       ['worker_stop_failed', 'Permission denied'],
       ['command_failed', 'Stop agent: Permission denied'],
     ]);
-    // Neither owner gets a second agent. Another Ticket does.
+    // Only these two owners wait. Another Ticket starts as usual.
     await expect(start('child-2')).rejects.toThrow('already has a retained source child');
     await expect(start('manager-2', manager)).rejects.toThrow('already has retained agent process');
     await start('other', [['PLAN_TICKET_ID', 't_other']]);
-    expect(await owner.repeat_unproven_stops()).toBe(false);
-    expect(owner.unproven_stops()).toHaveLength(2);
-    ignoring.clear();
-    expect(await owner.repeat_unproven_stops()).toBe(true);
-    expect(owner.unproven_stops()).toEqual([]);
-    for (const id of ['child', 'manager']) {
-      await owner.stop_child(child(id), () => {});
-      owner.retire(child(id));
-    }
+    // One driver can stop its process now. The other still waits for the exit of a killed one.
+    accepted.add('manager');
+    ignoring.delete('child');
+    await Promise.all(stops);
+    expect(owner.unkilled_children()).toEqual([]);
+    for (const id of ['child', 'manager']) owner.retire(child(id));
     await start('child-2');
     await start('manager-2', manager);
     await owner.stop({ deadline: performance.now() / 1000 + 2 });

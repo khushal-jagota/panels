@@ -82,6 +82,8 @@ export interface MachineNativeChildrenOptions {
     refresh(ticket_id: string): Promise<void>;
     uncertain(ticket_id: string): boolean;
   };
+  /** True once the system accepted the kill of this child's processes. */
+  readonly kill_accepted?: (child_id: string) => boolean;
   readonly on_failure: (error: Error) => void;
 }
 export interface MachineNativeChildrenContract {
@@ -104,10 +106,8 @@ export interface MachineNativeChildrenContract {
   stop_child(reference: ChildReference, invoking: () => void): Promise<void>;
   /** Maintenance stops before command locks. Failure propagates without sealing this owner. */
   stop_native(reference: ChildReference): Promise<void>;
-  /** One row for each process whose stop is not proved. A non-Ticket owner has an empty Ticket. */
-  unproven_stops(): readonly WorkerCleanupUncertainty[];
-  /** Stops each of those processes again. True when at least one stop is now proved. */
-  repeat_unproven_stops(): Promise<boolean>;
+  /** One row for each process that could not get its kill yet. A non-Ticket owner has an empty Ticket. */
+  unkilled_children(): readonly WorkerCleanupUncertainty[];
   /** Called only after the runner's required source work and stop proof settle. */
   retire(reference: ChildReference): void;
   stop(options: StopOptions): Promise<void>;

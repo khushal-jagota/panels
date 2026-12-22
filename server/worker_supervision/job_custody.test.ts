@@ -82,6 +82,7 @@ class Jobs implements WorkerJobPrimitives {
     this.stopped++;
     if (this.fail_stop) throw new Error('launchd denied job removal');
     this.state = 'absent';
+    return 'absent' as const;
   }
 }
 function runtime(jobs: Jobs) {

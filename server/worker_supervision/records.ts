@@ -7,7 +7,7 @@ import {
 } from '../core/http/numeric_json.ts';
 /** Private journals survive child exit, parent restart, and disposable scratch removal. */
 import { constants } from 'node:fs';
-import { lstat, open, readFile, rename, unlink } from 'node:fs/promises';
+import { lstat, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -108,6 +108,7 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
     'observation_error',
     'launchd_socket_directory',
     'launch_failed_step',
+    'scratch',
   ])
     if (record[key] !== undefined && typeof record[key] !== 'string')
       throw new Error(`Invalid Worker record ${key}`);
@@ -140,6 +141,26 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
   } as WorkerProcessRecord;
 }
 
+/** A scratch folder names the record of a killed process that can still hold its files. */
+const HOLDER = '.held-by-record';
+export async function hold_scratch(path: string, record: WorkerProcessRecord): Promise<void> {
+  if (!record.scratch) return;
+  await writeFile(join(record.scratch, HOLDER), path, { mode: 0o600 }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    },
+  );
+}
+export async function scratch_is_held(directory: string): Promise<boolean> {
+  try {
+    const record = await read(await readFile(join(directory, HOLDER), 'utf8'));
+    return record.state !== 'complete';
+  } catch (error) {
+    // No note, or a record that cleanup already removed.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
 export async function write(path: string, record: WorkerProcessRecord): Promise<void> {
   const temporary = join(dirname(path), `.${basename(path)}.${randomUUID().replaceAll('-', '')}`);
   let created = false;

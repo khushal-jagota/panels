@@ -470,103 +470,44 @@ test.each(['socket', 'https'] as const)(
             }),
           ]),
         );
-        // One agent ignores its stop. The machine keeps its other agents, the home shows which
-        // Ticket is blocked, and the proof clears it with no further action.
+        // The kill of one agent cannot be sent. Only its Ticket waits, the home shows it, and the
+        // same stop gets its answer when the kill goes out, also after a restart of the home.
         const blocked = await server.create_turn('codex');
         const working = await server.create_turn('codex');
-        await command('configure', { ignored_stops: [blocked.conversation_id] });
-        await expect(server.core.kill(blocked.conversation_id)).rejects.toThrow('not proven ended');
-        const uncertainties = () => server!.endpoint.health_payload().cleanup_uncertainties;
-        await command('lease');
+        const listed = () => server!.endpoint.health_payload().cleanup_uncertainties;
+        const held = () => server!.endpoint.runs.owns_conversation(blocked.conversation_id);
         const row = {
           ticket_id: blocked.ticket_id,
           conversation_id: blocked.conversation_id,
           reason: 'Worker stop deadline expired',
         };
-        await until(
-          async () => uncertainties(),
-          (rows) => isDeepStrictEqual(rows, [row]),
-        );
-        const is_open = () =>
-          server!.endpoint.runs.owns_conversation(blocked.conversation_id) &&
-          server!.core.conversation_state(blocked.conversation_id)!.child_is_quarantined;
-        // The block also survives a restart of the home, whose shutdown stays clean.
+        const lists = (rows: unknown[]) =>
+          until(
+            async () => {
+              await command('lease');
+              return listed();
+            },
+            (value) => isDeepStrictEqual(value, rows),
+          );
+        await command('configure', { ignored_stops: [blocked.conversation_id] });
+        const killing = server.core.kill(blocked.conversation_id);
+        void killing.catch(() => {});
+        await lists([row]);
         await server.stop();
         server = await start_native_server(credential);
         target = server.address;
         await server.wait_for_presence();
-        await command('repeat_stops');
         const during = await command('state');
-        expect(is_open()).toBe(true);
+        expect(held()).toBe(true);
         expect(during.identity).toEqual(before.identity);
         expect(during.admission_stopped).toBe(false);
         expect(server.core.runtime_turn(working.conversation_id)).toBeTruthy();
-        // While the machine repeats the stop, the sweep of the home sends none.
-        const stops = () =>
-          server!.context.database.read(
-            (sql) =>
-              sql.get<{ count: number }>(
-                "SELECT COUNT(*) AS count FROM executor_commands WHERE operation='stop' AND conversation_id=?",
-                [blocked.conversation_id],
-              )!.count,
-          );
-        await server.core.sweep_idle_children();
-        expect(stops()).toBe(1);
-        // This home missed the end of the report. Its next sweep still gets the proof.
-        const noticed = server.endpoint.presence.cleanup_proved;
-        server.endpoint.presence.cleanup_proved = null;
         await command('configure', { ignored_stops: [] });
-        await command('repeat_stops');
-        await command('lease');
+        await lists([]);
         await until(
-          async () => uncertainties(),
-          (rows) => isDeepStrictEqual(rows, []),
+          async () => held(),
+          (value) => !value,
         );
-        expect(is_open()).toBe(true);
-        await server.core.sweep_idle_children();
-        await until(
-          async () => is_open(),
-          (open) => !open,
-        );
-        expect(
-          await server.core.send(blocked.conversation_id, text_message_content('Again'), {
-            sender_label: 'owner',
-          }),
-        ).toBeInstanceOf(PromptDeliveryStarted);
-        // Usually the end of the report itself clears the block.
-        server.endpoint.presence.cleanup_proved = noticed;
-        await command('configure', { ignored_stops: [blocked.conversation_id] });
-        await expect(server.core.kill(blocked.conversation_id)).rejects.toThrow('not proven ended');
-        await command('lease');
-        await until(
-          async () => uncertainties(),
-          (rows) => isDeepStrictEqual(rows, [row]),
-        );
-        await command('configure', { ignored_stops: [] });
-        await command('repeat_stops');
-        await command('lease');
-        await until(
-          async () => is_open(),
-          (open) => !open,
-        );
-        // A start that fails and leaves its own process is held and cleared in the same way.
-        const both = [blocked.conversation_id];
-        await command('configure', { failed_starts: both, ignored_stops: both });
-        await server.core.send(blocked.conversation_id, text_message_content('No start'), {
-          sender_label: 'owner',
-        });
-        await until(async () => {
-          await command('lease');
-          return is_open() && isDeepStrictEqual(uncertainties(), [row]);
-        }, Boolean);
-        await command('configure', { failed_starts: [], ignored_stops: [] });
-        await command('repeat_stops');
-        await command('lease');
-        await until(
-          async () => is_open(),
-          (open) => !open,
-        );
-        expect(uncertainties()).toEqual([]);
         expect(
           await server.core.send(blocked.conversation_id, text_message_content('Again'), {
             sender_label: 'owner',
