@@ -307,11 +307,7 @@ test('the live list orders by need, pages after need filtering, and counts what 
           created_at: 1,
         }),
       );
-      set(
-        'ready_old',
-        'field_values',
-        JSON.stringify({ brief: 'Larch', what_changes: 'Ash', old_stage: 'Firethorn' }),
-      );
+      set('ready_old', 'field_values', JSON.stringify({ brief: 'Larch', what_changes: 'Ash' }));
       set('ready_new', 'title', 'Zinnia bed');
       tx.run(
         "UPDATE navigation_records SET value=json_set(value,'$.title','Zinnia bed') WHERE id=?",
@@ -332,42 +328,30 @@ test('the live list orders by need, pages after need filtering, and counts what 
     const stored = f.database.read((sql) =>
       sql.all<Stored>('SELECT * FROM tickets WHERE integrity_error_reason IS NULL'),
     );
-    const text = (row: Stored, undeclared: boolean) =>
-      [
-        row.title,
-        row.recap,
-        ...Object.entries(JSON.parse(row.field_values))
-          .filter(([field]) => undeclared || field !== 'old_stage')
-          .map(([, value]) => value),
-        JSON.parse(row.pending_proposal ?? '{"body":""}').body,
-      ].join('\n');
+    const texts = new Map(
+      stored.map((row) => [
+        row.id,
+        [
+          row.title,
+          row.recap,
+          ...Object.values(JSON.parse(row.field_values)),
+          JSON.parse(row.pending_proposal ?? '{"body":""}').body,
+        ].join('\n'),
+      ]),
+    );
+    const all: Placed[] = (await read('all')).tickets;
     const stale = 'false,done,false,false';
+    const searches = ['FÄHRE "Nine" 40% \\', 'zinnia', 'innia\nPlan', 'agreed brief', 'integrity'];
     // The index cannot answer a search that is short or that holds a line break.
-    const searches = [
-      'FÄHRE "Nine" 40% \\',
-      'zinnia',
-      'innia\nPlan',
-      'agreed brief',
-      'integrity',
-      'firethorn',
-    ];
-    for (const search of [...searches, '"brief"', stale, 'ag', 'Z', 'larch\nash'])
-      for (const list of ['&scope=all', '&include_terminal=true']) {
-        // Older callers do not search the text of a stage that the workflow no longer declares.
-        const texts = new Map(stored.map((row) => [row.id, text(row, list === '&scope=all')]));
-        const query = `/tickets?detail=summary&limit=100${list}`;
-        const all: Placed[] = (await f.get(query)).tickets;
-        const found: Placed[] = (await f.get(`${query}&search=${encodeURIComponent(search)}`))
-          .tickets;
-        expect(found, search).toEqual(
-          all.filter((row) =>
-            (texts.get(row.id) ?? JSON.stringify(row)).toLowerCase().includes(search.toLowerCase()),
-          ),
-        );
-        expect(found.length > 0, search + list).toBe(
-          !['"brief"', stale, ...(list === '&scope=all' ? [] : ['firethorn'])].includes(search),
-        );
-      }
+    for (const search of [...searches, '"brief"', stale, 'ag', 'Z', 'larch\nash']) {
+      const found: Placed[] = (await read(`all&search=${encodeURIComponent(search)}`)).tickets;
+      expect(found, search).toEqual(
+        all.filter((row) =>
+          (texts.get(row.id) ?? JSON.stringify(row)).toLowerCase().includes(search.toLowerCase()),
+        ),
+      );
+      expect(found.length > 0, search).toBe(!['"brief"', stale].includes(search));
+    }
   } finally {
     await f.app.close();
   }
@@ -399,6 +383,16 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
     const done = await f.get(`${base}&include_terminal=true&stage=done&${holder}`);
     expect(f.names(done)).toEqual(['both:done', 'done:done']);
     expect(done.tickets.map((row: { activity_at: number }) => row.activity_at)).toEqual([550, 500]);
+    // Older callers do not search the text of a stage that the workflow no longer declares.
+    f.database.write((tx) =>
+      tx.run('UPDATE tickets SET field_values=? WHERE id=?', [
+        JSON.stringify({ brief: 'Larch', old_stage: 'Firethorn' }),
+        f.ids.ready_old!,
+      ]),
+    );
+    const searched = async (text: string) => f.names(await f.get(`${base}&search=${text}`));
+    expect(await searched('larc')).toEqual(['ready_old:ready']);
+    expect(await searched('firethorn')).toEqual([]);
     // An older panels CLI sends these.
     expect(f.names(await f.get(`${base}&active=true`))).toEqual([
       'approve:owner_approval',
