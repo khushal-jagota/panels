@@ -6,7 +6,7 @@ Pinned revision: `75e4ceb96489a2fe92c710c79dbea59778cccfd1`.
 
 The full MIT copyright and permission notice is retained in [third_party/t3code/LICENSE](third_party/t3code/LICENSE).
 
-The module map, substitution records, literal-copy hashes, and test correspondence are under `orchestration/tickets/t_qtqjcup2/`.
+The module map, substitution records, literal-copy hashes, and test correspondence are in the Git history: `git show 9a4791216:orchestration/tickets/t_qtqjcup2/`.
 
 ```text
 MIT License
