@@ -32,8 +32,8 @@
   $effect(() => { subject; return () => finish(false); });
 </script>
 
-<!-- Until the dialog is closed, no key reaches the page under it: Escape must not close the conversation,
-     and a number must not choose an answer. The dialog's own buttons and Escape still work. -->
+<!-- Until the dialog is closed, Escape must not close the conversation under it, and a number must not
+     choose an answer. The dialog's own buttons and Escape still work. -->
 <svelte:window onkeydowncapture={(event) => { if (dialog?.open) event.stopPropagation(); }} />
 
 <dialog bind:this={dialog} aria-labelledby={heading} aria-describedby={`${heading}-detail`} data-decline-confirm
