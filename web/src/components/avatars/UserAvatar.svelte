@@ -5,7 +5,7 @@
   import { paintUser } from "../../lib/avatars/user";
 
   let { size }: {
-    /** The displayed size in CSS pixels. */
+    /** The displayed size in CSS pixels, 20 to 28. */
     size: number;
   } = $props();
 

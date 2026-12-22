@@ -175,8 +175,9 @@ character lives in the frame (the seams, the dark ground between the panels) and
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
 - **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
   in dark mode, warm gray in light mode. It has no colour family, and the Manager editor does not offer it. It shows only
-  where someone reads or picks a Reviewer: 20 px on the Reviewer key and in the lists, 24 px in Move review. The role
-  always stands beside the face, for the User as for a Manager and The Boss. Everywhere else the User is text.
+  where someone can change or choose a Reviewer: 20 px on the Reviewer key of an unfinished stage, in its list and in the
+  choices of Approve, and 24 px in Move review. The role always stands beside the face, for the User as for a Manager and
+  The Boss. Everywhere else the User is text, also as the Reviewer of a completed stage.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
