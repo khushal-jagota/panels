@@ -549,6 +549,23 @@ test.each(['socket', 'https'] as const)(
           async () => is_open(),
           (open) => !open,
         );
+        // A start that fails and leaves its own process is held and cleared in the same way.
+        const both = [blocked.conversation_id];
+        await command('configure', { failed_starts: both, ignored_stops: both });
+        await server.core.send(blocked.conversation_id, text_message_content('No start'), {
+          sender_label: 'owner',
+        });
+        await until(async () => {
+          await command('lease');
+          return is_open() && isDeepStrictEqual(uncertainties(), [row]);
+        }, Boolean);
+        await command('configure', { failed_starts: [], ignored_stops: [] });
+        await command('repeat_stops');
+        await command('lease');
+        await until(
+          async () => is_open(),
+          (open) => !open,
+        );
         expect(uncertainties()).toEqual([]);
         expect(
           await server.core.send(blocked.conversation_id, text_message_content('Again'), {
