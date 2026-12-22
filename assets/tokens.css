@@ -52,19 +52,20 @@
 }
 
 :root {
+  /* The office behind the setup steps. Its words stand on the wall of the picture. */
+  --office-layer: 60;
+  --office-wall: #08090d;
+  --office-strong: #ececec;
+  --office-secondary: #a7a7a7;
+  --office-tertiary: #8c8c8c;
+  --office-card-secondary: #a7a7a7;
+  --office-error: #c97c77;
+  --office-dark: rgb(5 6 10 / 64%);
   --setup-column-width: 560px;
-  --setup-bar-height: 76px;
   --setup-top-max: 72px;
   --setup-button-min-width: 96px;
-  --setup-icon-size: var(--desktop-icon-size);
-  --setup-icon-radius: var(--desktop-icon-radius);
-  --setup-icon-shadow: var(--desktop-icon-ring), var(--desktop-icon-shadow);
   --setup-tile-height: 156px;
-  --setup-glyph-size: 28px;
   --setup-tick-size: 18px;
-  --setup-tick-glyph-size: 11px;
-  --setup-problem-height: 20px;
-  --setup-field-focus-width: 1.5px;
   --setup-command-pad: 84px;
   --setup-copy-inset: 6px;
   --setup-guide-height: 340px;
@@ -1210,6 +1211,13 @@
   --page-swipe-shade: rgb(var(--lift-rgb) / 12%);
   --page-swipe-shadow: 0 0 0 1px rgb(var(--lift-rgb) / 10%), 0 0 32px rgb(var(--lift-rgb) / 16%);
   --setup-inset-shadow: inset 0 1px 3px rgb(var(--lift-rgb) / 14%);
+  --office-wall: #cca38a;
+  --office-strong: #201a13;
+  --office-secondary: #45331f;
+  --office-tertiary: #4a3826;
+  --office-card-secondary: #61584d;
+  --office-error: #6b170c;
+  --office-dark: rgb(34 22 14 / 60%);
   --desktop-icon-ring: inset 0 0 0 1px rgb(var(--lift-rgb) / 8%);
   --desktop-icon-shadow: 0 8px 24px rgb(var(--lift-rgb) / 14%);
 

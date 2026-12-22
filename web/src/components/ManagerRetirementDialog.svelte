@@ -13,6 +13,7 @@
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
   import { leaveDeletedManager, leaveDeletedTicket } from "../lib/settings/returnPlace";
+  import { managerDeleteWarning } from "../lib/settings/statusText";
   import { openDialog, closeDialog, POP_AWAY } from "../lib/motion/presence";
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
   import Button from "./Button.svelte";
@@ -96,7 +97,7 @@
     const path = `/api/managers/${encodeURIComponent(managerId)}`;
     const options = { transport: "http" as const };
     message = null;
-    pending = action === "archive" ? "Stopping Manager…" : removesTickets ? (facts.open ? "Stopping and deleting Workers…" : "Deleting Workers…") : "Deleting Manager…";
+    pending = action === "archive" ? "Stopping Manager…" : removesTickets ? (facts.open ? (total === 1 ? "Stopping and deleting Worker…" : "Stopping and deleting Workers…") : (total === 1 ? "Deleting Worker…" : "Deleting Workers…")) : "Deleting Manager…";
     try {
       if (action === "archive") {
         await mutateJson(path + "/archive", { ...options, method: "POST", body: { tickets_to: holder } });
@@ -154,7 +155,7 @@
             <div class="choice">
               <label><input type="radio" name={heading + "-fate"} value="delete" bind:group={fate} disabled={pending !== null} />Delete {total === 1 ? "it" : "them"} too</label>
             </div>
-            {#if removesTickets}<p class="warning nested">{facts.open ? "This stops and deletes the Workers." : "This deletes the Workers."} Their files and any unpushed work are gone for good.</p>{/if}
+            {#if removesTickets}<p class="warning nested">{managerDeleteWarning(facts.open, facts.done)}</p>{/if}
             {#if removesTickets && blockedNames}<p class="warning">This removes a block on {blockedNames}. Work can start if all other checks pass.</p>{/if}
           {/if}
         {/if}

@@ -608,7 +608,12 @@ export class MachineServerMove {
       if (location.server_id !== instruction.server_id || location.state !== 'active')
         throw new ServerMoveFailure('The new server answers for another server.');
       if (location.move_number === instruction.move_number) {
-        const reply = await held.commit(instruction.move_id, old_command, record.left_out);
+        const reply = await held.commit(
+          instruction.move_id,
+          old_command,
+          record.left_out,
+          instruction.local_settings ?? [],
+        );
         if (reply.server_id !== instruction.server_id || reply.move_number !== next)
           throw new ServerMoveFailure('The new server did not take the next move number.');
       } else if (location.move_number !== next)

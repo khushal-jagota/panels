@@ -24,7 +24,7 @@ function repositories_text(shared_workspace_folder: string): string {
 }
 function home_folder_text(shared_workspace_folder: string): string {
   return (
-    " Your start folder is your own. Use it to keep things for yourself: notes, scratch files, and rules you want to remember. Don't copy what is already recorded in Tickets or elsewhere in Panels." +
+    " Your start folder is your own. Use it to keep things for yourself: notes, scratch files, and rules you want to remember. Don't copy what is already recorded in Tickets or elsewhere in Regular Staff." +
     repositories_text(shared_workspace_folder)
   );
 }

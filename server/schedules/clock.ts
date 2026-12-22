@@ -68,7 +68,7 @@ export function run_due(tx: TransactionSql, id: string, now: number) {
         tx,
         id,
         actor,
-        `“${name}” failed on ${when(latest, timing.zone, 'year')} ${timing.zone}. Panels could not ${action}. ${reason} ${upcoming}`,
+        `“${name}” failed on ${when(latest, timing.zone, 'year')} ${timing.zone}. Regular Staff could not ${action}. ${reason} ${upcoming}`,
         now,
         'schedule_failure',
       );

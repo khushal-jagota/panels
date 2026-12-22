@@ -13,7 +13,6 @@ const reads = new Set([
   '/api/health',
   '/api/server-link',
   '/api/navigation/view/snapshot',
-  '/api/navigation/view/content',
   '/api/resource-versions',
   '/api/resource-body',
   '/api/review',

@@ -7,13 +7,17 @@ import type {
   LegacyTicketListFilters,
   Ticket,
   TicketListFilters,
+  TicketFieldApproval,
   TicketNeed,
 } from './contracts.ts';
-import { settled_ticket_group } from './logic/status_presentation.ts';
+import { approvalLabel, settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_decision } from './data/step_attempts.ts';
 import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { stage_line } from './logic/rules/stage_changes.ts';
+import { stage_owner_label } from '../worker_types/guidance.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
@@ -73,6 +77,11 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
       .map((r) => ({ ticket_id: r.ticket_id, title: r.title, stage: r.stage, href: r.href })),
   };
 }
+function approval_label(approval: TicketFieldApproval): string {
+  return approval.principal?.kind === 'manager'
+    ? approval.display_label
+    : approvalLabel(approval, false);
+}
 export function ticket_json(ticket: Ticket, _now = 0): Json {
   const workflow = workflow_manifest(
     ticket.workflow,
@@ -114,7 +123,12 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
       : {}),
     conversation_id: ticket.conversation_id,
     field_values: { ...ticket.field_values },
-    field_approvals: ticket.field_approvals,
+    field_approvals: Object.fromEntries(
+      Object.entries(ticket.field_approvals).map(([field, approval]) => [
+        field,
+        { ...approval, display_label: approval_label(approval) },
+      ]),
+    ),
     pending_proposal:
       ticket.pending_proposal === null
         ? null
@@ -123,19 +137,64 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     updated_at: ticket.updated_at,
   };
 }
+function reviewer_name(p: Principal | null | undefined, ticket: Ticket): string {
+  if (!p) return 'None';
+  return p.kind === 'chief'
+    ? 'The Boss'
+    : p.kind === 'manager'
+      ? `Manager ${ticket.manager_title}`
+      : 'User';
+}
+/** What an edit did to the stages ahead, for the agent that made it. */
+export function stage_change_receipt(before: Ticket, after: Ticket): string {
+  const had = new Map(before.workflow.stages.map((s) => [s.id, s]));
+  const has = new Set(after.workflow.stages.map((s) => s.id));
+  const reviewer = (id: string) => reviewer_name(after.stage_reviewers[id], after);
+  let reviews_moved = false;
+  const lines = [
+    `Before: ${stage_line(before.workflow, before.stage)}`,
+    `After: ${stage_line(after.workflow, after.stage)}`,
+  ];
+  for (const s of after.workflow.stages) {
+    const old = had.get(s.id);
+    if (!old || !isDeepStrictEqual(old, s))
+      lines.push(
+        `${old ? 'Changed' : 'Added'}: ${s.label} (${s.id}). ${stage_owner_label(s.ownership_mode)}. Reviewer: ${reviewer(s.id)}.`,
+      );
+    else if (!isDeepStrictEqual(before.stage_reviewers[s.id], after.stage_reviewers[s.id])) {
+      reviews_moved = true;
+      lines.push(
+        `Reviewer of ${s.label}: ${reviewer(s.id)}. Before: ${reviewer_name(before.stage_reviewers[s.id], before)}.`,
+      );
+    }
+  }
+  for (const s of had.values()) if (!has.has(s.id)) lines.push(`Removed: ${s.label} (${s.id}).`);
+  lines.push(
+    // An agent that sees the ceiling move can think that a later review is lost.
+    `Reviewers now: ${after.workflow.stages
+      .filter((s) => s.id in after.stage_reviewers)
+      .map((s) => `${s.label} ${reviewer(s.id)}`)
+      .join(
+        ', ',
+      )}.${reviews_moved ? '' : ' All other reviews are as before.'} The ceiling is only the first stage with a Reviewer.`,
+  );
+  if (after.conversation_id)
+    lines.push(
+      'The Worker gets the change with the message that starts its next turn. If it waits for your answer, send it a message.',
+    );
+  return lines.join('\n');
+}
 export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number): Json {
   const stages = ticket.workflow.stages.filter((s) => Object.hasOwn(ticket.stage_reviewers, s.id));
   const parts: string[] = [];
   if (ticket.ceiling === 'done') parts.push('No further review.');
   for (const s of stages) {
     const p = ticket.stage_reviewers[s.id];
-    const label =
-      p?.kind === 'chief'
-        ? 'The Boss'
-        : p?.kind === 'manager'
-          ? `Manager ${ticket.manager_title}`
-          : 'User';
-    parts.push(p ? `Review at ${s.label}. Reviewer ${label}.` : `${s.label} · Reviewer None.`);
+    parts.push(
+      p
+        ? `Review at ${s.label}. Reviewer ${reviewer_name(p, ticket)}.`
+        : `${s.label} · Reviewer None.`,
+    );
     if (s.ownership_mode === 'user') parts.push(`${s.label} is a Paired stage.`);
   }
   if (ticket.manager_kind === 'manager' && ticket.project_id === null)
@@ -157,7 +216,7 @@ function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
     field_label: ticket.workflow.fields.find(({ id }) => id === field)?.label ?? field,
     proposal_id: null,
     actor: approval.principal,
-    actor_label: approval.display_label,
+    actor_label: approval_label(approval),
     message: null,
     attachment_count: 0,
     delivery: null,

@@ -53,7 +53,7 @@ export function read_chief_avatar(sql: ReadSql): AvatarEntry {
   }>('SELECT avatar_character, avatar_eyes, colour FROM chief_settings WHERE employee_id=?', [
     CHIEF_SETTINGS_KEY,
   ]);
-  if (!row) throw new Error('Chief settings are missing');
+  if (!row) throw new Error('The Boss settings are missing');
   return {
     avatar: stored_avatar(row.avatar_character, row.avatar_eyes) ?? CHIEF_DEFAULT_AVATAR,
     avatar_default: CHIEF_DEFAULT_AVATAR,

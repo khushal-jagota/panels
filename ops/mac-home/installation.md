@@ -38,20 +38,22 @@ Setup uses the host's time zone for attention and daily measures. To choose a di
 ```
 
 The command uses the official public releases. Anyone can download them without a GitHub login.
-It selects the latest server release by publication time and checks that it came from the trusted release workflow on `main`.
+It selects the newest [trusted release](../../docs/deployment.md#which-release-is-trusted) that has a package for this machine.
 It checks the publication identity, target, and archive checksum before it executes the sealed installer.
-It refuses an existing installation root, service name, or occupied port.
+It refuses an existing installation root, service name, or occupied port. It also refuses a Mac account that already does work for another home.
 Before download, it checks that the full path to `data/executor-link/server.sock` fits in 103 UTF-8 bytes.
 If the path exceeds that limit, choose a shorter `--root`.
 It starts only the new server and machine code.
 It checks the exact release health and an accepted machine connection before it reports its address.
-It refuses an existing `~/.local/bin/panels`, then writes a small command there that runs the installed app.
+It writes a small command to `~/.local/bin/panels` that runs the installed app. If a command is already there, it stays, and the installer names this home's own command, `app/bin/panels` in the installation root.
 
 The Mac default root is `~/Library/Application Support/PanelsHome`. The service name is `com.panels.home`.
 Linux uses `~/.local/share/panels-home` and the user service `com.panels.home.service`.
 Both hosts schedule the backup at 02:30 each day, maintenance at 03:15 each day, and the stall watchdog every 30 seconds.
 Linux uses a user service and timer for each job, for example `com.panels.home.backup.service` and `com.panels.home.backup.timer`.
-The server service and its separate machine service restart after an exit.
+The server service and its separate machine service restart 5 seconds after an exit. Each gets 90 seconds to stop.
+Each update writes the home's service files again from the new release and keeps their environment.
+On Linux, put your own settings in a drop-in file, for example `com.panels.home.service.d/local.conf`.
 Apple Silicon registers the server and machine jobs for this installation and future logins.
 The machine job uses the server label plus `.machine`, for example `com.panels.home.machine`.
 Linux adds `.service` to that label.
@@ -148,7 +150,7 @@ A new home has no projects. The browser app shows projects but does not make the
 panels project create --name "My project" --repository-url https://github.com/OWNER/REPO.git
 ```
 
-The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
+The installer puts `panels` in `~/.local/bin`. If the installer said that this folder is not on your path, add it first. If it said that another `panels` command stays, use the path that it gave. If you chose a `--port`, set `PLAN_SERVER_URL=http://127.0.0.1:PORT` before you use `panels`. Check with `panels project list`.
 
 Make the first project before step 4. After step 4, whether you or the app did it, the home trusts only the Tailscale login, and a terminal on this machine is no longer the owner. Then ask the Chief to make each new project.
 
@@ -158,7 +160,7 @@ For a private Project repository, configure Git access for each machine account 
 
 The home listens on loopback. Tailscale Serve supplies HTTPS and the caller's login from your other devices.
 
-On a Mac, the Regular Staff app can do this step for you. In Settings, choose Add iPhone or Add a machine, then Continue, then Turn on sharing. The app takes the login and address from Tailscale. The home restarts once. Turn on MagicDNS and HTTPS certificates for your tailnet first, or the app asks you to. The steps below do the same by hand, and they are the way for a Linux home.
+On a Mac, the Regular Staff app can do this step for you. In Settings, choose Add iPhone, or Add a machine and Continue. Then choose Turn on sharing. The app takes the login and address from Tailscale. The home restarts once. Turn on MagicDNS and HTTPS certificates for your tailnet first, or the app asks you to. The steps below do the same by hand, and they are the way for a Linux home.
 
 Configure owner access before you start Serve. Until the settings take effect, the server treats loopback callers as the owner.
 
@@ -204,6 +206,20 @@ panels machine join-command "Second machine" --home https://MACHINE.TAILNET.ts.n
 Run the printed command on the other machine. The same command supports Linux x86_64 and Apple Silicon.
 See the [Linux installation notes](../linux-executor/installation.md) or [Apple Silicon installation notes](../mac-executor/typescript-installation.md).
 The new machine signs in to its own providers, as in step 1.
+
+#### If the home gets a new address
+
+A second machine follows a moved server by itself. It cannot follow a new Tailscale name, because nothing answers under the old one. The home then shows the machine as away.
+
+1. On the home, open Settings → Machines. Under the machine that is away, open "Does Regular Staff have a new address?" and copy the line.
+2. On that machine, run the line in the account that runs Regular Staff.
+
+The machine asks the new address who answers there. It saves the address only for the same home, and then connects by itself. It needs no new installation and no new credential. The line holds no secret.
+
+The line fits a standard installation. For another one:
+
+- **Linux:** the program is `bin/panels` in the folder that `PLAN_APP_ROOT` names in `~/.config/systemd/user/panels-executor-typescript.service`. If `PLAN_EXECUTOR_ROOT` in that file is not `~/.local/share/panels/executor-typescript/data`, set the same variable before you run the line.
+- **Mac:** the program is `~/Deployments/PanelsExecutorTypeScript/bin/panels`.
 
 ## Regular Staff for iPhone
 

@@ -1,8 +1,5 @@
 import type { Principal } from '../core/contracts.ts';
-export const TICKET_NOTIFICATION_SUBJECT_KEY = 'tickets';
-export const MANAGER_NOTIFICATION_SUBJECT_KEY = 'managers';
 export const PANELS_NOTIFICATION_SUBJECT_KEY = 'panels';
-export const STALL_ALARM_NOTIFICATION_TYPE = 'stall_alarm';
 export const BACKUP_FAILED_NOTIFICATION_TYPE = 'backup_failed';
 export interface NotificationType {
   id: string;

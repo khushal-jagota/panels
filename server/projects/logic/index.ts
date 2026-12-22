@@ -15,9 +15,6 @@ export function bodyString(body: Record<string, unknown>, key: string, fallback 
     throw new PlannerError('validation', `invalid ${key}`, { [key]: raw });
   return raw;
 }
-export function optionalBodyString(body: Record<string, unknown>, key: string): string | null {
-  return body[key] == null ? null : bodyString(body, key);
-}
 export function nullableString(raw: unknown, field: string): string | null {
   if (raw !== null && typeof raw !== 'string')
     throw new PlannerError('validation', `invalid ${field}`, { [field]: raw });

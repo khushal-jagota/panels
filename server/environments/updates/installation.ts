@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { InstallationRecord } from './installer/record.ts';
 /** The application owns only the launch client. The installer service outlives it. */
 import type { OwnedChildProcesses } from '../../lifecycle/contracts.ts';
@@ -16,6 +15,7 @@ import {
   installer_test_mode,
 } from './installer/configuration.ts';
 import { AppValidationError } from '../release/contracts.ts';
+import { home_update_unit } from '../../installation/service_definition.ts';
 import { INSTALLER_LAUNCH_TIMEOUT_SECONDS } from './configuration.ts';
 import { DATABASE_SNAPSHOT_TIMEOUT_SECONDS } from './installer/configuration.ts';
 import { is_staged_copy } from '../backup/capture.ts';
@@ -107,10 +107,7 @@ export function create_installer_operations(inputs: {
       }
       const deadline = performance.now() / 1000 + INSTALLER_LAUNCH_TIMEOUT_SECONDS;
       const data = dirname(dirname(command[2]!));
-      const unit =
-        'panels-home-update-' +
-        createHash('sha256').update(data).digest('hex').slice(0, 24) +
-        '.service';
+      const unit = home_update_unit(data);
       const path = join(data, unit);
       replace_existing_text(
         path,

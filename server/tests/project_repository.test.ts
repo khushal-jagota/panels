@@ -1,5 +1,5 @@
 import { dirname } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { configure_conversation_start, worker_resolve } from '../runtime/conversation_start.ts';
 import {
   createProject,
@@ -14,6 +14,7 @@ import { MachinePresenceService } from '../executor/home_presence.ts';
 import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
 import { MachineRuns } from '../executor/home_runs.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
+import { HELD_POLL_EVIDENCE_MS } from '../executor/configuration.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { TestClock } from '../core/clock.ts';
 import { create_manager, update_manager } from '../managers/data.ts';
@@ -217,7 +218,18 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     'https://github.com/khushal-jagota/Wren.git',
   );
 
-  const mailbox = new SqliteCommandMailbox(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
+  const before_write = vi.fn();
+  let late_ms = 0;
+  const mailbox = new SqliteCommandMailbox(
+    {
+      ...database,
+      write(work, options) {
+        before_write();
+        return database.write(work, options);
+      },
+    },
+    { machine_id: ORIGINAL_MAC_MACHINE_ID, clock: () => Date.now() + late_ms },
+  );
   const presence = new MachinePresenceService(database, mailbox, {
     changes: new ChangeSignal(),
     machine_id: ORIGINAL_MAC_MACHINE_ID,
@@ -253,6 +265,33 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
     mailbox.warm_repository(project.repository_url!);
     expect(await local).toEqual({ commands: [], warm_repository: project.repository_url });
     expect(await joined).toEqual({ commands: [] });
+    // Risk: idle polls take the write lock again.
+    expect(before_write).not.toHaveBeenCalled();
+    // A poll repeats a command until its result arrives, so two polls at once carry the same one.
+    // The machine's journal then runs it one time.
+    const both = [mailbox.poll(identity, 0, 2), mailbox.poll(identity, 0, 2)];
+    const placed = await mailbox.put_work_move_request({ owner_kind: 'manager', owner_id: 'm_x' });
+    for (const reply of await Promise.all(both)) expect(reply.commands).toEqual([placed]);
+    await mailbox.record_results(identity, {
+      outcomes: [{ command_id: placed.command_id, work_move_result: { proof: null, error: 'x' } }],
+    });
+    expect(await mailbox.poll(identity, 0, 0)).toEqual({ commands: [] });
+    // Risk: a poll held for a machine that went away takes work that then reaches nobody.
+    const dead = mailbox.poll(identity, 0, 2);
+    late_ms = HELD_POLL_EVIDENCE_MS + 1;
+    const kept = await mailbox.put_work_move_request({ owner_kind: 'manager', owner_id: 'm_y' });
+    expect(await dead).toEqual({ commands: [] });
+    late_ms = 0;
+    expect(
+      database.read((sql) =>
+        sql.get('SELECT state FROM executor_commands WHERE command_id=?', [kept.command_id]),
+      ),
+    ).toEqual({ state: 'waiting' });
+    // The next poll of a machine that is there gets it.
+    expect(await mailbox.poll(identity, 0, 0)).toEqual({ commands: [kept] });
+    await mailbox.record_results(identity, {
+      outcomes: [{ command_id: kept.command_id, work_move_result: { proof: null, error: 'x' } }],
+    });
     const retired = mailbox.poll(identity, 0, 2, { local: true });
     await new Promise<void>((resolve) => setImmediate(resolve));
     await presence.accept_lease({

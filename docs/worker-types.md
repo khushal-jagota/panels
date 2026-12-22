@@ -61,6 +61,10 @@ An author works with commands, so a new card needs no release:
 2. `panels structure preview` checks the file, draws the card on web and on a phone, and prints the text that the Worker will read.
 3. `panels structure save` puts the file on one stage of a saved Worker type. A file without a design removes the design that the stage had, and the answer says so.
 
+On the Worker type page, each stage shows this card in its part "Proposal". It is the card that Review shows, with the words of the last approved result of that stage. A part that this result cannot fill shows the sample of `panels structure preview`. A person presses a part for its settings, drags it to another place, or adds a new one from the row of shapes. A card with its own HTML has no shapes, and only The Boss or a command can change it. Each change goes into the same line of saves as the rest of the page. It holds only what changed: some fields of one part, a new part, a removal or the order. So Undo takes back that one change and leaves a later change by somebody else.
+
+The Worker type page has a field for The Boss at each stage. A message from it goes to The Boss as a normal message of the User, with one more line: the stage and the message ID. The message is the User's yes to that one change, so The Boss does not ask again. `panels structure show MESSAGE_ID --out DIR` writes the parts and the card of that stage to files. `panels structure answer MESSAGE_ID --input-json DIR/shape.json` saves the change and the answer together. Without a file, it only answers. Each message takes one answer, for that stage only. The server refuses the answer if the stage changed after The Boss read it. The page shows the answer, and Undo, until the User closes it.
+
 A Manager can save a whole Worker type, not only the parts and the card of a stage: also its stages, instructions, models and the skill that comes from them. The Manager must first get the User's yes to the exact change. The server does not check that yes. Only the User and The Boss can delete a Worker type.
 
 `panels worker-type show NAME --out DIR` writes a complete copy: the record, and one HTML file for each design. `panels worker-type save` takes that copy, also in another Regular Staff. It refuses a record whose HTML file is missing.
@@ -81,5 +85,6 @@ A [package](managers.md#packages) carries types to another home and saves them t
 - `server/worker_types/shipped_worker_types.json`: the seed, read by `server/worker_types/shipped.ts`.
 - `web/src/components/settings/WorkerSettings.svelte`: Settings → Workers, the types and their defaults.
 - `web/src/components/settings/workerType/`: the page of one type, its path of stages and the open stage. `web/src/lib/settings/workflowSaves.svelte.ts` holds its line of saves.
+- `web/src/components/settings/workerType/proposal/`: the card of a stage as a person changes it, with the shapes and the message to The Boss. `web/src/lib/settings/proposalEdits.ts` holds the changes, and `server/proposal_editor/` the messages and the example.
 
 _Last verified: 2026-12-22._

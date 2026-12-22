@@ -28,7 +28,7 @@ import type {
   WorkerCleanupUncertainty,
 } from '../../wire.generated.ts';
 import { same_reference } from '../../child_reference.ts';
-import { snapshot_cleanup, stopped_sources } from '../cleanup_reconciliation.ts';
+import { snapshot_cleanup } from '../cleanup_reconciliation.ts';
 import type { ExecutorCleanupSnapshot } from '../cleanup_contracts.ts';
 import type { CanonicalReader } from '../storage/journal_contracts.ts';
 import { MailboxRunCancelled } from '../mailbox/contracts.ts';
@@ -92,8 +92,11 @@ export class MachineRunner implements MachineRunnerContract {
       finish_stop: (child) => this.finish_stop(child),
       on_failure: failure,
       worker_cleanup: {
-        refresh: (ticket_id) => this.refresh_worker_cleanup({ ticket_id }),
-        uncertain: (ticket_id) => this.uncertainties.some((item) => item.ticket_id === ticket_id),
+        refresh: async (ticket_id) => {
+          await this.refresh_worker_cleanup({ ticket_id });
+        },
+        uncertainty: (ticket_id) =>
+          this.uncertainties.find((item) => item.ticket_id === ticket_id)?.reason,
       },
     });
     const publication = create_machine_output_publication(options.outbox);
@@ -121,14 +124,6 @@ export class MachineRunner implements MachineRunnerContract {
       supports_agent_turns: options.supports_agent_turns,
       supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,
-      live:
-        options.live === null
-          ? null
-          : {
-              send: (event) => {
-                if (!lifetime.permanently_stopped) options.live!.send(event);
-              },
-            },
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({
@@ -337,8 +332,8 @@ export class MachineRunner implements MachineRunnerContract {
   }
   async refresh_worker_cleanup(
     options: { ticket_id?: string; revoke_pending?: boolean } = {},
-  ): Promise<void> {
-    await this.cleanup_refresh_lock.run(async () => {
+  ): Promise<ExecutorCleanupSnapshot> {
+    return this.cleanup_refresh_lock.run(async () => {
       const snapshot = await snapshot_cleanup(this.options.native.paths, this.options.cleanup, {
         ...options,
         live_sources: () => [
@@ -363,30 +358,32 @@ export class MachineRunner implements MachineRunnerContract {
         ],
       });
       this.cache_cleanup(snapshot, options.ticket_id);
+      return snapshot;
     });
   }
   private async recheck_cleanup(source: ChildReference, ticket_id: string) {
     // Explicit historical rechecks carry no exemption for a healthy current child.
     const snapshot = await snapshot_cleanup(this.options.native.paths, this.options.cleanup, {
       ticket_id,
+      source,
     });
     this.cache_cleanup(snapshot, ticket_id);
+    const remaining = snapshot.uncertainties.find(
+      (item) =>
+        item.ticket_id === ticket_id &&
+        (!item.conversation_id || item.conversation_id === source.conversation_id),
+    );
     if (
       !snapshot.sources.some(
         (item) => same_reference(item.source, source) && item.ticket_id === ticket_id,
       ) &&
-      !(await stopped_sources(this.options.cleanup.read_commands)).some((item) =>
-        same_reference(item, source),
-      )
+      !snapshot.stopped.some((item) => same_reference(item, source))
     )
       return {
         source_available: false,
         complete: false,
-        reason: 'Exact Worker cleanup source is unavailable',
+        reason: remaining?.reason ?? 'Exact Worker cleanup source is unavailable',
       };
-    const remaining = snapshot.uncertainties.find(
-      (item) => item.ticket_id === ticket_id && item.conversation_id === source.conversation_id,
-    );
     return {
       source_available: true,
       complete: remaining === undefined,

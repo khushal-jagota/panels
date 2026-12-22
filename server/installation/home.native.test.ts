@@ -255,7 +255,6 @@ test.skipIf(!admitted)(
           archive: mini_builds?.a.archive ?? join(base, 'mini-app-fixture'),
           archive_sha256: mini_builds?.a.archive_sha256 ?? 'b'.repeat(64),
           revision: mini_builds?.a.manifest.app_sha ?? revision,
-          update_token: 'native-proof-update-token',
         };
         Object.assign(record, { root, service: service_name, port: request.port });
         const inspector = process_inspector();
@@ -453,6 +452,10 @@ test.skipIf(!admitted)(
                   births,
                   record,
                 });
+                // The updates replaced the home job and returned an equal one. The stop below
+                // still compares its content with the plan.
+                retained.delete(plan!.files[0]!.path);
+                await capture();
                 await expect(lstat(incompatible_node_log)).rejects.toMatchObject({
                   code: 'ENOENT',
                 });

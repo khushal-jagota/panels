@@ -3,6 +3,7 @@ import { constants, type BigIntStats } from 'node:fs';
 import { open, stat, type FileHandle } from 'node:fs/promises';
 import { addAbortListener } from 'node:events';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { file_version } from '../core/http/static.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { child_lifetime, signal_child } from '../lifecycle/owned_processes.ts';
 
@@ -30,10 +31,6 @@ type Entry = {
   readers: number;
   abandoned: AbortController;
 };
-
-function version(info: BigIntStats): string {
-  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
-}
 
 export async function preview_missing(reply: FastifyReply): Promise<void> {
   await reply
@@ -76,7 +73,7 @@ export class ChatPreviews {
 
     const original = await this.source(path);
     if (!original) return this.missing(key, reply);
-    const current = version(original);
+    const current = file_version(original);
     let entry = this.cache.get(key);
     this.cache.delete(key);
     if (entry?.version !== current) {
@@ -102,7 +99,7 @@ export class ChatPreviews {
     const media = await entry.preview;
     reply.raw.off('close', left);
     const latest = await this.source(path);
-    if (!latest || version(latest) !== current) {
+    if (!latest || file_version(latest) !== current) {
       if (this.cache.get(key) === entry) this.cache.delete(key);
       return preview_missing(reply);
     }
@@ -147,7 +144,7 @@ export class ChatPreviews {
       );
       try {
         const info = await input.stat({ bigint: true });
-        if (!info.isFile() || version(info) !== current) return null;
+        if (!info.isFile() || file_version(info) !== current) return null;
         return await this.render(input, mime, format, abandoned);
       } finally {
         await input.close();

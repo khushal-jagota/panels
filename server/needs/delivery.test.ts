@@ -1,21 +1,19 @@
 /**
- * Batching against Mac mailbox custody. A notice submission is one recipient-ledger row. The
+ * Batching against Mac mailbox custody. A notice submission is one message. The
  * behavior suite proves the local path; this proves the mailbox path that it does not reach: a
  * submission placed in a mailbox, or held behind a running turn, keeps its notices in flight, and
  * only the ledger's settle finishes or reopens them.
  */
 import { expect, test } from 'vitest';
 import { setup } from '../tests/conversation_core_fixture.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { uncertain_row } from '../conversation/runtime/messages.ts';
 import {
-  PromptDeliveryQueued,
-  PromptDeliveryRefused,
-  PromptDeliveryUncertain,
-} from '../conversation/contracts.ts';
-import {
-  decode_recipient_message,
-  finish_recipient_delivery,
-  mark_recipient_attempt,
-} from '../message_delivery/data/recipient_deliveries.ts';
+  begin_message_attempt,
+  decode_message,
+  message_row,
+  settle_message_without_row,
+} from '../message_delivery/data/messages.ts';
 import type { Database } from '../core/database/index.ts';
 
 function seed_notices(database: Database, submission_id: string): void {
@@ -44,23 +42,16 @@ test('a notice held in a Mac mailbox stays in flight until the ledger settles it
   const submission_id = 'notice_mailbox';
   seed_notices(f.database, submission_id);
   await f.send('notices', submission_id);
-  const held = (id: string) =>
-    f.database.read((sql) =>
-      sql.get<{ submission_id: string; attempt_id: string; payload: string }>(
-        'SELECT submission_id,attempt_id,payload FROM recipient_deliveries WHERE submission_id=?',
-        [`core:${id}`],
-      ),
-    )!;
   try {
-    const row = held(submission_id);
-    const message = f.database.read((sql) => decode_recipient_message(sql, 'core', row.payload));
-    // Placed in a mailbox, then held again behind the turn: no outcome yet.
-    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2);
-    finish_recipient_delivery(f.database, row, new PromptDeliveryQueued({ queue_position: 1 }));
+    const message = f.database.read((sql) =>
+      decode_message(sql, 'core', message_row(sql, 'core', submission_id)!.payload!),
+    );
+    // Placed in a mailbox: no outcome yet.
+    begin_message_attempt(f.database, 'core', [message]);
     expect(states(f.database).map((need) => need.state)).toEqual(['in_flight', 'in_flight']);
     // The machine cannot say whether it arrived. The notices are not sent again: the derived one
     // is kept as done, and the written one has nothing left to do.
-    finish_recipient_delivery(f.database, dispatch!, new PromptDeliveryUncertain());
+    f.store.append_events('core', [uncertain_row(message, 'queue')]);
     expect(states(f.database)).toEqual([
       { need_key: 'review_notice:t_a:1:manager:m', state: 'done', not_before: null },
     ]);
@@ -74,9 +65,10 @@ test('a notice held in a Mac mailbox stays in flight until the ledger settles it
       const id = `notice_refused_${attempt}`;
       f.database.write((tx) => tx.run("UPDATE needs SET state='in_flight',submission_id=?", [id]));
       await f.send('notices', id);
-      finish_recipient_delivery(
+      settle_message_without_row(
         f.database,
-        held(id),
+        'core',
+        id,
         new PromptDeliveryRefused({ refusal_reason: 'session_did_not_load' }),
       );
       expect(states(f.database).map((need) => need.state)).toEqual(['open', 'open']);

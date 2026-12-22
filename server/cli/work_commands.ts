@@ -378,10 +378,10 @@ async function ticket_parts(
 function decision_line(decision: Body | null, show: string): string {
   if (decision === null) return 'none yet';
   if (decision.decision === 'accepted_automatically')
-    return `Panels accepted the ${decision.field_label} without a review.`;
+    return `Regular Staff accepted the ${decision.field_label} without a review.`;
   // A decision from before Panels kept them. Only the approval is known.
   if (decision.proposal_id === null)
-    return `${decision.actor_label}: the ${decision.field_label}. Panels has no record of a note.`;
+    return `${decision.actor_label}: the ${decision.field_label}. Regular Staff has no record of a note.`;
   const verb = decision.decision === 'approve' ? 'approved' : 'sent back';
   return (
     `${decision.actor_label} ${verb} the ${decision.field_label} proposal #${scalar(decision.proposal_id)}, ` +
@@ -1163,10 +1163,10 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         `Machine ${scalar(data.machine_id)} registered. Its credential, shown once: ${scalar(data.credential)}`,
       );
     case 'machine join-command': {
-      const { validate_server_url } = await import('../executor/machine/configuration.ts');
+      const { validate_server_address } = await import('../server_link/logic.ts');
       let home_url: string;
       try {
-        home_url = validate_server_url(v.home_url);
+        home_url = validate_server_address(v.home_url);
       } catch (error) {
         return fail_validation(inv, error instanceof Error ? error.message : 'Invalid home origin');
       }
@@ -1245,10 +1245,14 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       const parts = Object.entries((data.filed_parts ?? {}) as FiledParts)
         .filter(([, ids]) => ids.length)
         .map(([what, ids]) => ` ${what[0]!.toUpperCase()}${what.slice(1)}: ${ids.join(', ')}.`);
+      const now_at =
+        data.stage && data.stage !== data.filed_stage
+          ? `\nThe Ticket is now at ${scalar(data.stage)}.`
+          : '';
       return emit(
         data,
         as_json,
-        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}`,
+        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}${now_at}`,
       );
     }
     case 'ticket approve':
@@ -1271,8 +1275,13 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       const body = await read_json_input(inv, 'Ticket edit input');
       if (!Object.keys(body).length)
         fail_validation(inv, 'Ticket edit input must contain at least one field');
+      await read_design_files(inv, body.add_stages);
       data = await send(inv, 'PATCH', `/api/tickets/${tid}`, { json_body: body });
-      return emit(data, as_json, `${scalar(data.id)} edited`);
+      return emit(
+        data,
+        as_json,
+        `${scalar(data.id)} edited${data.stage_change_receipt ? `\n${data.stage_change_receipt}` : ''}`,
+      );
     }
     case 'ticket history': {
       const tid = ticket_id(inv, v.ticket_id);

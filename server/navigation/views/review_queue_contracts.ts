@@ -1,7 +1,4 @@
-import type {
-  PendingAsk,
-  ViewContentReference,
-} from '../../../web/src/lib/navigation/contracts.ts';
+import type { PendingAsk } from '../../../web/src/lib/navigation/contracts.ts';
 import type { ReviewSkipMarks } from '../../review_skips/contracts.ts';
 
 export interface ReviewQueueProposal {
@@ -27,7 +24,6 @@ export interface ReviewQueueMessage {
   owner_read_through_sequence: number;
   latest_sequence: number | null;
   recap: string;
-  recap_reference: ViewContentReference | null;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
 }
@@ -40,7 +36,6 @@ export interface ReviewQueueAsk {
   title: string;
   waiting_since: number;
   recap: string;
-  recap_reference: ViewContentReference | null;
   pending_ask: PendingAsk | null;
   skipped: boolean;
   skip_mark: ReviewSkipMarks;
@@ -88,13 +83,17 @@ export interface ReviewQueueCounts {
 export type ReviewQueueResponse =
   | {
       available: true;
+      /** New at each start of the server. */
       installation_id: string | null;
+      /** The server's lasting name. It stays the same after a restart. */
+      scope: string | null;
       counts: ReviewQueueCounts;
       entries: ReviewQueueEntry[];
     }
   | {
       available: false;
       installation_id: null;
+      scope: null;
       counts: null;
       entries: [];
     };

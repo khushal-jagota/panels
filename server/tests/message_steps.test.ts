@@ -4,9 +4,9 @@
  * read only the chat, the waiting list, the status and what reached the agent, so they hold for any
  * way to store a message.
  */
+import { dirname } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import type { Database } from '../core/database/contracts.ts';
-import type { WireValue } from '../executor/contracts.ts';
 import {
   crash_after_answer,
   HandMachine,
@@ -15,9 +15,19 @@ import {
   open_home,
   quiet,
 } from './message_machine.ts';
-import { crashed_copy } from './ticket_fixture.ts';
+import { crashed_copy, create, fixture_path, now, read } from './ticket_fixture.ts';
+import { OWNER } from '../core/contracts.ts';
+import { RealClock } from '../core/clock.ts';
+import { send_message } from '../message_delivery/service.ts';
+import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
+import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
+import {
+  configure_conversation_start,
+  conversation_link_lock,
+  read_agent_conversation,
+} from '../runtime/conversation_start.ts';
 
-type Command = WireValue<'ChildCommand'>;
 const until = <T>(read: () => T | Promise<T>) =>
   vi.waitFor(read, { timeout: 10_000, interval: 20 });
 const PROMPT_ACCEPTED = {
@@ -79,6 +89,17 @@ async function running_turn(b: Bench): Promise<void> {
   await b.home.answer(prompt, PROMPT_ACCEPTED);
   await until(() => expect(b.home.status('hello')).toBe('delivered'));
 }
+/** Panels adds its own note to the prompt of this message. The note ends with its prompt. */
+function add_note(b: Bench, message_id: string): string {
+  const note = 'worker_step_memory_notice_1';
+  vi.spyOn(b.home.store, 'worker_step_memory_note').mockReturnValueOnce({
+    after_sender_message_id: message_id,
+    sender_message_id: note,
+    text: 'Read your notes again',
+    told_stages: { ticket_id: 'no_ticket', told: '[]' },
+  });
+  return note;
+}
 const with_id = (chat: readonly string[], id: string) =>
   chat.filter((row) => row.startsWith(id + ' '));
 
@@ -135,6 +156,18 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     await b.settle();
     expect(b.machine.received).toEqual(['hello', 'two', 'three']);
   },
+  async 'fetched with a memory note, and not answered'(b, how) {
+    await first_turn(b);
+    const note = add_note(b, 'two');
+    await b.home.send('two');
+    const prompt = await b.home.take('write_prompt');
+    await b.restart(how);
+    await b.home.answer(prompt, PROMPT_ACCEPTED);
+    await until(() => expect(with_id(b.home.chat(), note)).toEqual([`${note} delivered`]));
+    await b.home.end();
+    await b.settle();
+    expect(b.machine.received.at(-1)).toMatch(/^two.*Read your notes again$/s);
+  },
   async 'answered, and not settled'(b, how) {
     await first_turn(b);
     await b.home.send('two');
@@ -148,8 +181,44 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     await b.settle();
     expect(b.machine.received).toEqual(['hello', 'two']);
   },
+  // The home reads its open messages late, while a new agent still loads the saved session.
+  async 'the agent loads, and a queued message goes out'(b, how) {
+    await first_turn(b);
+    await b.home.send('two');
+    await until(() => expect(b.home.commands('write_prompt')).toBe(2));
+    b.machine.replace();
+    b.machine.loads_sessions = true;
+    await b.restart(how);
+    const start = await b.home.take('start');
+    resume_recipient_deliveries(b.home.core);
+    await quiet();
+    await b.home.accept(start);
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'two']);
+  },
+  async 'the agent loads, and a new message goes out'(b, how) {
+    await first_turn(b);
+    b.machine.replace();
+    b.machine.loads_sessions = true;
+    await b.restart(how);
+    await b.home.send('two');
+    const start = await b.home.take('start');
+    // The recovery waits here until the message is delivered and its turn ended.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const lock = conversation_link_lock('agent:chief_of_staff').run(() => held);
+    resume_recipient_deliveries(b.home.core);
+    await b.home.accept(start);
+    await b.settle();
+    release();
+    await lock;
+    await quiet();
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'two']);
+  },
   async 'refused by the agent'(b, how) {
     await first_turn(b);
+    add_note(b, 'two');
     await b.home.send('two');
     const prompt = await b.home.take('write_prompt');
     await b.home.answer(
@@ -158,12 +227,13 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
       'refused',
     );
     await until(() => expect(b.home.status('two')).toBe('refused'));
+    await until(async () => expect(await b.home.waiting()).toEqual([]));
     await b.restart(how);
     await quiet();
     expect([await b.home.waiting(), b.home.status('two')]).toEqual([[], 'refused']);
     await b.home.send('three');
     await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'two', 'three']);
+    expect(b.machine.received).toEqual(['hello', expect.stringMatching(/^two/), 'three']);
   },
   async 'a Steer, fetched and not answered'(b, how) {
     await running_turn(b);
@@ -206,6 +276,8 @@ test.each(['stop', 'crash'] as const)(
         ];
         for (const id of ids) {
           expect(with_id(chat, id), `${step}: ${id}`).toHaveLength(1);
+          // Nobody sent a memory note, so no sender can ask for its status.
+          if (id.startsWith('worker_step_')) continue;
           expect(b.home.status(id), `${step}: ${id}`).toBe(with_id(chat, id)[0]!.split(' ').at(-1));
         }
         expect(await b.home.waiting(), step).toEqual([]);
@@ -290,9 +362,30 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     await b.home.answer(await b.home.take('cancel_running_turn'), { unread_steers: [] });
     await stopped;
     await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'two']);
+    // The next Stop comes before the agent answers, and its one record gets the result.
+    await b.home.send('three');
+    const prompt = await b.home.take('write_prompt');
+    const early = b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
+    await quiet(30);
+    await b.home.answer(prompt, PROMPT_ACCEPTED);
+    await b.home.answer(await b.home.take('cancel_running_turn'), { unread_steers: [] });
+    await early;
+    await b.settle();
+    // The same, and the agent refuses the prompt.
+    await b.home.send('four');
+    const refused = await b.home.take('write_prompt');
+    const without_turn = b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
+    await quiet(30);
+    await b.home.answer(
+      refused,
+      { error_type: 'BackendPromptRejected', error_message: 'Too long' },
+      'refused',
+    );
+    await without_turn;
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'four']);
     expect(b.home.chat()[1]).toBe('turn interrupted');
-    expect(await b.home.cancellations()).toEqual(['succeeded']);
+    expect(await b.home.cancellations()).toEqual(['succeeded', 'succeeded', 'succeeded']);
   },
   async 'a queued message goes in as a Steer, goes now, or is removed'(b) {
     for (const id of ['removed', 'steered', 'now', 'last']) await b.home.send(id);
@@ -316,6 +409,78 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
       'delivered',
       'delivered',
     ]);
+  },
+  async 'a Steer that the agent did not read comes back, also after a crash'(b) {
+    for (const [id, crash] of [
+      ['two', 'no'],
+      ['three', 'after the answer'],
+      ['four', 'after the first write of the return'],
+    ] as const) {
+      await b.home.send(id, 'steer');
+      const steer = await b.home.take('steer');
+      await b.home.answer(steer, STEER_ACCEPTED);
+      await until(() => expect(b.home.status(id)).toBe('delivered'));
+      void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
+      const cancel = await b.home.take('cancel_running_turn');
+      let returning: Database | undefined;
+      if (crash === 'after the first write of the return') {
+        const append = b.home.store.append_events.bind(b.home.store);
+        vi.spyOn(b.home.store, 'append_events').mockImplementationOnce((...values) => {
+          const rows = append(...values);
+          returning = crashed_copy(b.database);
+          return rows;
+        });
+      }
+      const crashed = await crash_after_answer(b.home, b.database, () =>
+        b.home.answer(cancel, { cancellation: 'published', unread_steers: [steer.command_id] }),
+      );
+      if (crash === 'after the answer') await b.restart('crash', crashed);
+      else if (crash !== 'no') {
+        await until(() => expect(returning).toBeDefined());
+        await b.restart('crash', returning);
+      }
+      // It goes out again one time, and that turn runs for the next round.
+      const again = await b.home.take('write_prompt');
+      await b.home.answer(again, PROMPT_ACCEPTED);
+      await until(() => expect(b.home.turn_is_open()).toBe(true));
+    }
+    await b.settle();
+    expect(b.machine.received).toEqual([
+      'hello',
+      ...['two', 'two', 'three', 'three', 'four', 'four'],
+    ]);
+    expect(['two', 'three', 'four'].map((id) => b.home.status(id))).toEqual(
+      Array(3).fill('delivered'),
+    );
+  },
+  async 'an equal refusal of a notice shows one time'(b) {
+    await b.home.end();
+    const refuse = async (error_message: string) =>
+      b.home.answer(
+        await b.home.take('write_prompt'),
+        { error_type: 'BackendPromptRejected', error_message },
+        'refused',
+      );
+    const refused = async (id: string, send: Promise<unknown>, reason = 'No credit') => {
+      await refuse(reason);
+      await send;
+      await until(async () => expect(await b.home.waiting()).toEqual([]));
+      return b.home.chat().includes(`${id} refused`);
+    };
+    const shown = [
+      await refused('notice 1', b.home.notice('notice 1', 'Review this')),
+      await refused('notice 2', b.home.notice('notice 2', 'Review this')),
+      await refused('other reason', b.home.notice('other reason', 'Review this'), 'Too long'),
+      await refused('other words', b.home.notice('other words', 'Review that'), 'Too long'),
+      await refused('mine 1', b.home.send('mine 1', 'queue', 'Go on')),
+      await refused('mine 2', b.home.send('mine 2', 'queue', 'Go on')),
+    ];
+    expect(shown).toEqual([true, false, true, true, true, true]);
+    // The first answer holds also for the refusal that the chat does not show.
+    expect(await b.home.notice('notice 2', 'Review this')).toEqual({
+      refusal_reason: 'backend_rejected_prompt',
+    });
+    expect(b.machine.received.filter((text) => text === 'Review this')).toHaveLength(3);
   },
   async 'a repeat of a send gets the first answer'(b) {
     const answers = await Promise.all([b.home.send('two'), b.home.send('two')]);
@@ -396,6 +561,34 @@ test('a dead agent is stopped and replaced one time, and no message passes it', 
       await until(() => expect(b.home.chat().slice(-2)).toEqual(['turn completed', 'agent turn']));
       expect(await b.home.waiting()).toEqual(['six']);
     });
+  // Both came during the write to the new agent. The home must leave that agent alone, and the
+  // record of the kill gets its end.
+  for (const then of ['the home stops', 'a kill'] as const)
+    await bench(async (b) => {
+      await first_turn(b);
+      await b.home.send('two');
+      await b.home.answer(
+        await b.home.take('write_prompt'),
+        { error_type: 'NeedsRebind', error_message: 'The agent process ended' },
+        'refused',
+      );
+      await b.home.prove_stop(await b.home.take('stop'));
+      const prompt = await b.home.take('write_prompt');
+      if (then === 'a kill') {
+        const killed = b.home.core.kill('core');
+        await b.home.prove_stop(await b.home.take('stop'));
+        await killed;
+        await until(async () => expect(await b.home.cancellations(), then).toEqual(['succeeded']));
+        return;
+      }
+      // Another request of the machine keeps its door open while the home stops.
+      void b.home.hold_door(300);
+      await b.restart('stop');
+      expect(b.home.commands('stop'), then).toBe(1);
+      await b.home.answer(prompt, PROMPT_ACCEPTED);
+      await b.settle();
+      expect(b.home.status('two'), then).toBe('delivered');
+    });
 }, 60_000);
 
 /** The machine process ends while it holds a prompt that has no answer. */
@@ -405,22 +598,204 @@ async function replace_machine(b: Bench): Promise<void> {
 }
 test('a replaced machine gets a prompt again only if the old one never fetched it', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  // The home stops, the machine is replaced, and the home learns of it only at its next start.
+  // The home learns of the new process now, or only at its next start.
+  for (const restart of [false, true])
+    await bench(async (b) => {
+      await first_turn(b);
+      await b.home.send('never fetched');
+      await until(() => expect(b.home.commands('write_prompt')).toBe(2));
+      await b.home.send('next');
+      b.machine.replace();
+      const crashed = await crash_after_answer(b.home, b.database, () => b.home.lease());
+      if (restart) {
+        await b.restart('crash', crashed);
+        await b.home.lease();
+      }
+      // Nobody sees a refusal, because the message still goes out.
+      const prompt = await b.home.take('write_prompt');
+      expect(b.home.chat()).toEqual(['hello delivered', 'turn completed']);
+      expect(b.home.status('never fetched')).toBe('pending');
+      // The home stops again before the new agent answers.
+      await b.restart('crash');
+      await b.home.answer(prompt, PROMPT_ACCEPTED);
+      await b.settle();
+      await b.home.send('last');
+      await b.settle();
+      expect(b.machine.received).toEqual([
+        'hello',
+        expect.stringMatching(/^never fetched.*next$/s),
+        'last',
+      ]);
+      expect(b.home.chat()).toEqual([
+        'hello delivered',
+        'turn completed',
+        'never fetched delivered',
+        'next delivered',
+        'turn completed',
+        'last delivered',
+        'turn completed',
+      ]);
+    });
+  // The User stops a prompt that no agent has: it is given to the mailbox, its agent still loads,
+  // or the reply that carries it is lost. No restart and no new process sends it later, and the
+  // queue goes out.
+  for (const step of ['in the mailbox', 'loading', 'reply lost'] as const)
+    for (const restart of [false, true])
+      for (const replace of [false, true]) {
+        const loading = step === 'loading';
+        const reply_lost = step === 'reply lost';
+        // The same process fetches a lost reply again, and then its agent answers.
+        if (reply_lost && !replace) continue;
+        await bench(async (b) => {
+          const row = `${step}, restart ${restart}, replace ${replace}`;
+          await first_turn(b);
+          if (loading) {
+            b.machine.replace();
+            b.machine.loads_sessions = true;
+            await b.restart('stop');
+          }
+          add_note(b, 'stopped');
+          await b.home.send('stopped');
+          await until(() => expect(b.home.commands(loading ? 'start' : 'write_prompt')).toBe(2));
+          const start = loading ? await b.home.take('start') : null;
+          await b.home.send('next');
+          if (reply_lost) await b.home.lose_reply();
+          void b.home.core.interrupt('core', { reason: 'explicit_interrupt' }).catch(() => {});
+          await quiet();
+          expect(b.home.status('stopped'), row).toBe(reply_lost ? 'pending' : 'refused');
+          if (!reply_lost) expect(await b.home.waiting(), row).toEqual(['next']);
+          if (restart) await b.restart('crash');
+          if (replace) await replace_machine(b);
+          else if (start) await b.home.accept(start);
+          if (loading && restart && !replace) {
+            // The home does not take back an agent that still loads, so the queue waits too long.
+            // That is a fault of its own.
+            await b.home.work();
+            await quiet();
+            expect([b.machine.received, b.home.status('stopped')], row).toEqual([
+              ['hello'],
+              'refused',
+            ]);
+            return;
+          }
+          await b.settle();
+          expect(b.machine.received, row).toEqual(['hello', 'next']);
+          expect(b.home.chat().slice(2), row).toEqual([
+            'stopped refused',
+            'next delivered',
+            'turn completed',
+          ]);
+          // A Stop that waits for its answer while the home restarts has no proof of its result.
+          expect(await b.home.cancellations(), row).toEqual([
+            reply_lost && restart ? 'uncertain' : 'succeeded',
+          ]);
+          // The mailbox takes a stopped prompt back, so the next home does not doubt the agent.
+          const prompts = b.home.commands('write_prompt');
+          await b.home.send('stopped too');
+          await until(() => expect(b.home.commands('write_prompt')).toBe(prompts + 1));
+          await b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
+          await b.home.work();
+          await quiet();
+          await b.restart('crash');
+          await b.home.send('last');
+          await b.settle();
+          expect(b.machine.received, row).toEqual(['hello', 'next', 'last']);
+        }).catch((error: Error) => {
+          error.message = `stop, ${step}, restart ${restart}, replace ${replace}: ${error.message}`;
+          throw error;
+        });
+      }
+  // The stopped prompt is the first one of its conversation. The next message still goes out there.
+  await bench(async (b) => {
+    configure_conversation_start(b.database, {
+      db_path: fixture_path(b.database),
+      workspace_root: dirname(fixture_path(b.database)),
+    });
+    b.database.write((tx) => tx.run('UPDATE agents SET conversation_id=NULL'));
+    const linked = () => read_agent_conversation(b.database, 'chief_of_staff');
+    await b.home.send('stopped');
+    await until(() => expect(b.home.commands('write_prompt')).toBe(1));
+    const started = linked()!;
+    await b.home.send('next');
+    await b.home.core.interrupt(started, { reason: 'explicit_interrupt' });
+    await until(async () => {
+      await b.home.work();
+      expect([b.home.status('stopped'), b.home.status('next')]).toEqual(['refused', 'delivered']);
+    });
+    expect([linked(), b.machine.received]).toEqual([started, [expect.stringMatching(/next$/)]]);
+  });
+  // The stopped prompt opens a Worker's step. Its next message brings the opener with it, and both
+  // get the same outcome.
+  for (const then of ['the agent takes both', 'a restart and a refusal', 'a kill'] as const)
+    await bench(async (b) => {
+      configure_conversation_start(b.database, {
+        db_path: fixture_path(b.database),
+        workspace_root: dirname(fixture_path(b.database)),
+      });
+      const { id } = create(b.database);
+      b.database.write((tx) => {
+        tx.run('UPDATE tickets SET machine_id=?', [b.home.endpoint.machine_id]);
+        tx.run("UPDATE ticket_step_attempts SET decision_notes='[]'");
+      });
+      void start_ready_worker_step(id, {
+        connect_database: () => b.database,
+        conversation_system: b.home.core,
+        worker_type_registry: configured_worker_type_registry(),
+        now: () => now,
+      });
+      await until(() => expect(b.home.commands('write_prompt')).toBe(1));
+      const conversation_id = read(b.database, id).conversation_id!;
+      await b.home.core.interrupt(conversation_id, { reason: 'explicit_interrupt' });
+      await b.home.work();
+      await quiet();
+      const send = (text: string) =>
+        void send_message(
+          b.home.core,
+          b.database,
+          new RealClock(),
+          { principal: OWNER, conversationId: null },
+          { kind: 'ticket', id },
+          text,
+          'queue',
+        ).catch(() => {});
+      send('go on');
+      const prompt = await b.home.take('write_prompt');
+      if (then === 'a restart and a refusal') {
+        await b.restart('crash');
+        await b.home.answer(
+          prompt,
+          { error_type: 'BackendPromptRejected', error_message: 'Too long' },
+          'refused',
+        );
+      } else if (then === 'a kill') {
+        void b.home.core.kill(conversation_id).catch(() => {});
+      } else await b.home.accept(prompt);
+      const state = { 'a restart and a refusal': 'refused', 'a kill': 'uncertain' }[then as string];
+      await vi.waitFor(() =>
+        expect(
+          b.database.read((sql) => sql.all('SELECT state FROM messages')),
+          then,
+        ).toEqual(Array(2).fill({ state: state ?? 'delivered' })),
+      );
+      if (state !== undefined) return;
+      await b.home.end();
+      send('last');
+      await b.home.take('write_prompt');
+      expect(b.machine.received).toEqual([expect.stringMatching(/Work ticket .*go on$/s), 'last']);
+    });
+  // The saved session is lost, and a new agent has none of the history. The User hears the reason.
   await bench(async (b) => {
     await first_turn(b);
     await b.home.send('never fetched');
     await until(() => expect(b.home.commands('write_prompt')).toBe(2));
-    await b.home.send('next');
     b.machine.replace();
     const crashed = await crash_after_answer(b.home, b.database, () => b.home.lease());
+    crashed.write((tx) => tx.run('UPDATE conversations SET vendor_session_cursor=NULL'));
     await b.restart('crash', crashed);
     await b.home.lease();
-    await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'never fetched', 'next']);
-    expect(b.home.chat().filter((row) => row.startsWith('turn '))).toEqual(
-      Array(3).fill('turn completed'),
-    );
-    expect(b.home.status('never fetched')).toBe('delivered');
+    await until(() => expect(b.home.status('never fetched')).toBe('refused'));
+    await b.home.work();
+    expect(b.machine.received).toEqual(['hello']);
   });
   for (const restart of [true, false])
     for (const stop of ['none', 'before', 'after'] as const)
@@ -453,5 +828,10 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
           'delivered',
         ]);
         expect(b.home.open_runs(), row).toBe(1);
+        expect(await b.home.cancellations(), row).toEqual(stop === 'none' ? [] : ['uncertain']);
+        const continued = b.machine.received.some((text) =>
+          text.includes('Inspect the interrupted'),
+        );
+        expect(continued, row).toBe(!restart && stop === 'none');
       });
 }, 60_000);

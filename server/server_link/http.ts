@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { Duplex } from 'node:stream';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ServerLocation } from './contracts.ts';
 import {
   MOVE_NUMBER_HEADER,
@@ -6,17 +7,38 @@ import {
   SERVER_LOCATION_HEADER,
   SERVER_LOCATION_PATH,
 } from './contracts.ts';
+import { moved_page } from './moved_page.ts';
+
+function location_header(location: ServerLocation): string {
+  return Buffer.from(JSON.stringify(location)).toString('base64url');
+}
+/** A person opened the address, or a link to it. A page's own requests do not ask for HTML. */
+function opens_a_page(request: FastifyRequest): boolean {
+  return (
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    !new URL(request.url, 'http://server').pathname.startsWith('/api/') &&
+    (request.headers.accept ?? '').includes('text/html')
+  );
+}
+/** A raw upgrade skips the request hook, so a moved server answers it here with the same 503. */
+export function refuse_moved_upgrade(location: ServerLocation, socket: Duplex): void {
+  const body = JSON.stringify(location);
+  socket.end(
+    'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nCache-Control: no-store\r\n' +
+      `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n` +
+      `${SERVER_LOCATION_HEADER}: ${location_header(location)}\r\n\r\n${body}`,
+  );
+}
 
 export function install_server_link(app: FastifyInstance, read: () => ServerLocation): void {
   app.addHook('onRequest', async (request, reply) => {
     const location = read();
-    reply.header(
-      SERVER_LOCATION_HEADER,
-      Buffer.from(JSON.stringify(location)).toString('base64url'),
-    );
+    reply.header(SERVER_LOCATION_HEADER, location_header(location));
     if (location.state === 'moved') {
-      reply.header('cache-control', 'no-store').code(503).send(location);
-      return;
+      reply.header('cache-control', 'no-store').code(503);
+      if (opens_a_page(request))
+        return reply.type('text/html; charset=utf-8').send(moved_page(location.server_url!));
+      return reply.send(location);
     }
     if (!new URL(request.url, 'http://server').pathname.startsWith('/api/executor/')) return;
     const identity = request.headers[SERVER_ID_HEADER];
@@ -24,7 +46,7 @@ export function install_server_link(app: FastifyInstance, read: () => ServerLoca
     // Adjacent older peers send neither header; new peers always send both.
     if (identity === undefined && number === undefined) return;
     if (identity !== location.server_id || number !== String(location.move_number))
-      reply
+      return reply
         .header('cache-control', 'no-store')
         .code(409)
         .send({

@@ -170,17 +170,17 @@ async function localize_ticket_folder(
   const open_file =
     'To open a file that your Brief or a message names, run `panels file get <link>`. ';
   const role_text = managed
-    ? `\n\nPanels starts you in the Ticket folder at ${folder}. ` +
-      'Panels owns this Ticket workspace. ' +
+    ? `\n\nRegular Staff starts you in the Ticket folder at ${folder}. ` +
+      'Regular Staff owns this Ticket workspace. ' +
       `Use the supplied worktree at ${workspace}. ` +
       'Do not create or remove worktrees. Keep dependencies inside it, and use TMPDIR for files that you can lose. ' +
       `Write reviewable artifacts and evidence under ${artifacts}, and link them as ${link}. ` +
       open_file +
       'Follow repository setup instructions. Workers commit, push, open PRs, and merge. ' +
       'Remove your disposable build output after its last use. Keep only rebuildable files in build-cache/. ' +
-      'Panels can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
+      'Regular Staff can clear that cache on backlog. Rebuild missing output on resume or reopen. ' +
       'Before Done, check that origin holds your commits. ' +
-      'Panels clears all but logs seven days after Done or on deletion.'
+      'Regular Staff clears all but logs seven days after Done or on deletion.'
     : `\n\nThis existing conversation keeps its original workspace at ${workspace}. ` +
       'Continue the work there, including any unpublished changes. ' +
       `Write reviewable output under ${artifacts}, and link it as ${link}. ` +
@@ -234,7 +234,7 @@ async function supervisor_home(
   } catch (error) {
     if (error instanceof ServerLifecycleError) throw error;
     throw new BackendSpawnFailed(
-      `${owner.kind === 'chief' ? 'Chief' : 'Manager'} home unavailable: ${workspace_failure(error)}`,
+      `${owner.kind === 'chief' ? 'The Boss' : 'Manager'} home unavailable: ${workspace_failure(error)}`,
     );
   }
 }
@@ -281,7 +281,7 @@ export async function localize_start(
     role_text +=
       '\nFor a disposable simulator, use `panels simulator clone <SOURCE_UDID>`. Record the exact UDID of every simulator you create, including direct simctl devices. ' +
       'After last use, shut down and delete each by UDID. Never select by name or delete the source device. ' +
-      'If a Manager requests a handoff, keep that device active. For a Panels clone, first run `panels simulator handoff <UDID>` and check that it succeeds. ' +
+      'If a Manager requests a handoff, keep that device active. For a Regular Staff clone, first run `panels simulator handoff <UDID>` and check that it succeeds. ' +
       'Pass its UDID and deletion duty to the next Worker. Delete any device you receive after last use.';
     identity.set(
       'XCODE_XCCONFIG_FILE',

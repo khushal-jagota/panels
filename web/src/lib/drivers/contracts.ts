@@ -10,6 +10,8 @@ export type DriverPresentation = {
   driver_kind: string;
   label: string;
   machine_named?: boolean;
+  account_name?: string;
+  installed_by_person?: { how: string; page: string };
   icon: DriverIconPresentation;
   accent_color: string;
   checks_for_updates: boolean;

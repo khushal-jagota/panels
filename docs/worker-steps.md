@@ -70,18 +70,25 @@ One guarded write repeats every readiness check and moves the queued attempt to 
 | started, queued, or injected, Worker-owned stage | The step counts as started. The attempt stays active. |
 | started or injected, Paired opener | The attempt waits, so no second automatic opener is sent. |
 | queued, Paired opener | A decision with a note stays active until its receipt. Other queued openers move to waiting. |
+| refused because somebody stopped it before the agent got it | The attempt becomes waiting, as after a Stop of its turn. The next message that comes after the Stop brings the opener to the Worker, in the same prompt or before it. |
 | refused because the backend did not start, Worker-owned stage | The attempt becomes errored. The failed conversation stays for an explicit restart. |
 | any other refusal, or suppressed | The attempt closes and a new queued one opens. It [waits](needs.md#the-mover) before the next try. |
 | uncertain | The attempt becomes errored. Regular Staff does not resend a prompt that may have arrived. |
 | dropped because its need ended | Nothing. Done or a send back already ended the step. |
 
-An outcome that settles later, for example after a restart, reaches the step owner from the recipient ledger in the same write, through the step-opener need that sent it. It changes only the attempt that sent the opener, so a late outcome never touches a newer step.
+An outcome that settles later, for example after a restart, reaches the step owner from the record of the message, in the same write, through the step-opener need that sent it. It changes only the attempt that sent the opener, so a late outcome never touches a newer step.
 
 On a Worker owned stage the agent runner reports each turn in the Ticket's conversation. The conversation record calls it in the write that changes a turn, and it reports through `apply()` against the open attempt. The attempt follows a turn only after its own opener reaches the conversation. Paired stages leave later turns to the conversation. When that turn ends without a proposal, the attempt waits; a later turn, such as a person's message, makes it active again. A turn that fails errors the attempt. Only filing a proposal or a decision ends the attempt. A turn of the attempt that compacts the conversation also reports `conversation_compacted`, and the rule set derives a **memory notice** for that compaction, because nothing in the shortened conversation says that the Worker forgot. The mover sends it once, as a steer into the step's running turn. It never wakes an idle Worker: when the turn has ended, the notice goes in the next one. A backlogged Ticket's notice waits until the backlog ends. Regular Staff's own `/compact` after about 50 minutes without activity runs outside any turn of the attempt, so it sends no notice: the Worker was idle, so there is no step to continue. Before a held notice is delivered, `pre_dispatch_validate` checks that its need is still wanted. A step opener keeps its original message; at delivery Regular Staff adds any needed memory note as a separate input, so replay keeps the opener’s identity.
 
 The first turn includes the shared skills, the specialist skill and the Ticket’s saved guide. Regular Staff sends matching instructions once. If a specialist rule differs, the Worker sees both versions and follows the saved guide where they conflict. Codex receives the Worker role in its session instructions. Other drivers keep the role in the first message.
 
 Each step opens with the current Brief. If it is too long, the Worker reads it in full through the CLI. Older Tickets without a Brief start with the workflow. After context recovery the Worker reads the Ticket and skills again. Each step tells the Worker to do the work of the stage before it proposes, and not to repeat an external action that is already complete.
+
+## When the stages change
+
+The guide goes to a Worker once, so [a change of the stages ahead](tickets.md#change-the-stages-ahead) needs its own words. The next message that starts a turn brings a short note after it, whoever sent the message. The note shows the line of stages, what is gone, and the text of the new stages. It interrupts nothing and wakes nobody.
+
+`ticket_conversations.known_stages` holds the stages that the Worker still knows, and is empty when it is up to date. The note is the difference from the stages now. So several changes make one note, and changes that cancel each other make none. A message into a running turn and an agent's own command, such as `/compact`, go without the note. The next turn brings it. A new conversation and a memory-loss note carry the current guide.
 
 ## Command stages
 
@@ -144,6 +151,7 @@ Database work runs on the server's main thread, so it delays every request until
 - `server/ready_commands/`: the ready commands, such as the external reviewer.
 - `server/needs/mover.ts`: the mover, which starts each ready step and stops turns.
 - `server/runtime/worker_memory.ts`: the memory-loss note's text and message id.
+- `server/runtime/logic/stage_change_note.ts`: the note about changed stages.
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.
 - `server/runtime/conversation_start.ts`: starting the conversation and sending.
 

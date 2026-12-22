@@ -166,11 +166,16 @@ export function update_launch_defaults(
   );
   return read_launch_defaults(tx);
 }
+export function validate_manager_title(title: string): void {
+  if (title.trim().split(/\s+/).length > 4)
+    throw new PlannerError('validation', 'A Manager title must have at most 4 words.');
+}
 export function create_manager(
   tx: TransactionSql,
   options: { title: string; project_id: string | null; goal?: string; clock: Clock },
 ): Manager {
   if (!options.title) throw new PlannerError('validation', 'item title is required', {});
+  validate_manager_title(options.title);
   const id = newId(ID_PREFIXES.manager);
   const now = options.clock.nowUnix();
   if (options.project_id !== null) readProject(tx, options.project_id);
@@ -217,7 +222,9 @@ export function update_manager(
     throw new PlannerError('validation', 'field is not an editable item field', {
       field: invalid[0],
     });
-  const { project_id: from } = read_manager(tx, id).item;
+  const { project_id: from, title } = read_manager(tx, id).item;
+  if (options.edits.title != null && options.edits.title !== title)
+    validate_manager_title(options.edits.title);
   const to = 'project_id' in options.edits ? options.edits.project_id! : from;
   if (to !== null) readProject(tx, to);
   const fields = Object.keys(options.edits);

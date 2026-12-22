@@ -283,7 +283,7 @@ describe("manager rail projection", () => {
 // Shared-publication adoption: these are browser adapters, not a new Signal policy.
 import { createNavigationCollection } from './support/navigation/collection';
 import { createNavigationKnowledge } from '../src/lib/navigation/knowledge';
-import { navigationWorkspacePresentation, navigationTicketMasthead, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
+import { navigationWorkspacePresentation, navigationWorkingAgentCount, reviewProposalDetailMatches } from '../src/lib/navigation/presentation';
 import { currentSnapshot, conversation, continuity, envelope } from './support/navigation/fixtures';
 import { encodeCursor } from './support/navigation/fixtures';
 import type { TicketRecord, NavigationRecord } from '../src/lib/navigation/contracts';
@@ -330,21 +330,6 @@ describe('canonical navigation workspace presentation',()=>{
       const ticket=navigationWorkspacePresentation(knowledge.accept(adapter.getPublication()!)).tickets[0];
       expect(ticket).toMatchObject({ceiling:'needs_consequences',ceiling_label:'Consequences',ceiling_holder_name:'Parent',stage_ownership:'paired'});
       expect(workspaceWorkerStage(ticket)).toEqual({current:'Needs User answer at Implementation', approval:'Review at Consequences · Reviewer Parent'});
-    } finally {adapter.destroy();}
-  });
-  it('names the masthead Manager through the assigned parent without a raw Ticket fallback',()=>{
-    const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
-    try {
-      const read=(records:NavigationRecord[])=>{
-        adapter.publishSnapshot(currentSnapshot({...continuity,records}),'masthead');
-        return navigationTicketMasthead(knowledge.accept(adapter.getPublication()!),sourceTicket.id);
-      };
-      expect(read(sourceRecords)).toMatchObject({id:sourceTicket.id,title:'Source Ticket',manager:'Parent',conversation_id:'conversation',
-        conversation_signal:{working:true,message_for_owner:true}});
-      expect(read(sourceRecords.filter(record=>record.kind!=='manager'))).toBeUndefined();
-      // A Chief Ticket names the Chief, by the Chief's own label.
-      expect(read(sourceRecords.map(record=>record.kind==='ticket' ? {...record,value:{...record.value,manager_id:null,manager_kind:'chief'}} : record))?.manager).toBe('Chief');
-      expect(read(sourceRecords.filter(record=>record.kind!=='ticket'))).toBeUndefined();
     } finally {adapter.destroy();}
   });
   it('preserves independent canonical structural facts and exact known/unknown conversation values',()=>{

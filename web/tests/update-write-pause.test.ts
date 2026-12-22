@@ -115,10 +115,12 @@ it("retains an upload refused at cutover and resumes it only after admission, wi
   request.mockClear();
   request.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "update_in_progress" } }),
     { status: 503, headers: { "X-Panels-Write-Admitted": "false" } })).mockResolvedValueOnce(new Response("{}"));
-  const decision = clientFetch("/api/tickets/sample/decision-operations/one", { method: "POST", body: "{}" });
+  // All that the outbox holds says so on the request.
+  const { fetchJson } = await import("../src/lib/api");
+  const kept = fetchJson("/api/tickets/sample/decision-operations/one", { method: "POST", body: {}, keptInOutbox: true });
   await vi.waitFor(() => expect(get(updatePause).blocked).toBe(true));
   observeUpdateAdmission(status(), false);
-  expect((await decision).status).toBe(200);
+  await kept;
   expect(retainRefusedWrite).not.toHaveBeenCalled();
 });
 

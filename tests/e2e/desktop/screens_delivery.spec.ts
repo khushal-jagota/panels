@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ScreenPayload } from '../../../server/screens/contracts.ts';
 import { captureSuccess, expect, test } from '../support/fixtures.ts';
-import { launchDesktopApp } from '../support/desktop.ts';
+import { connectThisMac, launchDesktopApp } from '../support/desktop.ts';
 
 function snapshot(label: string, ready = true): { digest: string; payload: ScreenPayload } {
   const source: Record<string, string> = {
@@ -71,12 +71,8 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
   try {
     desktop = await launchDesktopApp({ localServerAddress: `http://127.0.0.1:${port}` });
     const page = desktop.window;
-    await page.getByRole('radio', { name: 'On this Mac', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByRole('radio', { name: 'Yes, connect to it', exact: false }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.fill('#address', `http://127.0.0.1:${port}`);
-    await page.click('#connect');
+    await connectThisMac(page);
+    await page.waitForURL('panels://app/**');
     await expect(page.locator('h1')).toHaveText('Screen A', { timeout: 30_000 });
     await expect(page.locator('#script')).toHaveText('Script A');
     await expect.poll(() => downloads.some((entry) => entry.digest === copies.B.digest), { timeout: 30_000 }).toBe(true);

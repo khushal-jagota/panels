@@ -21,28 +21,31 @@ function rename_definition(
   worker_type: string,
   raw: string,
 ): { json: string; skill: string | null; new_worker: boolean; proposed_tickets: boolean } | null {
-  let def: StoredDefinition;
+  let parsed: unknown;
   try {
-    def = JSON.parse(raw) as StoredDefinition;
+    parsed = JSON.parse(raw);
   } catch {
     return null;
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const def = parsed as StoredDefinition;
   const new_worker = worker_type === 'new_worker' && def.label === 'New Worker';
   if (new_worker) def.label = 'New Worker type';
-  let proposed_tickets = false;
+  let stage_renamed = false;
+  let field_renamed = false;
   if (Array.isArray(def.stages))
     for (const stage of def.stages)
       if (stage?.id === 'needs_proposed_tickets' && stage.label === 'Proposed Tickets') {
         stage.label = 'Proposed Workers';
-        proposed_tickets = true;
+        stage_renamed = true;
       }
   if (Array.isArray(def.fields))
     for (const field of def.fields)
       if (field?.id === 'proposed_tickets' && field.label === 'Proposed Tickets') {
         field.label = 'Proposed Workers';
-        proposed_tickets = true;
+        field_renamed = true;
       }
-  if (proposed_tickets) {
+  if (stage_renamed) {
     if (typeof def.guidance === 'string')
       def.guidance = def.guidance.replaceAll('Proposed Tickets', 'Proposed Workers');
     if (Array.isArray(def.stages))
@@ -53,10 +56,10 @@ function rename_definition(
             'Proposed Workers',
           );
   }
-  if (!new_worker && !proposed_tickets) return null;
+  if (!new_worker && !stage_renamed && !field_renamed) return null;
   const skill =
     typeof def.profile?.specialist_skill === 'string' ? def.profile.specialist_skill : null;
-  return { json: JSON.stringify(def), skill, new_worker, proposed_tickets };
+  return { json: JSON.stringify(def), skill, new_worker, proposed_tickets: stage_renamed };
 }
 
 /** Rename default "New Worker" and "Proposed Tickets" labels and the generated owner display name while preserving User edits. */

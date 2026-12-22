@@ -1,7 +1,7 @@
 import { claim_run } from '../../measure_sources/run_actions.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, it } from 'vitest';
@@ -21,6 +21,7 @@ import { render_worker_guide, render_workflow_guide } from '../../worker_types/g
 import { read_definition, workflow_from_preset } from '../../worker_types/store.ts';
 import { save_worker_type_definition } from '../../worker_settings/service.ts';
 import { read_skill } from '../../skills/service.ts';
+import { write_skill_home } from '../../skills/sources.ts';
 import { stale_references } from '../../skills/staleness.ts';
 import {
   LIVE_NAVIGATION_VIEW_ORDERED_TABLE,
@@ -971,9 +972,7 @@ it('the machine names and worker type name steps rewrite only old defaults and k
         'Coding package planner.',
       ),
     );
-    ins_type.run(
-      'custom_plan',
-      3,
+    const edited_stage_default_field = JSON.parse(
       mk_type(
         'custom_plan',
         'Custom Plan',
@@ -982,6 +981,9 @@ it('the machine names and worker type name steps rewrite only old defaults and k
         'Do not touch Proposed Tickets here.',
       ),
     );
+    edited_stage_default_field.fields[1].label = 'Proposed Tickets';
+    ins_type.run('custom_plan', 3, JSON.stringify(edited_stage_default_field));
+    ins_type.run('null_def', 4, 'null');
     const ins_skill = home.prepare('INSERT INTO managed_skills VALUES (?, ?, 0)');
     ins_skill.run(
       'panels-worker-new-worker',
@@ -1057,7 +1059,8 @@ it('the machine names and worker type name steps rewrite only old defaults and k
     home.close();
   }
 
-  // Case 3: edited new_worker type label stays untouched along with its skill.
+  // Case 3: home where no type name changed still rewrites (display name Staff owned) in skills,
+  // while leaving edited new_worker label and # New Worker title untouched.
   const edited = new BetterSqlite3(':memory:');
   try {
     setup_tables(edited);
@@ -1071,7 +1074,7 @@ it('the machine names and worker type name steps rewrite only old defaults and k
       .prepare('INSERT INTO managed_skills VALUES (?, ?, 0)')
       .run(
         'panels-worker-new-worker',
-        '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nKeep untouched.\n',
+        '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nStage: `needs_brief`. Owner: worker (display name Staff owned). Result: `brief`.\nKeep untouched.\n',
       );
     run_names_step(edited);
     const def = JSON.parse(
@@ -1090,18 +1093,24 @@ it('the machine names and worker type name steps rewrite only old defaults and k
           )
           .get() as { source_text: string }
       ).source_text,
-      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nKeep untouched.\n',
+      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nStage: `needs_brief`. Owner: worker (display name Worker owned). Result: `brief`.\nKeep untouched.\n',
     );
   } finally {
     edited.close();
   }
 
-  // Case 4: after a real upgrade, every Worker type saves cleanly with no conflict or stale skill.
+  // Case 4: after a real upgrade, write_skill_home refreshes old SKILL.md files on disk and
+  // every Worker type saves cleanly with no conflict or stale skill.
   const upgraded_root = mkdtempSync(join(tmpdir(), 'panels-worker-names-'));
   roots.push(upgraded_root);
   const upgraded_path = join(upgraded_root, 'planner.db');
   createDatabaseFromSeed(upgraded_path, application_schema_seed, () => {}).close();
-  const before_names = SCHEMA_STEPS.slice(0, -1);
+  const step_index = SCHEMA_STEPS.findIndex(
+    (step) => step.revision === worker_type_names_step.revision,
+  );
+  assert(step_index > 0);
+  const before_names = SCHEMA_STEPS.slice(0, step_index);
+  const through_names = SCHEMA_STEPS.slice(0, step_index + 1);
   const seed_old = new BetterSqlite3(upgraded_path);
   try {
     seed_old.prepare('UPDATE alembic_version SET version_num=?').run(before_names.at(-1)!.revision);
@@ -1132,35 +1141,49 @@ it('the machine names and worker type name steps rewrite only old defaults and k
     seed_old
       .prepare('INSERT INTO worker_types VALUES (?, ?, ?, 0)')
       .run('initiative_planning', 1, JSON.stringify(plan_def));
+    const old_coding_skill = `---\nname: "panels-worker-coding"\ndescription: "Coding"\n---\n\n${old_body(coding_def)}`;
+    const old_plan_skill = `---\nname: "panels-worker-initiative-planning"\ndescription: "Planning"\n---\n\n${old_body(plan_def)}`;
     seed_old
       .prepare('INSERT INTO managed_skills VALUES (?, ?, 0)')
-      .run(
-        'panels-worker-coding',
-        `---\nname: "panels-worker-coding"\ndescription: "Coding"\n---\n\n${old_body(coding_def)}`,
-      );
+      .run('panels-worker-coding', old_coding_skill);
     seed_old
       .prepare('INSERT INTO managed_skills VALUES (?, ?, 0)')
-      .run(
-        'panels-worker-initiative-planning',
-        `---\nname: "panels-worker-initiative-planning"\ndescription: "Planning"\n---\n\n${old_body(plan_def)}`,
-      );
+      .run('panels-worker-initiative-planning', old_plan_skill);
+    for (const [skill_name, content] of [
+      ['panels-worker-coding', old_coding_skill],
+      ['panels-worker-initiative-planning', old_plan_skill],
+    ]) {
+      const dir = join(upgraded_root, 'skills', skill_name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'SKILL.md'), content);
+    }
   } finally {
     seed_old.close();
   }
-  applySchemaSteps(upgraded_path, SCHEMA_STEPS, {
-    head_revision: application_schema_seed.alembicRevision,
+  applySchemaSteps(upgraded_path, through_names, {
+    head_revision: worker_type_names_step.revision,
     expected_statements: null,
     refuse_pending: false,
     baseline: BASELINE_SEED,
   });
   const upgraded_db = createDatabase(upgraded_path);
   try {
+    write_skill_home(upgraded_db, upgraded_root);
     assert.deepEqual(upgraded_db.read(stale_references), []);
     for (const type_id of ['coding', 'initiative_planning']) {
       const loaded = upgraded_db.read((sql) => read_definition(sql, type_id));
       const skill = upgraded_db.read((sql) =>
         read_skill(sql, loaded.worker_profile.specialist_skill),
       );
+      const skill_path = join(
+        upgraded_root,
+        'skills',
+        loaded.worker_profile.specialist_skill,
+        'SKILL.md',
+      );
+      const synced_before_save = readFileSync(skill_path, 'utf8');
+      assert.equal(synced_before_save.includes('(display name Staff owned)'), false);
+      assert.equal(synced_before_save.includes('(display name Worker owned)'), true);
       assert.equal(skill.source_text.includes('(display name Staff owned)'), false);
       assert.equal(skill.source_text.includes('(display name Worker owned)'), true);
       assert.equal(
@@ -1178,10 +1201,7 @@ it('the machine names and worker type name steps rewrite only old defaults and k
         loaded,
       );
       assert.equal(saved.guidance, next.guidance);
-      const published = readFileSync(
-        join(upgraded_root, 'skills', loaded.worker_profile.specialist_skill, 'SKILL.md'),
-        'utf8',
-      );
+      const published = readFileSync(skill_path, 'utf8');
       assert.equal(published.includes('(display name Worker owned)'), true);
       assert.equal(published.includes('Updated after upgrade.'), true);
     }

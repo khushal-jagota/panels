@@ -61,6 +61,14 @@ export function archivedDay(archived_at: number, now: Date = new Date()): string
   return dayLabel(new Date(archived_at * 1000), now);
 }
 
+/** Warning sentence when deleting a Manager together with its Workers. */
+export function managerDeleteWarning(open: number, done: number): string {
+  const total = open + done;
+  const noun = total === 1 ? "Worker" : "Workers";
+  const whose = total === 1 ? "Its" : "Their";
+  return `${open ? `This stops and deletes the ${noun}.` : `This deletes the ${noun}.`} ${whose} files and any unpushed work are gone for good.`;
+}
+
 function dayLabel(date: Date, now: Date): string {
   return date.toLocaleDateString(undefined, { day: "numeric", month: "long", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }

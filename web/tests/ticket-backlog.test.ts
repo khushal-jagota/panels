@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { staffWorking } from "../src/lib/crew/words";
 import { ticketMenuGroups } from "../src/lib/pageHeader/logic/ticketMenu";
-import { archivedText, machineStatus } from "../src/lib/settings/statusText";
+import { archivedText, machineStatus, managerDeleteWarning } from "../src/lib/settings/statusText";
 import { recheckWorkerCleanup, workerCleanupMessage } from "../src/lib/workerCleanup";
 
 const labels = (terminal: boolean, backlogged: boolean): string[][] => ticketMenuGroups(
@@ -24,6 +24,10 @@ describe("the Ticket's menu", () => {
     expect(machineStatus({ ...away, waiting_tickets: 2 }).rest).toBe("1 Worker running · 2 Workers waiting");
     expect(archivedText(1700000000, 1, new Date(1700000000 * 1000))).toContain("1 done Worker");
     expect(archivedText(1700000000, 2, new Date(1700000000 * 1000))).toContain("2 done Workers");
+    expect(managerDeleteWarning(0, 1)).toBe("This deletes the Worker. Its files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(1, 0)).toBe("This stops and deletes the Worker. Its files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(0, 2)).toBe("This deletes the Workers. Their files and any unpushed work are gone for good.");
+    expect(managerDeleteWarning(2, 1)).toBe("This stops and deletes the Workers. Their files and any unpushed work are gone for good.");
   });
 
   it("keeps only what a done or cancelled Ticket can still do, and its starting branch", () => {

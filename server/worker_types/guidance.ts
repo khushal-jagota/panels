@@ -47,24 +47,29 @@ export function worker_stage({
   };
 }
 
-export function render_workflow_guide(definition: WorkflowDefinition): string {
-  const sections = [`# ${definition.label}`];
-  if (definition.guidance) sections.push(definition.guidance);
-  for (const stage of definition.stages.map(worker_stage)) {
+export function render_stage(stage: ReturnType<typeof worker_stage>): string[] {
+  const sections = [
+    `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
+  ];
+  if (stage.command)
     sections.push(
-      `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
+      `Regular Staff runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
     );
-    if (stage.command)
-      sections.push(
-        `Panels runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
-      );
-    if (stage.instructions) sections.push(stage.instructions);
-    if (stage.structure)
-      sections.push(
-        `This result has parts: ${stage.structure.map((part) => (part as { id: string }).id).join(', ')}. The rules for each part come with the step.`,
-      );
-  }
-  return sections.join('\n\n') + '\n';
+  if (stage.instructions) sections.push(stage.instructions);
+  if (stage.structure)
+    sections.push(
+      `This result has parts: ${stage.structure.map((part) => (part as { id: string }).id).join(', ')}. The rules for each part come with the step.`,
+    );
+  return sections;
+}
+export function render_workflow_guide(definition: WorkflowDefinition): string {
+  return (
+    [
+      `# ${definition.label}`,
+      ...(definition.guidance ? [definition.guidance] : []),
+      ...definition.stages.map(worker_stage).flatMap(render_stage),
+    ].join('\n\n') + '\n'
+  );
 }
 export function guidance_conversion_report(
   definition: WorkflowDefinition,
