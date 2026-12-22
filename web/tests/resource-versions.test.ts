@@ -75,59 +75,29 @@ describe('resource version reconciliation', () => {
     stop(); coordinator.stop();
   });
 
-  it('leaves a recorded usage scan alone while legacy queries still follow changes', async () => {
-    const qc = client(); const initial = deferred<Response>();
-    let summaryReads = 0; let legacyReads = 0; let aborted = false;
+  // Risk: a change signal starts a transcript scan. Only the opening call can, so no round sends it.
+  it('opens a recorded usage window once, and reads its body again only when a machine answers', async () => {
+    const qc = client(); let revision = 'home'; const calls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-      if (input.startsWith('/api/conversation/usage/summary')) {
-        summaryReads++;
-        init?.signal?.addEventListener('abort', () => { aborted = true; });
-        return initial.promise;
-      }
-      legacyReads++; return response({ legacy: true });
+      const url = new URL(input, 'http://panels'); calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+      if (url.pathname === '/api/resource-versions') return response({ epoch: 'one', resources:
+        JSON.parse(url.searchParams.get('keys')!).map((key: string) => ({ key, revision })) });
+      return response({ epoch: 'one', key: url.searchParams.get('key'), revision, body: { summary: null, machines: [] } });
     }));
-    const options = queries.recordedUsage({ sinceDay: UsageDay.make('2026-11-07'),
-      untilDay: UsageDay.make('2026-11-13'), timeZone: 'UTC', resolution: 'day' });
-    const usage = new QueryObserver(qc, options);
-    const legacy = new QueryObserver(qc, resourceQuery(['legacy'], '/api/legacy'));
-    const stops = [usage.subscribe(() => {}), legacy.subscribe(() => {})];
-    await legacy.refetch(); legacyReads = 0;
-    const coordinator = createResourceCoordinator(qc);
-    for (let i = 0; i < 3; i++) await coordinator.refresh();
-    expect(summaryReads).toBe(1);
-    expect(aborted).toBe(false);
-    expect(legacyReads).toBe(3);
-    initial.resolve(response({ buckets: [] }));
+    const input = { sinceDay: UsageDay.make('2026-11-07'), untilDay: UsageDay.make('2026-11-13'), timeZone: 'UTC', resolution: 'day' as const };
+    const opened = new QueryObserver(qc, queries.openedRecordedUsage(input));
+    const stopOpened = opened.subscribe(() => {});
+    await vi.waitFor(() => expect(opened.getCurrentResult().isSuccess).toBe(true));
+    const usage = new QueryObserver(qc, queries.recordedUsage(input));
+    const stopUsage = usage.subscribe(() => {});
     await vi.waitFor(() => expect(usage.getCurrentResult().isSuccess).toBe(true));
+    const coordinator = createResourceCoordinator(qc);
     await coordinator.refresh();
-    qc.getQueryCache().onFocus(); qc.getQueryCache().onOnline();
-    await Promise.resolve();
-    expect(summaryReads).toBe(1);
-    expect(usage.getCurrentResult().data).toEqual({ buckets: [] });
-    stops.forEach(stop => stop()); coordinator.stop();
-  });
-
-  it('refreshes a usage window once before its observer selects the fresh result', async () => {
-    const qc = client(); let reads = 0;
-    qc.setDefaultOptions({ queries: { retry: 1, retryDelay: 0 } });
-    vi.stubGlobal('fetch', vi.fn(async () => response({ reads: ++reads })));
-    const input = { sinceDay: UsageDay.make('2026-11-07'),
-      untilDay: UsageDay.make('2026-11-13'), timeZone: 'UTC', resolution: 'day' as const };
-    const observer = new QueryObserver(qc, queries.recordedUsage(input));
-    const stop = observer.subscribe(() => {});
-    await vi.waitFor(() => expect(observer.getCurrentResult().isSuccess).toBe(true));
-    const next = queries.recordedUsage({ ...input, untilDay: UsageDay.make('2026-11-14') });
-    await qc.fetchQuery({ ...next, staleTime: 0 });
-    observer.setOptions(next);
-    await Promise.resolve();
-    expect(reads).toBe(2);
-    await qc.fetchQuery({ ...next, staleTime: 0 });
-    expect(reads).toBe(3);
-    let failedReads = 0;
-    vi.stubGlobal('fetch', vi.fn(async () => { failedReads++; throw new Error('scan failed'); }));
-    await expect(qc.fetchQuery({ ...next, staleTime: 0 })).rejects.toThrow('network error');
-    expect(failedReads).toBe(1);
-    stop();
+    revision = 'home and mac';
+    await coordinator.refresh();
+    expect(calls).toEqual(['POST /api/conversation/usage/recorded/open', 'GET /api/resource-body',
+      'GET /api/resource-versions', 'GET /api/resource-versions', 'GET /api/resource-body']);
+    stopOpened(); stopUsage(); coordinator.stop();
   });
 
   it('bounds bursts to one pending probe and stops obsolete callbacks', async () => {

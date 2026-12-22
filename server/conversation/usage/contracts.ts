@@ -9,6 +9,7 @@ import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import type { TranscriptUsageSource } from '../../drivers/core/usage.ts';
 import type { MachineBackendControls } from '../../executor/backend_control_relay.ts';
 import type { BackendHttpRuntime } from '../snapshot/contracts.ts';
+import type { RecordedUsageWindows } from './recorded_windows.ts';
 export type NonNegativeInt = number;
 export type TrimmedNonEmptyString = string;
 export type IsoDateTime = string;
@@ -78,6 +79,36 @@ export interface UsageSummary {
   readonly sources: ReadonlyArray<UsageSource>;
   readonly pricing: UsagePricing;
   readonly scanDurationMs: NonNegativeInt;
+}
+/** A source in a merged summary, with the machine that read it. */
+export interface MergedUsageSource extends UsageSource {
+  readonly machineId: string;
+  readonly machineName: string;
+}
+export interface MergedUsageSummary extends UsageSummary {
+  readonly sources: ReadonlyArray<MergedUsageSource>;
+}
+/** One machine's part in the merged totals of a window. */
+export interface RecordedUsageMachine {
+  readonly machine_id: string;
+  readonly name: string;
+  readonly is_home: boolean;
+  /**
+   * `included`: in the totals. `reading`: not in them yet. `missing`: not in them.
+   * `saved`: its last read failed, and the totals hold the one before.
+   */
+  readonly state: 'included' | 'reading' | 'missing' | 'saved';
+  /** The server waits for this machine's answer now. */
+  readonly checking: boolean;
+  /** The sentence that every app shows. Null for an included machine. */
+  readonly notice: string | null;
+}
+/** `GET /api/conversation/usage/recorded`: every machine's recorded usage for one window. */
+export interface RecordedUsage {
+  /** Null until the first machine answers. */
+  readonly summary: MergedUsageSummary | null;
+  /** Every machine, the home first. */
+  readonly machines: readonly RecordedUsageMachine[];
 }
 export interface ServerProviderUsageWindow {
   readonly id: TrimmedNonEmptyString;
@@ -170,12 +201,14 @@ export interface UsageHttpRuntime {
   readonly backend_state: BackendStateStore | null;
   /** A joined machine's controls, which read that machine's recorded usage. */
   readonly machine_backends?: (machine_id: string) => MachineBackendControls | null;
+  /** The merged usage that this server holds, one answer for each window. */
+  readonly recorded_windows: RecordedUsageWindows;
+  /** Tell open screens to read again. */
+  announce(): void;
+  /** Shutdown waits for a run admitted here. */
+  run(operation: () => Promise<void>): Promise<void>;
   /** The one allowance refresh. Absent: the server cannot refresh allowances. */
   readonly allowance_refresh?: {
     readonly backends: BackendHttpRuntime;
-    /** Tell open screens to read again. */
-    announce(): void;
-    /** Shutdown waits for a run admitted here. */
-    run(operation: () => Promise<void>): Promise<void>;
   };
 }
