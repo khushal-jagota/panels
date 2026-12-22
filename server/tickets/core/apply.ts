@@ -108,6 +108,12 @@ const INTENTS = {
     now: o.now,
     actor: o.principal,
   })),
+  /** A Manager that goes still reviewed Tickets of another holder. */
+  outside_reviews_returned: intent(data.return_reviews_to_supervisor, ([ticket_ids, o]) => ({
+    ticket_ids,
+    now: o.now,
+    actor: o.principal,
+  })),
   manager_project_changed: intent(data.touch_manager_tickets, ([manager_id, now], sql) => ({
     ticket_ids: sql
       .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])

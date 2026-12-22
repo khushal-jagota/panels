@@ -48,6 +48,7 @@ const DATA_READS = new Set([
   'may_start_turn',
   'opener_carries_send_back',
   'opener_outcome_from_ledger',
+  'read_deletion_subject',
   'read_open_attempt',
   'read_resume_attempt',
   'read_ticket',
@@ -61,6 +62,7 @@ const DATA_READS = new Set([
   'ticket_files_await_machine',
   'ticket_record_sha256',
   'ticket_run_choice',
+  'tickets_reviewed_from_outside',
   'unresolved_notes',
   'would_create_active_ticket_block_cycle',
 ]);

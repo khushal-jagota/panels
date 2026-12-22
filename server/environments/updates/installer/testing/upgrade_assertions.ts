@@ -441,7 +441,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
-  ts_20270110_ticket_files_await_machine(tx) {
+  ts_20270120_ticket_files_await_machine(tx) {
     // A Ticket from before the update keeps its machine, which already holds its files.
     tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json,machine_id)
       VALUES ('alder','Alder','codex','needs_brief','none','{}',1,30,
@@ -546,6 +546,29 @@ const assertions: Record<string, UpgradeAssertion> = {
         questions: { list: '[]' },
         leftovers: [],
       },
+    };
+  },
+  ts_20270110_agent_revocation(tx) {
+    // Each agent keeps its owner and its end. The upgrade takes the rights of none.
+    tx.run(
+      "INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) VALUES('beds',7,?)",
+      [HOME_MACHINE_ID],
+    );
+    const agents = [
+      { child_id: 'digs', principal_kind: 'ticket', principal_id: 't_beds', closed_at_ms: null },
+      { child_id: 'gone', principal_kind: 'manager', principal_id: 'm_garden', closed_at_ms: 9 },
+    ];
+    for (const agent of agents)
+      tx.run(
+        "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms,closed_at_ms) VALUES('beds',?,'talk',?,?,8,?)",
+        [agent.child_id, agent.principal_kind, agent.principal_id, agent.closed_at_ms],
+      );
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT child_id,principal_kind,principal_id,closed_at_ms,revoked_at_ms FROM executor_child_assignments WHERE executor_incarnation='beds' ORDER BY child_id",
+        ),
+      expected: agents.map((agent) => ({ ...agent, revoked_at_ms: null })),
     };
   },
 };

@@ -62,6 +62,10 @@ Only the original configured executor can request bootstrap credentials, with no
 
 ## Stop and recovery ownership
 
+A delete or an archive does not wait for the proof of a stop. Its write sets `executor_child_assignments.revoked_at_ms` on each open assignment of the owner. `acting_child_owner` then grants a marked child nothing, so its items get a `refused` receipt and the queue of its machine goes on. The proof of its stop still counts and closes the assignment. Each lease calls `stop_revoked_agents`, which puts a new stop when the last one failed, at most once a minute. A stop that waits for its machine stays the only one. An archived Manager and a deleted owner start no child.
+
+Before the machine ends a process, it waits 10 seconds for the open calls of that child. An agent that hangs never ends its call, so the machine then ends the process first. The stop succeeds only when the process is gone.
+
 An ordinary owner kill waits without a deadline for exact Mac stop proof; only that conversation waits. A successful stop result alone does not prove termination. The matching accepted `child_stopped` item or proven process replacement closes exact custody. Rebind waits for that retirement outside the conversation lock before a fresh child takes the same reserved prompt. A safe initial-delivery withdrawal can finish the kill before remote retirement completes.
 
 Registry `recheck_cleanup(source, ticket_id)` resolves the historical exact assignment and Ticket principal. The mailbox sends inspection to the current incarnation, with the retained source in its arguments. Closed source assignments remain inspectable and grant no start or stop authority. An exact successful stop supplies cleanup evidence even without a start command or process record. Unresolved process cleanup still blocks replacement. A successful inspection also waits for a recent lease of the current incarnation with no truncated list, queued items for that conversation, or cleanup uncertainty. One deadline covers inspection and drain.
