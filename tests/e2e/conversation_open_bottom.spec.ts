@@ -2,7 +2,7 @@
  * Every explicit conversation open lands at the bottom on its first visible frame and stays.
  *
  * The risk is an open that shows the thread before it is placed: a frame above the newest
- * line, a slide down to it, a body that grows after the reveal, a scope fetch that changes
+ * line, a slide down to it, a reply that moves after the reveal, a scope fetch that changes
  * the thread under the reader, or "Jump to latest" flashing on. Only real layout in a browser,
  * fed by a live server's tail and pages over a slow network, shows it. Each case reads the
  * thread on every animation frame from the first frame the thread is visible, for 1.5 s, with
@@ -10,7 +10,7 @@
  *
  * 1. The thread is at its bottom (within 2 px) on the first frame and every frame after.
  * 2. The bottom visible item on the first frame is the bottom visible item on the last.
- * 3. The thread does not grow by more than 2 px and never moves down by more than 2 px.
+ * 3. The last visible item keeps its lower edge within 2 px of its initial offset from the thread bottom.
  * 4. An idle open asks for no history page after it is revealed.
  * 5. "Jump to latest" never shows.
  *
@@ -46,6 +46,7 @@ type Frame = {
   clientHeight: number | null;
   distance: number | null;
   bottomKey: string | null;
+  bottomInset: number | null;
   jump: boolean;
   entry: string | null;
   tracked: number | null;
@@ -151,13 +152,17 @@ function installInstruments(setup: PageSetup): void {
       const jump = document.querySelector('[data-conversation-jump]') !== null;
       const entry = document.querySelector('[data-conversation-entry]')?.getAttribute('data-conversation-entry') ?? null;
       if (thread === null) {
-        state.frames.push({ t: now - first, visible: false, scrollTop: null, scrollHeight: null, clientHeight: null, distance: null, bottomKey: null, jump, entry, tracked: null });
+        state.frames.push({ t: now - first, visible: false, scrollTop: null, scrollHeight: null, clientHeight: null, distance: null, bottomKey: null, bottomInset: null, jump, entry, tracked: null });
       } else {
         const box = thread.getBoundingClientRect();
         let bottomKey: string | null = null;
+        let bottomInset: number | null = null;
         for (const item of Array.from(thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]'))) {
           const rect = item.getBoundingClientRect();
-          if (rect.height > 0 && rect.top < box.bottom - 1 && rect.bottom > box.top + 1) bottomKey = item.dataset.conversationViewKey ?? null;
+          if (rect.height > 0 && rect.top < box.bottom - 1 && rect.bottom > box.top + 1) {
+            bottomKey = item.dataset.conversationViewKey ?? null;
+            bottomInset = box.bottom - rect.bottom;
+          }
         }
         const tracked = options.trackKey === null
           ? null
@@ -170,6 +175,7 @@ function installInstruments(setup: PageSetup): void {
           clientHeight: thread.clientHeight,
           distance: thread.scrollHeight - thread.clientHeight - thread.scrollTop,
           bottomKey,
+          bottomInset,
           jump,
           entry,
           tracked: tracked === null ? null : tracked - box.top,
@@ -228,6 +234,27 @@ async function dockStill(page: Page): Promise<void> {
   await settleAnimations(page);
 }
 
+/** Pause the dock clock partway so a slow runner still sends input during entry. */
+async function pauseDockUntil(page: Page, input: 'wheel' | 'keydown'): Promise<void> {
+  await page.evaluate((input) => {
+    const frame = window.requestAnimationFrame.bind(window);
+    let stop = Infinity;
+    let stopped = 0;
+    const opening = new MutationObserver(() => {
+      if (document.querySelector('[data-conversation-dock-transition]') === null) return;
+      stop = performance.now() + 100;
+      opening.disconnect();
+    });
+    opening.observe(document.body, { subtree: true, attributeFilter: ['data-conversation-dock-transition'] });
+    addEventListener(input, () => {
+      document.body.dataset.inputDuringOpen = String(document.querySelector('[data-conversation-dock-transition]') !== null);
+      stopped = Math.max(0, performance.now() - stop);
+      stop = Infinity;
+    }, { capture: true, once: true });
+    window.requestAnimationFrame = (callback) => frame((time) => callback(Math.min(time - stopped, stop)));
+  }, input);
+}
+
 /** Start the probe, do the action, and read the probe when its window ends. */
 async function measure(page: Page, action: (() => Promise<void>) | null, options: Partial<ProbeOptions> = {}): Promise<ProbeState> {
   if (action !== null) {
@@ -275,13 +302,10 @@ async function expectOpenAtBottom(testInfo: TestInfo, name: string, state: Probe
   const offBottom = frames.filter((frame) => !frame.visible || frame.distance! > 2).map((frame) => `${frame.t.toFixed(0)} ms: ${frame.visible ? `${frame.distance} px above the bottom` : 'not visible'}`);
   expect.soft(offBottom, `${name}: rule 1, every frame at the bottom`).toEqual([]);
   expect.soft(first.bottomKey, `${name}: rule 2, the first frame's bottom item is the last frame's`).toBe(last.bottomKey);
-  const growth = Math.max(...shown.map((frame) => frame.scrollHeight!)) - (first.scrollHeight ?? 0);
-  expect.soft(growth, `${name}: rule 3, the thread grew after the reveal`).toBeLessThanOrEqual(2);
-  const downward = shown.slice(1).flatMap((frame, index) => {
-    const moved = frame.scrollTop! - shown[index].scrollTop!;
-    return moved > 2 ? [`${frame.t.toFixed(0)} ms: down ${moved} px`] : [];
-  });
-  expect.soft(downward, `${name}: rule 3, no downward jump`).toEqual([]);
+  // Older rows can increase both scrollHeight and scrollTop without moving the reply.
+  const shifts = shown.filter((frame) => frame.bottomInset === null || first.bottomInset === null ||
+    Math.abs(frame.bottomInset - first.bottomInset) > 2);
+  expect.soft(shifts, `${name}: rule 3, the last item's lower edge stays in place`).toEqual([]);
   if (options.idle !== false) expect.soft(state.pageFetchesAfterReveal, `${name}: rule 4, no history page after the reveal`).toEqual([]);
   expect.soft(frames.filter((frame) => frame.jump).map((frame) => `${frame.t.toFixed(0)} ms`), `${name}: rule 5, no Jump to latest`).toEqual([]);
 }
@@ -556,25 +580,9 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   await dockStill(page);
   // The thread's bottom edge stays put while the dock opens, so the pointer waits just above it.
   await page.mouse.move(pointer.x, pointer.y);
-  // The dock's move reads the frame clock. The clock stops part way until the wheel arrives, then
-  // goes on from there, so a slow runner cannot send the wheel after the open has ended.
-  await page.evaluate(() => {
-    const frame = window.requestAnimationFrame.bind(window);
-    let stop = Infinity;
-    let stopped = 0;
-    const opening = new MutationObserver(() => {
-      if (document.querySelector('[data-conversation-dock-transition]') === null) return;
-      stop = performance.now() + 100;
-      opening.disconnect();
-    });
-    opening.observe(document.body, { subtree: true, attributeFilter: ['data-conversation-dock-transition'] });
-    addEventListener('wheel', () => {
-      document.body.dataset.wheelDuringOpen = String(document.querySelector('[data-conversation-dock-transition]') !== null);
-      stopped = Math.max(0, performance.now() - stop);
-      stop = Infinity;
-    }, { capture: true, once: true });
-    window.requestAnimationFrame = (callback) => frame((time) => callback(Math.min(time - stopped, stop)));
-  });
+  // Also cover browsers that do not anchor older rows for the reader.
+  await page.addStyleTag({ content: '[data-conversation-thread] { overflow-anchor: none; }' });
+  await pauseDockUntil(page, 'wheel');
   // A scripted click, so the pointer stays where it is.
   await page.locator('[data-conversation-expand]').evaluate((button: HTMLElement) => button.click());
   await page.waitForFunction((y) => {
@@ -583,7 +591,7 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   }, pointer.y, { timeout: WAIT_MS });
   await page.mouse.wheel(0, -2000);
   const fromBottom = () => thread(page).evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
-  await expect.soft(page.locator('body'), 'scroll-during-open: the wheel arrived while the dock was opening').toHaveAttribute('data-wheel-during-open', 'true');
+  await expect.soft(page.locator('body'), 'scroll-during-open: the wheel arrived while the dock was opening').toHaveAttribute('data-input-during-open', 'true');
   // Read where the reader is once the open has ended.
   await dockStill(page);
   const left = await fromBottom();
@@ -598,9 +606,22 @@ test('every way back to a conversation lands where it should', async ({ signalSe
   errors = testInfo.errors.length;
   const restoring = await openScreen(context, server, `#/workspace/${long.id}`, ticketScreen(long.id), { visibilityControl: true });
   await dockReady(restoring);
+  // A key during the fill must start from the newly placed bottom. Otherwise the
+  // prepend masks the Page Up and the next reply pulls the reader back down.
+  await pauseDockUntil(restoring, 'keydown');
   await expand(restoring);
   await threadShown(restoring);
   await atBottom(restoring);
+  const reading = thread(restoring);
+  await reading.locator('[data-more-initial-rows]').waitFor({ state: 'attached', timeout: WAIT_MS });
+  await reading.press('PageUp');
+  await expect(restoring.locator('body')).toHaveAttribute('data-input-during-open', 'true');
+  await dockStill(restoring);
+  await expect(reading).toHaveAttribute('data-conversation-position-owner', 'manual');
+  const text = 'A reply after Page Up.';
+  await post(server, `/api/test/signals/${long.conversation}/message`, { kind: long.kind, id: long.id, label: long.label, text });
+  await expect(reading.getByText(text)).toBeAttached();
+  await expect(reading).toHaveAttribute('data-conversation-position-owner', 'manual');
   // Scroll back until the oldest row has been read in from an older page. At the top, the thread
   // reads in the page above, and the reader then stands below what it added.
   const oldest = restoring.locator('[data-conversation-view-key="e1"]');

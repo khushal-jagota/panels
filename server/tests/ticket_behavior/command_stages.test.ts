@@ -191,14 +191,19 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
   world.end_command(ticket, { exit_status: 1 });
   await world.settle();
   expect(world.take()).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
-  const agent_stage = await world.create({ supervisor: { manager }, workflow: workflow() });
+  const agent_stage = await world.create({
+    supervisor: { manager },
+    ceiling: 'needs_checks',
+    holder: { manager },
+    workflow: workflow(),
+  });
+  await world.settle();
+  world.take();
   expect(await world.worker(agent_stage).rerun(agent_stage)).toMatchObject({
     status: 400,
     body: { error: { message: 'This Stage has no command to rerun' } },
   });
   expect(await world.worker(agent_stage).rerun(ticket)).toMatchObject(refused);
-  await world.settle();
-  world.take();
 
   expect(await world.owner.restart_worker(ticket)).toMatchObject(reruns);
   await world.settle();

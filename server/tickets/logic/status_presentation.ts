@@ -4,18 +4,41 @@ export const USER_REVIEW = 'Needs User review';
 export const MANAGER_REVIEW = 'Needs Manager review';
 export const USER_ANSWER = 'Needs User answer';
 
+/**
+ * An approval moves a Ticket one stage, so it ends the Ticket only when the next stage is
+ * terminal. A later stage with no Reviewer still runs, so the reviews chosen do not matter.
+ */
+export function approvalEndsTicket(
+  stages: readonly { id: string; is_terminal: boolean }[],
+  stage: string,
+): boolean {
+  const at = stages.findIndex((s) => s.id === stage);
+  return at >= 0 && stages[at + 1]?.is_terminal === true;
+}
+
+/** The words for an approval, before and after it. */
+export function approvalWords(ends: boolean) {
+  return ends
+    ? { action: 'Finish', done: 'Finished', noun: 'Finish' }
+    : { action: 'Approve', done: 'Approved', noun: 'Approval' };
+}
+
 /** Old receipts keep the role labels that were current when the decision was made. */
-export function approvalLabel(approval: {
-  principal?: { kind?: string } | null;
-  display_label: string;
-}): string {
+export function approvalLabel(
+  approval: {
+    principal?: { kind?: string } | null;
+    display_label: string;
+  },
+  ends: boolean,
+): string {
+  const { done } = approvalWords(ends);
   switch (approval.principal?.kind) {
     case 'owner':
-      return 'Approved by User';
+      return `${done} by User`;
     case 'chief':
-      return 'Approved by The Boss';
+      return `${done} by The Boss`;
     case 'manager':
-      return 'Approved by Manager';
+      return `${done} by Manager`;
     default:
       return approval.display_label;
   }

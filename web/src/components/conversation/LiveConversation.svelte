@@ -27,6 +27,8 @@
   import ConversationPane from "./ConversationPane.svelte";
   import { statusForAsks } from "../../lib/conversation/askEntrance";
   import {ConversationViewReader,type ViewReaderAnchor} from "../../lib/conversation/view/reader.svelte";
+  import {copyViewReaderAnchor} from "../../lib/conversation/view/copyAnchor";
+  import {pageCover,returningConversationAnchor,sayConversationPlace} from "../../lib/pageSwipe/pagePlace.svelte";
   import {rowForBody} from "../../lib/conversation/view/presentation";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
@@ -204,6 +206,7 @@
   });
   let reader = $state<ConversationViewReader | null>(null);
   let viewAnchor=$state<ViewReaderAnchor|null>(null);
+  onMount(()=>sayConversationPlace(()=>openedId?{id:openedId,anchor:viewAnchor&&copyViewReaderAnchor(viewAnchor)}:null));
   let viewFolds=new Set<string>();
   let openTools=new SvelteSet<string>();
   /** How many frames have said the conversation is alive. Only its movement is read, and
@@ -365,7 +368,8 @@
     if (view !== null && !(reader && ['loading', 'placing', 'error'].includes(reader.entryPhase))) {
       const eligibleSequence = eligibleOwnerReadSequence({
         conversationState,
-        documentIsVisible,
+        // The copy of a page that a swipe returns to can hide a message that came since.
+        documentIsVisible: documentIsVisible && !pageCover.up,
         // Focus can leave the top document through a preview iframe without a window
         // blur event. Ask the document again when a new row is about to be credited.
         windowIsFocused: windowIsFocused && document.hasFocus(),
@@ -560,7 +564,8 @@
     // a second opening while it runs. A send does not wait for it: the ledger takes it.
     opening = true;
     previousStatus = null;
-    viewAnchor=null;
+    // A swipe back to this page opens the conversation at the line where it was read.
+    viewAnchor=returningConversationAnchor(id);
     viewFolds=new Set();
     openTools=new SvelteSet();
     view = null;
