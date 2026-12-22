@@ -677,6 +677,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
   async (machine_id) => {
     const claude_key = parse_backend_instance_id('claude');
     const antigravity_key = parse_backend_instance_id('antigravity');
+    const silent_key = parse_backend_instance_id('opencode');
     const reset = '2026-11-30T21:02:00Z';
     const bucket = (id: string, window: string, remaining: number, at: string) => ({
       id,
@@ -768,11 +769,24 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           ],
         },
       ],
+      [silent_key, { ...snapshot, backend_key: silent_key }],
     ]);
     const database = fixture();
     database.write((tx) => seed_machine_lease(tx, machine_id));
     const state = new BackendStateStore(database);
-    const backend_ids = [key, claude_key, antigravity_key];
+    const backend_ids = [key, claude_key, antigravity_key, silent_key];
+    const usage_asked: string[] = [];
+    // Older servers saved this for each backend that does not report usage.
+    state.keep_usage_result(
+      {
+        backend_key: silent_key,
+        outcome: 'unavailable',
+        detail: 'This backend does not report allowance.',
+        observed_at: null,
+        windows: [],
+      },
+      machine_id,
+    );
     const runtime: BackendHttpRuntime = {
       database,
       backend_state: state,
@@ -800,8 +814,12 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         available: true,
         async request(request) {
           if (request.operation === 'capabilities')
-            return { can_sign_in: false, reports_allowance_usage: true };
+            return {
+              can_sign_in: false,
+              reports_allowance_usage: request.backend_key !== silent_key,
+            };
           if (request.operation !== 'refresh_usage') return {};
+          usage_asked.push(request.backend_key);
           if (request.backend_key === key) throw new Error('Codex did not answer');
           const allowance_usage = sources.get(request.backend_key)!;
           return run_backend_request(request, { allowance_usage, status: {} as never });
@@ -827,6 +845,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
               backend_ids,
               backend_state: state,
               recorded_usage: {} as never,
+              allowance_refresh: {
+                backends: runtime,
+                run: (operation) => operation(),
+                announce: () => {},
+              },
             }),
           },
         ],
@@ -843,6 +866,11 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         { backend_key: 'claude', outcome: 'succeeded', detail: null },
         { backend_key: 'antigravity', outcome: 'succeeded', detail: null },
       ]);
+      // Every model list is renewed. Only the backends that report usage are asked for it.
+      expect(
+        refreshed.json().backends.map((card: { backend_key: string }) => card.backend_key),
+      ).toEqual(backend_ids);
+      expect(usage_asked).toEqual([key, claude_key, antigravity_key]);
       const limits = (
         await app.inject({
           method: 'GET',
@@ -903,6 +931,17 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
         },
       ]);
       expect(every.readings[0].limits).toEqual(limits.claude);
+      // The one refresh asks the same backends, and the saved row of the other one never shows.
+      usage_asked.length = 0;
+      await app.inject({ method: 'POST', url: '/api/conversation/usage/refresh' });
+      await vi.waitFor(() => expect(state.usage_refresh.view().members).toEqual([]));
+      expect(usage_asked).toEqual([key, claude_key, antigravity_key]);
+      const { accounts } = (
+        await app.inject({ method: 'GET', url: '/api/conversation/usage/accounts' })
+      ).json();
+      expect(
+        new Set(accounts.map((account: { backend_key: string }) => account.backend_key)),
+      ).toEqual(new Set([key, claude_key, antigravity_key]));
       // A card shows the account its machine signs in to now. Sign back in to the account the
       // figures were read for.
       database.write((tx) => save_machine_model_list(tx, machine_id, cards.get(claude_key)!));

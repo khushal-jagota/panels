@@ -110,7 +110,9 @@ export class BackendSignInSession {
     try {
       answer = await this.ports.read(backendKey);
     } catch {
-      // A reading that did not arrive is not news. The page shows what it had.
+      // A reading that did not arrive is not news. The page shows what it had, and goes on
+      // asking if that is still pending.
+      if (this.isCurrent(began)) this.watch(backendKey);
       return;
     }
     if (!this.isCurrent(began)) return;

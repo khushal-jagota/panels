@@ -130,6 +130,11 @@ export const queries = {
       ["manager", itemId, "workspace"],
       `/api/managers/${encodeURIComponent(itemId)}/workspace`
     ),
+  // Only the title, for a chat row that names a Ticket or a Manager.
+  ticketTitle: (ticketId: string) =>
+    versionedJsonQuery<{ title: string }>(["ticket", ticketId, "title"], `/api/tickets/${encodeURIComponent(ticketId)}/title`),
+  managerTitle: (itemId: string) =>
+    versionedJsonQuery<{ title: string }>(["manager", itemId, "title"], `/api/managers/${encodeURIComponent(itemId)}/title`),
   managerLaunchDefaults: () =>
     jsonQuery<EmployeeConfigurationSnapshot>(["manager-launch-defaults"], "/api/managers/launch-defaults"),
   managerConversationStartValues: (itemId: string) =>

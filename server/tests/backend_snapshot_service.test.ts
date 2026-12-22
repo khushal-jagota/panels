@@ -38,7 +38,7 @@ import { HomeCatalogRelay } from '../executor/catalog_relay.ts';
 import type { BackendRequest, ModelListRequest } from '../executor/wire.generated.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { Deferred } from '../core/deferred.ts';
-import { BackendStateStore } from '../conversation/backend_state.ts';
+import { BackendStateStore, usage_covers_backend } from '../conversation/backend_state.ts';
 import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { createApp } from '../app.ts';
@@ -1590,6 +1590,12 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
       read_at: null,
       refresh_failure: { reason: expect.any(String) },
     });
+    // Nobody read this agent yet, so Usage does not take it for one that is not installed.
+    new BackendStateStore(database).keep_machine_capabilities(HOME_MACHINE_ID, codex, {
+      can_sign_in: true,
+      reports_allowance_usage: true,
+    });
+    expect(database.read((sql) => usage_covers_backend(sql, HOME_MACHINE_ID, codex))).toBe(true);
 
     // A forced refresh still asks at once.
     const good = await relay.snapshot(codex, { refresh: true });
