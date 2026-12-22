@@ -527,6 +527,11 @@ Its save closure returns why it did not, and a stub can replace it. Native notif
 Server delivery remains disabled until the APNs endpoint and Apple signing are
 configured; see [the notification handoff](NOTIFICATIONS.md).
 
+`LaunchModelSheet` changes the model of The Boss, new Managers or a Worker type. It shares its
+inside, `ModelChoiceSections`, with the model sheet of a conversation. Only its button saves.
+`LaunchModelSave` sends the setup from when the sheet opened. If the home refuses, the record
+of the home decides: the same choice counts as saved, and another choice shows in the sheet.
+
 The four system-screen tests cover gaps not covered by the foundation fixtures:
 nullable recorded cost versus a real zero; per-core CPU conversion and missing
 memory; fractional allowance timestamps and an absent feed; and unsafe server
