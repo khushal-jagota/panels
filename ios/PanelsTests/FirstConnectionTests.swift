@@ -40,6 +40,20 @@ final class FirstConnectionTests: XCTestCase {
         XCTAssertNil(ConnectLink.homeAddress(fromScanned: "WIFI:S:home;T:WPA;P:secret;;"))
     }
 
+    func testATypedAddressNeedsNoSchemeAndOneServerHasOneSpelling() {
+        let typed = { (text: String) in SettingsServerAddress.typed(text, in: self.defaults)?.absoluteString }
+        XCTAssertEqual(typed("studio.example"), "https://studio.example")
+        XCTAssertEqual(typed("studio.example:8443"), "https://studio.example:8443")
+        XCTAssertEqual(typed("  studio.example \n"), "https://studio.example")
+        XCTAssertEqual(typed("https://Studio.example:443/"), "https://studio.example")
+        for refused in ["", "   ", "not an address", "hello, world!", "http://studio.example", "me@studio.example", "studio.example/path"] {
+            XCTAssertNil(typed(refused), refused)
+        }
+        SettingsServerAddress.save(URL(string: "https://Studio.example/")!, in: defaults)
+        XCTAssertEqual(typed("studio.example"), "https://Studio.example/", "The saved server keeps its spelling")
+        XCTAssertEqual(typed("studio.example:8443"), "https://studio.example:8443")
+    }
+
     @MainActor func testWaitsForTailscaleThenConnectsByItself() async throws {
         let home = URL(string: "https://home.example.ts.net")!
         let replies = Replies([false, false, true])

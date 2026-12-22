@@ -22,17 +22,19 @@ struct ShareClient: MessageTransport {
         var resolved: [ConversationSend.Piece] = []
         for piece in pieces {
             guard let video = piece.localVideo else { resolved.append(piece); continue }
+            let file = video.fileURL(in: ShareFiles.directory)
+            let size = await VideoAttachments.displaySize(file)
             if let uploadID = uploads[video.id], (try? await videoUploadStatus(uploadID))?.state == "ready" {
-                resolved.append(.init(piece: "attachment_upload", uploadId: uploadID))
+                resolved.append(.init(piece: "attachment_upload", uploadId: uploadID, width: size?.width, height: size?.height))
                 continue
             }
             let reserved = try await reserveVideoUpload(video, destination: destination)
-            let status = try await uploadVideo(video.fileURL(in: ShareFiles.directory), uploadID: reserved.uploadId)
+            let status = try await uploadVideo(file, uploadID: reserved.uploadId)
             guard status.state == "ready" else {
                 throw APIError(status: 0, message: status.error ?? "The video upload did not finish. Try again.")
             }
             uploads[video.id] = status.uploadId
-            resolved.append(.init(piece: "attachment_upload", uploadId: status.uploadId))
+            resolved.append(.init(piece: "attachment_upload", uploadId: status.uploadId, width: size?.width, height: size?.height))
         }
         return resolved
     }

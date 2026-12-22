@@ -240,15 +240,10 @@ struct ReviewCardExit: Equatable {
             // has, and its decision is saved and sent when the server answers. A card with
             // no proposal says why once the server answers something else.
             guard !Task.isCancelled else { return }
-            if (error as? APIError)?.homeDidNotAnswer == true {
-                failedRead = (Self.timeoutMessage, contact)
-                return
-            }
-            if let error = error as? URLError {
-                failedRead = (error.code == .timedOut ? Self.timeoutMessage : error.localizedDescription, contact)
-                return
-            }
-            self.error = error.localizedDescription
+            let failure = ServerReadFailure(error)
+            guard failure.cannotReach else { self.error = failure.message; return }
+            let late = (error as? URLError)?.code == .timedOut || (error as? APIError)?.homeDidNotAnswer == true
+            failedRead = (late ? Self.timeoutMessage : failure.message, contact)
         }
     }
 

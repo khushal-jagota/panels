@@ -83,6 +83,16 @@ enum SettingsServerAddress {
         defaults.removeObject(forKey: key)
     }
 
+    /// What a person typed, pasted or scanned. A bare name means HTTPS, as a Tailscale address
+    /// is. The saved server keeps its saved spelling, and a new one gets one spelling.
+    static func typed(_ text: String, in defaults: UserDefaults = .standard) -> URL? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = validated(text.contains("://") ? text : "https://" + text) else { return nil }
+        let server = LocalStore.server(url)
+        if let saved = saved(in: defaults), LocalStore.server(saved) == server { return saved }
+        return URL(string: server)
+    }
+
     static func validated(_ text: String) -> URL? {
         guard let components = originComponents(text), components.scheme == "https" else { return nil }
         return components.url

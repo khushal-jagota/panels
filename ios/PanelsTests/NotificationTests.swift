@@ -433,6 +433,26 @@ final class NotificationTests: XCTestCase {
         XCTAssertNotNil(controller.routingError)
     }
 
+    /// Risk: the app registers without a press, so a passing loss leaves a raw system error in Settings.
+    @MainActor func testAFailedRegistrationUsesTheSharedWordsForALoss() async throws {
+        defer { HomesStub.reset() }
+        let suite = "registration-words-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let api = APIClient(baseURL: URL(string: "https://fern-home.invalid")!, session: HomesStub.session())
+        for (answer, words) in [(HomesStub.Answer.fails(.notConnectedToInternet), ServerActionFailure.notDone),
+                                (.status(502), ServerActionFailure.notConfirmed),
+                                (.status(500), "Could not register this device: Server returned HTTP 500.")] {
+            HomesStub.reset()
+            HomesStub.answer { _ in answer }
+            let controller = NotificationController(registrationEnabled: true, defaults: defaults,
+                notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+            controller.receivedDeviceToken(Data([1]))
+            await controller.refresh(using: api)
+            XCTAssertEqual(controller.registrationMessage, words)
+        }
+    }
+
     @MainActor func testNotificationReplySaveFailurePostsLocalFailureWithoutDispatchableWork() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

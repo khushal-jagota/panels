@@ -11,7 +11,6 @@ enum ServerConnectionTiming {
 }
 
 struct ServerConnectionEvidence {
-    enum Failure { case unreachable, uncertain }
     private(set) var firstFailure: TimeInterval?
     private(set) var firstAttempt: TimeInterval?
     private(set) var failures = 0
@@ -21,7 +20,7 @@ struct ServerConnectionEvidence {
     /// Only the "Tailscale is off" screen covers the app, and Continue offline puts it away.
     var isCovered: Bool { confirmed && !continuedOffline }
 
-    mutating func fail(_ kind: Failure, started: TimeInterval, now: TimeInterval) {
+    mutating func fail(_ kind: ServerConnectionFailure, started: TimeInterval, now: TimeInterval) {
         if firstFailure == nil { firstFailure = now; firstAttempt = started }
         failures += 1
         if case .unreachable = kind { unreachableFailures += 1 }
@@ -279,7 +278,7 @@ enum ConnectionTestHooks {
     }
     func failed(_ error: any Error, attempt: Attempt?) {
         guard let attempt, foreground, networkAvailable, attempt.generation == generation, attempt.contact == contact,
-              let kind = Self.failure(error) else { return }
+              let kind = ServerConnectionFailure(error) else { return }
         tunnelMissing = tailscaleServer && !tunnelUp()
         evidence.fail(kind, started: attempt.started, now: now())
         armDeadline()
@@ -361,18 +360,5 @@ enum ConnectionTestHooks {
         }
         tellWhenBack = false
         noteUntil = banner == nil ? nil : time + ServerConnectionBannerTiming.note
-    }
-
-    nonisolated static func failure(_ error: any Error) -> ServerConnectionEvidence.Failure? {
-        // The proxy answered at once and the home did not, so this is as sure as a refused port.
-        if (error as? APIError)?.homeDidNotAnswer == true { return .unreachable }
-        let error = error as NSError
-        guard error.domain == NSURLErrorDomain else { return nil }
-        switch URLError.Code(rawValue: error.code) {
-        case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet,
-             .dataNotAllowed, .internationalRoamingOff: return .unreachable
-        case .timedOut, .networkConnectionLost: return .uncertain
-        default: return nil
-        }
     }
 }

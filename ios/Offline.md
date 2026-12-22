@@ -123,7 +123,8 @@ loopback stub.
 
 Successful reads publish before serial background cache writes. Bounded pending
 work coalesces replacements by server and key. An identical response still refreshes
-its saved date. Cache errors remain separate from saved-work errors. Approval
+its saved date. Cache errors remain separate from saved-work errors. A failed save
+keeps its warning until that save works or its record is removed. Approval
 preparation, the approval commit and background delivery writes run off the main
 actor. Outbox mutations share one serialized transaction path for sequence
 allocation, payload and metadata. Draft writes use the same lock as receipt
