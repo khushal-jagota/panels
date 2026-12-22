@@ -27,7 +27,7 @@
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
   import { askKey, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
   import { decisionIdentity, returnedDecisions, waitingDecisions } from "../lib/review/decision";
-  import { reviewSkips } from "../lib/review/skipStore.svelte";
+  import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
@@ -82,11 +82,8 @@
   let returnError = $state<unknown>(null);
   let chiefMessageBusy = $state(false);
 
-  const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.installation_id : null);
-  $effect(() => {
-    if (skipScope !== null) untrack(() => reviewSkips.flush(skipScope));
-  });
-  const pendingSkips = $derived(reviewSkips.mask(skipScope));
+  const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.scope : null);
+  const pendingSkips = $derived(reviewSkips.unseen(skipScope));
   $effect(() => {
     const queue = reviewQueueQuery.data;
     if (skipScope !== null && queue?.available)
@@ -146,7 +143,7 @@
   function readAhead(item: ReviewItem): Promise<unknown> {
     const ask = item.review_item_type === 'ticket' ? item.ask : item.review_item_type === 'ask' ? item : null;
     return Promise.allSettled([
-      ...(item.review_item_type === 'ticket' && item.proposal ? [queryClient.fetchQuery(queries.reviewProposal(item.proposal))] : []),
+      ...(item.review_item_type === 'ticket' && item.proposal ? [queryClient.fetchQuery(queries.workspaceTicket(item.ticket_id))] : []),
       ...messagesOf(item).map((message) => queryClient.fetchQuery(reviewMessages(message))),
       ...(ask ? [queryClient.fetchQuery(reviewQuestion(ask))] : []),
     ]);
@@ -213,7 +210,7 @@
   const proposals = $derived([...new Map([currentItem, nextItem, ...(currentCard ? waitingCards.slice(0, READ_AHEAD).map((card) => card.item) : [])].flatMap(item =>
     item?.review_item_type === 'ticket' && item.proposal ? [[reviewProposalIdentity(item.proposal), item.proposal] as const] : [])).values()]);
   // The shown proposal's workflow says whether its approval ends the Ticket. The card reads the same answer.
-  const proposalReads = createQueries(() => ({ queries: proposals.map(queries.reviewProposal) }));
+  const proposalReads = createQueries(() => ({ queries: proposals.map((proposal) => queries.workspaceTicket(proposal.ticket_id)) }));
   const approvalEnds = $derived.by(() => {
     if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
     const ticket = proposalReads[0]?.data;
@@ -324,7 +321,7 @@
     const target = card ? skipTargetShown(card.skipTarget, shownThrough) : null;
     void afterTheFile(() => {
       keysOn = null;
-      if (skipScope !== null && target) reviewSkips.skip(skipScope, target);
+      if (skipScope !== null && target) skipCard(skipScope, target);
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
     }, 'under');
@@ -674,7 +671,7 @@
 <svelte:window onkeydown={artifact.closeOnEscape} />
 
 {#each proposals as proposal (reviewProposalIdentity(proposal))}
-  <ReviewProposalRead {proposal} />
+  <ReviewProposalRead ticketId={proposal.ticket_id} />
 {/each}
 
 <div class="review-root" data-review-root>

@@ -79,7 +79,7 @@ test('a queued review that returns to the same holder names the latest mover', (
   expect(() => edit(db, ticket, { review_note }, OWNER, now)).toThrow('goes with a move');
   edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
   const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
-  expect(stale.message).toContain('The User moved the review of Test ticket to you.');
+  expect(stale.message).toContain('User moved the review of Test ticket to you.');
   expect(stale.message).toContain(
     `  Review questions\n  1. ${question}\n  2. Do the totals add up? (from the User)\n  3. Is the date format right? (from the User)`,
   );
@@ -94,9 +94,9 @@ test('a queued review that returns to the same holder names the latest mover', (
   const current = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
   // The owner's takeover still reaches the Chief, before the newer review in the same batch.
   expect(current.message).toContain(
-    `The User took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
+    `User took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
   );
-  expect(current.message).not.toContain('The User moved the review');
+  expect(current.message).not.toContain('User moved the review');
   expect(current.message.split(question)).toHaveLength(2);
   expect(current.message).not.toContain('from the User');
 

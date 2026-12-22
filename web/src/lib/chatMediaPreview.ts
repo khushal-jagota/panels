@@ -2,6 +2,8 @@ import { mediaSizeOf } from "./mediaFrame";
 import type { LinkedMedia } from "./conversation/view/contracts";
 import { clientFetch } from "./clientIdentity";
 import { isManagedFile, targetFromHref } from "./filePreview";
+import { REQUEST_LIMIT_MS } from "./requestLimit/config";
+import { signalWithLimit } from "./requestLimit/limit";
 
 export const messageMedia = Symbol("message media");
 export type MessageMedia = () => LinkedMedia | undefined;
@@ -44,7 +46,7 @@ export async function readChatMediaPreview(href: string, signal: AbortSignal, vi
   let wait = 500;
   while (!signal.aborted) {
     if (visible()) {
-      const response = await fetch(href, { signal, redirect: "error" });
+      const response = await fetch(href, { signal: signalWithLimit(REQUEST_LIMIT_MS, signal), redirect: "error" });
       const preview = response.headers.get("x-panels-chat-preview");
       if (response.ok && preview === "ready") {
         const duration = Number(response.headers.get("x-panels-video-duration"));

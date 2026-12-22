@@ -6,7 +6,6 @@ import type {
   BackendEventValue,
 } from '../../../conversation/backends/contracts.ts';
 import type {
-  BackendEvent,
   ChildCommand,
   ChildReference,
   CommandOutcome,
@@ -33,14 +32,11 @@ import type {
   MachineRunningChild,
 } from './contracts.ts';
 import type { MachineSourceWorkContract } from './retirement_contracts.ts';
+import type { HomeDepartures } from '../transport/home_departure.ts';
 import type { MoveFilesAnswer } from '../transport/artifact_sync.ts';
 import type { MachineMaintenanceContract } from './maintenance_contracts.ts';
 import type { MachineRunnerLifetimeContract } from './lifetime_contracts.ts';
 
-export interface MachineLiveEvents {
-  /** Lossy and nonblocking. This is a port, not an HTTP sender. */
-  send(event: BackendEvent): void;
-}
 export interface MachineEventsDependencies {
   readonly native_children: MachineNativeChildrenContract;
   readonly state: MachineChildStateContract;
@@ -53,7 +49,6 @@ export interface MachineEventsDependencies {
     submission_id: string,
     signal: AbortSignal,
   ) => Promise<import('../../wire.generated.ts').AcceptanceReceipt | null>;
-  readonly live: MachineLiveEvents | null;
 }
 export interface MachineRunnerEventsContract {
   event_sink(reference: ChildReference): BackendEventSink;
@@ -88,6 +83,8 @@ export interface MachineRunnerOptions {
   ) => Promise<void>;
   /** The files that still go to the home. After a move, it takes none from this machine. */
   readonly ticket_files_unsent?: (ticket_id: string) => Promise<MoveFilesAnswer>;
+  /** Lists and sends a home whose agent moves away. */
+  readonly home_departures?: Pick<HomeDepartures, 'answer'>;
   readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,
@@ -102,7 +99,6 @@ export interface MachineRunnerOptions {
   readonly supports_native_timers?: MachineEventsDependencies['supports_native_timers'];
   readonly confirm_agent_turn?: MachineEventsDependencies['confirm_agent_turn'];
   readonly inputs: MachineCommandDependencies['inputs'];
-  readonly live: MachineLiveEvents | null;
   readonly now_ms: MachineCommandDependencies['now_ms'];
 }
 export interface MachineRunnerContract

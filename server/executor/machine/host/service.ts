@@ -13,7 +13,6 @@ import { MIRROR_WARMUP_SECONDS, NETWORK_MIRROR_WARMUP_SECONDS } from '../configu
 import { warm_mirror } from '../../../ticket_workspaces/filesystem/mirror.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import { migrate_once } from '../legacy_worker_cleanup.ts';
-import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../../lifecycle/configuration.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
@@ -48,9 +47,9 @@ import { MachineServerLink } from '../../../server_link/machine.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { MachineFileTransport } from '../transport/files.ts';
 import { MachinePresence, MachineLeaseLoop } from '../transport/presence.ts';
-import { MachineLiveSender } from '../transport/live.ts';
 import { MachineOutboxSender } from '../transport/outbox.ts';
 import { MachineArtifactSync } from '../transport/artifact_sync.ts';
+import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
@@ -105,11 +104,11 @@ export class MachineHostService {
   readonly github: GitHubMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
-  readonly live: MachineLiveSender;
   readonly lease: MachineLeaseLoop;
   readonly sender: MachineOutboxSender;
   readonly ticket_file_sync: MachineArtifactSync;
   readonly manager_file_sync: MachineArtifactSync;
+  readonly home_departures: HomeDepartures;
   readonly updates: MachineHostUpdates;
   readonly server_move: MachineServerMove;
   private readonly controller = new AbortController();
@@ -172,7 +171,12 @@ export class MachineHostService {
     );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
-    this.live = new MachineLiveSender(this.client);
+    this.home_departures = new HomeDepartures({
+      files: this.files,
+      transfer: this.transfer,
+      list_folder: configuration.paths.run,
+      warn: console.warn,
+    });
     const adapters = bindings.adapters(this);
     this.github = new GitHubMachine({
       environment: adapters.environment,
@@ -214,7 +218,6 @@ export class MachineHostService {
         }
         return null;
       },
-      live: this.live,
       inputs: new MachineInputs(this.transfer, this.files, configuration.paths, on_failure),
       now_ms: Date.now,
       workspace_git,
@@ -225,6 +228,7 @@ export class MachineHostService {
         this.work_folders_are_served()
           ? { problem: null }
           : this.ticket_file_sync.send_before_move(ticket_id),
+      home_departures: this.home_departures,
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -241,7 +245,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
       cleanup: {
         runtime: this.worker_supervision,
-        read_commands: read_cleanup_commands(journal),
+        read_commands: (query) => journal.cleanup_evidence(query),
         files: this.files,
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
@@ -255,6 +259,10 @@ export class MachineHostService {
         native_skill_home: (backend) => adapters.native_skill_home(backend),
         bring_ticket_files: (ticket_id, move, signal) =>
           this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
+            served: this.work_folders_are_served(),
+          }),
+        bring_home: (owner_id, folder, list, move, signal) =>
+          this.manager_file_sync.bring_home_before_start(owner_id, folder, list, move, signal, {
             served: this.work_folders_are_served(),
           }),
         files: this.files,
@@ -618,7 +626,7 @@ export class MachineHostService {
         this.sender,
         this.ticket_file_sync,
         this.manager_file_sync,
-        this.live,
+        this.home_departures,
         this.catalog,
         this.cleanup_loop,
         this.runner,

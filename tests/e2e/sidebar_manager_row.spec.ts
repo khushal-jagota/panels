@@ -119,7 +119,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       expect(new URL(page.url()).hash).not.toContain(String(ticket.id));
       // A press elsewhere ends the wait, so a slow load never opens the menu late at the old
       // place.
-      const detail = `**/api/tickets?detail=full&id=${ticket.id}`;
+      const detail = `**/api/resource-body?key=${encodeURIComponent(`/api/tickets/${ticket.id}/workspace`)}`;
       let release = () => {};
       const held = new Promise<void>((resolve) => { release = resolve; });
       await page.route(detail, async (route) => { await held; await route.continue(); });

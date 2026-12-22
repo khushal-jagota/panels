@@ -215,7 +215,11 @@ test('restart replaces the application through the real private control socket',
     const first = await owned_health(f.root, running.child.pid!);
     const deps = await create_production_operator_dependencies('restart', undefined, f.environment);
     const result = await operator_commands.restart.handler({}, deps);
-    expect(result).toEqual({ exit_code: 0, stdout: 'Panels restart accepted.\n', stderr: '' });
+    expect(result).toEqual({
+      exit_code: 0,
+      stdout: 'Regular Staff restart accepted.\n',
+      stderr: '',
+    });
     const second = await owned_health(f.root, running.child.pid!, first.pid);
     expect(second.pid).not.toBe(first.pid);
     running.child.kill('SIGTERM');

@@ -7,7 +7,7 @@ export function application_process_detached(platform = process.platform): boole
   if (platform === 'linux') return true;
   // launchd must retain APP in its job process group, even after a supervisor crash.
   if (platform === 'darwin') return false;
-  throw new ServerLifecycleError('Panels lifecycle requires Linux or macOS');
+  throw new ServerLifecycleError('Regular Staff lifecycle requires Linux or macOS');
 }
 export function require_private_runtime_directory(path: string): string {
   try {
@@ -22,7 +22,9 @@ export function require_private_runtime_directory(path: string): string {
     metadata.uid !== process.getuid!() ||
     (metadata.mode & 0o7777) !== 0o700
   )
-    throw new ServerLifecycleError(`Panels runtime folder must be private and owned: ${path}`);
+    throw new ServerLifecycleError(
+      `Regular Staff runtime folder must be private and owned: ${path}`,
+    );
   return path;
 }
 export function lifecycle_runtime_directory(): string {

@@ -32,7 +32,7 @@ test('a Worker and a Manager label themselves by title and Manager, and may mess
     `Worker on "Fix login" (ticket ${under_manager.id}), under Manager "Growth" (manager ${manager.id})`,
   );
   expect(label({ kind: 'ticket', id: under_chief.id })).toBe(
-    `Worker on "Plan roadmap" (ticket ${under_chief.id}), under Chief`,
+    `Worker on "Plan roadmap" (ticket ${under_chief.id}), under The Boss`,
   );
   expect(label({ kind: 'manager', id: manager.id })).toBe(
     `Manager "Growth" (manager ${manager.id})`,
