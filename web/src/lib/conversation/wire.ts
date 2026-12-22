@@ -484,6 +484,8 @@ export type BackendSnapshot = {
   refresh_failure?: BackendCardRefreshFailure | null;
   /** Panels can sign this backend in. The server always sends it. */
   can_sign_in?: boolean;
+  /** The machine has no such agent, and Regular Staff can install it there. */
+  can_install?: boolean;
   /** This backend reports allowance usage. The server always sends it. */
   reports_allowance_usage?: boolean;
 };
@@ -874,6 +876,13 @@ export function updateBackend(
   machineId?: string
 ): Promise<BackendUpdateResult> {
   return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/update`, machineId), {
+    method: "POST"
+  }, BACKEND_UPDATE_LIMIT_MS);
+}
+
+/** Installs the agent for the machine's account. The request names the agent and the machine only. */
+export function installBackend(backendKey: ConversationBackendKey, machineId: string): Promise<BackendUpdateResult> {
+  return request<BackendUpdateResult>(backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/install`, machineId), {
     method: "POST"
   }, BACKEND_UPDATE_LIMIT_MS);
 }

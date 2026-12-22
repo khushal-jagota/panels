@@ -148,7 +148,14 @@ async function machine_cards(
         ...snapshot_json(
           snapshot,
           runtime.backend_state,
-          { driver: runtime.driver_of(snapshot.backend_key), ...capabilities },
+          {
+            driver: runtime.driver_of(snapshot.backend_key),
+            ...capabilities,
+            can_install:
+              controls?.available === true &&
+              controls.installs === true &&
+              runtime.driver_of(snapshot.backend_key)?.manifest.account_install !== undefined,
+          },
           machine_id,
         ),
       };

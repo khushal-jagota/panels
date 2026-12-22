@@ -11,6 +11,8 @@ import { observe_shutdown } from '../conversation/shutdown.ts';
 export interface MachineBackendControls {
   request(request: BackendRequest, options?: { signal?: AbortSignal }): Promise<JsonObject>;
   readonly available: boolean;
+  /** The machine's code can install agents. Absent: it cannot. */
+  readonly installs?: boolean;
   submit_return_url?(
     backend_key: string,
     session_id: string,
@@ -45,6 +47,9 @@ export class HomeBackendControlRelay implements MachineBackendControls {
       this.presence.supports_backend_controls()
     );
   }
+  get installs(): boolean {
+    return this.presence.supports_backend_controls('install_backend');
+  }
   request(request: BackendRequest, options: { signal?: AbortSignal } = {}): Promise<JsonObject> {
     if (this.cancellation.signal.aborted)
       return Promise.reject(new ServerLifecycleError('Machine backend controls are stopped.'));
@@ -56,7 +61,9 @@ export class HomeBackendControlRelay implements MachineBackendControls {
           503,
           request.operation === 'read_usage_summary'
             ? 'Update machine code before you read its recorded usage.'
-            : 'Update machine code before you update a provider CLI.',
+            : request.operation === 'install_backend'
+              ? 'Update Regular Staff on this machine before you install an agent.'
+              : 'Update machine code before you update a provider CLI.',
         ),
       );
     const signal =
@@ -98,7 +105,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
       signal.throwIfAborted();
       const result = await this.mailbox.wait_result(
         command.command_id,
-        request.operation === 'update_backend'
+        request.operation === 'update_backend' || request.operation === 'install_backend'
           ? null
           : request.operation === 'read_usage_summary'
             ? USAGE_SUMMARY_LIMIT_SECONDS

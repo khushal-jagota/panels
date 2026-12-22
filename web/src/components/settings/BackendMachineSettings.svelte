@@ -12,7 +12,7 @@
   import { backendStatus } from "../../lib/settings/statusText";
   import { withinScreenWait } from "../../lib/mutate";
   import { loadBackendPageSnapshots } from "../../lib/conversation/backendRefresh";
-  import { backendCanBeSignedIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
+  import { backendCanBeInstalled, backendCanBeSignedIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { backendLabel } from "../../lib/drivers/presentation";
@@ -80,8 +80,9 @@
   function sheetChoices(key: ConversationBackendKey, action: SheetAction): SheetChoice[] {
     return machineCards.flatMap(({ machine, cards }) => {
       const snapshot = cards.find(card => card.backend_key === key);
-      if (!snapshot?.installed) return [];
-      if (action !== "sign_out" && !backendCanBeSignedIn(snapshot)) return [];
+      if (snapshot === undefined) return [];
+      if (!snapshot.installed && !(action === "sign_in" && backendCanBeInstalled(snapshot))) return [];
+      if (snapshot.installed && action !== "sign_out" && !backendCanBeSignedIn(snapshot)) return [];
       return [{ machineId: machine.machine_id, name: machine.name, available: machine.available, snapshot }];
     });
   }
@@ -96,15 +97,19 @@
       name: machine.name, available: machine.available, snapshot: cards.find(card => card.backend_key === key)
     })));
   }
-  const MENU_LABELS = { switch: "Sign in with another account", sign_out: "Sign out", sign_in_again: "Sign in again" } as const;
+  const MENU_LABELS = { switch: "Sign in with another account", sign_out: "Sign out", sign_in_again: "Sign in again", sign_in_elsewhere: "Sign in on another machine" } as const;
   /** The row's sign-in actions: Sign in where it is needed, and a quiet menu for the rest. */
-  function rowActions(backend: { key: ConversationBackendKey; label: string }): { signIn: Set<string>; menu: PageMenuEntry[] } {
+  function rowActions(backend: { key: ConversationBackendKey; label: string }): { signIn: Set<string>; nowhere: boolean; menu: PageMenuEntry[] } {
     const actions = rowSignInActions(sheetChoices(backend.key, "sign_in"), signsOut(backend.key));
+    const nowhere = actions.signIn.size > 0 && actions.signIn === actions.missing;
     return {
-      signIn: actions.signIn,
+      // An agent that no machine has goes on the machine chosen above. The others stay one tick away.
+      signIn: nowhere && actions.signIn.has(machineId) ? new Set([machineId]) : actions.signIn,
+      nowhere,
       menu: actions.menu.map(item => ({
         id: item, label: MENU_LABELS[item],
-        run: () => item === "sign_in_again" ? openSheet(backend, "sign_in", actions.signedIn) : openSheet(backend, item)
+        run: () => item === "sign_in_again" ? openSheet(backend, "sign_in", actions.signedIn)
+          : item === "sign_in_elsewhere" ? openSheet(backend, "sign_in", actions.missing) : openSheet(backend, item)
       }))
     };
   }
@@ -233,18 +238,18 @@
         <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
           error={failed ? `${backend.label} update failed on ${machineName}. ${result.detail}` : null}>
           {#snippet control()}
-            {@const { signIn: needs, menu } = rowActions(backend)}
+            {@const { signIn: needs, nowhere, menu } = rowActions(backend)}
             <div class="backend-controls" data-backend={backend.key} aria-busy={!!updating[backend.key]}>
               {#if pending?.workers}
                 <Button variant="secondary" disabled={!machine?.available} onclick={() => void checkQueue(backend.key, true)}
                   aria-label={`Cancel ${backend.label} update on ${machineName}`}>Cancel update</Button>
               {:else if offersUpdate(snapshot) || updating[backend.key]}
                 <Button disabled={!machine?.available || !!updating[backend.key] || refreshing} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
-                  {updating[backend.key] ? "Updating…" : "Update"}
+                  {!updating[backend.key] ? "Update" : snapshot?.installed === false ? "Installing…" : "Updating…"}
                 </Button>
               {/if}
-              {#if needs.size > 0}
-                <Button variant="primary" onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>Sign in</Button>
+              {#if needs.size > 0 && !(nowhere && updating[backend.key])}
+                <Button variant={nowhere ? "secondary" : "primary"} onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>Sign in</Button>
               {/if}
               {#if menu.length > 0}
                 <span data-backend-sign-in-menu={backend.key}><PageActionsMenu label={`${backend.label} sign-in`} groups={[menu]} /></span>

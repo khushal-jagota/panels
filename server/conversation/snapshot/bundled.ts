@@ -180,7 +180,11 @@ export async function install_bundled(
   } finally {
     if (!published) {
       await rm(link, { force: true });
-      await rm(prefix, { recursive: true, force: true });
+      // An installer can leave a process that still writes here. The reason of the failure matters
+      // more than its files, so the cleanup never replaces it.
+      await rm(prefix, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() =>
+        console.warn('Could not remove an unfinished agent install.'),
+      );
     }
     if (published || managed)
       await prune_releases(root).catch(() =>

@@ -46,6 +46,10 @@ function bench(refuseSignOut: ReadonlySet<string>) {
       calls.push(`sign out ${id}`);
       if (refuseSignOut.has(id)) throw new Error("The selected machine is unavailable.");
     },
+    install: async (_key, id) => {
+      calls.push(`install ${id}`);
+      if (id === "mac") throw new Error("Install git on this machine, then try again.");
+    },
     reloadCards: async id => {
       calls.push(`reload ${id}`);
     },
@@ -98,6 +102,7 @@ function held(before: BackendSignIn | null | Error) {
       submitReturnUrl: () => new Promise(() => {})
     }),
     signOut: async () => {},
+    install: async () => {},
     reloadCards: async () => {},
     setTimer: () => 0,
     clearTimer: () => {}
@@ -146,6 +151,7 @@ it("a sheet opened again waits for the closed one's start and its cancel, and ke
       submitReturnUrl: async () => ({ sign_in: session! })
     }),
     signOut: async () => { calls.push("sign out"); },
+    install: async () => {},
     reloadCards: async () => { calls.push("reload"); },
     setTimer: () => 0,
     clearTimer: () => {}
@@ -221,6 +227,7 @@ function flaky() {
       submitReturnUrl: () => new Promise(() => {})
     }),
     signOut: async () => {},
+    install: async () => {},
     reloadCards: async () => {},
     setTimer: run => { bench.timers.push(run); return run; },
     clearTimer: handle => { bench.timers = bench.timers.filter(run => run !== handle); }
@@ -294,4 +301,22 @@ it("a start that got no answer cancels the sign-in it began, and never one that 
   while (bench.timers.length) await bench.runTimer();
   expect(bench.cancels).toEqual(["late"]);
   clock.mockRestore();
+});
+
+// Risk: the sign-in starts before the agent is there, or a machine whose install failed gets a
+// sign-in that cannot work and hides the reason.
+it("a machine without the agent gets it first, then the sign-in, and a failed install says why", async () => {
+  const { calls, timers, ports } = bench(new Set());
+  const seen: string[] = [];
+  let last: SheetState | null = null;
+  const sheet = new BackendSignInSheet("claude", "Claude Code", "sign_in",
+    [{ machineId: "mac", name: "Studio Mac", install: true }, { machineId: "vps", name: "VPS 1", install: true }], ports,
+    state => { last = state; seen.push(state.steps.map(step => step.status).join(" ")); });
+  const running = sheet.run();
+  await expect.poll(() => timers.length).toBe(1);
+  timers.shift()!();
+  await running;
+  expect(calls).toEqual(["install mac", "reload mac", "install vps", "read vps", "start vps", "read vps", "reload vps"]);
+  expect(last!.steps[0]!.detail).toBe("Not installed. Install git on this machine, then try again.");
+  expect([...new Set(seen)]).toEqual(["installing queued", "failed queued", "failed installing", "failed signing_in", "failed done"]);
 });

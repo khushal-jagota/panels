@@ -9,8 +9,9 @@ import type { AccountInstall } from '../../drivers/core/account_install.ts';
 import { BackendCommands } from './commands.ts';
 import { cli_search_folders } from './cli_locations.ts';
 import { driver_environment } from '../../drivers/core/environment.ts';
+import { home_path } from '../../drivers/core/paths.ts';
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
-import { accessSync, constants, realpathSync, statSync, readFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, realpathSync, statSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, delimiter } from 'node:path';
 import type { BackendProbeEnvironment, CommandOutcome, ProbeCommandOptions } from './contracts.ts';
@@ -290,7 +291,18 @@ export class SubprocessBackendProbeEnvironment implements BackendProbeEnvironmen
     previous: Pick<import('./contracts.ts').BackendSnapshot, 'executable_path' | 'version'> | null,
     options: ProbeCommandOptions,
   ) {
-    return install_bundled(this, name, source, previous, options, built_in_of(name));
+    const driver = built_in_of(name);
+    // Codex does not start while the folder its home setting names is missing.
+    const home = driver?.manifest.home;
+    if (previous === null && home !== undefined)
+      mkdirSync(
+        home_path(home, this.environment, this.environment.HOME ?? homedir(), {
+          unset: '||',
+          expand_configured: true,
+        }),
+        { recursive: true, mode: 0o700 },
+      );
+    return install_bundled(this, name, source, previous, options, driver);
   }
   async run(argv: readonly string[], options: ProbeCommandOptions): Promise<CommandOutcome> {
     require_production_io();

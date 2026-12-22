@@ -9,6 +9,7 @@
  * run the sheet again for that machine alone.
  */
 
+import { installAgent } from "./agentInstall";
 import { signInIsPending, signInOutcome } from "./backendSignIn";
 import { BackendSignInSession, type SignInPageState, type SignInPorts } from "./backendSignInSession";
 import {
@@ -23,8 +24,9 @@ import {
 } from "./wire";
 
 export type SheetAction = "sign_in" | "sign_out" | "switch";
-export type SheetMachine = { machineId: string; name: string };
-export type StepStatus = "queued" | "signing_out" | "signing_in" | "done" | "failed";
+/** `install`: the machine has no such agent, so its sign-in starts with an install. */
+export type SheetMachine = { machineId: string; name: string; install?: boolean };
+export type StepStatus = "queued" | "installing" | "signing_out" | "signing_in" | "done" | "failed";
 export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null };
 export type SheetState = {
   steps: SheetStep[];
@@ -38,6 +40,8 @@ export type SheetPorts = {
   /** The sign-in requests of one machine. */
   machine(machineId: string): Pick<SignInPorts, "start" | "read" | "cancel" | "submitReturnUrl">;
   signOut(backendKey: ConversationBackendKey, machineId: string): Promise<unknown>;
+  /** Installs the agent. Rejects with what to do next. */
+  install(backendKey: ConversationBackendKey, machineId: string): Promise<void>;
   /** Re-read one machine's cards, because its login changed. */
   reloadCards(machineId: string): Promise<void>;
   setTimer(run: () => void, ms: number): unknown;
@@ -55,6 +59,7 @@ export function createSheetPorts(reloadCards: (machineId: string) => Promise<voi
       submitReturnUrl: (key, sessionId, text) => submitBackendSignInReturnUrl(key, sessionId, text, id)
     }),
     signOut: (key, id) => signOutBackend(key, id),
+    install: (key, id) => installAgent(key, id, ms => new Promise(resolve => setTimeout(resolve, ms))),
     reloadCards,
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)
@@ -294,6 +299,16 @@ export class BackendSignInSheet {
 
   private async runStep(index: number): Promise<void> {
     const step = this.state.steps[index]!;
+    if (this.action === "sign_in" && step.install) {
+      this.putStep(index, { status: "installing", detail: null });
+      try {
+        await this.ports.install(this.backendKey, step.machineId);
+      } catch (problem) {
+        this.putStep(index, { status: "failed", detail: `Not installed. ${sentenceFor(problem)}` });
+        await this.reload(step.machineId);
+        return;
+      }
+    }
     if (this.action !== "sign_in") {
       this.putStep(index, { status: "signing_out", detail: null });
       try {
