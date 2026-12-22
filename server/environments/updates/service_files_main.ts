@@ -1,4 +1,5 @@
 /** Installer-only entry, run from the new app after the swap and before it starts. */
+import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { ChildProcesses } from '../../lifecycle/owned_processes.ts';
 import { create_darwin_home_io } from './darwin/service.ts';
@@ -11,7 +12,7 @@ if (!root || !service_unit || !data_directory || !attempt_id || rest.length) {
   process.exitCode = 1;
 } else {
   const child_processes = new ChildProcesses();
-  const account_home = process.env.HOME || homedir();
+  const account_home = realpathSync(process.env.HOME || homedir());
   try {
     await correct_service_files({
       system: process.platform === 'darwin' ? 'darwin' : 'linux',
