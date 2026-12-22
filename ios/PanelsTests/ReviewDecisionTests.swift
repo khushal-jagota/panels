@@ -1480,6 +1480,40 @@ import UniformTypeIdentifiers
         XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
     }
 
+    /// Risk: the phone gives up a decision while the home restarts, and the card comes back empty, so
+    /// the User cannot approve again.
+    func testADecisionThatThePhoneGaveUpComesBackWithItsProposal() async throws {
+        let (loaded, api, item) = try await setupDecision()
+        let proposal = try XCTUnwrap(loaded.proposal), server = LocalStore.server(api.baseURL)
+        let card = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
+                              waitingSince: item.waitingSince, proposalID: proposal.proposalID)
+        let store = AppStore(baseURL: api.baseURL, session: api.session)
+        let savedWork = ReviewSavedWork(), session = ReviewSession()
+        func update() {
+            savedWork.refresh(server)
+            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, session: 1, connected: false)
+        }
+        update(); session.startPass(.new)
+        let decision = session.decisions.decision(for: card)
+        await decision.load(item: card, api: api, resources: resources)
+        ReviewStub.state.setProtectedResponse(status: 503, data: Data())
+        let saved = await approve(decision, api: api, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
+        XCTAssertTrue(saved)
+        session.resolve(card); update(); session.finishExit(card)
+        await Outbox.shared.drain(api: api)
+        let id = try XCTUnwrap(Outbox.shared.entries(server).last?.id)
+        XCTAssertTrue(try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: id, bound: 1, note: "Not sent"))
+
+        update(); session.startPass(.new)
+        XCTAssertEqual(session.returnedDecision(card.id)?.gaveUp, true)
+        XCTAssertEqual(session.decisionReturns, 1)
+        let returned = session.decisions.decision(for: card)
+        ReviewStub.state.failNextTicketRead()
+        await returned.load(item: card, api: api, resources: resources)
+        XCTAssertEqual(returned.proposal, proposal)
+        XCTAssertTrue(returned.ready)
+    }
+
     /// Risk: a Ticket that the home cannot read now is named as deleted in chat, or each row of a
     /// long chat reads its Ticket again.
     func testAChatNamesATicketDeletedOnlyWhenTheHomeSaysSo() async throws {

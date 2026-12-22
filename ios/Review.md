@@ -150,11 +150,12 @@ the proposal say if the proposal changed. The card reads the Ticket directly (`G
 in these cases, and the shared copy counts again only after a new read:
 
 - before and after a change of Reviewer
-- after the server refused a decision on the card
+- after the server refused a decision on the card, but not after the phone gave up sending it
 - when the shared copy does not hold the proposal that the queue names.
 
-After a restart, the saved copy counts again. If the app closes before the new read, and it
-starts with no network, the card can show the Reviewer from before the change.
+The mark for that new read is only in memory. It goes after a restart, after five minutes
+without use, or when memory is low. With no network, the card can then show the Reviewer from
+before the change. The server refuses an approval or a send-back made from it.
 
 The server checks the proposal number and the Reviewers of each decision, so an old copy
 cannot approve a changed proposal.

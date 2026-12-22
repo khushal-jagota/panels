@@ -400,7 +400,7 @@ struct ReviewQueue: Equatable, Sendable {
         // that this phone holds an old Ticket, so the card reads past the shared copy one time.
         for refusal in refusals {
             decisions.dropResolved(refusal.item.id)
-            if let attempt = refusal.decision?.attempt, knownReturns?.contains(attempt) == false, !refusal.item.isReturned {
+            if let returned = refusal.decision, !returned.gaveUp, knownReturns?.contains(returned.attempt) == false, !refusal.item.isReturned {
                 decisions.decision(for: refusal.item).readsDirectly = true
             }
         }
