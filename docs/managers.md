@@ -76,9 +76,17 @@ Only the owner and the Chief can archive, restore or delete a Manager. The Manag
 
 **Restore makes it active again**, at its old place in the sidebar and with the same chat. Tickets that moved stay with their new holder.
 
-**Delete removes the Manager, its page and its files.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets. A delete of the Tickets stops each Worker in turn, before the Manager goes. If a Worker does not stop, the Manager and the remaining Tickets stay, and the error names the Ticket. Tickets that are already deleted do not come back. Before a delete with Tickets, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start.
+**Delete removes the Manager, its page and its files.** One choice covers all its Tickets, open and done. They move to the Chief or a named Manager, or they are deleted too. Without a choice, the server refuses to delete a Manager that has Tickets.
 
-Reviews that the Manager held on its Tickets move to the new holder with them. Its measure sources go to the same holder, or to the Chief when the Tickets are deleted. If the stop itself cannot be confirmed, the Manager takes no message until the same action succeeds.
+A delete of the Tickets has three steps:
+
+1. **Agree.** The dialog reads its numbers and a code for them together, and sends the code back. If the Tickets changed since then, the server deletes nothing and the dialog shows the new numbers. The command line has no dialog, so its list is fixed when the command arrives.
+2. **Stop.** All Workers on the list stop first, up to 32 at a time, and then the Manager. Until the delete ends, no Ticket on the list takes a message or starts work.
+3. **Delete.** One write removes the Tickets and the Manager. If anything fails before it, nothing is deleted. The error names what did not stop and counts the Workers that did. Those Tickets take work again at once, also after a server restart.
+
+A Ticket that arrives during the delete goes to the Chief. A Ticket that moved away stays with its new Manager. A damaged Ticket can be deleted with its Manager or alone. Before the delete, the dialog names the open Tickets outside the Manager that lose their last blocker, because their work can then start. Another archive, restore, delete or preview of the same Manager waits for the first to end.
+
+Reviews that the Manager held on its Tickets move to the new holder with them. A Ticket elsewhere that names the Manager as its Reviewer goes to its own supervisor, also on archive. The Manager's measure sources go to the new holder, or to the Chief when the Tickets are deleted. If the Manager's own stop cannot be confirmed, the Manager takes no message until the same action succeeds. Notices wait. If a crash cuts a delete short, startup puts the files of a Manager that remains back, and removes those of a deleted one.
 
 ## Launch setup
 

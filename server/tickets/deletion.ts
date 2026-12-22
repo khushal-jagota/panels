@@ -16,7 +16,7 @@ import { run_recipient_lifecycle } from '../runtime/conversation_start.ts';
 import { busy_workspace_tickets } from '../ticket_workspaces/data.ts';
 import type { TicketDeletion, TicketDeletionPreview } from './contracts.ts';
 import { apply } from './core/apply.ts';
-import { load_ticket_for_write } from './data/index.ts';
+import { read_deletion_subject } from './data/index.ts';
 import { deletion_blocks } from './data/blocks.ts';
 
 function inspect(
@@ -27,7 +27,7 @@ function inspect(
   sources_go_along = false,
 ) {
   requireAbove(sql, principal, { kind: 'ticket', id });
-  const ticket = load_ticket_for_write(sql, id);
+  const ticket = read_deletion_subject(sql, id);
   if (!sources_go_along) require_sources_handed_off(sql, id);
   const blocks = deletion_blocks(sql, id);
   // A recap or a turn ending does not change the question. A different Worker or

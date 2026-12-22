@@ -19,6 +19,7 @@ import type {
   RecordMessageToAgentOptions,
   RecordMessageToOwnerOptions,
   SendOptions,
+  StoppedWorker,
 } from './contracts.ts';
 import { ModelChangedEventPayload } from './events.ts';
 import type { MessageContent } from './message_content.ts';
@@ -620,6 +621,33 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     this.deferred_start_conversations.delete(conversation_id);
     await own_settlement(state, controls.kill(this, state, origin, { ticket_id, finish }));
   }
+  async stop_worker(
+    conversation_id: string,
+    ticket_id: string,
+    origin: CancellationOrigin = { reason: 'ticket_deleted' },
+  ): Promise<StoppedWorker> {
+    const state = this.conversation_state(conversation_id);
+    if (!state) return { check_still_stopped() {}, retire_conversation() {} };
+    await this.ensure_local_custody(state);
+    this.deferred_start_conversations.delete(conversation_id);
+    let check: ((sql: TransactionSql) => void) | null = null;
+    await own_settlement(
+      state,
+      controls.kill(this, state, origin, {
+        ticket_id,
+        keeps_conversation: true,
+        async finish(check_cleanup) {
+          check = check_cleanup;
+        },
+      }),
+    );
+    return {
+      check_still_stopped: (sql) => check?.(sql),
+      retire_conversation() {
+        state.restart_retired = true;
+      },
+    };
+  }
   configure_worker_cleanup_recheck(
     callback: (source: ChildReference, ticket_id: string) => Promise<CleanupResult>,
   ): void {
@@ -630,7 +658,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   confirm_killed_source(
     state: ConversationState,
-    restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
+    restart?: child_lifecycle.ProvenStop,
     origin?: CancellationOrigin,
   ): Promise<void> {
     return child_lifecycle.confirm_killed_source(this, state, restart, origin);

@@ -17,7 +17,6 @@ import {
 import { parseReadDetail, rejectParameters, requireFullForOne } from '../list_reads/logic/index.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { body_str, body_opt_str } from '../tickets/routes.ts';
-import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
@@ -28,7 +27,12 @@ import {
   launch_configuration_json,
   validate_launch_configuration,
 } from './launch_settings.ts';
-import { archive_manager, manager_lifecycle_lock, delete_manager } from './service.ts';
+import {
+  archive_manager,
+  manager_lifecycle_lock,
+  delete_manager,
+  run_manager_retirement,
+} from './service.ts';
 import {
   CHIEF_HOLDER,
   type ManagerDeletionPreview,
@@ -66,12 +70,16 @@ function ticket_holder(value: unknown): TicketHolder {
 function ticket_fate(query: {
   tickets_to?: string;
   delete_tickets?: string;
+  confirmation?: string;
 }): ManagerTicketFate | null {
   if (query.delete_tickets !== undefined && query.delete_tickets !== 'true')
     throw new PlannerError('validation', 'delete_tickets accepts only true');
   if (query.delete_tickets !== undefined && query.tickets_to !== undefined)
     throw new PlannerError('validation', 'use only one of tickets_to or delete_tickets');
-  if (query.delete_tickets !== undefined) return { kind: 'delete' };
+  if (query.delete_tickets !== undefined)
+    return { kind: 'delete', confirmation: query.confirmation };
+  if (query.confirmation !== undefined)
+    throw new PlannerError('validation', 'confirmation is only for delete_tickets');
   return query.tickets_to === undefined
     ? null
     : { kind: 'move', to: ticket_holder(query.tickets_to) };
@@ -449,29 +457,31 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     },
   );
   app.post<{ Params: { item_id: string } }>('/managers/:item_id/restore', async (request) =>
-    manager_lifecycle_lock(request.params.item_id).run(async () =>
-      database.write((tx) => {
-        const { id } = data.restore_manager(tx, request.params.item_id, {
-          principal: services.identity(request).principal,
-          now: clock.nowUnix(),
-        });
-        return views.manager_detail(tx, id);
-      }),
+    run_manager_retirement(request.params.item_id, () =>
+      manager_lifecycle_lock(request.params.item_id).run(async () =>
+        database.write((tx) => {
+          const { id } = data.restore_manager(tx, request.params.item_id, {
+            principal: services.identity(request).principal,
+            now: clock.nowUnix(),
+          });
+          return views.manager_detail(tx, id);
+        }),
+      ),
     ),
   );
   app.get<{ Params: { item_id: string } }>(
     '/managers/:item_id/deletion',
     async (request, reply): Promise<ManagerDeletionPreview> => {
       reply.header('Cache-Control', 'no-store');
-      return database.read((sql) => {
-        const { id } = data.read_manager(sql, request.params.item_id).item;
-        return { blocks: manager_deletion_blocks(sql, id) };
-      });
+      const id = request.params.item_id;
+      return run_manager_retirement(id, async () =>
+        database.read((sql) => data.preview_manager_deletion(sql, id)),
+      );
     },
   );
   app.delete<{
     Params: { item_id: string };
-    Querystring: { tickets_to?: string; delete_tickets?: string };
+    Querystring: { tickets_to?: string; delete_tickets?: string; confirmation?: string };
   }>('/managers/:item_id', async (request) => ({
     ok: true,
     ...(await delete_manager(

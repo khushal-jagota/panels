@@ -18,7 +18,7 @@
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
   import Button from "./Button.svelte";
 
-  type Facts = { title: string; archived: boolean; open: number; done: number; others: ManagerSummary[]; blocks: ManagerDeletionPreview["blocks"] };
+  type Facts = { title: string; archived: boolean; open: number; done: number; others: ManagerSummary[]; blocks: ManagerDeletionPreview["blocks"]; confirmation: string | null };
 
   const heading = $props.id();
   let dialog: HTMLDialogElement;
@@ -68,13 +68,15 @@
           `/api/managers?detail=full&id=${encodeURIComponent(managerId)}`, { cache: "no-store", transport: "http" }),
         fetchJson<ManagersResponse>("/api/managers?detail=full", { cache: "no-store", transport: "http" }),
         action === "delete" ? fetchJson<ManagerDeletionPreview>(
-          `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http" }) : null
+          `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http", limitMs: MANAGER_RETIREMENT_LIMIT_MS }) : null
       ]);
-      const count = Object.values(own.ticket_needs).reduce((sum, value) => sum + value, 0);
-      const done = own.ticket_needs.done ?? 0;
+      const allTickets = Object.values(own.ticket_needs).reduce((sum, value) => sum + value, 0);
+      const ownDone = own.ticket_needs.done ?? 0;
+      // A delete shows only what its confirmation covers, all from one read.
+      const { title, open, done } = deletion ?? { title: own.title, open: allTickets - ownDone, done: ownDone };
       const others = all.managers.filter(item => item.id !== managerId && !item.settled);
       if (holder !== "chief" && !others.some(item => item.id === holder)) holder = "chief";
-      facts = { title: own.title, archived: own.archived_at != null, open: count - done, done, others, blocks: deletion?.blocks ?? [] };
+      facts = { title, archived: own.archived_at != null, open, done, others, blocks: deletion?.blocks ?? [], confirmation: deletion?.confirmation ?? null };
     } catch (error) {
       if (error instanceof PlannerFetchError && error.code === "not_found") return false;
       message = refusal(error);
@@ -101,7 +103,7 @@
       if (action === "archive") {
         await mutateJson(path + "/archive", { ...options, method: "POST", body: { tickets_to: holder } });
       } else {
-        const query = new URLSearchParams(removesTickets ? { delete_tickets: "true" } : { tickets_to: holder });
+        const query = new URLSearchParams(removesTickets ? { delete_tickets: "true", confirmation: facts.confirmation! } : { tickets_to: holder });
         const result = await mutateJson<{ deleted_ticket_ids: string[] }>(`${path}?${query}`, { ...options, method: "DELETE" });
         for (const id of result.deleted_ticket_ids) leaveDeletedTicket(id, null);
         leaveDeletedManager(managerId);
@@ -109,7 +111,7 @@
       void closeDialog(dialog, { away: POP_AWAY });
     } catch (error) {
       const refused = refusal(error);
-      // Some Tickets can be gone by now, and a lost answer can hide a finished archive or delete.
+      // The numbers can be old, and a lost answer can hide a finished archive or delete.
       const exists = await read();
       if (exists && !(action === "archive" && facts?.archived)) message = refused;
       else {

@@ -432,6 +432,15 @@ export interface ConversationSystem {
     finish: (check_cleanup: ((sql: TransactionSql) => void) | null) => Promise<void>,
     origin?: CancellationOrigin,
   ): Promise<void>;
+  /**
+   * Stop a Worker and prove that it stopped, but leave its Ticket the conversation. The caller
+   * keeps new work out until it decides what happens to the Ticket.
+   */
+  stop_worker(
+    conversation_id: string,
+    ticket_id: string,
+    origin?: CancellationOrigin,
+  ): Promise<StoppedWorker>;
   is_running(conversation_id: string): Promise<boolean>;
   /** Give a message held for failed or interrupted workspace cleanup its terminal refusal. */
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
@@ -440,6 +449,12 @@ export interface ConversationSystem {
   has_pending_user_input(conversation_id: string): Promise<boolean>;
 }
 
+export interface StoppedWorker {
+  /** Refuses when a process of this Worker started or changed after the stop. */
+  readonly check_still_stopped: (sql: TransactionSql) => void;
+  /** The Ticket is gone, so this conversation takes nothing more. */
+  readonly retire_conversation: () => void;
+}
 export interface ConversationSignal {
   working: boolean;
   message_for_owner: boolean;
