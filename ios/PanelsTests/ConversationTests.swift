@@ -385,6 +385,8 @@ import UniformTypeIdentifiers
 
     func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
         let turn = ConversationModel()
+        turn.draft = "Chat"
+        let insert = ConversationComposer(model: turn, owner: .chief).speechInsertion()
         turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
             #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
         let speech = ConversationSpeech()
@@ -392,6 +394,9 @@ import UniformTypeIdentifiers
         let editor = ConversationModel()
         let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
             replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
+        insert("dictation")
+        XCTAssertEqual(turn.draft, "Chat dictation")
+        XCTAssertEqual(editor.draft, "")
         XCTAssertTrue(box.primaryDisabled)
         speech.recording = true
         XCTAssertFalse(box.primaryDisabled)

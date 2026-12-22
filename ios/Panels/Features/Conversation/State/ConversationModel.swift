@@ -375,8 +375,6 @@ import UniformTypeIdentifiers
         if displayEncodingTask != nil { pendingDisplayWrite = write }
         else { encodeDisplay(write) }
     }
-    /// One encode plus one replaceable pending snapshot. Encoding runs off main,
-    /// then the reader generation decides whether its bytes can enter the cache.
     #if DEBUG
     func finishDisplayWrites() async {
         while let task = displayEncodingTask { await task.value }
@@ -384,10 +382,11 @@ import UniformTypeIdentifiers
     }
     #endif
 
+    /// Keep the last checkpoint alive through Back. One encode and one replaceable
+    /// pending snapshot run off main. A changed reader still rejects old bytes.
     private func encodeDisplay(_ write: DisplayWrite) {
-        displayEncodingTask = Task { [weak self] in
+        displayEncodingTask = Task {
             let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(write.snapshot) }.value
-            guard let self else { return }
             if let data, write.generation == self.readerGeneration {
                 LocalStore.shared.enqueueCacheResponse(server: write.server, id: write.id, data: data)
             }
@@ -634,12 +633,16 @@ import UniformTypeIdentifiers
     }
 
     // Even an identical current frame can follow a failed read of the question.
-    func admitStatus(_ next: ConversationStatus) {
+    private func admitStatus(_ next: ConversationStatus, transcript: Bool) {
         if next.authority == "current", let decision = askDecision, !decision.loaded,
            decision.error != nil || status?.authority != "current" {
             askReadRevision += 1
         }
-        if status != next { status = next }
+        guard status != next else { return }
+        let previous = pendingRequests
+        status = next
+        // A dock-only update can close the saved question without another transcript read.
+        if !transcript, previous != pendingRequests { saveDisplay(force: true) }
     }
 
     var status: ConversationStatus? {
@@ -1324,7 +1327,7 @@ import UniformTypeIdentifiers
                 let sizes = transcript && windowState == .current ? await bodySizes(for: changes.upserts) : [:]
                 try Task.checkCancellation()
                 guard generation == tailGeneration, id == conversationID, lens == requestedLens, tailCoverage == coverage else { return false }
-                admitStatus(changes.status)
+                admitStatus(changes.status, transcript: transcript)
                 if !transcript {
                     scopedTranscriptGeneration = nil
                     tailTranscript = false
@@ -1430,7 +1433,7 @@ import UniformTypeIdentifiers
         if tailHadSnapshot == false, tailCoverage != nil { return }
         admitServedLenses(snapshot.supportedLenses)
         guard lens == requestedLens else { return }
-        admitStatus(snapshot.status)
+        admitStatus(snapshot.status, transcript: transcript)
         if transcript {
             let following = windowState == .needsSnapshot && reopenAtLatest && !hasVisibleItem(in: items)
             let sameWindow = !following && !replaceHistoryOnSnapshot && loadedConversationID == id && loadedLens == requestedLens

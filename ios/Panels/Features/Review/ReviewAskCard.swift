@@ -40,11 +40,7 @@ struct ReviewAskCard: View {
                         .buttonStyle(ReviewButtonStyle()).disabled(finished || decision.preparing).accessibilityIdentifier("review.skip")
                     if item.keyRequest == nil, decision.permission == nil, decision.userInput != nil {
                         Button("Send answer") {
-                            Task {
-                                let shown = decision.error
-                                if await decision.sendAnswer(api: store.client, current: { isActive && !finished }) { finish() }
-                                else { Haptics.playError(shown: shown, now: decision.error) }
-                            }
+                            decision.submitAnswer(api: store.client, current: { isActive && !finished }, resolved: finish)
                         }
                         .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || !decision.complete)
                         .accessibilityIdentifier("review.ask.send")
@@ -76,7 +72,8 @@ struct AgentAskForm: View {
     @Bindable var decision: ReviewAskDecision
     var refusal: String? = nil
     var review = false
-    var keyboardUp = false
+    var textLimit: CGFloat = 180
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var textHeight: CGFloat = 48
     let current: () -> Bool
     let reload: () async -> Void
@@ -168,7 +165,7 @@ struct AgentAskForm: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(textHeight, keyboardUp ? 48 : 180))
+            .frame(height: min(textHeight, textLimit))
             .clipped()
         }
     }
@@ -176,7 +173,8 @@ struct AgentAskForm: View {
     @ViewBuilder private func options<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         if review { content() }
         else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96))], spacing: 4, content: content)
+            let size: GridItem.Size = typeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 96)
+            LazyVGrid(columns: [GridItem(size)], spacing: 4, content: content)
         }
     }
 

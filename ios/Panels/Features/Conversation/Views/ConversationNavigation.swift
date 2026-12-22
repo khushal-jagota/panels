@@ -334,7 +334,13 @@ private struct ConversationSurface: View {
 
     var body: some View {
         let unreachable = store.serverUnreachable
-        return conversation
+        return Group {
+            if isPage {
+                GeometryReader { viewport in conversation(height: viewport.size.height) }
+            } else {
+                conversation(height: 0)
+            }
+        }
         .task(id: "\(store.baseURL)|\(conversationID ?? "new")") {
             activityWaitEnded = false
             do { try await Task.sleep(for: .seconds(2)); activityWaitEnded = true } catch {}
@@ -452,7 +458,7 @@ private struct ConversationSurface: View {
         }
     }
 
-    private var conversation: some View {
+    private func conversation(height: CGFloat) -> some View {
         VStack(spacing: 0) {
             if !isPage { PanelsTheme.border.frame(height: 1) }
             header
@@ -481,7 +487,7 @@ private struct ConversationSurface: View {
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
-                                     keyboardUp: keyboardUp)
+                                     keyboardUp: keyboardUp, viewportHeight: height)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -567,6 +573,10 @@ private struct ConversationControls: View {
     let passesKeyboard: Bool
     @Environment(AppStore.self) private var store
     let keyboardUp: Bool
+    let viewportHeight: CGFloat
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var composerHeight: CGFloat = 0
+    @State private var controlsHeight: CGFloat = 0
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -590,7 +600,7 @@ private struct ConversationControls: View {
     @ViewBuilder private var requestForm: some View {
         if let request, let decision, let id = model.conversationID {
             if isPage {
-                AgentAskForm(decision: decision, keyboardUp: keyboardUp,
+                AgentAskForm(decision: decision, textLimit: questionHeight,
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
                              resolved: { Haptics.play(.success) })
@@ -605,6 +615,24 @@ private struct ConversationControls: View {
         }
     }
 
+    // The viewport excludes the navigation bar and keyboard. Reserve the measured
+    // tray and editor, the card insets and either the picker or permission buttons.
+    private var questionHeight: CGFloat {
+        let actions: CGFloat = decision?.permission != nil ? 50 : 0
+        let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
+        let send: CGFloat = question?.takesWords == false ? 50 : 0
+        guard composerHeight > 0 else { return 48 }
+        let space = viewportHeight - composerHeight - 46 - actions - picker - send
+        return max(48, min(keyboardUp ? 220 : 280, space))
+    }
+
+    private var editorLines: CGFloat {
+        guard isPage, keyboardUp, request != nil else { return 5 }
+        let rows = CGFloat(min(2, model.heldPrompts.count))
+        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28)
+        return max(1, min(5, 1 + floor((space - 230) / 38)))
+    }
+
     private var composer: some View {
         let editor = answer
         let send: (() -> Void)? = editor == nil ? nil : { [decision] in
@@ -617,13 +645,28 @@ private struct ConversationControls: View {
             sendReply: send,
             replySendDisabled: editor != nil && (decision?.complete != true || decision?.available != true),
             statusNote: editor == nil ? messageLabel : "Send this answer",
-            answeringQuestion: editor != nil, chatTurn: model, speech: speech,
+            answeringQuestion: editor != nil, chatTurn: model, editorLines: editorLines, speech: speech,
             refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard)
             .onChange(of: editor?.draft) { _, _ in if let question { decision?.wordsChanged(in: question) } }
             .onChange(of: editor?.attachments) { _, _ in if let question { decision?.wordsChanged(in: question) } }
     }
 
     var body: some View {
+        if isPage && typeSize.isAccessibilitySize {
+            // At accessibility sizes the actions alone can exceed the keyboard's remaining space.
+            ScrollView {
+                controls.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.never)
+            .scrollClipDisabled(request == nil)
+            .frame(height: min(controlsHeight > 0 ? controlsHeight : viewportHeight, max(1, viewportHeight - 20)))
+        } else {
+            controls
+        }
+    }
+
+    private var controls: some View {
         VStack(spacing: 0) {
             requestForm
             VStack(spacing: -8) {
@@ -635,6 +678,7 @@ private struct ConversationControls: View {
                 }
                 composer
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         .overlay(alignment: .top) {
             if answer == nil, let query = model.commandQuery, let id = model.conversationID {

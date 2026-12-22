@@ -21,6 +21,7 @@ struct ConversationComposer: View {
     var onCaptureChanged: ((Bool) -> Void)? = nil
     var answeringQuestion = false
     var chatTurn: ConversationModel?
+    var editorLines: CGFloat = 5
     private var turn: ConversationModel? { chatTurn ?? (reviewReply ? nil : model) }
     private var sendLabel: String {
         if waiting, let statusNote { return statusNote }
@@ -237,7 +238,7 @@ struct ConversationComposer: View {
 
     private var field: some View {
         let prompt = placeholder ?? (reviewReply ? "Reply…" : "Message")
-        return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, style: reviewReply ? .body : .subheadline, lines: waiting ? 1 : 5)
+        return ComposerEditor(model: model, inputID: inputID, commandRequest: commandRequest, placeholder: prompt, style: reviewReply ? .body : .subheadline, lines: editorLines)
             .overlay(alignment: .leading) {
                 if model.draft.isEmpty {
                     Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
@@ -315,9 +316,15 @@ struct ConversationComposer: View {
     }
     private func startVoice() {
         textEntry?.endEditing()
+        let insert = speechInsertion()
+        Task { await speech.start(update: insert) }
+    }
+
+    // A request can change the visible editor before dictation finishes.
+    func speechInsertion() -> @MainActor @Sendable (String) -> Void {
         let destination = model
         let prefix = destination.draft
-        Task { await speech.start { destination.updateSpeechTranscript($0, prefix: prefix) } }
+        return { destination.updateSpeechTranscript($0, prefix: prefix) }
     }
 }
 
