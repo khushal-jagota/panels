@@ -293,7 +293,7 @@ test('the live list orders by need, pages after need filtering, and counts what 
         expect(reads.filter((step) => step.startsWith('SCAN ticket_search '))).toHaveLength(1);
         for (const step of reads)
           expect(step).toMatch(
-            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_|^SCAN ticket_search VIRTUAL TABLE|^SEARCH ticket_search_documents USING INTEGER PRIMARY KEY/,
+            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [hmpr] USING INDEX sqlite_autoindex_|^SCAN ticket_search VIRTUAL TABLE|^SEARCH ticket_search_documents USING INTEGER PRIMARY KEY/,
           );
       }
 
