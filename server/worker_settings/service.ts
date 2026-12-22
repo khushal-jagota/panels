@@ -228,7 +228,13 @@ export function save_worker_type_definition(
   return with_skill_publication_lock(options.database_parent, (root) => {
     const { definition, text } = database.write((tx) => {
       const stored = find_definition(tx, submitted.worker_type);
-      const definition = resolve_preset_save(stored, edited_from, submitted, skill !== null);
+      const definition = resolve_preset_save(
+        stored,
+        edited_from,
+        // The stored record names each design, so a repeat must name it too.
+        keep_stage_designs(tx, submitted),
+        skill !== null,
+      );
       const profile = definition.worker_profile;
       require_usable_model(
         tx,
@@ -269,7 +275,7 @@ export function save_worker_type_definition(
         : render_new_skill(name, description, body);
       parse_skill(text, name);
       write_skill_source(tx, name, text, { now: options.now, generated_from_workflow: true });
-      write_definition(tx, keep_stage_designs(tx, definition), options.now);
+      write_definition(tx, definition, options.now);
       with_save(tx);
       return { definition: read_definition(tx, definition.worker_type), text };
     });
