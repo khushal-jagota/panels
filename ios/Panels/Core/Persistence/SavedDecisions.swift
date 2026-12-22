@@ -89,6 +89,7 @@ struct ReturnedDecision: Equatable, Sendable {
     static let newerVersionElsewhere = "A newer version came in."
     static let decided = "The proposal was already decided."
     static let deleted = "The Ticket was deleted."
+    static let notSaved = "Regular Staff couldn’t save it."
 
     let id: String
     let draftID: String?
@@ -104,13 +105,13 @@ struct ReturnedDecision: Equatable, Sendable {
         id = saved.id; draftID = saved.draftID; note = saved.note; attempt = saved.refusalAttempt; gaveUp = saved.gaveUp
         approval = saved.kind == PendingWork.Kind.approval.rawValue
         let reason = saved.note.hasPrefix(Self.prefix) ? String(saved.note.dropFirst(Self.prefix.count)) : saved.note
-        self.text = text ?? (saved.unsettledAttempts >= Outbox.unsettledAttemptBound
-            ? "Regular Staff couldn’t save it. Try again." : reason.prefix(1).uppercased() + reason.dropFirst())
+        self.text = text ?? (saved.gaveUp ? Self.notSaved + " Try again." : reason.prefix(1).uppercased() + reason.dropFirst())
     }
     /// The words for a card of its own. The saved reason stays when nothing better is known, when
-    /// the Ticket was deleted, and when home failed: then the decision was not too late.
+    /// the Ticket was deleted, and when home failed: then the decision was not too late. This
+    /// card has no proposal to decide again, so it does not say "Try again."
     func reason(_ settled: String?) -> String {
-        guard note != Self.deleted, let settled, !(gaveUp && settled == Self.decided) else { return text }
+        guard note != Self.deleted, let settled, !(gaveUp && settled == Self.decided) else { return gaveUp ? Self.notSaved : text }
         return settled
     }
     func title(ends: Bool) -> String { approval ? ApprovalWords(ends: ends).returned : "Not sent back" }

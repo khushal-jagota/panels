@@ -722,7 +722,8 @@ import UniformTypeIdentifiers
     }
 
     /// Risk: the card names a reason that is not true, for example "already decided" while the
-    /// same proposal waits on a blocked Ticket, or after the home could not save the decision.
+    /// same proposal waits on a blocked Ticket, or after the home could not save the decision. Or
+    /// it says "Try again." where no proposal waits.
     func testReturnedCardSaysOnlyTheReasonThatIsKnown() async throws {
         let plan = ProposalVersion(ticketID: "t", field: "plan", createdAt: 10, proposalID: 1)
         XCTAssertEqual(plan.settledReason(gate: "implementation", pending: 20), ReturnedDecision.decided)
@@ -731,15 +732,16 @@ import UniformTypeIdentifiers
         XCTAssertNil(plan.settledReason(gate: "plan", pending: 10))
 
         let review = try await refusedNote(), outgoing = try LocalStore.shared.outgoing
-        func reason() throws -> String? {
-            try ReviewSavedWork.refusals(outgoing.decisionSummaries(server: review.server), live: [], title: { _ in nil },
+        func reason(waits: Bool = false) throws -> String? {
+            try ReviewSavedWork.refusals(outgoing.decisionSummaries(server: review.server), live: waits ? [review.card(1)] : [], title: { _ in nil },
                 settled: { _ in ReturnedDecision.decided }, known: true, note: { LocalStore.shared.note(server: review.server, id: $0) }).first?.decision?.text
         }
         try review.decide("refused", 1, .failed)
         XCTAssertEqual(try reason(), "The proposal was already decided.")
         try review.decide("unsaved", 1)
         XCTAssertTrue(try outgoing.countUnsettledAttempt(server: review.server, id: "unsaved", bound: 1, note: "Not sent"))
-        XCTAssertEqual(try reason(), "Not sent")
+        XCTAssertEqual(try reason(), "Regular Staff couldn’t save it.")
+        XCTAssertEqual(try reason(waits: true), "Regular Staff couldn’t save it. Try again.")
     }
 
     /// Risk: the files of a refused note stay behind, or an old refusal attaches itself to each
