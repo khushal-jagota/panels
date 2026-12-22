@@ -2,7 +2,7 @@ import { get, writable, type Readable, type Writable } from "svelte/store";
 import { fetchJson, PlannerFetchError } from "../api";
 import { connectionStatus } from "../liveSocket";
 import { refreshScreen } from "../resourceVersions/refresh";
-import { readReviewDraft, saveReviewDraft } from "./messages";
+import { readReviewDraft } from "./messages";
 import { afterFailure, retryDelay } from "./sendFailure";
 import type { SentMessagePiece } from "../conversation/wire";
 import type { DecisionCommand, DecisionReceipt, ReturnedDecision, SavedDecision } from "./contracts";
@@ -107,21 +107,18 @@ function save(identity: string, value: SavedDecision): void {
   try { window.localStorage.setItem(storageKey(identity), JSON.stringify(value)); }
   catch { throw storageError(); }
 }
-const attachmentKey = (identity: string) => `decision:${identity}`;
 /** The pictures and files of a decision that waits or came back. */
-export async function recallDecisionAttachments(identity: string): Promise<SentMessagePiece[]> {
-  return (await readReviewDraft(attachmentKey(identity))) as SentMessagePiece[];
-}
-async function forgetAttachments(identity: string, saved: SavedDecision): Promise<void> {
-  if (saved.attachmentCount) await saveReviewDraft(attachmentKey(identity), []).catch(() => {});
+export async function decisionAttachments(saved: SavedDecision): Promise<SentMessagePiece[]> {
+  if (saved.attachments || !saved.attachmentCount) return saved.attachments ?? [];
+  // From an older version. It clears with the tab.
+  return (await readReviewDraft(`decision:${identityOf(saved)}`)) as SentMessagePiece[];
 }
 /** Forget returned decisions: the owner decided again, or the proposal is no longer theirs. */
-export async function forgetReturnedDecisions(gone: (decision: ReturnedDecision) => boolean): Promise<void> {
+export function forgetReturnedDecisions(gone: (decision: ReturnedDecision) => boolean): void {
   const leaving = readAll<ReturnedDecision>(returnedPrefix).filter(gone);
   if (!leaving.length) return;
   for (const entry of leaving) window.localStorage.removeItem(returnedPrefix + identityOf(entry));
   publish();
-  await Promise.all(leaving.map(entry => forgetAttachments(identityOf(entry), entry)));
 }
 export function identityOf(saved: SavedDecision): string { return decisionIdentity(saved.ticketId, saved.command.proposal_id); }
 export function validateDecisionResponse(value: unknown, saved: SavedDecision, allowMissing: boolean): DecisionReceipt | null {
@@ -217,12 +214,12 @@ async function sendLocked(identity: string, since: number, signal: AbortSignal):
   save(identity, trying);
   publish();
   try {
-    const receipt = await exchange(identity, saved, signal);
+    const receipt = await exchange(saved, signal);
     if (receipt.outcome === "refused") return await giveBack(identity, trying, receipt.error!);
   } catch (error) {
     const next = afterFailure(error, errors);
     if (next.do === "give_back") return await giveBack(identity, trying, reasonOf(error));
-    if (next.do === "hold") save(identity, { ...trying, held: true });
+    if (next.do === "hold") { save(identity, { ...trying, held: true }); publish(); }
     else {
       save(identity, { ...trying, serverErrors: next.serverErrors });
       if (!signal.aborted) sendAfter(identity, retryDelay(next.serverErrors));
@@ -231,10 +228,9 @@ async function sendLocked(identity: string, since: number, signal: AbortSignal):
   }
   window.localStorage.removeItem(storageKey(identity));
   // The decision is settled when the server answers. The screens catch up after it.
-  if (!answering.has(identity)) settling.set(identity, saved);
+  if (!answering.has(identity)) settling.set(identity, trying);
   publish();
   void refreshScreen().catch(() => {}).finally(() => { if (settling.delete(identity)) publish(); });
-  await forgetAttachments(identity, saved);
   return "went_through";
 }
 function sendAfter(identity: string, delay: number): void {
@@ -242,18 +238,18 @@ function sendAfter(identity: string, delay: number): void {
   timers.set(identity, setTimeout(() => { timers.delete(identity); void send(identity); }, delay));
 }
 /** The receipt first, then the same command under the same operation ID. */
-async function exchange(identity: string, saved: SavedDecision, signal: AbortSignal): Promise<DecisionReceipt> {
+async function exchange(saved: SavedDecision, signal: AbortSignal): Promise<DecisionReceipt> {
   const path = `/api/tickets/${encodeURIComponent(saved.ticketId)}/decision-operations/${encodeURIComponent(saved.operationId)}`;
   const options = { cache: "no-store", signal, limitMs: requestLimitMs } as const;
   const found = validateDecisionResponse(await fetchJson(path, options), saved, true);
   if (found) return found;
-  const body = await commandToSend(identity, saved);
+  const body = await commandToSend(saved);
   return validateDecisionResponse(await fetchJson(path, { ...options, method: "POST", body }), saved, false)!;
 }
 const FILES_MISSING = { code: "files_missing", message: "The files are no longer on this device. Attach them again." };
-async function commandToSend(identity: string, saved: SavedDecision): Promise<DecisionCommand> {
+async function commandToSend(saved: SavedDecision): Promise<DecisionCommand> {
   if (!saved.attachmentCount) return saved.command;
-  const attachments = await recallDecisionAttachments(identity);
+  const attachments = await decisionAttachments(saved);
   if (attachments.length !== saved.attachmentCount) throw new PlannerFetchError(FILES_MISSING.message, FILES_MISSING.code, { status: 400, isPlannerError: true });
   return { ...saved.command, attachments };
 }
@@ -281,27 +277,19 @@ async function giveBack(identity: string, saved: SavedDecision, { code, message 
 export async function submitReviewDecision(ticketId: string, field: string, decision: ReviewDecision): Promise<DecisionOutcome> {
   const { attachments = [], ...body } = decision.body;
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
-  const attachmentCount = attachments.length || undefined;
   const identity = decisionIdentity(ticketId, command.proposal_id);
   answering.add(identity);
   try {
     await locked(identity, async () => {
       const previous = recall(identity);
       if (previous) {
-        if (canonical(previous.command) === canonical(command) && previous.attachmentCount === attachmentCount) return;
+        if (canonical(previous.command) === canonical(command) && previous.attachmentCount === (attachments.length || undefined)) return;
         throw new Error("A decision on this proposal already waits to go.");
       }
-      if (attachmentCount && !await saveReviewDraft(attachmentKey(identity), attachments)) {
-        throw new Error("The pictures and files could not be saved in this browser. The note is kept.");
-      }
       save(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
-        ...(attachmentCount ? { attachmentCount } : {}), lastTryAt: null, serverErrors: 0 });
-      // The new decision replaces an earlier one that came back. Its own files have the same key.
-      for (const entry of readAll<ReturnedDecision>(returnedPrefix)) {
-        if (entry.ticketId !== ticketId || entry.command.field !== field) continue;
-        window.localStorage.removeItem(returnedPrefix + identityOf(entry));
-        if (identityOf(entry) !== identity || !attachmentCount) void forgetAttachments(identityOf(entry), entry);
-      }
+        ...(attachments.length ? { attachmentCount: attachments.length, attachments } : {}), lastTryAt: null, serverErrors: 0 });
+      // The new decision replaces an earlier one that came back.
+      forgetReturnedDecisions(entry => entry.ticketId === ticketId && entry.command.field === field);
       publish();
     });
     if (!connection) return "waiting";
@@ -314,14 +302,12 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
 }
 
 /** Take back a decision that no send started for. Null when it is too late: the decision goes. */
-export async function undoReviewDecision(identity: string): Promise<{ saved: SavedDecision; attachments: SentMessagePiece[] } | null> {
+export async function undoReviewDecision(identity: string): Promise<SavedDecision | null> {
   return locked(identity, async held => {
     const saved = held ? recall(identity) : null;
     if (!saved || saved.lastTryAt !== null) return null;
-    const attachments = saved.attachmentCount ? await recallDecisionAttachments(identity) : [];
     window.localStorage.removeItem(storageKey(identity));
     publish();
-    await forgetAttachments(identity, saved);
-    return { saved, attachments };
+    return saved;
   }, true);
 }

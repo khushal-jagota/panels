@@ -5,8 +5,14 @@
    *  sent it, and the card still shows it after the artifact closed. */
   const decisionsInFlight = new SvelteSet<string>();
   const decisionFailures = new SvelteMap<string, unknown>();
-  /** The returned decisions whose note is back in its box, so a note that the owner then clears stays clear. */
-  const putBack = new Set<string>();
+  /** True once for each tab, as the draft of the note is. What the owner then edits or clears stays so. */
+  function firstTime(key: string): boolean {
+    try {
+      if (window.sessionStorage.getItem(key)) return false;
+      window.sessionStorage.setItem(key, "1");
+    } catch { /* Then the note comes back each time. */ }
+    return true;
+  }
   function deciding(key: string): () => void {
     decisionsInFlight.add(key);
     return () => { decisionsInFlight.delete(key); };
@@ -28,10 +34,10 @@
   import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from "../lib/conversation/pendingFiles";
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
-  import { decisionIdentity, identityOf, recallDecisionAttachments, returnedDecisions, submitReviewDecision, undoReviewDecision, waitingDecisions, type ReviewDecision } from "../lib/review/decision";
+  import { decisionIdentity, identityOf, decisionAttachments, returnedDecisions, submitReviewDecision, undoReviewDecision, waitingDecisions, type ReviewDecision } from "../lib/review/decision";
   import { MADE, NOT_MADE, returnedReason } from "../lib/review/decisionWords";
   import { connectionStatus } from "../lib/liveSocket";
-  import type { SentMessagePiece } from "../lib/conversation/wire";
+  import type { SavedDecision } from "../lib/review/contracts";
   import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalNote } from "../lib/review/proposalState";
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
@@ -79,10 +85,12 @@
     revisionImages = []; revisionFiles = []; revisionUploads = []; clearAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`);
   }
   /** The note and files of a decision that did not go, back in their box. */
-  function restore(message: string, pieces: SentMessagePiece[]): void {
+  async function restore(saved: SavedDecision): Promise<void> {
+    const message = saved.command.message ?? "";
     // Words written since then stay, under the note that did not go.
     if (message && !note.text.includes(message)) note.text = note.text ? `${message}\n\n${note.text}` : message;
-    if (!pieces.length || hasAttachments) return;
+    const pieces = await decisionAttachments(saved);
+    if (!mounted || !pieces.length || hasAttachments) return;
     const restoredImages = restoredPendingImages(pieces, 0);
     revisionImages = restoredImages.images;
     revisionFiles = restoredPendingFiles(pieces, restoredImages.nextId).files;
@@ -108,21 +116,12 @@
   const canUndo = $derived(offline && made?.lastTryAt === null);
   $effect(() => {
     const back = returnedDecision;
-    if (!back || putBack.has(back.operationId)) return;
-    putBack.add(back.operationId);
-    untrack(() => restore(back.command.message ?? "", []));
-  });
-  // The files come back to each card that opens, because only the card holds them.
-  $effect(() => {
-    const back = returnedDecision;
-    if (!back?.attachmentCount) return;
-    void recallDecisionAttachments(identityOf(back)).then((pieces) => {
-      if (mounted && returnedDecision?.operationId === back.operationId) restore(note.text, pieces);
-    });
+    // A newer version of the proposal has its own box.
+    if (back && firstTime(`panels:decision-put-back:${back.operationId}:${proposal.proposal_id}`)) untrack(() => void restore(back));
   });
   async function undo(): Promise<void> {
     const undone = await undoReviewDecision(decisionKey).catch((problem) => { error = problem; return null; });
-    if (undone && mounted) restore(undone.saved.command.message ?? "", undone.attachments);
+    if (undone) await restore(undone);
   }
   let resolved = $state(false);
   let error = $state<unknown>(null);

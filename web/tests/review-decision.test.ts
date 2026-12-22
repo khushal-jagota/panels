@@ -10,13 +10,11 @@ import type { ReviewDecision } from "../src/lib/review/decision";
 import { PlannerFetchError, type FetchOptions } from "../src/lib/api";
 import { afterFailure, retryDelay } from "../src/lib/review/sendFailure";
 
-const { transport, files } = vi.hoisted(() => ({ transport: vi.fn(), files: new Map<string, unknown[]>() }));
+const { transport } = vi.hoisted(() => ({ transport: vi.fn() }));
 vi.mock("../src/lib/api", async importOriginal => ({ ...await importOriginal<typeof import("../src/lib/api")>(), fetchJson: transport }));
 vi.mock("../src/lib/resourceVersions/refresh", () => ({ refreshScreen: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("../src/lib/review/messages", () => ({
-  readReviewDraft: async (id: string) => files.get(id) ?? [],
-  saveReviewDraft: async (id: string, content: unknown[]) => { if (content.length) files.set(id, content); else files.delete(id); return true; }
-}));
+// The draft store of one tab. Another tab, or the app after a restart, finds nothing there.
+vi.mock("../src/lib/review/messages", () => ({ readReviewDraft: async () => [] }));
 
 const network = () => new PlannerFetchError("network error", "network");
 const ours = (status: number, code = "validation") => new PlannerFetchError("Refused.", code, { status, isPlannerError: true });
@@ -97,7 +95,7 @@ const approve = (message = note): ReviewDecision => ({ action: "approve", body: 
 
 beforeEach(() => {
   vi.useFakeTimers({ now: 1_000_000 });
-  stored = new Map(); windows = []; counted = []; receipts = new Map(); fate = []; files.clear();
+  stored = new Map(); windows = []; counted = []; receipts = new Map(); fate = [];
   vi.stubGlobal("navigator", { locks: locks() });
   transport.mockReset().mockImplementation(serve);
 });
@@ -176,7 +174,7 @@ it("keeps a decision through 'update the app', and sends it after the update", a
   void old.submitReviewDecision("ticket", "plan", approve());
   await settle(120_000);
   expect(transport.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
-  expect(old.waiting()).toHaveLength(1);
+  expect(old.waiting()).toEqual([expect.objectContaining({ held: true })]);
   old.close(); other.close();
   await open(true);
   await settle();
@@ -186,7 +184,7 @@ it("keeps a decision through 'update the app', and sends it after the update", a
 it("undoes a decision that no send started for, and never one that can be on its way", async () => {
   const app = await open(false);
   await app.submitReviewDecision("ticket", "plan", approve());
-  expect(await app.undoReviewDecision(identity)).toMatchObject({ saved: { command: { message: note } } });
+  expect(await app.undoReviewDecision(identity)).toMatchObject({ command: { message: note } });
   app.connect(true);
   await settle();
   expect(counted).toEqual([]);
@@ -257,19 +255,20 @@ it("says so when a decision cannot be saved, and sends nothing", async () => {
   expect(transport).not.toHaveBeenCalled();
 });
 
-// Gap: pictures are far larger than local storage allows, and a later send must still have them.
-it("keeps pictures out of local storage, sends them on return and gives them back with a refused decision", async () => {
-  const picture = { piece: "image" as const, data: "A".repeat(2_000_000), media_type: "image/png" };
-  const withPicture: ReviewDecision = { action: "send_back", body: { proposal_id: 2, message: "See this.", attachments: [picture] } };
-  const app = await open(false);
-  await app.submitReviewDecision("ticket", "plan", withPicture);
-  expect(JSON.stringify([...stored.values()])).not.toContain("AAAA");
+// Gap: the files of a decision lived in the storage of one tab, so a restart or a second window
+// found the decision without them.
+it("sends the files of a decision after a restart, and gives them back with a refused one", async () => {
+  const file = { piece: "attachment_upload" as const, upload_id: "upload-1" };
+  const withFile: ReviewDecision = { action: "send_back", body: { proposal_id: 2, message: "See this.", attachments: [file] } };
+  const closed = await open(false);
+  await closed.submitReviewDecision("ticket", "plan", withFile);
+  closed.close();
   fate = ["refused"];
-  app.connect(true);
+  const app = await open(true);
   await settle();
   expect(app.returned()).toHaveLength(1);
-  expect(await app.recallDecisionAttachments(identity)).toEqual([picture]);
-  expect(await app.submitReviewDecision("ticket", "plan", withPicture)).toBe("went_through");
-  expect(counted).toEqual([expect.objectContaining({ attachments: [picture] })]);
-  expect(files.size).toBe(0);
+  expect(await app.decisionAttachments(app.returned()[0])).toEqual([file]);
+  expect(await app.submitReviewDecision("ticket", "plan", withFile)).toBe("went_through");
+  expect(counted).toEqual([expect.objectContaining({ attachments: [file] })]);
+  expect(stored.size).toBe(0);
 });

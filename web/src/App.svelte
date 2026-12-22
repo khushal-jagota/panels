@@ -82,7 +82,7 @@
   $effect(() => {
     if (!$returnedDecisions.length || !navigation.selectors.effective?.runtimeCurrent) return;
     const tickets = presented?.ticketsById;
-    void forgetReturnedDecisions(({ ticketId }) => {
+    forgetReturnedDecisions(({ ticketId }) => {
       const ticket = tickets?.get(ticketId);
       return !!ticket && !ticket.awaiting_approval && !ticket.awaiting_agent_approval;
     });
@@ -413,6 +413,8 @@
     media.addEventListener("change", syncCompact);
     const onHash = () => {
       route = parseRoute();
+      // "Open it" is for one visit. The next one opens on the summary.
+      if (route.name !== "review") reviewRequest = null;
       closeMore();
     };
     window.addEventListener("hashchange", onHash);

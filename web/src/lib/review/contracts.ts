@@ -34,9 +34,12 @@ export type SavedDecision = {
   version: 1;
   ticketId: string;
   operationId: string;
-  /** Without `attachments`: their bytes are too large for local storage and wait in the draft store. */
+  /** Without `attachments`, which stand beside it. An older version refuses a command that has them. */
   command: Omit<DecisionCommand, "attachments">;
+  /** An older version keeps the decision when it finds this count and not the files. */
   attachmentCount?: number;
+  /** The uploads of the note. An older version kept them in the draft store of one tab. */
+  attachments?: SentMessagePiece[];
   /** When the last send started. Null means that none did, so Undo is still exact. An entry from
    *  an older version has no such field: it counts as sent. */
   lastTryAt?: number | null;
