@@ -348,9 +348,8 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   expect(replies).toEqual(['answers', 'declines', 'declines', 'declines']);
   await captureSuccess(page, 'decline-keeps-follow-up.png');
 
-  // The page can hear about an answer after the next message went out. A question that takes files
-  // holds the unsent file and gives it back. With listed answers only, the file stays in the box and
-  // goes out with that message, so the late reply must not bring it back.
+  // A listed answer can settle after the next message took the draft file.
+  // Both kinds of question must leave that file available until the message goes.
   const savedAnswers = (requestId: string) => page.evaluate((id) => Object.keys(sessionStorage)
     .filter((key) => key.startsWith('panels:composer-draft:structured-answer:') && key.endsWith(id)).length, requestId);
   for (const [requestId, allowOther] of [['files-1', true], ['files-2', false]] as const) {
@@ -364,13 +363,13 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
     try {
       await option('Staging').click();
       await expect(panel).toHaveCount(0, { timeout: WAIT_MS });
-      await expect(file).toHaveCount(allowOther ? 0 : 1);
+      await ready();
       await input.fill(`The next message after ${requestId}.`);
       const sent = page.waitForResponse((response) => response.url().endsWith(`/tickets/${ticketId}/conversation/send`));
       await input.press('Enter');
       const sentResponse = await sent;
       const pieces: JsonObject[] = sentResponse.request().postDataJSON().content;
-      expect(pieces.filter((piece) => piece.piece === 'attachment_upload')).toHaveLength(allowOther ? 0 : 1);
+      expect(pieces.filter((piece) => piece.piece === 'attachment_upload')).toHaveLength(1);
       expect(await sentResponse.json()).toMatchObject({ fate: 'accepted' });
       await expect(input).toHaveValue('');
       await expect(file).toHaveCount(0);
@@ -380,10 +379,11 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
     }
     // The page drops its copy of the answer in the same step that settles the box.
     await expect.poll(() => savedAnswers(requestId), { timeout: WAIT_MS }).toBe(0);
-    if (!allowOther) {
-      await expect(file).toHaveCount(0);
-      continue;
-    }
+    await expect(file).toHaveCount(0);
+    if (!allowOther) continue;
+    await box.locator('[data-conversation-file-input]').setInputFiles({
+      name: fileName, mimeType: 'text/plain', buffer: Buffer.from('Another follow-up.'),
+    });
     await ready();
     await page.reload();
     await openConversationLayer(page);
@@ -402,7 +402,10 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
     name: 'stop-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes for after the stop.\n'),
   });
   await ready(stopFile);
-  await raise('stop-1', [place]);
+  await raise('stop-1', [{ ...place, text_only: false }, { ...place, question_id: 'next', text_only: false }]);
+  await ready(stopFile);
+  await option('Staging').click();
+  await expect(panel.locator('[data-user-input-back]')).toBeVisible();
   await expect(stopFile).toHaveCount(0);
   await input.fill('An answer that never goes.');
   const messages: string[] = [];
@@ -418,6 +421,15 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(input).toHaveValue(unsent);
   await ready(stopFile);
   await expect(box.locator('.chat-att')).toHaveCount(1);
+  await box.locator('[data-conversation-file-input]').setInputFiles({
+    name: fileName, mimeType: 'text/plain', buffer: Buffer.from('After stop.'),
+  });
+  await ready();
+  await page.reload();
+  await openConversationLayer(page);
+  await ready(stopFile);
+  await ready();
+  await expect(input).toHaveValue(unsent);
   const { events } = await getJson(server, `${recordPath}/events?after=${before}`);
   expect(events.filter((event: JsonObject) => event.kind === 'turn_ended').map((event: JsonObject) => event.payload))
     .toMatchObject([{ ending: 'interrupted' }]);
