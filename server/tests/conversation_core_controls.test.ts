@@ -779,6 +779,7 @@ test('only the start of a program holds a place, and an unread turn that ends gi
   const from_the_user = (id: string, mode: 'queue' | 'send_now') =>
     f.core.send('core', text_message_content(id), {
       sender_label: 'owner',
+      sender: OWNER,
       sender_message_id: id,
       mode,
     });
@@ -816,7 +817,8 @@ test('only the start of a program holds a place, and an unread turn that ends gi
       'steer_refused',
     ]);
     await from_the_user('his message', 'queue');
-    await vi.waitFor(async () => expect(await f.core.held_prompts('core')).toEqual([]));
+    await vi.waitFor(() => expect(state.phase).toBe('running'));
+    expect(await f.core.held_prompts('core')).toEqual([]);
     expect(f.children).toHaveLength(2);
     expect(places()).toBe(1);
   } finally {

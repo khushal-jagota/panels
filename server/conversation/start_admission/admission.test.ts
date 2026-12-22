@@ -134,6 +134,9 @@ test('failed preparation retries while attempted delivery stays uncertain until 
 // Gap: only the home kept its last slot for a supervisor. The Chief and Managers can now run elsewhere.
 test('every machine keeps its last start slot for a supervisor', () => {
   const { admission: a, request: r, tick } = setup(2);
+  // An agent that moves while its machine is away starts on its new machine.
+  expect(a.try_start(r('moves', 'away'))).toBe(false);
+  expect(a.try_start(r('moves'))).toBe(true);
   a.configure_destinations(() => true);
   expect(a.try_start(r('worker', 'away'))).toBe(true);
   tick();

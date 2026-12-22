@@ -63,6 +63,7 @@ const DATA_READS = new Set([
   'ticket_run_choice',
   'tickets_reviewed_from_outside',
   'unresolved_notes',
+  'user_decision_to_deliver_at',
   'would_create_active_ticket_block_cycle',
 ]);
 

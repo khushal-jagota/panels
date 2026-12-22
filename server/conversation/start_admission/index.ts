@@ -194,7 +194,12 @@ export class AutomaticStartAdmission {
     this.#requests.get(request.identity)!.managed = false;
   }
   try_start(request: StartRequest): boolean {
-    const entry = this.#requests.get(request.identity) ?? this.#put(reservation(request));
+    let entry = this.#requests.get(request.identity) ?? this.#put(reservation(request));
+    // The agent moved to another machine while it waited.
+    if (!entry.active && entry.request.destination !== request.destination) {
+      this.#remove(request.identity);
+      entry = this.#put(reservation(request));
+    }
     return (
       entry.phase !== 'queued' && entry.phase !== 'failed' && this.#admit_group([request.identity])
     );
@@ -266,11 +271,11 @@ export class AutomaticStartAdmission {
   }
   /** The program that took this turn is replaced. The new one counts, and does not wait again. */
   count_replaced_program(turn: TurnToken): void {
-    for (const entry of this.#for_turn(turn)) {
-      if (!entry.needs_no_place) continue;
+    const entries = this.#for_turn(turn).filter((entry) => entry.needs_no_place);
+    for (const entry of entries) {
       entry.needs_no_place = false;
       entry.active = true;
-      entry.permit = entry.request.identity;
+      entry.permit = entries[0]!.request.identity;
       entry.held_since = this.#clock();
     }
   }
@@ -327,7 +332,10 @@ export class AutomaticStartAdmission {
   }
   begin_queued(identities: Iterable<string | null>): boolean {
     const entries = this.#entries(identities);
-    for (const entry of entries) if (entry.phase === 'failed') entry.phase = 'queued';
+    for (const entry of entries) {
+      entry.needs_no_place = false;
+      if (entry.phase === 'failed') entry.phase = 'queued';
+    }
     const keys = entries.map((entry) => entry.request.identity);
     this.mark_eligible(keys);
     return this.#admit_group(keys);
