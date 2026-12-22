@@ -9,4 +9,6 @@ interface PlannerDebug {
 
 interface Window {
   __plannerDebug: PlannerDebug;
+  /** The card that a command of Panels draws. A browser of a person never has it. */
+  panelsCardPicture?: { title: string; label: string; card: import("./lib/proposalCard/layout").ProposalCard };
 }
