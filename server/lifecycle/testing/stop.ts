@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { startServer } from '../../core/start.ts';
 import type { TestCompositionContext } from '../../core/start.ts';
 import { Deferred } from '../../core/deferred.ts';
-import { VideoUploadService } from '../../conversation/video_uploads/service.ts';
+import { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { observe_shutdown } from '../../conversation/shutdown.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../configuration.ts';
 import { create_backend_runtime } from '../../conversation/snapshot/composition.ts';
@@ -69,10 +69,10 @@ export async function stop_host_proof(spec: {
     });
     process.exit(code);
   };
-  const original_drain = VideoUploadService.prototype.drain;
+  const original_drain = AttachmentUploadService.prototype.drain;
   if (spec.mode === 'failure')
-    VideoUploadService.prototype.drain = () => {
-      throw new Error('scripted video cleanup failure');
+    AttachmentUploadService.prototype.drain = () => {
+      throw new Error('scripted attachment cleanup failure');
     };
   try {
     server = await startServer({
@@ -215,6 +215,6 @@ export async function stop_host_proof(spec: {
     });
     put('idle-ready', { address: server.address });
   } finally {
-    VideoUploadService.prototype.drain = original_drain;
+    AttachmentUploadService.prototype.drain = original_drain;
   }
 }

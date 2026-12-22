@@ -3,6 +3,8 @@ import type { PendingAttachment } from './contracts';
 
 export interface RefusedUploadWrite { id: string; input: string; method: string; body: BodyInit | null }
 interface StoredAttachment { key: string; attachment: PendingAttachment }
+/** The second address is in writes that a page saved before the uploads were renamed. */
+export const UPLOAD_ROOTS = ['/api/conversation/attachment-uploads', '/api/conversation/video-uploads'];
 const restored = new Map<string, PendingAttachment>();
 const known = new Map<string, PendingAttachment>();
 const safe = new Map<string, string | true>();
@@ -118,9 +120,9 @@ export async function restoreAttachmentUpdateHandoff(refusals: readonly RefusedU
   for (const refusal of refusals) {
     for (const [key, value] of restored) {
       if (!value.file) continue;
-      if (refusal.method === 'PUT' && value.uploadId && refusal.input === `/api/conversation/video-uploads/${encodeURIComponent(value.uploadId)}/bytes`) {
+      if (refusal.method === 'PUT' && value.uploadId && UPLOAD_ROOTS.some(root => refusal.input === `${root}/${encodeURIComponent(value.uploadId!)}/bytes`)) {
         safe.set(key, value.uploadId);
-      } else if (refusal.method === 'POST' && refusal.input === '/api/conversation/video-uploads' && typeof refusal.body === 'string') {
+      } else if (refusal.method === 'POST' && UPLOAD_ROOTS.includes(refusal.input) && typeof refusal.body === 'string') {
         const body = JSON.parse(refusal.body);
         if (body.filename === value.fileName && body.byte_count === value.byteCount
           && body.destination?.kind === value.destination.kind && body.destination?.id === value.destination.id
