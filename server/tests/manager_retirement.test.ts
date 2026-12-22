@@ -10,6 +10,7 @@ import {
   restore_manager,
   set_manager_settled,
 } from '../managers/data.ts';
+import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
 import { archive_manager, delete_manager } from '../managers/service.ts';
 import { list_managers, list_manager_summaries } from '../managers/views.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -155,6 +156,8 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
 
   // A Worker that does not stop keeps its Ticket, its Ticket's source and the Manager.
   const seeds = parked('Seeds');
+  // A delete takes the newest Ticket first, and the fixture creates all of them at one time.
+  db.write((tx) => tx.run('UPDATE tickets SET created_at=created_at+1 WHERE id=?', [seeds]));
   const seeds_worker = await say(worker(seeds), 'Start.');
   db.write((tx) =>
     tx.run(
@@ -193,11 +196,29 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   expect(notices_to(db, orchard)).toEqual([seeds]);
   expect(() => state(garden)).toThrow();
 
+  // A delete with Tickets warns about each open Ticket elsewhere that it leaves without a blocker.
+  // Not about its own Tickets, one that something else still blocks, or a block that is done.
+  const elsewhere = manager(db, 'Meadow');
+  const waiting = (title: string, manager_id: string, blocked_by_ticket_ids: string[]) =>
+    create(db, { title, manager_id, blocked_by_ticket_ids }).id;
+  const freed = waiting('Mow', elsewhere, [seeds, beds]);
+  const outside = [freed, waiting('Rake', elsewhere, [seeds, paths])];
+  outside.push(waiting('Bale', elsewhere, [beds]));
+  const inside = waiting('Sow', orchard, [seeds]);
+  expect(db.read((sql) => manager_deletion_blocks(sql, orchard))).toEqual([
+    { id: freed, title: 'Mow' },
+  ]);
+
   // Delete with its Tickets: Workers stop, and sources go to The Boss.
   const { deleted_ticket_ids } = await remove(orchard, { kind: 'delete' });
-  expect(deleted_ticket_ids.sort()).toEqual(kept.map((row) => row.id));
+  expect(deleted_ticket_ids.sort()).toEqual([...kept.map((row) => row.id), inside].sort());
   expect(await f.core.is_running(seeds_worker.conversation_id!)).toBe(false);
-  expect(db.read((sql) => sql.all('SELECT id FROM tickets'))).toEqual([{ id: paths }]);
+  expect(
+    db
+      .read((sql) => sql.all<{ id: string }>('SELECT id FROM tickets'))
+      .map((row) => row.id)
+      .sort(),
+  ).toEqual([paths, ...outside].sort());
   expect(read_agent_conversation(db, `manager_${orchard}`)).toBeNull();
   expect(source_holder(db)).toMatchObject({ responsible_kind: 'chief' });
 });
