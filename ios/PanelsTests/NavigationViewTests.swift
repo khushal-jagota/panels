@@ -50,7 +50,7 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(advanced.content.records.count, 3)
 
         var full = lean
-        full["value"] = ["title": "Settled", "created_at": 1, "updated_at": 1, "settled": true, "conversation_id": "c", "recap": "Retained for selection", "recap_preview": "Retained", "project_id": "p", "recap_reference": NSNull()]
+        full["value"] = ["title": "Settled", "created_at": 1, "updated_at": 1, "settled": true, "archived_at": 5, "conversation_id": "c", "recap": "Retained for selection", "recap_preview": "Retained", "project_id": "p", "recap_reference": NSNull()]
         let window = viewWindow("rail_parents", members: [["kind": "manager", "id": "settled"]])
         let patch = try frame(["event": "patch", "previous_coverage": coverage("1"), "coverage": coverage("2"), "content_version": "full", "previous_content_version": "one",
                                "upserts": [full], "evictions": [["kind": "conversation", "id": "c"]], "windows": [window], "counts": counts(review: 3)])
@@ -61,6 +61,7 @@ final class NavigationViewTests: XCTestCase {
         let presentation = NavigationPresentation(promoted.content.records)
         XCTAssertEqual(presentation.managersById["settled"]?.recap, "Retained for selection")
         XCTAssertEqual(presentation.managersById["settled"]?.project, "one")
+        XCTAssertEqual(presentation.managersById["settled"]?.archivedAt, 5)
 
         // Any discontinuity requires a fresh snapshot.
         XCTAssertEqual(refusal(NavigationViewFrames.apply(advanced, try frame(["event": "checkpoint", "previous_coverage": coverage("1"), "coverage": coverage("2"), "content_version": "other"]))), .checkpointChangedContent)

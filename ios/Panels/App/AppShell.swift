@@ -122,6 +122,12 @@ struct AppShell: View {
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
             if destination != .review { showDestination(.review) }
         }
+        .onChange(of: store.deletedManager) { _, deleted in
+            guard let deleted else { return }
+            paths[.manager(deleted.id)] = nil
+            for (place, path) in paths { paths[place] = AppRoute.path(path, without: deleted) }
+            if destination == .manager(deleted.id) { showDestination(.chief) }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = LocalStore.shared.outgoingError ?? LocalStore.shared.saveError { Text(error).font(.footnote).foregroundStyle(PanelsTheme.error).padding(8) }
         }

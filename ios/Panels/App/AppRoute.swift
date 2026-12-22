@@ -18,7 +18,22 @@ enum AppRoute: Hashable {
     case orchestrator(String)
     case ticket(String)
     case artifact(owner: ArtifactOwner, path: String, title: String, dock: ArtifactDock)
-    case usage, vps, settings, updates, devices
+    case usage, vps, settings, updates, devices, archivedManagers
+
+    /// A page path up to the first page of a deleted Manager, or of a Ticket that went with it.
+    static func path(_ path: [AppRoute], without deleted: DeletedManager) -> [AppRoute] {
+        Array(path.prefix { !$0.belongs(to: deleted) })
+    }
+
+    private func belongs(to deleted: DeletedManager) -> Bool {
+        switch self {
+        case .orchestrator(let id), .conversation(owner: .manager(let id), id: _, linked: _): id == deleted.id
+        case .ticket(let id), .conversation(owner: .ticket(let id), id: _, linked: _): deleted.ticketIDs.contains(id)
+        case .artifact(let owner, _, _, _):
+            owner.kind == .manager ? owner.id == deleted.id : owner.kind == .ticket && deleted.ticketIDs.contains(owner.id)
+        case .chief, .review, .conversation(owner: .chief, id: _, linked: _), .usage, .vps, .settings, .updates, .devices, .archivedManagers: false
+        }
+    }
 
     static func artifact(_ target: ArtifactTarget, dock: ArtifactDock) -> AppRoute {
         .artifact(owner: target.owner, path: target.path, title: target.title, dock: dock)

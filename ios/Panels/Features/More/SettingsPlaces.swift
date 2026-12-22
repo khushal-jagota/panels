@@ -26,6 +26,7 @@ struct SettingsPlaces: View {
             place("Devices", symbol: "iphone", route: .devices)
             place("Usage", symbol: "chart.bar", route: .usage)
             place("Diagnostics", symbol: "server.rack", route: .vps)
+            place("Archived", symbol: "archivebox", route: .archivedManagers)
         }
     }
 

@@ -90,6 +90,7 @@ struct RouteDestination: View {
         case .vps: VPSView()
         case .updates: UpdatesView()
         case .devices: DevicesView()
+        case .archivedManagers: ArchivedManagersView()
         case .settings: SettingsView()
         }
     }

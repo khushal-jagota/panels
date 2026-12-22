@@ -31,7 +31,8 @@ struct OrchestratorView: View {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", owner: .manager(currentManagerID))
                     if settled, let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap, requestedAt: contentResource.value?.recapRequestedAt ?? detail.recapRequestedAt)
-                            .modifier(RecapMenu(target: Principal(kind: "manager", id: currentManagerID), refresh: load))
+                            // Nobody can write a new recap for an archived Manager.
+                            .modifier(RecapMenu(target: store.archivedAt(currentManagerID) == nil ? Principal(kind: "manager", id: currentManagerID) : nil, refresh: load))
                             .modifier(ProseLinkNavigation(dock: .conversation(.manager(currentManagerID))))
                         WorkMoveLine(owner: mover) { moveOpen = true }
                     }

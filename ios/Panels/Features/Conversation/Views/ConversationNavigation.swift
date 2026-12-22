@@ -158,6 +158,7 @@ struct ConversationScreen: View {
     @Environment(AppStore.self) private var store
     @Environment(\.conversationModels) private var conversationModels
     private var model: ConversationModel { linked ? ownModel : sharedModel ?? conversationModels?.model(for: owner) ?? ownModel }
+    private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
     private var speech: ConversationSpeech { linked ? ownSpeech : sharedSpeech ?? conversationModels?.speech(for: owner) ?? ownSpeech }
 
     var body: some View {
@@ -177,7 +178,7 @@ struct ConversationScreen: View {
                                 }
                             }
                             .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
-                            if let id = model.conversationID, !linked || store.currentConversationID(owner) == .some(id) {
+                            if let id = model.conversationID, !archived, !linked || store.currentConversationID(owner) == .some(id) {
                                 Button("New conversation") { resetID = id }.disabled(resetting)
                             }
                         } label: {
@@ -307,6 +308,11 @@ private struct ConversationSurface: View {
     private var currentReferenceKey: String {
         guard let current = currentReference else { return "unknown" }
         return current.map { "conversation:" + $0 } ?? "none"
+    }
+    /// When this Manager was archived. It takes no message until a restore.
+    private var archivedAt: Double? {
+        guard case .manager(let id) = owner else { return nil }
+        return store.archivedAt(id)
     }
     private var readOnly: Bool {
         guard checksCurrentConversation else { return false }
@@ -475,7 +481,7 @@ private struct ConversationSurface: View {
             if isPage {
                 // Messages fade into the page at the thread's top: under the bar, or under the
                 // machine label when a Ticket runs on another machine.
-                ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered,
+                ConversationThread(model: model, owner: owner, readOnly: readOnly || archivedAt != nil, active: active && scenePhase == .active && !store.contentCovered,
                                    scrolledFromTop: $threadScrolledFromTop)
                     .overlay(alignment: .top) {
                         ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale), scrolledFromTop: threadScrolledFromTop)
@@ -484,12 +490,22 @@ private struct ConversationSurface: View {
             if readOnly {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
+            } else if case .manager(let id) = owner, let archivedAt {
+                ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
                                      keyboardUp: keyboardUp, viewportHeight: height)
                     .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
+        }
+        .animation((reduceMotion ? PanelsTiming.state : .move).animation, value: archivedAt != nil)
+        .onChange(of: archivedAt != nil) { _, archived in
+            guard archived else { return }
+            // The composer keeps its draft. A recording has no composer to go to.
+            speech.cancel()
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         // Both composers sit a fixed distance from the bottom of the screen, inside the home
         // bar's inset, or a fixed distance above the keyboard, so neither steps on open or Back.

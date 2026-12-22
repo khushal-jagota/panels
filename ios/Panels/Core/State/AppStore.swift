@@ -22,6 +22,8 @@ import SwiftUI
     }
 
     var restartingWorkers: Set<String> = []
+    /// The last Manager that this phone deleted. The shell leaves its pages.
+    private(set) var deletedManager: DeletedManager?
     var sidebarCards = SidebarCards()
     let updateActions = UpdateActionsState()
     let serverConnection: ServerConnection
@@ -415,6 +417,31 @@ import SwiftUI
             guard let ticket = presentation?.ticketsById[id] else { return nil }
             return .some(ticket.conversationId)
         }
+    }
+
+    /// When the Manager was archived, or nil while it is in use. The live row knows first, then
+    /// its page, then the list in Settings that opened the page.
+    func archivedAt(_ managerID: String) -> Double? {
+        if let row = presentation?.managersById[managerID] { return row.archivedAt }
+        if let page = resources.handle(ManagerResources.detail(managerID)).value { return page.archivedAt }
+        return resources.handle(ManagerResources.archived).value?.managers.first { $0.id == managerID }?.archivedAt
+    }
+
+    /// Ends an archive or a delete that this phone asked for.
+    func managerLeft(_ id: String, _ outcome: ManagerRetirementModel.Outcome) {
+        if outcome.deleted { deletedManager = DeletedManager(id: id, ticketIDs: outcome.ticketIDs) }
+        else { resources.invalidate([ManagerResources.detail(id).key]) }
+        resources.invalidate([ManagerResources.archived.key])
+        Task { await refresh() }
+    }
+
+    /// Nil when the Manager is back in the sidebar and its page knows it.
+    func restoreManager(_ id: String) async -> String? {
+        if let failure = await client.restoreManager(id) { return failure }
+        await resources.handle(ManagerResources.detail(id)).refresh()
+        resources.invalidate([ManagerResources.archived.key])
+        await refresh()
+        return nil
     }
 
     // MARK: Reload identities

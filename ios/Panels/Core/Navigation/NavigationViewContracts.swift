@@ -144,6 +144,8 @@ struct ViewManagerValue: Codable, Sendable {
     let createdAt: Double
     let updatedAt: Double
     let settled: Bool
+    /// Only an archived Manager carries it.
+    var archivedAt: Double? = nil
     let conversationId: String?
     var recap: String?
     var recapPreview: String?
