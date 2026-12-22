@@ -184,19 +184,8 @@ export class AttachmentUploadService {
   ready_file(
     sql: ReadSql,
     upload_id: string,
-    uploader: Principal,
-    destination: { readonly kind: string; readonly id: string },
   ): { path: string; media_type: string; byte_count: number } {
     const row = this.row(sql, upload_id);
-    const sent_to = destination_from_json(row.destination_json);
-    const sent_by = JSON.parse(row.uploader) as Principal;
-    if (
-      sent_by.kind !== uploader.kind ||
-      sent_by.id !== uploader.id ||
-      sent_to.kind !== destination.kind ||
-      sent_to.id !== destination.id
-    )
-      throw new AttachmentUploadError('This upload belongs to another submission.', 409);
     if (row.state !== 'ready' || row.expires_at <= this.now() || row.media_type === null)
       throw new AttachmentUploadError('The upload is not ready. Send the file again.', 409);
     return {

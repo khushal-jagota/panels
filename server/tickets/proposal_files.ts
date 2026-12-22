@@ -8,7 +8,7 @@ import { readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { AttachmentUploadError } from '../conversation/attachment_uploads/contracts.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
-import { PlannerError, type Principal } from '../core/contracts.ts';
+import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { server_files_folder } from '../files/logic/paths.ts';
@@ -21,7 +21,6 @@ export function sent_files(
   sql: ReadSql,
   upload_service: () => AttachmentUploadService,
   ticket_id: string,
-  principal: Principal,
   raw: unknown,
 ): SentFiles | null {
   if (raw === undefined) return null;
@@ -32,10 +31,7 @@ export function sent_files(
   for (const [path, upload_id] of Object.entries(raw)) {
     let upload;
     try {
-      upload = uploads.ready_file(sql, upload_id as string, principal, {
-        kind: 'ticket',
-        id: ticket_id,
-      });
+      upload = uploads.ready_file(sql, upload_id as string);
     } catch (error) {
       if (error instanceof AttachmentUploadError)
         throw new PlannerError('validation', `${path}: ${error.message}`);
@@ -97,7 +93,8 @@ export async function remove_unnamed_proposal_files(
     try {
       return await readdir(path);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      // Gone in the meantime, or a stray file such as `.DS_Store`.
+      if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code!)) return [];
       throw error;
     }
   };

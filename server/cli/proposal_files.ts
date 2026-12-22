@@ -12,9 +12,12 @@ import type { Invocation } from './contracts.ts';
 import { send } from './http.ts';
 import { upload_message_files } from './message_attachments.ts';
 
-/** `artifacts/name` in this folder or in one above it, because a Worker often works in `worktree/`. */
-function find_artifact(path: string): string | null {
+/** `artifacts/name` in the Worker's own folder, else in this folder or in one above it. */
+function find_artifact(inv: Invocation, path: string): string | null {
   if (!path.startsWith(`${ARTIFACTS_DIRECTORY}/`)) return null;
+  const own = inv.environment.PLAN_TICKET_ARTIFACTS_DIR;
+  const in_own = own && join(own, path.slice(ARTIFACTS_DIRECTORY.length + 1));
+  if (in_own && existsSync(in_own)) return in_own;
   for (let folder = process.cwd(); ; folder = dirname(folder)) {
     const candidate = join(folder, path);
     if (existsSync(candidate)) return candidate;
@@ -40,7 +43,7 @@ export async function send_proposal_files(
     for (const reference of named_files(structure, apart.text)) {
       const path = local_reference(ticket_id, reference);
       const html = apart.html.get(path);
-      let file = find_artifact(path);
+      let file = find_artifact(inv, path);
       if (html !== undefined) await writeFile((file = join(temporary, path)), html);
       // The home says which files it does not have, together with every other problem.
       if (file === null) continue;

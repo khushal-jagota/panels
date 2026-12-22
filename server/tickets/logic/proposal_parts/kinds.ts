@@ -85,11 +85,16 @@ function number_of(text: string, unit = ''): string | null {
 }
 /** Forgive `**Hold.**` for `Hold`. */
 const option_of = (text: string, options: readonly string[]) => {
-  const plain = text
-    .replace(/^\*+/, '')
-    .replace(/[.*\s]+$/, '')
-    .toLowerCase();
-  return options.find((option) => option.toLowerCase() === plain) ?? null;
+  const plain = (answer: string) =>
+    answer
+      .replace(/^\*+/, '')
+      .replace(/[.*\s]+$/, '')
+      .toLowerCase();
+  return (
+    options.find((option) => option === text) ??
+    options.find((option) => plain(option) === plain(text)) ??
+    null
+  );
 };
 const cells = (line: string) =>
   line

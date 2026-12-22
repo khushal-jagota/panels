@@ -957,7 +957,7 @@ export function edit_ticket(
   if (e.field_values && Object.keys(e.field_values).length) {
     let d = t;
     for (const [field, body] of Object.entries(e.field_values)) {
-      // The new text would have no parts, and the card would still show the old ones.
+      // The result would lose its parts, and with them its card.
       if (has_current_filed_text(tx, t, field))
         throw new PlannerError('validation', 'This result has parts. Text cannot replace it.');
       const decision = decisions.decide_edit_settled_field(d, {

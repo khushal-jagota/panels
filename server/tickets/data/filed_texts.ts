@@ -157,21 +157,28 @@ export function keep_filed_text(
     if (html === undefined) new_html.set(path, (html = sent!.text()));
     return /<[a-z!]/i.test(html) ? null : `${path} holds no HTML.`;
   };
+  // The Worker named these files again, and they did not come. The old copy must not stand in.
+  const did_not_come = new Set<string>();
   const filing = read_filing(o.structure, o.body, {
     last: last_text,
     own_path(reference) {
       const local = local_reference(o.ticket_id, reference);
       const stored = filed_reference(local);
-      return last?.files.find((f) => f.stored_file_id === stored)?.path ?? local;
+      const linked =
+        last?.files.find((f) => f.stored_file_id === stored) ??
+        last?.html.find((h) => h.sha256 === stored);
+      if (linked) return linked.path;
+      if (!o.files?.has(local)) did_not_come.add(local);
+      return local;
     },
     take_html: (html) => html.forEach((value, path) => new_html.set(path, value)),
     find(path, kind) {
       const sent = o.files?.get(path);
       if (kind === 'html') {
         if (new_html.has(path) || sent) return html_problem(path);
-        if (last_html.has(path)) return null;
+        if (last_html.has(path) && !did_not_come.has(path)) return null;
       } else {
-        const file = sent ?? last_files.get(path);
+        const file = sent ?? (did_not_come.has(path) ? undefined : last_files.get(path));
         if (file)
           return kind === 'images' && !file.media_type.startsWith('image/')
             ? `${path} is not a picture that Panels can show. Use a PNG, JPEG, WebP or GIF file.`

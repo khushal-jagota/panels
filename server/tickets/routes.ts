@@ -658,7 +658,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           principal,
           now,
           expected_stage,
-          files: sent_files(tx, uploads, id, principal, files),
+          files: sent_files(tx, uploads, id, files),
         });
       const answer = ({ ticket, filed_stage, parts }: ReturnType<typeof propose>) => ({
         ...ticket_json(ticket, now),

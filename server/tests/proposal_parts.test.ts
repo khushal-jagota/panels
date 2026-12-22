@@ -66,7 +66,7 @@ test('a proposal in parts keeps its own files, and later filings change only wha
         body,
         principal: worker(ticket),
         now,
-        files: sent_files(tx, () => uploads, ticket, worker(ticket), files),
+        files: sent_files(tx, () => uploads, ticket, files),
       }),
     );
   const refusal = (...args: Parameters<typeof file>) => {
@@ -92,8 +92,6 @@ test('a proposal in parts keeps its own files, and later filings change only wha
   for (const problem of ['The limit is 20', 'artifacts/a.png was not found', 'no HTML found'])
     expect(refused).toContain(problem);
   expect([shown(), kept(), read(database, id).pending_proposal]).toEqual([undefined, [], null]);
-  // An upload of another Ticket stays with that Ticket.
-  expect(refusal(whole, image, other)).toContain('belongs to another submission');
 
   file(whole, image);
   const plain = read(database, id).pending_proposal!.body;
@@ -109,8 +107,11 @@ test('a proposal in parts keeps its own files, and later filings change only wha
     apply(tx, 'decide', id, 'back', back, { kind: 'owner', id: 'owner' }, now),
   );
   expect(database.read((sql) => has_current_filed_text(sql, data.read_ticket(sql, id)))).toBe(true);
-  const { parts } = file('=== question\nKeep the map?');
-  expect(parts).toEqual({ changed: ['question'], removed: [], kept: ['idea', 'screens', 'demo'] });
+  // A file that the Worker names again must come again. A link names the copy that Panels keeps.
+  const again = '=== screens\n![Today](artifacts/a.png)\n=== demo\n@demo.html';
+  expect(refusal(again)).toMatch(/artifacts\/a\.png was not found[^]*demo\.html was not/);
+  const { parts } = file(`=== question\nKeep the map?\n=== screens\n![Today](${picture})`);
+  expect(parts).toEqual({ changed: ['screens', 'question'], removed: [], kept: ['idea', 'demo'] });
   expect(read(database, id).pending_proposal!.body).toBe(
     `${plain}\n\n### Question\n\nKeep the map?`,
   );

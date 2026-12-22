@@ -255,7 +255,7 @@ export function write_ticket_mutation(
       principal,
       now: clock.nowUnix(),
       expected_stage: body.expected_stage as string | null | undefined,
-      files: uploads ? sent_files(tx, uploads, ticket_id, principal, body.files) : null,
+      files: uploads ? sent_files(tx, uploads, ticket_id, body.files) : null,
     });
     return { ...ticket_json(ticket, clock.nowUnix()), filed_stage, filed_parts: parts } as Json;
   }

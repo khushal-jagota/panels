@@ -181,7 +181,9 @@ export function read_filing(
       ? body.replace(/\]\(<?(.+?)>?\)\s*$/gm, (_, path: string) => `](${o.own_path(path)})`)
       : part.kind === 'file'
         ? o.own_path(file_reference(body))
-        : body,
+        : part.kind === 'html' && html_reference(body)
+          ? `@${o.own_path(html_reference(body)!)}`
+          : body,
   );
   const last = o.last === null ? null : split_parts(structure, o.last).blocks;
   const merged = merge_parts(last ?? new Map(), own);

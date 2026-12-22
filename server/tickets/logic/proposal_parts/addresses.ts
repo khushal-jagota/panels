@@ -1,8 +1,10 @@
 /** Where a filed image, file or HTML part opens. It looks like any file of the Ticket. */
 export const FILED_FOLDER = 'filed';
 
+/** The stored ID finds the file. The name is only for the reader, and file links refuse a `%`. */
 export function filed_address(ticket_id: string, stored_id: string, path: string): string {
-  return `/files/tickets/${ticket_id}/${FILED_FOLDER}/${stored_id}/${encodeURIComponent(path.split('/').at(-1)!)}`;
+  const name = path.split('/').at(-1)!.replaceAll('%', '_');
+  return `/files/tickets/${ticket_id}/${FILED_FOLDER}/${stored_id}/${encodeURIComponent(name)}`;
 }
 /** A path inside the Ticket folder, also when the agent gave the full link to it. */
 export function local_reference(ticket_id: string, reference: string): string {
