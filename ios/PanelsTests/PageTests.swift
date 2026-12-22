@@ -279,6 +279,32 @@ import UIKit
         editor.accept(old)
         XCTAssertEqual(editor.state?.writeRevision, 2)
     }
+    func testUnfinishedPageEditSavesAtTheVerifiedNewAddress() async throws {
+        PageProtocol.state.reset(try page())
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let old = client()
+        let moved = APIClient(baseURL: URL(string: "https://renamed-page.invalid")!, session: old.session)
+        let resources = ResourceOwner(api: old)
+        let route = PageSessionRoute()
+        let session = route.holder(.manager("holder-test"), api: old, resources: resources)
+        PageProtocol.state.failNextPatch()
+        await session.updateBlock("chosen", revision: 4) { $0.setting("title", .string("Unfinished")) }
+        XCTAssertTrue(session.hasPendingEdit)
+        for address in [old.baseURL, moved.baseURL] {
+            let proof = HomeLocation(address: address, id: "page-home", number: 0)
+            try SettingsServerAddress.select(SavedHome(address: address, location: proof))
+        }
+        resources.configure(api: moved)
+        let reopened = route.holder(.manager("holder-test"), api: moved, resources: resources)
+        XCTAssertTrue(reopened === session)
+        await reopened.retry()
+        XCTAssertNil(reopened.saveError)
+        XCTAssertFalse(reopened.hasPendingEdit)
+        XCTAssertEqual(PageProtocol.state.patchRequests().last?.url?.host, moved.baseURL.host)
+        XCTAssertEqual(PagePresentation.checklists(reopened.page?["blocks"].array ?? []).first?["title"].text, "Unfinished")
+    }
+
     func testHolderPageEditsUseHolderRevisionAndPreserveTheDocument() async throws {
         PageProtocol.state.reset(try page())
         let session = PageSession.holder(.manager("holder-test"), api: client())
@@ -437,7 +463,11 @@ private final class PageProtocol: URLProtocol, @unchecked Sendable {
         do {
             let (status, data) = try Self.state.response(request)
             let deliver: @Sendable () -> Void = { [self] in
-                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+                var headers = ["Content-Type": "application/json"]
+                if request.url?.host == "renamed-page.invalid" {
+                    headers["x-panels-server-location"] = Data(PageProtocolState.identity.utf8).base64EncodedString()
+                }
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
             }
             if request.httpMethod == "PATCH", Self.state.delaysAcceptedWrites { DispatchQueue.global().asyncAfter(deadline: .now() + 0.05, execute: deliver) }
@@ -455,6 +485,9 @@ private final class PageProtocolState: @unchecked Sendable {
     private var holderRevision = 4
     private var document: PageJSON = .null
     private var delaysWrites = false
+    static let identity = #"{"state":"active","server_id":"page-home","move_number":0}"#
+    private var failPatch = false
+    func failNextPatch() { lock.withLock { failPatch = true } }
     private var losesPageAnswer = false
     func loseNextPageAnswer() { lock.lock(); defer { lock.unlock() }; losesPageAnswer = true }
     private var readingsRevision = 9
@@ -465,7 +498,7 @@ private final class PageProtocolState: @unchecked Sendable {
     func requests() -> [String] { lock.lock(); defer { lock.unlock() }; return recordedRequests.compactMap { $0.url?.path } }
     func patchRequests() -> [URLRequest] { lock.lock(); defer { lock.unlock() }; return recordedRequests.filter { $0.httpMethod == "PATCH" } }
     static let manualState = #"{"measure_id":"m","definition_revision":1,"write_revision":1,"timezone":"UTC","current_date":"2026-11-04","date":"2026-11-04","observation":{"value":5},"latest_observation":{"value":5}}"#
-    func reset(_ page: PageJSON) { lock.lock(); defer { lock.unlock() }; pageWrites = []; encodedPageWrites = []; commands = []; recordedRequests = []; delaysWrites = false; losesPageAnswer = false; readingsRevision = 9; readingsFail = false; holderRevision = 4; document = page }
+    func reset(_ page: PageJSON) { lock.lock(); defer { lock.unlock() }; pageWrites = []; encodedPageWrites = []; commands = []; recordedRequests = []; delaysWrites = false; failPatch = false; losesPageAnswer = false; readingsRevision = 9; readingsFail = false; holderRevision = 4; document = page }
     func writes() -> [PageJSON] { lock.lock(); defer { lock.unlock() }; return pageWrites }
     func wireWrites() -> [Data] { lock.lock(); defer { lock.unlock() }; return encodedPageWrites }
     func manualWrites() -> [PageJSON] { lock.lock(); defer { lock.unlock() }; return commands }
@@ -482,6 +515,8 @@ private final class PageProtocolState: @unchecked Sendable {
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
         let path = request.url!.path
         recordedRequests.append(request)
+        if path == "/api/server-link" { return (200, Data(Self.identity.utf8)) }
+        if request.httpMethod == "PATCH", failPatch { failPatch = false; throw URLError(.cannotConnectToHost) }
         // This domain fixture exercises the ordinary endpoints. It does not serve envelopes.
         if path == "/api/resource-body" { return (404, Data(#"{"error":{"message":"Resource endpoint unavailable"}}"#.utf8)) }
         if path == "/api/chief/conversation" { return (200, Data(#"{"conversation_id":"chief-current"}"#.utf8)) }

@@ -104,6 +104,8 @@ struct AppShell: View {
         .environment(reviewSession)
         .environment(rowActions)
         .resourceDemand(store.healthResources)
+        .onChange(of: notifications.verifiedMove, initial: true) { _, _ in store.adoptSavedMove() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { store.adoptSavedMove() } }
         .task(id: notifications.pendingOpen?.id) { openNotification() }
         .task(id: "push:\(store.baseURL):\(scenePhase == .active)") {
             if scenePhase == .active { await notifications.refresh(using: store.client) }
@@ -141,7 +143,7 @@ struct AppShell: View {
         .onChange(of: ShownPage(destination: destination, path: currentPath)) { old, new in
             Haptics.play(old.destination != new.destination ? .selection : .tap)
         }
-        .onChange(of: store.baseURL) { _, _ in
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
             cardClose?.dropSwitch()
             paths = [:]; reviewSession = ReviewSession(); sidebar.reset()
             if destination != .review { showDestination(.review) }

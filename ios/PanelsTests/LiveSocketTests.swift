@@ -19,6 +19,57 @@ final class LiveSocketTests: XCTestCase {
         XCTAssertNil(try LiveEnvelope.parse(envelope(1, "change")).data)
     }
 
+    @MainActor func testAReadyChatSendsWithoutAnotherLocationRequest() async throws {
+        let home = URL(string: "https://live-fern.invalid")!
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let session = HomesStub.session()
+        HomesStub.reset()
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+            session.invalidateAndCancel()
+        }
+        let location = HomeLocation(address: home, id: "fern", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: home, location: location))
+        let json = #"{"state":"active","server_id":"fern","move_number":0}"#
+        HomesStub.answer { request in
+            if request.url?.path == "/api/server-link" { return .json(json) }
+            return .location(200, "{}", Data(json.utf8).base64EncodedString())
+        }
+        let transport = FakeLiveTransport()
+        let app = AppStore(baseURL: home, session: session, liveTransport: transport)
+        let client = app.client
+        let socket = try XCTUnwrap(client.live)
+        let rows = await socket.events(kind: "navigation", params: ["view": "{}"])
+        defer { withExtendedLifetime(rows) {} }
+        let connection = try await transport.opened()
+        try await connection.waitForSent(1)
+        connection.deliver(envelope(1, "ready"))
+        try await connection.waitForSent(2)
+        var request = try client.request(client.url("/api/chief/conversation/send"))
+        request.httpMethod = "POST"
+        _ = try await client.data(for: request)
+        XCTAssertEqual(HomesStub.requests.count { $0.url?.path == "/api/server-link" }, 1)
+        XCTAssertEqual(HomesStub.requests.count { $0.httpMethod == "POST" }, 1)
+        // A restart closes the old socket. The next reader must check before opening another one.
+        let next = URL(string: "https://live-oak.invalid")!
+        let moved = #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://live-oak.invalid"}"#
+        let active = #"{"state":"active","server_id":"fern","move_number":1}"#
+        HomesStub.answer { request in
+            if request.url?.host == home.host { return .location(503, moved, Data(moved.utf8).base64EncodedString()) }
+            return .json(active)
+        }
+        connection.close(code: 4002)
+        do { for try await _ in rows {}; XCTFail("The old stream must end") } catch {}
+        app.serverConnection.tryNow()
+        let reopening = await socket.events(kind: "navigation")
+        defer { withExtendedLifetime(reopening) {} }
+        for _ in 0..<200 where app.baseURL != next { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(app.baseURL, next)
+        XCTAssertEqual(transport.count, 1, "No second socket at the old address")
+        XCTAssertEqual(HomesStub.requests.filter { $0.url?.host == next.host }.map { $0.url?.path }, ["/api/server-link"])
+    }
+
     func testRoutesFramesToTheirStreamsAndClosesWhenTheLastOneEnds() async throws {
         let transport = FakeLiveTransport()
         let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://routing.invalid")!), transport: transport)

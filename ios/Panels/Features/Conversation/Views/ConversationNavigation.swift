@@ -134,7 +134,7 @@ struct ConversationNavigation: ViewModifier {
             }
             .onAppear { pageVisible = true; conversationModels?.register(model, speech: speech, for: owner) }
             .onDisappear { pageVisible = false }
-            .onChange(of: store.baseURL) { _, _ in
+            .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
                 speech.preserve(); model = ConversationModel(); speech = VoiceRecorder(); conversationModels?.register(model, speech: speech, for: owner)
             }
     }
@@ -216,7 +216,7 @@ struct ConversationScreen: View {
             if sharedSpeech == nil { sharedSpeech = speech }
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
-        .onChange(of: store.baseURL) { _, _ in speech.preserve(); ownModel = ConversationModel(); ownSpeech = VoiceRecorder(); sharedModel = nil; sharedSpeech = nil }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve(); ownModel = ConversationModel(); ownSpeech = VoiceRecorder(); sharedModel = nil; sharedSpeech = nil }
     }
 
     private func reset(_ id: String) {
@@ -316,7 +316,7 @@ private struct ConversationSurface: View {
     /// The conversation that the home named as the owner's current one. It stays through a new
     /// check of the same conversation, so the composer does not leave and come back.
     @State private var confirmedConversation: String?
-    private var conversationKey: String { "\(store.baseURL)|\(conversationID ?? "")" }
+    private var conversationKey: String { "\(LocalStore.server(store.baseURL))|\(conversationID ?? "")" }
     private var currentReference: String?? {
         if let current = store.currentConversationID(owner) { return .some(current) }
         return conversationID.map { .some($0) }
@@ -459,7 +459,7 @@ private struct ConversationSurface: View {
         }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.syncOutbox() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
-        .onChange(of: store.baseURL) { _, _ in speech.preserve() }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve() }
     }
 
     private func readConfiguration() async {

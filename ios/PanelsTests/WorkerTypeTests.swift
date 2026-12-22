@@ -217,6 +217,37 @@ import XCTest
         XCTAssertEqual(editor.shown, home.record)
     }
 
+    func testRenameKeepsAnOpenWorkerTypeEditAndSavesAtTheNewAddress() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let session = HomesStub.session()
+        HomesStub.reset()
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            session.invalidateAndCancel()
+            HomesStub.reset()
+        }
+        let old = URL(string: "https://worker-old.invalid")!
+        let new = URL(string: "https://worker-new.invalid")!
+        try SettingsServerAddress.select(SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 1)))
+        let app = AppStore(baseURL: old, session: session)
+        let editor = app.workerTypeEditor("demo")
+        editor.received(try record())
+        editor.type(.guidance(nil), .string("Keep this text"))
+        let active = #"{"server_id":"fern","move_number":1,"state":"active"}"#
+        let saved = json.replacingOccurrences(of: "All", with: "Keep this text")
+        HomesStub.answer { request in
+            if request.url?.path == "/api/server-link" { return .json(active) }
+            return .location(200, request.httpMethod == "POST" ? saved : "{}", Data(active.utf8).base64EncodedString())
+        }
+        let change = await app.changeHome(to: new)
+        XCTAssertEqual(change, .changed)
+        XCTAssertTrue(app.workerTypeEditor("demo") === editor)
+        XCTAssertEqual(editor.shown?.guidance, "Keep this text")
+        await app.saveWorkerTypes()
+        XCTAssertFalse(editor.hasProblem)
+        XCTAssertEqual(HomesStub.requests.filter { $0.httpMethod == "POST" }.map { $0.url?.host }, [new.host])
+    }
+
     /// The store closes the editors when the home changes and at Remove.
     func testNoTextGoesToAnotherHome() async throws {
         let first = Home(try record()), second = Home(try record()), editors = WorkerTypeEditors()

@@ -9,6 +9,7 @@ import UserNotifications
     static let shared = NotificationController()
     var authorization: UNAuthorizationStatus = .notDetermined
     var pendingOpen: NotificationOpen?
+    private(set) var verifiedMove: URL?
     var routingError: String?
     var registrationMessage = "Server delivery is not connected yet."
     var requestingPermission = false
@@ -128,6 +129,9 @@ import UserNotifications
     }
 
     func refresh(using client: APIClient) async {
+        if let registeredServer {
+            self.registeredServer = SettingsServerAddress.latest(registeredServer, in: defaults)
+        }
         if self.client?.baseURL != client.baseURL {
             reportScope = UUID()
             registrationVersion = nil
@@ -136,6 +140,7 @@ import UserNotifications
             homeStillNotifies = false
         }
         self.client = client
+        guard !NativeBuildGate.requiresUpdate(client.baseURL) else { return }
         refreshInventory?(observedGeneration)
         defer { Task { await stopLeftHomes() } }
         authorization = await notificationAuthorization()
@@ -166,12 +171,18 @@ import UserNotifications
     /// Every home that can hold this iPhone's token. It is saved before the token leaves the
     /// phone, so a lost answer or the end of the app cannot hide a registration.
     private var registrations: [HomePushRegistration] {
-        get { defaults.data(forKey: Self.registrationsKey).flatMap { try? JSONDecoder().decode([HomePushRegistration].self, from: $0) } ?? [] }
+        get {
+            let saved = defaults.data(forKey: Self.registrationsKey).flatMap { try? JSONDecoder().decode([HomePushRegistration].self, from: $0) } ?? []
+            return saved.map { registration in
+                HomePushRegistration(home: SettingsServerAddress.latest(registration.home, in: defaults),
+                                     device: registration.device, deviceID: registration.deviceID, told: registration.told)
+            }
+        }
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Self.registrationsKey) }
     }
 
     private static func same(_ home: URL, _ other: URL?) -> Bool {
-        other.map { LocalStore.server($0) == LocalStore.server(home) } ?? false
+        other.map { LocalStore.origin($0) == LocalStore.origin(SettingsServerAddress.latest(home)) } ?? false
     }
 
     private func remember(_ registration: HomePushRegistration) {
@@ -183,7 +194,7 @@ import UserNotifications
     /// While notifications are off on this iPhone, the home in use gets the same request. A
     /// registration that is under way there gets it when it ends, so the stop comes last.
     private func stopLeftHomes() async {
-        guard registrationEnabled, let client else { return }
+        guard registrationEnabled, let client, !NativeBuildGate.requiresUpdate(client.baseURL) else { return }
         let left = registrations.filter { registration in
             (!Self.same(registration.home, client.baseURL) || (turnedOff && !registering)) && !stopping.contains(registration.home)
         }
@@ -347,16 +358,41 @@ import UserNotifications
             await reportUnsentReply("Connect to your Regular Staff home before you reply.", notificationID: notificationID)
             return
         }
-        let api = client.flatMap { LocalStore.server($0.baseURL) == LocalStore.server(selected) ? $0 : nil }
-            ?? APIClient(baseURL: selected)
+        let session = client?.session ?? .shared
+        let saved = SettingsServerAddress.selection()
+        var address = selected
+        let currentReply = NotificationRouting.origin(SettingsServerAddress.latest(reply.serverURL).absoluteString)
+            == NotificationRouting.origin(selected.absoluteString)
+        // A reply from a newly moved server can arrive before the foreground sees the move.
+        // Start at the saved address. The notification cannot direct a request.
+        if !currentReply, let saved, saved.address == selected, saved.location != nil {
+            do {
+                address = try await SettingsServerAddress.resolve(saved, session: HomeLocation.probeSession(session))
+                if address != selected { verifiedMove = address }
+            } catch {
+                await reportUnsentReply(NotificationReplies.ReplyError.anotherServer.localizedDescription, notificationID: notificationID)
+                return
+            }
+        }
         let replyID: String
         do {
-            replyID = try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID, api: api)
+            replyID = try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID,
+                                                               api: APIClient(baseURL: address, session: session))
         } catch {
-            let target = NotificationRouting.origin(selected.absoluteString) == reply.serverURL ? reply : nil
+            let target = NotificationRouting.origin(SettingsServerAddress.latest(reply.serverURL).absoluteString)
+                == NotificationRouting.origin(address.absoluteString) ? reply : nil
             await reportUnsentReply("Reply not saved: \(error.localizedDescription)", notificationID: notificationID, reply: target)
             return
         }
+        // Save a reply from the selected home before any network wait. The outbox survives a timeout.
+        if currentReply, let saved, saved.address == selected, saved.location != nil {
+            do {
+                address = try await SettingsServerAddress.resolve(saved, session: HomeLocation.probeSession(session))
+                if address != selected { verifiedMove = address }
+            } catch { return }
+        }
+        guard !NativeBuildGate.requiresUpdate(address) else { return }
+        let api = client.flatMap { $0.baseURL == address ? $0 : nil } ?? APIClient(baseURL: address, session: session)
         // Persist first. iOS grants a short action-handling window, not a
         // repeating background worker. The foreground drainer resumes leftovers.
         await withTaskGroup(of: Void.self) { group in
@@ -365,7 +401,7 @@ import UserNotifications
             _ = await group.next()
             group.cancelAll()
         }
-        await syncReplyAlerts(for: selected)
+        await syncReplyAlerts(for: address)
     }
 
     private func reportUnsentReply(_ error: String, notificationID: String, reply: NotificationReply? = nil) async {
@@ -470,7 +506,7 @@ import UserNotifications
             return
         }
         // A home that removed this iPhone gets nothing, and no new ID is made for it.
-        guard let deviceToken, let client, !registering, !DeviceRemoval.isRemoved(from: client.baseURL),
+        guard let deviceToken, let client, !registering, !NativeBuildGate.requiresUpdate(client.baseURL), !DeviceRemoval.isRemoved(from: client.baseURL),
               wantsDelivery else { return }
         guard ["development", "production"].contains(environment), let bundleID = bundleIdentifier() else {
             registrationMessage = "Push configuration is incomplete."

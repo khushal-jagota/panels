@@ -858,6 +858,234 @@ import UserNotifications
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"], "The server keeps one of each")
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
     }
+    func testProxyRestartBeforeSendUsesNoAttemptAndDeliversOnce() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        let address = URL(string: "https://offline-test-renamed.invalid")!
+        let proof = HomeLocation(address: address, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: address, location: proof))
+        HomesStub.answer { _ in .location(502, "Bad Gateway", nil) }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        _ = await app.checkSavedHome()
+        XCTAssertEqual(app.baseURL, address)
+        let key = LocalStore.server(address)
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        try store.outgoing.enqueue(message("restart"), server: key)
+        await outbox.drain(api: app.client)
+        XCTAssertEqual(outbox.work(key, id: "restart")?.state, .waiting)
+        XCTAssertEqual(try store.outgoing.summary(server: key, id: "restart")?.unsettledAttempts, 0)
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.url?.path == "/api/server-link" })
+        clock += 60
+        let recovered = APIClient(baseURL: address, session: api.session)
+        await outbox.drain(api: recovered)
+        await outbox.drain(api: recovered)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["restart"])
+        XCTAssertEqual(outbox.work(key, id: "restart")?.state, .sent)
+    }
+
+    func testConnectLinkBeforeMoveQuestionKeepsTheUpgradeDraftAndWaitingMessage() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        HomesStub.reset()
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        UserDefaults.standard.set(server, forKey: "panels.baseURL")
+        store.saveDraft("still editing", server: server, id: "chief")
+        try store.outgoing.enqueue(message("link"), server: server)
+        let next = URL(string: "https://offline-test-renamed.invalid")!
+        let active = #"{"server_id":"fern","move_number":2,"state":"active"}"#
+        HomesStub.answer { request in
+            if request.url?.host == "offline-test.invalid" {
+                return .location(503, #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"#, nil)
+            }
+            if request.url?.path == "/api/server-link" { return .json(active) }
+            return .location(200, "{}", Data(active.utf8).base64EncodedString())
+        }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        let result = await app.changeHome(to: next)
+        XCTAssertEqual(result, .changed)
+        XCTAssertEqual(app.baseURL, next)
+        let oldChecks = HomesStub.requests.filter { $0.url?.host == "offline-test.invalid" }
+        XCTAssertEqual(oldChecks.map { $0.url?.path }, ["/api/server-link"])
+        let key = LocalStore.server(app.baseURL)
+        XCTAssertEqual(store.draft(server: key, id: "chief"), "still editing")
+        XCTAssertEqual(try store.outgoing.work(server: key, id: "link")?.state, .waiting)
+    }
+
+    func testConnectAfterUpgradeCarriesTheOldDraftAndWaitingSendOnlyAfterProof() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        UserDefaults.standard.set(server, forKey: "panels.baseURL")
+        store.saveDraft("still here", server: server, id: "chief")
+        try store.outgoing.enqueue(message("legacy"), server: server)
+        HomesStub.answer { _ in .location(503, #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"#, nil) }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        let pending = await app.checkSavedHome()
+        let question = try XCTUnwrap(pending)
+        XCTAssertEqual(app.baseURL, api.baseURL)
+        HomesStub.answer { _ in .json(#"{"server_id":"other","move_number":2,"state":"active"}"#) }
+        let rejected = await app.changeHome(to: question.destination, move: question)
+        XCTAssertEqual(rejected, .kept(.unreachable))
+        XCTAssertNil(SettingsServerAddress.selection()?.location)
+        HomesStub.answer { _ in .json(#"{"server_id":"fern","move_number":2,"state":"active"}"#) }
+        let accepted = await app.changeHome(to: question.destination, move: question)
+        XCTAssertEqual(accepted, .changed)
+        let key = LocalStore.server(question.destination)
+        XCTAssertEqual(store.draft(server: key, id: "chief"), "still here")
+        XCTAssertEqual(try store.outgoing.work(server: key, id: "legacy")?.state, .waiting)
+        let another = HomeLocation(address: URL(string: "https://another.invalid")!, id: "other", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: another.address, location: another))
+        XCTAssertEqual(LocalStore.server(question.destination), server, "Background photo preparation keeps its original key")
+    }
+
+    func testMoveAfterALostWriteReplyKeepsTheActionUnconfirmed() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
+        let app = AppStore(baseURL: proof.address, session: api.session)
+        OfflineProtocol.state.moveOnDrop = true
+        OfflineProtocol.state.loseResponse = true
+        let body = try XCTUnwrap(message("accepted").message)
+        do {
+            _ = try await app.client.sendConversation(.ticket("ticket"), message: body)
+            XCTFail("The reply was lost")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+            XCTAssertTrue(ServerActionFailure.mayBeDone(error))
+        }
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["accepted"])
+        XCTAssertEqual(app.baseURL.host, "offline-test-renamed.invalid")
+    }
+
+    func testMoveAfterAcceptanceRetriesTheSameMessageOnlyAtTheNewHome() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
+        let app = AppStore(baseURL: proof.address, session: api.session)
+        let old = app.client
+        OfflineProtocol.state.moveOnDrop = true
+        OfflineProtocol.state.loseResponse = true
+        try store.outgoing.enqueue(message("crossing"), server: server)
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        await outbox.drain(api: old)
+        XCTAssertEqual(app.baseURL.host, "offline-test-renamed.invalid")
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["crossing"])
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: "crossing")?.unsettledAttempts, 0)
+        clock += 60
+        await outbox.drain(api: old)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["crossing"])
+        await outbox.drain(api: app.client)
+        let bodies = OfflineProtocol.state.messageBodies
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertEqual(try json(XCTUnwrap(bodies.first?.1)), try json(XCTUnwrap(bodies.last?.1)))
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["crossing"])
+        XCTAssertEqual(outbox.work(server, id: "crossing")?.state, .sent)
+    }
+
+    func testMoveDuringUploadKeepsReservationAndUsesNoAttempt() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
+        let app = AppStore(baseURL: proof.address, session: api.session)
+        let clip = SavedFile(id: "clip", fileName: "clip.mov", filePath: UUID().uuidString + ".mov", byteCount: 19)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data("video fixture bytes".utf8).write(to: clip.fileURL(in: LocalStore.directory))
+        defer { try? FileManager.default.removeItem(at: clip.fileURL(in: LocalStore.directory)) }
+        let work = PendingWork(id: "moving", created: .now, kind: .message, owner: .ticket("ticket"),
+            message: ConversationSend(conversationId: "conversation", content: [.init(piece: "local_video", savedFile: clip)],
+                senderMessageId: "moving", sentAtUnixMilliseconds: 1))
+        try store.outgoing.enqueue(work, server: server)
+        OfflineProtocol.state.moveOnDrop = true
+        OfflineProtocol.state.interruptUpload = true
+        let outbox = Outbox(store: store)
+        await outbox.drain(api: app.client)
+        XCTAssertEqual(app.baseURL.host, "offline-test-renamed.invalid")
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: work.id)?.unsettledAttempts, 0)
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+        await relaunch().drain(api: app.client)
+        XCTAssertEqual(OfflineProtocol.state.uploadTransfers, ["upload-1", "upload-1"])
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["moving"])
+    }
+
+    func testScanAfterRenameSendsTheWaitingMessageOnce() async throws {
+        let old = api.baseURL
+        let renamed = URL(string: "https://offline-test-renamed.invalid")!
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        let proof = HomeLocation(address: old, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: old, location: proof))
+        try store.outgoing.enqueue(message("rename"), server: server)
+        let header = Data(#"{"server_id":"fern","move_number":2,"state":"active"}"#.utf8).base64EncodedString()
+        HomesStub.answer { _ in .location(200, "{}", header) }
+        let app = AppStore(baseURL: old, session: HomesStub.session())
+        let model = ConversationModel(outbox: Outbox(store: store))
+        model.restore(owner: .ticket("ticket"), api: app.client)
+        model.draft = "keep typing"
+        let revision = model.composerRevision
+        let change = await app.changeHome(to: renamed)
+        model.restore(owner: .ticket("ticket"), api: app.client)
+        XCTAssertEqual(model.draft, "keep typing")
+        XCTAssertEqual(model.composerRevision, revision, "The open editor must not reload its draft")
+        XCTAssertEqual(change, .changed)
+        XCTAssertEqual(SettingsServerAddress.selection()?.location?.address, renamed)
+        let outbox = relaunch()
+        let client = APIClient(baseURL: renamed, session: api.session)
+        await outbox.drain(api: client)
+        await outbox.drain(api: client)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["rename"])
+        XCTAssertEqual(OfflineProtocol.state.writes, ["rename"])
+    }
+
+    func testOfflineUpgradeKeepsDraftFileMessageAndSkipThroughRenameAndAddressReuse() async throws {
+        let suite = "homes-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = api.baseURL
+        let renamed = URL(string: "https://new-name.invalid")!
+        defaults.set(old.absoluteString, forKey: "panels.baseURL")
+        store.saveDraft("draft", server: server, id: "chief")
+        let file = Data("fictional document".utf8)
+        try store.put(server: server, kind: "attachments", id: "chief", data: file)
+        try store.put(server: server, kind: ReviewSkipStore.scopeKind, id: "scope", data: Data("skip".utf8))
+        try store.outgoing.enqueue(message("unsent"), server: server)
+        let outbox = relaunch()
+        func checkWork(_ url: URL) throws {
+            let key = LocalStore.server(url, in: defaults)
+            XCTAssertEqual(store.draft(server: key, id: "chief"), "draft")
+            XCTAssertEqual(try store.record(server: key, kind: "attachments", id: "chief")?.payload, file)
+            XCTAssertNotNil(try store.record(server: key, kind: ReviewSkipStore.scopeKind, id: "scope"))
+            XCTAssertEqual(outbox.entries(key).map(\.id), ["unsent"])
+        }
+        try checkWork(XCTUnwrap(SettingsServerAddress.saved(in: defaults)))
+        for address in [old, renamed] {
+            let proof = HomeLocation(address: address, id: "original", number: 0)
+            try SettingsServerAddress.select(SavedHome(address: address, location: proof), in: defaults)
+            try checkWork(address)
+        }
+        let other = HomeLocation(address: old, id: "other", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: old, location: other), in: defaults)
+        let isolated = LocalStore.server(old, in: defaults)
+        XCTAssertNil(store.draft(server: isolated, id: "chief"))
+        XCTAssertTrue(outbox.entries(isolated).isEmpty)
+        XCTAssertNotNil(try store.outgoing.work(server: server, id: "unsent"))
+    }
+
     /// Risk: the User types the saved server in another spelling, and the unsent message stays
     /// behind with the old one or goes out a second time.
     func testATypedSpellingOfTheSavedServerKeepsTheUnsentMessageAndSendsItOnce() async throws {
@@ -2546,6 +2774,10 @@ import UserNotifications
         try store.outgoing.enqueue(queued, server: server)
         try store.outgoing.enqueue(message("second", at: 2), server: server)
         OfflineProtocol.state.messageStatus = 503
+        OfflineProtocol.state.writesPaused = true
+        await outbox.drain(api: api); clock += 60
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: "first")?.unsettledAttempts, 0)
+        OfflineProtocol.state.writesPaused = false
         for _ in 1..<Outbox.unsettledAttemptBound {
             await outbox.drain(api: api); clock += 60
             OfflineProtocol.state.offline = true
@@ -2590,6 +2822,34 @@ import UserNotifications
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: original.id)?.state, .failed)
         XCTAssertTrue(OfflineProtocol.state.decisionBodies.isEmpty)
+    }
+
+    func testApprovalFromAnOldSheetWakesTheMovedHomesSender() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let old = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        let next = HomeLocation(address: URL(string: "https://offline-test-renamed.invalid")!, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: old.address, location: old))
+        let sheet = try XCTUnwrap(api)
+        try SettingsServerAddress.select(SavedHome(address: next.address, location: next))
+        let current = APIClient(baseURL: next.address, session: sheet.session)
+        let outbox = Outbox(store: store)
+        // Let the current sender finish its first pass. Its five-second timer must not wake it.
+        try store.outgoing.enqueue(message("busy"), server: server)
+        OfflineProtocol.state.messageStatus = 503
+        let loop = Task { await outbox.run(api: current) }
+        defer { loop.cancel() }
+        for _ in 0..<200 where (outbox.retryDelay(server: server) ?? 0) <= 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertGreaterThan(outbox.retryDelay(server: server) ?? 0, 2)
+        let approval = try decision("open-sheet")
+        try outbox.enqueue(approval, api: sheet)
+        for _ in 0..<200 where outbox.work(server, id: approval.id)?.state != .sent {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(outbox.work(server, id: approval.id)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.decisionBodies.map { $0.0 }, [approval.id])
     }
 
     func testDecisionLostAfterCommitRelaunchesFromItsReceiptWithoutAnotherSubmit() async throws {
@@ -3368,6 +3628,8 @@ private final class OfflineState: @unchecked Sendable {
     private struct Values {
         var offline = false
         var responseError: URLError.Code = .networkConnectionLost
+        var writesPaused = false
+        var moveOnDrop = false
         var loseResponse = false
         var loseAnswerBeforeSave = false
         var ticket = Data()
@@ -3443,6 +3705,8 @@ private final class OfflineState: @unchecked Sendable {
     private func store<T>(_ key: WritableKeyPath<Values, T>, _ new: T) { lock.withLock { values[keyPath: key] = new } }
     var offline: Bool { get { value(\.offline) } set { store(\.offline, newValue) } }
     var responseError: URLError.Code { get { value(\.responseError) } set { store(\.responseError, newValue) } }
+    var writesPaused: Bool { get { value(\.writesPaused) } set { store(\.writesPaused, newValue) } }
+    var moveOnDrop: Bool { get { value(\.moveOnDrop) } set { store(\.moveOnDrop, newValue) } }
     var loseResponse: Bool { get { value(\.loseResponse) } set { store(\.loseResponse, newValue) } }
     var loseAnswerBeforeSave: Bool { get { value(\.loseAnswerBeforeSave) } set { store(\.loseAnswerBeforeSave, newValue) } }
     var refuseMessageIDs: Set<String> { get { value(\.refuseMessageIDs) } set { store(\.refuseMessageIDs, newValue) } }
@@ -3576,7 +3840,8 @@ private final class OfflineState: @unchecked Sendable {
                 var status = values.uploadStatuses[id]!
                 if request.httpMethod == "PUT" {
                     values.uploadTransfers.append(id)
-                    status["state"] = "transferring"; values.uploadStatuses[id] = status
+                    // A move copies the reservation before this PUT reaches the home.
+                    if !values.moveOnDrop { status["state"] = "transferring"; values.uploadStatuses[id] = status }
                     if values.interruptUpload { values.interruptUpload = false; throw URLError(.networkConnectionLost) }
                     if values.dropEveryUpload || values.droppedFile == status["filename"] as? String { throw URLError(.networkConnectionLost) }
                     status["state"] = "ready"; status["media_type"] = "video/quicktime"
@@ -3700,22 +3965,42 @@ private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
             Self.state.onVoiceAttempt?()
             _ = Self.state.voiceGate?.wait(timeout: .now() + 10)
         }
+        if Self.state.writesPaused, request.url?.path.hasSuffix("/send") == true {
+            let fields = ["X-Panels-Write-Admitted": "false", "Content-Type": "application/json"]
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: fields)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"update_in_progress","message":"Paused"}}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        let source = Self.state.moveOnDrop && request.url?.host == "offline-test.invalid"
+        let active = source ? #"{"server_id":"fern","move_number":1,"state":"active"}"# : #"{"server_id":"fern","move_number":2,"state":"active"}"#
+        if request.url?.path == "/api/server-link" {
+            let moved = source && (!Self.state.uploadTransfers.isEmpty || !Self.state.deliveredMessages.isEmpty)
+            let body = moved ? #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"# : active
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: moved ? 503 : 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         do {
             let data = try Self.state.response(request)
+            let location = source || request.url?.host == "offline-test-renamed.invalid" ? Data(active.utf8).base64EncodedString() : nil
             if request.url?.path.contains("/owner-sends/") == true, let gate = Self.state.replyGate {
                 // Release the protocol queue so a send can arrive before this answer.
                 DispatchQueue.global().async {
                     _ = gate.wait(timeout: .now() + 10)
-                    self.finish(data)
+                    self.finish(data, location: location)
                 }
-            } else { finish(data) }
+            } else { finish(data, location: location) }
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
-    private func finish(_ data: Data) {
-        // The home writes JSON. A 502 comes from Tailscale, in place of a home that restarts.
+    private func finish(_ data: Data, location: String?) {
+        // The home writes JSON and its identity. A 502 comes from Tailscale, in place of a home that restarts.
         let status = Self.state.status(request)
+        var fields = ["Content-Type": "application/json"]
+        if let location { fields["x-panels-server-location"] = location }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
-            headerFields: status == 502 ? nil : ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+            headerFields: status == 502 ? nil : fields)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}

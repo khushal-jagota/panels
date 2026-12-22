@@ -87,7 +87,7 @@ struct ConversationComposer: View {
         }
         .onChange(of: model.voiceDraftID) { _, _ in restoreVoice() }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.refreshPendingVoice(); restoreVoice() }
-        .onChange(of: store.baseURL) { _, _ in speech.preserve(); restoreVoice() }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve(); restoreVoice() }
         .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
             ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
         }

@@ -396,3 +396,31 @@ booted lane under its lock, uses a separate test bundle, and never calls the liv
 Regular Staff server.
 
 Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed.
+
+## A home at a new address
+
+The app keeps the address, server identity and highest move number together. A phone that
+upgrades with an address alone can still open its saved work offline. It learns the identity
+from an active answer at that address. A move hint alone opens the existing Connect question.
+
+The original storage key stays with the verified home. A scan after a Mac rename can prove
+the same identity at the same number. Automatic moves require a direct 503 from the saved
+home and a strictly higher number at each next HTTPS origin, up to five. The identity check
+sends no device header, cookie or work. A verified 426 saves the address and holds work for
+the next build. A different identity cannot claim the original key.
+
+If the old address stops answering before the phone learns the new one, type the address or
+scan the Add iPhone code again. A link alone cannot prove a rename.
+
+The app opens the saved home immediately while it checks the address. A missing or foreign
+answer leaves the local display in place. The phone sends no work to a different identity.
+If an older phone receives a move announcement before it has learned the identity, Connect
+keeps the original storage key only after the destination confirms the announced identity
+and a higher move number. A failed identity check uses no send attempt.
+
+A live socket that closes for restart goes through the connection owner's usual retry.
+The next attempt checks the address before opening the socket. A moved response never
+counts as contact. A verified move replaces the client and socket while the open chat,
+Review position and page edits stay with the home. A write refused during the pause
+uses no attempt. After an interrupted file transfer the phone asks the saved address
+about a move. The next send checks the saved reservation and keeps the message ID.

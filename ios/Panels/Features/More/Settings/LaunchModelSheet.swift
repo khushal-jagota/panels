@@ -27,7 +27,7 @@ struct LaunchModelSheet: View {
         }
         .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, start: start))
         // The open setup belongs to the home that it came from.
-        .onChange(of: store.baseURL) { _, _ in dismiss() }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in dismiss() }
     }
 
     private func use(_ card: TicketBackend) {

@@ -105,6 +105,10 @@ struct UnconfirmedAction: Error {}
 
 /// Reports the first bytes of a download. The async download call itself returns only at the end.
 final class DownloadArrival: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
     typealias Report = @MainActor @Sendable () -> Void
     private let report: Report
     private var received: NSKeyValueObservation?
@@ -125,9 +129,46 @@ struct APIClient: MessageTransport {
     var live: LiveSocket? = nil
     var homeCompatibility = HomeCompatibility()
 
+    func verifySocketHome() async throws {
+        // An upgrade can start offline. A failed handshake gives no body, so the next
+        // connection try must still be able to show Connect before we know an identity.
+        if let saved = SettingsServerAddress.selection(), saved.address == baseURL,
+           saved.location == nil, baseURL.scheme == "https", await serverConnection?.lastFailure != nil,
+           let reply = try? await HomeLocation.ask(baseURL, session: HomeLocation.probeSession(session)) {
+            switch reply {
+            case .active(let proof):
+                try await SettingsServerAddress.confirm(proof, replacing: saved)
+                if proof.needsUpdate { throw APIError(status: 426, message: NativeBuildGate.message) }
+                return
+            case .moved:
+                await serverConnection?.moved(from: saved, reply: reply)
+                throw URLError(.cannotConnectToHost)
+            }
+        }
+        try await verifyHome(fresh: true)
+    }
+
+    func verifyHome(fresh: Bool) async throws {
+        guard SettingsServerAddress.latest(baseURL) == baseURL else { throw CancellationError() }
+        guard let saved = SettingsServerAddress.selection(), saved.address == baseURL, let known = saved.location else { return }
+        guard !known.needsUpdate else { throw APIError(status: 426, message: NativeBuildGate.message) }
+        let proof: HomeLocation
+        do {
+            proof = try await homeCompatibility.verify(saved, session: HomeLocation.probeSession(session), fresh: fresh)
+        } catch let move as HomeCompatibility.Moved {
+            await serverConnection?.moved(from: saved, reply: move.reply)
+            throw URLError(.cannotConnectToHost)
+        }
+        try await SettingsServerAddress.confirm(proof, replacing: saved)
+        if proof.needsUpdate { throw APIError(status: 426, message: NativeBuildGate.message) }
+    }
+
     private func admit(_ request: URLRequest) async throws {
         let path = request.url?.path
         let write = request.httpMethod != "GET" && request.httpMethod != "HEAD"
+        // The live socket proved this home before opening. A background send has no such connection.
+        let connected = write ? await live?.ready == true : false
+        try await verifyHome(fresh: write && !connected)
         // The metadata check and existing owner-authorized home recovery stay reachable.
         if !write, path == "/api/meta" || path == "/api/updates" { return }
         if request.httpMethod == "POST", let path,
@@ -136,11 +177,39 @@ struct APIClient: MessageTransport {
         try await requireCompatibleHome(homeCompatibility, session: session, fresh: write)
     }
 
+    private func checkResponse(_ response: URLResponse, saved: SavedHome?) async throws {
+        guard let saved, saved.address == baseURL else { return }
+        guard DeviceRemoval.answered(by: baseURL, response: response.url), let http = response as? HTTPURLResponse else {
+            throw URLError(.cannotConnectToHost)
+        }
+        let named = HomeLocation.Answer.header(http)
+        if http.statusCode == 503, let named, named.state == "moved" {
+            if baseURL.scheme == "https", let move = named.move {
+                await serverConnection?.moved(from: saved, reply: move)
+            }
+            throw URLError(.cannotConnectToHost)
+        }
+        if http.homeDidNotAnswer { return }
+        if let proof = named?.active(at: baseURL, update: http.statusCode == 426) {
+            try await SettingsServerAddress.confirm(proof, replacing: saved)
+        } else if saved.location != nil && (http.statusCode != 503 || named != nil) {
+            throw URLError(.cannotConnectToHost)
+        }
+    }
+
+    private func cacheID(_ url: URL) -> String {
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        let storage = URLComponents(url: SettingsServerAddress.storage(baseURL), resolvingAgainstBaseURL: false)!
+        parts.host = storage.host
+        parts.port = storage.port
+        return parts.string ?? url.absoluteString
+    }
+
     func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, url) = try await responseData(path, query: query)
         let value = try Self.decoder().decode(T.self, from: data)
         if Self.cacheable(path) {
-            await LocalStore.shared.enqueueCacheResponse(server: LocalStore.server(baseURL), id: url.absoluteString, data: data)
+            await LocalStore.shared.enqueueCacheResponse(server: LocalStore.server(baseURL), id: cacheID(url), data: data)
         }
         return value
     }
@@ -151,7 +220,15 @@ struct APIClient: MessageTransport {
         let attempt = await serverConnection?.attempt(server: baseURL)
         do {
             try await admit(request)
-            let result = try await session.data(for: request)
+            let saved = SettingsServerAddress.selection()
+            let result: (Data, URLResponse)
+            do { result = try await session.data(for: request, delegate: DirectRequest.shared) }
+            catch {
+                // The move check cannot tell whether the home already applied this action.
+                if request.httpBody != nil { try? await checkInterruptedWrite(error, saved: saved) }
+                throw error
+            }
+            try await checkResponse(result.1, saved: saved)
             await serverConnection?.answered(attempt, response: result.1)
             if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
                 DeviceRemoval.refused(by: baseURL, deviceID: NativeClientIdentity.deviceID(in: request))
@@ -170,15 +247,35 @@ struct APIClient: MessageTransport {
     func download(for request: URLRequest, arriving: @escaping DownloadArrival.Report = {}) async throws -> (URL, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
+        let saved = SettingsServerAddress.selection()
         let result = try await session.download(for: request, delegate: DownloadArrival(arriving))
+        try await checkResponse(result.1, saved: saved)
         await serverConnection?.answered(attempt, response: result.1)
         return result
+    }
+
+    // A move can interrupt the request body before the old server returns its 503.
+    private func checkInterruptedWrite(_ error: Error, saved: SavedHome?) async throws {
+        guard let code = (error as? URLError)?.code, [.networkConnectionLost, .timedOut].contains(code),
+              let saved, saved.address == baseURL, baseURL.scheme == "https" else { return }
+        guard SettingsServerAddress.selection() == saved else { throw CancellationError() }
+        guard let reply = try? await HomeLocation.ask(baseURL, session: HomeLocation.probeSession(session)),
+              case .moved = reply else { return }
+        await serverConnection?.moved(from: saved, reply: reply)
+        throw URLError(.cannotConnectToHost)
     }
 
     func upload(for request: URLRequest, fromFile file: URL) async throws -> (Data, URLResponse) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
-        let result = try await session.upload(for: request, fromFile: file)
+        let saved = SettingsServerAddress.selection()
+        let result: (Data, URLResponse)
+        do { result = try await session.upload(for: request, fromFile: file, delegate: DirectRequest.shared) }
+        catch {
+            try await checkInterruptedWrite(error, saved: saved)
+            throw error
+        }
+        try await checkResponse(result.1, saved: saved)
         await serverConnection?.answered(attempt, response: result.1)
         if DeviceRemoval.isRefusal(result.1, data: result.0, from: baseURL) {
             DeviceRemoval.refused(by: baseURL, deviceID: NativeClientIdentity.deviceID(in: request))
@@ -189,10 +286,12 @@ struct APIClient: MessageTransport {
     func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse, ServerConnection.Attempt?) {
         try await admit(request)
         let attempt = await serverConnection?.attempt(server: baseURL)
-        let (bytes, response) = try await session.bytes(for: request)
+        let saved = SettingsServerAddress.selection()
+        let (bytes, response) = try await session.bytes(for: request, delegate: DirectRequest.shared)
+        try await checkResponse(response, saved: saved)
         await serverConnection?.answered(attempt, response: response)
         // A redirected stream cannot use its later lines as contact with this server.
-        let sameServer = response.url.map { LocalStore.server($0) == LocalStore.server(baseURL) } == true
+        let sameServer = response.url.map { LocalStore.origin($0) == LocalStore.origin(baseURL) } == true
         return (bytes, response, response is HTTPURLResponse && sameServer ? attempt : nil)
     }
 
@@ -228,7 +327,7 @@ extension APIClient {
     /// A saved response with the time it was saved.
     @MainActor func cachedRead<T: Decodable>(_ path: String, query: [URLQueryItem] = []) -> (value: T, saved: Date)? {
         guard let url = try? url(path, query: query),
-              let row = try? LocalStore.shared.record(server: LocalStore.server(baseURL), kind: "cache", id: url.absoluteString),
+              let row = try? LocalStore.shared.record(server: LocalStore.server(baseURL), kind: "cache", id: cacheID(url)),
               let value = try? Self.decoder().decode(T.self, from: row.payload) else { return nil }
         return (value, row.updated)
     }

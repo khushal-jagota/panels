@@ -37,7 +37,7 @@ import SwiftUI
 
     let notifications = NotificationController.shared
     // An erase that a kill interrupted finishes before anything reaches a home.
-    var store = DeviceErase.pending ? nil : AppStore.configuredBaseURL.map { AppStore(baseURL: $0) }
+    var store = DeviceErase.pending ? nil : AppStore.openSavedHome()
     /// The first connection, the open home, or the removed screen.
     let entry = AppEntry(home: AppStore.configuredBaseURL, erasePending: DeviceErase.pending, effects: .init(
         saved: { SettingsServerAddress.saved() },
@@ -77,7 +77,10 @@ private struct OpenedAppView: View {
             .tint(PanelsTheme.accent)
             // The share sheet reads the home address that this app last used.
             .onChange(of: store?.baseURL, initial: true) { _, url in
-                if let url { SharedServerAddress.publish(url); entry.switched(to: url) }
+                if let url, let saved = SettingsServerAddress.selection(), saved.address == url {
+                    try? SharedServerAddress.publish(saved)
+                    entry.switched(to: url)
+                }
             }
             .task(id: notifications.leftHomeStillNotifies) {
                 guard let left = notifications.leftHomeStillNotifies else { return }
@@ -94,6 +97,16 @@ private struct OpenedAppView: View {
             }
             // An erase that a kill interrupted runs again before anything else.
             .task { if entry.removal == .erasing { await entry.erase() } }
+            .task {
+                if let store, let move = await store.checkSavedHome() { store.moveQuestion = move }
+            }
+            .onChange(of: store?.moveQuestion?.destination) { _, _ in
+                guard let store, let move = store.moveQuestion else { return }
+                _ = ConnectQuestion.ask(home: move.destination, replacing: store.baseURL) {
+                    guard entry.acceptsLinks else { return }
+                    Task { await ConnectQuestion.change(store, to: move.destination, move: move) }
+                }
+            }
             .onOpenURL(perform: followLink)
             .onChange(of: app.heldLink, initial: true) { _, url in
                 guard let url else { return }

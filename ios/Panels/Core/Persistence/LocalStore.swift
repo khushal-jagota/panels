@@ -137,7 +137,12 @@ import SwiftData
               FileManager.default.fileExists(atPath: retiredDirectory.path) else { return }
         try? FileManager.default.removeItem(at: retiredDirectory)
     }
-    nonisolated static func server(_ url: URL) -> String {
+    nonisolated static func server(_ url: URL, in defaults: UserDefaults = .standard) -> String {
+        origin(SettingsServerAddress.storage(url, in: defaults))
+    }
+
+    /// Network checks always compare the actual origins, even when two addresses share saved work.
+    nonisolated static func origin(_ url: URL) -> String {
         var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         parts.scheme = parts.scheme?.lowercased(); parts.host = parts.host?.lowercased()
         parts.path = ""; parts.query = nil; parts.fragment = nil

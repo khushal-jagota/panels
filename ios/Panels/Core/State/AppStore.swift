@@ -18,10 +18,16 @@ import SwiftUI
     private let workerTypes = WorkerTypeEditors()
     func workerTypeEditor(_ type: String) -> WorkerTypeEditor {
         _ = baseURL
-        return workerTypes.editor(type) { [client, resources] in
+        return workerTypes.editor(type) { [resources] in
+            let server = resources.server
+            // The editor can outlive a rename. Resolve the client when a read or save starts.
+            let current: @MainActor () throws -> APIClient = { [weak self] in
+                guard let self, self.resources.server == server else { throw CancellationError() }
+                return self.client
+            }
             let handle = resources.handle(SettingsResources.workerType(type)), types = resources.handle(SettingsResources.workerTypes)
-            return .init(read: { try await client.workerType(type) },
-                         save: { try await client.saveWorkerType($0, editedFrom: $1) },
+            return .init(read: { try await current().workerType(type) },
+                         save: { try await current().saveWorkerType($0, editedFrom: $1) },
                          saved: { record in
                              handle.accept(record)
                              // The list shows the number of stages.
@@ -198,6 +204,10 @@ import SwiftUI
         self.liveTransport = liveTransport
         self.live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: connection, homeCompatibility: homeCompatibility), transport: liveTransport)
         self.baseURL = baseURL
+        connection.followMove = { [weak self] reply in
+            guard let self, let question = await self.checkSavedHome(first: reply) else { return }
+            self.moveQuestion = question
+        }
         connection.replaceSocket = { [weak self] in
             guard let live = self?.live else { return }
             Task { await live.replace() }
@@ -226,6 +236,60 @@ import SwiftUI
         return SettingsServerAddress.saved()
     }
 
+    /// Restore local work synchronously. A failed check never replaces it with setup.
+    static func openSavedHome(session: URLSession = .shared) -> AppStore? {
+        configuredBaseURL.map { AppStore(baseURL: $0, session: session) }
+    }
+
+    /// A background reply can finish a check while the scene is suspended.
+    func adoptSavedMove() {
+        guard let saved = SettingsServerAddress.selection(), let proof = saved.location,
+              saved.address != baseURL, SettingsServerAddress.latest(baseURL) == proof.address else { return }
+        homeChanges += 1
+        configure(baseURL: proof.address)
+    }
+
+    struct MoveQuestion {
+        let original: SavedHome
+        let announcement: HomeLocation.Answer
+        let destination: URL
+    }
+
+    var moveQuestion: MoveQuestion?
+
+    func checkSavedHome(first: HomeLocation.Reply? = nil) async -> MoveQuestion? {
+        guard let saved = SettingsServerAddress.selection(), saved.address == baseURL,
+              baseURL.scheme == "https", !NativeBuildGate.requiresUpdate(baseURL) else { return nil }
+        let change = homeChanges
+        let probe = HomeLocation.probeSession(session)
+        do {
+            if let known = saved.location {
+                // Join the socket and first reads. A move comes back through the owner with its first reply.
+                guard let first else {
+                    try await client.verifyHome(fresh: false)
+                    return nil
+                }
+                let proof = try await known.resolve(session: probe, first: first)
+                guard change == homeChanges else { return nil }
+                try SettingsServerAddress.confirm(proof, replacing: saved)
+                if proof.address != baseURL { configure(baseURL: proof.address) }
+            } else {
+                let answer: HomeLocation.Reply
+                if let first { answer = first }
+                else { answer = try await HomeLocation.ask(baseURL, session: probe) }
+                guard !Task.isCancelled, change == homeChanges, saved == SettingsServerAddress.selection() else { return nil }
+                switch answer {
+                case .active(let proof): try SettingsServerAddress.confirm(proof, replacing: saved)
+                case .moved(let announcement, let destination):
+                    return MoveQuestion(original: saved, announcement: announcement, destination: destination)
+                }
+            }
+        } catch {
+            // Normal connection recovery owns retries and the outage banner.
+        }
+        return nil
+    }
+
     enum HomeChange: Equatable {
         case changed
         /// The new home is not ready, so this iPhone still uses the one it had.
@@ -237,53 +301,90 @@ import SwiftUI
 
     /// The one way to another home, from a scanned code, a link or a typed address. The new home
     /// answers first. Saved work stays on this iPhone, apart for each home.
-    func changeHome(to home: URL) async -> HomeChange {
+    func changeHome(to home: URL, move: MoveQuestion? = nil) async -> HomeChange {
         homeChanges += 1
         let change = homeChanges
+        if let move {
+            guard home == move.destination else { return .dropped }
+            return await acceptMove(move, change: change)
+        }
         // The same address again. A new start of its live updates would wait for the next foreground.
         if home.absoluteString == baseURL.absoluteString { return .changed }
-        if LocalStore.server(home) == LocalStore.server(baseURL) { configure(baseURL: home); return .changed }
-        let answer = await HomeCheck.ask(home, session: session)
+        if LocalStore.origin(home) == LocalStore.origin(baseURL) { return .changed }
+        // A Connect link can open its question before the launch check finds a move.
+        // Ask the old address alongside the normal check. Only its own hint can carry the drafts.
+        async let answer = HomeCheck.ask(home, session: session)
+        if let saved = SettingsServerAddress.selection(), saved.address == baseURL, saved.location == nil,
+           saved.address.scheme == "https",
+           case .moved(let announcement, let destination)? = try? await HomeLocation.ask(saved.address, session: HomeLocation.probeSession(session)),
+           LocalStore.origin(destination) == LocalStore.origin(home) {
+            let question = MoveQuestion(original: saved, announcement: announcement, destination: destination)
+            return await acceptMove(question, change: change)
+        }
+        let checked = await answer
         guard change == homeChanges, !Task.isCancelled else { return .dropped }
-        switch answer {
+        switch checked {
         case .failed(let problem): return .kept(problem)
-        case .ready(let newDeviceID):
-            if let newDeviceID {
-                do { try NativeClientIdentity.adopt(newDeviceID) } catch { return .kept(.unreachable) }
-            }
+        case .ready(let newDeviceID, let proof):
+            let previous = SettingsServerAddress.selection()
+            let same = proof.map { previous?.accepts($0) == true } ?? false
+            if same && newDeviceID != nil { return .kept(.refused) }
+            do {
+                try SettingsServerAddress.select(SavedHome(address: home, location: proof), newDeviceID: newDeviceID)
+            } catch { return .kept(.unreachable) }
             // This home accepts the iPhone, also if it refused it earlier in this run.
             DeviceRemoval.startAgain()
             configure(baseURL: home)
 #if os(iOS)
             // The share sheet and its suggestions must not name Managers of the old home.
-            ShareSuggestion.forgetHome()
+            if !same { ShareSuggestion.forgetHome() }
 #endif
             return .changed
         }
     }
 
+    private func acceptMove(_ move: MoveQuestion, change: Int) async -> HomeChange {
+        guard change == homeChanges, !Task.isCancelled, move.original.address == baseURL,
+              move.original == SettingsServerAddress.selection() else { return .dropped }
+        let home = move.destination
+        do {
+            let reply = try await HomeLocation.ask(home, session: HomeLocation.probeSession(session))
+            guard case .active(let proof) = reply, proof.id == move.announcement.server_id,
+                  proof.number > move.announcement.move_number else { return .kept(.unreachable) }
+            guard change == homeChanges, !Task.isCancelled,
+                  move.original == SettingsServerAddress.selection() else { return .dropped }
+            try SettingsServerAddress.select(SavedHome(address: home, location: proof), originalAddress: baseURL)
+            configure(baseURL: home)
+            return .changed
+        } catch { return .kept(.unreachable) }
+    }
+
     private func configure(baseURL: URL) {
-#if canImport(UIKit)
-        chatPreviews.reset()
-#endif
-        // Work above and here still belongs to the old home, and stops.
+        let sameHome = LocalStore.server(self.baseURL) == LocalStore.server(baseURL)
+        moveQuestion = nil
+        closeStreams()
+        endPulls(through: .max)
+        let previous = live
+        Task { await previous.retire() }
+        // Readers bind to the address. The display and edits belong to the home.
         runGeneration += 1
         displayGeneration += 1
         displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]; lastDisplaySave = .distantPast
         // The address becomes the new home here, in memory and on disk together. Everything
         // below belongs to the new home.
         self.baseURL = baseURL
-        SettingsServerAddress.save(baseURL)
-#if os(iOS)
-        SharedServerAddress.publish(baseURL)
-#endif
         serverConnection.configure(server: baseURL)
         homeCompatibility = HomeCompatibility()
         live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, homeCompatibility: homeCompatibility), transport: liveTransport)
+        resources.configure(api: client)
+        viewState = .opening
+        guard !sameHome else { return }
+#if canImport(UIKit)
+        chatPreviews.reset()
+#endif
         sidebarCards = SidebarCards()
         updateActions.reset()
         workerTypes.close()
-        resources.configure(api: client)
         managers = []; tickets = []; workspaceLoaded = false; workspaceHidden = [:]; workspaceSettled = []; workspaceView = nil; chiefSignal = nil; counts = nil; workingTickets = nil; lastWorkingCrews = nil; view = nil
         presentation = nil; recordStamps = [:]; viewFreshAt = nil
         errors = [:]
@@ -313,7 +414,7 @@ import SwiftUI
     private var lastDisplaySave = Date.distantPast
     private var displayGeneration = 0
     private var displayCheckpointSequence = 0
-    private func savedViewID(_ name: String) -> String { baseURL.absoluteString + "/api/navigation/view/snapshot#" + name }
+    private func savedViewID(_ name: String) -> String { SettingsServerAddress.storage(baseURL).absoluteString + "/api/navigation/view/snapshot#" + name }
 
     private func restore() {
         let server = LocalStore.server(baseURL)

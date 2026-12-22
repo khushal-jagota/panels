@@ -241,17 +241,34 @@ enum ConnectionTestHooks {
     /// each try: an answer to the saved work itself must not start more of it.
     @ObservationIgnored var serverAnswered: (() -> Void)?
 
+    // The socket and ordinary requests can see the same announcement together.
+    @ObservationIgnored var followMove: ((HomeLocation.Reply) async -> Void)?
+    @ObservationIgnored private var moveCheck: Task<Void, Never>?
+
+    func moved(from saved: SavedHome, reply: HomeLocation.Reply) async {
+        guard LocalStore.origin(saved.address) == server, SettingsServerAddress.selection() == saved else { return }
+        if let moveCheck { await moveCheck.value; return }
+        guard let followMove else { return }
+        let check = Task {
+            guard !Task.isCancelled, SettingsServerAddress.selection() == saved else { return }
+            await followMove(reply)
+        }
+        moveCheck = check
+        await check.value
+        if LocalStore.origin(saved.address) == server { moveCheck = nil }
+    }
+
     /// Returns when the live socket can open: the only wait between two tries. Nil: this phone
     /// left that server, or the caller stopped.
     func nextTry(server: URL) async -> Attempt? {
-        guard LocalStore.server(server) == self.server else { return nil }
+        guard LocalStore.origin(server) == self.server else { return nil }
         if let nextTryAt {
             let delay = max(0, nextTryAt - now())
             let wait = Task { _ = try? await Task.sleep(for: .seconds(delay)) }
             tryWait = wait
             await withTaskCancellationHandler { await wait.value } onCancel: { wait.cancel() }
         }
-        guard !Task.isCancelled, LocalStore.server(server) == self.server else { return nil }
+        guard !Task.isCancelled, LocalStore.origin(server) == self.server else { return nil }
         nextTryAt = nil
         tries += 1
         if state == .connected { state = .connecting }
@@ -350,7 +367,7 @@ enum ConnectionTestHooks {
 
     init(server: URL, now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          tunnelUp: @escaping () -> Bool = { ConnectionTestHooks.tunnelUp ?? TailscaleTunnel.isUp() }) {
-        self.server = LocalStore.server(server)
+        self.server = LocalStore.origin(server)
         self.tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active
         self.now = now
         self.tunnelUp = tunnelUp
@@ -389,13 +406,14 @@ enum ConnectionTestHooks {
     }
     /// A new home starts with no outage and no banner, so it never reads as "back".
     func configure(server: URL) {
-        pause(); self.server = LocalStore.server(server); evidence = ServerConnectionEvidence()
+        moveCheck?.cancel(); moveCheck = nil
+        pause(); self.server = LocalStore.origin(server); evidence = ServerConnectionEvidence()
         startTriesAgain(.connecting)
         tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active; tellWhenBack = false
         bannerTask?.cancel(); bannerTask = nil; pending = nil; noteUntil = nil; banner = nil
     }
     func attempt(server: URL) -> Attempt? {
-        guard foreground, LocalStore.server(server) == self.server else { return nil }
+        guard foreground, LocalStore.origin(server) == self.server else { return nil }
         return Attempt(generation: generation, contact: contact, started: now())
     }
     /// Whether this server answered another request or live signal since `attempt` began.
@@ -407,7 +425,7 @@ enum ConnectionTestHooks {
         guard let attempt, foreground, attempt.generation == generation else { return }
         if let response {
             guard let http = response as? HTTPURLResponse, !http.homeDidNotAnswer,
-                  let url = response.url, LocalStore.server(url) == server else { return }
+                  let url = response.url, LocalStore.origin(url) == server else { return }
         }
         contact += 1
         deadlineTask?.cancel(); deadlineTask = nil

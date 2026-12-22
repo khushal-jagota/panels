@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 struct SettingsWorkers: Decodable, Sendable {
     let workers: [SettingsWorker]
@@ -134,7 +135,50 @@ extension APIClient {
 enum SettingsServerAddress {
     private static let key = "panels.baseURL"
 
-    static func saved(in defaults: UserDefaults = .standard) -> URL? {
+    /// A home keeps its first storage address. Its current network address can change.
+    private struct Book: Codable, Sendable {
+        struct Binding: Codable, Sendable {
+            let storage: URL
+            let proof: HomeLocation
+        }
+        var selected: SavedHome
+        var homes: [String: Binding] = [:]
+        var origins: [String: String] = [:]
+    }
+
+    // Draft edits and view updates ask for a storage key. Read the selection each time,
+    // but decode it only when the saved bytes change, including after a background reply.
+    private static let decoded = OSAllocatedUnfairLock(initialState: Optional<(Data, Book)>.none)
+
+    private static func book(in defaults: UserDefaults) -> Book? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return decoded.withLock { cached in
+            if let cached, cached.0 == data { return cached.1 }
+            guard let book = try? JSONDecoder().decode(Book.self, from: data) else { return nil }
+            cached = (data, book)
+            return book
+        }
+    }
+
+    /// A copied push registration belongs to the home at its latest verified address.
+    static func latest(_ address: URL, in defaults: UserDefaults = .standard) -> URL {
+        guard let book = book(in: defaults), let id = book.origins[LocalStore.origin(address)] else { return address }
+        return book.homes[id]?.proof.address ?? address
+    }
+
+    static func storage(_ url: URL, in defaults: UserDefaults = .standard) -> URL {
+        guard let book = book(in: defaults), let id = book.origins[LocalStore.origin(url)] else { return url }
+        return book.homes[id]?.storage ?? url
+    }
+
+    static func saved(in defaults: UserDefaults = .standard) -> URL? { selection(in: defaults)?.address }
+
+    static func selection(in defaults: UserDefaults = .standard) -> SavedHome? {
+        if let book = book(in: defaults) { return book.selected }
+        return legacyAddress(in: defaults).map { SavedHome(address: $0, revision: nil) }
+    }
+
+    private static func legacyAddress(in defaults: UserDefaults) -> URL? {
         guard let address = defaults.string(forKey: key) else { return nil }
 #if DEBUG
         return validated(address) ?? fixtureOrigin(address)
@@ -144,7 +188,72 @@ enum SettingsServerAddress {
     }
 
     static func save(_ url: URL, in defaults: UserDefaults = .standard) {
+        guard saved(in: defaults) != url else { return }
         defaults.set(url.absoluteString, forKey: key)
+    }
+
+    @MainActor static func select(_ home: SavedHome, newDeviceID: String? = nil, originalAddress: URL? = nil, in defaults: UserDefaults = .standard) throws {
+        var next = book(in: defaults) ?? Book(selected: home)
+        if let proof = home.location {
+            let prior = next.homes[proof.id]
+            guard proof.address == home.address, proof.number >= (prior?.proof.number ?? 0) else {
+                throw URLError(.badServerResponse)
+            }
+            let first = originalAddress ?? home.address
+            let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(first) }
+            let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : first)
+            if let originalAddress { next.origins[LocalStore.origin(originalAddress)] = proof.id }
+            next.origins[LocalStore.origin(home.address)] = proof.id
+            next.homes[proof.id] = .init(storage: storage, proof: proof)
+        } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
+            throw URLError(.badServerResponse)
+        }
+        next.selected = home
+        let data = try JSONEncoder().encode(next)
+#if os(iOS)
+        if defaults === UserDefaults.standard { try SharedServerAddress.publish(home) }
+#endif
+        if let newDeviceID {
+            do { try NativeClientIdentity.adopt(newDeviceID) }
+            catch {
+#if os(iOS)
+                if let old = selection(in: defaults) { try SharedServerAddress.publish(old) }
+                else { try SharedServerAddress.forget() }
+#endif
+                throw error
+            }
+        }
+        if home.location?.needsUpdate == true { NativeBuildGate.requireUpdate(home.address) }
+        defaults.set(data, forKey: key)
+    }
+
+    /// A late check cannot bring back a home that the person left, even after A → B → A.
+    @MainActor static func confirm(_ proof: HomeLocation, replacing saved: SavedHome,
+                                   in defaults: UserDefaults = .standard) throws {
+        try Task.checkCancellation()
+        guard saved.location == nil ? saved.address == proof.address : saved.accepts(proof) else {
+            throw URLError(.cannotConnectToHost)
+        }
+        let current = selection(in: defaults)
+        if current != saved {
+            // Parallel reads can all have started before the first one learned the identity.
+            guard saved.address == proof.address, let known = current?.location,
+                  known.address == proof.address, known.id == proof.id, known.number >= proof.number else {
+                throw CancellationError()
+            }
+            return
+        }
+        if saved.location != proof {
+            try select(SavedHome(address: proof.address, location: proof), in: defaults)
+        }
+    }
+
+    @MainActor static func resolve(_ saved: SavedHome, session: URLSession = HomeLocation.anonymous) async throws -> URL {
+        guard let location = saved.location else { return saved.address }
+        if location.needsUpdate { return saved.address }
+        let proof = try await location.resolve(session: session)
+        try confirm(proof, replacing: saved)
+        return proof.address
     }
 
     /// After Remove: the app opens at first launch.
@@ -157,8 +266,8 @@ enum SettingsServerAddress {
     static func typed(_ text: String, in defaults: UserDefaults = .standard) -> URL? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = validated(text.contains("://") ? text : "https://" + text) else { return nil }
-        let server = LocalStore.server(url)
-        if let saved = saved(in: defaults), LocalStore.server(saved) == server { return saved }
+        let server = LocalStore.origin(url)
+        if let saved = saved(in: defaults), LocalStore.origin(saved) == server { return saved }
         return URL(string: server)
     }
 

@@ -276,9 +276,10 @@ import os
         if let active = drainWakes[server] {
             active.yield(.changed)
             for await _ in finished { break }
-        } else {
-            await drain(api: api)
+            guard !Task.isCancelled else { return }
         }
+        // A drain of the home's old address ends without this reply.
+        await drain(api: api)
     }
 
     private func checkReply(_ row: OutgoingStore.Summary, api: APIClient, server: String) async {
@@ -289,7 +290,7 @@ import os
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                 guard backgroundReplies[server]?[row.id] != nil else { return }
             }
-            guard !Task.isCancelled,
+            guard !Task.isCancelled, SettingsServerAddress.latest(api.baseURL) == api.baseURL,
                   !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate,
                   let pending = try? store.outgoing.pendingReplyResults(server: server).first(where: { $0.id == row.id }),
                   (pending.expiresAt ?? .distantPast) > now() else { return }
@@ -418,7 +419,9 @@ import os
     /// A task owns one lane until its request settles. Other lanes can use the second slot.
     func drain(api: APIClient, wakeForeground: Bool = true) async {
         let server = LocalStore.server(api.baseURL)
+        // An open sheet can still hold the old client. Wake this home's current sender first.
         if wakeForeground { foregroundWakes[server]?.continuation.yield(()) }
+        guard SettingsServerAddress.latest(api.baseURL) == api.baseURL else { return }
         guard !draining.contains(server) else { drainWakes[server]?.yield(.changed); return }
         draining.insert(server)
         let (wakes, continuation) = AsyncStream<DrainWake>.makeStream()
@@ -426,6 +429,10 @@ import os
         defer {
             continuation.finish(); drainWakes[server] = nil; draining.remove(server)
             backgroundReplies[server]?.values.forEach { $0.yield(()) }
+            // The new foreground task can start while the old request still owns this lane.
+            if SettingsServerAddress.latest(api.baseURL) != api.baseURL {
+                foregroundWakes[server]?.continuation.yield(())
+            }
         }
         do {
             let files = try await store.writeOutgoing(server: server) { try $0.expire(server: server) }
@@ -439,6 +446,10 @@ import os
         await withTaskGroup(of: Void.self) { group in
             var wake = wakes.makeAsyncIterator()
             while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate {
+                if SettingsServerAddress.latest(api.baseURL) != api.baseURL {
+                    await group.waitForAll()
+                    break
+                }
                 let rows = drainRows(server)
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }
@@ -492,9 +503,11 @@ import os
         // 507 comes only from an upload: the home has no space for the file.
         !error.isUpdateRequired && ((400..<500).contains(error.status) || error.status == 507) && ![408, 429].contains(error.status)
     }
-    /// A network fault, or an answer that Tailscale gave in place of a home that restarts.
+    /// A network fault, a write that the home did not admit, or an answer that Tailscale gave
+    /// in place of a home that restarts.
     private static func didNotReachHome(_ error: Error) -> Bool {
-        (error as? APIError)?.homeDidNotAnswer == true || ServerReadFailure.isPassing(error)
+        if let error = error as? APIError, error.beforeSend || error.homeDidNotAnswer { return true }
+        return ServerReadFailure.isPassing(error)
     }
     private static func classify(_ error: Error) -> Failure {
         if let error = error as? APIError {

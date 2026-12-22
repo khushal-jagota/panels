@@ -31,7 +31,13 @@ enum ConnectionWindowLevel {
         let host = HomeCheck.name(home)
         var message = current.map { "This iPhone will use the Regular Staff at \(host) instead of \(HomeCheck.name($0))." }
             ?? "This iPhone will use the Regular Staff at \(host)."
-        if let current, let waiting = waiting(for: current) { message += "\n\n" + waiting }
+        if let current, let waiting = waiting(for: current) {
+            // A scanned link has no proof of its own. Only a previously verified address can match here.
+            let known = SettingsServerAddress.selection()
+            if known?.location == nil || known?.address != current || SettingsServerAddress.latest(home) != current {
+                message += "\n\n" + waiting
+            }
+        }
         let alert = QuestionAlert(title: "Connect to \(host)?", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Connect", style: .default) { _ in connect() })
@@ -51,9 +57,9 @@ enum ConnectionWindowLevel {
 
     /// Changes the home after Connect. The person sees the wait when it is long, and why the
     /// home did not change.
-    static func change(_ store: AppStore, to home: URL) async {
+    static func change(_ store: AppStore, to home: URL, move: AppStore.MoveQuestion? = nil) async {
         let current = store.baseURL
-        let change = Task { await store.changeHome(to: home) }
+        let change = Task { await store.changeHome(to: home, move: move) }
         let wait = QuestionAlert(title: "Connecting to \(HomeCheck.name(home))", message: nil, preferredStyle: .alert)
         wait.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in change.cancel() })
         let slow = Task {
