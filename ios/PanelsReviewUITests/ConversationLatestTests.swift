@@ -39,7 +39,7 @@ final class ConversationLatestTests: XCTestCase {
         latest.tap()
         XCTAssertTrue(step.waitForExistence(timeout: 3))
         try await Task.sleep(for: .seconds(1))
-        if !baseline { XCTAssertEqual(step.value as? String, "Expanded", "The opened step closed when it left the screen") }
+        if !baseline { XCTAssertTrue(output.exists, "The opened step closed when it left the screen") }
         try await proof(base, "stop")
         step.tap()
         try await proof(base, "reset")
