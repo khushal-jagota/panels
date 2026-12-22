@@ -25,6 +25,9 @@ import type {
   WorkersResponse
 } from "./types";
 
+const PROPOSAL_MESSAGE_POLL_MS = 5_000;
+type ProposalMessages = { messages: import("../../../server/proposal_editor/contracts").ProposalMessage[] };
+
 type ChiefConversationReference = {
   conversation_id: string | null;
 };
@@ -199,6 +202,20 @@ export const queries = {
    * and saves 91%. Check which it is before switching a screen over. */
   workerTypeRecord: (workerType: string) =>
     jsonQuery<import("./types").WorkerTypeRecord>(["worker-type-record", workerType], `/api/worker-types/${encodeURIComponent(workerType)}`),
+  // The end of a turn of The Boss is an event of a conversation, and it announces no change. So a
+  // message that still waits is asked about again.
+  proposalMessages: (workerType: string) => ({
+    ...jsonQuery<ProposalMessages>(["proposal-messages", workerType], `/api/worker-types/${encodeURIComponent(workerType)}/proposal-messages`),
+    refetchInterval: (state: {state: {data?: {body: ProposalMessages}}}) =>
+      state.state.data?.body.messages.some((message) => message.state === "waiting") ? PROPOSAL_MESSAGE_POLL_MS : false
+  }),
+  // The example stays the same while the person edits, so that the words of the card do not change under them.
+  proposalExample: (workerType: string, stage: string) => queryOptions({
+    queryKey: ["proposal-example", workerType, stage],
+    queryFn: ({ signal }) => fetchJson<import("../../../server/proposal_editor/contracts").StageExample>(
+      `/api/worker-types/${encodeURIComponent(workerType)}/stages/${encodeURIComponent(stage)}/example`, { signal }),
+    staleTime: Infinity, meta: { followsChangeStream: false }
+  }),
   workerTypeManifest: (workerType: string) =>
     versionedJsonQuery<WorkerTypesResponse>(
       ["worker-types", "one", workerType],
