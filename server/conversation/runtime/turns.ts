@@ -8,7 +8,6 @@ import { randomUUID } from 'node:crypto';
 import type { RunningTurn, StoredConversationEvent } from '../record/contracts.ts';
 import { interpret_backend_event } from '../logic/backend_events.ts';
 import { TurnEnded } from '../backends/contracts.ts';
-import { TurnEndedEventPayload } from '../events.ts';
 import { field_mutation } from './save_attempt.ts';
 import { doubt_unproven_steers } from './interrupted_steers.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
@@ -54,9 +53,6 @@ export async function revoke_turn_requests(
   running.callbacks_revoked = true;
 }
 
-export interface TurnEndingOptions {
-  readonly saved_session_missing?: boolean;
-}
 export async function end_turn(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -64,7 +60,6 @@ export async function end_turn(
   ending: import('../events.ts').ConversationTurnEnding,
   error: string | null,
   cancel_fact: LifecycleFact | null = null,
-  { saved_session_missing = false }: TurnEndingOptions = {},
 ): Promise<StoredConversationEvent | null> {
   if (running.ended) return null;
   cancel_no_turn_fallback(state);
@@ -85,17 +80,10 @@ export async function end_turn(
     running,
     host.options.store.open_requests(state.record.conversation_id),
   );
-  const payloads = saved_session_missing
-    ? interpreted.payloads.map((payload) =>
-        payload instanceof TurnEndedEventPayload
-          ? new TurnEndedEventPayload({ ...payload, saved_session_missing })
-          : payload,
-      )
-    : interpreted.payloads;
   const written = await host.persist(
     state,
     () =>
-      host.options.store.append_turn_ending(state.record.conversation_id, payloads, {
+      host.options.store.append_turn_ending(state.record.conversation_id, interpreted.payloads, {
         lifecycle: [
           // Only a turn with a recorded start can fail or be interrupted. The event still tells why.
           start_never_recorded

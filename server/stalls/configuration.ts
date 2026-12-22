@@ -16,7 +16,6 @@ export const MACHINE_CANCEL_RETIREMENT_LIMIT_SECONDS = 180;
 export const VPS_REPLACEMENT_RETIRING_LIMIT_SECONDS = 180;
 export const MACHINE_PRESENT_GAP_SECONDS = 60;
 export const MACHINE_PRESENT_STRETCH_MIN_SECONDS = 60;
-export const WATCHDOG_INTERVAL_SECONDS = 30;
 export const CHECKER_HEARTBEAT_STALE_SECONDS = 90;
 export function stall_limit_seconds(kind: TrackedWaitKind): number {
   return {

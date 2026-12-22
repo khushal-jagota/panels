@@ -7,7 +7,9 @@ import { read_chief_settings, update_chief_recap } from '../worker_settings/serv
 import { ChiefResources } from '../worker_settings/resource_versions.ts';
 import { manager_workspace_document } from '../managers/views.ts';
 import { workspace_ticket } from '../tickets/workspace/views.ts';
-import { validate_recap } from '../tickets/logic/recap.ts';
+import { recap_preview, validate_recap } from '../tickets/logic/recap.ts';
+import { VIEW_CONFIG } from '../navigation/views/configuration.ts';
+import { projectRecap } from '../navigation/views/logic.ts';
 import { update_manager } from '../managers/data.ts';
 import { request_recap, RECAP_REQUEST_MESSAGE } from '../message_delivery/recap_request.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -76,6 +78,15 @@ test('recap age survives unrelated edits and same-second stage decisions until i
     recap: '',
     recap_updated_at: null,
   });
+  // A recap saved before the 80-character limit is cut, so live data stays small.
+  const long = 'Legacy recap detail. '.repeat(200);
+  const cut = projectRecap({
+    recap: long,
+    recap_preview: recap_preview(long),
+  });
+  expect(Buffer.byteLength(long)).toBeGreaterThan(VIEW_CONFIG.inline_recap_bytes);
+  expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(VIEW_CONFIG.inline_recap_bytes);
+  expect(cut).toBe(recap_preview(long));
 });
 
 test('recap admission precedes clearing and sends the requester through the ordinary door', async () => {

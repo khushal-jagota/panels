@@ -2,7 +2,7 @@ import { supervised_installer } from '../../environments/updates/installation_co
 /** Native-only fixture payloads use real sealed archives and the retained installer. */
 import assert from 'node:assert/strict';
 import { chmod, lstat, readFile, rename, writeFile } from 'node:fs/promises';
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -15,11 +15,9 @@ import { run_release_command } from '../../environments/release/process.ts';
 import { admit_runtime } from '../../environments/release/admission.ts';
 import { release_path } from '../../environments/updates/installer/selection.ts';
 import { create_darwin_home_io } from '../../environments/updates/darwin/service.ts';
-import { read_home_job } from '../../environments/updates/darwin/jobs.ts';
-import {
-  authenticate_loaded_job,
-  launchd_field,
-} from '../../environments/updates/darwin/logic/launchd.ts';
+import { read_home_job, write_home_job } from '../../environments/updates/darwin/jobs.ts';
+import { home_job_file } from '../service_definition.ts';
+import { authenticate_loaded_job } from '../../environments/updates/darwin/logic/launchd.ts';
 import { healthy } from '../../environments/updates/installer/health.ts';
 import { DarwinProcessInspector } from '../../previews/darwin.ts';
 import type { DarwinWorkerProcesses } from '../../platform_runtime/darwin/worker_processes.ts';
@@ -258,6 +256,18 @@ export async function native_retained_updates(options: {
         old = await identity(),
         attempt = 'native-' + name;
       const request_dir = join(root, 'data', 'update-installer-' + attempt);
+      const home_job = home_job_file(root, label);
+      if (name === 'rollback') {
+        const installed = await read_home_job(home_job, io, execution());
+        assert.equal(installed.KeepAlive, true, 'The first update did not correct the home job');
+        await write_home_job(
+          home_job,
+          { ...installed, KeepAlive: { SuccessfulExit: false } },
+          io,
+          readFileSync(home_job),
+        );
+      }
+      const old_job = readFileSync(home_job);
       const retained = release_path(
         root,
         name === 'success' ? builds.a.manifest.app_sha : builds.b.manifest.app_sha,
@@ -382,26 +392,8 @@ export async function native_retained_updates(options: {
       record.update_observation = 'candidate process';
       if (name === 'rollback') {
         trial_birth = (await identity()).app;
-        const target = `${domain}/${label}`,
-          path = join(root, 'agents', label + '.plist');
-        const job = await read_home_job(path, io, execution());
-        assert.deepEqual(job.KeepAlive, { SuccessfulExit: false });
-        await control(['kill', 'SIGTERM', target]);
-        // launchd keeps this idle job registered. Only the installer can remove it.
-        await wait(async () => {
-          const observed = await control(['print', target]);
-          const pid = authenticate_loaded_job(
-            observed.stdout,
-            path,
-            job,
-            ['PLAN_DB_PATH', 'PLAN_CONFIG_PATH'],
-            realpathSync,
-          );
-          return pid === null && launchd_field(observed.stdout, 'last exit code') === '0'
-            ? true
-            : undefined;
-        });
-        record.failed_candidate_job = 'registered without a PID after clean supervisor exit';
+        // The failed candidate runs under its own corrected job file.
+        assert.equal((await read_home_job(home_job, io, execution())).KeepAlive, true);
       }
       record.update_observation = 'terminal attempt';
       const state = await wait(async () => {
@@ -410,6 +402,7 @@ export async function native_retained_updates(options: {
       }, 90);
       record.update_observation = 'restoration assertions';
       assert.equal(state.state, name === 'success' ? 'done' : 'failed');
+      assert.equal(readFileSync(home_job).equals(old_job), name === 'rollback');
       // The installer persists the outcome before releasing the write barrier.
       await wait(async () =>
         lstatSync(join(root, 'data/update-barrier.json'), { throwIfNoEntry: false })

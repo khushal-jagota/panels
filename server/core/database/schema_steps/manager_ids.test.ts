@@ -137,12 +137,10 @@ it('rekeys canonical Manager references and preserves conversation custody and r
       expect(
         JSON.parse(String(scalar('SELECT payload FROM conversation_events WHERE sequence=1'))),
       ).toEqual({ sender: { kind: 'manager', id: next }, text: authored });
-      expect(
-        JSON.parse(String(scalar('SELECT record_json FROM agent_message_acceptances'))),
-      ).toEqual({
-        source: { kind: 'manager', id: next },
-        recipient: { kind: 'manager', id: next },
-        envelope: { target: sender, text: authored },
+      expect(row('SELECT message_id,sender_id,recipient_id FROM messages')).toEqual({
+        message_id: 'submission',
+        sender_id: next,
+        recipient_id: next,
       });
       const stored = String(scalar('SELECT page FROM managers'));
       expect(stored).toContain('[file](/files/managers/m_existing/one.md)');

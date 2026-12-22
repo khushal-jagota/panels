@@ -21,6 +21,12 @@ if (location.protocol === "panels:" && location.host === "setup") {
     if (event.source !== parent || event.origin !== "panels://app") return;
     void import("./lib/desktopPreview").then(({ hostDesktopPreview }) => hostDesktopPreview(event));
   });
+} else if (window.panelsCardPicture) {
+  const props = window.panelsCardPicture;
+  // Only the command that draws a card sets this, before the page loads (server/tickets/card_cli/draw.ts).
+  void import("./components/proposalCard/CardPicture.svelte").then(({ default: CardPicture }) => {
+    mount(CardPicture, { target: document.getElementById("app")!, props });
+  });
 } else {
   void import("./startApp");
 }

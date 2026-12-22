@@ -49,6 +49,7 @@ export type PromptDeliveryRefusalReason =
   | "no_such_conversation"
   | "model_resolution_failed"
   | "backend_rejected_prompt"
+  | "stopped_before_delivery"
   | "backend_did_not_start"
   | "session_did_not_load"
   | "write_to_backend_failed"
@@ -207,7 +208,6 @@ export type HeldPrompt = StoredMessageContent & {
   sender?: Principal | null;
   recipient?: Principal | null;
   queue_reason: PromptQueueReason;
-  delivery_uncertain?: boolean;
 };
 
 /** A message home accepted that this conversation has not placed yet. It has no queue
@@ -583,6 +583,8 @@ export type OwnerSendBody = {
   /** A resend of a refused message: that row's sequence, so the refused bubble folds away
    *  once this prompt is recorded. */
   reconciles_sequence?: number;
+  /** The stage whose proposal the person was editing. */
+  proposal_stage?: import("../../../../server/proposal_editor/contracts").ProposalStage;
 } & SenderMintedPromptFields;
 
 /** What a conversation started for an owner right now would run on.
@@ -675,14 +677,14 @@ export async function mutateCredentialRequest(
   catch { throw new CredentialRequestWireError('The result could not be read. Check the conversation before another attempt.', false); }
 }
 
-async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
   if (init?.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
     init = { ...init, headers: await mutationHeaders(init.headers) };
   }
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(`${CONVERSATION_BASE}${path}`, init, limitMs);
+    response = await clientFetch(path.startsWith("/api/") ? path : `${CONVERSATION_BASE}${path}`, init, limitMs);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw new ConversationWireError(error.message, 0);
@@ -880,15 +882,6 @@ export function promoteHeldPrompt(
   );
 }
 
-export async function readScopedBackends(
-  selection: BackendScopeRequest, refresh = false
-): Promise<BackendSnapshot[]> {
-  const answer = await request<{backends: BackendSnapshot[]}>(
-    `/backends${refresh ? "?refresh=true" : ""}`, postJson({ ticket_id: selection.ticket_id }), BACKEND_READ_LIMIT_MS
-  );
-  return answer.backends;
-}
-
 export function backendMachinePath(path: string, machineId?: string): string {
   return machineId === undefined ? path : `${path}${path.includes("?") ? "&" : "?"}machine_id=${encodeURIComponent(machineId)}`;
 }
@@ -997,17 +990,6 @@ export function signOutBackend(backendKey: ConversationBackendKey, machineId?: s
   return request<{ sign_in: null }>(
     backendMachinePath(`/backends/${encodeURIComponent(backendKey)}/sign-in`, machineId),
     { method: "DELETE" }, BACKEND_SIGN_IN_LIMIT_MS
-  );
-}
-
-export function setBackendModelEnabled(
-  backendKey: ConversationBackendKey,
-  modelId: string,
-  enabled: boolean
-): Promise<BackendModelEnablementResult> {
-  return request<BackendModelEnablementResult>(
-    `/backends/${encodeURIComponent(backendKey)}/models/${encodeURIComponent(modelId)}/enablement`,
-    { ...postJson({ enabled }), method: "PUT" }
   );
 }
 

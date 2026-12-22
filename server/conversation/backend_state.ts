@@ -385,7 +385,7 @@ export function usage_covers_backend(
   const card = decode_machine_snapshot(row.snapshot_json);
   return card.installed && card.identity?.status !== 'unauthenticated';
 }
-function stored_catalog(
+export function stored_catalog(
   sql: ReadSql,
   machine: string,
   backend_key: BackendInstanceId,

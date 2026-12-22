@@ -2,19 +2,22 @@ import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
-import { TICKET_PROJECT_ID } from './data/project.ts';
 import { TICKET_NEEDS } from './contracts.ts';
 import type {
   LegacyTicketListFilters,
   Ticket,
   TicketListFilters,
+  TicketFieldApproval,
   TicketNeed,
 } from './contracts.ts';
-import { settled_ticket_group } from './logic/status_presentation.ts';
+import { approvalLabel, settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
-import { current_send_back } from './data/step_attempts.ts';
-import { filed_texts_for_agents } from './data/filed_texts.ts';
+import { current_decision } from './data/step_attempts.ts';
+import { filed_card, filed_texts_for_agents } from './data/filed_texts.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { stage_line } from './logic/rules/stage_changes.ts';
+import { stage_owner_label } from '../worker_types/guidance.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
@@ -23,9 +26,9 @@ export type Json = Record<string, unknown>;
 
 export function broken_ticket(sql: ReadSql, id: string): Json | null {
   const row = sql.get<Record<string, unknown>>(
-    `SELECT t.*, ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title
+    `SELECT t.*, p.name AS project_name, m.title AS manager_title
      FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
-     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
+     LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?`,
     [id],
   );
   if (!row?.integrity_error_reason) return null;
@@ -60,7 +63,7 @@ export function broken_ticket(sql: ReadSql, id: string): Json | null {
     manager_id: row.manager_id,
     manager_kind: row.manager_kind,
     manager_title: row.manager_title,
-    project_id: row.effective_project_id,
+    project_id: row.project_id,
     project: row.project_name,
     is_backlogged: Boolean(row.is_backlogged),
     created_at: row.created_at,
@@ -73,6 +76,11 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
       .filter((r) => r.active)
       .map((r) => ({ ticket_id: r.ticket_id, title: r.title, stage: r.stage, href: r.href })),
   };
+}
+function approval_label(approval: TicketFieldApproval): string {
+  return approval.principal?.kind === 'manager'
+    ? approval.display_label
+    : approvalLabel(approval, false);
 }
 export function ticket_json(ticket: Ticket, _now = 0): Json {
   const workflow = workflow_manifest(
@@ -118,7 +126,12 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
       : {}),
     conversation_id: ticket.conversation_id,
     field_values: { ...ticket.field_values },
-    field_approvals: ticket.field_approvals,
+    field_approvals: Object.fromEntries(
+      Object.entries(ticket.field_approvals).map(([field, approval]) => [
+        field,
+        { ...approval, display_label: approval_label(approval) },
+      ]),
+    ),
     pending_proposal:
       ticket.pending_proposal === null
         ? null
@@ -127,31 +140,104 @@ export function ticket_json(ticket: Ticket, _now = 0): Json {
     updated_at: ticket.updated_at,
   };
 }
+function reviewer_name(p: Principal | null | undefined, ticket: Ticket): string {
+  if (!p) return 'None';
+  return p.kind === 'chief'
+    ? 'The Boss'
+    : p.kind === 'manager'
+      ? `Manager ${ticket.manager_title}`
+      : 'User';
+}
+/** What an edit did to the stages ahead, for the agent that made it. */
+export function stage_change_receipt(before: Ticket, after: Ticket): string {
+  const had = new Map(before.workflow.stages.map((s) => [s.id, s]));
+  const has = new Set(after.workflow.stages.map((s) => s.id));
+  const reviewer = (id: string) => reviewer_name(after.stage_reviewers[id], after);
+  let reviews_moved = false;
+  const lines = [
+    `Before: ${stage_line(before.workflow, before.stage)}`,
+    `After: ${stage_line(after.workflow, after.stage)}`,
+  ];
+  for (const s of after.workflow.stages) {
+    const old = had.get(s.id);
+    if (!old || !isDeepStrictEqual(old, s))
+      lines.push(
+        `${old ? 'Changed' : 'Added'}: ${s.label} (${s.id}). ${stage_owner_label(s.ownership_mode)}. Reviewer: ${reviewer(s.id)}.`,
+      );
+    else if (!isDeepStrictEqual(before.stage_reviewers[s.id], after.stage_reviewers[s.id])) {
+      reviews_moved = true;
+      lines.push(
+        `Reviewer of ${s.label}: ${reviewer(s.id)}. Before: ${reviewer_name(before.stage_reviewers[s.id], before)}.`,
+      );
+    }
+  }
+  for (const s of had.values()) if (!has.has(s.id)) lines.push(`Removed: ${s.label} (${s.id}).`);
+  lines.push(
+    // An agent that sees the ceiling move can think that a later review is lost.
+    `Reviewers now: ${after.workflow.stages
+      .filter((s) => s.id in after.stage_reviewers)
+      .map((s) => `${s.label} ${reviewer(s.id)}`)
+      .join(
+        ', ',
+      )}.${reviews_moved ? '' : ' All other reviews are as before.'} The ceiling is only the first stage with a Reviewer.`,
+  );
+  if (after.conversation_id)
+    lines.push(
+      'The Worker gets the change with the message that starts its next turn. If it waits for your answer, send it a message.',
+    );
+  return lines.join('\n');
+}
 export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number): Json {
   const stages = ticket.workflow.stages.filter((s) => Object.hasOwn(ticket.stage_reviewers, s.id));
   const parts: string[] = [];
   if (ticket.ceiling === 'done') parts.push('No further review.');
   for (const s of stages) {
     const p = ticket.stage_reviewers[s.id];
-    const label =
-      p?.kind === 'chief'
-        ? 'The Boss'
-        : p?.kind === 'manager'
-          ? `Manager ${ticket.manager_title}`
-          : 'User';
-    parts.push(p ? `Review at ${s.label}. Reviewer ${label}.` : `${s.label} · Reviewer None.`);
+    parts.push(
+      p
+        ? `Review at ${s.label}. Reviewer ${reviewer_name(p, ticket)}.`
+        : `${s.label} · Reviewer None.`,
+    );
     if (s.ownership_mode === 'user') parts.push(`${s.label} is a Paired stage.`);
   }
+  if (ticket.manager_kind === 'manager' && ticket.project_id === null)
+    parts.push('This Ticket has no project, so its Worker gets no code.');
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
+}
+/** Who decided last, and the note. Panels decides alone below the ceiling, which leaves no note. */
+function last_decision(sql: ReadSql, ticket: Ticket): Json | null {
+  const decision = current_decision(sql, ticket);
+  if (decision !== null) return { ...decision };
+  const { stages } = ticket.workflow;
+  const before = stages[stages.findIndex((stage) => stage.id === ticket.stage) - 1];
+  const field = before?.gating_field ?? null;
+  const approval = field === null ? undefined : ticket.field_approvals[field];
+  if (field === null || approval === undefined || approval.method === 'unknown') return null;
+  return {
+    decision: approval.method === 'auto_accept' ? 'accepted_automatically' : 'approve',
+    field,
+    field_label: ticket.workflow.fields.find(({ id }) => id === field)?.label ?? field,
+    proposal_id: null,
+    actor: approval.principal,
+    actor_label: approval_label(approval),
+    message: null,
+    attachment_count: 0,
+    delivery: null,
+  };
 }
 export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
   const broken = broken_ticket(sql, id);
   if (broken) return broken;
   const ticket = data.read_ticket(sql, id),
-    summary = blocker_summary(sql, id);
+    summary = blocker_summary(sql, id),
+    detail = ticket_json(ticket, now),
+    pending = ticket.pending_proposal;
+  // The iPhone app draws the card. An agent reads the filed text.
+  const card = pending && reader.kind === 'owner' && filed_card(sql, ticket, pending.field)?.card;
   const result = {
-    ...ticket_json(ticket, now),
-    send_back: current_send_back(sql, ticket),
+    ...detail,
+    ...(card && { pending_proposal: { ...(detail.pending_proposal as Json), card } }),
+    decision: last_decision(sql, ticket),
     ...filed_texts_for_agents(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
@@ -178,7 +264,7 @@ export function list_tickets(
     params.push(stage);
   }
   if (project_id !== null) {
-    clauses.push(`${TICKET_PROJECT_ID}=?`);
+    clauses.push('t.project_id=?');
     params.push(project_id);
   }
   if (manager_id !== null) {

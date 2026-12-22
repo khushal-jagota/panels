@@ -7,7 +7,7 @@ import {ticketsCardWindow} from '../src/lib/ticketsCard';
 import {createScopedNavigationOwner,viewWindow,defaultViewRequest} from '../src/lib/navigation/views/owner';
 import type {CurrentViewSnapshot,ViewFrame,ViewRequest} from '../src/lib/navigation/contracts';
 import type {ViewTransport} from '../src/lib/navigation/views/transport';
-import {remainingReviewSummary,reviewFinalStatus} from '../src/lib/review/return';
+import {reviewFinalStatus} from '../src/lib/review/return';
 import {authority,continuity,conversation} from './support/navigation/fixtures';
 
 function snapshot(request:ViewRequest,revision='0',name='one'):CurrentViewSnapshot {
@@ -198,7 +198,7 @@ describe('bounded navigation owner',()=>{
       expect(first.managersById.has('settled')).toBe(false);
       expect(first.settledManagers[0]).not.toHaveProperty('recap');
       expect(first.settledManagers[0].updated_at).toBe(1);
-      const full={...lean,value:{...lean.value,recap:'Retained for selection',recap_preview:'Retained',project_id:'p',recap_reference:null}};
+      const full={...lean,value:{...lean.value,recap:'Retained for selection',recap_preview:'Retained',project_id:'p'}};
       const patch:ViewFrame={event:'patch',wire_version:3,projection_version:8,view_id:initial.view_id,
         scope_generation:initial.scope_generation,ordering_generation:initial.ordering_generation,authority:initial.authority,
         coverage:{...continuity,revision:'1'},previous_coverage:initial.coverage,content_version:'full',previous_content_version:initial.content_version,
@@ -306,11 +306,6 @@ describe('final review summary',()=>{
     expect(reviewFinalStatus({new:2,skipped:0})).toEqual(['2 new.','Ready to review.']);
     expect(reviewFinalStatus({new:0,skipped:0})).toEqual(['All clear.','Nothing to review.']);
     expect(reviewFinalStatus(null)).toEqual(['Unavailable.','Review can’t load right now.']);
-  });
-  it('removes completed cards from the correct cohort before the server refresh',()=>{
-    expect(remainingReviewSummary({new:2,skipped:2},1,2)).toEqual({new:1,skipped:0});
-    expect(remainingReviewSummary({new:1,skipped:0},1,0)).toEqual({new:0,skipped:0});
-    expect(remainingReviewSummary(null,1,0)).toBeNull();
   });
 });
 

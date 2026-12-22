@@ -34,11 +34,6 @@ export const MAC_HOME: RuntimeTarget = Object.freeze({
   architecture: 'arm64',
   role: 'home',
 });
-export const MAC_EXECUTOR: RuntimeTarget = Object.freeze({
-  system: 'darwin',
-  architecture: 'arm64',
-  role: 'executor',
-});
 export interface AppValidationOptions {
   expected_sha?: string;
   require_runtime?: boolean;

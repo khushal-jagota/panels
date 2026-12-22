@@ -23,6 +23,7 @@ import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { run_owner_send, type OwnerSendTarget } from '../message_delivery/owner_sends.ts';
 import * as data from './data/index.ts';
+import { keep_proposal_message } from '../proposal_editor/messages.ts';
 import { ticket_detail, ticket_json } from './views.ts';
 import { body_str, body_opt_str } from './routes.ts';
 import { ticket_start_values } from './resource_versions.ts';
@@ -243,7 +244,22 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
         identity.principal,
         target,
         parsed,
-        async (body, remember_destination, recording_receipt) => {
+        async (sent, recording_receipt) => {
+          const { proposal_stage: place, sender_message_id: message_id } = sent;
+          const body =
+            kind === 'chief' && place && message_id !== null
+              ? {
+                  ...sent,
+                  content: services.database.write((tx) =>
+                    keep_proposal_message(tx, {
+                      message_id,
+                      place,
+                      content: sent.content,
+                      now: services.clock.nowUnix(),
+                    }),
+                  ),
+                }
+              : sent;
           const created_conversation_id = conversation_start.new_conversation_id();
           const admission = attachment_send_admission(
             services.database,
@@ -261,14 +277,12 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
             services.clock,
             identity,
             target,
-            remember_destination(
-              admission !== null
-                ? (id) => admission.content(id)
-                : (id) =>
-                    conversation_message_content(files, id, body.content, {
-                      sender_message_id: body.sender_message_id,
-                    }),
-            ),
+            admission !== null
+              ? (id) => admission.content(id)
+              : (id) =>
+                  conversation_message_content(files, id, body.content, {
+                    sender_message_id: body.sender_message_id,
+                  }),
             body.mode,
             {
               admission,

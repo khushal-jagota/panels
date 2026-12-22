@@ -2,6 +2,7 @@
 import { assert_installer_path } from './installer/configuration.ts';
 import { AppValidationError } from '../release/contracts.ts';
 import { installer_unit_environment } from '../../core/config.ts';
+import { environment_lines, unit_command } from '../../installation/service_definition.ts';
 
 export function selected_installer_environment(
   environment: Readonly<NodeJS.ProcessEnv>,
@@ -12,11 +13,6 @@ export function selected_installer_environment(
   for (const path of selection.paths) assert_installer_path(path, environment);
   const selected = selection.environment;
   return selected;
-}
-function unit_value(value: string): string {
-  if (/[\x00-\x1f\x7f]/.test(value))
-    throw new Error('Installer unit value contains a control character');
-  return JSON.stringify(value.replaceAll('%', '%%'));
 }
 /** A registered job survives its home. Retry its retained command at most once if it exits abnormally. */
 export function supervised_installer(command: readonly string[]): string[] {
@@ -38,20 +34,15 @@ export function installer_unit(
     throw new Error('Invalid installer marker path');
   return [
     '[Unit]',
-    'Description=Panels home update',
+    'Description=Regular Staff home update',
     'ConditionPathExists=' + marker.replaceAll('%', '%%'),
     '[Service]',
     'Type=simple',
     'Restart=on-abnormal',
     'SuccessExitStatus=2',
     'UnsetEnvironment=NODE_OPTIONS NODE_PATH LD_PRELOAD LD_LIBRARY_PATH VITEST PYTEST_CURRENT_TEST',
-    ...Object.entries(selected_installer_environment(environment)).map(
-      ([key, value]) => 'Environment=' + unit_value(key + '=' + value),
-    ),
-    'ExecStart=' +
-      supervised_installer(command)
-        .map((value) => unit_value(value.replaceAll('$', () => '$$')))
-        .join(' '),
+    ...environment_lines(selected_installer_environment(environment) as Record<string, string>),
+    'ExecStart=' + unit_command(supervised_installer(command)),
     '[Install]',
     'WantedBy=default.target',
     '',

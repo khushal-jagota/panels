@@ -18,6 +18,7 @@ import { LIVE_HEARTBEAT_MS } from '../live_updates/contracts.ts';
 import { STREAM_RETRY_FRAME } from '../core/http/live_streams/configuration.ts';
 import { declared_client } from '../client_versions/identity.ts';
 import { client_removed } from '../client_versions/data.ts';
+import { read_server_location } from '../server_link/data.ts';
 import type { ClientKind } from '../client_versions/contracts.ts';
 /** The app that registers a token, so that Remove on the Devices list can delete it. */
 function client_device_id(request: FastifyRequest, kind: ClientKind): string | null {
@@ -73,21 +74,27 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     // The Mac app's reconnect is then refused as removed, and the app erases itself.
     const client = declared_client(request.headers['x-panels-client']);
     let ended = false;
-    const removed = (): boolean => {
+    // A server that moved ends it too. The reconnect then gets the new address.
+    const finished = (): boolean => {
       if (ended) return true;
-      if (!client || !services.database.read((sql) => client_removed(sql, client))) return false;
+      const over = services.database.read(
+        (sql) =>
+          read_server_location(sql)?.state === 'moved' ||
+          (client !== null && client_removed(sql, client)),
+      );
+      if (!over) return false;
       ended = true;
       stream.push(null);
       return true;
     };
     const stop_listening = desktop_notification_streams(services.database).listen(
       (notification) => {
-        if (!stream.destroyed && !removed())
+        if (!stream.destroyed && !finished())
           stream.push(`data: ${JSON.stringify(notification)}\n\n`);
       },
     );
     const timer = setInterval(() => {
-      if (!stream.destroyed && !removed()) stream.push(': keep-alive\n\n');
+      if (!stream.destroyed && !finished()) stream.push(': keep-alive\n\n');
     }, LIVE_HEARTBEAT_MS);
     timer.unref();
     desktop_streams.add(stream);

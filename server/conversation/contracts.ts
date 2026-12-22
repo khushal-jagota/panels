@@ -40,6 +40,8 @@ export const UserInputAction = { answer: 'answer', decline: 'decline' } as const
 export type UserInputAction = (typeof UserInputAction)[keyof typeof UserInputAction];
 export const PromptDeliveryMode = { queue: 'queue', send_now: 'send_now', steer: 'steer' } as const;
 export type PromptDeliveryMode = (typeof PromptDeliveryMode)[keyof typeof PromptDeliveryMode];
+/** What a send does if its sender names no choice. */
+export const DEFAULT_DELIVERY_MODE: PromptDeliveryMode = PromptDeliveryMode.steer;
 export const HeldPromptPromotionMode = { send_now: 'send_now', steer: 'steer' } as const;
 export type HeldPromptPromotionMode =
   (typeof HeldPromptPromotionMode)[keyof typeof HeldPromptPromotionMode];
@@ -72,6 +74,7 @@ export const PromptDeliveryRefusalReason = {
   message_cannot_be_steered: 'message_cannot_be_steered',
   backend_rejected_steer: 'backend_rejected_steer',
   backend_rejected_prompt: 'backend_rejected_prompt',
+  stopped_before_delivery: 'stopped_before_delivery',
 } as const;
 export type PromptDeliveryRefusalReason =
   (typeof PromptDeliveryRefusalReason)[keyof typeof PromptDeliveryRefusalReason];
@@ -244,7 +247,6 @@ export class HeldPrompt {
   readonly sender: Principal | null;
   readonly recipient: Principal | null;
   readonly queue_reason: PromptQueueReason;
-  readonly delivery_uncertain: boolean;
   constructor(values: {
     requested_mode?: PromptDeliveryMode;
     held_prompt_id: string;
@@ -255,9 +257,8 @@ export class HeldPrompt {
     sender?: Principal | null;
     recipient?: Principal | null;
     queue_reason?: PromptQueueReason;
-    delivery_uncertain?: boolean;
   }) {
-    this.requested_mode = values.requested_mode ?? PromptDeliveryMode.queue;
+    this.requested_mode = values.requested_mode ?? DEFAULT_DELIVERY_MODE;
     this.held_prompt_id = values.held_prompt_id;
     this.content = values.content;
     this.sender_label = values.sender_label;
@@ -267,8 +268,6 @@ export class HeldPrompt {
     this.recipient = values.recipient === undefined ? null : values.recipient;
     this.queue_reason =
       values.queue_reason === undefined ? PromptQueueReason.requested : values.queue_reason;
-    this.delivery_uncertain =
-      values.delivery_uncertain === undefined ? false : values.delivery_uncertain;
   }
 }
 
@@ -454,6 +453,8 @@ export interface ConversationSystem {
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
+  /** The agent's program is there, also between turns. A message to it starts nothing. */
+  agent_program_runs(conversation_id: string): Promise<boolean>;
   has_pending_permission_ask(conversation_id: string): Promise<boolean>;
   /** The Dangerous mode switch changed: answer, or give back, the permission asks that wait. */
   settle_permission_asks_for_dangerous_mode?(): Promise<void>;

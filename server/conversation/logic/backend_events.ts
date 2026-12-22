@@ -50,10 +50,12 @@ export interface InterpretedBackendEvent {
 const FAILURE_SUMMARY_MAXIMUM_CHARACTERS = 240;
 const SECRET_QUERY_VALUE =
   /([?&](?:[\p{L}\p{N}]+[_-])*(?:key|token|secret|password|signature|sig)=)[^&#\s]+/giu;
+const ADDRESS_SIGN_IN = /(\bhttps?:\/\/)[^\s/@]+@/giu;
 /** Failure text on one line with credentials redacted, before any length cap. */
 export function redacted_failure_text(detail: string | null): string {
   let text = (detail ?? '').trim().replace(/\s+/gu, ' ');
   text = text.replace(SECRET_QUERY_VALUE, '$1[redacted]');
+  text = text.replace(ADDRESS_SIGN_IN, '$1[redacted]@');
   // Credential redaction must match dotted and dotless I, such as İ and ı, in credential names.
   const assignment =
     /(["']?(?<![\p{L}\p{N}_])(?:author[iİı]zat[iİı]on|password|ap[iİı][ \u0085\u001c-\u001f-]key|(?:[a-z0-9İı]+[_-])*(?:ap[iİı][_-]?key|author[iİı]zat[iİı]on|password|secret|token)(?:[_-][a-z0-9İı]+)*)(?![\p{L}\p{N}_])["']?[ \u0085\u001c-\u001f]*[:=][ \u0085\u001c-\u001f]*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:bearer[ \u0085\u001c-\u001f]+)?[^,;}]+)/giu;

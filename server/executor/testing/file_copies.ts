@@ -358,7 +358,7 @@ export async function prove_file_copies(
     expect(await refused('/home/wren/project/notes.md')).toContain('does not serve');
     expect(await refused(`/files/${site}/none.png`)).toContain('No file exists');
     expect(await refused(`/files/${site}`)).toContain('No file exists');
-    expect(await refused('/files/tickets/t_never/artifacts/a.md')).toContain('was deleted');
+    expect(await refused('/files/tickets/t_never000/artifacts/a.md')).toContain('was deleted');
     database.write((sql) =>
       sql.run('UPDATE tickets SET done_at=? WHERE id=?', [
         Math.floor(Date.now() / 1000) - RETENTION_SECONDS,

@@ -224,12 +224,12 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
 // Gap: on 22 Nov a scratch folder that another process kept writing failed a Worker stop, and
 // the runner faulted and stopped every Mac Worker. Reuse the synthetic native options; the
 // fixture backend stops through a real WorkerScratch whose folder cannot be deleted.
-test('a busy scratch folder does not fault a Worker stop, but repeated native failures report once', async () => {
+test('a kill that could not be sent holds only its own Ticket or Manager, and a sent one holds nobody', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-busy-scratch-'));
   const processes = new ChildProcesses();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const failures: Error[] = [];
-  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'c' };
+  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'child' };
   const scratch = await WorkerScratch.create(
     { PLAN_TICKET_ID: 't_one' },
     { home: root, processes },
@@ -243,8 +243,14 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
   };
   try {
     const report_failure = vi.fn();
-    const stop = vi.fn(() => scratch.close());
-    const owner = new MachineNativeChildren({
+    // A repeated stop waits a real, short time here.
+    vi.mocked(pause).mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const ignoring = new Set<string>(),
+      accepted = new Set<string>();
+    let tries = 0;
+    const owner: MachineNativeChildren = new MachineNativeChildren({
       report_failure,
       ...native_fixture_options({
         paths: new ExecutorPaths(join(root, 'executor')),
@@ -252,7 +258,7 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
         native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
         snapshot_directory: root,
         on_failure: (error) => failures.push(error),
-        factory: () => () => ({
+        factory: (resolved) => () => ({
           withdraw_delivery: unexpected,
           detach: unexpected,
           write_prompt: unexpected,
@@ -261,15 +267,28 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
           decline_user_input: unexpected,
-          async start() {},
-          stop,
+          async start() {
+            if (resolved.conversation_id === 'no-start') throw new Error('No session');
+          },
+          async stop() {
+            tries++;
+            if (ignoring.has(resolved.conversation_id)) throw new Error('EPERM');
+            await scratch.close();
+          },
         }),
       }),
       event_sink: () => ({ async report() {} }),
       async report_worker_setup() {},
+      kill_accepted: (child_id) => accepted.has(child_id),
+      // The runner tells the home first, and then it retires the child.
+      finish_stop: (child) => owner.retire(child),
     });
-    const start = () =>
-      owner.start(
+    const start = (
+      child = 'child',
+      identity: [string, string][] = [['PLAN_TICKET_ID', 't_one']],
+    ) => {
+      const reference = { executor_incarnation: 'inc', child_id: child, conversation_id: child };
+      return owner.start(
         reference,
         {
           canonical_skill_snapshot: { required_skill_names: [], sources: [] },
@@ -281,14 +300,12 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
             access: 'full',
             workspace_folder: root,
             workspace_path_policy: 'absolute',
-            role_materials: {
-              role_text: '',
-              identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
-            },
+            role_materials: { role_text: '', identity_environment_variables: identity },
           },
         },
         () => {},
       );
+    };
     await start();
     await owner.stop_child(reference, () => {});
     expect(warn).toHaveBeenCalledWith(
@@ -297,29 +314,69 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
     expect(failures).toEqual([]);
     expect(report_failure).not.toHaveBeenCalled();
     owner.retire(reference);
-    stop
-      .mockRejectedValueOnce(new Error('EPERM'))
-      .mockRejectedValueOnce(new Error('EPERM'))
-      .mockResolvedValueOnce(undefined);
+
+    const manager: [string, string][] = [
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', 'm_one'],
+    ];
+    const child = (id: string) => ({ ...reference, child_id: id, conversation_id: id });
     await start();
-    for (let attempt = 0; attempt < 2; attempt++)
-      await expect(owner.stop_child(reference, () => {})).rejects.toThrow('EPERM');
-    await owner.stop_child(reference, () => {});
+    await start('manager', manager);
+    await start('sibling', [['PLAN_TICKET_ID', 't_sibling']]);
+    ignoring.add('child').add('manager');
+    let answered = 0;
+    const stops = ['child', 'manager'].map((id) =>
+      owner.stop_child(child(id), () => {}).then(() => answered++),
+    );
+    // The first answer waits for a sent kill. The machine code stays open meanwhile.
+    await vi.waitFor(() => expect(tries).toBeGreaterThanOrEqual(6), 10_000);
+    expect(answered).toBe(0);
+    expect(failures).toEqual([]);
+    expect(owner.admission_stopped).toBe(false);
+    expect(owner.is_retiring('sibling')).toBe(false);
+    expect(owner.unkilled_children()).toEqual([
+      { ticket_id: 't_one', conversation_id: 'child', reason: 'Permission denied' },
+      { ticket_id: '', conversation_id: 'manager', reason: 'Permission denied' },
+    ]);
+    expect(report_failure.mock.calls).toEqual([
+      ['worker_stop_failed', 'Permission denied'],
+      ['command_failed', 'Stop agent: Permission denied'],
+    ]);
+    // Only these two owners wait. Another Ticket starts as usual.
+    await expect(start('child-2')).rejects.toThrow('already has a retained source child');
+    await expect(start('manager-2', manager)).rejects.toThrow('already has retained agent process');
+    await start('other', [['PLAN_TICKET_ID', 't_other']]);
+    // One driver can stop its process now. The other still waits for the exit of a killed one.
+    accepted.add('manager');
+    ignoring.delete('child');
+    await Promise.all(stops);
+    expect(owner.unkilled_children()).toEqual([]);
+    for (const id of ['child', 'manager']) owner.retire(child(id));
+    await start('child-2');
+    await start('manager-2', manager);
+
+    // A failed start answers at once, so the home frees its start place. Its owner still waits.
+    ignoring.add('no-start');
+    const third: [string, string][] = [['PLAN_TICKET_ID', 't_third']];
+    const failed = await start('no-start', third).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(BackendSpawnFailed);
+    expect(failed).toHaveProperty('message', 'No session');
+    await expect(start('third', third)).rejects.toThrow('already has a retained source child');
+    ignoring.clear();
+    await vi.waitFor(() => expect(owner.get('no-start')).toBeNull(), 10_000);
+    await start('third', third);
     await owner.stop({ deadline: performance.now() / 1000 + 2 });
     await owner.settled();
-    expect(failures).toHaveLength(1);
-    expect(report_failure).toHaveBeenCalledExactlyOnceWith(
-      'worker_stop_failed',
-      'Permission denied',
-    );
+    expect(failures).toEqual([]);
   } finally {
+    vi.mocked(pause).mockImplementation(async () => undefined);
     await chmod(locked, 0o700);
     warn.mockRestore();
     processes.seal();
     await processes.settled();
     await rm(root, { recursive: true, force: true });
   }
-}, 15_000);
+}, 30_000);
 
 // Gap: native retry coverage uses an unmanaged folder and does not prove managed launch localization.
 // Reuse the synthetic native options without a provider, listener, or Git child.

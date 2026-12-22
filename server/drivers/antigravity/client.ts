@@ -7,6 +7,7 @@ import type { DriverClientDefinition } from '../core/client.ts';
 
 export const antigravity_client: DriverClientDefinition = {
   label: 'Antigravity',
+  account_name: 'Google',
   icon: { file: new URL('./icon.png', import.meta.url), monochrome: false },
   accent_color: '#8c7bd1',
 };

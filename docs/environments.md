@@ -54,7 +54,7 @@ A failed health trial returns to the previous app and snapshot record. This roll
 
 Mac home publication requires a hosted Apple Silicon build and proof of the sealed archive. The proof admits its native dependencies, starts the real home, checks readiness, and confirms a clean stop. Publication binds the uploaded archive and proof to the same source revision and workflow attempt. The home archive contains the server, provider packages, web assets, and installation recipe. The archive supplies Node. The Mac executor archive has a separate identity and cannot substitute for it. It leaves out the Claude Agent SDK's bundled Claude program, because machine code always names the Claude it runs. The home archive keeps it.
 
-Process supervision covers every conversation that a machine's code runs: Chief, Manager and generic conversations as well as Workers. It uses exact identities and durable custody for bounded shutdown and scoped cleanup proof. Unknown cleanup retains a fence. On Linux, delegated cgroup v2 child groups keep each supervised process and its descendants inside a separate cleanup boundary; hosts without delegation retain a cleanup fence. Everything shares the home service resource domain, and only Workers lower their priority and give up the protected OOM score before the backend starts. Separate Worker units and slices do not apply. [Conversations](conversations.md#worker-processes) owns the details.
+Process supervision covers every conversation that a machine's code runs: Chief, Manager and generic conversations as well as Workers. It uses exact identities and durable custody for bounded shutdown and scoped cleanup proof. Unknown cleanup retains a fence. On Linux, delegated cgroup v2 child groups keep each supervised process and its descendants inside a separate cleanup boundary; hosts without delegation retain a cleanup fence. Everything shares the home service resource domain, and only Workers lower their priority and give up the protected OOM score before the backend starts. Separate Worker units and slices do not apply. [Conversations](conversations.md#worker-processes) owns the details. Each supervised process has a record in `run/worker-processes`. When machine code starts, it deletes a record and its lock seven days after the process ended, but only when the command journal proves that this exact agent stopped or was refused. Without that proof, the record stays, because the Ticket cannot start again without it.
 
 The contracts and OS adapters live in `platform_runtime/`. Domain policy stays in lifecycle, preview, conversation, and environment code.
 
@@ -70,10 +70,10 @@ Live and staging launches rebuild the process environment from a fixed allowlist
 
 ## Host automation
 
-The user units in `ops/panels-environments/` cover the live service and two daily timers:
+The live service comes from the description in `server/installation/service_definition.ts`, and each update corrects it. The user units in `ops/panels-environments/` cover two daily timers:
 
 - **Backup.** Takes a verified snapshot of live data with the installed app. See [Backups](backups.md).
-- **Cleanup.** Runs `panels environment cleanup --apply`: rotates oversized Linux logs, truncates live Mac logs in place, removes expired backup temporaries, prunes old verified backups, and runs the [Ticket file clock](#ticket-scratch). It re-proves every target when it runs and never stops a process or removes an environment or the installed app.
+- **Cleanup.** Runs `panels environment cleanup --apply`: rotates oversized Linux logs, truncates live Mac logs in place, removes expired backup temporaries, and prunes old verified backups. Machine code cleans [Ticket files](#ticket-scratch). It re-proves every target when it runs and never stops a process or removes an environment or the installed app.
 
 ## TypeScript test server
 
@@ -97,6 +97,8 @@ env -i PATH="$PATH" HOME="$TEST_SERVER_ROOT/home" TMPDIR="$TMPDIR" \
   PLAN_PORT="$TEST_SERVER_PORT" PLAN_DISPATCH_ENABLED=false \
   PLAN_NOTIFICATIONS_ENABLED=false npm run test-server
 ```
+
+A fresh database opens in [the setup of a new home](home-setup.md). To open the app instead, delete `unfinished_setup.json` beside the database, or send `POST /api/home-setup/finish` with the body `{}`.
 
 The command runs the normal server in test mode with an empty environment apart from these values. Stop it when the work ends. The Worker runtime owns the temporary directory and removes it when the backend process ends. The production smoke uses a populated fixture, the production server and private home machine code connected through its local socket; this test server uses a fresh database and the test-mode composition.
 
@@ -130,7 +132,22 @@ try {
 
 The limits are real. The helper needs Linux with `bwrap` and rootless user namespaces. Where those are unavailable the proof prints a skip for each sandbox check and the review stays a source read. The wait is bounded; a timeout kills the sandbox and reaps the whole tree. The helper is test-only. It does not change the production launch path, the production provider probes, or user traffic.
 
-The private record root above belongs to this helper's own probe. A separate script that passes no root to supervision gets the root of its own process, and in a Worker shell that is the running executor's. The root [`AGENTS.md`](../AGENTS.md#worktree-and-server-flow) gives the command that keeps a record-only script apart. It separates records, not the network.
+The private record root above belongs to this helper's own probe. A separate script that passes no root to supervision gets the root of its own process, and in a Worker shell that is the running executor's. Use the command below for such a script. Record-only means that the script creates a record, cancels it with `cancel_unspawned()` and starts no process. Save the script at the path in the first line.
+
+```sh
+CHECK_SCRIPT="$TMPDIR/record-check.mjs"
+(
+  : "${TMPDIR:?}" &&
+    test -f "$CHECK_SCRIPT" &&
+    CHECK_ROOT=$(mktemp -d "$TMPDIR/record-check.XXXXXX") &&
+    mkdir -m 700 "$CHECK_ROOT/home" "$CHECK_ROOT/records" &&
+    env -i PATH="$PATH" HOME="$CHECK_ROOT/home" TMPDIR="$CHECK_ROOT" \
+      PLAN_WORKER_PROCESS_ROOT="$CHECK_ROOT/records" \
+      node "$CHECK_SCRIPT"
+)
+```
+
+Keep the `&&` chain: a failed step must stop the command before the script starts. Set the private root here, on the process that calls supervision. A driver can filter it out of its child environment, and supervision then uses the root of the calling process. An inherited root wins over the database fallback. Without any root, supervision refuses only if the environment passed to it has no `PLAN_DB_PATH` either. This command separates records only. It does not isolate the network, and it does not permit an agent launch.
 
 ## Ticket scratch
 

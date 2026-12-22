@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { extract } from 'tar';
 import { with_zip_member } from '../updates/zip.ts';
 import { sha256_file } from '../backup/evidence.ts';
+import { MACHINE_UPDATE_SCHEMA_VERSION } from '../../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import { is_record } from '../../core/records.ts';
 import { observe_shutdown } from '../../conversation/shutdown.ts';
@@ -104,16 +105,7 @@ for (const [path, value] of [
     1,
   );
 }
-const channel_configuration = await readFile(
-  join(source, 'server/executor/configuration.ts'),
-  'utf8',
-);
-assert.match(channel_configuration, /MACHINE_UPDATE_SCHEMA_VERSION\s*=\s*1\s*;/);
-const server_channel_configuration = await readFile(
-  join(source, 'server/environments/updates/machine/configuration.ts'),
-  'utf8',
-);
-assert.match(server_channel_configuration, /MACHINE_UPDATE_SCHEMA_VERSION\s*=\s*1\s*;/);
+assert.equal(MACHINE_UPDATE_SCHEMA_VERSION, 1);
 const tls = join(root, 'tls');
 await mkdir(tls);
 const openssl = owner.spawn(

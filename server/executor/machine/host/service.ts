@@ -7,13 +7,12 @@ import { randomUUID } from 'node:crypto';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
-import { reconcile } from '../../../worker_supervision/inspection.ts';
+import { delete_finished_records, reconcile } from '../../../worker_supervision/inspection.ts';
 import { join } from 'node:path';
 import { MIRROR_WARMUP_SECONDS, NETWORK_MIRROR_WARMUP_SECONDS } from '../configuration.ts';
 import { warm_mirror } from '../../../ticket_workspaces/filesystem/mirror.ts';
 import { local_server_address } from '../../../server_link/logic.ts';
 import { migrate_once } from '../legacy_worker_cleanup.ts';
-import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../../../lifecycle/configuration.ts';
 import { ServerLifecycleError, ShutdownDeadlineExceeded } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
@@ -42,14 +41,15 @@ import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import { MachineRunner } from '../runner/index.ts';
+import { MachineCleanupLoop } from '../runner/cleanup_loop.ts';
 import { MachineMailbox } from '../mailbox/index.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { MachineFileTransport } from '../transport/files.ts';
 import { MachinePresence, MachineLeaseLoop } from '../transport/presence.ts';
-import { MachineLiveSender } from '../transport/live.ts';
 import { MachineOutboxSender } from '../transport/outbox.ts';
 import { MachineArtifactSync } from '../transport/artifact_sync.ts';
+import { HomeDepartures } from '../transport/home_departure.ts';
 import { MachineInputs } from '../inputs.ts';
 import { AgentGateway } from '../ipc/gateway.ts';
 import { GatewayOutbox } from '../ipc/outbox.ts';
@@ -58,6 +58,7 @@ import { DeletedManagerFolders } from '../runner/deleted_manager_folders.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
+import { GitHubMachine } from '../../../github/machine.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type {
@@ -96,16 +97,18 @@ export class MachineHostService {
   readonly transfer: MachineFileTransport;
   readonly presence: MachinePresence;
   readonly runner: MachineRunner;
+  readonly cleanup_loop: MachineCleanupLoop;
   readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
+  readonly github: GitHubMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
-  readonly live: MachineLiveSender;
   readonly lease: MachineLeaseLoop;
   readonly sender: MachineOutboxSender;
   readonly ticket_file_sync: MachineArtifactSync;
   readonly manager_file_sync: MachineArtifactSync;
+  readonly home_departures: HomeDepartures;
   readonly updates: MachineHostUpdates;
   readonly server_move: MachineServerMove;
   private readonly controller = new AbortController();
@@ -168,13 +171,26 @@ export class MachineHostService {
     );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
-    this.live = new MachineLiveSender(this.client);
+    this.home_departures = new HomeDepartures({
+      files: this.files,
+      transfer: this.transfer,
+      list_folder: configuration.paths.run,
+      warn: console.warn,
+    });
     const adapters = bindings.adapters(this);
+    this.github = new GitHubMachine({
+      environment: adapters.environment,
+      executable_path: (name) => adapters.executable_path(name),
+      child_processes: this.child_processes,
+      one_shot_children: this.one_shot_children,
+    });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;
     const workspace_git = {
       children: this.one_shot_children,
       environment: adapters.environment,
+      explain_refused_clone: (url: string, stderr: string) =>
+        this.github.explain_refused_clone(url, stderr),
       pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
     };
     const simulators =
@@ -202,7 +218,6 @@ export class MachineHostService {
         }
         return null;
       },
-      live: this.live,
       inputs: new MachineInputs(this.transfer, this.files, configuration.paths, on_failure),
       now_ms: Date.now,
       workspace_git,
@@ -213,6 +228,7 @@ export class MachineHostService {
         this.work_folders_are_served()
           ? { problem: null }
           : this.ticket_file_sync.send_before_move(ticket_id),
+      home_departures: this.home_departures,
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -229,7 +245,7 @@ export class MachineHostService {
       child_processes: this.child_processes,
       cleanup: {
         runtime: this.worker_supervision,
-        read_commands: read_cleanup_commands(journal),
+        read_commands: (query) => journal.cleanup_evidence(query),
         files: this.files,
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
@@ -245,12 +261,17 @@ export class MachineHostService {
           this.ticket_file_sync.bring_before_start(ticket_id, move, signal, {
             served: this.work_folders_are_served(),
           }),
+        bring_home: (owner_id, folder, list, move, signal) =>
+          this.manager_file_sync.bring_home_before_start(owner_id, folder, list, move, signal, {
+            served: this.work_folders_are_served(),
+          }),
         files: this.files,
         skills: this.skills,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),
         on_failure,
       },
     });
+    this.cleanup_loop = new MachineCleanupLoop(this.runner);
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
       report_failure: this.reports.report,
@@ -529,7 +550,12 @@ export class MachineHostService {
           console.warn(
             `Worker cleanup remains unproven ticket=${owned.ticket_id} conversation=${owned.conversation_id} record=${owned.record_path}: ${owned.result.reason}`,
           );
-      await this.runner.refresh_worker_cleanup({ revoke_pending: true });
+      const { stopped } = await this.runner.refresh_worker_cleanup({ revoke_pending: true });
+      await delete_finished_records(join(this.configuration.paths.run, 'worker-processes'), {
+        runtime: this.worker_supervision,
+        ended: stopped,
+        now_ms: Date.now(),
+      });
       this.controller.signal.throwIfAborted();
       await this.gateway.start(this.configuration.paths.ipc_socket);
       this.controller.signal.throwIfAborted();
@@ -539,6 +565,7 @@ export class MachineHostService {
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
+        this.cleanup_loop.start();
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();
@@ -554,6 +581,7 @@ export class MachineHostService {
   }
   request_exit(code: number): void {
     if (code !== 0 && this.exit_code === 0) this.exit_code = code;
+    this.bindings.exiting?.(this.exit_code);
     void this.stop(
       this.options ?? { deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS },
     ).catch((error: unknown) => console.error('Mac host stop failed:', failure_detail(error)));
@@ -604,8 +632,9 @@ export class MachineHostService {
         this.sender,
         this.ticket_file_sync,
         this.manager_file_sync,
-        this.live,
+        this.home_departures,
         this.catalog,
+        this.cleanup_loop,
         this.runner,
         this.client,
       ])

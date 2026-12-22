@@ -27,6 +27,7 @@
   import StageReviewer from "./StageReviewer.svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
+  import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import { pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
@@ -80,6 +81,7 @@
   let scopePicker = $state<{openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined} | undefined>();
   let mounted = true;
   onDestroy(() => { mounted = false; releasePendingImages(revisionImages); });
+  let commandStage = $derived(lifecycle.stageOwnershipMode[stage] === "command");
   let attachmentPieces = $derived([...pendingImagesAsPieces(revisionImages), ...pendingFilesAsPieces(revisionFiles), ...pendingUploadsAsPieces(revisionUploads)]);
   let hasAttachments = $derived(revisionImages.length > 0 || revisionFiles.length > 0 || revisionUploads.length > 0);
   function clearAttachments(): void {
@@ -91,6 +93,7 @@
     const message = saved.command.message ?? "";
     // Words written since then stay, under the note that did not go.
     if (message && !note.text.includes(message)) note.text = note.text ? `${message}\n\n${note.text}` : message;
+    if (commandStage) return;
     let pieces;
     // Files that could not be read stay saved. The card says so.
     try { pieces = await decisionAttachments(saved); } catch (problem) { error = problem; return; }
@@ -112,17 +115,19 @@
   let note = $derived(proposalNote(ticketId, proposal));
   /** The decision on this proposal that waits for the server, and an earlier one that did not count. */
   const waitingDecision = $derived($waitingDecisions.find(entry => identityOf(entry) === decisionKey));
-  const cameBack = $derived(waitingDecision ? undefined : $returnedDecisions.find(entry => entry.ticketId === ticketId));
+  const allBack = $derived(waitingDecision ? [] : $returnedDecisions.filter(entry => entry.ticketId === ticketId));
+  const cameBack = $derived(allBack.at(0));
   // The note goes back in the box only for the same step. The Ticket can be at another one now.
-  const returnedDecision = $derived(cameBack?.command.field === proposal.field ? cameBack : undefined);
+  const notesBack = $derived(allBack.filter(entry => entry.command.field === proposal.field));
+  const returnedDecision = $derived(cameBack && notesBack.includes(cameBack) ? cameBack : undefined);
   // Review moves on to its next card. The Ticket page stays, and says what waits.
   const made = $derived(revisionEditor ? undefined : waitingDecision);
   const offline = $derived($connectionStatus === "unreachable" || $connectionStatus === "offline");
   const canUndo = $derived(offline && made?.lastTryAt === null);
   $effect(() => {
-    const back = returnedDecision;
     // A newer version of the proposal has its own box.
-    if (back && firstTime(`panels:decision-put-back:${back.operationId}:${proposal.proposal_id}`)) untrack(() => void restore(back));
+    for (const back of notesBack)
+      if (firstTime(`panels:decision-put-back:${back.operationId}:${proposal.proposal_id}`)) untrack(() => void restore(back));
   });
   async function undo(): Promise<void> {
     const undone = await undoReviewDecision(decisionKey).catch((problem) => { error = problem; return null; });
@@ -230,9 +235,12 @@
 
 {#snippet content()}
   {#if !composerOnly && !step}
+  {#if proposal.card}<div class="proposal-parts"><ProposalCard card={proposal.card} /></div>
+  {:else}
   <div class="proposal-prose">
     <MarkdownBlock text={proposal.body} />
   </div>
+  {/if}
   {/if}
   {#if !composerOnly && proposal.command_run}
     <p class="command-run" data-command-run>
@@ -247,6 +255,7 @@
   <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
+        attachmentsHidden={commandStage}
         placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
         inputAttributes={{ "data-revision-note": "" }} onsubmit={flashDecisions} />
     {/if}
@@ -314,6 +323,7 @@
      is body text, all in the primary tone. It fills the card's inner width, edge to edge with the note and
      the decisions below it (owner's choice), rather than stopping at the prose measure. */
   .proposal-prose { margin-top:var(--space-2); color:var(--tone-primary); }
+  .proposal-parts { --card-bleed:var(--page-card-pad); margin-top:var(--space-2); }
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .worker-proposal:not(.in-step) .proposal-prose :global(.markdown > p:first-child), .worker-proposal:not(.in-step) .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }

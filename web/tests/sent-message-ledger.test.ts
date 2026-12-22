@@ -84,9 +84,9 @@ describe('the server\'s held and pending lists', () => {
     expect(messages.every(belongsInQueueTray)).toBe(true);
   });
 
-  it('keeps an uncertain held message in the thread without a caption', () => {
-    const [entry] = view([message({ kind: 'accepted' })], [{ sender_message_id: 'm', delivery_uncertain: true }]);
-    expect(entry?.fate).toEqual({ kind: 'uncertain', heldPromptId: 'h0' });
+  it('keeps an uncertain message in the thread without a caption', () => {
+    const [entry] = view([message({ kind: 'uncertain' })], []);
+    expect(entry?.fate).toEqual({ kind: 'uncertain' });
     expect(belongsInQueueTray(entry!)).toBe(false);
     expect(sentMessageNote(entry!)).toBeNull();
   });

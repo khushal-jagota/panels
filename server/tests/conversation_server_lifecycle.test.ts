@@ -7,7 +7,7 @@ import { issue_launch_token } from '../agent_identity/data.ts';
 /** Startup and shutdown own one record runtime and retain its lease through cleanup. */
 import { dirname, join, resolve } from 'node:path';
 import type { FastifyListenOptions } from 'fastify';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import * as application from '../app.ts';
 import * as database_module from '../core/database/index.ts';
 import { start_production_server } from '../lifecycle/production.ts';
@@ -28,7 +28,7 @@ import { MetricsRuntime } from '../environments/vps_metrics/runtime.ts';
 import { create_machine_update_composition } from '../environments/updates/machine/composition.ts';
 import type { ApplicationSchemaSeed, ReadSql } from '../core/database/contracts.ts';
 import { afterEach, expect, test, vi } from 'vitest';
-import { create, fixture } from './ticket_fixture.ts';
+import { create, fixture, fixture_path } from './ticket_fixture.ts';
 import { startServer } from '../core/start.ts';
 import { acquireRuntimeOwnership } from '../core/locks/index.ts';
 import type { TestCompositionContext, StartedServer } from '../core/start.ts';
@@ -241,6 +241,29 @@ test('normal staged server serves the reconciled record through real publication
     const response = await fetch(address + '/api/conversation/conversations/retained/view');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ page: { conversation_id: 'retained' } });
+    // Distinct risk: a damaged row answered as a stale page, so nobody could find the fault.
+    f.database.write((tx) => {
+      tx.run("INSERT INTO conversation_events VALUES('retained',1,'agent_message','{}',0)");
+      tx.run("UPDATE conversations SET latest_sequence=1 WHERE conversation_id='retained'");
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = (part: string, query: object) =>
+      fetch(
+        `${address}/api/conversation/conversations/retained/view/${part}?` +
+          new URLSearchParams(
+            Object.entries(query).map(([key, value]) => [key, JSON.stringify(value)]),
+          ),
+      );
+    const cursor = { projection_version: 0, lens: 'focus', order: { sequence: 1, slot: 0 } };
+    const stale = { cursor: { ...cursor, scope: { kind: 'timeline', key: null } } };
+    const body = { version: '1:0', byte_count: 2, media_type: 'application/json' };
+    expect((await page('pages', stale)).status).toBe(409);
+    expect((await page('body', { reference: { ...body, body_id: 'none' } })).status).toBe(422);
+    expect((await page('body', { reference: { ...body, body_id: 'row:7' } })).status).toBe(409);
+    expect(logged).not.toHaveBeenCalled();
+    expect((await page('body', { reference: { ...body, body_id: 'row:1' } })).status).toBe(500);
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
     expect(() => acquireRuntimeOwnership(f.path)).toThrow('ConversationRuntimeAlreadyOwned');
     expect(
       process.listeners('SIGTERM').find((handler) => !previous_handlers.includes(handler)),
@@ -489,7 +512,6 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
               prepare: async () => unavailable(),
             },
           }),
-          collect_status: async () => unavailable(),
         };
       },
     },
@@ -626,7 +648,7 @@ test('ordinary sends publish real core status and shutdown fences a blocked nati
     )!.conversation_id;
     const notice =
       "The Ticket 'Broken saved Ticket' is unusable because its saved record is invalid. " +
-      'Reason: PlannerError: stage outside the linear order (stage). Panels remains available. ' +
+      'Reason: PlannerError: stage outside the linear order (stage). Regular Staff remains available. ' +
       'Inspect this Ticket before any repair.';
     await vi.waitFor(async () => {
       const delivered = (await registry.inspect(chief_id)).flatMap((value) => value.delivered_text);
@@ -931,6 +953,13 @@ test('moved startup only answers with its address and never constructs record or
     ),
   );
   const unchanged = f.database.read((sql) => sql.all('SELECT * FROM conversation_runtime_epoch'));
+  // The server stopped after it moved and before it deleted its copy.
+  const folder = dirname(fixture_path(f.database));
+  const copy = join(folder, 'server-move/move-1/secrets');
+  mkdirSync(copy, { recursive: true });
+  mkdirSync(join(folder, 'server-move/packages'), { recursive: true });
+  writeFileSync(join(copy, 'apns-key.p8'), 'fictional');
+  writeFileSync(join(folder, 'move-attempt.json'), JSON.stringify({ move_id: 'move-1' }));
   const forbidden = vi.fn(() => {
     throw new Error('A moved server constructed a work service');
   });
@@ -954,6 +983,7 @@ test('moved startup only answers with its address and never constructs record or
       expect(await response.json()).toEqual(location);
     }
     expect(forbidden).not.toHaveBeenCalled();
+    expect(readdirSync(join(folder, 'server-move'))).toEqual(['packages']);
     expect(f.database.read((sql) => sql.all('SELECT * FROM conversation_runtime_epoch'))).toEqual(
       unchanged,
     );

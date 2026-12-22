@@ -20,6 +20,7 @@ import { isPlainLinkClick, type LinkClick } from "./linkClick";
 import { appPageHash, panelsOrigin } from "./appPreview";
 import { watchFrameDocuments } from "./framePage";
 import { leaveLink, linkHoverAvailable, watchLinkHover } from "./linkHover.svelte";
+import { watchPagesAhead } from "./pagesAhead";
 
 /* --- The fade ---------------------------------------------------------------------------
  * The file comes and goes as a layer over the document, and it fades. Nothing under it
@@ -101,8 +102,8 @@ export function watchFileReady(content: HTMLElement, kind: string, opening: bool
   function look(): void {
     if (done) return;
     if (content.querySelector("[data-file-unavailable], [data-visible-content-failed]")) return loaded();
-    if (kind === "markdown") {
-      if (content.querySelector("[data-file-preview-markdown]")) loaded();
+    if (kind === "markdown" || kind === "text" || kind === "table") {
+      if (content.querySelector("[data-file-preview-markdown], [data-file-text]")) loaded();
       return;
     }
     if (kind !== "html" || content.querySelector(opening ? "[data-file-preview-html]" : "[data-file-ready]")) loaded();
@@ -399,6 +400,7 @@ export function watchArtifactFrame(
       const box = frame.getBoundingClientRect();
       return { left: box.left + frame.clientLeft, top: box.top + frame.clientTop };
     }) : null;
+    const stopPagesAhead = watchPagesAhead(inside);
     const page = inside;
     detach = () => {
       leaveLink();
@@ -410,6 +412,7 @@ export function watchArtifactFrame(
         page.removeEventListener("wheel", pageSwipeWheel);
         navigation?.removeEventListener("currententrychange", report);
         stopHover?.();
+        stopPagesAhead();
       } catch { /* nothing left to remove */ }
     };
   }

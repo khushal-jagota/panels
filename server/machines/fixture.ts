@@ -28,6 +28,7 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
     cleanup_uncertainties: [],
     legacy_cleanup_notice: null,
     brings_ticket_files: true,
+    brings_homes: true,
   };
 }
 

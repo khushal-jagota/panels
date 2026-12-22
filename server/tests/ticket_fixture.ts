@@ -17,8 +17,11 @@ import { seed_home_machine_row } from '../environments/bootstrap.ts';
 import { seed_original_mac_rows } from '../machines/testing/original_mac.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { load_worker_runtime_definitions } from '../worker_types/configuration.ts';
-import { seed_packaged_skills } from '../skills/data.ts';
-import { seed_shipped_worker_types, seed_chief_settings } from '../worker_types/shipped.ts';
+import {
+  seed_chief_settings,
+  seed_shared_skills,
+  seed_shipped_worker_types,
+} from '../worker_types/shipped.ts';
 import { OWNER, type Principal } from '../core/contracts.ts';
 import * as data from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -37,7 +40,7 @@ createDatabaseFromSeed(seed, schema, (tx) => {
   seed_home_machine_row(tx);
   seed_machine_lease(tx, HOME_MACHINE_ID);
   seed_original_mac_rows(tx);
-  seed_packaged_skills(tx);
+  seed_shared_skills(tx);
   seed_shipped_worker_types(tx);
   seed_chief_settings(tx);
   const scripted = new TicketModelSnapshots();

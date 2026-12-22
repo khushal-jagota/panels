@@ -90,7 +90,7 @@ const peer = createServer((request, response) => {
     case '/api/resource-body': {
       const key = new URL(request.url!, 'http://127.0.0.1').searchParams.get('key');
       const body = key === '/api/avatars' ? { chief: { avatar: { character: 'wizard', eyes: 'round' }, colour: 'colour-gold' }, managers: [] }
-        : key === '/api/review/queue' ? { available: true, installation_id: 'proof', entries: [],
+        : key === '/api/review/queue' ? { available: true, installation_id: 'proof', scope: 'proof', entries: [],
           counts: { new_entries: 0, skipped_entries: 0, new_cards: 0, skipped_cards: 0 } } : null;
       if (body) send({ key, epoch: 'proof', revision: '1', body });
       else response.writeHead(404).end('{}');

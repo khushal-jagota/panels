@@ -22,6 +22,8 @@ export interface MachineView extends Machine {
   available: boolean;
   running_workers: number | null;
   waiting_tickets: number;
+  /** For a joined machine that is away: the line that gives it the address of this home. */
+  server_address_command: string | null;
 }
 export interface MachineCredentialGrant {
   machine_id: string;

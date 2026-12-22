@@ -18,7 +18,7 @@
   import { mutateJson } from "../lib/mutate";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { queries } from "../lib/queryCatalogue";
-  import { buildLifecycle, canSendBack } from "../lib/lifecycle";
+  import { buildLifecycle, canSendBack, isCommandStage } from "../lib/lifecycle";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { reviewProposalIdentity, reviewProposalDetailMatches } from "../lib/navigation/presentation";
 
@@ -85,7 +85,7 @@
   const navigation = (() => { const value = navigationApplication(); if (!value) throw new Error("Review proposal requires the application navigation owner"); return value; })();
   const reviewQueueQuery = createQuery(() => queries.reviewQueue());
 
-  const detail = createQuery(() => queries.reviewProposal(identity));
+  const detail = createQuery(() => queries.workspaceTicket(ticketId));
   let healthyDetail = $derived(detail.data && !isBrokenTicket(detail.data) ? detail.data : undefined);
   // The last read that matched this proposal. A decision refreshes the Ticket, which then no
   // longer has the proposal: the card is done, not loading, so it keeps what it showed until
@@ -167,8 +167,9 @@
     if (reconciledMismatch === mismatch) return;
     reconciledMismatch = mismatch;
     // Detail can be behind or ahead. Only the shared queue can settle membership.
-    void detail.refetch().catch(() => undefined);
-    void navigation.owner.recover().catch(() => undefined);
+    void detail.refetch().then(({ data }) => {
+      if (data && !isBrokenTicket(data) && isStale(data)) return navigation.owner.recover();
+    }).catch(() => undefined);
   });
 
   function saveTitle(raw: string): Promise<unknown> {
@@ -183,7 +184,7 @@
 
 <!-- The queue's own actions about this item: Open ticket and Skip (when the queue gives it). -->
 {#snippet queueActions()}
-  <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open ticket</Button>
+  <Button variant="ghost" data-open-ticket {...shortcutAttributes("openTicket")} href={ticketHref}>Open Worker</Button>
   {#if onSkip}
     <Button variant="ghost" data-skip="" {...shortcutAttributes("skip")} onclick={onSkip}>Skip</Button>
   {/if}
@@ -202,7 +203,7 @@
   {@const ticketDetail = healthyDetail}
   <div data-review-manifest-error>
     <ErrorLine
-      error={{ code: "invalid_workflow", message: "The Ticket workflow is unavailable." }}
+      error={{ code: "invalid_workflow", message: "The Worker’s workflow is unavailable." }}
     />
     {#if embedded}{:else if decisionActions}{@render decisionActions()}{:else}
     <div class="review-card-actions">{@render queueActions()}</div>
@@ -270,6 +271,7 @@
             bind:images={revisionImages}
             bind:files={revisionFiles}
             bind:intakeBusy={attachmentReadBusy}
+            attachmentsHidden={isCommandStage(cardDetail)}
             placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}

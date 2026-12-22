@@ -79,7 +79,7 @@
       [choice.machineId, choice.available && (tick === undefined || tick.has(choice.machineId))]));
   }
 
-  function start(): void {
+  export function start(): void {
     run(choices.filter(choice => ticked[choice.machineId])
       .map(({ machineId, name, snapshot }) => ({ machineId, name, install: !snapshot.installed })));
   }

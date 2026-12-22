@@ -1,5 +1,6 @@
 import Fastify, { type FastifyRequest } from 'fastify';
 import { once } from 'node:events';
+import type { IncomingMessage } from 'node:http';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
 import { requestOrigin } from '../core/http/origin.ts';
@@ -16,8 +17,11 @@ import { loadConfig } from '../core/config.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import type { StreamCloseRecord } from '../core/http/live_streams/records.ts';
 import { MINIMUM_SUPPORTED_BUILD } from '../ios_compatibility/policy.ts';
+import { create_manager } from '../managers/data.ts';
 import { LiveSubscriptions } from '../live_updates/registry.ts';
 import { install_live_socket } from '../live_updates/socket.ts';
+import { initialize_server_location } from '../server_link/data.ts';
+import { SERVER_LOCATION_HEADER } from '../server_link/contracts.ts';
 import type { LiveEnvelope } from '../live_updates/contracts.ts';
 import type { CurrentViewSnapshot } from '../../web/src/lib/navigation/contracts.ts';
 
@@ -264,6 +268,38 @@ test('a subscription carries the snapshot, a failed one leaves the socket open, 
   expect(snapshot).toMatchObject({ seq: 2, sub: 'nav', kind: 'snapshot' });
   expect(snapshot.data).toEqual(old);
 
+  // The iPhone app cannot read a Manager with a null project.
+  const manager = database.write((tx) => {
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)");
+    return create_manager(tx, { title: 'Garden', project_id: null, clock: buildClock(config) }).id;
+  });
+  const selected = JSON.stringify({
+    ...JSON.parse(view),
+    selected: { kind: 'manager', id: manager },
+  });
+  for (const [identity, project_id] of [
+    [browser, null],
+    [{ kind: 'ios', device_id: 'phone', version: '1', build: MINIMUM_SUPPORTED_BUILD }, ''],
+  ] as const) {
+    const app_client = connect(headers(), identity);
+    await app_client.hello();
+    await app_client.next(0);
+    app_client.socket.send(
+      JSON.stringify({
+        op: 'subscribe',
+        id: 'one',
+        kind: 'navigation',
+        params: { view: selected },
+      }),
+    );
+    const { data } = (await app_client.next(1)) as { data: CurrentViewSnapshot };
+    expect(data.content.records.find((row) => row.kind === 'manager')!.value).toMatchObject({
+      project_id,
+    });
+    app_client.socket.close();
+    await app_client.closed;
+  }
+
   client.socket.send(
     JSON.stringify({ op: 'subscribe', id: 'bad', kind: 'navigation', params: {} }),
   );
@@ -300,6 +336,31 @@ test('a stopping server closes its sockets with "server restarting"', async () =
   expect(closes.at(-1)).toMatchObject({ closed_by: 'server_pre_close', close_code: 4002 });
 });
 
+// Risk: a raw upgrade skips the request hook, so a server that moved kept its old live connections
+// and took new ones. The app then looked connected and showed old data.
+test('a server that moved ends its live connections and refuses new ones with its new address', async () => {
+  const location = initialize_server_location(database);
+  const client = connect();
+  await client.hello();
+  await client.next(0);
+  database.write((tx) =>
+    tx.run("UPDATE server_link SET state='moved', server_url='https://new.example.test'"),
+  );
+  changes.emit();
+  expect(await client.closed).toBe(4002);
+  expect(client.frames.map(({ kind }) => kind)).not.toContain('change');
+
+  const late = new WebSocket(address + '/api/live', { headers: headers() });
+  const [, response] = (await once(late, 'unexpected-response')) as [unknown, IncomingMessage];
+  const chunks: Buffer[] = [];
+  for await (const chunk of response) chunks.push(chunk as Buffer);
+  const moved = { ...location, state: 'moved', server_url: 'https://new.example.test' };
+  expect(response.statusCode).toBe(503);
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual(moved);
+  const header = response.headers[SERVER_LOCATION_HEADER] as string;
+  expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toEqual(moved);
+});
+
 // Distinct gap: a permit assertion cannot prove that the real delivery ends. The producer is
 // revoked for real, and the same host then admits a fresh snapshot after reattachment.
 test('revoking the producer ends an open navigation subscription and reattachment admits a fresh snapshot', async () => {
@@ -321,6 +382,8 @@ test('revoking the producer ends an open navigation subscription and reattachmen
   const fresh = (await client.next(3)).data as CurrentViewSnapshot;
   expect(fresh.mode).toBe('current');
   expect(fresh.authority.permit.installation_id).not.toBe(old.authority.permit.installation_id);
+  // A device keeps its unsent skips under this name, so it must outlast a restart.
+  expect(fresh.authority.permit.scope).toBe(old.authority.permit.scope);
   expect(fresh.authority.delivery_session_id).toBe(old.authority.delivery_session_id);
 });
 

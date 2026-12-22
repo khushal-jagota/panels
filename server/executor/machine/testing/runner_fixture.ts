@@ -1,7 +1,6 @@
 import { mkdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
-import { read_cleanup_commands } from '../cleanup_reconciliation.ts';
 import type { CleanupReconciliationDependencies } from '../cleanup_contracts.ts';
 import assert from 'node:assert/strict';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
@@ -81,9 +80,10 @@ export function native_fixture_options(
       async stop() {},
       async settled() {},
     },
+    finish_stop() {},
     worker_cleanup: {
       async refresh() {},
-      uncertain: () => false,
+      uncertainty: () => undefined,
     },
   };
 }
@@ -106,7 +106,7 @@ export function fixture_cleanup_dependencies(
         prepare_launch: unexpected,
       },
     }),
-    read_commands: read_cleanup_commands(journal),
+    read_commands: (query) => journal.cleanup_evidence(query),
     inspect_legacy: unexpected,
     files: {
       async read_runtime_record(path) {
@@ -232,7 +232,6 @@ export function pending_envelopes(store: OutboxStore): QueuedEnvelope[] {
         submission_id: random_event ? 'event_' + index : row.submission_id,
         kind: row.kind,
         payload: stored.payload,
-        file_dependencies: stored.files,
       }),
       'QueuedEnvelope',
     );

@@ -6,7 +6,9 @@ import { monotonic_seconds } from './configuration.ts';
 
 export function managed_process_support(): { pin(pid: number): PinnedSupervisor } {
   if (process.platform !== 'linux' || process.arch !== 'x64')
-    throw new ManagedStopError('Managed Panels stopping requires the admitted Linux x64 runtime');
+    throw new ManagedStopError(
+      'Managed Regular Staff stopping requires the admitted Linux x64 runtime',
+    );
   let open: (pid: number, flags: number) => number;
   let send: (fd: number, signal: number, info: null, flags: number) => number;
   let poll: (entry: Buffer, count: number, timeout: number) => number;
@@ -57,7 +59,7 @@ export function managed_process_support(): { pin(pid: number): PinnedSupervisor 
           const remaining = deadline - monotonic_seconds();
           if (remaining <= 0)
             throw new ManagedStopError(
-              'Panels supervisor did not exit before the stop command deadline',
+              'Regular Staff supervisor did not exit before the stop command deadline',
             );
           await new Promise((resolve) => setTimeout(resolve, Math.min(25, remaining * 1000)));
         }

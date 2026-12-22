@@ -1,5 +1,5 @@
-/** Verified transfer custody. The served tree is published later by the inbox. */
-import { createHash, randomUUID } from 'node:crypto';
+/** Verified transfer custody. */
+import { randomUUID } from 'node:crypto';
 import { access, constants, lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -10,7 +10,7 @@ import { PRIVATE_TICKET_NAMES, served_files_root } from '../files/logic/paths.ts
 import { LOGS_DIRECTORY } from '../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY, ticket_folder } from '../files/logic/ticket_folder.ts';
 import { CHECKOUT_RECORD } from '../ticket_workspaces/filesystem/checkout_record.ts';
-import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
+import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { ConversationMessageFiles } from '../conversation/message_files.ts';
 import { MessageFileMissing } from '../conversation/record/message_files.ts';
 import { is_shutdown_business_cancellation, observe_shutdown } from '../conversation/shutdown.ts';
@@ -45,7 +45,6 @@ import {
   with_regular_descriptor,
   type ReadableFileHandle,
   type WritableFileHandle,
-  install_verified,
   command_input_reader,
   remove_empty_directory_at,
   rename_at,
@@ -54,9 +53,9 @@ import {
 } from './files.ts';
 import { command_input_file_ids } from './input_files.ts';
 import { FileHasher } from './file_hasher.ts';
+import type { MovingHomes } from './moving_homes.ts';
 import type { UnsentTicketFile } from './wire.generated.ts';
 import { ExecutorValidationError } from './protocol.ts';
-import { file_manifest_key } from './file_manifest.ts';
 function aborted(signal: AbortSignal): unknown {
   return is_shutdown_business_cancellation(signal.reason)
     ? signal.reason
@@ -79,6 +78,7 @@ function missing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 type UnsentReason = UnsentTicketFile['reason'];
+type ServedScope = 'ticket' | 'manager';
 /** The home's own rights or disk stop it. */
 function unreadable(error: unknown): boolean {
   return ['EACCES', 'EPERM', 'EIO'].some((code) => has_code(error, code));
@@ -115,14 +115,11 @@ export class FileStaging {
   private readonly tickets: string;
   private readonly managers: string;
 
-  constructor(db_path: string, machine_id = ORIGINAL_MAC_MACHINE_ID) {
+  constructor(db_path: string, machine_id: string) {
     this.db_path = db_path;
     this.machine_id = machine_id;
     const root = dirname(resolve_path_sync(db_path));
-    this.staging =
-      machine_id === ORIGINAL_MAC_MACHINE_ID
-        ? join(root, 'executor-uploads')
-        : join(root, 'executor-uploads', safe_component(machine_id));
+    this.staging = join(root, 'executor-uploads', safe_component(machine_id));
     this.tickets = served_files_root(root, 'ticket');
     this.managers = served_files_root(root, 'manager');
   }
@@ -149,35 +146,6 @@ export class FileStaging {
       throw new ExecutorValidationError('Ticket worktree is private');
     return contained_path(this.tickets, `${manifest.owner_id}/${manifest.relative_path}`);
   }
-  async staged_file(manifest: WireValue<'FileManifest'>): Promise<string> {
-    await this.file_target(manifest);
-    const record = file_manifest_key(manifest);
-    return join(this.staging, createHash('sha256').update(record).digest('hex'));
-  }
-  async store_upload(
-    manifest: WireValue<'FileManifest'>,
-    source: HeldFileLocation,
-    options: FileOperationOptions = {},
-  ): Promise<void> {
-    const path = await this.staged_file(manifest);
-    const parent = await directory_descriptor(dirname(path), { create: true });
-    const errors: unknown[] = [];
-    try {
-      await install_verified(source, { parent, leaf: basename(path), path }, manifest, options);
-    } catch (error) {
-      errors.push(error);
-    }
-    try {
-      await parent.close();
-    } catch (error) {
-      const cleanup_errors = errors.flatMap((earlier) =>
-        earlier instanceof FileCleanupError ? earlier.cleanup_errors : [],
-      );
-      const current = error instanceof FileCleanupError ? error.cleanup_errors : [error];
-      throw new FileCleanupError([...errors, error], [...cleanup_errors, ...current]);
-    }
-    if (errors.length) throw failure(errors);
-  }
 }
 
 export class HomeFiles {
@@ -187,6 +155,8 @@ export class HomeFiles {
   private readonly message_files: ConversationMessageFiles;
   private readonly message_root: string;
   private readonly tickets: string;
+  private readonly managers: string;
+  private readonly moving_homes: Pick<MovingHomes, 'file' | 'received'>;
   private readonly media_signal: AbortSignal;
   private readonly operations = new Set<Promise<unknown>>();
   private readonly cleanup_failures = new Set<unknown>();
@@ -207,6 +177,8 @@ export class HomeFiles {
     this.message_files = message_files;
     this.message_root = join(resolve_path_sync(dirname(db_path)), 'files', 'conversations');
     this.tickets = served_files_root(resolve_path_sync(dirname(db_path)), 'ticket');
+    this.managers = served_files_root(resolve_path_sync(dirname(db_path)), 'manager');
+    this.moving_homes = options.moving_homes;
     this.media_signal = options.signal;
     void this.actual.promise.catch(() => {});
   }
@@ -301,25 +273,11 @@ export class HomeFiles {
     }
     return this.observe(reply.promise, signal);
   }
-  async upload(
-    identity: ExecutorIdentity,
-    sha256: string,
-    upload: WireValue<'FileUploadRequest'>,
-    content_length: number | null,
-    chunks: UploadSource,
-    options: FileOperationOptions = {},
-  ): Promise<void> {
-    void identity; // The route admits the executor; the participant checks its child's assignment.
-    return this.receive(sha256, upload.manifest, content_length, chunks, options, {
-      hash_stream: true,
-      authorize: async () => {
-        await this.inbox.authorize_upload(upload);
-      },
-      install: (source, signal) => this.inbox.store_upload(upload, source, { signal }),
-    });
-  }
   /** File sync sends a Ticket's `artifacts/` and `logs/` folders and a Manager's `artifacts/` folder. */
   private async synced_file_target(manifest: WireValue<'FileManifest'>): Promise<string> {
+    // A moving home is stored by digest, so the name in the home never makes a path here.
+    if (manifest.scope === 'home')
+      return this.moving_homes.file(manifest.owner_id, manifest.sha256);
     const parts = manifest.relative_path.split('/');
     if (
       manifest.scope === 'ticket' &&
@@ -344,7 +302,6 @@ export class HomeFiles {
     options: FileOperationOptions = {},
   ): Promise<void> {
     return this.receive(sha256, manifest, content_length, chunks, options, {
-      hash_stream: false,
       authorize: async () => {
         authorize();
         await this.synced_file_target(manifest);
@@ -432,23 +389,28 @@ export class HomeFiles {
       })(),
     );
   }
-  /** What the home holds in a Ticket's `artifacts/` and `logs/` folders, without reading a file. */
-  private async *ticket_entries(
-    ticket_id: string,
+  /** What the home holds of an owner in the folders that a machine sends, without reading a file.
+   * A Manager's path starts inside `artifacts/`, as in its uploads. */
+  private async *served_entries(
+    scope: ServedScope,
+    owner_id: string,
     signal: AbortSignal,
   ): AsyncGenerator<{ relative_path: string; path: string; reason: UnsentReason | null }> {
-    const root = ticket_folder(this.tickets, safe_component(ticket_id));
-    const waiting = [LOGS_DIRECTORY, ARTIFACTS_DIRECTORY];
+    const root =
+      scope === 'ticket'
+        ? ticket_folder(this.tickets, safe_component(owner_id))
+        : join(this.managers, safe_component(owner_id), ARTIFACTS_DIRECTORY);
+    const waiting = scope === 'ticket' ? [LOGS_DIRECTORY, ARTIFACTS_DIRECTORY] : [''];
     while (waiting.length) {
       check(signal);
       const relative_path = waiting.pop()!;
-      if (relative_path === CHECKOUT_RECORD) continue;
+      if (scope === 'ticket' && relative_path === CHECKOUT_RECORD) continue;
       const path = join(root, relative_path);
       try {
         const info = await read_twice(() => lstat(path));
         if (info.isDirectory())
           for (const name of (await read_twice(() => readdir(path))).sort().reverse())
-            waiting.push(`${relative_path}/${name}`);
+            waiting.push(relative_path ? `${relative_path}/${name}` : name);
         else yield { relative_path, path, reason: info.isFile() ? null : 'not_a_file' };
       } catch (error) {
         if (missing(error)) continue;
@@ -458,15 +420,20 @@ export class HomeFiles {
     }
   }
   /**
-   * The version of each file that the home serves in a Ticket's `artifacts/` and `logs/` folders.
-   * One that it cannot send is named, so it never holds back the others.
+   * The version of each file that the home serves of a Ticket or a Manager. One that it cannot send
+   * is named, so it never holds back the others.
    */
-  async *ticket_files(
-    ticket_id: string,
+  async *served_files(
+    scope: ServedScope,
+    owner_id: string,
     options: FileOperationOptions = {},
   ): AsyncGenerator<WireValue<'TicketFileListLine'>> {
     const signal = this.admit(options);
-    for await (const { relative_path, path, reason } of this.ticket_entries(ticket_id, signal)) {
+    for await (const { relative_path, path, reason } of this.served_entries(
+      scope,
+      owner_id,
+      signal,
+    )) {
       if (reason !== null) {
         yield { unsent: { relative_path, reason } };
         continue;
@@ -487,14 +454,18 @@ export class HomeFiles {
         continue;
       }
       const [sha256, byte_count] = version;
-      yield { file: { scope: 'ticket', owner_id: ticket_id, relative_path, sha256, byte_count } };
+      yield { file: { scope, owner_id, relative_path, sha256, byte_count } };
     }
   }
   /** The files that a machine cannot get from the home, for the person who moves the Ticket. */
   async unsent_ticket_files(ticket_id: string): Promise<string[]> {
     const signal = this.admit({});
     const unsent: string[] = [];
-    for await (const { relative_path, path, reason } of this.ticket_entries(ticket_id, signal)) {
+    for await (const { relative_path, path, reason } of this.served_entries(
+      'ticket',
+      ticket_id,
+      signal,
+    )) {
       if (reason === null)
         try {
           await contained_path(this.tickets, `${ticket_id}/${relative_path}`);
@@ -546,8 +517,6 @@ export class HomeFiles {
     chunks: UploadSource,
     options: FileOperationOptions,
     steps: {
-      /** False when `install` checks the stored bytes itself, off the main thread. */
-      hash_stream: boolean;
       authorize(): Promise<void>;
       install(source: HeldFileLocation, signal: AbortSignal): Promise<void>;
     },
@@ -581,7 +550,6 @@ export class HomeFiles {
         output = await create_file_at(source);
         created = true;
         let count = 0;
-        const digest = steps.hash_stream ? createHash('sha256') : null;
         iterator = chunks[Symbol.asyncIterator]();
         while (true) {
           check(signal);
@@ -605,12 +573,11 @@ export class HomeFiles {
                 throw Object.assign(new Error('short file write'), { code: 'EIO' });
               written += result.bytesWritten;
             }
-            digest?.update(piece);
             count += piece.byteLength;
+            if (manifest.scope === 'home') this.moving_homes.received(manifest.owner_id);
           }
         }
-        if (count !== budget || (digest && digest.digest('hex') !== manifest.sha256))
-          throw new PlannerError('validation', 'upload is short or corrupt');
+        if (count !== budget) throw new PlannerError('validation', 'upload is short or corrupt');
         check(signal);
         await output.sync();
       } catch (error) {

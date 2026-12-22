@@ -14,7 +14,6 @@ import {
   existsSync,
   readFileSync,
   mkdirSync,
-  realpathSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -42,6 +41,7 @@ import { RealClock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
+import { clear_abandoned_server_state } from '../core/abandoned_state_cleanup.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID, parse_identity } from '../execution_identity.ts';
@@ -237,8 +237,6 @@ test('a machine reports work and saves files for its own Tickets only', async ()
   const conversations = {
     emit_answer: unexpected,
     retire_replaced_remote_child: unexpected,
-    resume_undelivered_prompt: unexpected,
-    await_late_steer: unexpected,
     confirm_remote_child_termination: unexpected,
     confirm_remote_prompt_accepted: unexpected,
     reconcile_remote_command: unexpected,
@@ -389,6 +387,12 @@ test('a machine reports work and saves files for its own Tickets only', async ()
       await submitted;
       submit.mockRestore();
     }
+    // A half-finished upload in the old folder of Mac 1 goes at the start.
+    const old_folder = join(dirname(path), 'executor-uploads');
+    mkdirSync(old_folder, { recursive: true });
+    writeFileSync(join(old_folder, '.incoming-old'), bytes.subarray(0, 6));
+    await clear_abandoned_server_state(path);
+    expect(existsSync(old_folder)).toBe(false);
     expect((await request('PUT', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     expect(readFileSync(served(own.id))).toEqual(bytes);
     const refused = await request('PUT', foreign.id, 'artifacts/report.txt');

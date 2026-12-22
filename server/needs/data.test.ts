@@ -79,7 +79,7 @@ test('a queued review that returns to the same holder names the latest mover', (
   expect(() => edit(db, ticket, { review_note }, OWNER, now)).toThrow('goes with a move');
   edit(db, ticket, { ceiling_holder: chief, review_note }, OWNER, now);
   const stale = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
-  expect(stale.message).toContain('The User moved the review of Test ticket to you.');
+  expect(stale.message).toContain('User moved the review of Test ticket to you.');
   expect(stale.message).toContain(
     `  Review questions\n  1. ${question}\n  2. Do the totals add up? (from the User)\n  3. Is the date format right? (from the User)`,
   );
@@ -94,9 +94,9 @@ test('a queued review that returns to the same holder names the latest mover', (
   const current = db.write((tx) => needs.claim_notice_submission(tx, chief, { now }))!;
   // The owner's takeover still reaches the Chief, before the newer review in the same batch.
   expect(current.message).toContain(
-    `The User took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
+    `User took over the What Changes review of Ticket \`${ticket.id}\` (Test ticket). You no longer decide whether to approve this stage.\n- You now hold the review of Test ticket.`,
   );
-  expect(current.message).not.toContain('The User moved the review');
+  expect(current.message).not.toContain('User moved the review');
   expect(current.message.split(question)).toHaveLength(2);
   expect(current.message).not.toContain('from the User');
 
@@ -371,30 +371,6 @@ function with_conversation<T extends { id: string }>(db: ReturnType<typeof fixtu
 const send_back = (proposal_id: number, operation_id: string, message: string | null) => ({
   operation_id,
   command: { decision: 'send_back', field: 'what_changes', proposal_id, message },
-});
-
-test('a stranded send-back reason does not follow a Ticket past its approved stage', () => {
-  const db = fixture();
-  const ticket = with_conversation(db, create(db));
-  const first = propose(db, ticket, 'First.');
-  const reason = send_back(first.proposal_id, 'op-revision', 'Revise this stage.');
-  db.write((tx) => {
-    apply(tx, 'decide', ticket.id, reason.operation_id, reason.command, OWNER, now);
-    tx.run('UPDATE tickets SET pending_proposal=?,proposal_id=proposal_id+1 WHERE id=?', [
-      JSON.stringify(first.pending_proposal),
-      ticket.id,
-    ]);
-    step_attempts.close_open_attempt(tx, ticket.id, now);
-  });
-  const parked = read(db, ticket.id);
-  expect(db.read((sql) => step_attempts.current_send_back(sql, parked))?.delivery).toBe('waiting');
-  const next = accept(db, parked, 'what_changes', 'needs_implementation');
-  expect(db.read((sql) => step_attempts.current_send_back(sql, next))).toBeNull();
-  expect(
-    db
-      .read((sql) => step_attempts.decision_notes(sql, next.step_attempt!.attempt_id))
-      .map((note) => note.operation_id),
-  ).not.toContain(reason.operation_id);
 });
 
 test('a send-back without guidance stops the turn once across retries', async () => {

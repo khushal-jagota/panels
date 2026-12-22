@@ -242,6 +242,7 @@ const REFUSAL_SENTENCES: Record<PromptDeliveryRefusalReason, string> = {
   no_such_conversation: "there is no such conversation to send to",
   model_resolution_failed: "the selected model is unavailable",
   backend_rejected_prompt: "the provider rejected this prompt",
+  stopped_before_delivery: "it was stopped before the agent got it",
   backend_did_not_start: "the backend did not start",
   session_did_not_load: "the backend could not open the conversation",
   write_to_backend_failed: "the backend did not receive it",
@@ -329,7 +330,7 @@ const SAVED_SESSION_MISSING_NEXT = "If this is the active conversation, use Edit
  *  for the conversation's backend with only its machine ticked. */
 const SIGNED_OUT = /unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|signed out|sign[ -]?in/i;
 const TURN_FAILURE_CAUSES: readonly [RegExp, string, (said: string) => string, ("choose-model" | "sign-in" | null)?][] = [
-  [/Agent output exceeded the 50 MiB line limit\./, "Agent output exceeded the 50 MiB line limit. Panels closed the connection.", () => "Send a message to try again."],
+  [/Agent output exceeded the 50 MiB line limit\./, "Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.", () => "Send a message to try again."],
   [/The installed agent CLI rejected resume without history\./, "The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.", () => "Update the CLI, then send a message to try again."],
   [/rate[ _-]?limit|usage limit|quota|too many requests|\b429\b/i, "The turn stopped because the model's rate limit was reached.", rateLimitNextStep, "choose-model"],
   [SIGNED_OUT, "The turn stopped because the provider would not accept the sign-in.", () => "Sign in to the provider again, then send a message.", "sign-in"],
@@ -425,6 +426,7 @@ const REFUSAL_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> =
   backend_did_not_start: "Send it again to retry, or choose another model in the composer.",
   session_did_not_load: "Send it again to retry.",
   write_to_backend_failed: "Send it again to retry.",
+  stopped_before_delivery: "Send it again to retry.",
   no_running_turn_to_steer_into: "The turn had already ended. Send it again to start a new one.",
   backend_cannot_steer: STEER_REFUSED_NEXT_STEP,
   running_turn_changed_before_steer: STEER_REFUSED_NEXT_STEP,
@@ -444,6 +446,7 @@ const RESEND_NEXT_STEPS: Partial<Record<PromptDeliveryRefusalReason, string>> = 
   backend_did_not_start: "Try again, or choose another model in the composer first.",
   session_did_not_load: "Try again to retry.",
   write_to_backend_failed: "Try again to retry.",
+  stopped_before_delivery: "Try again to retry.",
   no_running_turn_to_steer_into: "The turn had already ended. Try again to start a new one.",
   backend_cannot_steer: WHILE_A_TURN_RUNS,
   running_turn_changed_before_steer: WHILE_A_TURN_RUNS,

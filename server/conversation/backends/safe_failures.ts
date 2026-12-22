@@ -2,7 +2,7 @@
 export type SafeBackendFailureCause = 'output_line_limit' | 'resume_option_unsupported';
 
 export const OUTPUT_LINE_LIMIT_REASON =
-  'Agent output exceeded the 50 MiB line limit. Panels closed the connection.';
+  'Agent output exceeded the 50 MiB line limit. Regular Staff closed the connection.';
 export const RESUME_OPTION_UNSUPPORTED_REASON =
   'The installed agent CLI rejected resume without history. Update the CLI to resume this conversation.';
 

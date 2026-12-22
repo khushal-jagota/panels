@@ -19,7 +19,7 @@ function request_input(input: unknown): WorkMoveRequest {
     Object.keys(body).some((key) => !['owner', 'machine_id'].includes(key)) ||
     !is_record(body.owner)
   )
-    throw new PlannerError('validation', 'Name one Ticket, Manager or the Chief to move.');
+    throw new PlannerError('validation', 'Name one Ticket, Manager or The Boss to move.');
   const owner = body.owner;
   if (owner.kind === 'chief' && Object.keys(owner).length === 1)
     return { owner: { kind: 'chief' }, machine_id };
@@ -30,7 +30,7 @@ function request_input(input: unknown): WorkMoveRequest {
     Object.keys(owner).length === 2
   )
     return { owner: owner as WorkMoveOwner, machine_id };
-  throw new PlannerError('validation', 'Name one Ticket, Manager or the Chief to move.');
+  throw new PlannerError('validation', 'Name one Ticket, Manager or The Boss to move.');
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   const runtime = work_move_runtime(services.database);

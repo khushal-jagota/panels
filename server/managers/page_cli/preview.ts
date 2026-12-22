@@ -1,34 +1,17 @@
-import { mkdir, readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page, Route, WebSocketRoute } from 'playwright-core';
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, send } from '../../cli/http.ts';
 import { CliFailure } from '../../cli/errors.ts';
-import { indexHtml } from '../../core/http/static.ts';
+import { open_web_preview, PREVIEW_ORIGIN, type WebPreview } from '../../cli/web_preview.ts';
 import { executor_client_settings } from '../../core/config.ts';
 import type { CurrentViewSnapshot } from '../../../web/src/lib/navigation/contracts.ts';
 import { rescopeFromSnapshots } from '../../../web/src/lib/navigation/views/rescopeFrame.ts';
 
-const ORIGIN = 'https://panels.preview';
 const WIDTHS = [
   { name: 'desktop', width: 1440, height: 900, scale: 1, mobile: false },
   { name: 'phone', width: 390, height: 844, scale: 2, mobile: true },
 ] as const;
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.ttf': 'font/ttf',
-  '.ico': 'image/vnd.microsoft.icon',
-  '.webmanifest': 'application/manifest+json',
-};
 const SETTLE_MS = 30_000;
 const QUIET_MS = 800;
 const OWNER_SHELL_READS = new Set(['/api/updates', '/api/work-moves/operations']);
@@ -102,14 +85,13 @@ class Reads {
 
 async function serve(
   invocation: Invocation,
-  root: string,
-  index: string,
+  preview: WebPreview,
   reads: Reads,
   route: Route,
 ): Promise<void> {
   const request = route.request();
   const url = new URL(request.url());
-  if (url.origin !== ORIGIN) return route.abort();
+  if (url.origin !== PREVIEW_ORIGIN) return route.abort();
   if (url.pathname.startsWith('/api/')) {
     if (request.method() !== 'GET')
       return route.fulfill({
@@ -129,29 +111,7 @@ async function serve(
     const { body, type } = relayed_body(invocation, answer.value);
     return route.fulfill({ status: 200, contentType: type, body });
   }
-  for (const [prefix, folder] of [
-    ['/_app/', 'web/dist'],
-    ['/assets/', 'assets'],
-    ['/static/', 'static'],
-  ] as const) {
-    if (!url.pathname.startsWith(prefix)) continue;
-    const file = resolve(
-      root,
-      folder,
-      '.' + decodeURIComponent(url.pathname.slice(prefix.length - 1)),
-    );
-    if (!file.startsWith(resolve(root, folder) + '/') || !existsSync(file))
-      return route.fulfill({ status: 404, body: '' });
-    const extension = file.slice(file.lastIndexOf('.'));
-    return route.fulfill({
-      status: 200,
-      contentType: MIME[extension] ?? 'application/octet-stream',
-      body: await readFile(file),
-    });
-  }
-  if (request.resourceType() === 'document')
-    return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: index });
-  return route.fulfill({ status: 404, body: '' });
+  return preview.serve_app(route);
 }
 
 function answer_live(reads: Reads, socket: WebSocketRoute): void {
@@ -205,33 +165,12 @@ export async function run_page_preview(invocation: Invocation): Promise<CommandR
     fail_validation(invocation, 'Use exactly one of --manager ID or --chief.', {
       recovery: 'panels page preview --help',
     });
-  const root =
-    invocation.environment.PLAN_APP_ROOT?.trim() || resolve(import.meta.dirname, '../../..');
-  if (!existsSync(join(root, 'web/dist/index.html')))
-    fail_validation(
-      invocation,
-      `This installation has no built web app at ${join(root, 'web/dist')}.`,
-    );
-  const out = resolve(values.out ?? (invocation.environment.TMPDIR?.trim() || tmpdir()));
-  await mkdir(out, { recursive: true });
-  const { chromium } = await import('playwright-core');
-  let browser;
-  try {
-    browser = await chromium.launch({ headless: true });
-  } catch (error) {
-    fail_validation(
-      invocation,
-      'No Chromium for page previews on this machine. Install it once with: ' +
-        `npx --prefix ${join(root, 'server')} playwright-core install chromium-headless-shell`,
-      { cause: error },
-    );
-  }
-  const index = await indexHtml(root, invocation.environment.PLAN_APP_SHA ?? null);
+  const preview = await open_web_preview(invocation);
   const files: string[] = [];
   const failed = new Map<string, string>();
   try {
     for (const size of WIDTHS) {
-      const context = await browser!.newContext({
+      const context = await preview.browser.newContext({
         viewport: { width: size.width, height: size.height },
         deviceScaleFactor: size.scale,
         isMobile: size.mobile,
@@ -240,21 +179,24 @@ export async function run_page_preview(invocation: Invocation): Promise<CommandR
         colorScheme: 'light',
       });
       const reads = new Reads(invocation);
-      await context.route('**/*', (route) => serve(invocation, root, index, reads, route));
+      await context.route('**/*', (route) => serve(invocation, preview, reads, route));
       await context.routeWebSocket(/\/api\/live/, (socket) => answer_live(reads, socket));
       const page = await context.newPage();
-      await page.goto(`${ORIGIN}/${hash}`);
+      await page.goto(`${PREVIEW_ORIGIN}/${hash}`);
       await reads.settled(page);
       await fit_height(page, size.width, size.height);
       await reads.settled(page);
-      const file = join(out, `page-${label.replace(/[^A-Za-z0-9_-]/g, '_')}-${size.name}.png`);
+      const file = join(
+        preview.out,
+        `page-${label.replace(/[^A-Za-z0-9_-]/g, '_')}-${size.name}.png`,
+      );
       await page.screenshot({ path: file });
       files.push(file);
       for (const [path, failure] of reads.failed) failed.set(path, failure);
       await context.close();
     }
   } finally {
-    await browser!.close();
+    await preview.browser.close();
   }
   const failed_reads = [...failed].map(([path, failure]) => ({ path, failure }));
   const note = failed_reads.length

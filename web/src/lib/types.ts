@@ -1,3 +1,4 @@
+import type { ProposalStructure, StageDesign } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
 import type { ReviewChoices } from "../../../server/tickets/logic/review_choices.ts";
 import type { LaunchConfiguration } from "../../../server/drivers/core/launch_configuration.ts";
 import type { ConversationSignal } from "./conversationSignal";
@@ -40,8 +41,8 @@ export type ManagerSummary = WorkAttention & {
   ticket_needs?: Record<string, number>;
   id: string;
   title: string;
-  project_id: string;
-  project: string;
+  project_id: string | null;
+  project: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -78,6 +79,8 @@ export type TicketFieldValues = Record<string, string>;
 export type PendingTicketProposal = {
   field: string;
   body: string;
+  /** Present when the proposal has parts. `body` is then the same proposal as plain text. */
+  card?: import("../../../server/tickets/logic/proposal_parts/contracts.ts").ProposalCard;
   proposed_by: string;
   created_at: number;
   proposal_id: number;
@@ -105,7 +108,8 @@ export type BlockerSummary = {
   blocked_by: BlockedByTicket[];
 };
 
-export type StageOwnershipMode = "worker" | "user" | "command";
+/** `paired` is an older mode that Panels also shows as Paired. */
+export type StageOwnershipMode = "worker" | "user" | "paired" | "command";
 
 // The stored Worker type record, exactly as GET /api/worker-types/{type} returns it
 // and POST /api/worker-types takes it back. The write door replaces the whole record
@@ -119,6 +123,9 @@ export type WorkerTypeRecordStage = {
   ownership_mode: StageOwnershipMode | null;
   instructions?: string;
   review_questions?: string[];
+  /** The parts of its proposal, and how the card looks. Absent for free text. */
+  structure?: ProposalStructure;
+  design?: StageDesign;
   /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */
   command?: CommandStageDeclaration;
 };
@@ -330,8 +337,8 @@ export type BoardManager = {
   settled?: boolean;
   /** Unix seconds, while the Manager is archived. */
   archived_at?: number | null;
-  project_id?: string;
-  project?: string;
+  project_id?: string | null;
+  project?: string | null;
   id: string;
   title: string;
   recap: string;

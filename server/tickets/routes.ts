@@ -17,6 +17,7 @@ import { resolveProject } from '../projects/data/index.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { parse_manager, parse_principal } from './logic/principals.ts';
 import { parse_stage_review_questions } from './logic/review_questions.ts';
+import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import { custom_workflow_from_dict } from '../worker_types/store.ts';
 import * as data from './data/index.ts';
 import { discover_model } from '../conversation/backend_state.ts';
@@ -25,10 +26,17 @@ import { resolve_destination } from '../machines/data.ts';
 import { TITLE_MAX_CHARS } from './contracts.ts';
 import type { TicketEdit } from './contracts.ts';
 import type { WorkflowDefinition, TicketWorkflowDefinition } from '../worker_types/contracts.ts';
-import { ticket_json, ticket_creation_json, ticket_detail, copy_text } from './views.ts';
+import {
+  ticket_json,
+  ticket_creation_json,
+  ticket_detail,
+  copy_text,
+  stage_change_receipt,
+} from './views.ts';
 import type { Json } from './views.ts';
 import { TicketCreatedEventPayload } from '../conversation/events.ts';
 import { proposal_filed_event } from './logic/proposal_events.ts';
+import { read_note_of } from './logic/admission.ts';
 import { read_review_queue, review_body } from '../navigation/views/review_cards.ts';
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
@@ -104,10 +112,14 @@ export function ticket_creation_options(
   const worker_type = body_opt_str(raw, 'worker_type'),
     known = configured_worker_type_registry().supported_worker_types();
   if (!(worker_type === null && 'workflow' in raw) && !known.includes(worker_type!))
-    throw new PlannerError('validation', 'ticket create requires a known worker type', {
-      worker_type,
-      worker_types: known,
-    });
+    throw new PlannerError(
+      'validation',
+      'ticket create requires a known worker type, or a workflow',
+      {
+        worker_type,
+        worker_types: known,
+      },
+    );
   const title = body_str(raw, 'title'),
     brief = body_str(raw, 'brief'),
     deadline = body_opt_str(raw, 'deadline'),
@@ -173,8 +185,10 @@ export function write_create_ticket(
   now: number,
   saved_preset?: TicketWorkflowDefinition,
 ): Json {
+  const options = ticket_creation_options(sql, raw, principal, now);
   const ticket = apply(sql, 'create', {
-    ...ticket_creation_options(sql, raw, principal, now),
+    ...options,
+    workflow: options.workflow && keep_stage_designs(sql, options.workflow),
     saved_preset,
   });
   return ticket_creation_json(sql, ticket, now);
@@ -210,39 +224,54 @@ export function write_patch_ticket(
   if ('stage_reviewers' in body) edit.stage_reviewers = parse_reviewers(body.stage_reviewers);
   if ('expected_stage_reviewers' in body)
     edit.expected_stage_reviewers = parse_reviewers(body.expected_stage_reviewers);
+  if ('add_stages' in body) {
+    if (!Array.isArray(body.add_stages))
+      throw new PlannerError('validation', 'add_stages must be a list of stages');
+    edit.add_stages = body.add_stages;
+  }
+  if ('remove_stages' in body) edit.remove_stages = body_str_list(body, 'remove_stages');
   if ('ceiling' in body) edit.ceiling = body_str(body, 'ceiling');
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');
   if ('review_note' in body) edit.review_note = body_str(body, 'review_note').trim();
-  if ('field_values' in body) {
-    const raw = body.field_values;
-    if (!record(raw) || !Object.keys(raw).length)
-      throw new PlannerError('validation', 'field_values requires a non-empty object');
-    const definition = data.read_ticket(sql, ticket_id).workflow,
-      values: Record<string, string> = {};
-    for (const [field, value] of Object.entries(raw)) {
-      if (typeof value !== 'string')
-        throw new PlannerError('validation', 'a field value must be a string', { field });
-      validate_field(definition, field);
-      values[field] = value;
+  for (const [key, replaced_key] of [
+    ['field_values', 'replaced_field_values'],
+    ['filed_texts', 'replaced_filed_texts'],
+  ] as const) {
+    if (key in body) {
+      const raw = body[key];
+      if (!record(raw) || !Object.keys(raw).length)
+        throw new PlannerError('validation', `${key} requires a non-empty object`);
+      const definition = data.read_ticket(sql, ticket_id).workflow,
+        values: Record<string, string> = {};
+      for (const [field, value] of Object.entries(raw)) {
+        if (typeof value !== 'string')
+          throw new PlannerError('validation', 'a field value must be a string', { field });
+        validate_field(definition, field);
+        values[field] = value;
+      }
+      edit[key] = values;
     }
-    edit.field_values = values;
+    if (replaced_key in body) {
+      const raw = body[replaced_key];
+      if (!record(raw) || Object.values(raw).some((value) => typeof value !== 'string'))
+        throw new PlannerError('validation', `${replaced_key} must map fields to text`);
+      edit[replaced_key] = raw as Record<string, string>;
+    }
   }
-  if ('replaced_field_values' in body) {
-    const raw = body.replaced_field_values;
-    if (!record(raw) || Object.values(raw).some((value) => typeof value !== 'string'))
-      throw new PlannerError('validation', 'replaced_field_values must map fields to text');
-    edit.replaced_field_values = raw as Record<string, string>;
-  }
-  return ticket_json(
-    apply(sql, 'edit', ticket_id, {
-      edit,
-      title_max_chars: TITLE_MAX_CHARS,
-      principal,
-      now,
-    }),
+  const before = data.read_ticket(sql, ticket_id);
+  const after = apply(sql, 'edit', ticket_id, {
+    edit,
+    title_max_chars: TITLE_MAX_CHARS,
+    principal,
     now,
-  );
+  });
+  return {
+    ...ticket_json(after, now),
+    ...(edit.add_stages || edit.remove_stages
+      ? { stage_change_receipt: stage_change_receipt(before, after) }
+      : {}),
+  };
 }
 function query_values(request: FastifyRequest): URLSearchParams {
   return new URL(request.url, 'http://panels.invalid').searchParams;
@@ -458,6 +487,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         id = request.params.ticket_id;
       const body = body_str(request.body, 'body'),
         expected_stage = request.body.expected_stage ?? null,
+        read_note = read_note_of(request.body),
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
@@ -469,6 +499,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           principal,
           now,
           expected_stage,
+          read_note,
           files: sent_files(tx, uploads, id, files),
         });
       const answer = ({ ticket, filed_stage, parts }: ReturnType<typeof propose>) => ({
@@ -534,7 +565,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     '/tickets/:ticket_id/workspace/fields/:field',
     async (request) =>
       services.database.read((sql) =>
-        workspace_field(sql, request.params.ticket_id, request.params.field),
+        workspace_field(
+          sql,
+          request.params.ticket_id,
+          request.params.field,
+          requestContext(request, sql).principal,
+        ),
       ),
   );
 };

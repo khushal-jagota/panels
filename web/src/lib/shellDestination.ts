@@ -1,5 +1,5 @@
 import { canonicalShellHash } from "./shellRouting";
-import { impliedWorkspaceView, parseWorkspaceAddress, workspaceAddress, type WorkspaceAddress } from "./workspaceAddress";
+import { parseWorkspaceAddress, workspaceAddress, type WorkspaceAddress } from "./workspaceAddress";
 import { parseSettingsPath } from "./settings/address";
 
 type DestinationName = "workspace" | "review" | "settings" | "preview" | "unknown";
@@ -19,9 +19,11 @@ export function parseShellDestination(incoming: string): ShellDestination {
   const params: Record<string, string> = {};
   const unknown = (): ShellDestination => ({ name: "unknown", params: {}, key: "unknown", hash });
   const workspace = (address: WorkspaceAddress, target = hash): ShellDestination => ({ name: "workspace", params: {}, key: "workspace", workspace: address, hash: target });
-  const redirect = (selection: WorkspaceAddress["selection"]): ShellDestination => workspace({ selection, view: impliedWorkspaceView(selection), openFile: null }, workspaceAddress(selection));
+  const redirect = (selection: WorkspaceAddress["selection"]): ShellDestination => workspace({ selection, openFile: null }, workspaceAddress(selection));
   if (!segments.length) return { name: "review", params: {}, key: "review", hash: "#/review" };
   if (name === "chief" || name === "day" && segments.length === 1) return redirect({ kind: "chief" });
+  // The setup of a home stands over the page of The Boss.
+  if (name === "setup") return redirect({ kind: "chief" });
   if (name === "board") return redirect({ kind: "none" });
   if (name === "ticket" && segments[1]) {
     let id = segments[1];
@@ -40,6 +42,7 @@ export function parseShellDestination(incoming: string): ShellDestination {
     if (place.detail !== null) params.detail = place.detail;
     if (place.chosen) params.chosen = "true";
   } else if (!["review", "preview"].includes(name) || segments.length > 1) return unknown();
-  const key = `${segments.join("/")}${query}`;
+  // The tabs of Usage are one page, which keeps the period and the filter.
+  const key = params.section === "usage" ? "settings/usage" : `${segments.join("/")}${query}`;
   return { name: name as Exclude<DestinationName, "workspace">, params, key, hash };
 }

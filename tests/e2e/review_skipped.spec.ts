@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, REVIEW_FRONT as FRONT, reviewFront, settleAnimations, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
+import { api, decide, bindConversation, captureSuccess, connectedMessage, expect, openReviewPass, REVIEW_FRONT as FRONT, restartServer, reviewFront, settleAnimations, startReviewNew, test, ticketPrincipal, WAIT_MS, type ServerHandle } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
 const CARD = `${FRONT} [data-review-ticket-card]`;
@@ -52,13 +52,20 @@ test('test_a_skip_survives_a_reload_and_is_reviewed_on_purpose', async ({ signal
   await captureSuccess(page, 'review-skipped-stage-top-line.png');
   await shot('1-skipped-one-band-button');
 
-  await page.reload();
-  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('2 new, 1 skipped');
-  await startReviewNew(page);
-  await expect(title()).toHaveText(second);
+  // Risk: a skip waits under a name that ends with the server process, so a restart strands it. Only
+  // a real restart gives the names that a device meets after each update.
+  await page.route('**/api/review-skips', (route) => route.abort());
   await skip();
   const third = await text();
   expect([first, second]).not.toContain(third);
+  await page.goto('about:blank');
+  await page.unroute('**/api/review-skips');
+  await restartServer(server);
+  await page.goto(`${server.base}/#/review`);
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('1 new, 2 skipped');
+  await expect.poll(async () => (await api.get(server, '/api/review-skips')).entries.length, { timeout: WAIT_MS }).toBe(2);
+  await startReviewNew(page);
+  await expect(title()).toHaveText(third);
   await page.keyboard.press('s');
   await expect(reviewFront(page).locator('[data-review-return="skipped"]')).toBeVisible();
   await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('3 skipped');

@@ -27,7 +27,6 @@ import type {
 import { command_input_file_ids } from '../../input_files.ts';
 import { dispatch_command } from './commands.ts';
 import {
-  CHILD_START_FAILED,
   error_message,
   error_outcome,
   outcome,
@@ -281,16 +280,17 @@ export class MachineCommandService implements MachineCommandServiceContract {
     )
       return;
 
+    // The report of the start already names this failure.
+    const failed = this.start_failed.get(command.child.child_id);
+    if (command.operation !== 'start' && failed && same_reference(failed.child, command.child))
+      return;
+
     const code = result.result.reason;
     switch (code) {
       case CommandSettlementReason.cancel_turn_no_longer_active:
       case 'child_stop_in_progress':
       case 'incarnation_gone':
         return;
-      case CHILD_START_FAILED: {
-        const failed = this.start_failed.get(command.child.child_id);
-        if (failed && same_reference(failed.child, command.child)) return;
-      }
     }
     const reason = (prepared ? '' : 'Input preparation failed. ') + failure_reason(cause ?? code);
     const args = command.arguments;

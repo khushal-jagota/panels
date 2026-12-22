@@ -150,14 +150,18 @@ export function resolveModelPicker(input: ModelPickerInput): ModelPickerView {
     emptyReason: models.length ? null : input.backendKey === null
       ? (backends.length ? "Choose a backend." : "No backends available on this machine.")
       : unavailable ?? `${name} model list is unavailable.`,
-    incompleteReason: models.length > 0 && (snapshot?.model_read === "levels_missing" || snapshot?.model_read === "model_refused")
-      ? `${name} could not read every model.` : null,
+    incompleteReason: models.length > 0 ? incompleteModelsReason(snapshot, name) : null,
     efforts,
     levelsUnread,
     defaultModel,
     defaultReasoningEffort,
 
   };
+}
+
+/** A finished model read that lacks a part. A read that still runs, and an older machine, say nothing. */
+export function incompleteModelsReason(card: Pick<BackendSnapshot, "model_read"> | null | undefined, name: string): string | null {
+  return card?.model_read === "levels_missing" || card?.model_read === "model_refused" ? `${name} could not read every model.` : null;
 }
 
 export function openComposerModelPicker(from: Element | null): void {

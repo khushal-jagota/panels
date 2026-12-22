@@ -11,6 +11,7 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ownerRoot } from '../files/managed_files.ts';
 import { claim_notice_submission } from '../needs/data.ts';
+import { listProjects } from '../projects/data/index.ts';
 import {
   create_manager,
   delete_manager_rows,
@@ -20,6 +21,7 @@ import {
 import { launch_headers } from '../testing/launch_identity.ts';
 import { fixture, fixture_path, now } from '../tests/ticket_fixture.ts';
 import { routes as worker_settings } from '../worker_settings/routes.ts';
+import { initialize_worker_settings } from '../worker_settings/startup.ts';
 import { PACKAGE_MAX_BYTES } from './logic/limits.ts';
 import { routes } from './routes.ts';
 
@@ -196,7 +198,14 @@ test('a Manager becomes a package, and another person gets it beside their own t
     );
     expect((await publish(2, manager)).body.error.code).toBe('agent_forbidden');
     expect((await publish(1)).status).toBe(409);
-    expect((await call('GET', '/packages')).body.packages).toEqual([]);
+    const others = async () => {
+      const { packages, list_error } = (await call('GET', '/packages')).body;
+      return {
+        packages: packages.filter((entry: { official: boolean }) => !entry.official),
+        list_error,
+      };
+    };
+    expect((await others()).packages).toEqual([]);
     const first = await publish(2);
     expect(first.body.published).toMatchObject({ revision: 2 });
     expect(JSON.stringify(first.body)).not.toContain('publish_key');
@@ -204,7 +213,7 @@ test('a Manager becomes a package, and another person gets it beside their own t
 
     await call('PUT', own, text, manager);
     expect((await publish(3)).body.published).toMatchObject({ id, revision: 3 });
-    expect((await call('GET', '/packages')).body).toEqual({
+    expect(await others()).toEqual({
       packages: [
         {
           id,
@@ -225,6 +234,9 @@ test('a Manager becomes a package, and another person gets it beside their own t
     );
     const added = (await call('POST', `/packages/${id}/add`, {})).body;
     expect(added.worker_types).toEqual(['coding-2', 'research']);
+    // The fixture has two projects, and Add makes and takes none.
+    expect(added.manager).toMatchObject({ project_id: null, project_name: null });
+    expect(database.read(listProjects)).toHaveLength(2);
     expect((await call('GET', '/worker-types/coding')).body).toEqual(coding);
     expect((await call('GET', '/worker-types/coding-2')).body).toEqual({
       ...trip,
@@ -343,10 +355,31 @@ test('a Manager becomes a package, and another person gets it beside their own t
       expect((await put(fake, body, `2001:db8:0:1::${sent}`)).status).toBe(200);
     expect((await put(fake, body, '2001:db8::1:5:0:0:9')).status).toBe(429);
     expect((await put(fake, body, '2001:db8:0:2::1')).status).toBe(200);
-    const { packages } = (await call('GET', '/packages')).body;
-    expect(packages.map((entry: { official: boolean }) => entry.official)).toEqual([false]);
+    expect((await others()).packages.map((entry: { title: string }) => entry.title)).toEqual([
+      'Trips',
+    ]);
     await forget_senders(service.database, service.online.now + 86_400_000);
     expect(service.sqlite.prepare('SELECT COUNT(*) AS n FROM senders').get()).toEqual({ n: 0 });
+
+    database.write((tx) => {
+      tx.run('DELETE FROM worker_types');
+      tx.run('DELETE FROM managed_skills');
+    });
+    initialize_worker_settings(database, config);
+    expect(type_names()).toEqual([]);
+    const coding_types = [
+      'coder',
+      'debugger',
+      'designer',
+      'explorer',
+      'planner',
+      'initiative_reviewer',
+    ];
+    expect((await call('POST', '/packages/coding/add', {})).body.worker_types).toEqual(
+      coding_types,
+    );
+    initialize_worker_settings(database, config);
+    expect(type_names()).toEqual(coding_types.map((worker_type) => ({ worker_type })));
   } finally {
     await app.close();
     service.sqlite.close();

@@ -2,6 +2,7 @@ import yauzl from 'yauzl';
 import type { Entry, ZipFile } from 'yauzl';
 import { Readable } from 'node:stream';
 import { crc32 } from 'node:zlib';
+import { ARCHIVE_MAX_COMPRESSED_BYTES } from '../release/configuration.ts';
 export async function with_zip_member<T>(
   path: string,
   name: string,
@@ -29,6 +30,9 @@ export async function with_zip_member<T>(
       );
       archive.readEntry();
     });
+    // yauzl also refuses a member that holds more than it declares.
+    if (entry.uncompressedSize > ARCHIVE_MAX_COMPRESSED_BYTES)
+      throw new Error(`The item '${name}' is larger than a release archive can be`);
     const stream = await new Promise<Readable>((resolve, reject) =>
       archive.openReadStream(entry, (error, result) => (error ? reject(error) : resolve(result!))),
     );
