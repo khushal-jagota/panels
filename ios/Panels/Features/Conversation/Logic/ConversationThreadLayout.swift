@@ -20,13 +20,6 @@ final class ConversationThreadLayout: RandomAccessCollection {
     static let dividerHeight: CGFloat = 16
     static let contentSpacing: CGFloat = 6
 
-    /// An older reply can add a divider inside the former first row.
-    /// Keep the text below it at the same position on screen.
-    func textInset(for row: ConversationRow) -> CGFloat {
-        let divider = row.breakBefore ? Self.dividerHeight + Self.contentSpacing : 0
-        return (gapAbove[row.id] ?? 0) + divider
-    }
-
     private enum Beat { case own, head, work, prose, live, other }
 
     /// The server's turn is the one boundary of a piece of work: "Worked for" heads it, and the
@@ -156,69 +149,11 @@ final class ConversationThreadLayout: RandomAccessCollection {
 
 extension ConversationRow {
     var isTurnFailure: Bool { body?.kind == "turn_ended" && body?.ending == "failed" }
-}
-
-/// One layout pass in Focus. The list can measure more rows at any time.
-/// Only a change to the transcript or a tap can move its bubbles.
-struct FocusThreadFrame: Equatable {
-    struct Row: Equatable {
-        let own: Bool
-        let text: String
-        let note: String?
-        let settled: Bool?
-        let height: CGFloat
-        let gap: CGFloat
-
-        init(_ row: ConversationRow, height: CGFloat, gap: CGFloat = 0) {
-            own = row.own
-            text = row.text
-            note = row.note
-            settled = row.item?.settled
-            self.height = height
-            self.gap = gap
-        }
-    }
-
-    struct Tap: Equatable {
-        let id: String
-        let sequence: Int
-    }
-
-    /// All rows establish identity, even while the lazy list measures only a few.
-    var ids: [String] = []
-    var measured: [String: Row] = [:]
-    var viewport: CGFloat?
-    var overflows = false
-    var tap: Tap?
-
-    func shift(from old: Self) -> CGFloat {
-        guard let first = ids.first, first == old.ids.first else { return 0 }
-        var change: CGFloat = 0
-        var sent = false
-        // A short thread rests against the bottom. Once the thread fills the screen,
-        // the tap holds the top and only the card itself needs to move.
-        let movesThread = tap != old.tap && !(overflows && old.overflows)
-        for (id, row) in measured {
-            if let prior = old.measured[id] {
-                if row.text != prior.text || row.note != prior.note || row.settled != prior.settled
-                    || (movesThread && tap?.id == id) {
-                    change += row.height - prior.height
-                } else {
-                    // A send before a live clock can change its gap without changing the clock.
-                    change += row.gap - prior.gap
-                }
-            } else if !old.ids.contains(id) {
-                change += row.height
-                sent = sent || row.own
-            }
-        }
-        for (id, row) in old.measured where measured[id] == nil && !ids.contains(id) {
-            change -= row.height
-        }
-        // A send also collapses the composer. The thread already gained that space.
-        if sent, let viewport, let before = old.viewport {
-            change -= viewport - before
-        }
-        return change
+    /// The note drawn under a row: a step's, or a failure or longer wait of the User's message.
+    /// A brief delivery update that clears on its own, "Delivery unconfirmed", draws no line and
+    /// no gap, and is not new output for Latest (the User's rule, 21 Dec).
+    var drawnNote: String? {
+        guard let note, note != ConversationDelivery.unconfirmedNote, own || body?.workerStep != nil else { return nil }
+        return note
     }
 }

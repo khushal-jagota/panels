@@ -3,6 +3,7 @@ import UIKit
 import ObjectiveC
 
 extension EnvironmentValues {
+    @Entry var wholeMessageCopy: (() -> Void)? = nil
     @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
 
@@ -43,6 +44,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     var lineLimit: Int?
     var tracking: CGFloat
     var onSelectionChanged: (Bool) -> Void
+    @Environment(\.wholeMessageCopy) private var wholeMessageCopy
     @Environment(\.markdownLinkInk) private var linkInk
     @Environment(\.openURL) private var openURL
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
@@ -85,11 +87,21 @@ struct PanelsSelectableText: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        (view as? SelectionTextView)?.linksOnly = wholeMessageCopy != nil
+        if let copy = wholeMessageCopy {
+            view.isAccessibilityElement = true
+            view.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Copy message") { _ in
+                copy()
+                return true
+            }]
+        } else {
+            view.accessibilityCustomActions = nil
+        }
         context.coordinator.onSelectionChanged = { active in
             onSelectionChanged(active)
             selectionChanged(active)
         }
-        context.coordinator.openURL = { url in openURL(url) }
+        context.coordinator.openURL = { [openURL] url in openURL(url) }
         // UIKit adds its own attributes during selection. Reapplying the
         // same prepared text would clear the native range and menu.
         if let prepared, context.coordinator.applied === prepared.text { return }
@@ -260,12 +272,34 @@ struct PanelsSelectableText: UIViewRepresentable {
         func textViewDidEndEditing(_ textView: UITextView) { setSelection(false) }
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
                       defaultAction: UIAction) -> UIAction? {
-            // Only the primary link tap changes routes. UIKit retains its native
-            // long-press menu because no menu configuration is overridden.
             guard case .link(let url) = textItem.content else { return defaultAction }
-            return UIAction(title: defaultAction.title, image: defaultAction.image) { [weak self] _ in
-                self?.openURL(url)
+            return linkAction(for: url, replacing: defaultAction)
+        }
+
+        func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem,
+                      defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
+            guard case .link(let url) = textItem.content else {
+                return .init(preview: .default, menu: defaultMenu)
             }
+            return .init(preview: .default, menu: linkMenu(for: url, replacing: defaultMenu))
+        }
+
+        func linkMenu(for url: URL, replacing defaultMenu: UIMenu) -> UIMenu {
+            // UIKit supplies a separate Open Link action. Match its accessibility
+            // identifier so the localized title, preview and other actions stay native.
+            let children = defaultMenu.children.map { item -> UIMenuElement in
+                if let group = item as? UIMenu { return linkMenu(for: url, replacing: group) }
+                guard let action = item as? UIAction, action.accessibilityIdentifier == "dd-open-url" else { return item }
+                return linkAction(for: url, replacing: action)
+            }
+            return defaultMenu.replacingChildren(children)
+        }
+
+        func linkAction(for url: URL, replacing action: UIAction) -> UIAction {
+            // A lazy chat row can disappear before UIKit invokes the action.
+            let link = UIAction(title: action.title, image: action.image) { [openURL] _ in openURL(url) }
+            link.accessibilityIdentifier = action.accessibilityIdentifier
+            return link
         }
     }
 }
@@ -273,6 +307,16 @@ struct PanelsSelectableText: UIViewRepresentable {
 /// A read-only text view can retain its range after the native menu resigns. Clear
 /// that range with its responder so an ancestor's swipe guard cannot stay latched.
 @MainActor private class SelectionTextView: UITextView {
+    // The message owns long presses. Keep UIKit's native link actions on linked text.
+    var linksOnly = false
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard super.point(inside: point, with: event) else { return false }
+        guard linksOnly else { return true }
+        guard let range = characterRange(at: point) else { return false }
+        let index = offset(from: beginningOfDocument, to: range.start)
+        return index < textStorage.length && textStorage.attribute(.link, at: index, effectiveRange: nil) != nil
+    }
+
     var selectionEnded: (() -> Void)?
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
@@ -424,9 +468,14 @@ extension EnvironmentValues {
 
 /// SwiftUI's simultaneous long press can take a drag away from the list and open the card.
 /// UIKit cancels the hold on movement, so the list or sidebar pan takes the drag.
-private struct CardHold: UIGestureRecognizerRepresentable {
+struct CardHold: UIGestureRecognizerRepresentable {
+    var excludingLinks = false
     let present: () -> Void
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        let coordinator = Coordinator()
+        coordinator.excludingLinks = excludingLinks
+        return coordinator
+    }
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let hold = UILongPressGestureRecognizer()
         hold.delegate = context.coordinator
@@ -436,6 +485,17 @@ private struct CardHold: UIGestureRecognizerRepresentable {
         if recognizer.state == .began { present() }
     }
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var excludingLinks = false
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard excludingLinks else { return true }
+            // A links-only text view passes every non-link touch to the message.
+            var view = touch.view
+            while let current = view {
+                if let text = current as? SelectionTextView, text.linksOnly { return false }
+                view = current.superview
+            }
+            return true
+        }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }

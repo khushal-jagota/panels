@@ -83,7 +83,9 @@ the draft in the editor. The server sends the message to Chief's current
 conversation or starts one. Review reads delivery status from the outbox index.
 If that read fails, the draft stays editable and Retry checks status again.
 A refusal restores the draft if no newer edit exists. If a send stops without
-a reply that settles it, Retry send uses the original message and ID. Pull down
+a reply that settles it, Review shows "Delivery unconfirmed" with Retry send.
+Retry send uses the original message and ID. A server reply of uncertain
+adds no caption and triggers no retry. Pull down
 to refresh works on the summary and on every card.
 
 The same two lines appear outside the app as the Review Live Activity. The server counts the cards new and skipped from the shared skips, and the activity says them in the same words (`ReviewCountWording`). See [Notifications](NOTIFICATIONS.md#review-live-activity).

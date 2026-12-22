@@ -20,6 +20,7 @@ import Observation
         guard let attempt else { return nil }
         if attempt.gaveUp { return ConversationDelivery.unconfirmedNote }
         if attempt.refused { return attempt.note.isEmpty ? "The message did not reach the Boss." : attempt.note }
+        if attempt.note == ConversationDelivery.unconfirmedNote { return nil }
         return attempt.note.isEmpty ? nil : attempt.note
     }
 
