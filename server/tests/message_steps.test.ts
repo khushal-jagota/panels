@@ -613,6 +613,11 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
     expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
     await b.settle();
     expect([b.home.here(), b.machine.received]).toEqual(['core', ['hello', TWO_THREE]]);
+    // That move cut a turn, but the agent went on since. The next move quotes nothing old.
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    await b.settle();
+    expect(b.machine.received.slice(2)).toEqual([OPENER]);
+    expect(b.machine.received[2]).not.toContain('when the move stopped it');
   },
   async 'a prompt that no machine fetched goes along'(b) {
     await b.home.end();
