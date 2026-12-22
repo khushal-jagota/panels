@@ -281,7 +281,7 @@ without one: it joins or starts the current conversation.
 
 The server can hold a message, for example one that names a model, until the turn
 ends. The conversation shows held messages above the composer with the server's
-reason, Steer in and removal.
+reason, Steer, Send now and removal.
 
 ## Video attachments
 

@@ -57,7 +57,7 @@ import UniformTypeIdentifiers
         guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
         composerConfigurationGeneration += 1
         draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
-        outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
+        outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]
         composerError = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
@@ -436,7 +436,7 @@ import UniformTypeIdentifiers
         defer {
             if outgoingPreparationID == identity { outgoingPreparationID = nil; preparingOutgoingID = nil }
         }
-        guard let next = await outbox.retry(id, api: api, reconcilesSequence: refusedSequences[id], imageWorkStarted: imageWorkStarted),
+        guard let next = await outbox.retry(id, api: api, imageWorkStarted: imageWorkStarted),
               generation == composerConfigurationGeneration,
               let work = outbox.work(LocalStore.server(api.baseURL), id: next),
               work.rejectedPhotoDraft?.id == draftKey else { return }
@@ -538,12 +538,13 @@ import UniformTypeIdentifiers
             var row = row
             let failed = state == PendingWork.State.failed.rawValue
             row.note = failed || (state == PendingWork.State.sent.rawValue && !note.isEmpty) ? note : nil
+            let fact = try? store.outgoing.summary(server: LocalStore.server(api.baseURL), id: row.id)
+            row.savedSessionMissing = failed && fact?.savedSessionMissing == true
             // Try Again cannot upload a video whose file is gone; Edit and Remove still can act.
-            row.retryable = failed && !row.attachments.contains { $0.localVideo.map { !FileManager.default.fileExists(atPath: $0.fileURL.path) } ?? false }
+            row.retryable = failed && !row.savedSessionMissing && !row.attachments.contains { $0.localVideo.map { !FileManager.default.fileExists(atPath: $0.fileURL.path) } ?? false }
             row.savedFailure = failed
             // A message whose send went out and never settled may already be on the server.
             // Only Try Again keeps its identity, so Edit, which sends it as new, stays off.
-            let fact = try? store.outgoing.summary(server: LocalStore.server(api.baseURL), id: row.id)
             row.editable = failed && fact?.mayHaveReachedServer != true
             return row
         }
@@ -740,6 +741,7 @@ import UniformTypeIdentifiers
         var savedFailure = false
         /// Failed in the outbox, and the server cannot hold it, so Edit cannot send it twice.
         var editable = false
+        var savedSessionMissing = false
         var attachments: [ConversationSend.Piece] = []
     }
     @ObservationIgnored private let memoryDraftID = UUID().uuidString
@@ -774,6 +776,10 @@ import UniformTypeIdentifiers
     var queueSteer: QueueSteer {
         guard supportsSteer else { return .hidden }
         return lastKnownStatus?.turnRunning == true ? .enabled : .disabled
+    }
+    /// Send now needs no running turn and no Steer support. One queue change runs at a time.
+    func offersQueueChange(_ change: ConversationQueueChange, changing: Bool) -> Bool {
+        !changing && (change != .steer || queueSteer == .enabled)
     }
     @ObservationIgnored private var attachmentsUnsaved = false
     var attachments: [ConversationSend.Piece] = [] {
@@ -996,8 +1002,6 @@ import UniformTypeIdentifiers
     private var refreshAgain = false
     private var requestedTranscript = false
     private var retryAliases: [String: String] = [:] { didSet { if oldValue != retryAliases { projectionRevision += 1 } } }
-    /// Each refused message's row, which its resend names so the view folds it away.
-    private var refusedSequences: [String: Int] = [:]
 
     private var projectionRevision = 0
     @ObservationIgnored private var projectedRevision = -1
@@ -1130,7 +1134,8 @@ import UniformTypeIdentifiers
             }
             return ConversationRow(id: retryAliases[item.id] ?? item.id, text: body.text, own: body.isOwnerPrompt, note: note,
                 senderLabel: body.isPrompt && !body.isOwnerPrompt ? body.senderLabel : nil,
-                retryID: local?.retryable == true ? local?.id : nil, item: item, body: body,
+                retryID: local?.retryable == true && body.savedSessionMissing != true ? local?.id : nil,
+                savedSessionMissing: body.savedSessionMissing == true || local?.savedSessionMissing == true, item: item, body: body,
                 pieces: body.content ?? [], presentation: presentation,
                 attachments: local?.attachments ?? item.senderMessageId.flatMap { outgoingAttachments[$0] } ?? [])
         }
@@ -1143,7 +1148,8 @@ import UniformTypeIdentifiers
         func localRow(_ message: Outgoing) -> ConversationRow {
             ConversationRow(id: retryAliases[message.id] ?? message.id, text: message.text, own: true, note: message.note,
                 retryID: message.retryable ? message.id : nil, failedID: message.savedFailure ? message.id : nil,
-                editableID: message.editable ? message.id : nil, attachments: message.attachments)
+                editableID: message.editable ? message.id : nil,
+                savedSessionMissing: message.savedSessionMissing, attachments: message.attachments)
         }
         // The server's list orders the messages that have no row, this phone's among them.
         let pending = pendingMessages.compactMap { message -> ConversationRow? in
@@ -1273,14 +1279,14 @@ import UniformTypeIdentifiers
             reportReadFailure(error, transcript: false)
         }
     }
-    /// Sends a queued message now, or discards it. `succeeded` runs before the reads that follow.
-    func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool, owner: ConversationOwner,
+    /// Steers a queued message into the running turn, sends it now, or discards it. `succeeded` runs before the reads that follow.
+    func changeQueue(_ held: ConversationConfiguration.HeldPrompt, _ change: ConversationQueueChange, owner: ConversationOwner,
                      using api: APIClient, succeeded: () -> Void = {}) async {
         guard let id = conversationID else { return }
         composerError = nil
         let generation = readerGeneration
         let result: ConversationHeldChange
-        do { result = try await api.changeHeldPrompt(id, heldID: held.heldPromptId, discard: discard) }
+        do { result = try await api.changeHeldPrompt(id, heldID: held.heldPromptId, change: change) }
         catch {
             if generation == readerGeneration, id == conversationID { composerError = ServerActionFailure.message(error) }
             return
@@ -1767,7 +1773,7 @@ import UniformTypeIdentifiers
             case "prompt_refused":
                 let body = item.body?.value
                 refusedLater(senderID, note: "Not delivered · " + (body?.refusalDetail ?? ConversationDelivery.refusalText(body?.reason)),
-                    sequence: item.sourceSequence)
+                    savedSessionMissing: body?.savedSessionMissing == true)
                 setNote(senderID, "Not delivered", retryable: true)
             case "prompt_discarded": setNote(senderID, ConversationItemPresentation.discardedNote)
             default: break
@@ -1797,7 +1803,7 @@ import UniformTypeIdentifiers
             case "prompt": setNote(receipt.senderMessageId, nil)
             case "prompt_uncertain": setNote(receipt.senderMessageId, ConversationDelivery.unconfirmedNote)
             case "prompt_refused":
-                refusedLater(receipt.senderMessageId, note: "Not delivered", sequence: receipt.sourceSequence)
+                refusedLater(receipt.senderMessageId, note: "Not delivered")
                 setNote(receipt.senderMessageId, "Not delivered", retryable: true)
             case "prompt_discarded": setNote(receipt.senderMessageId, ConversationItemPresentation.discardedNote)
             default: break
@@ -1814,12 +1820,13 @@ import UniformTypeIdentifiers
     }
     /// Home answers at acceptance, so a refusal usually arrives after the outbox settled the
     /// message as sent. It fails again with the refusal, which keeps Try Again working.
-    private func refusedLater(_ senderID: String, note: String, sequence: Int?) {
-        if let sequence { refusedSequences[senderID] = sequence }
+    private func refusedLater(_ senderID: String, note: String, savedSessionMissing: Bool = false) {
         guard let api = persistenceAPI else { return }
         let server = LocalStore.server(api.baseURL)
-        guard (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true else { return }
-        if let work = try? store.outgoing.work(server: server, id: senderID),
+        let reopened = (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true
+        let marked = savedSessionMissing && (try? store.outgoing.markSavedSessionMissing(server: server, id: senderID)) == true
+        guard reopened || marked else { return }
+        if reopened, let work = try? store.outgoing.work(server: server, id: senderID),
            work.rejectedPhotoDraft?.id == draftKey,
            (try? store.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
             reloadDraft()
@@ -2031,7 +2038,7 @@ import UniformTypeIdentifiers
     private func setNote(_ id: String, _ note: String?, retryable: Bool = false) {
         if let at = outgoing.firstIndex(where: { $0.id == id }) {
             outgoing[at].note = note
-            outgoing[at].retryable = retryable
+            outgoing[at].retryable = retryable && !outgoing[at].savedSessionMissing
         }
     }
 }

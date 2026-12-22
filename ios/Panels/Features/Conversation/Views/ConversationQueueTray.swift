@@ -6,7 +6,7 @@ struct ConversationQueueTray: View {
     let keyboardUp: Bool
     let card: Bool
     let changingID: String?
-    let change: (Prompt, Bool) -> Void
+    let change: (Prompt, ConversationQueueChange) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openID: String?
@@ -127,17 +127,16 @@ struct ConversationQueueTray: View {
                         .padding(.leading, 14)
                         .contentShape(Rectangle())
                 }
-                if open, steer != .hidden {
-                    Button("Steer") { change(prompt, false) }
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(steer == .enabled ? PanelsTheme.text : PanelsTheme.faint)
-                        .padding(.horizontal, 14).frame(height: 30)
-                        .background(PanelsTheme.Item.control, in: Capsule())
-                        .disabled(steer != .enabled).opacity(steer == .enabled ? 1 : 0.6)
-                        .padding(.leading, 14).padding(.bottom, 12)
+                if open {
+                    // Send now can stop the turn, so a tap meant for Steer must not reach it.
+                    HStack(spacing: 16) {
+                        if steer != .hidden { lineButton("Steer", .steer, prompt) }
+                        lineButton("Send now", .sendNow, prompt)
+                    }
+                    .padding(.leading, 14).padding(.bottom, 12)
                 }
             }
-            Button { change(prompt, true) } label: {
+            Button { change(prompt, .discard) } label: {
                 Image(systemName: "xmark").font(.system(size: 13))
                     .foregroundStyle(PanelsTheme.Item.quiet).frame(width: 44, height: rowHeight)
                     .contentShape(Rectangle())
@@ -150,11 +149,25 @@ struct ConversationQueueTray: View {
         }
         .contextMenu {
             if steer != .hidden {
-                Button("Steer", systemImage: "arrow.turn.down.right") { change(prompt, false) }
+                Button("Steer", systemImage: "arrow.turn.down.right") { change(prompt, .steer) }
                     .disabled(steer != .enabled)
             }
-            Button("Remove", systemImage: "trash", role: .destructive) { change(prompt, true) }
+            Button("Send now", systemImage: "arrow.up") { change(prompt, .sendNow) }
+            if !prompt.text.isEmpty {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = prompt.text }
+            }
+            Button("Remove", systemImage: "trash", role: .destructive) { change(prompt, .discard) }
         }
+    }
+
+    private func lineButton(_ title: String, _ action: ConversationQueueChange, _ prompt: Prompt) -> some View {
+        let enabled = model.offersQueueChange(action, changing: changingID != nil)
+        return Button(title) { change(prompt, action) }
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(enabled ? PanelsTheme.text : PanelsTheme.faint)
+            .padding(.horizontal, 14).frame(height: 30)
+            .background(PanelsTheme.Item.control, in: Capsule())
+            .disabled(!enabled).opacity(enabled ? 1 : 0.6)
     }
 }
 

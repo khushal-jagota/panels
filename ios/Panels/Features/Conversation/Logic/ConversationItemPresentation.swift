@@ -273,8 +273,12 @@ enum ConversationItemPresentation {
         var detail: String?
         var offersAnotherModel: Bool
     }
-    static func turnFailure(_ errorSummary: String?, focus: Bool = false) -> TurnFailure {
+    static let savedSessionMissing = "The saved session is missing. Start a new conversation to go on."
+    static func turnFailure(_ errorSummary: String?, focus: Bool = false, savedSessionMissing: Bool = false) -> TurnFailure {
         let said = errorSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if savedSessionMissing {
+            return TurnFailure(reason: Self.savedSessionMissing, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
+        }
         let causes: [(String, String, Bool)] = [
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
             (#"(?i)unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in"#, "The provider would not accept the sign-in", false),
@@ -323,7 +327,8 @@ enum ConversationItemPresentation {
         let head = note.hasPrefix("Not sent") ? "Not sent" : "Not delivered"
         return (true, reason.isEmpty ? head : "\(head) · " + reason.prefix(1).uppercased() + reason.dropFirst())
     }
-    static func offersAnotherModel(reason: String?, note: String) -> Bool {
+    static func offersAnotherModel(reason: String?, note: String, savedSessionMissing: Bool) -> Bool {
+        if savedSessionMissing { return false }
         if let reason { return reason == "model_resolution_failed" || reason == "backend_did_not_start" }
         let lowered = note.lowercased()
         return ["model_resolution_failed", "backend_did_not_start"].contains { lowered.contains(ConversationDelivery.refusalText($0).lowercased()) }

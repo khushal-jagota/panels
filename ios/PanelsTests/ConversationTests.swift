@@ -1363,6 +1363,9 @@ import UniformTypeIdentifiers
         XCTAssertTrue(model.supportsSteer)
         XCTAssertEqual(model.deliveryMode, "steer")
         XCTAssertEqual(model.queueSteer, .disabled)
+        XCTAssertFalse(model.offersQueueChange(.steer, changing: false))
+        XCTAssertTrue(model.offersQueueChange(.sendNow, changing: false), "Send now needs no running turn")
+        XCTAssertFalse(model.offersQueueChange(.sendNow, changing: true), "One queue change runs at a time")
         let running = #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}"#
         model.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(running.utf8))
         XCTAssertEqual(model.queueSteer, .enabled)
@@ -1372,6 +1375,7 @@ import UniformTypeIdentifiers
         model.applyConfiguration(refused)
         XCTAssertFalse(model.supportsSteer)
         XCTAssertEqual(model.queueSteer, .hidden)
+        XCTAssertTrue(model.offersQueueChange(.sendNow, changing: false), "Send now needs no Steer support")
         XCTAssertEqual(model.deliveryMode, "queue", "Steer is not offered, so it is not the kept choice")
     }
 
@@ -1480,10 +1484,15 @@ import UniformTypeIdentifiers
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ConversationRequestStub.self]
         let api = APIClient(baseURL: URL(string: "https://conversation.invalid")!, session: URLSession(configuration: configuration))
-        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", discard: false)
+        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", change: .sendNow)
         XCTAssertEqual(ConversationRequestStub.request?.url?.path, "/api/conversation/conversations/conv_1/held-prompts/held-1/promote")
         XCTAssertEqual(ConversationRequestStub.request?.httpMethod, "POST")
-        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", discard: true)
+        let stream = try XCTUnwrap(ConversationRequestStub.request?.httpBodyStream)
+        stream.open(); defer { stream.close() }
+        var bytes = [UInt8](repeating: 0, count: 256)
+        let count = stream.read(&bytes, maxLength: bytes.count)
+        XCTAssertEqual(String(decoding: bytes.prefix(count), as: UTF8.self), #"{"mode":"send_now"}"#)
+        _ = try await api.changeHeldPrompt("conv_1", heldID: "held-1", change: .discard)
         XCTAssertEqual(ConversationRequestStub.request?.url?.path, "/api/conversation/conversations/conv_1/held-prompts/held-1")
         XCTAssertEqual(ConversationRequestStub.request?.httpMethod, "DELETE")
     }
