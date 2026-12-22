@@ -11,7 +11,7 @@
   const mark = $derived.by(() => {
     const own = railMark(ticket);
     return own?.kind === "review" && $waitingDecisions.some(decision => decision.ticketId === ticket.id)
-      ? { kind: "waiting" as const, name: "Decision waits for the connection" } : own;
+      ? { kind: "waiting" as const, name: "Decision waits to be sent" } : own;
   });
 </script>
 

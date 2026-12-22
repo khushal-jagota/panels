@@ -7,15 +7,15 @@
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { forgetReturnedDecisions, returnedDecisions, startDecisionSending, waitingDecisions } from "./lib/review/decision";
-  import { cameBackLine, sendingLine, waitingLine, wentThroughLine } from "./lib/review/decisionWords";
-  import type { ReturnedDecision, SavedDecision } from "./lib/review/contracts";
+  import { returnedDecisions, returnedTicketExists, startDecisionSending, waitingDecisions } from "./lib/review/decision";
+  import { waitingLine } from "./lib/review/decisionWords";
+  import { returnSign } from "./lib/review/returnSign";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
   import { shownConnection } from "./lib/connectionSign";
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
-  import type { WorkspaceAddress } from "./lib/workspaceAddress";
+  import { workspaceAddress, type WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
   import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
@@ -77,15 +77,6 @@
       return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
     });
     return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length);
-  });
-  // A decision that came back leaves with its proposal. Only a current view can say that none waits.
-  $effect(() => {
-    if (!$returnedDecisions.length || !navigation.selectors.effective?.runtimeCurrent) return;
-    const tickets = presented?.ticketsById;
-    forgetReturnedDecisions(({ ticketId }) => {
-      const ticket = tickets?.get(ticketId);
-      return !!ticket && !ticket.awaiting_approval && !ticket.awaiting_agent_approval;
-    });
   });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
@@ -229,40 +220,22 @@
   onDestroy(sidebar.destroy);
   let route = $state<ShellDestination>(parseRoute());
   let reviewTicket = $state<string | null>(null);
-  const ticketOnScreen = $derived(route.name === "review" ? reviewTicket
-    : route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
+  const ticketPage = $derived(route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
   let connectionCard: SidebarCard | null = null;
-  /** The decisions that waited when the connection came back, until the card can say what became of them. */
-  let returning: SavedDecision[] = [];
-  /** The ones that came back, while the card offers to open the first. */
-  let cameBack: ReturnedDecision[] = [];
   /** Review shows this Ticket's card. `at` makes each press a new request. */
   let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
-  function openReturned(): void {
-    const ticketId = cameBack[0]?.ticketId;
-    if (!ticketId) return;
-    reviewRequest = { ticketId, at: Date.now() };
-    window.location.hash = "#/review";
-  }
-  /** What the card says of the decisions once the connection is back. */
-  function backAgain(card: SidebarCard, waiting: SavedDecision[], returned: ReturnedDecision[], open: string | null): SidebarCard | null {
-    if (cameBack.length) {
-      const decided = !returned.some(entry => cameBack.some(back => back.operationId === entry.operationId));
-      return decided || open === cameBack[0].ticketId ? null : card;
-    }
-    if (!returning.length) return { ...card, id: "back", phase: "done", statusAction: undefined };
-    const left = waiting.filter(entry => returning.some(sent => sent.operationId === entry.operationId));
-    // An update or a sign-in comes first, and has its own card.
-    if (left.some(entry => entry.held)) return null;
-    const base = { ...card, id: "back", statusAction: undefined };
-    const says = (line: string) => ({ ...card.done!, line });
-    if (left.length) return { ...base, phase: "sending", done: says(sendingLine(returning)) };
-    const sent = returning;
-    returning = [];
-    cameBack = returned.filter(entry => sent.some(({ operationId }) => operationId === entry.operationId));
-    return cameBack.length
-      ? { ...base, phase: "done", press: openReturned, done: { ...says(cameBackLine(sent, cameBack.length)), action: "Open it" } }
-      : { ...base, phase: "done", done: says(wentThroughLine(sent)) };
+  let signDraws = $state(0);
+  const decisions = returnSign(async (decision, inReview) => {
+    const { ticketId } = decision;
+    if (!inReview && !await returnedTicketExists(decision)) return;
+    if (inReview) reviewRequest = { ticketId, at: Date.now() };
+    window.location.hash = inReview ? "#/review" : workspaceAddress({ kind: "ticket", id: ticketId });
+  }, () => { signDraws += 1; });
+  /** The view holds each Ticket that waits for a decision, so one that it lacks does not wait. */
+  function waitsForDecision(ticketId: string): boolean | null {
+    if (!navigation.selectors.effective?.runtimeCurrent) return null;
+    const ticket = presented?.ticketsById.get(ticketId);
+    return !!ticket && (ticket.awaiting_approval || ticket.awaiting_agent_approval);
   }
   $effect(() => {
     const cards: SidebarCard[] = [];
@@ -271,12 +244,14 @@
     if (state === "unreachable" || state === "offline") {
       connectionCard = updateCard(state, updates.data);
       if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
-      returning = $waitingDecisions;
-      cameBack = [];
+      decisions.dropped($waitingDecisions);
     } else if (shellBlocked || (state && state !== "check_unavailable")) {
       connectionCard = null;
-    } else if (connectionCard && (connectionCard.phase !== "done" || cameBack.length) && $shownConnection === "connected") {
-      connectionCard = backAgain(connectionCard, $waitingDecisions, $returnedDecisions, ticketOnScreen);
+    } else if ($shownConnection === "connected") {
+      signDraws;
+      connectionCard = decisions.card(connectionCard, updateCard("unreachable", updates.data), {
+        waiting: $waitingDecisions, returned: $returnedDecisions, waits: waitsForDecision, review: reviewTicket, page: ticketPage,
+      });
     }
     if (connectionCard) cards.push(connectionCard);
     if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));

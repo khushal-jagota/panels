@@ -1,5 +1,6 @@
 import { get, writable, type Readable, type Writable } from "svelte/store";
 import { fetchJson, PlannerFetchError } from "../api";
+import { isRemovedHere } from "../deviceRemoval";
 import { connectionStatus } from "../liveSocket";
 import { refreshScreen } from "../resourceVersions/refresh";
 import { readReviewDraft } from "./messages";
@@ -30,6 +31,8 @@ const waiting = writable<SavedDecision[]>([]);
 const returned = writable<ReturnedDecision[]>([]);
 /** Pressed just now. No screen says that it waits until the card had its answer and moved on. */
 const answering = new Set<string>();
+/** The ones that this page saw count. An entry that is gone proves nothing: another window can take it. */
+const counted = new Set<string>();
 /** Settled, until the screens show what the server made of it. */
 const settling = new Map<string, SavedDecision>();
 /** The decisions that wait for the server. Each one leaves the list once the screens caught up. */
@@ -103,23 +106,27 @@ function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, child: unknown) => isObject(child)
     ? Object.fromEntries(Object.keys(child).sort().map(key => [key, child[key]])) : child);
 }
-function save(identity: string, value: SavedDecision): void {
-  try { window.localStorage.setItem(storageKey(identity), JSON.stringify(value)); }
+/** The one write to storage. A browser that the owner removed erased it, and nothing comes back. */
+function write(key: string, value: SavedDecision): void {
+  if (isRemovedHere()) throw storageError();
+  try { window.localStorage.setItem(key, JSON.stringify(value)); }
   catch { throw storageError(); }
 }
+function save(identity: string, value: SavedDecision): void { write(storageKey(identity), value); }
 /** The pictures and files of a decision that waits or came back. */
 export async function decisionAttachments(saved: SavedDecision): Promise<SentMessagePiece[]> {
   if (saved.attachments || !saved.attachmentCount) return saved.attachments ?? [];
   // From an older version. It clears with the tab.
   return (await readReviewDraft(`decision:${identityOf(saved)}`)) as SentMessagePiece[];
 }
-/** Forget returned decisions: the owner decided again, or the proposal is no longer theirs. */
+/** Forget returned decisions: the owner decided again, opened them, or closed the sign that told of them. */
 export function forgetReturnedDecisions(gone: (decision: ReturnedDecision) => boolean): void {
   const leaving = readAll<ReturnedDecision>(returnedPrefix).filter(gone);
   if (!leaving.length) return;
   for (const entry of leaving) window.localStorage.removeItem(returnedPrefix + identityOf(entry));
   publish();
 }
+export function decisionCounted(operationId: string): boolean { return counted.has(operationId); }
 export function identityOf(saved: SavedDecision): string { return decisionIdentity(saved.ticketId, saved.command.proposal_id); }
 export function validateDecisionResponse(value: unknown, saved: SavedDecision, allowMissing: boolean): DecisionReceipt | null {
   const invalid = () => new Error("The decision result is unconfirmed.");
@@ -189,7 +196,11 @@ function send(identity: string): Promise<DecisionOutcome> {
   if (running) return running;
   const { since, signal } = connection;
   const attempt = locked(identity, () => sendLocked(identity, since, signal))
-    .catch((): DecisionOutcome => "waiting")
+    .catch((): DecisionOutcome => {
+      // Storage is full, so nothing was sent. It can have room again.
+      if (!signal.aborted) sendAfter(identity, retryDelay(1));
+      return "waiting";
+    })
     .finally(() => {
       attempts.delete(identity);
       // The connection returned while the send of the old one was ending.
@@ -226,6 +237,7 @@ async function sendLocked(identity: string, since: number, signal: AbortSignal):
     }
     return "waiting";
   }
+  counted.add(saved.operationId);
   window.localStorage.removeItem(storageKey(identity));
   // The decision is settled when the server answers. The screens catch up after it.
   if (!answering.has(identity)) settling.set(identity, trying);
@@ -255,19 +267,34 @@ async function commandToSend(saved: SavedDecision): Promise<DecisionCommand> {
 }
 /** The code for a decision that the server could not save in five tries. */
 export const SERVER_ERRORS = "server_errors";
+/** The code for a decision on a Ticket that the server does not have any more. */
+export const TICKET_DELETED = "ticket_deleted";
+const DELETED = { code: TICKET_DELETED, message: "The Ticket was deleted." };
+const saysDeleted = (error: unknown) => error instanceof PlannerFetchError && error.isPlannerError && error.status === 404;
 function reasonOf(error: unknown): ReturnedDecision["reason"] {
+  if (saysDeleted(error)) return DELETED;
   return error instanceof PlannerFetchError && error.isPlannerError && (error.status ?? 500) < 500
     ? { code: error.code, message: error.message }
     : { code: SERVER_ERRORS, message: "Regular Staff couldn't save it. Try again." };
 }
 async function giveBack(identity: string, saved: SavedDecision, { code, message }: ReturnedDecision["reason"]): Promise<DecisionOutcome> {
   // Written before the waiting copy goes, so a crash between the two loses nothing.
-  try { window.localStorage.setItem(returnedPrefix + identity, JSON.stringify({ ...saved, reason: { code, message } })); }
-  catch { throw storageError(); }
+  write(returnedPrefix + identity, { ...saved, reason: { code, message } } as ReturnedDecision);
   window.localStorage.removeItem(storageKey(identity));
   publish();
   void refreshScreen();
   return "came_back";
+}
+/** Ask before a screen opens the Ticket of a returned decision: it can be deleted since. */
+export async function returnedTicketExists(decision: ReturnedDecision): Promise<boolean> {
+  try { await fetchJson(`/api/tickets?id=${encodeURIComponent(decision.ticketId)}&detail=full`); }
+  catch (error) {
+    if (!saysDeleted(error)) return true;
+    write(returnedPrefix + identityOf(decision), { ...decision, reason: DELETED } as ReturnedDecision);
+    publish();
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -289,7 +316,7 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
       save(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
         ...(attachments.length ? { attachmentCount: attachments.length, attachments } : {}), lastTryAt: null, serverErrors: 0 });
       // The new decision replaces an earlier one that came back.
-      forgetReturnedDecisions(entry => entry.ticketId === ticketId && entry.command.field === field);
+      forgetReturnedDecisions(entry => entry.ticketId === ticketId);
       publish();
     });
     if (!connection) return "waiting";

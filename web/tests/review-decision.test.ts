@@ -64,6 +64,10 @@ async function open(connected: boolean) {
   vi.resetModules();
   const { connectionStatus } = await import("../src/lib/liveSocket");
   const decisions = await import("../src/lib/review/decision");
+  const { returnSign } = await import("../src/lib/review/returnSign");
+  const { updateCard } = await import("../src/lib/updates/logic/presentation");
+  const lost = updateCard("unreachable", undefined);
+  const sign = returnSign(() => {}, () => {});
   const hears: ((event: { key: string }) => void)[] = [];
   const changed = (key: string) => { for (const other of windows) if (other !== self) other.deliver(key); };
   const page = { localStorage: {
@@ -84,6 +88,10 @@ async function open(connected: boolean) {
     close: () => { stop(); windows.splice(windows.indexOf(self), 1); },
     waiting: () => get(decisions.waitingDecisions),
     returned: () => get(decisions.returnedDecisions),
+    dropped: () => sign.dropped(get(decisions.waitingDecisions)),
+    /** The connection sign, on a Ticket that waits for no decision any more. */
+    sign: (shown: typeof lost | null = lost) => sign.card(shown, lost, { waiting: get(decisions.waitingDecisions),
+      returned: get(decisions.returnedDecisions), waits: () => false, review: null, page: null }),
   };
 }
 const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -165,6 +173,23 @@ it("brings back a refused decision and one with five server errors, with note an
     expect(app.returned()).toEqual([]);
     app.close(); counted = []; receipts.clear();
   }
+
+  // Decided on the phone in the drop. No card is left, so the sign tells of it until it is closed.
+  let app = await open(false);
+  await app.submitReviewDecision("ticket", "plan", approve());
+  await settle(1);
+  app.dropped();
+  fate = ["refused"];
+  app.connect(true);
+  await settle();
+  const told = { line: "Your approval came back to you. The proposal was already decided.", action: "Open it" };
+  expect(app.sign()?.done).toMatchObject(told);
+  app.close();
+  app = await open(true);
+  expect(app.sign(null)?.done).toMatchObject(told);
+  app.sign(null)!.close!();
+  expect(app.returned()).toEqual([]);
+  expect(app.sign(null)).toBeNull();
 });
 
 it("keeps a decision through 'update the app', and sends it after the update", async () => {
@@ -246,7 +271,18 @@ it("does not take an answer for a receipt unless every part names this decision"
   expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: null }, saved, false)).toThrow("unconfirmed");
 });
 
-it("says so when a decision cannot be saved, and sends nothing", async () => {
+it("says so when a decision cannot be saved, sends nothing, and writes nothing after this browser was removed", async () => {
+  // The home answers "device removed", and the browser erases itself before the answer gets here.
+  const removed = await open(true);
+  const { deviceRemoved } = await import("../src/lib/deviceRemoval");
+  transport.mockImplementationOnce(() => { deviceRemoved(); stored.clear(); return Promise.reject(ours(410, "device_removed")); });
+  void removed.submitReviewDecision("ticket", "plan", approve());
+  await settle(60_000);
+  expect(transport).toHaveBeenCalledOnce();
+  expect(stored.size).toBe(0);
+  removed.close();
+  transport.mockClear();
+
   const app = await open(true);
   window.localStorage.setItem = () => { throw new Error("full"); };
   await expect(app.submitReviewDecision("ticket", "plan", approve())).rejects.toThrow("Browser storage");

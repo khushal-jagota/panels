@@ -35,6 +35,7 @@
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
   import { decisionIdentity, identityOf, decisionAttachments, returnedDecisions, submitReviewDecision, undoReviewDecision, waitingDecisions, type ReviewDecision } from "../lib/review/decision";
+  import ReturnedDecision from "./ReturnedDecision.svelte";
   import { MADE, NOT_MADE, returnedReason } from "../lib/review/decisionWords";
   import { connectionStatus } from "../lib/liveSocket";
   import type { SavedDecision } from "../lib/review/contracts";
@@ -108,8 +109,9 @@
   let note = $derived(proposalNote(ticketId, proposal));
   /** The decision on this proposal that waits for the server, and an earlier one that did not count. */
   const waitingDecision = $derived($waitingDecisions.find(entry => identityOf(entry) === decisionKey));
-  const returnedDecision = $derived(waitingDecision ? undefined
-    : $returnedDecisions.find(entry => entry.ticketId === ticketId && entry.command.field === proposal.field));
+  const cameBack = $derived(waitingDecision ? undefined : $returnedDecisions.find(entry => entry.ticketId === ticketId));
+  // The note goes back in the box only for the same step. The Ticket can be at another one now.
+  const returnedDecision = $derived(cameBack?.command.field === proposal.field ? cameBack : undefined);
   // Review moves on to its next card. The Ticket page stays, and says what waits.
   const made = $derived(revisionEditor ? undefined : waitingDecision);
   const offline = $derived($connectionStatus === "unreachable" || $connectionStatus === "offline");
@@ -263,6 +265,8 @@
       {#if holder.kind === "owner"}<b>{NOT_MADE[returnedDecision.command.decision]}.</b> {returnedReason(returnedDecision, proposal.proposal_id)}
       {:else}{returnedDecision.command.decision === "approve" ? "Approval" : "Send back"} did not apply: {returnedDecision.reason.message}{/if}
     </p>
+  {:else if cameBack}
+    <div class="decision-earlier"><ReturnedDecision decision={cameBack} /></div>
   {/if}
 {/snippet}
 
@@ -311,6 +315,7 @@
   /* The decision marks, a return arrow and a tick, are drawn in the label's colour at the app's icon stroke. */
   .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
+  .decision-earlier { grid-column:1 / -1; margin-top:var(--space-5); }
   .decision-line { grid-column:1 / -1; margin:var(--space-3) 0 0; text-align:right; font-size:var(--type-small); line-height:18px; color:var(--tone-secondary); }
   .decision-line b, .decision-made b { font-weight:500; color:var(--tone-primary); }
   /* The Ticket page while a decision waits: the note as a quote, then what was decided, and Undo at the end. */

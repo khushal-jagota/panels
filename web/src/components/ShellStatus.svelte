@@ -55,6 +55,7 @@
 
   let displayed = $state.raw<SidebarCard | null>(null);
   let textOut = $state(false);
+  let textOutUntil = 0;
   async function reconnect() {
     checking = true;
     try {
@@ -151,9 +152,10 @@
         if (!obsolete && handoverHeight !== null) takeHeight(handoverHeight);
       };
       if (replacing && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        // The request can change again in the fade. The new words then come at the end of the same fade.
+        if (!untrack(() => textOut)) textOutUntil = performance.now() + (parseFloat(getComputedStyle(slot!).getPropertyValue("--motion-fast")) || 90);
         textOut = true;
-        timer = window.setTimeout(() => { void applyWord(); },
-          parseFloat(getComputedStyle(slot!).getPropertyValue("--motion-fast")) || 90);
+        timer = window.setTimeout(() => { void applyWord(); }, Math.max(0, textOutUntil - performance.now()));
       } else { void applyWord(); }
       // Establish collapsed layout before entrance. Updates retain the card,
       // including a reversal during exit.
@@ -236,8 +238,8 @@
           {#if !slim}{@render pill()}{/if}
           {#if phase === "running" && card.kind === "version"}<span class="track"></span>{/if}
         </button>
-        {#if isStep(card) && !done}
-          <button type="button" class="dismiss" aria-label={`Dismiss ${card.title}`} onclick={() => ondismiss(card)}>
+        {#if card.close || (isStep(card) && !done)}
+          <button type="button" class="dismiss" aria-label={`Dismiss ${copy.title}`} onclick={card.close ?? (() => ondismiss(card))}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
           </button>
         {/if}

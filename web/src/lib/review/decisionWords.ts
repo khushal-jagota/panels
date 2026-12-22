@@ -1,3 +1,4 @@
+import { TICKET_DELETED } from "./decision";
 import type { DecisionCommand, ReturnedDecision, SavedDecision } from "./contracts";
 
 // The words for decisions that wait, go or come back. The approved design owns them.
@@ -17,7 +18,12 @@ export const sendingLine = (decisions: readonly SavedDecision[]) =>
   `Sending ${decisions.length === 1 ? `your ${NOUN[kindOf(decisions[0])]}` : all(decisions)}…`;
 export const wentThroughLine = (decisions: readonly SavedDecision[]) => `${all(decisions)} went through.`;
 export const cameBackLine = (decisions: readonly SavedDecision[], back: number) =>
-  `${decisions.length === 1 ? all(decisions) : `${back === 1 ? "One" : back} of ${all(decisions)}`} came back to you.`;
+  `${decisions.length === back ? all(decisions) : `${back === 1 ? "One" : back} of ${all(decisions)}`} came back to you.`;
+
+export const DECIDED_ALREADY = "The proposal was already decided.";
+/** The sign for one that has no card in Review: no proposal waits, or the Ticket is deleted. */
+export const settledLine = (decision: ReturnedDecision) => decision.reason.code === TICKET_DELETED
+  ? `${NOT_MADE[kindOf(decision)]}. ${decision.reason.message}` : `${cameBackLine([decision], 1)} ${DECIDED_ALREADY}`;
 
 /** Why a decision did not count, on the card of the proposal that waits now. */
 export function returnedReason(decision: ReturnedDecision, proposalId: number): string {

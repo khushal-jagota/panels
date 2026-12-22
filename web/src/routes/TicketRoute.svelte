@@ -36,6 +36,8 @@
   import WorkerErrorLine from "../components/WorkerErrorLine.svelte";
   import { WorkerRestart, provideWorkerRestart } from "../lib/workerRestart.svelte";
   import type { InlineEditDraft } from "../lib/inlineEditDraft";
+  import ReturnedDecision from "../components/ReturnedDecision.svelte";
+  import { forgetReturnedDecisions, returnedDecisions } from "../lib/review/decision";
   import TicketStageSection from "../components/TicketStageSection.svelte";
   import ArtifactPreview from "../components/ArtifactPreview.svelte";
   import ArtifactsBand from "../components/ArtifactsBand.svelte";
@@ -184,6 +186,11 @@
    *  the note and decisions under it, in place of the conversation. */
   let pageProposal = $derived(section && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
   let pageProposalKey = $derived(pageProposal ? proposalContentIdentity(pageProposal) : null);
+  /** A decision that came back when no proposal waits here any more. The page shows it, so it goes when the page does. */
+  const returnedHere = $derived(pageProposal ? undefined : $returnedDecisions.find(decision => decision.ticketId === stableId));
+  let returnedShown: string | undefined;
+  $effect(() => { returnedShown = section && whole ? returnedHere?.operationId : undefined; });
+  onDestroy(() => { if (returnedShown) forgetReturnedDecisions(({ operationId }) => operationId === returnedShown); });
   let notedProposalKey: string | null = null;
   let proposalBarDetached = $state(false);
   $effect(() => {
@@ -386,6 +393,7 @@
         {@const detail=section.detail}
         {@const lc=section.lifecycle}
         <div bind:this={sectionElement} class="ticket-col" class:page-arrives={bodyComesLate} data-ticket-section={section.record.id} data-section-stage={section.record.value.stage}>
+          {#if returnedHere}<div class="returned"><ReturnedDecision decision={returnedHere} /></div>{/if}
           <div class="page-list ticket-steps">
             {#each lc.fieldIds as name (`${stableId}:${name}`)}
               {@const current = name === section.record.value.gating_field}
@@ -492,6 +500,7 @@
   .ticket-title :global(.ed) { font:inherit; color:var(--tone-strong); }
   .ticket-head :global([data-recap]) { max-width:var(--page-prose-measure); font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .ticket-head :global([data-recap] .ed) { font:inherit; }
+  .returned { margin-top:var(--space-6); }
   .ticket-steps { margin-top:var(--space-6); }
   .worker-bands { line-height:1.6; margin-top:var(--space-6); padding-bottom:var(--space-7); }
 </style>
