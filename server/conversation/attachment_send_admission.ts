@@ -26,13 +26,13 @@ import {
 } from './contracts.ts';
 import type { PromptDeliveryFate } from './contracts.ts';
 import type { MessageAdmission, MessageDeliveryResult } from '../message_delivery/contracts.ts';
-import { VideoUploadService } from './video_uploads/service.ts';
-import { VideoUploadError } from './video_uploads/contracts.ts';
-import type { CheckedVideoUpload, UploadDestination } from './video_uploads/contracts.ts';
+import { AttachmentUploadService } from './attachment_uploads/service.ts';
+import { AttachmentUploadError } from './attachment_uploads/contracts.ts';
+import type { CheckedAttachmentUpload, UploadDestination } from './attachment_uploads/contracts.ts';
 import { MAX_CONVERSATION_IMAGE_BYTES } from './file_validation.ts';
 
-export class VideoSendAdmission implements MessageAdmission {
-  private readonly service: VideoUploadService;
+export class AttachmentSendAdmission implements MessageAdmission {
+  private readonly service: AttachmentUploadService;
   private readonly files: ConversationMessageFiles;
   private readonly store: ConversationStorePrimitives;
   private readonly destination: UploadDestination;
@@ -40,7 +40,7 @@ export class VideoSendAdmission implements MessageAdmission {
   private readonly sender_message_id: string;
   private readonly recipient: Principal;
   private readonly sender: Principal;
-  private checked = new Map<string, CheckedVideoUpload>();
+  private checked = new Map<string, CheckedAttachmentUpload>();
   private content_prepared = false;
   private inline_budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES };
 
@@ -53,9 +53,9 @@ export class VideoSendAdmission implements MessageAdmission {
     sender_message_id: string,
     recipient: Principal,
     sender: Principal,
-    service?: VideoUploadService,
+    service?: AttachmentUploadService,
   ) {
-    this.service = service ?? new VideoUploadService(database, db_path);
+    this.service = service ?? new AttachmentUploadService(database, db_path);
     this.files = files;
     this.store = new ConversationStorePrimitives(database);
     this.destination = destination;
@@ -89,7 +89,8 @@ export class VideoSendAdmission implements MessageAdmission {
       });
     } catch (error) {
       this.checked.clear();
-      if (error instanceof VideoUploadError) throw new HttpError(error.status_code, error.message);
+      if (error instanceof AttachmentUploadError)
+        throw new HttpError(error.status_code, error.message);
       throw error;
     }
     const prior =
@@ -133,7 +134,7 @@ export class VideoSendAdmission implements MessageAdmission {
     this.inline_budget = inline_image_budget(this.sent);
     const content = await conversation_message_content(this.files, conversation_id, this.sent, {
       sender_message_id: this.sender_message_id,
-      video_admission: this,
+      attachment_admission: this,
     });
     this.content_prepared = true;
     return content;
@@ -179,7 +180,7 @@ export class VideoSendAdmission implements MessageAdmission {
   }
 }
 
-export function video_send_admission(
+export function attachment_send_admission(
   database: Database,
   db_path: string,
   files: ConversationMessageFiles,
@@ -188,13 +189,13 @@ export function video_send_admission(
   destination: UploadDestination,
   recipient: Principal,
   sender: Principal,
-): VideoSendAdmission | null {
-  const videos = sent.filter(
+): AttachmentSendAdmission | null {
+  const uploads = sent.filter(
     (piece) => piece.piece === 'video_upload' || piece.piece === 'attachment_upload',
   );
-  if (!videos.length) return null;
+  if (!uploads.length) return null;
   if (!sender_message_id) throw new HttpError(422, 'attachments require sender_message_id');
-  return new VideoSendAdmission(
+  return new AttachmentSendAdmission(
     database,
     db_path,
     files,
@@ -208,8 +209,8 @@ export function video_send_admission(
 
 /** Keep small supported rasters native; every other accepted file remains a readable reference. */
 export function adopt_upload_piece(
-  service: VideoUploadService,
-  checked: CheckedVideoUpload,
+  service: AttachmentUploadService,
+  checked: CheckedAttachmentUpload,
   conversation_id: string,
   budget = { remaining: MAX_CONVERSATION_IMAGE_BYTES },
   media_size: MediaSize | null = null,
@@ -236,7 +237,8 @@ export function adopt_upload_piece(
           media_size: size,
         });
   } catch (error) {
-    if (error instanceof VideoUploadError) throw new HttpError(error.status_code, error.message);
+    if (error instanceof AttachmentUploadError)
+      throw new HttpError(error.status_code, error.message);
     throw error;
   }
 }
