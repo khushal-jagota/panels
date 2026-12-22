@@ -95,7 +95,9 @@ export class MachineRunner implements MachineRunnerContract {
       finish_stop: (child) => this.finish_stop(child),
       on_failure: failure,
       worker_cleanup: {
-        refresh: (ticket_id) => this.refresh_worker_cleanup({ ticket_id }),
+        refresh: async (ticket_id) => {
+          await this.refresh_worker_cleanup({ ticket_id });
+        },
         uncertainty: (ticket_id) =>
           this.uncertainties.find((item) => item.ticket_id === ticket_id)?.reason,
       },
@@ -125,14 +127,6 @@ export class MachineRunner implements MachineRunnerContract {
       supports_agent_turns: options.supports_agent_turns,
       supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,
-      live:
-        options.live === null
-          ? null
-          : {
-              send: (event) => {
-                if (!lifetime.permanently_stopped) options.live!.send(event);
-              },
-            },
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({
@@ -376,8 +370,8 @@ export class MachineRunner implements MachineRunnerContract {
   }
   async refresh_worker_cleanup(
     options: { ticket_id?: string; revoke_pending?: boolean } = {},
-  ): Promise<void> {
-    await this.cleanup_refresh_lock.run(async () => {
+  ): Promise<ExecutorCleanupSnapshot> {
+    return this.cleanup_refresh_lock.run(async () => {
       const snapshot = await snapshot_cleanup(this.options.native.paths, this.options.cleanup, {
         ...options,
         live_sources: () => [
@@ -402,6 +396,7 @@ export class MachineRunner implements MachineRunnerContract {
         ],
       });
       this.cache_cleanup(snapshot, options.ticket_id);
+      return snapshot;
     });
   }
   private async recheck_cleanup(source: ChildReference, ticket_id: string) {

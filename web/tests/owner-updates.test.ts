@@ -73,6 +73,10 @@ describe("the update cover and sidebar", () => {
     expect(get(first)).toMatchObject({ title: "Update Regular Staff", size: "medium", statusAction: "install" });
     expect(updateCard("failed", failed)).toMatchObject({ title: "Update didn't install", size: "large", kind: "problem", statusAction: "retry" });
     expect(updateCard("failed", withCard({ ...failed, allowed_actions: [] })).action).toBeUndefined();
+    // No Retry, and the server also refused the newest release: the card must say so.
+    expect(updateCard("failed", withCard({ ...failed, allowed_actions: [], detail: "Refused." })).line).toBe("The newest release cannot be trusted.");
+    expect(updateCard("failed", failed).line).toBeUndefined();
+    expect(updateCard("check_unavailable", at("check_unavailable", { detail: "Refused." })).line).toBe("The newest release cannot be trusted.");
     const { card: _card, ...older } = status;
     expect(updateCard("available", older)).toMatchObject({ title: "Refresh Regular Staff", statusAction: "refresh" });
     first.show(waiting);

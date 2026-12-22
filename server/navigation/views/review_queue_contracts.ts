@@ -88,13 +88,17 @@ export interface ReviewQueueCounts {
 export type ReviewQueueResponse =
   | {
       available: true;
+      /** New at each start of the server. */
       installation_id: string | null;
+      /** The server's lasting name. It stays the same after a restart. */
+      scope: string | null;
       counts: ReviewQueueCounts;
       entries: ReviewQueueEntry[];
     }
   | {
       available: false;
       installation_id: null;
+      scope: null;
       counts: null;
       entries: [];
     };

@@ -703,29 +703,6 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       );
     }
     app.put(
-      '/api/executor/uploads/:sha256',
-      work(async (request, reply) => {
-        const { endpoint, identity } = await current_for(request),
-          { sha256 } = request.params as { sha256: string };
-        if (request.headers['content-encoding'] || !/^[0-9a-f]{64}$/.test(sha256))
-          throw new PlannerError('validation', 'an upload is raw bytes named by digest');
-        const upload = decode(
-          description(String(request.headers[DESCRIPTION] ?? '')),
-          'FileUploadRequest',
-          MAX_ENVELOPE_BYTES,
-        );
-        const length = request.headers['content-length'];
-        const count = typeof length === 'string' && /^[0-9]+$/.test(length) ? Number(length) : null;
-        try {
-          await endpoint.upload(identity, sha256, upload, count, source(request));
-        } catch (error) {
-          if (request.raw.aborted) return reply.code(400).send();
-          throw error;
-        }
-        return reply.code(204).send();
-      }),
-    );
-    app.put(
       '/api/executor/ticket-files/:sha256',
       work(async (request, reply) => {
         const { endpoint, identity } = await current_for(request),
@@ -869,19 +846,6 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.type('application/json').send(JSON.stringify(value));
       }),
     );
-    app.post(
-      '/api/executor/conversations/:conversation_id/live',
-      work(async (request, reply) => {
-        const { endpoint, identity } = await current_for(request),
-          { conversation_id } = request.params as { conversation_id: string };
-        await endpoint.live(
-          identity,
-          conversation_id,
-          decode(await body(request, MAX_ENVELOPE_BYTES), 'LiveEventBatch', MAX_ENVELOPE_BYTES),
-        );
-        return reply.code(204).send();
-      }),
-    );
     app.get('/api/executor/update', { config: { uncompressed: true } }, async (request, reply) => {
       try {
         const { updates } = await updates_for(request);
@@ -945,59 +909,9 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
       }
       return reply.send({ confirmed: report.phase === 'current' });
     });
-    install_old_websocket_refusal(app, services);
     if (services.previews) install_preview_websocket(app, services);
   };
 }
-function close_before_accept(socket: Duplex, refusal: { code: 1008; reason?: string }): void {
-  void refusal;
-  socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-}
-function install_old_websocket_refusal(app: FastifyInstance, services: ExecutorHttpServices): void {
-  const upgrade = (request: IncomingMessage, socket: Duplex): void => {
-    if ((request.url ?? '').split('?')[0] !== '/api/executor/connect') return;
-    const operation = async () => {
-      const headers = header_map(request),
-        config = services.config;
-      let trusted_login: string | null = null;
-      try {
-        if (!is_executor_link_connection(request.socket))
-          trusted_login = trusted_ingress_login(config, headers, 'websocket');
-      } catch (error) {
-        if (!(error instanceof PlannerError)) throw error;
-        return close_before_accept(socket, { code: 1008, reason: error.message });
-      }
-      let machine_id: string;
-      try {
-        machine_id = authenticated_machine(request, trusted_login, services);
-      } catch (error) {
-        if (!(error instanceof PlannerError)) throw error;
-        return close_before_accept(socket, { code: 1008 });
-      }
-      try {
-        if (services.registry !== null) {
-          const owner = await services.registry.ensure(machine_id);
-          await owner.refuse_old_websocket();
-        }
-      } finally {
-        close_before_accept(socket, { code: 1008 });
-      }
-    };
-    void (
-      app.request_lifetime
-        ? app.request_lifetime.run('/api/executor/connect', 'upgrade refusal', operation)
-        : operation()
-    ).catch((error: unknown) => {
-      console.error('Executor websocket upgrade failed:', error);
-      socket.destroy();
-    });
-  };
-  app.server.on('upgrade', upgrade);
-  app.addHook('onClose', async () => {
-    app.server.off('upgrade', upgrade);
-  });
-}
-
 function install_preview_websocket(app: FastifyInstance, services: ExecutorHttpServices): void {
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const match = /^\/api\/executor\/previews\/([0-9a-f]{32})\/connect$/.exec(

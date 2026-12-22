@@ -9,6 +9,8 @@ export const KILL_PROOF_SECONDS = 1;
 /** A stop without an accepted kill repeats soon, then ever slower up to the ordinary repeat. */
 export const UNSENT_KILL_REPEAT_SECONDS = 5;
 export const CLEANUP_REPEAT_SECONDS = 60;
+/** A finished record stays this long, so that a person can look at a recent end. */
+export const FINISHED_RECORD_SECONDS = 7 * 24 * 60 * 60;
 export const NATIVE_STOP_SECONDS = 4;
 export const INSPECTION_SECONDS = 2;
 export const START_SECONDS = 5;

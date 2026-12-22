@@ -10,7 +10,7 @@ import { server_install_root } from '../server_move/logic.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
-import { reconcile } from '../../../worker_supervision/inspection.ts';
+import { delete_finished_records, reconcile } from '../../../worker_supervision/inspection.ts';
 import { join } from 'node:path';
 import { MIRROR_WARMUP_SECONDS, NETWORK_MIRROR_WARMUP_SECONDS } from '../configuration.ts';
 import { warm_mirror } from '../../../ticket_workspaces/filesystem/mirror.ts';
@@ -50,7 +50,6 @@ import { MachineServerLink } from '../../../server_link/machine.ts';
 import { MachineHttpClient } from '../transport/http.ts';
 import { MachineFileTransport } from '../transport/files.ts';
 import { MachinePresence, MachineLeaseLoop } from '../transport/presence.ts';
-import { MachineLiveSender } from '../transport/live.ts';
 import { MachineOutboxSender } from '../transport/outbox.ts';
 import { MachineArtifactSync, artifact_sync_folders } from '../transport/artifact_sync.ts';
 import { KeptWorkSearch } from '../removal/kept_work.ts';
@@ -110,7 +109,6 @@ export class MachineHostService {
   readonly github: GitHubMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
-  readonly live: MachineLiveSender;
   readonly lease: MachineLeaseLoop;
   readonly sender: MachineOutboxSender;
   readonly ticket_file_sync: MachineArtifactSync;
@@ -180,7 +178,6 @@ export class MachineHostService {
     );
     this.previews = new MachinePreviews(this.client, configuration.paths.ticket_folders);
     this.transfer = new MachineFileTransport(this.client, this.files);
-    this.live = new MachineLiveSender(this.client);
     this.home_departures = new HomeDepartures({
       files: this.files,
       transfer: this.transfer,
@@ -229,7 +226,6 @@ export class MachineHostService {
         }
         return null;
       },
-      live: this.live,
       inputs: new MachineInputs(this.transfer, this.files, configuration.paths, on_failure),
       now_ms: Date.now,
       workspace_git,
@@ -571,7 +567,12 @@ export class MachineHostService {
           console.warn(
             `Worker cleanup remains unproven ticket=${owned.ticket_id} conversation=${owned.conversation_id} record=${owned.record_path}: ${owned.result.reason}`,
           );
-      await this.runner.refresh_worker_cleanup({ revoke_pending: true });
+      const { stopped } = await this.runner.refresh_worker_cleanup({ revoke_pending: true });
+      await delete_finished_records(join(this.configuration.paths.run, 'worker-processes'), {
+        runtime: this.worker_supervision,
+        ended: stopped,
+        now_ms: Date.now(),
+      });
       this.controller.signal.throwIfAborted();
       await this.gateway.start(this.configuration.paths.ipc_socket);
       this.controller.signal.throwIfAborted();
@@ -649,7 +650,6 @@ export class MachineHostService {
         this.ticket_file_sync,
         this.manager_file_sync,
         this.home_departures,
-        this.live,
         this.catalog,
         this.cleanup_loop,
         this.runner,

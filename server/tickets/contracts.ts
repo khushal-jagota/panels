@@ -144,6 +144,9 @@ export interface SentFile {
 /** By the path that the text gives, for example `artifacts/screen.png`. */
 export type SentFiles = ReadonlyMap<string, SentFile>;
 export interface TicketEdit {
+  /** Stages that the Ticket has not reached: new ones as their author wrote them, and ids to remove. */
+  add_stages?: readonly unknown[];
+  remove_stages?: readonly string[];
   stage_reviewers?: StageReviewers;
   expected_stage_reviewers?: StageReviewers;
   title?: string;

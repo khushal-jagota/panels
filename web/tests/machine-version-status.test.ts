@@ -12,13 +12,12 @@ const refused: Health = { presence: "refused", since_ms: 1000, identity: null, l
 const present: Health = { ...refused, presence: "present", refusal: null };
 const now = Date.UTC(2026, 10, 9, 15, 0);
 const at1402 = Date.UTC(2026, 10, 9, 14, 2);
-const away = (presence: "asleep" | "not_heard_from" | "never"): Health => ({ ...present, presence, since_ms: presence === "never" ? null : at1402 });
+const away = (presence: "not_heard_from" | "never"): Health => ({ ...present, presence, since_ms: presence === "never" ? null : at1402 });
 
-// The lease reports presence, and each kind of absence reads as its own sentence. Sleep is
-// ordinary and is told plainly, with no alarm and no claim about activity.
+// The lease reports presence, and each kind of absence reads as its own sentence.
 describe("Mac presence", () => {
   it.each([
-    ["asleep today", away("asleep"), /^Asleep since 2:02\sPM$/],
+    ["not heard from today", away("not_heard_from"), /^Not heard from since 2:02\sPM$/],
     ["not heard from on another day", { ...away("not_heard_from"), since_ms: Date.UTC(2026, 10, 7, 14, 2) }, /^Not heard from since Nov 7, 2:02\sPM$/],
     ["never connected", away("never"), /^The machine has not connected yet\.$/],
     ["refused", refused, /^The machine needs an update$/],
@@ -32,18 +31,18 @@ describe("Mac presence", () => {
   it("knows Mac activity only while the remote Mac is present", () => {
     expect(machineActivityKnown({ ...present, mode: "remote" })).toBe(true);
     expect(machineActivityKnown({ ...present, mode: "local" })).toBe(false);
-    expect(machineActivityKnown({ ...away("asleep"), mode: "remote" })).toBe(false);
+    expect(machineActivityKnown({ ...away("not_heard_from"), mode: "remote" })).toBe(false);
     expect(machineActivityKnown({ ...refused, mode: "remote" })).toBe(false);
     expect(machineActivityKnown({ mode: "remote", last_contact_at_ms: 1 })).toBe(false);
   });
   it("says what a Mac Ticket is doing while the Mac is away", () => {
     const working = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: true } };
     const held = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: false } };
-    expect(machineTicketActivityLabel(away("asleep"), working)).toBe("Paused: the machine is away");
+    expect(machineTicketActivityLabel(away("not_heard_from"), working)).toBe("Paused: the machine is away");
     expect(machineTicketActivityLabel(away("not_heard_from"), held, "Build host")).toBe("Waiting for Build host");
     expect(machineTicketActivityLabel(away("never"), { locale: "external", group: "agent" })).toBe("Waiting for the machine");
-    expect(machineTicketActivityLabel(away("asleep"), { locale: "external", group: "awaiting_approval" })).toBeNull();
-    expect(machineTicketActivityLabel(away("asleep"), { ...working, locale: "vps" })).toBeNull();
+    expect(machineTicketActivityLabel(away("not_heard_from"), { locale: "external", group: "awaiting_approval" })).toBeNull();
+    expect(machineTicketActivityLabel(away("not_heard_from"), { ...working, locale: "vps" })).toBeNull();
     expect(machineTicketActivityLabel(present, working)).toBeNull();
     expect(machineTicketActivityLabel(refused, working, "Build host")).toBe("Build host needs an update");
   });
@@ -67,11 +66,11 @@ describe("Mac version evidence", () => {
     expect(html).not.toContain("Mac: ");
     expect(html).toContain("Server: new-server-r · protocol 19 · outbox 5");
   });
-  it("shows a Mac Ticket paused while the Mac sleeps, not as an update refusal", () => {
+  it("shows a Mac Ticket paused while the Mac is away, not as an update refusal", () => {
     const ticket = { locale: "external" as const, group: "agent" as const, conversation_signal: { working: true } };
-    const html = render(MachineStatus, { props: { health: { ...away("asleep"), refusal: refused.refusal, since_ms: Date.now() }, ticket } }).body;
+    const html = render(MachineStatus, { props: { health: { ...away("not_heard_from"), refusal: refused.refusal, since_ms: Date.now() }, ticket } }).body;
     expect(html).toContain("Paused: Remote machine is away");
-    expect(html).toMatch(/Asleep since \d{1,2}:\d{2}\s[AP]M</);
+    expect(html).toMatch(/Not heard from since \d{1,2}:\d{2}\s[AP]M</);
     expect(html).not.toContain("Machine needs an update");
   });
   it("gives a present Mac priority over retained old evidence", () => {

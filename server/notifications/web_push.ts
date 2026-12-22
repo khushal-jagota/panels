@@ -41,18 +41,6 @@ function subscription_info(subscription: PushSubscription): webpush.PushSubscrip
     keys: { p256dh: subscription.p256dh, auth: subscription.auth },
   };
 }
-export function build_web_push_request(
-  subscription: PushSubscription,
-  intent: NotificationIntent,
-  identity: WebPushIdentity,
-  configuration: { subject: string },
-): webpush.RequestDetails {
-  return webpush.generateRequestDetails(
-    subscription_info(subscription),
-    notification_payload(intent),
-    options(identity, configuration.subject),
-  );
-}
 export class StandardsWebPushAdapter implements WebPushAdapter {
   async send(
     subscription: PushSubscription,

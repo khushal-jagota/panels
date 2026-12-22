@@ -44,7 +44,6 @@ function failure_timeline(
       status.push(
         {
           present: 'Online.',
-          asleep: 'Asleep.',
           not_heard_from: 'Offline.',
           never: 'No contact yet.',
           refused: 'Connection refused.',
