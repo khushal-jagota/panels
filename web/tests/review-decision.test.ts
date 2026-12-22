@@ -125,6 +125,10 @@ it("counts once with no second press when the drop comes before the press, befor
     await settle();
     expect(counted, drop).toEqual([expect.objectContaining({ decision: "approve", proposal_id: 2, message: note })]);
     expect(app.waiting(), drop).toEqual([]);
+    // The receipt is read first, so a decision that the server already has is never posted again.
+    const posts = transport.mock.calls.filter(([, options]) => options?.method === "POST").length;
+    expect(posts, drop).toBe(drop === "press" || drop === "lost_after" ? 1 : 2);
+    transport.mockClear();
     app.close();
   }
 });
