@@ -85,11 +85,12 @@
       {@const link = view.link}
       <Button variant="secondary" onclick={() => void sendLink(link)}>Send link instead</Button>
     {:else if view.kind === "no-address" && view.share}
-      <Button variant="secondary" onclick={() => void startHomeSharing("iphone")}>Set up Tailscale</Button>
+      <Button variant="ghost" onclick={close}>Cancel</Button>
+      <Button variant="primary" onclick={() => void startHomeSharing("iphone")}>Set up Tailscale</Button>
     {:else if view.kind === "error"}
       <Button variant="secondary" onclick={() => { view = { kind: "loading" }; void read(); }}>Try again</Button>
     {/if}
-    <Button variant="primary" onclick={close}>Done</Button>
+    {#if !(view.kind === "no-address" && view.share)}<Button variant="primary" onclick={close}>Done</Button>{/if}
   </footer>
 </dialog>
 

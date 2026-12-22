@@ -5,7 +5,7 @@
   import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
   import FindHomeStep, { canFindHome, type FindHomeAction } from "./FindHomeStep.svelte";
   import ShareHomeStep, { type ShareHomeAction } from "./ShareHomeStep.svelte";
-  import type { HomeSharingPurpose } from "../../../desktop/src/bridge";
+  import type { HomeSharingStart } from "../../../desktop/src/bridge";
   import installation from "../../../ops/mac-home/installation.md?raw";
   import type { ThisMacSetupView } from "../../../desktop/src/bridge";
 
@@ -29,7 +29,7 @@
   let guideObserver: MutationObserver | undefined;
   let findAction = $state<FindHomeAction>(null);
   // Set when Add iPhone or Add a machine sent the person here to share the home on this Mac.
-  let sharing = $state<HomeSharingPurpose | null>(null);
+  let sharing = $state<HomeSharingStart | null>(null);
   let shareAction = $state<ShareHomeAction>(null);
   // Setup shows nothing until it knows whether it opened for sharing.
   let starting = $state(true);
@@ -57,7 +57,7 @@
       desktopBridge().storedServerAddress(),
       desktopBridge().localServerAddress(),
       desktopBridge().thisMacSetup?.() ?? null,
-      desktopBridge().homeSharingPurpose?.() ?? null,
+      desktopBridge().homeSharingStart?.() ?? null,
     ]);
     if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
@@ -233,7 +233,7 @@
           {:else if step === "share-tailscale"}
             <TailscaleStep purpose="share" onready={() => void show("share")} />
           {:else if step === "share" && sharing}
-            <ShareHomeStep purpose={sharing} bind:action={shareAction} />
+            <ShareHomeStep purpose={sharing.purpose} resuming={sharing.resuming} bind:action={shareAction} />
           {:else if step === "find"}
             <FindHomeStep bind:action={findAction} onseparate={() => void show("where", true)} onaddress={enterAddress} />
           {:else if step === "have"}

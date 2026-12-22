@@ -9,19 +9,22 @@
   import type { HomeSharingPurpose, HomeSharingResult } from "../../../desktop/src/bridge";
 
   /**
-   * Share the home on this Mac through Tailscale Serve. Show it after the Tailscale step. It
-   * starts by itself: the person chose it in Add iPhone or Add a machine. When it ends, the app
-   * opens the screens again at the home's Tailscale address, so this step never says done.
+   * Share the home on this Mac through Tailscale Serve. Show it after the Tailscale step. The
+   * person starts it here, on the setup page, because a script in an artifact can open this page
+   * but cannot click in it. A run that already changed the home continues at once. When it ends,
+   * the app opens the screens again at the home's Tailscale address, so this step never says done.
    */
-  let { purpose, action = $bindable(null) }: { purpose: HomeSharingPurpose; action?: ShareHomeAction } = $props();
+  let { purpose, resuming, action = $bindable(null) }: { purpose: HomeSharingPurpose; resuming: boolean; action?: ShareHomeAction } = $props();
 
   let running = $state(false);
+  let started = $state(false);
   let result = $state.raw<HomeSharingResult | null>(null);
   const devices = $derived(purpose === "iphone" ? "your iPhone" : "your other computers");
 
   async function share(): Promise<void> {
     if (running) return;
     running = true;
+    started = true;
     result = null;
     try { result = await desktopBridge().shareThisHome!(); }
     catch (error) { result = { kind: "problem", problem: (error as Error).message || "The app could not share Regular Staff. Try again." }; }
@@ -29,9 +32,9 @@
   }
 
   $effect(() => {
-    action = { label: "Try again", busy: running, changed: result?.kind === "problem" && result.changed === true, run: () => void share() };
+    action = { label: started ? "Try again" : "Turn on sharing", busy: running, changed: resuming || (result?.kind === "problem" && result.changed === true), run: () => void share() };
   });
-  onMount(() => { void share(); });
+  onMount(() => { if (resuming) void share(); });
   onDestroy(() => { action = null; });
 </script>
 
@@ -44,7 +47,7 @@
   <p class="problem" role="alert">Your Tailscale account needs MagicDNS and HTTPS certificates. Turn both on in <a href={result.settings} target="_blank" rel="noreferrer">Tailscale’s DNS settings</a>, then try again.</p>
 {:else if result?.kind === "problem"}
   <p class="problem" role="alert">{result.problem}</p>
-{:else}
+{:else if started}
   <div class="wait" role="status"><i class="spinner" aria-hidden="true"></i>Setting up sharing…</div>
 {/if}
 

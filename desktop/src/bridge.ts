@@ -43,6 +43,12 @@ export type HomeSharingResult =
 export type HomeSharingPurpose = 'iphone' | 'computer';
 
 /**
+ * Why setup opened for sharing. `resuming`: an earlier run already changed the home, so setup
+ * continues it at once. Otherwise setup waits for the person to start it on the setup page.
+ */
+export type HomeSharingStart = { purpose: HomeSharingPurpose; resuming: boolean };
+
+/**
  * Setting up Regular Staff on this Mac, as the native side reports it.
  * `found` means a server already answers on this Mac, at `address`: connect to it instead.
  * `done` means the new home answers at `address`, and the app has opened it.
@@ -118,8 +124,8 @@ export interface PanelsBridge {
    * workspace keeps its "no Tailscale address" message.
    */
   openHomeSharing?(purpose: HomeSharingPurpose): Promise<boolean>;
-  /** Setup only: what setup's sharing steps are for, or null when setup opened for another reason. */
-  homeSharingPurpose?(): Promise<HomeSharingPurpose | null>;
+  /** Setup only: why setup's sharing steps opened, or null when setup opened for another reason. */
+  homeSharingStart?(): Promise<HomeSharingStart | null>;
   /**
    * Setup only: share the home on this Mac through Tailscale Serve, then use its Tailscale
    * address. A run that stopped part way continues. Bridge version 7.

@@ -607,9 +607,9 @@ function answerBridgeCalls(): void {
     void event.sender.loadURL(ADDRESS_PAGE_URL);
     return true;
   });
-  ipcMain.handle(bridgeChannel('homeSharingPurpose'), (event) => {
+  ipcMain.handle(bridgeChannel('homeSharingStart'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can read the sharing purpose.');
-    return sharingPurpose;
+    return sharingPurpose ? { purpose: sharingPurpose, resuming: pendingHomeSharing() !== null } : null;
   });
   ipcMain.handle(bridgeChannel('shareThisHome'), (event) => {
     if (!fromAddressPage(event)) throw new Error('Only setup can share the home.');
