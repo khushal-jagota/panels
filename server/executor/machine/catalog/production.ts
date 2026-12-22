@@ -3,15 +3,13 @@ import { run_backend_request } from '../../backend_controls.ts';
 import { BackendSnapshotService } from '../../../conversation/snapshot/service.ts';
 import { SubprocessBackendProbeEnvironment } from '../../../conversation/snapshot/environment.ts';
 import type { BackendProbeEnvironment } from '../../../conversation/snapshot/contracts.ts';
-import {
-  ModelCatalogCleanupFailed,
-  retry_model_catalog_cleanup,
-} from '../../../conversation/backends/catalog_cleanup.ts';
+import { ModelCatalogCleanupFailed } from '../../../conversation/backends/catalog_cleanup.ts';
 import type { ExecutorCatalogCustody } from '../../../drivers/core/executor.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { MachineAdapterHost } from '../adapters.ts';
-import { MachineCatalog } from './index.ts';
+import { MachineCatalog, ModelProbeUnavailable } from './index.ts';
+import { constants } from 'node:os';
 import type { UsageService } from '../../../conversation/usage/UsageService.ts';
 export function create_machine_catalog(options: {
   readonly host: MachineAdapterHost;
@@ -31,47 +29,77 @@ export function create_machine_catalog(options: {
       options.host.environment,
       options.host.executable_path,
     );
-  const failed_cleanup = new Set<ModelCatalogCleanupFailed>();
-  const cleanup_history = new Set<unknown>();
+  const failed_cleanup = new Map<ModelCatalogCleanupFailed, string>();
   let environment_stop: Promise<PromiseSettledResult<void | undefined>[]> | undefined;
   let source_stop_options: StopOptions | undefined;
-  const retain = (error: ModelCatalogCleanupFailed) => {
-    failed_cleanup.add(error);
-    return catalog.resource_failure(error);
-  };
   const controllers = new Set<AbortController>(),
     probes = new Set<Promise<unknown>>();
   let closed = false;
-  const custody: ExecutorCatalogCustody = {
-    async probe(read) {
-      if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
-      const controller = new AbortController();
-      controllers.add(controller);
-      let operation: Promise<unknown> | undefined;
-      try {
-        const reading = read(controller.signal);
-        probes.add((operation = reading));
-        return await reading;
-      } catch (error) {
-        if (error instanceof ModelCatalogCleanupFailed) throw retain(error);
-        throw error;
-      } finally {
-        if (operation) probes.delete(operation);
-        controllers.delete(controller);
-      }
-    },
-    retain,
-    log(error) {
-      if (error instanceof ModelCatalogCleanupFailed) retain(error);
-      else catalog.resource_failure(error);
-    },
-    stop_options: () => source_stop_options,
-  };
+  // Only log the stage and system code. Provider errors can contain private output.
+  function warn(backend: string, error: unknown) {
+    const errors = error instanceof ModelCatalogCleanupFailed ? error.cleanup_errors : [error];
+    for (const cause of errors) {
+      const code = (cause as NodeJS.ErrnoException | null)?.code;
+      const known =
+        code === 'SIGKILL_EXIT_TIMEOUT' ||
+        code === 'SDK_READ_TIMEOUT' ||
+        (typeof code === 'string' && Object.hasOwn(constants.errno, code));
+      console.warn('Model probe cleanup failed', backend, known ? code : 'close');
+    }
+  }
+  function retain(backend: string, error: ModelCatalogCleanupFailed) {
+    if (!failed_cleanup.has(error)) {
+      failed_cleanup.set(error, backend);
+      warn(backend, error);
+    }
+    return new ModelProbeUnavailable('Model probe cleanup failed.');
+  }
+  async function retry(failure: ModelCatalogCleanupFailed, backend: string) {
+    try {
+      await failure.retry_cleanup();
+      failed_cleanup.delete(failure);
+    } catch (error) {
+      warn(backend, error);
+      throw failure;
+    }
+  }
+  function custody(backend: string): ExecutorCatalogCustody {
+    return {
+      async probe(read) {
+        if (closed) throw new DOMException('Mac catalogs stopped.', 'AbortError');
+        const controller = new AbortController();
+        controllers.add(controller);
+        const reading = Promise.resolve().then(async () => {
+          // Do not pile up stuck processes on repeated refreshes of this tool.
+          for (const [failure, key] of failed_cleanup)
+            if (key === backend) await retry(failure, key);
+          controller.signal.throwIfAborted();
+          return read(controller.signal);
+        });
+        probes.add(reading);
+        try {
+          return await reading;
+        } catch (error) {
+          if (error instanceof ModelCatalogCleanupFailed) throw retain(backend, error);
+          throw error;
+        } finally {
+          probes.delete(reading);
+          controllers.delete(controller);
+        }
+      },
+      retain: (error) => retain(backend, error),
+      log(error) {
+        if (error instanceof ModelCatalogCleanupFailed) retain(backend, error);
+        else catalog.resource_failure(error);
+      },
+      stop_options: () => source_stop_options,
+    };
+  }
   const sources = options.host.drivers.map((driver) => ({
     instance_id: driver.instance_id,
     executable_name: driver.manifest.executable.name,
     home: driver.manifest.home,
-    source: driver.executor.catalog(driver.host, custody),
+    source: driver.executor.catalog(driver.host, custody(driver.instance_id)),
   }));
   const snapshots = new BackendSnapshotService({
     environment,
@@ -84,7 +112,14 @@ export function create_machine_catalog(options: {
       status: source.status,
     })),
   });
-  const owned = sources.map(({ source }) => source);
+  async function release(backend: string, action: () => Promise<void> | undefined) {
+    try {
+      await action();
+    } catch (error) {
+      if (!(error instanceof ModelCatalogCleanupFailed)) throw error;
+      retain(backend, error);
+    }
+  }
   const catalog = new MachineCatalog({
     snapshots,
     backend_request: (request, signal) =>
@@ -102,11 +137,10 @@ export function create_machine_catalog(options: {
     on_failure: options.on_failure,
     async cancel_sources(reason) {
       for (const controller of controllers) controller.abort(reason);
-      const cancels = owned.map((source) => Promise.resolve().then(() => source.cancel?.(reason)));
+      const cancels = sources.map(({ instance_id, source }) =>
+        release(instance_id, () => source.cancel?.(reason)),
+      );
       const cleanup = await Promise.allSettled([...cancels, ...probes]);
-      for (const result of cleanup)
-        if (result.status === 'rejected' && result.reason instanceof ModelCatalogCleanupFailed)
-          throw retain(result.reason);
       for (const result of cleanup.slice(0, cancels.length))
         if (result.status === 'rejected') throw result.reason;
     },
@@ -121,19 +155,18 @@ export function create_machine_catalog(options: {
         Promise.resolve().then(() => environment.shutdown?.()),
       ]);
       const shutdowns = [
-        ...owned.map((source) => Promise.resolve().then(() => source.shutdown?.())),
+        ...sources.map(({ instance_id, source }) =>
+          release(instance_id, () => source.shutdown?.()),
+        ),
         Promise.resolve().then(() => options.recorded_usage?.stop(stop_options)),
       ];
       const cleanup = await Promise.allSettled([...shutdowns, ...probes]);
-      for (const result of cleanup)
-        if (result.status === 'rejected' && result.reason instanceof ModelCatalogCleanupFailed)
-          retain(result.reason);
-      // Business reads return their own optional answer. Only cleanup owners certify release.
-      await retry_model_catalog_cleanup(
-        failed_cleanup,
-        cleanup_history,
-        environment_stop.then((results) => [...results, ...cleanup.slice(0, shutdowns.length)]),
+      // A probe never shuts the host down. The host still joins actual child lifetimes.
+      await Promise.allSettled([...failed_cleanup].map(([failure, key]) => retry(failure, key)));
+      const errors = [...(await environment_stop), ...cleanup.slice(0, shutdowns.length)].flatMap(
+        (result) => (result.status === 'rejected' ? [result.reason] : []),
       );
+      if (errors.length) throw new AggregateError(errors, 'Machine catalog shutdown failed.');
     },
   });
   return catalog;

@@ -6,7 +6,7 @@
   import LazyRegion from "./components/LazyRegion.svelte";
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
-  import { onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { recoverSavedReviewDecisions } from "./lib/review/decision";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
@@ -15,6 +15,7 @@
   import { releaseState, observeRunningAppSha, requestReleaseReload, startReleaseMonitor, stopReleaseMonitor } from "./lib/releaseMonitor";
   import type { WorkspaceAddress } from "./lib/workspaceAddress";
   import BoardRoute from "./routes/BoardRoute.svelte";
+  import { sidebarQueue, sidebarRequests, type SidebarCard } from "./lib/sidebarCards";
   import ShellStatus from "./components/ShellStatus.svelte";
   import UpdatePause from "./components/UpdatePause.svelte";
   import UpdateCover from "./components/UpdateCover.svelte";
@@ -25,7 +26,7 @@
   import { replacingScreens, startUpdateHandoff, recoverUpdateWrites } from "./lib/updates/handoff";
   import { atUpdateDeadline } from "./lib/updates/deadline";
   import { UPDATE_DONE_HOLD_MS, UPDATE_RECOVERY_POLL_MS } from "./lib/updates/config";
-  import { updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
+  import { updateCard, updateConfirmationUntil, updateNeedsPolling, updatePresentation, updateSuccess } from "./lib/updates/logic/presentation";
   import { performUpdateAction, settleUpdateStarting, updateAccepted, updatePressedAt, updateStarting } from "./lib/updates/api";
   import { readUpdateSession, saveUpdateSession, startingUpdateProgress, updateCoverView } from "./lib/updates/cover";
   import type { UpdateStatus } from "./lib/updates/contracts";
@@ -201,6 +202,26 @@
   const update = $derived(updatePresentation({ status: updates.data, connection: $shownConnection,
     pageIsBehind: $releaseState.pageBehindServer, covered: !!cover || coverOnScreen,
     macAvailable, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
+  const sidebar = sidebarQueue();
+  onDestroy(sidebar.destroy);
+  let connectionCard: SidebarCard | null = null;
+  $effect(() => {
+    const cards: SidebarCard[] = [];
+    const state = update.state;
+    const health = navigation.state.health?.state ?? ($savedSessionOnScreen ? "saved_session" : null);
+    if (state === "unreachable" || state === "offline") {
+      connectionCard = updateCard(state, updates.data);
+    } else if (shellBlocked || (state && state !== "check_unavailable")) {
+      connectionCard = null;
+    } else if (connectionCard && connectionCard.phase !== "done" && $shownConnection === "connected") {
+      connectionCard = { ...connectionCard, id: "back", phase: "done", statusAction: undefined };
+    }
+    if (connectionCard) cards.push(connectionCard);
+    if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));
+    if (health) cards.push({ id: "navigation", kind: "notice", size: "slim", health,
+      title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
+    sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
+  });
   let route = $state<ShellDestination>(parseRoute());
   let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
@@ -355,7 +376,7 @@
       {reviewCount} unreachable={update.state === "unreachable" || update.state === "offline"} onReview={route.name === "review"} {selectReview} {settingsSection} />
   </main>
   <!-- Phone: the card stands on the page, the stage gap above the bar. -->
-  <div class="compact-status">{@render updateCard()}</div>
+  <div class="compact-status">{@render sidebarCard()}</div>
   {#if moreOpen}<button type="button" class="compact-scrim" aria-label="Close navigation menu" onclick={closeMore} in:arrive={{ from: { opacity: 0 } }} out:leave={{ to: { opacity: 0 }, timing: "move" }}></button>{/if}
   <nav class="compact-bar workspace-mobile-nav" aria-label="Destinations" bind:this={compactFoot}>
     {#if moreOpen}
@@ -388,13 +409,12 @@
 
 <!-- The desktop card sits at the foot of the list, over the bottom card. Phone has its own above the bar. -->
 {#snippet railStatus()}
-  {@render updateCard()}
+  {@render sidebarCard()}
 {/snippet}
 
-{#snippet updateCard()}
-  <ShellStatus connectionState={$shownConnection} navigationHealth={navigation.state.health}
-    showsSavedSession={$savedSessionOnScreen} status={updates.data} presentation={update.state} blocked={shellBlocked}
-    actionError={updateError} version={desktopVersion}
+{#snippet sidebarCard()}
+  <ShellStatus connectionState={$shownConnection} request={$sidebar} ondismiss={sidebar.dismiss}
+    attempt={updates.data?.attempt?.attempt_id} actionError={updateError}
     oninstall={openUpdate}
     onretry={retryFromCard} />
 {/snippet}

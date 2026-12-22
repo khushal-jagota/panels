@@ -6,21 +6,6 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(SettingsTab.allCases.map(\.rawValue), ["Config", "Notifications"])
     }
 
-    @MainActor func testUsageCombinesJoinedSourcesOnlyOnce() throws {
-        func wire(_ host: String) throws -> RecordedUsageSummary {
-            let json = currentUsageJSON.replacingOccurrences(of: "vps", with: host)
-            return try APIClient.decoder().decode(RecordedUsageSummary.self, from: Data(json.utf8))
-        }
-        let home = try wire("home"), remote = try wire("remote")
-        let combined = try XCTUnwrap(RecordedUsageSummary.merged([("home", home), ("second", remote), ("copy", remote)], homeId: "home"))
-        let summary = UsageSummary(combined, days: 7)
-        XCTAssertEqual(summary.totals.totalTokens, 90)
-        XCTAssertEqual(summary.periods.last?.costUsd, 3)
-        XCTAssertEqual(summary.providers.first?.costUsd, 3)
-        XCTAssertTrue(UsageResources.summary(days: 7, machineId: "second").key.contains("machine_id=second"))
-        XCTAssertFalse(UsageResources.summary(days: 7).key.contains("machine_id"))
-    }
-
     func testRecordedUsageKeepsUnpricedRecordsAndPartialSources() throws {
         let wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: Data(currentUsageJSON.utf8))
         let summary = UsageSummary(wire, days: 7)
@@ -69,6 +54,32 @@ final class SystemScreenTests: XCTestCase {
             XCTAssertEqual(URLComponents(string: changedZone.key)?.queryItems?.first { $0.name == "untilDay" }?.value, hours == 23 ? "2026-03-29" : "2026-10-26")
         }
     }
+    func testModelNamesIncludeDisabledRowsAndWorkOffline() throws {
+        let json = currentBackendsJSON.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#)
+        let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8))
+        XCTAssertTrue(catalog.pickerChoices().isEmpty)
+        XCTAssertEqual(ModelName.display("alias", in: catalog.backends.last), "Family 4.7")
+        XCTAssertEqual(ModelName.display("plain-model", in: catalog.backends.first), "Plain")
+        XCTAssertEqual(ModelName.display("claude-opus-5-6", in: nil), "Claude Opus 5.6")
+        XCTAssertEqual(ModelName.display("vendor/next_4-2[1m]", in: catalog.backends.first), "Vendor Next 4.2 (1M)")
+        XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
+    }
+
+    @MainActor func testFailedRefreshKeepsSharedMachineCatalog() async throws {
+        let cache = ModelCatalogs()
+        let first = ModelCatalogs.Key(.ticket("first"), machineID: "mac")
+        let second = ModelCatalogs.Key(.ticket("second"), machineID: "mac")
+        let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.utf8))
+        try await cache.load(first) { catalog }
+        try await cache.load(second) { XCTFail("The same machine needs one read"); return catalog }
+        do {
+            try await cache.load(second, refresh: true) { throw URLError(.notConnectedToInternet) }
+            XCTFail("The refresh must report its error")
+        } catch let error as URLError { XCTAssertEqual(error.code, .notConnectedToInternet) }
+        XCTAssertEqual(cache[first]?.backends.first?.id, "plain")
+        XCTAssertNil(cache[.owner(.ticket("first"))])
+    }
+
     // New boundary: model catalogues must follow the Ticket, never the phone or VPS.
     func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
         let config = URLSessionConfiguration.ephemeral
@@ -83,7 +94,6 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertNil(remote.backends.first?.reportsAllowanceUsage)
         XCTAssertTrue(remote.pickerChoices().isEmpty, "Installed without any models")
         XCTAssertEqual(local.pickerChoices().map(\.id), ["plain", "reasoning"])
-        XCTAssertEqual(local.pickerChoices(lockedTo: "reasoning").map(\.id), ["reasoning"])
         let signedOut = currentBackendsJSON.replacingOccurrences(of: #""installed":true"#, with: #""installed":true,"identity":{"status":"unauthenticated"}"#)
         let unavailable = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(signedOut.utf8))
         XCTAssertTrue(unavailable.pickerChoices().isEmpty)
@@ -91,11 +101,12 @@ final class SystemScreenTests: XCTestCase {
         let plain = try XCTUnwrap(local.backends.first), reasoning = try XCTUnwrap(local.backends.last)
         XCTAssertFalse(plain.offersReasoning, "No card or model effort list: no effort")
         XCTAssertTrue(reasoning.offersReasoning)
-        XCTAssertEqual(reasoning.modelName("alias"), "Family 4.7", "The server's name beats the raw resolved id")
-        XCTAssertEqual(reasoning.modelName("unlisted"), "unlisted")
-        XCTAssertEqual(plain.modelName("plain-model"), "Plain")
+        XCTAssertEqual(reasoning.choice("alias")?.name, "Family 4.7", "The server's name beats the raw resolved id")
+        XCTAssertNil(reasoning.choice("unlisted"))
+        XCTAssertEqual(reasoning.choice("family-4-7-20260101")?.id, "alias")
+        XCTAssertEqual(plain.choice("plain-model")?.name, "Plain")
         let older = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.replacingOccurrences(of: #","resolved_display_name":"Family 4.7""#, with: "").utf8))
-        XCTAssertEqual(older.backends.last?.modelName("alias"), "family-4-7-20260101", "Without the server's name, the resolved id")
+        XCTAssertEqual(older.backends.last?.choice("alias")?.name, "Alias", "Use the supplied display name without a resolved label")
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-26T00:30:00Z"))
         let usage = try await client.usage(days: 7, now: now, timeZone: TimeZone(identifier: "Europe/London")!)
         XCTAssertEqual(usage.days, 7)

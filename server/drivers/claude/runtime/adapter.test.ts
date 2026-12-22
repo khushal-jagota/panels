@@ -204,8 +204,10 @@ it('classifies only the native SDK initialization-timeout discriminator before r
 async function live_child(
   conversation_id: string,
   options: {
+    model?: string;
     vendor_session_cursor?: string | null;
     client?: Partial<ClaudeSdkClient>;
+    notice?: import('../../../conversation/backends/contracts.ts').SessionNotice;
     start_agent_turn?: import('../../../conversation/backends/contracts.ts').BackendEventSink['start_agent_turn'];
     report?: import('../../../conversation/backends/contracts.ts').BackendEventSink['report'];
     message_files?: import('../../../conversation/message_files.ts').ConversationMessageFiles;
@@ -251,7 +253,7 @@ async function live_child(
   const start = new ResolvedConversationStart({
     conversation_id,
     backend_key: parse_backend_instance_id('claude'),
-    model: 'sample-small',
+    model: options.model ?? 'sample-small',
     reasoning_effort: 'low',
     role_materials: options.worker
       ? {
@@ -301,7 +303,10 @@ async function live_child(
       path_of: () => '/synthetic/unused',
     },
   });
-  await child.start(start, { vendor_session_cursor: options.vendor_session_cursor ?? null });
+  await child.start(start, {
+    vendor_session_cursor: options.vendor_session_cursor ?? null,
+    notice: options.notice,
+  });
   const content = text_message_content('hello');
   const prompt = (turn_number: number, reasoning_effort_change: string | null) =>
     child.write_prompt({ conversation_id, turn_number }, content, {
@@ -312,6 +317,7 @@ async function live_child(
     });
   return {
     child,
+    sdk_options,
     can_use_tool: sdk_options.canUseTool!,
     hooks: sdk_options.hooks!,
     content,
@@ -327,9 +333,20 @@ async function live_child(
 // prompt) runs a turn on a model or effort the session never took.
 it('applies a live effort change and refuses a change only a fresh child can carry', async () => {
   const apply_reasoning_effort = vi.fn(async (_level: string) => {});
-  const { child, content, prompt } = await live_child('live-effort', {
-    client: { apply_reasoning_effort },
+  const { child, content, prompt, sdk_options } = await live_child('live-effort', {
+    model: '',
+    client: {
+      apply_reasoning_effort,
+      get_server_info: async () => ({
+        models: [
+          { value: 'default', resolvedModel: 'sample-small' },
+          { value: 'short', resolvedModel: 'sample-small' },
+        ],
+      }),
+    },
   });
+  expect(sdk_options).not.toHaveProperty('model');
+  expect(child.default_model_ids).toEqual(['sample-small', 'short']);
   await prompt(1, 'high');
   expect(apply_reasoning_effort).toHaveBeenCalledExactlyOnceWith('high');
   await prompt(2, 'high');
@@ -472,7 +489,18 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
       uuid: 'notice',
       session_id: null,
     });
+    // A shell's launch can name its parent before the list. A second
+    // shell can carry that link only in the list, ahead of the Agent start.
+    emit({
+      ...idle,
+      type: 'system',
+      subtype: 'task_started',
+      parent_task_id: 'agent',
+      uuid: 'shell',
+      session_id: null,
+    });
     snapshot([idle, active, agent]);
+    snapshot([idle, { ...active, parent_task_id: 'agent' }, agent]);
     emit({
       ...agent,
       type: 'system',
@@ -483,8 +511,17 @@ it('restarts shell clocks after a Worker turn and retries only a shell Claude st
     });
     await vi.advanceTimersByTimeAsync(5 * hour);
     expect(state.reported.filter((event) => event instanceof BackgroundTaskStarted)).toEqual([
-      new BackgroundTaskStarted({ task_id: 'idle', task_description: 'Quiet' }),
+      new BackgroundTaskStarted({
+        task_id: 'idle',
+        task_description: 'Quiet',
+        parent_task_id: 'agent',
+      }),
       new BackgroundTaskStarted({ task_id: 'active', task_description: 'Busy' }),
+      new BackgroundTaskStarted({
+        task_id: 'active',
+        task_description: 'Busy',
+        parent_task_id: 'agent',
+      }),
       new BackgroundTaskStarted({ task_id: 'agent', task_description: 'Other' }),
     ]);
     await state.prompt(1, 'low');
@@ -976,10 +1013,14 @@ it('waits for autonomous activation before cancellation and then accepts the nex
   >();
   const start_agent_turn = vi.fn(() => gate.promise);
   const interrupt = vi.fn(async () => [new Set<string>(), new Set<string>()] as const);
+  const checkout = { text: 'Fresh checkout', delivered: vi.fn() };
   const state = await live_child('pending-cancel', {
     start_agent_turn,
+    notice: checkout,
     client: { interrupt_and_cancel_queued: interrupt },
   });
+  expect(state.sdk_options.systemPrompt).toMatchObject({ append: checkout.text });
+  expect(checkout.delivered).toHaveBeenCalledOnce();
   try {
     state.deliver({ value: snapshot, done: false });
     state.deliver({

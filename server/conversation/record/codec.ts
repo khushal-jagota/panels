@@ -275,6 +275,7 @@ export function conversation_event_payload_from_canonical_json(
     case 'background_task_started':
       return new E.BackgroundTaskStartedEventPayload({
         run_id: optionalText(stored, 'run_id') ?? undefined,
+        parent_task_id: optionalText(stored, 'parent_task_id') ?? undefined,
         tool_call_id: optionalText(stored, 'tool_call_id') ?? undefined,
         task_id: text(stored, 'task_id'),
         task_description: text(stored, 'task_description'),
@@ -559,6 +560,7 @@ export function conversation_event_payload_json_object(
         task_id: payload.task_id,
         task_description: payload.task_description,
         ...(payload.run_id && { run_id: payload.run_id }),
+        ...(payload.parent_task_id && { parent_task_id: payload.parent_task_id }),
         ...(payload.tool_call_id && { tool_call_id: payload.tool_call_id }),
       };
     case 'background_task_ended':

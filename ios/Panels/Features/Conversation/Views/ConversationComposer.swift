@@ -187,13 +187,17 @@ struct ConversationComposer: View {
     }
 
     @ViewBuilder private var configurationControls: some View {
+        let key = ModelCatalogs.Key(owner, machineID: model.presentedMachineId)
+        let backend = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
+        let card = store.modelCatalogs[key]?.backends.first { $0.id == backend }
         Button { textEntry?.endEditing(); modelSheet = true } label: {
             HStack(spacing: 4) {
-                ConversationBackendMark(backend: DriverCatalog.composerBackend(model.backendKey, in: store.drivers))
-                Text(model.selectedModel?.components(separatedBy: "/").last ?? "Model").lineLimit(1)
+                ConversationBackendMark(backend: backend)
+                Text(ModelName.display(model.selectedModel, in: card) ?? "Model").lineLimit(1)
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
         }.accessibilityLabel("Choose model")
+        .task(id: key) { try? await store.loadCatalog(key, owner: owner) }
     }
 
     private var field: some View {

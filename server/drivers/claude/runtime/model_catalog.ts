@@ -26,10 +26,18 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
       "this claude's startup handshake does not report models",
     );
   }
+  const catalog = session_models(info.models);
+  if (!catalog.models.length)
+    throw new ClaudeModelCatalogUnavailable("claude's startup handshake named no models");
+  return catalog;
+}
+
+/** Read the already open session. A missing menu must not break a conversation. */
+export function session_models(entries: readonly unknown[]): ClaudeModelCatalog {
   const models: ClaudeModel[] = [];
   const efforts = new Set<string>();
   let default_model_id: string | null = null;
-  for (const entry of info.models) {
+  for (const entry of entries) {
     if (!object(entry) || typeof entry.value !== 'string') continue;
     const value = entry.value.trim();
     if (!value) continue;
@@ -61,8 +69,6 @@ export function claude_model_catalog_from_init(info: unknown): ClaudeModelCatalo
       reasoning_effort_options: levels,
     });
   }
-  if (!models.length)
-    throw new ClaudeModelCatalogUnavailable("claude's startup handshake named no models");
   return { models, reasoning_effort_options: [...efforts], default_model_id };
 }
 

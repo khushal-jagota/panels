@@ -77,7 +77,7 @@ private struct UpdateActionAnswer: Decodable { let attempt: PanelsUpdateStatus.A
     private var startingKey: String?
     private var startingUntil = Date.distantPast
     private var accepted: PanelsUpdateStatus.Attempt?
-    private var observedAttempt: String?
+    private(set) var observedAttempt: String?
     private var continuedAttempt: String?
 
     func reset() {

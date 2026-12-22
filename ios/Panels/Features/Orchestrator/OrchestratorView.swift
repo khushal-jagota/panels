@@ -29,6 +29,7 @@ struct OrchestratorView: View {
                     AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", owner: .manager(currentManagerID))
                     if settled, let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap, requestedAt: contentResource.value?.recapRequestedAt ?? detail.recapRequestedAt)
+                            .modifier(RecapMenu(target: Principal(kind: "manager", id: currentManagerID), refresh: load))
                             .modifier(ProseLinkNavigation(dock: .conversation(.manager(currentManagerID))))
                     }
                 }

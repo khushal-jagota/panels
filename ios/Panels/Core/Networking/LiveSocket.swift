@@ -5,8 +5,9 @@ import Foundation
 // `server/live_updates/contracts.ts`; `docs/live-updates.md` describes it in prose.
 //
 // This type only moves frames. A consumer keeps its own recovery: when the socket ends,
-// each open stream ends with an error, and its owner reopens it with its own backoff and
-// cursors, as it did with an event stream. The server replays nothing.
+// each open stream ends with an error, and its owner reopens it from its own cursors, as it
+// did with an event stream. The change signal reopens with the navigation view. The server
+// replays nothing.
 
 /// One server frame. `data` holds the payload bytes exactly as the server wrote them.
 struct LiveEnvelope: Sendable {

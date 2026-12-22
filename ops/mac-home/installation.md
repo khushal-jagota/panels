@@ -75,6 +75,32 @@ An update also supplies maintenance and watchdog jobs to older two-job homes, wi
 Foreign login links cause an error and remain unchanged.
 An auxiliary restart failure after accepted health does not restore the previous database.
 
+## Put Regular Staff on a Linux server
+
+A rented Linux x86_64 server with systemd can hold the home. One script does the install and
+step 4 below for you. Run it as root, or with sudo:
+
+```sh
+curl --proto '=https' -fsSL https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_server_setup.sh | sudo sh
+```
+
+The server must run a Linux distribution that the release supports, today Debian 13 or
+Ubuntu 24.04. The script makes a `panels` user with lingering and installs the home as that
+user. It installs Tailscale with Tailscale's own script and runs
+`tailscale up`. Open the sign-in address that it prints, and sign in as the owner.
+The Tailscale login that adds the server becomes the allowed login. The server's Tailscale
+name becomes the origin. The script writes the three trusted ingress settings, restarts the
+home, checks for the loopback 403, and runs `tailscale serve`. If your tailnet has no HTTPS
+certificates yet, it prints an address to turn them on and waits. A step that is already done
+is skipped, so you can run the command again after a failure. Add `-s -- --time-zone ZONE`
+after `sh` to choose the home's time zone.
+
+The desktop app does the same with the server's address and password, or with the Mac's own
+SSH key. It signs in once, runs this script, shows each step, and signs out. It never saves
+the password. It trusts the server's host key on first use and shows its fingerprint.
+
+Make the first project with the Chief, because a terminal on the server is not the owner.
+
 ## After the install
 
 The installer prints the local address. Do these steps in this order. Each step names how to check it.

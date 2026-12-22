@@ -20,12 +20,13 @@ struct DecisionGuidance: Sendable, Equatable {
     /// A reviewer transfer must wait for the original draft, even with its note closed.
     @MainActor static func voicePending(store: LocalStore, server: String, draftID: String) -> Bool {
         let work = try? store.outgoing.summaries(server: server, draftID: draftID)
-        return work?.contains { $0.kind == "voice" && $0.state != "sent" } ?? true
+        return work?.contains { $0.kind == "voice" && $0.holdsDraft } ?? true
     }
 
     /// A handoff changes the decision number even when this phone was away.
-    /// Index the last draft by the exact proposal content. Only unsent words can
-    /// follow it. Outbox work and captured approvals stay on the original number.
+    /// Index the last draft by the exact proposal content. Only an unsent note can
+    /// follow it, words and files. While unfinished work holds the note, both stay on the
+    /// original number and the index does not move, so a later load tries again.
     @MainActor static func restoreNote(server: String, ticketID: String, proposal: TicketProposal, discard: Bool = false) -> String {
         let store = LocalStore.shared
         let prefix = "review:\(ticketID):\(proposal.field):\(proposal.createdAt):"
@@ -35,12 +36,18 @@ struct DecisionGuidance: Sendable, Equatable {
         let prior = store.draft(server: server, id: source).flatMap(Int.init)
         let exact = store.draft(server: server, id: key)
         guard (prior ?? -1) < proposal.proposalID else { return exact ?? "" }
-        store.saveDraft(String(proposal.proposalID), server: server, id: source)
-        guard exact == nil, !discard, let prior else { return exact ?? "" }
-        let previous = prefix + "\(prior):guidance"
-        guard let text = store.draft(server: server, id: previous), !text.isEmpty,
-              let work = try? store.outgoing.summaries(server: server, draftID: previous),
-              work.isEmpty else { return "" }
+        func moveIndex() { store.saveDraft(String(proposal.proposalID), server: server, id: source) }
+        guard exact == nil, !discard, let prior else { moveIndex(); return exact ?? "" }
+        // The index can stay behind while work holds a note, so a newer note may exist.
+        let noted = (prior..<proposal.proposalID).last { number in
+            ["draft", "attachments"].contains { (try? store.record(server: server, kind: $0, id: prefix + "\(number):guidance")) != nil }
+        }
+        let previous = prefix + "\(noted ?? prior):guidance"
+        guard let work = try? store.outgoing.summaries(server: server, draftID: previous),
+              !work.contains(where: \.holdsDraft) else { return "" }
+        moveIndex()
+        store.carryAttachments(server: server, from: previous, to: key)
+        guard let text = store.draft(server: server, id: previous), !text.isEmpty else { return "" }
         store.saveDraft(text, server: server, id: key)
         return text
     }

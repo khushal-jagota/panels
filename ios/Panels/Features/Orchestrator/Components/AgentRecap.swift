@@ -59,3 +59,41 @@ struct AgentRecap: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+struct RecapMenu: ViewModifier {
+    let target: Principal?
+    var refresh: (() async -> Void)?
+    @Environment(AppStore.self) private var store
+    @State private var requesting = false
+    @State private var failure: String?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.selectionMenuAction, target.map { target in
+                UIAction(title: "Ask for a recap", image: UIImage(systemName: "arrow.clockwise"),
+                         attributes: requesting ? .disabled : []) { _ in
+                    Task { await request(target) }
+                }
+            })
+            .alert("Recap request", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(failure ?? "") }
+    }
+
+    private func request(_ target: Principal) async {
+        guard !requesting else { return }
+        requesting = true
+        defer { requesting = false }
+        do {
+            if target.kind == "ticket" {
+                failure = try await store.client.requestTicketRecap(target.id).note
+            } else {
+                failure = try await store.client.requestRecap(target: target).note
+            }
+            await refresh?()
+            await store.refresh()
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}

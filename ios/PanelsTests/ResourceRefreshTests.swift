@@ -414,6 +414,37 @@ import XCTest
         try await until { RefreshProtocol.state.withLock { $0.openStreams } == 0 }
     }
 
+    /// Risk: after a drop the app reads as connected while the change signal still waits on
+    /// a retry clock of its own, so Review, Pages and Ticket detail stay old.
+    func testChangeSignalReturnsWithTheConnectionAfterADrop() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.pullStreams = true }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        try await until { store.connection == "Following changes" && store.chief?.label == "Chief 1" }
+        RefreshProtocol.state.withLock { $0.revision = "2" }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).close()
+        try await until { store.connection != "Following changes" }
+        try await until { store.connection == "Following changes" }
+        try await until(within: .seconds(1)) { store.chief?.label == "Chief 2" }
+        RefreshProtocol.state.withLock { $0.revision = "3" }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).change()
+        try await until(within: .seconds(4)) { store.chief?.label == "Chief 3" }
+    }
+
+    /// Risk: a server that closes each stream after its snapshot starts a loop of full
+    /// snapshots. A stream that was current waits one second before the next one opens.
+    func testAServerThatClosesEveryStreamDoesNotStartALoopOfSnapshots() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.closeStreams = true }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        try await until { RefreshProtocol.state.withLock { $0.events.count } == 1 }
+        let first = ContinuousClock.now
+        try await until { RefreshProtocol.state.withLock { $0.events.count } == 3 }
+        XCTAssertGreaterThan(ContinuousClock.now - first, .seconds(1.8))
+    }
+
     private func until(within limit: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async throws {
         let deadline = ContinuousClock.now + limit
         while !condition() {
@@ -462,6 +493,10 @@ private struct RefreshFixture {
     /// The first stream sends one snapshot, then a checkpoint with the same content.
     var checkpointStreams = false
     var maxOpenStreams = 0
+    /// Every stream sends one snapshot, and then the server closes it.
+    var closeStreams = false
+    /// The connection in use, so a test can drop it or send a change ping.
+    var socket: RefreshLiveConnection?
     static var authority: [String: Any] { ["delivery_session_id": "d", "availability": ["state": "current", "generation": "1", "reason": NSNull()], "permit": ["scope": "s", "runtime_epoch": "r", "installation_id": "i", "generation": "1"]] }
     static func coverage(_ revision: String) -> [String: Any] {
         ["scope": "s", "schema_version": 11, "semantics": "attention-knowledge-v11-recap-freshness", "epoch": "e", "revision": revision]
@@ -532,6 +567,9 @@ private struct RefreshFixture {
         if pullStreams {
             let frame = try Self.frame(snapshot(String(events.count), working: false, updated: 1))
             return ([(events.count == 1 ? 0 : 0.3, [frame])], false)
+        }
+        if closeStreams {
+            return ([(0, [try Self.frame(snapshot(String(events.count), working: false, updated: 1))])], true)
         }
         if holdCancellationStreams {
             // No delayed gap or snapshot can advance this cancellation test's phases.
@@ -740,6 +778,28 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         try await until { let keys = await transport.readKeys; return keys.count == 4 && keys.last == "/api/reopened" }
         try await until { handle.value == "2" }
         handle.release()
+    }
+
+    /// Risk: a screen closes after its read was scheduled and before the read started. The
+    /// key stayed scheduled, so no later signal could read that resource again.
+    func testSignalReadsAScreenThatClosedBeforeItsScheduledReadStarted() async throws {
+        let transport = OwnerTransport()
+        let shared = owner(transport)
+        let handle = shared.handle(ResourceRegistration<String>(key: "/api/closed-early"))
+        handle.acquire(); defer { shared.stop() }
+        try await until { handle.value == "1" && !handle.isStale }
+        await transport.setRevision("2")
+        // The check marks the copy stale just before it schedules the read. This release is
+        // queued at that moment, so it runs before the scheduled read does.
+        withObservationTracking { _ = handle.isStale } onChange: { Task { @MainActor in handle.release() } }
+        await shared.reconcile(waitForReads: false)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(handle.entry.demands, 0)
+        let reads = await transport.count
+        XCTAssertEqual(reads, 1, "The scheduled read never ran")
+        handle.acquire(); defer { handle.release() }
+        await shared.reconcile()
+        try await until { handle.value == "2" }
     }
 
     func testInvalidatedCopyIsReadEvenWhenTheCheckReturnsTheHeldRevision() async throws {
@@ -1267,7 +1327,9 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
     func send(_ text: String) async throws {
         let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         switch frame["op"] as? String {
-        case "hello": emit(sub: nil, kind: "ready", data: #"{"heartbeat_ms":15000}"#)
+        case "hello":
+            RefreshProtocol.state.withLock { if $0.token == token { $0.socket = self } }
+            emit(sub: nil, kind: "ready", data: #"{"heartbeat_ms":15000}"#)
         case "subscribe": try subscribe(frame)
         case "unsubscribe": release(frame["id"] as! String)
         default: break
@@ -1283,6 +1345,7 @@ private final class RefreshLiveConnection: LiveSocketConnection, @unchecked Send
         frames.continuation.finish()
     }
 
+    func change() { emit(sub: nil, kind: "change", data: "{}") }
     private func emit(sub: String?, kind: String, data: String) {
         open.withLock { state in
             guard !state.closed else { return }

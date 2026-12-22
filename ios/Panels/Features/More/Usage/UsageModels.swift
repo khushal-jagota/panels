@@ -10,28 +10,6 @@ struct RecordedUsageSummary: Decodable, Sendable {
     let buckets: [Bucket]
     let sources: [Source]
     let pricing: Pricing
-    /// As on web, the first machine in ID order owns each transcript source.
-    static func merged(_ answers: [(id: String, summary: Self)], homeId: String) -> Self? {
-        let ordered = answers.sorted { $0.id < $1.id }
-        guard let base = (ordered.first { $0.id == homeId } ?? ordered.first)?.summary else { return nil }
-        var seen = Set<Source.Fingerprint>()
-        var sources = [Source]()
-        var buckets = [Bucket]()
-        for (_, summary) in ordered {
-            var providers = Set<String>()
-            for source in summary.sources {
-                if source.status != "missing" {
-                    guard seen.insert(source.fingerprint).inserted else { continue }
-                    providers.insert(source.fingerprint.provider)
-                }
-                sources.append(source)
-            }
-            buckets += summary.buckets.filter { providers.contains($0.provider) }
-        }
-        return Self(contractVersion: base.contractVersion, readAt: ordered.map { $0.summary.readAt }.min() ?? base.readAt,
-                    timeZone: base.timeZone, sinceDay: base.sinceDay, untilDay: base.untilDay,
-                    buckets: buckets, sources: sources, pricing: base.pricing)
-    }
     struct Tokens: Decodable, Sendable {
         let uncachedInputTokens: Double
         let cachedInputTokens: Double
@@ -49,7 +27,7 @@ struct RecordedUsageSummary: Decodable, Sendable {
         let unpricedRecords: Int
     }
     struct Source: Decodable, Sendable {
-        struct Fingerprint: Decodable, Sendable, Hashable { let hostId: String; let provider: String; let resolvedHomePath: String; let volumeId: String }
+        struct Fingerprint: Decodable, Sendable { let hostId: String; let provider: String; let resolvedHomePath: String; let volumeId: String }
         let fingerprint: Fingerprint
         let status: String
         let message: String?
@@ -297,11 +275,6 @@ enum UsagePresentation {
 enum UsageResources {
     /// Its revision covers the running refresh, so each account settles as its machines answer.
     static let accounts = ResourceRegistration<UsageAccounts>(key: "/api/conversation/usage/accounts")
-    @MainActor static func summary(days: Int, machineId: String) -> ResourceRegistration<RecordedUsageSummary> {
-        let home = summary(days: days)
-        return ResourceRegistration(key: home.key + "&machine_id=" + machineId, versioned: false,
-                                    signalRefreshInterval: home.signalRefreshInterval, decode: home.decode)
-    }
     // Only the current selection is retained. A local day can be 23 or 25 hours.
     final class CachedSummary {
         let days: Int

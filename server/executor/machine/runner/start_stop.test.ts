@@ -513,6 +513,8 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     }
     const scratch = join(root, '.pw', `${ticket_id}-123456`);
     mkdirSync(join(root, '.pw'), { mode: 0o700 });
+    const branch = (await git(worktree, ['branch', '--show-current'])).stdout.trim();
+    expect(branch).toContain(ticket_id);
     for (const cleanup_at of [2, 1 + RETENTION_SECONDS]) {
       mkdirSync(scratch);
       writeFileSync(join(worktree, 'ignored-output'), 'build output');
@@ -538,6 +540,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
         options,
       );
       expect(resumed.workspace_folder).toBe(folder);
+      expect((await git(worktree, ['branch', '--show-current'])).stdout.trim()).toBe(branch);
       expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     }
   } finally {

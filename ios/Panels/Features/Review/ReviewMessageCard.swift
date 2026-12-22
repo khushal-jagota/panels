@@ -17,7 +17,7 @@ struct ReviewMessageCard: View {
     private var live: ReviewItem { store.reviewMessageFacts(item) }
 
     var body: some View {
-        ReviewCardFrame(title: item.title, recap: item.recap, motion: motion, locked: actions.locks(decision), onSkip: onSkip) {
+        ReviewCardFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget, motion: motion, locked: actions.locks(decision), onSkip: onSkip) {
             VStack(alignment: .leading, spacing: 14) {
                 // A refused reply shows its reason in its composer; a refused Mark read here.
                 if let refusal, decision.attempt?.state != .failed {

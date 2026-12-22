@@ -20,7 +20,6 @@ enum ResourceLimits {
     static let coalescingSeconds = 1.5
     static let fallbackSeconds: TimeInterval = 30
     static let maximumRetrySeconds: TimeInterval = 120
-    static let maximumStreamRetrySeconds = 60
     static func retrySeconds(_ failures: Int) -> TimeInterval {
         min(maximumRetrySeconds, fallbackSeconds * pow(2, Double(min(max(0, failures - 1), 2))))
     }
@@ -347,23 +346,24 @@ struct ResourceDeadlineClock: Sendable {
         resumeActiveReads()
         guard !alreadyRunning else { return }
         evict()
+        followChanges()
+    }
+    /// Opens the change signal unless it is open. It ends with the socket and has no retry of
+    /// its own: the navigation view shares that socket, and its retry calls this.
+    func followChanges() {
+        guard running, changes == nil else { return }
         let expected = generation, api = api
         changes = Task { [weak self] in
             guard let self, generation == expected, running, !Task.isCancelled else { return }
-            var failures = 0
-            while !Task.isCancelled, generation == expected {
-                do {
-                    var first = true
-                    for try await _ in api.changes() {
-                        guard generation == expected, !Task.isCancelled else { return }
-                        if first { first = false; failures = 0; resumeActiveReads() }
-                        else { signal() }
-                    }
-                } catch { if Task.isCancelled { return } }
-                guard generation == expected else { return }
-                failures += 1
-                do { try await Task.sleep(for: .seconds(min(ResourceLimits.maximumStreamRetrySeconds, 3 * (1 << min(failures - 1, 5))))) } catch { return }
-            }
+            do {
+                var first = true
+                for try await _ in api.changes() {
+                    guard generation == expected, !Task.isCancelled else { return }
+                    if first { first = false; resumeActiveReads() }
+                    else { signal() }
+                }
+            } catch {}
+            if generation == expected { changes = nil }
         }
     }
     func stop() {
@@ -473,9 +473,9 @@ struct ResourceDeadlineClock: Sendable {
                 guard Date() >= entry.retryAt else { scheduleFallback(entry, after: entry.retryAt); continue }
                 if scheduledReads[entry.key] == nil {
                     scheduledReads[entry.key] = Task {
+                        defer { if expected == self.generation { self.scheduledReads[entry.key] = nil } }
                         guard self.generation == expected, entry.demands > 0, !Task.isCancelled else { return }
                         await self.refresh(entry, automatic: true)
-                        if expected == self.generation { self.scheduledReads[entry.key] = nil }
                     }
                 }
             }

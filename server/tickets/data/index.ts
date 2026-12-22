@@ -371,7 +371,7 @@ export function resolve_ticket_draft_context(
     backend,
     launch_configuration.employee_launch_model!,
     machine_id,
-    !o.employee_launch_model,
+    o.employee_launch_model ? 'pick' : 'saved',
   );
   let p = o.project_id ?? null;
   const m = o.manager_id ?? null;

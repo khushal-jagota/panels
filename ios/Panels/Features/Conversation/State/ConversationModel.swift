@@ -693,6 +693,8 @@ import UniformTypeIdentifiers
     }
     /// A picker belongs to the draft that opened it, even if navigation changes during intake.
     private func retainAttachment(_ piece: ConversationSend.Piece, originServer: String?, originDraft: String) throws {
+        // A reviewer change can carry a note to a new draft while its file is prepared.
+        let originDraft = originServer.map { LocalStore.shared.attachmentsDraft(server: $0, id: originDraft) } ?? originDraft
         if originServer == persistenceAPI.map({ LocalStore.server($0.baseURL) }), originDraft == draftKey {
             attachments.append(piece)
         } else if let originServer {

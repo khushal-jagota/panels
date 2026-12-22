@@ -20,6 +20,7 @@ struct ChiefView: View {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                     AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "The Boss", owner: .chief)
                     AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "", requestedAt: chief?.recapRequestedAt ?? store.chief?.recapRequestedAt)
+                        .modifier(RecapMenu(target: Principal(kind: "chief", id: "chief"), refresh: load))
                         .modifier(ProseLinkNavigation(dock: .conversation(.chief)))
                 }
                 if settled { AfterSidebarClose { HolderContent(holder: .chief, editOwner: editOwner) } }

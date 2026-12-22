@@ -127,8 +127,11 @@ class Result implements CanonicalCatalogResult {
     return this.closing;
   }
 }
+/** The catalog keeps the original provider error private for cleanup retries. */
+export class ModelProbeUnavailable extends Error {}
 function optional_failure(error: unknown): boolean {
   return (
+    error instanceof ModelProbeUnavailable ||
     error instanceof TypeError ||
     error instanceof ExecutorValidationError ||
     (error instanceof Error &&
@@ -165,7 +168,7 @@ export class MachineCatalog {
     this.dependencies = dependencies;
     void this.actual.catch(() => {});
   }
-  /** Sources invoke this before optional-read fallback can hide native cleanup failure. */
+  /** A fault in shared catalog resources closes every read. Probe failures stay local. */
   resource_failure(error: unknown): ServerLifecycleError {
     remember_model_catalog_failure(this.failures, error);
     if (!this.failure) {

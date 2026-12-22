@@ -516,10 +516,10 @@
   }
   :global([data-conversation-composer]) .compact .listbox-picker-tick { color: var(--cv-ink); width: 16px; }
   :global([data-conversation-composer]) .compact .listbox-picker-tick svg { width: 16px; height: 16px; stroke-width: 1.5; }
-  /* The composer's model picker is only as wide as its content: the rail fits the longest
+  /* The model picker is only as wide as its content: the rail fits the longest
      backend name, the list the longest model or effort name, plus row padding. */
-  :global([data-conversation-composer]) .listbox-picker-panel.rail {
-    grid-template-columns: max-content max-content;
+  .listbox-picker-panel.rail[data-conversation-picker-panel] {
+    grid-template-columns: max-content minmax(0, 1fr);
     width: max-content;
   }
   .listbox-picker-panel[aria-busy="true"] .listbox-picker-option { cursor: progress; opacity: .55; }

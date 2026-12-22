@@ -105,11 +105,11 @@ function request_identity(
 // A finish can settle the start row without a separate display row. Read the recorded
 // event only in the range after the last turn ended.
 function background_work(
-  sql: ReadSql,
-  conversation_id: string,
+  view: Selection,
   tasks: ViewBackgroundTask[],
   after: number | undefined,
 ): ConversationViewStatus['rest']['background_work'] {
+  const { sql, id: conversation_id } = view;
   const ids = tasks.map((task) => task.task_id);
   let end: number | null = null;
   if (!ids.length) {
@@ -131,9 +131,11 @@ function background_work(
     [conversation_id, JSON.stringify(ids)],
   );
   if (!start) return;
-  const segment = new Selection(sql, conversation_id).at(start.sequence);
+  // A late parent link belongs to the original task's clock.
+  const sequence = view.task_start(start.sequence);
+  const segment = view.at(sequence);
   const turn = segment?.turn;
-  if (!turn || segment.rows.get(start.sequence)?.turn_key !== turn.key) return;
+  if (!turn || segment.rows.get(sequence)?.turn_key !== turn.key) return;
   return {
     key: turn.key,
     started_at_unix_milliseconds: turn.started_at_milliseconds,
@@ -257,8 +259,7 @@ export function read_status(
   const work =
     running === false
       ? background_work(
-          sql,
-          conversation_id,
+          view,
           background_tasks,
           boundary?.row_kind === 'turn_ended' && boundary.sequence < view.latest
             ? boundary.sequence

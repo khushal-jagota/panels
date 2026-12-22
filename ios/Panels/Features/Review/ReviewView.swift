@@ -318,6 +318,7 @@ private struct ReviewCardScreen<Bar: View>: View {
 struct ReviewCardFrame<Content: View, Dock: View>: View {
     let title: String
     let recap: String?
+    let recapTarget: Principal?
     var inline = false
     let motion: ReviewCardMotion
     /// True while an action is under way, so the swipe waits.
@@ -347,12 +348,13 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                         .accessibilityAddTraits(.isHeader)
                         .modifier(DecisionForegroundFade())
                     if inline, let recap, !recap.isEmpty {
-                        TicketRecapText(text: recap).padding(.top, 8)
+                        TicketRecapText(text: recap).modifier(RecapMenu(target: recapTarget)).padding(.top, 8)
                     } else if let recap, !recap.isEmpty {
                         PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
                             font: .systemFont(ofSize: recapSize), color: UIColor(PanelsTheme.Web.secondary), lineSpacing: 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
+                            .modifier(RecapMenu(target: recapTarget))
                             .accessibilityLabel("Recap").accessibilityValue(InlineMarkdown.label(recap))
                             .modifier(DecisionForegroundFade())
                     }

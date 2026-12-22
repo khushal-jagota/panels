@@ -27,7 +27,7 @@ A choice changes only that stage. A pending proposal requires a Reviewer.
 None leaves Paired work and requests for User permission unchanged.
 
 A proposal and its note appear inside the stage. The [Review card](../../../Review.md) shares the note and decisions.
-A reviewer-only handoff preserves unsent text for identical content. Each saved operation keeps its original proposal number.
+A reviewer-only handoff preserves the unsent note, words and files, for identical content. It waits while a recording or a decision still holds the note. Each saved operation keeps its original proposal number.
 A file from the proposal opens with its note and decisions. Replacement or approval removes those controls.
 Other files keep their usual conversation controls.
 

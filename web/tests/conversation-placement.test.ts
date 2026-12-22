@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { jumpToLatestWanted, retirementGeometry } from '../src/components/conversation/viewport/threadGeometry';
-import { currentPlacement, streamArrivalBudget, streamTravelFits, threadPlacement } from '../src/components/conversation/viewport/placement';
+import { ThreadController } from '../src/components/conversation/viewport/threadController.svelte';
+import { retirementGeometry } from '../src/components/conversation/viewport/threadGeometry';
+import { streamArrivalBudget, streamTravelFits } from '../src/components/conversation/viewport/placement';
 
 describe('conversation placement causes', () => {
   it('allows a multi-line arrival but cannot spend its budget on a larger layout gap', () => {
@@ -16,12 +17,16 @@ describe('conversation placement causes', () => {
     expect(streamTravelFits(.25, arrival)).toBe(false);
   });
   it('does not admit a stale reader or a canceled placement after deferred rendering', () => {
-    const original = {};
-    const operation = threadPlacement(original, 'sent', 'message');
-    expect(currentPlacement(operation, original)).toBe(true);
-    expect(currentPlacement(operation, {})).toBe(false);
-    operation.cancelled = true;
-    expect(currentPlacement(operation, original)).toBe(false);
+    const thread = new ThreadController(() => false);
+    thread.send('first');
+    const original = thread.question!;
+    thread.open(false);
+    thread.settled(original);
+    expect(thread.atEnd).toBe(true);
+    thread.send('next');
+    thread.settled(original);
+    expect(thread.question?.messageId).toBe('next');
+    expect(thread.layout(false)).toBe('dock');
   });
 });
 
@@ -85,6 +90,10 @@ describe('reply tail retirement range', () => {
 
 describe('the jump to the latest message', () => {
   it('is wanted as soon as the newest content is out of view, not at the bottom', () => {
+    const thread = new ThreadController(() => false);
+    thread.open(true);
+    const jumpToLatestWanted = (distance: number, height: number) => thread.showLatest(false, distance, height, false);
+    expect(thread.showLatest(false, 38, 600, true)).toBe(true);
     expect(jumpToLatestWanted(0, 600)).toBe(false);
     expect(jumpToLatestWanted(48, 600)).toBe(false);
     expect(jumpToLatestWanted(49, 600)).toBe(true);

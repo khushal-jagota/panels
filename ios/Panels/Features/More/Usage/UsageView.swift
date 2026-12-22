@@ -8,22 +8,8 @@ struct UsageView: View {
     @State private var days = 1
     @State private var provider = "All"
     private var accountsResource: ResourceHandle<UsageAccounts> { store.resources.handle(UsageResources.accounts) }
-    private var homeId: String { store.machines.first { $0.isHome == true }?.machineId ?? "" }
-    private var summaries: [(id: String, handle: ResourceHandle<RecordedUsageSummary>)] {
-        [(homeId, store.resources.handle(UsageResources.summary(days: days)))] + store.joinedMachines.map {
-            ($0.machineId, store.resources.handle(UsageResources.summary(days: days, machineId: $0.machineId)))
-        }
-    }
-    private var summary: UsageSummary? {
-        let answers = summaries.compactMap { id, handle in handle.value.map { (id, $0) } }
-        return RecordedUsageSummary.merged(answers, homeId: homeId).map { UsageSummary($0, days: days) }
-    }
-    private var summaryError: String? { summaries.compactMap { $0.handle.error }.first }
-    private func refreshSummaries() async {
-        await withTaskGroup(of: Void.self) { group in
-            for (_, handle) in summaries { group.addTask { await handle.refresh() } }
-        }
-    }
+    private var summaryResource: ResourceHandle<RecordedUsageSummary> { store.resources.handle(UsageResources.summary(days: days)) }
+    private var summary: UsageSummary? { summaryResource.value.map { UsageSummary($0, days: days) } }
     private var accounts: UsageAccounts? { accountsResource.value }
     /// Providers with recorded use. Limits shows every account, with no filter.
     private var providers: [String] {
@@ -31,7 +17,7 @@ struct UsageView: View {
         return (summary?.providers.compactMap(\.provider) ?? []).filter { seen.insert($0).inserted }
     }
     @State private var refreshError: String?
-    private var error: String? { refreshError ?? (metric == "Limits" ? accountsResource.error : summaryError) }
+    private var error: String? { refreshError ?? (metric == "Limits" ? accountsResource.error : summaryResource.error) }
     private var loading: Bool { metric == "Limits" ? accounts == nil : summary == nil }
     @State private var refreshing = false
     /// The refresh runs here, or one started anywhere else is still running.
@@ -66,7 +52,7 @@ struct UsageView: View {
         }
         .panelsNavigationTitle("Usage", role: .usage).panelsScreen()
         .resourceDemand(accountsResource, active: metric == "Limits")
-        .resourceDemand(metric == "Limits" ? [] : summaries.map { $0.handle })
+        .resourceDemand(summaryResource, active: metric != "Limits")
         .panelsRefreshable { await refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -207,9 +193,9 @@ struct UsageView: View {
             await accountsResource.refresh()
             if let failure = accountsResource.error { failures.append(failure) }
         } else {
-            store.resources.invalidate(summaries.map { $0.handle.key })
-            await refreshSummaries()
-            if let failure = summaryError { failures.append(failure) }
+            store.resources.invalidate([summaryResource.key])
+            await summaryResource.refresh()
+            if let failure = summaryResource.error { failures.append(failure) }
         }
         guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
         refreshError = failures.isEmpty ? nil : failures.joined(separator: " ")
@@ -217,8 +203,8 @@ struct UsageView: View {
     }
     @MainActor private func load() async {
         if metric == "Limits" { await accountsResource.refresh() }
-        else { await refreshSummaries() }
-        refreshError = accountsResource.error ?? summaryError
+        else { await summaryResource.refresh() }
+        refreshError = accountsResource.error ?? summaryResource.error
     }
 }
 
