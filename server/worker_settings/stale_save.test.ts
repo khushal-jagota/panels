@@ -75,3 +75,51 @@ test('preset saves keep independent model and workflow edits and reject competin
     await app.close();
   }
 });
+
+// A type owns its skill text, so a save must not take the skill of another type, a shared skill, or
+// the skill that a deleted type left behind.
+test('a type cannot take the name of an existing skill, and keeps its own on an edit', async () => {
+  const database = fixture();
+  const config = loadConfig(undefined, {
+    PLAN_DB_PATH: fixture_path(database),
+    PLAN_TEST_MODE: '1',
+  });
+  const app = await createApp(config, { database, areas: [{ prefix: '/api', routes }] });
+  try {
+    const post = (payload: object) =>
+      app.inject({ method: 'POST', url: '/api/worker-types', payload });
+    const stored = async (url: string) => (await app.inject({ url })).json();
+    const { profile, ...rest } = await stored('/api/worker-types/coding');
+    const invented = (specialist_skill: string) => ({
+      ...rest,
+      worker_type: 'invented',
+      guidance: 'Invented guidance.',
+      profile: { ...profile, specialist_skill },
+    });
+    const refused = async (skill_name: string, payload: object) => {
+      const [types, skills] = [await stored('/api/worker-types'), await stored('/api/skills')];
+      const response = await post(payload);
+      expect(response.statusCode, skill_name).toBe(400);
+      expect(response.json().error).toMatchObject({ code: 'validation', detail: { skill_name } });
+      expect(response.json().error.message).toContain(`"${skill_name}" is taken`);
+      expect(await stored('/api/worker-types')).toEqual(types);
+      expect(await stored('/api/skills')).toEqual(skills);
+    };
+
+    await app.inject({ method: 'DELETE', url: '/api/worker-types/research' });
+    for (const name of ['panels-worker-coding', 'panels-worker', 'panels-worker-research'])
+      await refused(name, invented(name));
+
+    const created = await post(invented('invented-skill'));
+    expect(created.statusCode).toBe(200);
+    const saved = created.json();
+    await refused('panels-worker', { ...invented('panels-worker'), edited_from: saved });
+    const edit = { ...saved, guidance: 'Edited guidance.', edited_from: saved };
+    expect((await post(edit)).statusCode).toBe(200);
+    expect((await stored('/api/skills/invented-skill')).markdown_body).toContain(
+      'Edited guidance.',
+    );
+  } finally {
+    await app.close();
+  }
+});

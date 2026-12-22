@@ -231,6 +231,8 @@ export function save_worker_type_definition(
           : 'pick',
       );
       const name = profile.specialist_skill;
+      if (stored?.worker_profile.specialist_skill !== name && has_skill(tx, name))
+        fail(`The skill name "${name}" is taken. Choose another skill name.`, { skill_name: name });
       const patch = skill === null ? null : normalize_skill_patch(name, skill);
       const body = render_workflow_guide(definition);
       if (patch && 'markdown_body' in patch && patch.markdown_body !== body)
