@@ -10,7 +10,7 @@
 
 <SettingsPage title="Appearance">
   <SettingsSection first>
-    <SettingsRow label="Theme" description="System follows this device’s setting. Each device keeps its own choice.">
+    <SettingsRow label="Theme" stack description="System follows this device’s setting. Each device keeps its own choice.">
       {#snippet control()}
         <SegmentedControl name="appearance" label="Theme" options={APPEARANCE_CHOICES.map((option) => ({ ...option }))}
           bind:value={() => appearance.choice, (value) => setAppearance((value ?? "system") as AppearanceChoice)} />

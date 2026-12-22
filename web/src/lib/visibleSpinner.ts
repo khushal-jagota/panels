@@ -17,6 +17,7 @@ export function visibleSpinner(node: HTMLElement, turning: boolean) {
     });
     observer.observe(node);
   }
-  update(turning);
+  // `stop` reads animations, which forces a style pass for each row of a long list.
+  if (turning) update(true);
   return { update, destroy: stop };
 }

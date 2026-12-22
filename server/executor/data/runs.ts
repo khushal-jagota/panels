@@ -1,5 +1,4 @@
 import { counter } from '../logic/counters.ts';
-/** Durable run and exact child-assignment custody. All writes use the invocation door. */
 import { BackendSpawnFailed, RetainedBackendRun } from '../../conversation/backends/contracts.ts';
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
 import { PlannerError } from '../../core/contracts.ts';
@@ -16,10 +15,8 @@ import {
   record_prompt_outcome_in_transaction,
 } from './child_custody.ts';
 
-/** Who a machine code child works for. A conversation without an agent identity owns itself. */
 export interface ChildOwner {
   readonly kind: 'ticket' | 'chief' | 'manager' | 'conversation';
-  /** The Ticket id, the Chief principal's id, the Manager id, or the conversation id. */
   readonly id: string;
 }
 

@@ -52,6 +52,8 @@ export function routeLink(
   if (url.protocol === screens.protocol || REFUSED_LINK_SCHEMES.has(url.protocol)) {
     return { kind: 'refuse', reason: 'Regular Staff does not open links to files, network shares, remote access, program launchers or its own internal pages.' };
   }
+  // Khushal chose that an app link (slack:, zoommtg:, vscode:) opens its app directly, but only
+  // when the person clicked it.
   return context.userJustActed ? { kind: 'app', url: url.href } : { kind: 'ignore' };
 }
 

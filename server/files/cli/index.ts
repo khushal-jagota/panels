@@ -115,6 +115,17 @@ interface Copied {
   readonly path: string;
   readonly size: number;
 }
+/** A served text file, for a command that prints it. */
+export async function read_served_text(inv: Invocation, address: string): Promise<string> {
+  const parts: Buffer[] = [];
+  for (let size = 0; ;) {
+    const part = await read_part(inv, address, size);
+    const bytes = Buffer.from(part.base64, 'base64');
+    parts.push(bytes);
+    size += bytes.length;
+    if (!bytes.length || size >= part.size) return Buffer.concat(parts).toString('utf8');
+  }
+}
 /** The copy keeps the folders of the address, so links between files still work. */
 async function copy(inv: Invocation, address: string, root: string, room: number): Promise<Copied> {
   const first = await read_part(inv, address, 0);

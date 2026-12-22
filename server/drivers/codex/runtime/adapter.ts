@@ -2,6 +2,7 @@
 import { BackgroundCommands } from '../../core/background_commands.ts';
 import { conversation_settings } from '../../core/environment.ts';
 import { codex_manifest } from '../manifest.ts';
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { StopOptions, OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
@@ -162,7 +163,6 @@ function wire(value: object): Record<string, unknown> {
   );
 }
 export class CodexAppServerBackendChild implements B.BackendChild {
-  readonly stop_outside_lock = false;
   private readonly launch: CodexChildLaunch;
   private resolved_start: ResolvedConversationStart;
   private readonly sink: B.BackendEventSink;
@@ -172,6 +172,8 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   private readonly client: CodexClient;
   private thread_id: string | null = null;
   private thread_is_ephemeral = false;
+  /** Codex before 0.136 does not repeat the id of a message that it reads. */
+  private repeats_message_ids = false;
   default_model_ids?: string[];
   private model: string | null;
   private reasoning_effort: string | null;
@@ -430,6 +432,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         parameters = wire({
           threadId: thread_id,
           input: this.turn_input(content, invocation),
+          clientUserMessageId: randomUUID(),
           model,
           approvalPolicy: CODEX_PERMISSION_DEFAULTS.approvalPolicy,
           approvalsReviewer: CODEX_PERMISSION_DEFAULTS.approvalsReviewer,
@@ -470,7 +473,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
   async steer(
     token: B.TurnToken,
     content: MessageContent,
-    options: { sender_content?: MessageContent | null; sender_label: string },
+    options: { sender_content?: MessageContent | null; sender_label: string; message_id?: string },
   ): Promise<B.BackendSteerOutcome> {
     const turn = this.turn;
     const refused = (refusal_reason: R, refusal_detail: string | null = null) =>
@@ -497,11 +500,13 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         return refused(R.write_to_backend_failed, text(error));
       throw error;
     }
+    const message_id = options.message_id ?? randomUUID();
     let parameters: Record<string, unknown>;
     try {
       parameters = {
         threadId: thread,
         expectedTurnId: native,
+        clientUserMessageId: message_id,
         input: this.turn_input(
           sender_labeled_composed_message_content(content, sender, options.sender_label),
         ),
@@ -516,17 +521,19 @@ export class CodexAppServerBackendChild implements B.BackendChild {
       throw error;
     }
     let result: unknown;
+    // Codex can read the message before it answers the request.
+    turn.unread_steers?.add(message_id);
     try {
       result = await this.client.request('turn/steer', parameters, {
         poison_wire_on_timeout: false,
       });
     } catch (error) {
+      if (error instanceof CodexWireFailed && error.request_may_have_been_written)
+        return new B.BackendSteerUncertain();
+      turn.unread_steers?.delete(message_id);
       if (error instanceof CodexRequestRejected)
         return refused(steer_rejection_reason(error), text(error));
-      if (error instanceof CodexWireFailed)
-        return error.request_may_have_been_written
-          ? new B.BackendSteerUncertain()
-          : refused(R.write_to_backend_failed, text(error));
+      if (error instanceof CodexWireFailed) return refused(R.write_to_backend_failed, text(error));
       throw error;
     }
     try {
@@ -537,9 +544,9 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     }
     return new B.BackendSteerAccepted({ composed_content_delivered: true });
   }
-  async cancel_running_turn(): Promise<void> {
+  async cancel_running_turn(): Promise<void | B.UnreadSteers> {
     const turn = this.turn;
-    if (turn === null) return;
+    if (turn === null) return { unread_steers: [] };
     let id = turn.interrupt_turn_id ?? turn.turn_id;
     if (id === null && turn.awaiting_start_response) {
       const started = await observe_promise(
@@ -560,10 +567,15 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     }
     if (
       !(await observe_promise(turn.ended.promise, CANCEL_SETTLING_TIMEOUT_SECONDS * 1000)).completed
-    )
+    ) {
       console.warn(
         `conversation ${this.resolved_start.conversation_id}: codex took the interrupt but never said the turn ended`,
       );
+      return;
+    }
+    // An interrupt drops what Codex holds unread, and nothing follows the end of the turn.
+    if (this.repeats_message_ids && turn.unread_steers !== null)
+      return { unread_steers: [...turn.unread_steers] };
   }
   async answer_permission_ask(
     ask_id: string,
@@ -1205,6 +1217,16 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         const value = notification as P.ItemStartedNotification;
         const turn = this.turn_for(value.turnId);
         if (turn === null) return;
+        if (value.item.type === 'userMessage') {
+          const { clientId } = value.item as P.UserMessageThreadItem;
+          if (clientId === null) {
+            if (turn.unread_steers?.size) turn.unread_steers = null;
+            return;
+          }
+          this.repeats_message_ids = true;
+          turn.unread_steers?.delete(clientId);
+          return;
+        }
         if (value.item.type === 'reasoning') {
           await this.sink.report(turn.token, new B.ModelThinkingHappened());
           return;

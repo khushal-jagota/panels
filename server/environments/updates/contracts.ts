@@ -1,4 +1,3 @@
-/** Persisted and in-process update contracts. */
 import type { WritePauseReason } from '../write_admission.ts';
 import type {
   UpdateState,
@@ -105,9 +104,7 @@ export interface UpdateAttempt {
   detail: string | null;
   deadline_at: string | null;
   backup: string | null;
-  /** The installer snapshots the stopped database before it changes anything. */
   snapshot_required: boolean;
-  /** The copy that the serving home took and fully checked before the stop. */
   staged_snapshot?: string | null;
   steps: Record<string, string>;
   mac_attempt_id: string | null;
@@ -122,9 +119,7 @@ export interface MachineUpdateMachine {
   identity: ExecutorIdentity | null;
 }
 export interface UpdateStatus {
-  /** Both ordinary writes and new sends are admitted. */
   writes_admitted: boolean;
-  /** What holds writes paused, or null. */
   write_pause_reason: WritePauseReason | null;
   machines: readonly MachineUpdateState[];
   available_machines: readonly MachineUpdateState[];
@@ -148,14 +143,11 @@ export interface UpdateProvider {
   available(proof_artifact_id?: number): Promise<PublishedUpdate | null>;
   download_artifact(artifact_id: number, destination: string, signal?: AbortSignal): Promise<void>;
 }
-/** Required adapters; callers cannot silently replace an unavailable operation. */
 export interface ReleaseStaging {
   stage(provider: UpdateProvider, release: PublishedUpdate, current_root: string): Promise<string>;
 }
 export interface InstallerOperations {
-  /** Refuse a database off the staged chain. True when the installer must run steps. */
   node_schema_steps_pending(database: string, staged_app: string): boolean | Promise<boolean>;
-  /** Prepare an unpublished online copy. The installer checks the final stopped source. */
   stage_snapshot(database: string, backup_directory: string): Promise<string>;
   prepare(options: {
     current_root: string;

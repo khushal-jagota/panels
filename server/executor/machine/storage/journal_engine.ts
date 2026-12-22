@@ -41,6 +41,8 @@ export class JournalEngine {
   private readonly policy: JournalOutputPolicy;
   private readonly health: () => void;
   private readonly held = new Map<string, undefined>();
+  /** A failed stop proves nothing, so the next one of the same process replaces it. */
+  private readonly failed_stops = new Map<string, string>();
   private singleton = false;
   private report_sequence = 0;
   private report: { selection: number; command_ids: string[] } | undefined;
@@ -398,8 +400,17 @@ export class JournalEngine {
     );
     if (row === undefined) return;
     const command = this.command(row.mailbox_command_json).child_command;
-    if (command?.operation === 'start' || command?.operation === 'stop') return;
+    if (command?.operation === 'start') return;
     const result = this.result(row.result_json);
+    if (command?.operation === 'stop') {
+      if (result.child_outcome?.disposition === 'succeeded') return;
+      const { child_id } = command.child;
+      const previous = this.failed_stops.get(child_id);
+      if (previous !== undefined && previous !== id)
+        tx.run('DELETE FROM commands WHERE command_id=?', [previous]);
+      this.failed_stops.set(child_id, id);
+      return;
+    }
     const kept: CommandResult = {
       command_id: result.command_id,
       child_outcome: result.child_outcome ?? null,

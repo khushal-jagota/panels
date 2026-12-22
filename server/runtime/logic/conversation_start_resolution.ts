@@ -1,4 +1,3 @@
-/** What Worker, Chief and Manager conversations start with, around the choice `run_choice.ts` owns. */
 import type { RunChoice } from '../../conversation/logic/run_choice.ts';
 import { ConversationRoleMaterials, FLOOR_DEFAULT_ACCESS } from '../../conversation/contracts.ts';
 import type { ConversationAccess, WorkspacePathPolicy } from '../../conversation/contracts.ts';
@@ -43,7 +42,6 @@ export interface ConversationStartValues extends RunChoice {
   workspace_folder: string;
   access: ConversationAccess;
   workspace_path_policy: WorkspacePathPolicy;
-  /** The machine whose code runs the new conversation. */
   machine_id: string;
 }
 export function worker_conversation_role_materials(ticket_id: string): ConversationRoleMaterials {
@@ -75,7 +73,6 @@ export function manager_role_materials(
     ],
   });
 }
-/** The resolved choice is `run_choice.ts`'s answer; these add what each role starts with. */
 export function resolve_manager_conversation_start(o: {
   manager_id: string;
   choice: RunChoice;

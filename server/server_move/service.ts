@@ -1,7 +1,3 @@
-/**
- * The old server's side of a move: it leads the run, serves the copy, pauses, decides the
- * commit and becomes the address responder. The rules are in logic/run.ts.
- */
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { mkdir, rm } from 'node:fs/promises';
@@ -69,35 +65,28 @@ import {
 
 export interface ServerMoveCoordinatorOptions {
   readonly database: Database;
-  /** The server folder: the database's parent directory. */
   readonly data_directory: string;
-  /** The resolved path of the live database. */
   readonly database_path: string;
   readonly state_paths: () => ServerStatePaths;
   readonly revision: string | null;
   readonly trusted_ingress: ServerMoveIngress | null;
-  /** This server's canonical HTTPS origin, which a move must not name as its new address. */
   readonly canonical_origin: string | null;
   readonly write_admission: WriteAdmission;
-  /** An update attempt that is not settled, a live installer lock, or closed writes. */
   readonly update_running: () => boolean;
   readonly packages: ServerPackageCache;
   /** Settles only after nothing writes the copy any more, also when its signal aborts. */
   readonly copy_state: StateCopy;
-  /** One HTTPS JSON read of `<origin><path>`. Null when the path answers 404. */
   readonly probe: (origin: string, path: string) => Promise<unknown>;
   readonly emit_change: () => void;
   readonly now?: () => number;
 }
 
-/** A file the target may fetch: its path on disk and the digest its answer carries. */
 export interface ServerMoveFileSource {
   readonly path: string;
-  /** Null when the route digests the live bytes it sends. */
   readonly sha256: string | null;
   /**
-   * A served file in the pause: machine code on this machine still writes there. The route
-   * sends its current bytes and reports their digest, or its absence, to `served_file_sent`.
+   * Machine code on this machine still writes served files during the pause, so send current
+   * bytes and report their digest or absence to `served_file_sent`.
    */
   readonly served: boolean;
 }
@@ -128,7 +117,6 @@ export class ServerMoveCoordinator {
   private readonly store: ServerMoveAttemptStore;
   private readonly now: () => number;
   private current: ServerMoveAttempt | null;
-  /** The pre-pause listing that the file route admits, and the complete list from the pause. */
   private listed: ChecksumManifest | null = null;
   private complete: ServerMoveFiles | null = null;
   private pausing: Promise<ServerMoveFiles> | null = null;
@@ -153,10 +141,7 @@ export class ServerMoveCoordinator {
     this.current = this.store.read();
   }
 
-  /**
-   * Startup: a run before the point of no return failed, and nothing holds this server for it.
-   * A committing run stays held by `startup_move_hold` and goes on asking the new address.
-   */
+  /** A committing run stays held at startup and goes on asking the new address. */
   recover(): void {
     const attempt = this.current;
     const action = startup_recovery(attempt);
@@ -173,7 +158,6 @@ export class ServerMoveCoordinator {
   notice(machine_id: string): ServerMoveNotice | null {
     return notice_applies(this.current, machine_id) ? { move_id: this.current!.move_id } : null;
   }
-  /** Normal work waits from the pause on, the same as during an update trial. */
   holds_work(): boolean {
     return (
       this.pausing !== null ||
@@ -264,7 +248,6 @@ export class ServerMoveCoordinator {
     }
   }
 
-  /** The executor routes admit only the target of the run, and only for its move. */
   private admitted(machine_id: string, move_id: string): ServerMoveAttempt {
     const attempt = this.current;
     if (
@@ -384,8 +367,6 @@ export class ServerMoveCoordinator {
     const { write_admission: admission } = this.options;
     const { signal } = this.run_lifetime;
     const move_id = attempt.move_id;
-    // Writes, sends, workspace saves, machine receipts and uploads are refused from here, and
-    // mailbox polls are held, as at a frozen startup.
     admission.close('move', 'sealed', move_id);
     try {
       this.write(pause_begun(attempt, this.now()));
@@ -479,9 +460,8 @@ export class ServerMoveCoordinator {
   }
 
   /**
-   * The database first: a restart after this write starts the address responder. The run
-   * record follows. The running app answers as the responder from this write on, because
-   * the server link reads the location on every request.
+   * The database write must come before the run record, so a restart after it starts the address
+   * responder.
    */
   private become_moved(): void {
     const attempt = this.current;
@@ -503,7 +483,6 @@ export class ServerMoveCoordinator {
     this.stop_probe();
   }
 
-  /** Asks at once, then every few seconds, until the new server shows the next number. */
   private start_probe(): void {
     if (this.probe_timer !== undefined || this.stopped) return;
     const ask = () => {
@@ -515,9 +494,7 @@ export class ServerMoveCoordinator {
         .then((answer) => {
           if (new_server_took_over(attempt, parse_server_location(answer))) this.become_moved();
         })
-        .catch(() => {
-          // The new server can be slow to switch. The next probe asks again.
-        })
+        .catch(() => {})
         .finally(() => {
           this.probing = false;
         });
@@ -558,7 +535,6 @@ export class ServerMoveCoordinator {
     this.limit_timer = undefined;
   }
 
-  /** Ends a run before the point of no return. The pause lifts and the server continues. */
   async fail(move_id: string, failure: string): Promise<boolean> {
     const attempt = this.current;
     if (attempt?.move_id !== move_id || !SERVER_MOVE_FAILABLE_PHASES.has(attempt.phase))
@@ -575,7 +551,7 @@ export class ServerMoveCoordinator {
     const { copying } = this;
     this.pausing = null;
     this.listed = this.complete = null;
-    // A stopping server keeps its admission sealed. Its restart starts without the pause.
+    // A stopping server keeps its admission sealed; its restart starts without the pause.
     if (!this.stopped) this.lift(move_id);
     this.save_failure(failed);
     await copying;

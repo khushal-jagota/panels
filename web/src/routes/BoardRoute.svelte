@@ -6,21 +6,20 @@
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
   import { createScrollWindowCoordinator } from "../lib/navigation/views/scrollWindowRestoration";
   import type { ViewWindowRequest } from "../lib/navigation/contracts";
-  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
+  import type { PreviewHolder } from "../lib/linkPreview/describe";
+  import { holderPreview } from "../lib/navigation/views/holderPreview.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import { untrack, tick, onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationWindow, type NavigationPresentation } from "../lib/navigation/presentation";
   import { stabilizeWorkspaceRail } from "../lib/workspaceRail";
-  import {refreshAtBoundary} from "../lib/pageKit/presentation";
-  import {headlineFor,headlinesQuery} from "../lib/pageKit/headlines";
   import type { NavigationPublication } from "../lib/navigation/publication";
   import { createRailMotionController, type WorkspaceRailPresentation } from "../lib/workspaceRailMotion";
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { mutateJson } from "../lib/mutate";
-  import { buildWorkspaceRail, workspaceListRecap, type WorkspaceRailItem } from "../lib/workspaceRail";
+  import { buildWorkspaceRail, firstRailRows, type WorkspaceRailItem } from "../lib/workspaceRail";
   import { RAIL_HOVER_ENTER_MS, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { correctedWorkspaceAddress, parseWorkspaceAddress, whatTheAddressOpens, workspaceAddress, type WorkspaceAddress } from "../lib/workspaceAddress";
   import type { ViewerTarget } from "../lib/filePreview";
@@ -39,6 +38,8 @@
   import StageTopCard from "../components/stage/StageTopCard.svelte";
   import StageBottomCard from "../components/stage/StageBottomCard.svelte";
   import StageSeams from "../components/stage/StageSeams.svelte";
+  import { workingCrews } from "../lib/crew/workingCrews.svelte";
+  import { railFocus } from "../lib/railFocus.svelte";
   import { seamColourOf } from "../lib/avatars/avatars.svelte";
   import { isDesktopWindow, stageSidebar, wideLayout, type StageDrawer } from "../lib/stage/frame.svelte";
   import type { SettingsSection } from "../lib/settings/address";
@@ -66,12 +67,9 @@
   })();
   const shownPage = $derived(pageOf(address));
   $effect(() => { if (shownPage.startsWith("ticket:")) releasePageAhead(navigation); });
-  const chiefSettings = createQuery(() => queries.chiefSettings());
-  const headlines=createQuery(()=>headlinesQuery());
-  $effect(()=>{if(headlines.data)return refreshAtBoundary(headlines.data.next_refresh_at,()=>void headlines.refetch());});
-  const holderHeadline=(kind:'chief'|'manager',id:string)=>headlineFor(headlines.data?.headlines,{kind,id});
   let workspace = $state.raw<NavigationPresentation | null>(null);
   let displayedPublication = $state.raw<NavigationPublication | null>(null);
+  const crews = workingCrews(() => railFocus.setting === 0 ? workspace?.workingTickets ?? null : null);
   $effect(() => {
     const effective = navigation.selectors.effective;
     if (effective) {
@@ -128,13 +126,13 @@
   });
   let allCards = $derived(workspace?.tickets ?? []);
   let railWindows=$state<Record<string,{anchor:string;direction:'before'|'after'}>>({});
-  function railPage(key:string,anchor:string,direction:'before'|'after'){railWindows={...railWindows,[key]:{anchor,direction}};}
+  function railPage(key:'parents'|'settled',anchor:string,direction:'before'|'after'){railWindows={...railWindows,[key]:{anchor,direction}};}
   let parentWindow=$derived(navigationWindow(workspace,'rail_parents'));
   let settledWindow=$derived(navigationWindow(workspace,'settled'));
   let desiredRail = $derived.by(()=>{
     if(!workspace?.globalCounts)return buildWorkspaceRail(allCards,[...(workspace?.managers ?? []),...(workspace?.settledManagers ?? [])]);
     const parents=new Set([...(parentWindow?.members ?? []),...(settledWindow?.members ?? [])].map(key=>key.id));
-    const childIds=new Set(workspace.viewWindows.filter(window=>window.request.section==='rail_tickets').flatMap(window=>window.members.map(key=>key.id)));
+    const childIds=new Set(workspace.viewWindows.filter(window=>window.request.section==='active_tickets').flatMap(window=>window.members.map(key=>key.id)));
     const cards=allCards.filter(card=>childIds.has(card.id));
     const projected=buildWorkspaceRail(cards,[...workspace.managers,...workspace.settledManagers].filter(item=>parents.has(item.id)).map(item=>({...item,tickets:item.tickets.filter(ticket=>childIds.has(ticket.id))})));
     // The scoped window owns order, including the server identity tie-break.
@@ -145,18 +143,14 @@
   });
   let presentation = $state<WorkspaceRailPresentation>({rail:buildWorkspaceRail([]), settledOpen:false});
   const scrollCoordinator = createScrollWindowCoordinator();
-  function renderedRailWindow(section:ViewWindowRequest['section'],owner:ViewWindowRequest['owner']=null) {
-    return presentation.scrollPublication?.windows.find(window=>window.request.section===section
-      && window.request.owner?.kind===owner?.kind && window.request.owner?.id===owner?.id
-      && window.request.child_filter==='all' && window.request.group==='all');
-  }
+  const renderedRailWindow=(section:'rail_parents'|'settled')=>
+    presentation.scrollPublication?.windows.find(window=>window.request.section===section);
   let rail = $derived(presentation.rail);
   let settledOpen = $derived(presentation.settledOpen);
   let drawer = $state<StageDrawer | null>(null);
   let requestedSettledOpen = $derived(drawer === "settled");
   $effect(()=>{
-    const windows:ViewWindowRequest[]=[viewWindow('rail_parents',null,{limit:60,...railWindows.parents}),viewWindow('rail_tickets',{kind:'chief',id:'chief'},{...railWindows.chief})];
-    for(const key of parentWindow?.members ?? [])windows.push(viewWindow('rail_tickets',{kind:'manager',id:key.id},{limit:60,...railWindows[key.id]}));
+    const windows:ViewWindowRequest[]=[viewWindow('rail_parents',null,{limit:60,...railWindows.parents})];
     if(requestedSettledOpen)windows.push(viewWindow('settled',null,{limit:60,...railWindows.settled}));
     navigation.owner.setDemand('workspace-rail',{windows});
   });
@@ -165,15 +159,24 @@
   let railElement = $state<HTMLElement | null>(null);
   const motion = createRailMotionController(() => railElement, () => presentation, (next) => presentation = next,
     () => scrollCoordinator.flush(), () => scrollCoordinator.captureBeforePublication());
+  // Hundreds of rows in one draw delay the first one, so the rows out of sight follow a tall screen.
+  const FIRST_DRAW_ROWS = 60;
+  let everyRowDrawn = $state(false);
   $effect(() => {
-    const next = {rail:desiredRail, settledOpen:requestedSettledOpen,
+    if (!workspace || everyRowDrawn) return;
+    const timer = setTimeout(() => everyRowDrawn = true, 16);
+    return () => clearTimeout(timer);
+  });
+  $effect(() => {
+    const next = {rail:everyRowDrawn ? desiredRail : firstRailRows(desiredRail, FIRST_DRAW_ROWS), settledOpen:requestedSettledOpen,
       scrollPublication:{publicationId:displayedPublication?.publicationId ?? null,windows:workspace?.viewWindows ?? []}};
     untrack(() => motion.update(next));
   });
   function freezeRows(event: PointerEvent, leaving: boolean): void {
     if (event.pointerType === "touch") return;
     const target = (leaving ? event.relatedTarget : event.target) as HTMLElement | null;
-    motion.freeze(Boolean(target?.closest?.(".worker-row")));
+    // A hold during the first draw stops the list at its first rows.
+    motion.freeze(everyRowDrawn && Boolean(target?.closest?.(".worker-row")));
   }
   let shellElement = $state<HTMLDivElement | null>(null);
   let railWidth = $state<number | null>(null);
@@ -232,50 +235,14 @@
   let hoverTarget = $state<HTMLElement | null>(null);
   let hoverFocusTarget = $state<HTMLElement | null>(null);
   let hoverTitle = $state("");
-  let hoverKicker = $state("");
-  let hoverWorkerId = $state<string | null>(null);
-  let hoverItemId = $state<string | null>(null);
-  let hoverChief = $state(false);
+  let hoverHolder = $state.raw<PreviewHolder | null>(null);
   let restoringFocus = false;
-  let rawHoverWorker = $derived.by(() => {
-    const ticket = allCards.find((card) => card.id === hoverWorkerId)
-      ?? [...desiredRail.items,...desiredRail.settledItems].flatMap(item => item.tickets).find(ticket => ticket.id === hoverWorkerId);
-    if (!ticket) return null;
-    return ticket;
-  });
-  const hoverBody=selectedRecap(()=>rawHoverWorker?.recap_reference ?? hoveredItem?.recap_reference,()=>hoverVisible);
-  let hoverWorker=$derived(rawHoverWorker && hoverBody.body!==undefined?{...rawHoverWorker,recap:hoverBody.body}:rawHoverWorker);
-  let hoveredItem = $derived.by(()=>{
-    const full=hoverItemId ? workspace?.managersById.get(hoverItemId) : undefined;
-    if(!full)return undefined;
-    const projected=buildWorkspaceRail([], [full]);
-    return [...projected.items,...projected.settledItems][0];
-  });
-  let hoverHeadline=$derived(hoverWorkerId?null:hoverChief?holderHeadline('chief','chief'):hoverItemId?holderHeadline('manager',hoverItemId):null);
-  let hoverRecap = $derived(hoverChief ? workspaceListRecap(chiefSettings.data?.recap)
-    : workspaceListRecap(hoverBody.body ?? hoveredItem?.recap));
-  let hoverSignal = $derived(hoverChief ? workspace?.chief?.conversation_signal : hoveredItem?.conversationSignal);
-  let hoverConversationId = $derived(hoverChief ? workspace?.chief?.conversation_id : hoveredItem?.conversationId);
-  let hoverRecapTarget = $derived<{ kind: "ticket" | "manager" | "chief"; id: string } | null>(
-    hoverWorker ? { kind: "ticket", id: hoverWorker.id }
-      : hoverChief ? { kind: "chief", id: "chief" }
-      : hoveredItem ? { kind: "manager", id: hoveredItem.id } : null);
-  let currentHoverTitle = $derived(hoverWorker?.title ?? (hoverChief ? workspace?.chief?.label : hoveredItem?.title) ?? hoverTitle);
-  let currentHoverKicker = $derived.by(() => {
-    if (!hoverWorker) return hoverKicker;
-    const parent = [...desiredRail.items, ...desiredRail.settledItems]
-      .find((item) => item.tickets.some((ticket) => ticket.id === hoverWorker.id));
-    if (parent) return parent.title;
-    const card = allCards.find((ticket) => ticket.id === hoverWorker.id);
-    return card && (card.manager?.kind === "chief" || (!card.manager && !card.manager_id))
-      ? workspace?.chief?.label ?? "The Boss" : "Worker";
-  });
-  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; kicker: string; worker?: WorkItemTicketFacts; itemId?: string; chief?: boolean };
+  const hovered = holderPreview(() => ({ holder: hoverHolder, visible: hoverVisible, workspace }), crews);
+  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder };
   const hover = createRailHoverController<HoverIntent>((value, instant) => {
     if (!value.target.isConnected) return;
     hoverFocusTarget = value.focusTarget ?? null;
-    hoverTarget = value.target; hoverTitle = value.title; hoverKicker = value.kicker;
-    hoverWorkerId = value.worker?.id ?? null; hoverItemId = value.itemId ?? null; hoverChief = value.chief ?? false;
+    hoverTarget = value.target; hoverTitle = value.title; hoverHolder = value.holder;
     hoverInstant = instant; hoverVisible = true;
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => hoverInstant = false));
   }, () => {
@@ -418,10 +385,10 @@
   }
   function hoverItem(target: HTMLElement, item: WorkspaceRailItem, immediate = false, focusTarget?: HTMLElement): void {
     if(item.settled)return;
-    enterHover({ target, focusTarget, title:item.title, kicker:item.project ?? "Manager", itemId:item.id }, immediate);
+    enterHover({ target, focusTarget, title:item.title, holder:{ kind:"manager", id:item.id } }, immediate);
   }
   function hoverWorkerRow(target: HTMLElement, worker: WorkItemTicketFacts, immediate = false): void {
-    enterHover({ target, title:worker.title, kicker:"Worker", worker }, immediate);
+    enterHover({ target, title:worker.title, holder:{ kind:"ticket", id:worker.id } }, immediate);
   }
 
   async function settle(item: WorkspaceRailItem, settled: boolean): Promise<void> {
@@ -447,10 +414,10 @@
           <div class="rail-work">
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
-            <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll use:navigationScrollWindow={{window:renderedRailWindow('rail_parents'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.items.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(parentWindow?.request),selector:'.manager-card:not(.chief)',key:node=>node.dataset.manager ?? '',move:(anchor,direction)=>railPage('parents',anchor,direction)}}>
-            <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'chief',id:'chief'})} onWindow={(anchor,direction)=>railPage('chief',anchor,direction)} id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? "The Boss"} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? "The Boss",kicker:"The Boss",chief:true}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll use:navigationScrollWindow={{window:renderedRailWindow('rail_parents'),pageRestoration:{coordinator:scrollCoordinator,publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.items.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(parentWindow?.request),selector:'.manager-card:not(.chief)',key:node=>node.dataset.manager ?? '',move:(anchor,direction)=>railPage('parents',anchor,direction)}}>
+            <WorkspaceRailCard id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? "The Boss"} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} workingTickets={crews.of("chief")} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? "The Boss",holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {#each rail.items as item (item.id)}
-              <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'manager',id:item.id})} onWindow={(anchor,direction)=>railPage(item.id,anchor,direction)} id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+              <WorkspaceRailCard id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} workingTickets={crews.of(item.id)} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {/each}
             {#if settleError}<p role="alert">{settleError}</p>{/if}
             {#if rowMenu}{#key rowMenu.key}<RailRowMenu target={rowMenu.target} at={rowMenu.at} onclose={closeRowMenu} />{/key}{/if}
@@ -465,7 +432,7 @@
             {#snippet settled()}
               <div class="settled" data-rail-motion="settled-section">
                 {#if rail.settledItems.length}
-                  <div class="settled-body stage-drawer-scroll" data-settled-scroll use:navigationScrollWindow={{window:renderedRailWindow('settled'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.settledItems.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
+                  <div class="settled-body stage-drawer-scroll" data-settled-scroll use:navigationScrollWindow={{window:renderedRailWindow('settled'),pageRestoration:{coordinator:scrollCoordinator,publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.settledItems.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(settledWindow?.request),selector:'[data-settled-item]',key:node=>node.dataset.settledItem ?? '',move:(anchor,direction)=>railPage('settled',anchor,direction)}}>
                   {#each rail.settledItems as item (item.id)}
                     <div class="settled-item" data-settled-item={item.id} data-rail-motion={`settled:${item.id}`}>
                     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
@@ -546,7 +513,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hoverHeadline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={currentHoverTitle} kicker={currentHoverKicker} signal={hoverSignal} conversationId={hoverConversationId} worker={hoverWorker} recap={hoverRecap} recapUpdatedAt={hoverChief ? chiefSettings.data?.recap_updated_at : hoveredItem?.recap_updated_at} rail={railElement} recapTarget={hoverRecapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} staff={hovered.staff} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
 <style>
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */

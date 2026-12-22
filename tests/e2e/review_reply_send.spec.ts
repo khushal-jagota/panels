@@ -10,6 +10,7 @@ import {
   connectedMessage,
   expect,
   openReviewPass,
+  reviewFront,
   settleAnimations,
   test,
   WAIT_MS,
@@ -97,7 +98,7 @@ test('test_review_reply_that_the_server_refuses_returns_to_the_box_with_a_warnin
 
   // Risk: an abandoned render keeps this card hidden forever. Its own unfinished read must still
   // hold it until release.
-  const front = page.locator('[data-deck-item]:not([data-deck-leaving])');
+  const front = reviewFront(page);
   const next = front.locator(`[data-review-card][data-conversation-id="${nextId}"]`);
   try {
     await bar.locator('[data-review-send]').click();
@@ -178,12 +179,12 @@ test('test_review_end_screen_stays_when_the_agent_writes_again_during_the_reply'
   await page.locator('[data-review-reply]').fill('Go ahead.');
   const sent = page.waitForResponse(/\/conversation\/send$/);
   await page.locator('[data-review-send]').click();
-  await expect(page.locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toHaveText('1 new. Ready to review.');
   await (await sent).finished();
   await page.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 0)));
   await settleAnimations(page);
   const shows = await page.evaluate(() => (window as unknown as { __shows: string[] }).__shows);
   expect(shows.slice(shows.indexOf('end')), 'nothing moved Review off the end screen').toEqual(['end']);
-  await page.locator('[data-review-return="new"]').click();
+  await reviewFront(page).locator('[data-review-return="new"]').click();
   await expect(page.locator('[data-review-card]').first()).toContainText('While you typed: one more thing?');
 });

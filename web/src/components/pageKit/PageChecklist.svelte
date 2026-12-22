@@ -39,7 +39,6 @@
         }, revision);
         await (session ? session.run({ state }, write) : write());
       } else {
-        // The component gallery has no writer. Its interactions accept local state.
         demoStates = { ...demoStates, [id]: state };
       }
       if (disposed || pending[id]?.request !== request) return;
@@ -118,7 +117,6 @@
     }));
   }
 
-  // Reattach native feedback to commands submitted by an earlier mounted control.
   $effect(() => {
     if (!context?.checklistSession) return;
     const subscriptions = block.items.map(item => {
@@ -182,8 +180,6 @@
     return steps.map((step) => step.id).filter((id) => ids.includes(id));
   }
 
-  /** A step, its panel or the completed list opens to its height and closes to nothing on the
-   *  move timing. With reduced motion it only fades. */
   function grow(node: HTMLElement) {
     const height = node.scrollHeight;
     const quiet = reduced;
@@ -347,8 +343,6 @@
 </section>
 
 <style>
-  /* THE CARD (page system). Inside a host card (the sidebar headline preview) the host card is the surface, and this
-     draws none of its own. */
   .card {
     container-type: inline-size;
     width: 100%;
@@ -378,8 +372,6 @@
   .body-inner { padding: 0 var(--space-2) var(--space-2); }
   .list { margin: 0; padding: 0; list-style: none; }
   .step { overflow: hidden; }
-  /* A step: staging's check, a 22px circle on a 40px target in its own column, the name after
-     it on a 40px line. */
   .step-inner {
     display: grid;
     grid-template-columns: var(--page-check-target) minmax(0, 1fr);
@@ -388,8 +380,6 @@
     padding: var(--space-1) var(--space-3);
     border-radius: var(--radius-md);
   }
-  /* The open step is marked by its own note under its name; a fill inside the card would only
-     be one more grey on the card's surface. */
   .step.current .step-inner { background: transparent; }
   .check {
     display: grid;
@@ -440,8 +430,6 @@
   .check[aria-checked="true"] .check-mark path { stroke-dashoffset: 0; opacity: 1; }
   .step-main { display: grid; min-width: 0; }
   .step-heading { display: flex; min-width: 0; align-items: start; gap: var(--space-2); }
-  /* A step's date (or the mark that sets one) follows its name, 8px after it, rather than
-     standing alone at the row's far end. */
   .step-heading:has(:global([data-item-deadline])) > .step-title,
   .step-heading:has(:global([data-item-deadline])) > .completed-title { flex: 0 1 auto; width: auto; }
   .step-inner:has(:global([data-item-deadline])) > .check { margin-top: 2px; }
@@ -505,7 +493,6 @@
     display: grid;
     width: 100%;
     min-height: 44px;
-    /* The fold's chevron right after its count, as on every fold on the page. */
     grid-template-columns: auto auto;
     justify-content: start;
     align-items: center;
@@ -533,7 +520,6 @@
     clip: rect(0 0 0 0);
     border: 0;
   }
-  /* A mouse needs no 44px target: rows keep one 36px pitch, like every list on the page. */
   @container (max-width: 380px) {
     .hide-label { display: none; }
   }

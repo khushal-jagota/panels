@@ -55,11 +55,9 @@ describe('Ticket section presentation',()=>{
       expect(ticketSectionFieldState(section,view,'plan')).toBe('current-awaiting-approval');
       const lost=knowledge.loseRuntime()!;
       expect(lost.publication).toBe(view.publication);
-      // Runtime loss does not remove the loaded section.
       expect(ticketSection(detail,configuration)).toBeDefined();
       expect(ticketSectionRunLabel(section,lost)).toBe('Needs Manager review');
       expect(ticketSectionFieldState(section,lost,'plan')).toBe('current-awaiting-approval');
-      // The server's last decision stays; only the conversation facts become unknown.
       expect(ticketSectionFacts(section,lost)).toMatchObject({group:'status_awaiting_approval',awaiting_reply:true,awaiting_answer:null,
         conversation_signal:{message_for_owner:true}});
       expect(ticketSectionFacts(section,{...lost,conversations:new Map()}).conversation_signal).toEqual({});
@@ -84,7 +82,6 @@ describe('Ticket section presentation',()=>{
       resumed.value.attention.current!.awaiting_answer=false;
       adapter.publishSnapshot(currentSnapshot({...continuity,revision:'2',records:[held,resumed]}),'held-working');
       expect(ticketSectionRunLabel(section,knowledge.accept(adapter.getPublication()!))).toBe('Working');
-      // Until the live view holds the Ticket, the page shows it as resting.
       expect(ticketSectionRunLabel(section,null)).toBe('Waiting');
     } finally {adapter.destroy();}
   });
@@ -113,7 +110,6 @@ describe('Ticket section presentation',()=>{
   it('names a blocked Ticket with a parked proposal as blocked in the heading and the stage marker',()=>{
     const adapter=createNavigationCollection(),knowledge=createNavigationKnowledge();
     try {
-      // A live blocker outranks the proposal: the server's status is blocked.
       const blocked={...record,value:{...record.value,ticket_status:'blocked',blocked:true,ceiling_holder:{kind:'owner',id:'owner'}}};
       adapter.publishSnapshot(currentSnapshot({...continuity,records:[blocked]}),'blocked');
       const view=knowledge.accept(adapter.getPublication()!);

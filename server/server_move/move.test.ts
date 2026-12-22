@@ -103,10 +103,6 @@ async function server_folder() {
 }
 type Folder = Awaited<ReturnType<typeof server_folder>>;
 
-/**
- * `probe` answers the new address's server link. Its held identity names the running move,
- * unless `held_answers` says the address reaches no held server.
- */
 function coordinator(
   folder: Folder,
   probe: (origin: string) => Promise<unknown>,
@@ -242,7 +238,6 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(last_check_in(folder, copied)).toBeGreaterThanOrEqual(before_pause);
   copied.close();
 
-  // The old server answers its own server link the same way: only the held identity counts.
   held_answers = false;
   expect(await move.report(folder.target.machine_id, view.move_id, { state: 'checked' })).toEqual({
     commit: false,
@@ -254,7 +249,6 @@ test('the pause holds the server and lists the database copy with every earlier 
   expect(!folder.admission.writes_admitted).toBe(false);
   expect(existsSync(dirname(database_file.path))).toBe(false);
 
-  // A second run commits, and the switch notice makes the record the address responder.
   held_answers = true;
   const second = move.start(folder.target.machine_id, {
     server_url: 'https://new.example',
@@ -330,7 +324,6 @@ test('a restart fails a paused run and lifts nothing; a committing run stays hel
   await after_pause.report(folder.target.machine_id, second.move_id, { state: 'checked' });
   await after_pause.stop();
 
-  // What server_services.setup() does with the startup hold, then the move's recovery.
   const held_admission = new WriteAdmission(join(folder.root, 'update-barrier.json'));
   held_admission.close('move', 'sealed', startup_move_hold(folder.root)!);
   answer = {

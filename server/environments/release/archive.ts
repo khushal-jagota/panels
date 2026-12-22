@@ -62,7 +62,7 @@ export async function hash_archive(path: string): Promise<string> {
     digest.update(chunk);
   return digest.digest('hex');
 }
-/** Machine readers reject TAR hardlinks. Clear inode folding after each emitted header. */
+/** Machine readers reject TAR hardlinks; clear inode folding after each emitted header. */
 export function write_hardlinks_as_files(entry: WriteEntry): void {
   entry.linkCache.clear();
 }
@@ -122,7 +122,7 @@ async function existing_parent(path: string): Promise<string> {
   }
 }
 export async function remove_owned_tree(path: string): Promise<void> {
-  // Archived modes can remove owner access. Restore it without following links.
+  // Archived modes can remove owner access, so restore it without following links.
   async function accessible(directory: string): Promise<void> {
     await chmod(directory, 0o700);
     for (const entry of await readdir(directory, { withFileTypes: true }))

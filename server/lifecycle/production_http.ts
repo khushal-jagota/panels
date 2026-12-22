@@ -1,5 +1,4 @@
 import { decode_machine_update } from '../conversation/snapshot/machine.ts';
-/** The server reads catalogs and provider controls from machine code only. */
 import { BackendStateStore } from '../conversation/backend_state.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
 import type { ProductionBindingContext } from './production_bindings.ts';
