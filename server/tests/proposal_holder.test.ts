@@ -255,7 +255,7 @@ test('invalid_holder_edits_refuse_before_or_after_a_manager_move', () => {
   }
 });
 test('historical_invalid_holders_remain_editable_and_repairable', () => {
-  for (const repair of ['edit', 'accept']) {
+  for (const repair of ['edit', 'accept', 'done']) {
     const db = fixture(),
       t = park(db, OWNER),
       stranger: Principal = { kind: 'manager', id: manager(db, 'Unrelated Manager') };
@@ -286,7 +286,10 @@ test('historical_invalid_holders_remain_editable_and_repairable', () => {
     const repaired =
       repair === 'edit'
         ? edit(db, t, { ceiling_holder: OWNER }, OWNER, 23)
-        : accept(db, t, 'what_changes', 'needs_implementation', OWNER, 23);
+        : repair === 'accept'
+          ? accept(db, t, 'what_changes', 'needs_implementation', OWNER, 23)
+          : // Done has no Reviewer, so nobody has to name one.
+            accept(db, t, 'what_changes', 'done', null, 23);
     if (repair === 'edit') expect(repaired.pending_proposal).toEqual(t.pending_proposal);
     else {
       expect(repaired.field_values.what_changes).toBe('Success proposal');

@@ -17,6 +17,7 @@ import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_mo
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
+import type { Ticket } from '../tickets/contracts.ts';
 import {
   compose_worker_step_prompt,
   mid_step_memory_loss_prompt,
@@ -793,13 +794,7 @@ test('an approval without a Reviewer keeps the planned one at each stage, and re
   const db = fixture();
   const manager_id = manager(db, 'Reports');
   const supervisor = { kind: 'manager', id: manager_id } as const;
-  const plan = {
-    needs_brief: null,
-    needs_what_changes: supervisor,
-    needs_implementation: OWNER,
-    needs_consequences: OWNER,
-  };
-  let ticket = create(db, { manager_id, stage_reviewers: plan, settle_kickoff: false });
+  let ticket!: Ticket;
   // Approvals go through decide. A replayed operation answers with its saved receipt.
   const decide = (operation_id: string, command: Record<string, unknown>) =>
     db.write((tx) =>
@@ -813,16 +808,30 @@ test('an approval without a Reviewer keeps the planned one at each stage, and re
         now,
       ),
     );
-  ticket = propose(db, ticket, 'Changes');
-  decide('keep-the-planned-user', {
-    field: 'what_changes',
-    proposal_id: ticket.proposal_id,
-    next_ceiling: 'needs_implementation',
-  });
-  ticket = read(db, ticket.id);
-  expect(ticket).toMatchObject({ stage: 'needs_implementation', ceiling_holder: OWNER });
-  // The present Reviewer can differ from the planned one.
-  ticket = edit(db, ticket, { stage_reviewers: { needs_implementation: supervisor } });
+  // The planned Reviewer stays. If the plan names none, the present one does.
+  for (const [planned, kept] of [
+    [OWNER, OWNER],
+    [null, supervisor],
+  ] as const) {
+    ticket = create(db, {
+      manager_id,
+      stage_reviewers: {
+        needs_brief: null,
+        needs_what_changes: supervisor,
+        needs_implementation: planned,
+        needs_consequences: OWNER,
+      },
+      settle_kickoff: false,
+    });
+    ticket = propose(db, ticket, 'Changes');
+    decide(`keep-${ticket.id}`, {
+      field: 'what_changes',
+      proposal_id: ticket.proposal_id,
+      next_ceiling: 'needs_implementation',
+    });
+    ticket = read(db, ticket.id);
+    expect(ticket).toMatchObject({ stage: 'needs_implementation', ceiling_holder: kept });
+  }
   ticket = propose(db, ticket, 'Implemented');
   const scope = {
     field: 'implementation',

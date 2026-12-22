@@ -82,7 +82,11 @@ export function approval_onward(o: {
     });
   else ceiling = requested;
   const ceiling_holder = o.next_holder ?? o.stage_reviewers[ceiling] ?? o.holder;
-  if (o.next_holder === null && !eligible_holder(ceiling_holder, o.manager_kind, o.manager_id))
+  if (
+    ceiling !== 'done' &&
+    o.next_holder === null &&
+    !eligible_holder(ceiling_holder, o.manager_kind, o.manager_id)
+  )
     throw new PlannerError(
       'validation',
       `Choose the User or the direct supervisor with --holder owner or --holder ${o.manager_id ?? 'chief'}.`,
