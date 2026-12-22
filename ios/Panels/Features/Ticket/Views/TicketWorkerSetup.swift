@@ -58,7 +58,7 @@ struct TicketWorkerSetup: View {
                     } label: {
                         LabeledContent("Reasoning") {
                             Image(systemName: "chevron.up.chevron.down").font(.footnote)
-                        }
+                        }.foregroundStyle(.primary)
                     }
                 } else {
                     Picker("Reasoning", selection: $choice.effort) {
