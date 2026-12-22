@@ -90,6 +90,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         view.contentInsetAdjustmentBehavior = .always
         view.accessibilityIdentifier = "conversation-thread"
         view.delegate = coordinator
+        // Rows hold their own links and buttons. A selected row redraws under the tap, and VoiceOver calls it selected.
+        view.allowsSelection = false
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped))
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
