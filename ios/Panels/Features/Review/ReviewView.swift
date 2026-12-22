@@ -84,21 +84,14 @@ struct ReviewView: View {
     private func ticketActions(_ id: String) -> some View {
         let resource = store.resources.handle(TicketResources.detail(id))
         let detail = resource.value?.detail
-        return Group {
-            if let detail {
-                let terminal = detail.workflow?.stages.first { $0.id == detail.stage }?.isTerminal
-                    ?? store.presentation?.ticketsById[id]?.terminal ?? false
-                TicketActionsSheet(ticket: detail, canChange: !terminal, client: store.client,
-                    onDeleted: {
-                        actionItem = nil
-                        Task { await store.reviewQueueResource.refreshNow() }
-                    },
-                    refresh: { await store.reviewQueueResource.refreshNow() })
-            } else {
-                Color.clear
-            }
-        }
-        .screenLoadState("Ticket", hasContent: detail != nil, error: resource.error) { await resource.refresh() }
+        return TicketActionsSheet(ticketID: id, ticket: detail, manifest: nil, client: store.client,
+            loadError: resource.error, onDeleted: {
+                actionItem = nil
+                Task { await store.reviewQueueResource.refreshNow() }
+            }, refresh: {
+                if detail == nil { await resource.refresh() }
+                else { await store.reviewQueueResource.refreshNow() }
+            })
         .resourceDemand(resource)
         .presentationDetents([.medium, .large])
     }
@@ -121,7 +114,7 @@ struct ReviewView: View {
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
             if skip != nil, !short, let item = shown, let row = store.presentation?.ticketsById[item.ticketId] {
-                Text(InlineMarkdown.label(row.managerTitle ?? "The Boss")).font(.caption).foregroundStyle(PanelsTheme.Web.secondary)
+                Text(InlineMarkdown.label(row.managerTitle ?? RoleName.boss)).font(.caption).foregroundStyle(PanelsTheme.Web.secondary)
             }
             Spacer(minLength: 0)
             if let other = passAction {

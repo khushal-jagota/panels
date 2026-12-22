@@ -167,7 +167,7 @@ extension NavigationPresentation {
         }
         guard let holder = row?.ceilingHolder, holder != ViewPrincipal(kind: "owner", id: "owner") else { return nil }
         switch holder.kind {
-        case "chief": return chief?.label ?? "The Boss"
+        case "chief": return chief?.label ?? RoleName.boss
         case "manager": return managerTitles[holder.id] ?? "the Manager"
         default: return "the Worker"
         }

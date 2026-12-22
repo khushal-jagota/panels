@@ -132,7 +132,7 @@ import Observation
     }
 
     func sendBack(_ snapshot: Snapshot) async throws {
-        guard snapshot.proposal.field != "brief", snapshot.presentation.ticket.canSendBack else { return }
+        guard snapshot.proposal.allowsSendBack, snapshot.presentation.ticket.canSendBack else { return }
         try beginDecision(snapshot, action: "back")
         defer { if matches(snapshot) { preparing = false } }
         let attachments = try await preparedAttachments(snapshot)
@@ -280,7 +280,7 @@ struct TicketDecisionDock: View {
                           savedKey: LocalStore.shared.outgoingRevision(server),
                           savedVoice: { decision.noteDraftID.map { Outbox.shared.entries(server, draftID: $0) } ?? [] },
                           refreshSaved: {}, reloadDraft: { decision.reloadNote() }) { (voice: DecisionVoiceParts) -> DecisionNoteActions in
-            DecisionNoteActions(note: $decision.guidance, showsSendBack: proposal.field != "brief",
+            DecisionNoteActions(note: $decision.guidance, showsSendBack: proposal.allowsSendBack,
                 canReturn: presentation.ticket.canSendBack, ready: ready, approvalOff: approvalOff != nil, ends: presentation.finalApproval,
                 busyAction: decision.busyAction, error: decision.error ?? voice.error,
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,

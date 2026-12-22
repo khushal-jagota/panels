@@ -233,8 +233,8 @@ private struct ReviewAttachment: View {
             }
         }
         .fullScreenCover(isPresented: $showing) {
-            ConversationMediaViewer(name: name, isImage: isImage, isVideo: piece.mediaType?.hasPrefix("video/") == true) { arriving in
-                try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name, arriving: arriving)
+            ConversationMediaViewer(name: name, opening: .chat(name, image: isImage, video: piece.mediaType?.hasPrefix("video/") == true)) { arriving in
+                try await store.client.downloadConversationFile(conversationID, storedFileID: id, fileName: name, media: isImage || piece.mediaType?.hasPrefix("video/") == true, arriving: arriving)
             }
         }
     }

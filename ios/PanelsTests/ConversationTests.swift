@@ -1376,7 +1376,7 @@ import UniformTypeIdentifiers
     }
 
     static func modelCard() throws -> TicketBackend {
-        try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true}]}"#.utf8))
+        try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true,"reasoning_effort_options":["low"]}]}"#.utf8))
     }
 
     // Risk: the thread's line shows a raw model ID, with or without the machine's list.
@@ -2137,7 +2137,7 @@ import UniformTypeIdentifiers
                        "Field names keep their spelling, and the server applies the one trim rule")
         XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
         let shown = CredentialRequestEntry.current(body, draft: draft)
-        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect API key · APP_STORE_CONNECT · Saved")
+        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect · APP_STORE_CONNECT · API key saved")
         XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the staff member.")
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
                        "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")

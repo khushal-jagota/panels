@@ -93,16 +93,25 @@ enum CredentialRequestEntry {
         let provider = body.provider ?? "API"
         return isReplacement(body) ? "Replace the \(provider) API key" : "\(provider) API key"
     }
+    static func outcome(_ body: ConversationBody, compact: Bool = false) -> String {
+        switch body.state {
+        case "rejected": compact ? "Declined" : "API key declined"
+        case "replaced": compact ? "Replaced" : "API key replaced"
+        case "reused": "API key reused"
+        default: "API key saved"
+        }
+    }
     /// The settled record, in the button's word: Decline is "Declined".
     static func settledLine(_ body: ConversationBody) -> String {
-        let outcome = body.state == "rejected" ? "Declined" : body.state == "replaced" ? "Replaced" : "Saved"
-        return "\(body.provider ?? "API") API key · \(body.credential?.reference.name ?? body.name ?? "") · \(outcome)"
+        let provider = body.state == "rejected" || body.state == "replaced" ? title(body) : body.provider
+        return [provider, body.credential?.reference.name ?? body.name, outcome(body, compact: true)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
     /// The delivery of the result to the agent, without the secret.
     static func deliveryNote(_ body: ConversationBody) -> (text: String, caution: Bool)? {
         switch body.delivery?.status {
         case "queued": ("Result queued for the staff member.", false)
-        case "refused": ("Result did not reach the staff member.", false)
+        case "refused": ("Result delivery failed.", false)
         case "uncertain": ("Delivery is uncertain. Check the conversation before another attempt.", true)
         case "canceled": ("Result delivery canceled.", false)
         default: nil

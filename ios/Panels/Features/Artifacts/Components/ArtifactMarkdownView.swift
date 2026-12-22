@@ -109,8 +109,8 @@ struct PanelsMarkdown: View {
         }
         .fullScreenCover(item: $selectedFile) { file in
             let kind = media(for: file)?.kind
-            ConversationMediaViewer(name: file.label, isImage: kind == "image", isVideo: kind == "video") { arriving in
-                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label, arriving: arriving)
+            ConversationMediaViewer(name: file.label, opening: .chat(file.label, image: kind == "image", video: kind == "video")) { arriving in
+                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label, media: kind == "image" || kind == "video", arriving: arriving)
             }
         }
     }
@@ -574,7 +574,7 @@ private struct ArtifactInlineMediaPreview: View {
         .clipped()
         .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : wait.read)") { await load() }
         .fullScreenCover(isPresented: $playing) {
-            ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) { arriving in
+            ConversationMediaViewer(name: target.title, opening: .video) { arriving in
                 let client = store.client
                 return try await client.downloadChatOriginal(client.artifactURL(target), fileName: target.path, arriving: arriving)
             }

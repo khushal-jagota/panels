@@ -56,6 +56,7 @@ fileprivate struct ResourceDecoder: Sendable {
     @ObservationIgnored var discardOnFailure: (@Sendable (any Error) -> Bool)?
     @ObservationIgnored var read: (@Sendable (APIClient, String) async throws -> ResourceRead)?
     @ObservationIgnored var lastAttempt = Date.distantPast
+    @ObservationIgnored var lastSuccessfulReadStartedAt = Date.distantPast
     @ObservationIgnored var failures = 0
     @ObservationIgnored var retryAt = Date.distantPast
     @ObservationIgnored var supportsVersionedRead = true
@@ -598,6 +599,7 @@ struct ResourceDeadlineClock: Sendable {
             for attempt in 0..<2 {
                 do {
                     let probeGeneration = entry.probeGeneration
+                    let startedAt = Date()
                     let result = if let read = entry.read { try await read(api, entry.key) }
                         else { try await transport.read(api, entry.key, entry.versioned && entry.supportsVersionedRead) }
                     guard expected == generation, readGeneration == entry.generation, entry.server == server, !Task.isCancelled else { return }
@@ -645,6 +647,7 @@ struct ResourceDeadlineClock: Sendable {
                     entry.invalidated = entry.changedDuringRead
                     if entry.failure != nil { entry.failure = nil }
                     entry.lastUsed = Date()
+                    entry.lastSuccessfulReadStartedAt = startedAt
                     entry.failures = 0; entry.retryAt = .distantPast
                     if let payload = processed.1 {
                         cacheStore.enqueueCacheResponse(server: entry.server, id: ResourceCacheEnvelope.identity(entry.key), data: payload)

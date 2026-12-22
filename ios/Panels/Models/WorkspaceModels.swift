@@ -1,6 +1,13 @@
 import Foundation
 
 struct Principal: Codable, Hashable, Sendable { let kind: String; let id: String }
+enum UserAttentionLabel {
+    static let review = "Needs User review"
+    static let answer = "Needs User answer"
+    static let permission = "Needs User permission"
+    static let input = "Needs User input"
+}
+
 /// What a conversation's agent is doing now. The server decides it; a screen only picks
 /// words and marks for it.
 enum ConversationActivity: String, Codable, Sendable {

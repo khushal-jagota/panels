@@ -735,6 +735,21 @@ import XCTest
         OfflineProtocol.state.reset(ticket: try Data(contentsOf: url))
     }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
+    // A message or question can open actions before the phone knows the Ticket's stage.
+    func testUnknownTicketShowsActionsUntilTheStageArrives() throws {
+        let ticket = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
+        let unknown = TicketActionState(ticket: nil, manifest: nil, liveTerminal: nil)
+        XCTAssertTrue(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: nil).disabled(.change))
+        XCTAssertTrue(unknown.showsChanges)
+        XCTAssertTrue(unknown.disabled(.change))
+        XCTAssertTrue(unknown.disabled(.maintenance))
+        XCTAssertFalse(unknown.disabled(.copyLink))
+        XCTAssertFalse(TicketActionState(ticket: nil, manifest: nil, liveTerminal: true).showsChanges)
+        XCTAssertEqual(unknown.reason(.offline, server: "Home"), "You’re offline.")
+        XCTAssertFalse(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: false).disabled(.change))
+        XCTAssertFalse(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: true).showsChanges)
+    }
+
     // Risk: a custom workflow can go directly from final approval to Done.
     func testFinalApprovalWithoutConsequencesShowsDone() throws {
         let manifest = TicketWorkerType(workerType: nil, label: "Custom", stages: [
@@ -753,7 +768,7 @@ import XCTest
         let completed = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: payload))
         let presentation = TicketPresentation(ticket: completed, manifest: manifest)
         XCTAssertNil(presentation.currentField)
-        XCTAssertTrue(presentation.terminal)
+        XCTAssertFalse(TicketActionState(ticket: completed, manifest: manifest, liveTerminal: false).showsChanges)
         XCTAssertTrue(presentation.isComplete("wireframe"))
     }
 
@@ -1271,8 +1286,15 @@ import XCTest
         let message = try XCTUnwrap(outbox.work(server, id: id)?.message)
         XCTAssertNil(message.model)
         XCTAssertEqual(message.reasoningEffort, "high")
-        model.choose(ModelChoice(backend: "claude", model: "other", effort: "high"), on: card)
-        XCTAssertEqual(model.selectedModel, "other", "A real choice is still named")
+        // The other model only offers low. The next request must clear high, not pick low.
+        var picks = ModelChoice(backend: "claude", model: "alias", effort: "high")
+        picks.model = "other"
+        picks.dropMissingEffort(in: [card])
+        model.choose(picks, on: card)
+        _ = try await send("Change model", from: model)
+        let body = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
+        XCTAssertEqual(body["model"] as? String, "other", "A real choice is still named")
+        XCTAssertTrue(body["reasoning_effort"] is NSNull)
     }
 
     func testPhotoPreparationRunsOffMainActorAndAcceptedPhotosAreNotPreparedAgain() async throws {

@@ -112,6 +112,16 @@ final class ArtifactLogicTests: XCTestCase {
     }
 
     func testArtifactLinksStayOnlyOnTheServerAndNameAppScreens() {
+        XCTAssertTrue(FileOpening(path: "notes.docx").offersQuickLook)
+        XCTAssertTrue(FileOpening(path: "scan.tiff").offersQuickLook)
+        XCTAssertEqual(FileOpening(path: "motion.gif"), .systemImage)
+        XCTAssertEqual(FileOpening.chat("Diff of main.swift", image: true, video: false), .image)
+        XCTAssertEqual(FileOpening(path: "Read me").savedChatFile(URL(fileURLWithPath: "saved.pdf")), .pdf)
+        XCTAssertEqual(FileOpening(path: "chart.svg"), .html)
+        XCTAssertEqual(FileOpening(path: "plan.html"), .html)
+        XCTAssertEqual(FileOpening(path: "plan.html").inChat, .text)
+        XCTAssertEqual(FileOpening(path: "voice.m4a").inChat, .unsupportedMedia)
+        XCTAssertEqual(FileOpening.chat("clip.webm", image: false, video: true), .unsupportedMedia)
         let document = URL(string: "https://panels.example/files/tickets/t_a/artifacts/notes.md")!
         for (link, leaves) in [("https://panels.example/files/tickets/t_a/artifacts/shot.png", false),
                                ("https://panels.example/#/workspace", false),
@@ -296,10 +306,42 @@ final class ArtifactLogicTests: XCTestCase {
         let replaced = await client.savedArtifactDocument(target)
         XCTAssertEqual(replaced?.text, "# Second", "The new file replaces the copy")
 
+        for name in ["scan.tiff", "scan.tif", "demo.gif", "photo.heic", "intro.pdf", "config.toml"] {
+            XCTAssertTrue(ArtifactCopies.keeps(name), name)
+        }
+        XCTAssertFalse(ArtifactCopies.keepsPageFile("sound.ogg"))
         let video = ArtifactTarget(owner: target.owner, path: "artifacts/clip.mp4", title: "Clip")
         _ = try await client.artifactDocument(video)
         let videoCopy = await client.savedArtifactDocument(video)
         XCTAssertNil(videoCopy, "Video is not kept")
+    }
+
+    func testTextPreviewNeverExportsAPartialFileAsTheOriginal() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ArtifactFileProtocol.self]
+        let client = APIClient(baseURL: URL(string: "https://artifact-test-preview.example")!, session: URLSession(configuration: configuration))
+        let target = ArtifactTarget(owner: .init(kind: .ticket, id: "t_preview"), path: "artifacts/source.yaml", title: "Source")
+        let url = try client.artifactURL(target)
+        let limit = 256 * 1024
+        ArtifactFileProtocol.undeclaredSize = [url.path: limit + 1]
+        defer { ArtifactFileProtocol.undeclaredSize = [:] }
+
+        let preview = try await client.refreshedArtifactDocument(target, shown: nil)
+        XCTAssertEqual(preview?.previewOnly, true)
+        let saved = await client.savedArtifactDocument(target)
+        XCTAssertEqual(saved?.previewOnly, true, "The offline copy must still ask for the whole file on Share")
+        let whole = try await client.artifactDocument(target)
+        XCTAssertEqual(try Data(contentsOf: whole.localURL).count, limit + 1)
+
+        ArtifactFileProtocol.undeclaredSize = [:]
+        let prefix = String(repeating: "a", count: limit - 1)
+        ArtifactFileProtocol.bodies[url.path] = prefix + "😀"
+        defer { ArtifactFileProtocol.bodies[url.path] = nil }
+        for name in ["notes.md", "sheet.csv", "source.yaml"] {
+            let message = try await client.chatFilePreview(url, fileName: name)
+            XCTAssertEqual(message.text, prefix, name)
+            XCTAssertEqual(message.fullDownload, url, name)
+        }
     }
 
     /// The wait for a file, on a clock the test moves. A file on screen is the view's own fact, so

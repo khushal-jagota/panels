@@ -34,7 +34,7 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
-                    card("sidebar-chief", owner: .chief, title: store.chief?.label ?? "The Boss",
+                    card("sidebar-chief", owner: .chief, title: store.chief?.label ?? RoleName.boss,
                          signal: store.chiefSignal, destination: .chief)
                     ForEach(store.managers) { manager in
                         card("sidebar-manager-\(manager.id)", owner: .manager(manager.id), title: manager.title,

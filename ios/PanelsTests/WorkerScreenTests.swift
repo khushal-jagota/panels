@@ -73,9 +73,10 @@ final class WorkerScreenTests: XCTestCase {
         // The iPhone names the group it was sent, and nothing else decides it.
         let named: [(String, WorkerGroup)] = [
             ("awaiting_approval", .approval), ("awaiting_answer", .answer), ("assigned", .yours),
-            ("errored", .errored), ("agent", .agent), ("status_awaiting_approval", .agentApproval),
+            ("errored", .errored), ("status_awaiting_approval", .agentApproval), ("agent", .agent),
             ("empty", .empty), ("blocked", .blocked), ("backlog", .backlogged), ("done", .done)
         ]
+        XCTAssertEqual(WorkerGroup.allCases, named.map { $0.1 })
         for (group, expected) in named {
             XCTAssertEqual(WorkerGroup.classify(try worker(["group": group, "awaiting_approval": true])), expected, group)
         }
@@ -117,7 +118,7 @@ final class WorkerScreenTests: XCTestCase {
         row.agentState = "a_state_from_a_newer_home"
         XCTAssertNil(mark())
         row.agentState = "running_command"
-        row.stage = "done"
+        row.group = "done"
         XCTAssertNil(mark())
     }
 

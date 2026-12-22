@@ -58,7 +58,7 @@ import Observation
     var destinationName: String {
         switch destination {
         case .choose: ""
-        case .chief: "The Boss"
+        case .chief: RoleName.boss
         case .manager(let manager): InlineMarkdown.label(manager.title)
         }
     }

@@ -462,7 +462,7 @@ last, in red, in its own group. The shell owns `RowActions`, which runs the acti
 A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
 as on the web. Failures, the cleanup answer and the Delete question name their row and show one
 after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
-A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
+A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to three lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
@@ -711,8 +711,9 @@ new window. Outside web pages open in Safari. Email, phone and app links open di
 A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
-PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
-supported files use Quick Look. Text wraps and previews at most 256 KB.
+PDF uses continuous PDFKit scrolling. AVKit plays supported media. Quick Look opens other supported documents, animated GIFs and multipage TIFFs. Other files offer Share.
+Ticket HTML and SVG open as pages. Chat shows their source and offers audio for download.
+Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.
 After 30 seconds with no answer the message comes too, while the read goes on, so a late file
@@ -724,7 +725,7 @@ pictures and videos in Markdown, and the full-screen attachment viewer use it. A
 is there once its text is in. The small chat previews, Review message pictures and list
 thumbnails keep their own fixed forms.
 Sharing sends the downloaded file through the system share sheet. Temporary files
-are removed when their preview and share sheet release them. Files too large for the Markdown or original sandboxed HTML preview remain available to Quick Look or sharing. Copy link
+are removed when their preview and share sheet release them. Large Markdown files can open in Quick Look. Large HTML files offer Share. Copy link
 copies the web preview address. Artifact pushes and zooms are silent; Copy link
 uses success feedback and reload errors use error feedback. The shared shell
 retains ownership of global navigation feedback and deployment chrome. The route's

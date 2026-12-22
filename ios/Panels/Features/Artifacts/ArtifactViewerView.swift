@@ -14,6 +14,7 @@ struct ArtifactViewerView: View {
     @State private var document: ArtifactDocument?
     @State private var htmlURL: URL?
     @State private var currentHTMLURL: URL?
+    @State private var playable = false
     @State private var shareURL: URL?
     @State private var shareDocument: ArtifactDocument?
     @State private var isPreparingShare = false
@@ -170,10 +171,7 @@ struct ArtifactViewerView: View {
         case .markdown where document.text != nil:
             ArtifactMarkdownView(source: document.text!, baseURL: document.remoteURL).panelsRefreshable { await load() }
         case .text where document.text != nil:
-            ScrollView {
-                PanelsSelectableText(document.text!, font: .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular), color: UIColor(PanelsTheme.text))
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
-            }.panelsRefreshable { await load() }
+            FileSourceView(text: document.text!).panelsRefreshable { await load() }
         case .image:
             if let image { ArtifactImageView(image: image).id(renderVersion) }
             else { fallback(document) }
@@ -181,10 +179,10 @@ struct ArtifactViewerView: View {
         }
     }
     @ViewBuilder private func fallback(_ document: ArtifactDocument) -> some View {
-        if path.lowercased().hasSuffix(".pdf") { ArtifactPDFView(url: document.localURL).id(renderVersion) }
-        else if ["mp4", "mov", "m4v", "mp3", "m4a", "wav"].contains((path as NSString).pathExtension.lowercased()) {
-            ArtifactMediaView(url: document.localURL).id(renderVersion)
-        } else if QLPreviewController.canPreview(document.localURL as NSURL) { ArtifactSystemPreview(document: document).id(renderVersion) }
+        if target.kind == .pdf { ArtifactPDFView(url: document.localURL).id(renderVersion) }
+        else if playable { ArtifactMediaView(url: document.localURL).id(renderVersion) }
+        else if target.kind.offersQuickLook,
+                QLPreviewController.canPreview(document.localURL as NSURL) { ArtifactSystemPreview(url: document.localURL, owner: document).id(renderVersion) }
         else {
             ContentUnavailableView {
                 Label(document.localURL.lastPathComponent, systemImage: "doc")
@@ -228,7 +226,7 @@ struct ArtifactViewerView: View {
                    let currentTarget = ArtifactTarget.from(currentHTMLURL, baseURL: store.baseURL) {
                     shareDocument = try await store.client.artifactDocument(currentTarget)
                 } else { shareURL = currentHTMLURL }
-            } else if let document { shareDocument = document }
+            } else if let document, !document.previewOnly { shareDocument = document }
             else if pageSource != nil, let saved = await store.client.savedArtifactDocument(target) { shareDocument = saved }
             else { shareDocument = try await store.client.artifactDocument(target) }
             sharePresented = true
@@ -258,7 +256,10 @@ struct ArtifactViewerView: View {
                 let image = target.kind == .image ? await Task.detached(priority: .userInitiated) {
                     UIImage(contentsOfFile: result.localURL.path)
                 }.value : nil
+                let media = target.kind == .audio || target.kind == .video
+                let canPlay = media ? (try? await AVURLAsset(url: result.localURL).load(.isPlayable)) : nil
                 try Task.checkCancellation()
+                playable = canPlay == true
                 self.image = image
                 document = result; webReady = false; renderVersion += 1
             }
@@ -331,6 +332,16 @@ struct ArtifactViewerView: View {
         guard pageSource == nil, let remote = try? store.client.artifactURL(target), page.path == remote.path else { return }
         let client = store.client, target = target
         Task.detached(priority: .utility) { _ = await client.refreshPageCopy(target, files: files) }
+    }
+}
+
+struct FileSourceView: View {
+    let text: String
+    var body: some View {
+        ScrollView {
+            PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular), color: UIColor(PanelsTheme.text))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
+        }
     }
 }
 
