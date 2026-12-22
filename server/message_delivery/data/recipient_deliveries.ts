@@ -164,6 +164,8 @@ function admit_recipient_delivery_in_transaction(
 }
 /**
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
+ * A message that the agent took from the queue stays 'held' until its dispatch starts, and a
+ * cold start comes before that. One still in the queue is in the given IDs.
  * Legacy messages that awaited workspace cleanup stay visible until startup settles them.
  * Read from the journal alone, so no conversation lock is taken.
  */
@@ -174,7 +176,7 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
+      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','held','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
       [conversation_id, conversation_id],
     )
     .flatMap(({ payload }) => {

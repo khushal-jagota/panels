@@ -5,11 +5,10 @@ import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
 import { queryOptions } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
-import { resourceQuery } from "./resourceVersions/query";
-import { USAGE_SCAN_LIMIT_MS } from "./requestLimit/config";
+import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query";
 import type { ConversationStartValues } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
-import { usageSummaryPath, type UsageSummaryInput, type UsageSummary } from "./conversation/recordedUsageWire";
+import { recordedUsagePath, type RecordedUsage, type RecordedUsageRead, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
@@ -107,14 +106,12 @@ export const queries = {
     ...versionedJsonQuery<import("./usage/usageAccounts").UsageAccounts>(["usage-accounts"], "/api/conversation/usage/accounts"),
     retry: false
   }),
-  recordedUsage: (input: UsageSummaryInput, machineId?: string) => ({
-    ...resourceQuery<UsageSummary>(["recorded-usage", input, machineId ?? null], usageSummaryPath(input, machineId), false, USAGE_SCAN_LIMIT_MS),
-    // Transcript scans follow explicit window changes and Refresh, not database commits.
-    meta: { resourceBody: true, followsChangeStream: false },
-    retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false
+  // Recorded usage of one window. Its revision moves as each machine answers. A page opens the
+  // window first: only that and Refresh start transcript scans, never this read.
+  recordedUsage: (input: UsageSummaryInput) => ({
+    ...versionedJsonQuery<RecordedUsage>(["recorded-usage", input], recordedUsagePath(input)),
+    select: (result: ResourceQueryData<RecordedUsage>): RecordedUsageRead => ({ ...result.body, window: input }),
+    retry: false
   }),
   projects: () => versionedJsonQuery<ProjectsResponse>(["projects"], "/api/projects?detail=full"),
   avatars: () => versionedJsonQuery<import("../../../server/managers/contracts").AvatarsResponse>(["avatars"], "/api/avatars"),

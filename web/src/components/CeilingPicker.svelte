@@ -37,7 +37,7 @@
     externalTrigger?: boolean;
     document?: boolean;
     /** `returnFocus` is where focus goes when the panel closes: an element, or null for the page. */
-    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; readonly expanded: boolean; readonly controls: string | undefined };
+    controller?: { openApproval: (anchor?: HTMLElement, returnFocus?: HTMLElement | null) => void; close: () => void; readonly expanded: boolean; readonly controls: string | undefined };
     holderLabel?: ((holder: Principal | null) => string) | null;
     lifecycle?: Lifecycle | null;
     ceiling?: string | null;
@@ -64,6 +64,7 @@
       requestedApproval = true;
       picker.open(returnFocus === undefined ? undefined : { returnFocus });
     },
+    close: () => picker.close(),
     get expanded() { return picker?.expanded ?? false; },
     get controls() { return picker?.controls; }
   };

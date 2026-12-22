@@ -4,7 +4,7 @@ import {
   parse_stage_review_questions,
   with_review_note,
 } from '../tickets/logic/review_questions.ts';
-import { custom_workflow_from_dict } from './store.ts';
+import { custom_workflow_from_dict, workflow_from_json, workflow_to_json } from './store.ts';
 import { workflow_manifest } from './registry.ts';
 import { ticket_schema_document } from '../cli/ticket_schema.ts';
 
@@ -38,6 +38,24 @@ test('the documented workflow round trips, and stale values or a Brief out of pl
     'default_ceiling does not match',
   );
   expect(() => custom_workflow_from_dict({ ...shown, surprise: true })).toThrow(
+    'missing or unknown keys',
+  );
+  // A saved stage keeps its note, structure and design. New input cannot set them.
+  const structured = {
+    ...parsed,
+    stages: parsed.stages.map((s) =>
+      s === stage
+        ? {
+            ...s,
+            review_note: 'Is the total right?',
+            structure: [{ id: 'answer', kind: 'text' }],
+            design: { html: 'a1' },
+          }
+        : s,
+    ),
+  };
+  expect(workflow_from_json(workflow_to_json(structured))).toEqual(structured);
+  expect(() => custom_workflow_from_dict({ ...shown, stages: structured.stages })).toThrow(
     'missing or unknown keys',
   );
 

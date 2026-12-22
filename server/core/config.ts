@@ -48,6 +48,7 @@ export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'PLAN_TRUSTED_INGRESS_PROVIDER',
   'PLAN_TRUSTED_INGRESS_ALLOWED_LOGIN',
   'PLAN_TRUSTED_INGRESS_CANONICAL_ORIGIN',
+  'PLAN_HOME_NAME',
   'PLAN_GROQ_API_KEY',
   'PLAN_APNS_KEY_PATH',
   'PLAN_APNS_KEY_ID',
@@ -82,6 +83,10 @@ export interface Config {
   trusted_ingress_canonical_origin: string | null;
   /** Where the packages of other people are listed. Empty means no list. */
   package_list_url: string;
+  /** Without trusted ingress, one more name of the home, for example through the owner's proxy. */
+  home_name: string | null;
+  /** Only the public demo sets this, in code. It holds fictional work. */
+  answers_to_any_name?: boolean;
   voice_transcription_base_url: string;
   voice_transcription_model: string;
   voice_transcription_api_key: string | null;
@@ -400,6 +405,7 @@ export function loadConfig(
       'PLAN_PACKAGE_LIST_URL',
       test_mode ? '' : 'https://packages.regularstaff.com',
     ),
+    home_name: optional('home_name', 'PLAN_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',
       'PLAN_VOICE_TRANSCRIPTION_BASE_URL',

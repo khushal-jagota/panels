@@ -9,6 +9,7 @@
   import { tick } from "svelte";
   import Button from "../Button.svelte";
   import { floatingPanel } from "../../lib/floatingPanel";
+  import { popoverIn, popoverOut } from "../../lib/motion/popover";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
   import { stageConversation } from "../../lib/stage/frame.svelte";
 
@@ -113,7 +114,7 @@
 </span>
 {/if}
 {#if open}
-  <div {id} class="page-actions-menu" role="menu" aria-label={pointMenu ? "Actions" : label ?? "Page actions"} tabindex="-1" popover="manual"
+  <div {id} class="page-actions-menu popover-panel" role="menu" aria-label={pointMenu ? "Actions" : label ?? "Page actions"} tabindex="-1" popover="manual" in:popoverIn out:popoverOut
     bind:this={menu} onkeydown={key} data-page-actions-menu data-row-menu={pointMenu || undefined}
     {@attach floatingPanel(point ?? anchor, point ? "bottom-start" : "bottom-end", () => (items()[0] ?? menu)?.focus({ preventScroll: true }))}>
     {#each shown as group, index (index)}
@@ -147,7 +148,7 @@
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .item:hover:not(:disabled) { background:var(--state-step); color:var(--tone-strong); outline:0; } }
   .destructive .label { color:var(--accent-error); }
   .item:disabled { color:var(--tone-faint); cursor:default; }
-  .label { flex:none; }
+  .label { flex:none; max-width:100%; }
   .value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--tone-tertiary); font-size:var(--type-small); }
   hr { border:0; border-top:var(--border-hairline) solid var(--border-color); margin:var(--space-1) 10px; }
   form { padding:6px 10px var(--space-2); }

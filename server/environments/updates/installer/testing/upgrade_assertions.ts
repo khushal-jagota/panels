@@ -414,7 +414,7 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
-  ts_20270111_manager_packages(tx) {
+  ts_20270113_manager_packages(tx) {
     // Existing Managers stay, and none of them gets a package. An older step can rename their IDs.
     // A notice that waits keeps its text, its state and the submission that already went out.
     const before = tx.all('SELECT title FROM managers ORDER BY title');
@@ -464,6 +464,35 @@ const assertions: Record<string, UpgradeAssertion> = {
           { id: 'sorrel', title: 'sorrel', stage: 'done', updated_at: 30 },
         ],
         plan: 'SEARCH tickets USING COVERING INDEX idx_tickets_list (manager_id=?)',
+      },
+    };
+  },
+  ts_20270111_structured_proposals(tx) {
+    // Settled text and a waiting proposal stay in the Ticket. No Ticket gets a filed text.
+    const workflow = JSON.stringify({ stages: ['a', 'b', 'done'].map((id) => ({ id })) });
+    const settled = '{"a":"Plant ferns"}';
+    const waiting = '{"field":"b","body":"Water them"}';
+    tx.run(
+      `INSERT INTO tickets(id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,
+        workflow_json,ceiling_holder,pending_proposal)
+      VALUES('parts','Ferns','codex','b','b',?,1,12,?,'{"kind":"chief","id":"chief"}',?)`,
+      [settled, workflow, waiting],
+    );
+    return {
+      read: (sql) => ({
+        ticket: sql.get(
+          "SELECT stage,field_values,pending_proposal,updated_at FROM tickets WHERE id='parts'",
+        ),
+        filed: [
+          'ticket_filed_texts',
+          'ticket_filed_html',
+          'ticket_filed_files',
+          'stage_designs',
+        ].map((table) => sql.all(`SELECT * FROM ${table}`)),
+      }),
+      expected: {
+        ticket: { stage: 'b', field_values: settled, pending_proposal: waiting, updated_at: 12 },
+        filed: [[], [], [], []],
       },
     };
   },

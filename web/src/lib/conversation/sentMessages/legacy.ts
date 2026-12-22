@@ -28,26 +28,26 @@ function readSession(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
 }
 
+/** Throws when the saved file could not be read, so its key is not removed. */
 async function readOldRecords(key: string): Promise<unknown[]> {
   const stored = readSession(OUTGOING_PREFIX + key);
   if (stored === null) return [];
-  try {
-    const value = JSON.parse(stored);
-    if (Array.isArray(value)) return value;
-    if (value?.storage !== "indexed_db" || typeof value.store_key !== "string" || typeof indexedDB === "undefined") return [];
-    const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DATABASE, 1);
-      request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains("messages")) request.result.createObjectStore("messages"); };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const records = await new Promise<unknown>((resolve, reject) => {
-      const request = database.transaction("messages", "readonly").objectStore("messages").get(value.store_key);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    return Array.isArray(records) ? records : [];
-  } catch { return []; }
+  let value;
+  try { value = JSON.parse(stored); } catch { return []; }
+  if (Array.isArray(value)) return value;
+  if (value?.storage !== "indexed_db" || typeof value.store_key !== "string" || typeof indexedDB === "undefined") return [];
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(DATABASE, 1);
+    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains("messages")) request.result.createObjectStore("messages"); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const records = await new Promise<unknown>((resolve, reject) => {
+    const request = database.transaction("messages", "readonly").objectStore("messages").get(value.store_key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return Array.isArray(records) ? records : [];
 }
 
 function oldFate(held: Record<string, unknown>): SentMessageFate {
