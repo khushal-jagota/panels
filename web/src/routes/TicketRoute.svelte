@@ -11,6 +11,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../lib/mutate";
   import { readNow } from "../lib/resourceVersions/refresh";
+  import { FAILED_READ_RETRY_MS } from "../lib/resourceVersions/config";
   import type { TicketState } from "../lib/ticketWorkspace/contracts";
   import type { TicketValue } from "../lib/navigation/contracts";
   import { queries } from "../lib/queryCatalogue";
@@ -19,7 +20,7 @@
   import { rowAheadOfRead, settledFieldEdit, settledPartsEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
-  import { labelize } from "../lib/ui";
+  import { errorCode, labelize } from "../lib/ui";
   import { canSendBack, isCommandStage } from "../lib/lifecycle";
   import ConversationSignalMark from "../components/ConversationSignalMark.svelte";
   import { conversationDock } from "../lib/conversation/layout/dock";
@@ -84,36 +85,41 @@
   let currentView=$derived(navigation.selectors.effective);
   let currentMasthead=$derived(currentView ? navigation.presentationFor(currentView).ticketMastheadsById.get(stableId) : undefined);
   const ticketQuery = queries.workspaceTicket(stableId);
-  const ticket = createQuery(() => ticketQuery);
-  const readTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
-  // Whether the server answered on this visit. Before that, the copy of an earlier visit can be old.
-  const answered = $derived(ticket.isFetchedAfterMount || (ticket.isSuccess && ticket.fetchStatus === "idle"));
+  const openedAt = Date.now();
+  // A failed read is read again by itself, because no change of the Ticket has to follow it.
+  const ticket = createQuery(() => ({ ...ticketQuery,
+    refetchInterval: ({ state }) => state.status === "error" && errorCode(state.error) !== "not_found" ? FAILED_READ_RETRY_MS : false }));
+  const healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
+  // Whether the server sent the Ticket on this visit. Before that, the copy of an earlier visit can
+  // be old. `isFetchedAfterMount` does not say this: a failed read sets it too.
+  const answered = $derived(ticket.dataUpdatedAt > openedAt || (ticket.isSuccess && ticket.fetchStatus === "idle"));
   const sidebarRow = $derived.by(() => {
     const record = currentView ? navigation.presentationFor(currentView).rawTicketsById.get(stableId) : undefined;
     return record && !("integrity_error" in record.value) ? record.value as TicketValue & TicketState : undefined;
   });
   /** The title, line and state come from the sidebar until the server answers, and then from the read. */
-  const fromSidebar = $derived(answered && readTicket ? undefined : sidebarRow);
+  const fromSidebar = $derived(answered && healthyTicket ? undefined : sidebarRow);
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
-  // An earlier copy with another stage or proposal does not show, so no decision goes out on it.
-  let healthyTicket = $derived(readTicket && fromSidebar && (readTicket.stage !== fromSidebar.stage
-    || (readTicket.pending_proposal?.proposal_id ?? null) !== (fromSidebar.proposal_field === null ? null : fromSidebar.proposal_id)) ? undefined : readTicket);
-  let pageState = $derived<TicketState | undefined>(fromSidebar ?? readTicket);
-  let conversationId = $derived((fromSidebar ?? readTicket ?? sidebarRow)?.conversation_id ?? null);
+  // An earlier copy does not show if its stage or proposal is another one, or if the sidebar cannot
+  // say. So no decision goes out on it.
+  const oldCopy = $derived(healthyTicket !== undefined && !answered && (sidebarRow === undefined || healthyTicket.stage !== sidebarRow.stage
+    || (healthyTicket.pending_proposal?.proposal_id ?? null) !== (sidebarRow.proposal_field === null ? null : sidebarRow.proposal_id)));
+  let pageState = $derived<TicketState | undefined>(fromSidebar ?? healthyTicket);
+  let conversationId = $derived((fromSidebar ?? healthyTicket ?? sidebarRow)?.conversation_id ?? null);
   let masthead = $derived.by((): NavigationTicketMasthead | undefined => {
     const conversation_signal = navigationConversationSignal(currentView, conversationId);
-    if (fromSidebar || !readTicket) return currentMasthead && { ...currentMasthead, conversation_signal };
-    return { id: stableId, machine_id: readTicket.machine_id, locale: readTicket.locale, title: readTicket.title,
-      worker_type: readTicket.worker_type, workflow_label: readTicket.workflow?.label,
-      manager: readTicket.manager_id === null ? "The Boss" : readTicket.manager_title ?? "Manager",
-      managerOwner: readTicket.manager_id === null ? { kind: "chief" } : { kind: "manager", id: readTicket.manager_id },
-      conversation_id: conversationId, conversation_signal, worker_setup: readTicket.worker_setup };
+    if (fromSidebar || !healthyTicket) return currentMasthead && { ...currentMasthead, conversation_signal };
+    return { id: stableId, machine_id: healthyTicket.machine_id, locale: healthyTicket.locale, title: healthyTicket.title,
+      worker_type: healthyTicket.worker_type, workflow_label: healthyTicket.workflow?.label,
+      manager: healthyTicket.manager_id === null ? "The Boss" : healthyTicket.manager_title ?? "Manager",
+      managerOwner: healthyTicket.manager_id === null ? { kind: "chief" } : { kind: "manager", id: healthyTicket.manager_id },
+      conversation_id: conversationId, conversation_signal, worker_setup: healthyTicket.worker_setup };
   });
   // The sidebar hears of a change first. The page then reads at once, and does not wait for the
   // next revision check.
   let readFor: string | null = null;
   $effect(() => {
-    const ahead = answered && readTicket && sidebarRow ? rowAheadOfRead(sidebarRow, readTicket) : null;
+    const ahead = answered && healthyTicket && sidebarRow ? rowAheadOfRead(sidebarRow, healthyTicket) : null;
     if (ahead === null || ahead === readFor) return;
     readFor = ahead;
     readNow(ticketQuery.queryKey);
@@ -136,16 +142,19 @@
   let shownConversationId=$derived(selectedPastConversationId ?? conversationId);
   // The Ticket owns its conversations, so its conversation menu offers the earlier ones.
   let historyOwner=$derived({ kind: "ticket" as const, id: stableId });
-  $effect(() => navigation.owner.setDemand("ticket", {
+  const askForRow = () => navigation.owner.setDemand("ticket", {
     selected: historyOwner,
     selected_conversation_id: selectedPastConversationId, windows: []
-  }));
+  });
+  // Asked before the last page goes, so that the sidebar keeps the row that this page starts from.
+  untrack(askForRow);
+  $effect(askForRow);
   // The page draws its line, title and composer at once from what the sidebar holds. The rest
   // waits for what the page reads (lib/pageReads) and comes in one piece: at once when the reads
   // are done before the page draws, as usual after a pointer rests on the link, or with a short
   // fade when they come after it.
-  const body = createPageBody(readPage({ markedTicketId: stableId, openManagerId: null, chiefMarked: false }, navigation), () => Boolean(section));
-  const bodyComesLate = body.comesLate;
+  const body = createPageBody(readPage({ markedTicketId: stableId, openManagerId: null, chiefMarked: false }, navigation), () => Boolean(section) && !oldCopy);
+  const bodyComesLate = $derived(body.comesLate);
   let whole = $derived(body.whole);
   let routeMounted = true;
   onDestroy(() => {
@@ -186,7 +195,7 @@
    */
   let seededConversationStateFromStatus = false;
   $effect(() => {
-    const ownership = fromSidebar ? fromSidebar.stage_ownership : section?.record.value.stage_ownership;
+    const ownership = fromSidebar ? fromSidebar.stage_ownership : oldCopy ? undefined : section?.record.value.stage_ownership;
     if (ownership === undefined || seededConversationStateFromStatus) return;
     seededConversationStateFromStatus = true;
     conversationState = returningConversationState() ?? (requestedConversationId ? "opened" : initialTicketConversationState(ownership));
@@ -206,7 +215,7 @@
   });
   /** The current stage's proposal, when one waits. A link inside it opens its artifact with
    *  the note and decisions under it, in place of the conversation. */
-  let pageProposal = $derived(section && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
+  let pageProposal = $derived(section && !oldCopy && section.detail.pending_proposal?.field === section.record.value.gating_field ? section.detail.pending_proposal : null);
   let pageProposalKey = $derived(pageProposal ? proposalContentIdentity(pageProposal) : null);
   /** A decision that came back when no proposal waits here any more. The page shows it, so it goes when the page does. */
   const returnedHere = $derived(pageProposal ? undefined : $returnedDecisions.find(decision => decision.ticketId === stableId));
@@ -322,7 +331,7 @@
   class="ticket-screen"
   data-screen="ticket"
   data-ticket-id={stableId}
-  data-stage={section?.record.value.stage}
+  data-stage={oldCopy ? undefined : section?.record.value.stage}
   onclick={claimTicketArtifactPress}
 >
   {#if brokenTicket}
@@ -405,7 +414,7 @@
           <WorkerErrorLine ticket={detail} restart={workerRestartAction} />
           {#if headerError}<ErrorLine error={headerError} />{/if}
           </div>
-          {:else if ticket.error && !healthyTicket}<ErrorLine error={ticket.error} />{/if}
+          {:else if ticket.error && !whole}<ErrorLine error={ticket.error} />{/if}
         </header>
 
         {#if body.placeholder}<PageBodyPlaceholder loadingText="Loading ticket..." />{/if}
