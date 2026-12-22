@@ -17,7 +17,7 @@
 ## Naming and restraint
 - **Name things for exactly what they are.** Descriptive beats concise. A name should be self-evident: the ticket's status is `ticket_status`.
 - **Everything earns its existence; understand before you extend.** Add nothing without a clear, stated reason: no speculative field, status, guard, or mechanism. When a plan bolts on something that was not asked for, cut it.
-- **Write a comment only for a fact that the code cannot show**, such as a quirk of a browser or a vendor. Do not defend a choice in a comment, and do not write that the owner chose something unless you can name his words.
+- **Write a comment only for a fact that the code cannot show**: an order, a race, a limit, an outside quirk, or a fault that a simple edit brings back. One short sentence is enough. Do not defend a choice in a comment, and do not write that the owner chose something unless you can name his words.
 
 ## Database changes
 - A schema change is a new step in `server/core/database/schema_steps/`. The installer runs the steps, not the server start.
