@@ -177,6 +177,7 @@ function invoke<Row>(
 /** Compiled statements per connection. Most SQL text is fixed, so compiling once saves
  * the work on every later call. The bound keeps generated SQL (IN lists) from growing it. */
 const STATEMENT_CACHE_LIMIT = 1000;
+const statementLimits = new WeakMap<BetterSqlite3.Database, number>();
 const statementCaches = new WeakMap<BetterSqlite3.Database, Map<string, BetterSqlite3.Statement>>();
 function compiled(connection: BetterSqlite3.Database, sql: string): BetterSqlite3.Statement {
   let cache = statementCaches.get(connection);
@@ -187,7 +188,8 @@ function compiled(connection: BetterSqlite3.Database, sql: string): BetterSqlite
   } else {
     assertScopedStatement(sql);
     statement = connection.prepare(sql);
-    if (cache.size >= STATEMENT_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+    if (cache.size >= (statementLimits.get(connection) ?? STATEMENT_CACHE_LIMIT))
+      cache.delete(cache.keys().next().value!);
   }
   cache.set(sql, statement);
   return statement;
@@ -308,11 +310,13 @@ function scope<T, Sql extends ReadSql = TransactionSql>(
   }
 }
 
+interface ReadAccessOptions {
+  busyTimeoutMs?: number;
+  /** How many compiled statements the connection keeps. */
+  statementLimit?: number;
+}
 /** A worker thread can open this capability without a writable connection. */
-export function createReadAccess(
-  path: string,
-  options: { busyTimeoutMs?: number } = {},
-): ReadAccess {
+export function createReadAccess(path: string, options: ReadAccessOptions = {}): ReadAccess {
   return createConfiguredReadAccess(path, options);
 }
 
@@ -333,7 +337,7 @@ function closeCapability(close: () => void): DatabaseCloseHandle & { readonly cl
 
 function createConfiguredReadAccess(
   path: string,
-  options: { busyTimeoutMs?: number },
+  options: ReadAccessOptions,
   durable?: { foreignKeys: boolean; safeIntegers?: boolean },
   adopt?: (cleanup: DatabaseCloseHandle) => void,
 ): ReadAccess {
@@ -343,6 +347,7 @@ function createConfiguredReadAccess(
     fileMustExist: true,
     timeout: busyTimeout(options.busyTimeoutMs ?? BUSY_TIMEOUT_MS),
   });
+  if (options.statementLimit !== undefined) statementLimits.set(connection, options.statementLimit);
   let reading = false;
   const cleanup = closeCapability(() => {
     if (reading) throw new TypeError('cannot close an active database scope');

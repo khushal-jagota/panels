@@ -1,5 +1,17 @@
-/** A release is immutable. Each upgrade gets its own npm prefix in the machine account. */
-import { prune_releases } from './releases.ts';
+/**
+ * Copies of agents in the machine account: a first install, and an upgrade of a tool whose own
+ * files must stay as they are. Each copy gets its own folder, and a link names the current one.
+ */
+import { validate_cli_version } from '../backends/cli_compatibility.ts';
+import type { AccountInstall, ScriptAccountInstall } from '../../drivers/core/account_install.ts';
+import type { BuiltInDriverFacts } from '../../drivers/built_in_manifests.ts';
+import {
+  AccountInstallStopped,
+  SCRIPT_LIMIT_BYTES,
+  download_file,
+  install_archive,
+} from './checked_download.ts';
+import { begin_run, prune_releases, remove_dead_runs } from './releases.ts';
 import { join, basename } from 'node:path';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile, readFile } from 'node:fs/promises';
 import { local_action, type BackendUpdateAdvisory } from './contracts.ts';
@@ -16,50 +28,146 @@ export function original_installation(path: string, real: string) {
   // A sealed release moves with each Panels upgrade. Other installations are path-specific.
   return path.includes('/agent_backends/node_modules/') ? 'bundled' : JSON.stringify([path, real]);
 }
+/** The origin of a copy that replaces nothing: the machine had no such agent. */
+export const FIRST_INSTALL = 'first install';
 export function managed_root(local: string, name: string) {
   return join(local, 'share/panels/backends', name);
 }
-export function managed_advisory(pkg: string): BackendUpdateAdvisory {
+export function managed_advisory(source: AccountInstall): BackendUpdateAdvisory {
   return {
-    [local_action]: { pkg },
-    install_method: 'npm_global',
-    update_command: ['npm', 'install', '--global', '--prefix', '<new release>', pkg + '@latest'],
+    [local_action]: { source },
+    install_method: source.kind === 'npm' ? 'npm_global' : 'native',
+    update_command:
+      source.kind === 'npm'
+        ? ['npm', 'install', '--global', '--prefix', '<new release>', source.package + '@latest']
+        : ['Install the current version from', new URL(source_address(source)).host],
     latest_version: null,
     update_available: false,
     detail: 'Update a separate copy in this machine’s account.',
   };
 }
 
-export async function install_bundled(
+function source_address(source: Exclude<AccountInstall, { kind: 'npm' }>): string {
+  return source.kind === 'archive' ? source.archive.replace(/\{.*/, '') : source.address;
+}
+const SCRIPT_RUN =
+  '/bin/bash "$0" "$@" >"$0.log" 2>&1 </dev/null; echo $? >"$0.code"; kill -KILL 0';
+/** Runs the vendor's script from a whole file, with the new folder as its home. */
+async function run_script(
   environment: BackendProbeEnvironment,
-  name: string,
-  pkg: string,
-  previous: Pick<BackendSnapshot, 'executable_path' | 'version'>,
+  source: ScriptAccountInstall,
+  prefix: string,
   options: ProbeCommandOptions,
 ): Promise<CommandOutcome> {
-  const root = managed_root(environment.user_local_npm_prefix(), name);
-  const path = previous.executable_path;
-  if (!path) throw new Error('The previous installation disappeared.');
-  const managed = path.startsWith(root + '/');
-  const origin = managed
-    ? await readFile(join(path, '../../source'), 'utf8')
-    : original_installation(path, environment.real_path(path));
-  await mkdir(root, { recursive: true, mode: 0o700 });
-  const prefix = await mkdtemp(join(root, 'release-'));
-  const link = join(root, '.' + basename(prefix));
-  let published = false;
-  try {
+  const script = join(prefix, 'installer.sh');
+  await download_file(source.address, script, 'sha256', SCRIPT_LIMIT_BYTES, options.signal);
+  // The script's own curl keeps to HTTPS too.
+  await writeFile(join(prefix, '.curlrc'), 'proto = "=https"\nproto-redir = "=https"\n');
+  // The output goes to a file, and the shell ends its whole group after the script. So a process
+  // that the script leaves cannot hold the install open, and does not stay.
+  const outcome = await environment.run(
+    ['/bin/sh', '-c', SCRIPT_RUN, script, ...(source.arguments ?? [])],
+    {
+      timeout_seconds: options.timeout_seconds,
+      signal: options.signal,
+      environment_overrides: {
+        ...source.environment,
+        HOME: prefix,
+        // No shell of the person's, so no script looks for its settings file.
+        SHELL: '/bin/sh',
+        PATH: [join(prefix, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
+      },
+    },
+  );
+  const read = (name: string) => readFile(`${script}.${name}`, 'utf8').catch(() => '');
+  const code = Number.parseInt(await read('code'), 10);
+  return Number.isNaN(code)
+    ? outcome
+    : { exit_code: code, standard_output: await read('log'), standard_error: '' };
+}
+const done: CommandOutcome = { exit_code: 0, standard_output: '', standard_error: '' };
+/** Fills the new folder, and leaves the command at `bin/<name>`. */
+async function fill(
+  environment: BackendProbeEnvironment,
+  name: string,
+  source: AccountInstall,
+  prefix: string,
+  options: ProbeCommandOptions,
+): Promise<CommandOutcome> {
+  for (const command of source.needs ?? [])
+    if (environment.executable_path(command) === null)
+      throw new AccountInstallStopped(`Install ${command} on this machine, then try again.`);
+  if (source.kind === 'npm') {
+    const cache = join(prefix, '.npm-cache');
+    // An older npm of the machine runs the scripts of every dependency. Only the engine's own npm
+    // keeps to the one package that is named.
+    const npm = (await environment.npm_command?.({
+      private: source.runs_own_script === true,
+      signal: options.signal,
+    })) ?? [environment.executable_path('npm') ?? 'npm'];
     const result = await environment.run(
       [
-        environment.executable_path('npm') ?? 'npm',
+        ...npm,
         'install',
         '--global',
         '--prefix',
         prefix,
-        pkg + '@latest',
+        '--cache',
+        cache,
+        // The person's settings can turn every script off. That must not stop the one named here.
+        ...(source.runs_own_script
+          ? ['--ignore-scripts=false', `--allow-scripts=${source.package}`]
+          : ['--ignore-scripts']),
+        '--no-audit',
+        '--no-fund',
+        source.package + '@latest',
       ],
       options,
     );
+    await rm(cache, { recursive: true, force: true });
+    return result;
+  }
+  let result = done;
+  if (source.kind === 'archive') await install_archive(source, prefix, options.signal);
+  else result = await run_script(environment, source, prefix, options);
+  if (result.exit_code !== 0) return result;
+  await mkdir(join(prefix, 'bin'), { recursive: true });
+  await symlink(join('..', source.program), join(prefix, 'bin', name));
+  return result;
+}
+
+export async function install_bundled(
+  environment: BackendProbeEnvironment,
+  name: string,
+  source: AccountInstall,
+  /** Null: the machine has no such agent. */
+  previous: Pick<BackendSnapshot, 'executable_path' | 'version'> | null,
+  { signal: asked_to_stop, ...limits }: ProbeCommandOptions,
+  driver?: Pick<BuiltInDriverFacts, 'driver_kind' | 'manifest'>,
+): Promise<CommandOutcome> {
+  const root = managed_root(environment.user_local_npm_prefix(), name);
+  const path = previous?.executable_path ?? null;
+  if (previous !== null && !path) throw new Error('The previous installation disappeared.');
+  const managed = path !== null && path.startsWith(root + '/');
+  const origin = managed
+    ? await readFile(join(path, '../../source'), 'utf8')
+    : path === null
+      ? FIRST_INSTALL
+      : original_installation(path, environment.real_path(path));
+  // One limit for the whole run, its downloads included.
+  const time_is_up = AbortSignal.timeout(limits.timeout_seconds * 1000);
+  const options: ProbeCommandOptions = {
+    ...limits,
+    signal: asked_to_stop ? AbortSignal.any([asked_to_stop, time_is_up]) : time_is_up,
+  };
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  await remove_dead_runs(root);
+  const prefix = await mkdtemp(join(root, 'release-'));
+  const end_run = await begin_run(prefix);
+  const link = join(root, '.' + basename(prefix));
+  let published = false;
+  try {
+    const result = await fill(environment, name, source, prefix, options);
     if (result.exit_code !== 0) return result;
     const verified = await environment.run([join(prefix, 'bin', name), '--version'], {
       ...options,
@@ -67,22 +175,47 @@ export async function install_bundled(
     });
     const version = parse_version(verified.standard_output + verified.standard_error);
     if (verified.exit_code !== 0 || !version)
-      return {
-        exit_code: -1,
-        standard_output: '',
-        standard_error: 'The new installation did not report its version.',
-      };
-    if (managed && previous.version === version) return result;
+      throw new AccountInstallStopped('The new copy does not start on this machine.');
+    if (driver !== undefined) {
+      validate_cli_version(
+        driver.driver_kind,
+        join(prefix, 'bin', name),
+        verified.standard_output,
+        verified.exit_code,
+      );
+      const check = driver.manifest.program_check;
+      if (check !== undefined) {
+        const answer = await environment.run([join(prefix, 'bin', name), ...check.arguments], {
+          ...options,
+          timeout_seconds: VERSION_PROBE_TIMEOUT_SECONDS,
+        });
+        if (answer.exit_code !== 0 || !check.pattern.test(answer.standard_output))
+          throw new AccountInstallStopped('The new copy is another program with the same name.');
+      }
+    }
+    if (managed && previous?.version === version) return result;
     await writeFile(join(prefix, 'source'), origin);
     options.signal?.throwIfAborted();
     await symlink(basename(prefix), link);
     await rename(link, join(root, 'current'));
     published = true;
     return result;
+  } catch (error) {
+    if (time_is_up.aborted && !asked_to_stop?.aborted)
+      throw new AccountInstallStopped(
+        `It did not finish in ${Math.round(limits.timeout_seconds / 60)} minutes. Check the connection of this machine, then try again.`,
+        { cause: error },
+      );
+    throw error;
   } finally {
+    await end_run().catch(() => {});
     if (!published) {
       await rm(link, { force: true });
-      await rm(prefix, { recursive: true, force: true });
+      // An installer can leave a process that still writes here. The reason of the failure matters
+      // more than its files, so the cleanup never replaces it.
+      await rm(prefix, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() =>
+        console.warn('Could not remove an unfinished agent install.'),
+      );
     }
     if (published || managed)
       await prune_releases(root).catch(() =>
