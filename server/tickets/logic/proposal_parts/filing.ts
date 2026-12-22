@@ -160,8 +160,13 @@ export function read_filing(
   structure: ProposalStructure,
   sent_text: string,
   o: {
-    /** The text that came back with Send back. */
+    /** The text that Panels has: after Send back, or before an edit. */
     last: string | null;
+    /**
+     * An edit replaces the whole text. Only the HTML parts, which the editor does not show, stay
+     * as they are.
+     */
+    edit?: boolean;
     /** The path that a named file has in the filed text. */
     own_path: (reference: string) => string;
     /** Receives the HTML that stood in the text, before any file is looked for. */
@@ -176,6 +181,7 @@ export function read_filing(
     };
   const { blocks, html } = move_html_out(structure, sent.blocks);
   o.take_html(html);
+  const of_html = (id: string) => structure.find((part) => part.id === id)?.kind === 'html';
   const own = map_blocks(structure, blocks, (part, body) =>
     part.kind === 'images'
       ? body.replace(/\]\(<?(.+?)>?\)\s*$/gm, (_, path: string) => `](${o.own_path(path)})`)
@@ -186,10 +192,17 @@ export function read_filing(
           : body,
   );
   const last = o.last === null ? null : split_parts(structure, o.last).blocks;
-  const merged = merge_parts(last ?? new Map(), own);
+  const stays = new Map([...(last ?? [])].filter(([id]) => !o.edit || of_html(id)));
+  const merged = merge_parts(stays, own);
   const { values, problems } = read_parts(structure, merged, o.find);
   const all = [...sent.problems, ...problems];
-  if (all.length) return { refusal: refusal_text(all, last !== null) };
+  if (o.edit)
+    for (const id of own.keys())
+      if (of_html(id)) all.push([id, 'holds HTML. It stays as it is. Remove it from this text.']);
+  if (all.length)
+    return {
+      refusal: refusal_text(all, o.edit ? 'edit' : last !== null ? 'send_back' : 'first_filing'),
+    };
   const ids = structure.map((part) => part.id);
   return {
     refusal: null,
@@ -218,16 +231,35 @@ export function filed_part_text(
   return inner === undefined ? body : (split_item(part, body).blocks.get(inner)?.[0] ?? null);
 }
 
-function refusal_text(problems: readonly PartProblem[], after_send_back: boolean): string {
-  const count = new Set(problems.map(([where]) => where)).size;
+/** One line for each problem, under what it is about. */
+export function problem_lines(problems: readonly PartProblem[]): string {
   const width = Math.max(...problems.map(([where]) => where.length));
+  return problems.map(([where, what]) => `  ${where.padEnd(width)}  ${what}`).join('\n');
+}
+const LAST_LINES = {
+  first_filing: 'The rest is fine. Fix these and file the whole text again.',
+  send_back: 'The rest is fine. Fix these and send the same parts again.',
+  edit: 'The rest is fine.',
+};
+function refusal_text(problems: readonly PartProblem[], filing: keyof typeof LAST_LINES): string {
+  const count = new Set(problems.map(([where]) => where)).size;
   return [
-    `Not filed. ${count} part${count === 1 ? ' needs' : 's need'} a change:`,
-    ...problems.map(([where, what]) => `  ${where.padEnd(width)}  ${what}`),
-    after_send_back
-      ? 'The rest is fine. Fix these and send the same parts again.'
-      : 'The rest is fine. Fix these and file the whole text again.',
+    `Not ${filing === 'edit' ? 'saved' : 'filed'}. ${count} part${count === 1 ? ' needs' : 's need'} a change:`,
+    problem_lines(problems),
+    LAST_LINES[filing],
   ].join('\n');
+}
+
+/**
+ * What a person edits: the filed text without its HTML parts. HTML inside an item keeps the one
+ * line that names it, so it stays with its item when somebody moves or removes one.
+ */
+export function editable_text(structure: ProposalStructure, filed_text: string): string {
+  const { blocks } = split_parts(structure, filed_text);
+  return join_parts(
+    structure.filter((part) => part.kind !== 'html'),
+    blocks,
+  );
 }
 
 /** What the agent reads before it writes. */

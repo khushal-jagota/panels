@@ -1,9 +1,10 @@
 import { admitCommand } from '../core/authority/intake.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
-import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
 import { ticket_creation_options, write_create_ticket } from '../tickets/routes.ts';
 import { resolve_ticket_creation_context } from '../tickets/data/index.ts';
 import type { Json } from '../tickets/views.ts';
+import { keep_stage_designs } from '../worker_types/stage_designs.ts';
 import type { SavedTicket } from './contracts.ts';
 
 /** Patch the original creation input. Review choices and workflows each replace a whole plan. */
@@ -58,7 +59,7 @@ export function reuses_saved_model(input: Json, prior?: SavedTicket | null) {
 }
 
 export function save_ticket(
-  sql: ReadSql,
+  sql: TransactionSql,
   actor: Principal,
   changes: Json,
   now: number,
@@ -67,6 +68,7 @@ export function save_ticket(
   const input = ticket_input(changes, prior);
   admitCommand(sql, actor, 'POST', '/api/tickets', {}, input);
   const options = ticket_creation_options(sql, input, actor, now);
+  if (options.workflow) options.workflow = keep_stage_designs(sql, options.workflow);
   options.saved_model = reuses_saved_model(input, prior);
   if (!('worker_type' in changes) && !options.workflow)
     options.saved_preset = prior?.preset ?? prior?.workflow;

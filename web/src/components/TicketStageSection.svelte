@@ -7,6 +7,7 @@
   import { timingProgress } from "../lib/motion/timings";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
+  import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import { proposalContentIdentity } from "../lib/review/proposalState";
   import TicketMark from "./TicketMark.svelte";
   import PageIcon from "./pageKit/PageIcon.svelte";
@@ -22,7 +23,7 @@
 
   let {
     name, value, ticketId, draft, ticketStage, approval, lifecycle = null, stageState = "upcoming",
-    live, reviewer, proposalCard, work, onSaveValue
+    live, reviewer, proposalCard, work, onSaveValue, onSaveParts
   }: {
     name: string;
     value?: string;
@@ -37,6 +38,8 @@
     proposalCard?: ComponentProps<typeof WorkerProposalCard>;
     work?: Snippet;
     onSaveValue?: (raw: string, replaced: string) => Promise<unknown>;
+    /** The same for a result with parts, whose text has a line for each part. */
+    onSaveParts?: (raw: string, replaced: string) => Promise<unknown>;
   } = $props();
 
   const proposal = $derived(proposalCard?.proposal);
@@ -92,7 +95,7 @@
         {#if proposal}
           <div class="proposal-prose" data-artifact-origin="proposal" out:keepProse>
             {#key proposalKey}
-              <MarkdownBlock text={proposal.body} />
+              {#if proposal.card}<ProposalCard card={proposal.card} />{:else}<MarkdownBlock text={proposal.body} />{/if}
             {/key}
           </div>
         {/if}
@@ -104,9 +107,8 @@
           <div class="work">{@render work()}</div>
         {:else if open || visited}
           <div class="detail" class:page-meta={!passed}>
-            {#if passed && approvalLabel}<div class="page-meta">{approvalLabel}</div>{/if}
             <TicketFieldBody {ticketId} {name} {value} {draft} emptyText="Not written yet."
-              editable={passed} onSave={onSaveValue} />
+              approvalLabel={passed ? approvalLabel : null} editable={passed} onSave={onSaveValue} onSaveParts={onSaveParts} />
           </div>
         {/if}
       </div>
@@ -122,7 +124,7 @@
   .step-heading { display:flex; gap:var(--rail-bubble-gap); }
   /* Include the last child's margin in the height that the fold measures. */
   .step-body { display:flow-root; position:relative; }
-  .proposal-prose { padding:var(--section-pad) calc(var(--page-card-pad) + var(--border-hairline)) 0 var(--list-inset); }
+  .proposal-prose { --card-bleed:calc(var(--page-card-pad) + var(--border-hairline)); padding:var(--section-pad) calc(var(--page-card-pad) + var(--border-hairline)) 0 var(--list-inset); }
   /* Svelte makes the outgoing prose inert. Keep it above the new work without
      including it in the height that the fold measures. */
   .proposal-prose:global([inert]) { position:absolute; inset:0 0 auto; }
@@ -130,7 +132,6 @@
   .step-body:has(> .detail) .proposal-prose:global([inert]) { display:none; }
   .step { flex:1; min-width:0; }
   .blocked { width:var(--space-2); height:var(--space-2); border-radius:var(--radius-pill); background:var(--accent-error); }
-  .detail .page-meta { margin-bottom:var(--space-2); }
   .current .page-name { font-weight:var(--cv-weight-label); color:var(--cv-narration-ink); }
   .step .page-meta { flex-shrink:0; max-width:50%; text-align:right; }
   .work:not(:empty), .detail { padding:var(--section-pad) var(--list-pad) var(--section-pad) var(--list-inset); }

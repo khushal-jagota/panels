@@ -1,0 +1,168 @@
+<script lang="ts">
+  /** HTML of an agent or an author, live on the card and sealed from Panels.
+   *  lib/proposalCard/frame.ts says what it can send. */
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
+  import { appearance } from "../../lib/appearance.svelte";
+  import { panelsOrigin } from "../../lib/appPreview";
+  import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
+  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, readFrameMessage } from "../../lib/proposalCard/frame";
+  import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
+  import Button from "../Button.svelte";
+  import ErrorLine from "../ErrorLine.svelte";
+
+  let { id, title, read, links, part = false, instead }: {
+    /** Names this HTML. The same HTML always has the same name. */
+    id: string;
+    title: string;
+    read: () => Promise<string>;
+    links: ReadonlySet<string>;
+    /** HTML in a part has a limit to its height. A design is the whole card. */
+    part?: boolean;
+    /** Shown in place of HTML that cannot run. */
+    instead?: Snippet;
+  } = $props();
+
+  /** A part is cut at this height. One that is only a little taller stays whole. */
+  const PART_HEIGHT = 640;
+  /** Time for the browser to keep the mark before the HTML can stop the page. */
+  const MARK_MS = 50;
+  const ANSWER_MS = 8000;
+
+  let page = $state.raw<string | null>(null);
+  let failure = $state<unknown>(null);
+  let stopped = $state(false);
+  let height = $state<number | null>(null);
+  let whole = $state(false);
+  let full = $state(false);
+  let box = $state<HTMLDivElement>();
+  let frame = $state<HTMLIFrameElement>();
+  let closeButton = $state<HTMLButtonElement>();
+  let link = $state<HTMLAnchorElement>();
+  let opener: HTMLElement | null = null;
+  const cut = $derived(part && !whole && height !== null && height > PART_HEIGHT * 1.25);
+
+  let gone = false;
+  let answered = false;
+  let endRun = () => {};
+  function stop(): void {
+    endRun();
+    endRun = () => {};
+    closeFull();
+    page = null;
+    height = null;
+    answered = false;
+  }
+  async function run(): Promise<void> {
+    stopped = false;
+    failure = null;
+    try {
+      const html = await read();
+      if (gone) return;
+      endRun = markRunning(id);
+      await new Promise((resolve) => setTimeout(resolve, MARK_MS));
+      if (gone) return;
+      page = frameDocument(html, frameThemeCss(appearance.theme));
+      // In Chrome, an endless loop stops only the frame. Without this it would run on.
+      const wait = setTimeout(() => { if (!answered) { stop(); stopped = true; } }, ANSWER_MS);
+      const end = endRun;
+      endRun = () => { clearTimeout(wait); end(); };
+    } catch (error) {
+      failure = error;
+    }
+  }
+  untrack(() => void stoppedThePage(id).then((didStop) => {
+    if (gone) return;
+    if (didStop) stopped = true;
+    else void run();
+  }));
+  onDestroy(() => { gone = true; endRun(); });
+
+  const say = (message: object) => frame?.contentWindow?.postMessage(message, "*");
+  $effect(() => {
+    const css = frameThemeCss(appearance.theme);
+    untrack(() => say({ panels: "theme", css }));
+  });
+
+  function hear(event: MessageEvent): void {
+    if (!frame || event.source !== frame.contentWindow) return;
+    const message = readFrameMessage(event.data);
+    if (!message) return;
+    if (message.kind === "ready") {
+      answered = true;
+      void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });
+    } else if (message.kind === "height") height = message.height;
+    else if (message.kind === "close") closeFull();
+    // Only a press of a person makes the page active, so a script cannot open a link.
+    else if (navigator.userActivation?.isActive !== false) follow(message.href);
+  }
+  function follow(href: string): void {
+    const target = frameLink(href, { origins: [location.origin, panelsOrigin()], links });
+    if (!target || !link) return;
+    // The page opens it like a link in its own text.
+    link.href = target.href;
+    if (target.kind === "outside") link.target = "_blank";
+    else link.removeAttribute("target");
+    closeFull();
+    link.click();
+  }
+
+  let stopEscape = () => {};
+  export async function openFull(): Promise<void> {
+    if (!box || page === null) return;
+    opener = document.activeElement as HTMLElement | null;
+    // The top layer, so that no card around it can cut it. The frame does not move in the page.
+    box.setAttribute("popover", "manual");
+    box.showPopover();
+    full = true;
+    stopEscape = registerEscapeCloser(() => { closeFull(); return true; });
+    await tick();
+    closeButton?.focus();
+  }
+  function closeFull(): void {
+    if (!full) return;
+    full = false;
+    stopEscape();
+    box?.hidePopover();
+    box?.removeAttribute("popover");
+    opener?.focus();
+  }
+  onDestroy(() => stopEscape());
+  /** The buttons of the card must not act while the HTML covers it. */
+  function onKeydown(event: KeyboardEvent): void {
+    if (!full || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeFull();
+  }
+</script>
+
+<svelte:window onmessage={hear} />
+
+{#if stopped || failure}
+  <div class="sp-stopped" data-frame-stopped>
+  {#if stopped}
+    <p class="sp-note"><span>{part ? "This HTML" : "The design"} did not answer.</span>
+      <Button variant="ghost" onclick={() => void run()}>Run it</Button></p>
+  {:else}<ErrorLine error={failure} />{/if}
+  </div>
+  {@render instead?.()}
+{:else}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions -->
+  <div class="sp-html" bind:this={box} data-part={part || undefined} data-more={cut && !full ? "" : undefined} onkeydown={onKeydown}
+    role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? title : undefined}>
+    {#if full}
+      <div class="sp-bar"><span>{title}</span>
+        <button bind:this={closeButton} type="button" class="sp-close" aria-label="Close" title="Close" onclick={closeFull}>
+          <svg class="sp-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+        </button>
+      </div>
+    {/if}
+    {#if page !== null}
+      <iframe bind:this={frame} class="sp-frame" {title} sandbox={FRAME_SEAL} srcdoc={page} style:color-scheme={appearance.theme}
+        style:height={height === null ? undefined : `${cut ? PART_HEIGHT : Math.min(height, FRAME_HEIGHT_LIMIT)}px`}></iframe>
+    {:else}<div class="sp-frame"></div>{/if}
+    {#if cut && !full}<button type="button" class="sp-more" onclick={() => { whole = true; }}>Show all</button>{/if}
+    <!-- svelte-ignore a11y_consider_explicit_label, a11y_missing_attribute -->
+    <a bind:this={link} hidden rel="noopener noreferrer"></a>
+  </div>
+{/if}

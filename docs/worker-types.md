@@ -44,7 +44,7 @@ Removing a type stops new Tickets of it. Existing Tickets keep running on their 
 
 Each stage can have instructions for the Worker and review questions for a Manager or The Boss. The same editor and rules apply to both. The Worker’s guide and specialist skill include only the instructions. A creator can add questions after the preset’s questions for one Ticket. Its skill and launch defaults stay intact.
 
-A saved stage can also hold the structure of its proposal and the design of its card. The Worker reads the structure with its workflow guide and at the start of the stage. New input cannot set either of them yet.
+A saved stage can also hold the structure of its proposal and the design of its card. The Worker reads the structure with its workflow guide and at the start of the stage. A custom workflow for one Ticket can set both, and Regular Staff keeps the HTML of a design while a Ticket or a schedule uses it. A saved Worker type cannot take them yet.
 
 The New worker type is how new types are made. Changes to an existing type go to the Chief. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 

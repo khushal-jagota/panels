@@ -40,7 +40,7 @@ test('the documented workflow round trips and stale derived values fail', () => 
   expect(() => custom_workflow_from_dict({ ...shown, surprise: true })).toThrow(
     'missing or unknown keys',
   );
-  // A saved stage keeps its note, structure and design. New input cannot set them.
+  // A saved stage keeps its note, structure and design. New input cannot set the note.
   const structured = {
     ...parsed,
     stages: parsed.stages.map((s) =>
@@ -48,8 +48,11 @@ test('the documented workflow round trips and stale derived values fail', () => 
         ? {
             ...s,
             review_note: 'Is the total right?',
-            structure: [{ id: 'answer', kind: 'text' }],
-            design: { html: 'a1' },
+            structure: [
+              { id: 'answer', kind: 'text', label: 'Answer', guidance: 'One line.' },
+              { id: 'screens', kind: 'images', label: 'Screens', guidance: 'In order.' },
+            ],
+            design: { html: '<h1>{{answer}}</h1><part name="screens"></part>' },
           }
         : s,
     ),
@@ -58,6 +61,39 @@ test('the documented workflow round trips and stale derived values fail', () => 
   expect(() => custom_workflow_from_dict({ ...shown, stages: structured.stages })).toThrow(
     'missing or unknown keys',
   );
+  const authored = (change: object) => ({
+    ...shown,
+    stages: structured.stages.map(({ review_note: _, ...s }) =>
+      s.id === stage.id ? { ...s, ...change } : s,
+    ),
+  });
+  expect(custom_workflow_from_dict(authored({})).stages[1]).toMatchObject(authored({}).stages[1]!);
+  // Risk: an author fixes one mistake at a time, or a card has a hole that only its reader sees.
+  const refusals = (change: object) => {
+    try {
+      custom_workflow_from_dict(authored(change));
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return '';
+  };
+  const wrong_parts = refusals({
+    structure: [
+      { id: 'a b', kind: 'text', label: 'A', guidance: '' },
+      { id: 'rent', kind: 'money', label: 'Rent', guidance: 'Per month.', limit: 2 },
+    ],
+  });
+  for (const problem of ['needs an id of letters', 'needs a guidance', 'structure.rent'])
+    expect(wrong_parts).toContain(problem);
+  const wrong_design = refusals({
+    design: { html: '<img src="https://a.example/a.png">{{#screens}}{{file}}{{idea}}' },
+  });
+  for (const problem of ['needs https://a.example/a.png', '{{idea}} is not a name', 'not closed'])
+    expect(wrong_design).toContain(problem);
+  expect(refusals({ design: { layout: ['answer', { part: 'screen' }] } })).toContain(
+    '"screen" is not a part. Use one of: answer, screens.',
+  );
+  expect(refusals({ design: { html: '@card.html' } })).toContain('beside your JSON file');
 });
 
 // A valid stage order alone cannot detect an omitted or misplaced Brief field.

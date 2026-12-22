@@ -19,6 +19,7 @@
   import StageReviewer from "./StageReviewer.svelte";
   import CeilingPicker from "./CeilingPicker.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
+  import ProposalCard from "./proposalCard/ProposalCard.svelte";
   import ErrorLine from "./ErrorLine.svelte";
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import { pendingUploadsAsPieces, restoredPendingUploads, openAttachmentDraft, clearAttachmentDraft } from "../lib/conversation/attachmentUploads/uploads";
@@ -249,9 +250,12 @@
 
 {#snippet content()}
   {#if !composerOnly && !step}
+  {#if proposal.card}<div class="proposal-parts"><ProposalCard card={proposal.card} /></div>
+  {:else}
   <div class="proposal-prose">
     <MarkdownBlock text={proposal.body} />
   </div>
+  {/if}
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
   <div class="revision" bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
@@ -312,6 +316,7 @@
      is body text, all in the primary tone. It fills the card's inner width, edge to edge with the note and
      the decisions below it (owner's choice), rather than stopping at the prose measure. */
   .proposal-prose { margin-top:var(--space-2); color:var(--tone-primary); }
+  .proposal-parts { --card-bleed:var(--page-card-pad); margin-top:var(--space-2); }
   .proposal-prose :global(.markdown) { font-family:var(--font-ui); font-size:var(--type-body); font-weight:var(--weight-body); line-height:var(--leading-body); color:var(--tone-primary); }
   .worker-proposal:not(.in-step) .proposal-prose :global(.markdown > p:first-child), .worker-proposal:not(.in-step) .proposal-prose :global(.markdown:first-child > :first-child:is(p)) { margin-bottom:var(--space-3); font-size:var(--type-page-section); font-weight:var(--weight-page-lead); line-height:22px; color:var(--tone-strong); }
   .actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-5); }

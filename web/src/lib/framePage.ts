@@ -31,10 +31,12 @@ function waitsForStyles(frame: HTMLIFrameElement): boolean {
     .some((link) => !link.sheet && !link.disabled && (!link.media || frame.contentWindow!.matchMedia(link.media).matches));
 }
 
-/** Whether an address of this window's own server sends the reader to another site. */
-async function leadsOutside(address: string, signal: AbortSignal): Promise<boolean> {
+/** Whether an address of this window's own server gives a page that this window cannot read: one
+ *  of another site, or the sealed page of an agent's HTML. */
+async function givesClosedPage(address: string, signal: AbortSignal): Promise<boolean> {
   const answer = await fetch(address, { method: "HEAD", redirect: "manual", signal });
-  return answer.type === "opaqueredirect";
+  return answer.type === "opaqueredirect" ||
+    (answer.ok && Boolean(answer.headers.get("content-security-policy")?.startsWith("sandbox")));
 }
 
 /** Report the first page of a new frame once. Later pages in the same frame are the page's own
@@ -72,10 +74,10 @@ export function watchFramePage(frame: HTMLIFrameElement, report: (page: FramePag
     if (readable) return;
     const address = new URL(frame.src, window.location.href);
     if (came || address.origin !== window.location.origin) return settle({ state: "ready" });
-    // Closed to this window, so it is the browser's own error page, or a page of another site
-    // that the address led to. Only the server knows which.
-    const decide = (outside: boolean) => { if (!asking.signal.aborted) settle({ state: outside ? "ready" : "failed" }); };
-    void leadsOutside(address.href, asking.signal).then(decide, () => decide(false));
+    // Closed to this window, so it is the browser's own error page, a sealed page, or a page of
+    // another site that the address led to. Only the server knows which.
+    const decide = (closed: boolean) => { if (!asking.signal.aborted) settle({ state: closed ? "ready" : "failed" }); };
+    void givesClosedPage(address.href, asking.signal).then(decide, () => decide(false));
   }
   frame.addEventListener("load", loaded);
   look();

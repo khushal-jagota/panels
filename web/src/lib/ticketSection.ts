@@ -35,6 +35,10 @@ export function ticketSection(detail:TicketDetail | undefined,configuration:Work
 export function settledFieldEdit(field:string,body:string,replaced:string):{field_values:Record<string,string>;replaced_field_values:Record<string,string>} {
   return {field_values:{[field]:body},replaced_field_values:{[field]:replaced}};
 }
+/** The same for a result with parts. The server checks the text as it checks a proposal. */
+export function settledPartsEdit(field:string,text:string,replaced:string):{filed_texts:Record<string,string>;replaced_filed_texts:Record<string,string>} {
+  return {filed_texts:{[field]:text},replaced_filed_texts:{[field]:replaced}};
+}
 
 /** What the server decided about this Ticket. The page always asks the live view for its
  *  Ticket. Until that view arrives, the page shows the Ticket as resting. */

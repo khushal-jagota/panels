@@ -13,7 +13,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationConversationSignal, type NavigationTicketMasthead } from "../lib/navigation/presentation";
-  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
+  import { settledFieldEdit, settledPartsEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
@@ -252,9 +252,8 @@
     }
   }
 
-  function saveValue(field: string, body: string, replaced: string): Promise<unknown> {
-    return mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, {
-      method: "PATCH", body: settledFieldEdit(field, body, replaced)});
+  function saveSettled(body: ReturnType<typeof settledFieldEdit> | ReturnType<typeof settledPartsEdit>): Promise<unknown> {
+    return mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, { method: "PATCH", body });
   }
 
   // The composer names the worker from the sidebar's record, so it reads the same before and
@@ -406,7 +405,8 @@
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
                 {reviewer} live={current && sectionFacts ? {...sectionFacts, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:detail.is_backlogged, blocked:detail.blocked, conversation_id:detail.conversation_id, machine_id:detail.machine_id, locale:detail.locale} : undefined}
-                onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
+                onSaveValue={(raw, replaced) => saveSettled(settledFieldEdit(name, raw, replaced))}
+                onSaveParts={(raw, replaced) => saveSettled(settledPartsEdit(name, raw, replaced))} />
             {/each}
           </div>
           <div class="page-list worker-bands">

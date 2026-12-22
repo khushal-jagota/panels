@@ -11,6 +11,8 @@ import type {
 } from './contracts.ts';
 import { validate_definition, workflow_manifest } from './registry.ts';
 import { review_questions, require_review_stage } from '../tickets/logic/review_questions.ts';
+import { problem_lines } from '../tickets/logic/proposal_parts/filing.ts';
+import { read_stage_settings } from '../tickets/logic/proposal_parts/settings.ts';
 import { validate_workflow } from '../tickets/logic/rules/workflow.ts';
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -72,9 +74,29 @@ function stage(raw: unknown): StageDefinition {
     ...(questions.length ? { review_questions: questions } : {}),
   };
 }
+/** A new stage of a custom workflow. An author can give it a structure and a design. */
+function new_stage(raw: unknown): StageDefinition {
+  if (!record(raw)) return stage(raw);
+  const { structure, design, ...rest } = raw;
+  const parsed = stage(rest);
+  if (structure === undefined && design === undefined) return parsed;
+  const { settings, problems } = read_stage_settings({ structure, design });
+  if (parsed.gating_field === null)
+    return fail(`"${parsed.label}" has no proposal, so it cannot have a structure.`);
+  if (problems.length)
+    return fail(
+      `The stage "${parsed.label}" is not right yet:\n${problem_lines(problems)}\nNothing was saved.`,
+      { stage: parsed.id },
+    );
+  return {
+    ...parsed,
+    ...(settings.structure && { structure: settings.structure }),
+    ...(settings.design && { design: settings.design }),
+  };
+}
 /**
- * What only a saved stage can hold: the note of a review, and the structure and design of its
- * proposal. New input cannot set them.
+ * A saved stage. New input cannot set the note of a review. The structure and the design passed
+ * their check when they were saved.
  */
 function saved_stage(raw: unknown): StageDefinition {
   if (!record(raw)) return stage(raw);
@@ -276,7 +298,7 @@ function workflow_from_dict(
   const result = {
     label: text(p.label, 'workflow label'),
     guidance: p.guidance,
-    stages: p.stages.map((s) => (saved ? saved_stage(s) : stage(s))),
+    stages: p.stages.map((s) => (saved ? saved_stage(s) : new_stage(s))),
     fields: p.fields.map(field),
     specialist_skill,
   };
