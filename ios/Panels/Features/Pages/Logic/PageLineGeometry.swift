@@ -55,8 +55,9 @@ enum PageLineGeometry {
             return a + (b - a) * (x - points[left].0) / max(0.000001, points[right].0 - points[left].0)
         }
     }
-    static func scale(low: Double, high: Double) -> (Double, Double, [Double]) {
-        let lo = min(0, low), hi = max(high, min(0, low) + 1)
+    /// The top is the highest value. `whole` keeps it at least 1, for charts whose readings are all whole numbers.
+    static func scale(low: Double, high: Double, whole: Bool) -> (Double, Double, [Double]) {
+        let lo = min(0, low), hi = whole || high <= lo ? max(high, lo + 1) : high
         let magnitude = pow(10, floor(log10((hi - lo) / 4)))
         for factor in [1.0, 2, 2.5, 5, 10] {
             let step = factor * magnitude, bottom = floor(lo / step) * step, top = ceil(hi / step) * step

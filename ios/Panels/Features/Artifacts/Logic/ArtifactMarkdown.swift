@@ -132,14 +132,20 @@ struct ArtifactChart: Equatable, Sendable {
     }
     let block: PageJSON
     let series: [Series]
-    /// One entry per label, in the order labels first appear across the series.
+    /// One entry per label, in the order of the first series. A label that only a later series has goes
+    /// before the next label that both have, or at the end. Full dates go in date order.
     let data: [PageChartDatum]
 
     var isLine: Bool { block.kind == "line" }
     var stacked: Bool { block["stacked"].bool == true }
     var title: String { block["title"].string ?? "Reading" }
-    /// A reading, with the spec's prefix, suffix or unit and its fixed decimals.
-    func reading(_ value: Double?) -> String { value == nil ? "No reading" : PageChartPresentation.format(block, value) }
+    /// A reading, with the spec's prefix, suffix or unit. It has the spec's decimals, or else those the message wrote.
+    func reading(_ value: Double?) -> String {
+        guard let value else { return "No reading" }
+        guard block["format"]["decimals"].number == nil else { return PageChartPresentation.format(block, value) }
+        // With fraction digits allowed, the formatter rounds the last digit of the largest whole numbers.
+        return block["format"]["prefix"].text + PageChartPresentation.number(value, decimals: value == value.rounded() ? 0 : 20, trim: true) + PageChartPresentation.suffix(block)
+    }
     /// An axis label: abbreviated, and showing the unit only with a prefix or a percent sign.
     func tick(_ value: Double) -> String { PageChartPresentation.axisTick(block, value) }
 
