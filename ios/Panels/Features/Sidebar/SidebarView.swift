@@ -325,7 +325,6 @@ private struct SidebarUsageCard: View {
     private var busy: Bool { refreshing || resource.value?.refresh.running == true }
 
     var body: some View {
-        let now = Date.now
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Usage")
@@ -343,29 +342,31 @@ private struct SidebarUsageCard: View {
             .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
             .padding(.leading, PanelsTheme.Web.Rail.textInset).frame(height: 36)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let refreshError { note(refreshError) }
-                    if let accounts = resource.value {
-                        ForEach(Array(accounts.accounts.enumerated()), id: \.element.id) { index, account in
-                            // The desktop's hairline between accounts runs the card's inner width.
-                            if index > 0 {
-                                Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale)
-                                    .padding(.horizontal, -PanelsTheme.Web.Rail.textInset).padding(.vertical, PanelsTheme.Space.sm)
+                TimelineView(.periodic(from: .now, by: 30)) { clock in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let refreshError { note(refreshError) }
+                        if let accounts = resource.value {
+                            ForEach(Array(accounts.accounts.enumerated()), id: \.element.id) { index, account in
+                                // The desktop's hairline between accounts runs the card's inner width.
+                                if index > 0 {
+                                    Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale)
+                                        .padding(.horizontal, -PanelsTheme.Web.Rail.textInset).padding(.vertical, PanelsTheme.Space.sm)
+                                }
+                                // The driver's colour, as the desktop's card takes it; a source no driver
+                                // names takes the desktop's neutral grey.
+                                SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
+                                                    color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
+                                                    now: clock.date)
                             }
-                            // The driver's colour, as the desktop's card takes it; a source no driver
-                            // names takes the desktop's neutral grey.
-                            SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                                color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
-                                                now: now)
+                            if accounts.accounts.isEmpty { note("No account reports limits yet.") }
+                        } else if resource.error != nil {
+                            note("Could not read limits.")
+                        } else {
+                            note("Reading limits…")
                         }
-                        if accounts.accounts.isEmpty { note("No account reports limits yet.") }
-                    } else if resource.error != nil {
-                        note("Could not read limits.")
-                    } else {
-                        note("Reading limits…")
                     }
+                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.sm)
                 }
-                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.sm)
             }
             .frame(maxHeight: contentLimit).fixedSize(horizontal: false, vertical: true)
             .scrollBounceBehavior(.basedOnSize)
