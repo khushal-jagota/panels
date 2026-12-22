@@ -35,3 +35,13 @@ export interface FilePart {
 export interface MissingTicketFile {
   ticket: { title: string; done_at: number | null } | null;
 }
+/** What the counting thread gets: an owner's folder, and whether it is a Ticket's. */
+export interface DocumentCountRequest {
+  root: string;
+  ticket: boolean;
+}
+/** A truncated count is a lower bound. */
+export interface DocumentCount {
+  files: number;
+  truncated?: true;
+}

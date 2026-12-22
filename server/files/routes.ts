@@ -9,6 +9,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
+import { RequestWorker } from '../core/request_worker.ts';
 import { sendFile } from '../core/http/static.ts';
 import { file_response_etag } from '../core/http/gzip.ts';
 import {
@@ -18,7 +19,7 @@ import {
   QueryIntegerError,
 } from '../list_reads/http.ts';
 import { body_str } from '../tickets/routes.ts';
-import type { OwnerKind } from './contracts.ts';
+import type { DocumentCount, DocumentCountRequest, OwnerKind } from './contracts.ts';
 import {
   resolveFile,
   resolveChiefFile,
@@ -28,7 +29,7 @@ import {
   filesRoot,
 } from './logic/paths.ts';
 import { ownerRoot, writeText, deleteFile } from './managed_files.ts';
-import { count_documents, list_folder, listed_targets } from './catalog/folder.ts';
+import { list_folder, listed_targets } from './catalog/folder.ts';
 import { linked, link_targets } from './catalog/read.ts';
 import { PAGE_SIZE, PAGE_MAX_BYTES } from './catalog/config.ts';
 import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
@@ -129,6 +130,10 @@ async function file_part(file: string, start: string): Promise<FilePart> {
 const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  const counter = new RequestWorker<DocumentCountRequest, DocumentCount>(
+    new URL('./catalog/count_worker.ts', import.meta.url),
+  );
+  app.addHook('onClose', () => counter.stop());
   for (const family of ['tickets', 'managers', 'sprint-items'] as const) {
     const kind: OwnerKind = family === 'tickets' ? 'ticket' : 'manager';
     const parameter = kind === 'ticket' ? 'ticket_id' : 'manager_id';
@@ -268,7 +273,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       prefix = `/files/${kind === 'manager' ? 'managers' : kind + 's'}/${owner}/`;
     // A summary skips the unbounded root listing. Paging uses directory entries.
     const documents =
-      query.count === 'files' && !directory ? await count_documents(root, kind === 'ticket') : null;
+      query.count === 'files' && !directory
+        ? await counter.ask({ root, ticket: kind === 'ticket' })
+        : null;
     const listing = documents ? null : await list_folder(root, prefix, directory);
     const rows = listing?.rows ?? [];
     // Only the Ticket root merges linked files, and it hides those that a folder already lists.
