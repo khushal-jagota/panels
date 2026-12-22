@@ -97,32 +97,40 @@ struct TicketProposal: Codable, Sendable, Hashable {
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
 
-/// One cache per home. A failed refresh leaves the last successful result in place.
-@MainActor @Observable final class ModelCatalogs {
-    enum Key: Hashable {
-        case machine(String), owner(ConversationOwner)
+/// Each machine's model list is one shared resource, whose key names the machine.
+enum ModelResources {
+    /// The same ID in every home: `HOME_MACHINE_ID` in server/execution_identity.ts.
+    static let homeMachineID = "75a49e78-97de-4e28-8dc5-79646761c46f"
+    private static let path = "/api/conversation/backends"
 
-        init(_ owner: ConversationOwner, machineID: String?) {
-            self = machineID.map(Self.machine) ?? .owner(owner)
+    static func catalog(_ owner: ConversationOwner, machineID: String?) -> ResourceRegistration<TicketBackendCatalog> {
+        var key = path
+        if let machineID {
+            if machineID != homeMachineID { key += "?machine_id=" + encoded(machineID) }
+        } else if case .ticket(let id) = owner {
+            key += "?ticket_id=" + encoded(id)
         }
+        return ResourceRegistration(key: key, read: read)
     }
 
-    private var values: [Key: TicketBackendCatalog] = [:]
-    @ObservationIgnored private var reads: [Key: Task<TicketBackendCatalog, Error>] = [:]
+    /// `encodeURIComponent`, because the server compares the whole key.
+    private static func encoded(_ id: String) -> String {
+        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+        return id.addingPercentEncoding(withAllowedCharacters: plain) ?? id
+    }
 
-    subscript(key: Key) -> TicketBackendCatalog? { values[key] }
-
-    @discardableResult
-    func load(_ key: Key, refresh: Bool = false,
-              read: @escaping @MainActor () async throws -> TicketBackendCatalog) async throws -> TicketBackendCatalog {
-        if !refresh, let cached = values[key] { return cached }
-        if let pending = reads[key] { return try await pending.value }
-        let pending = Task { try await read() }
-        reads[key] = pending
-        defer { reads[key] = nil }
-        let catalog = try await pending.value
-        values[key] = catalog
-        return catalog
+    /// The backend route also finds models that the home has not saved yet; `/api/resource-body`
+    /// gives saved facts only.
+    @Sendable private static func read(_ api: APIClient, key: String) async throws -> ResourceRead {
+        let items = URLComponents(string: key)?.queryItems ?? []
+        let ticketID = items.first { $0.name == "ticket_id" }?.value
+        let data = try await api.modelCatalogData(ticketID: ticketID, query: (ticketID == nil ? items : []) + [.init(name: "versioned", value: "true")])
+        let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        // An older home answers with the list alone.
+        if answer?["backends"] != nil { return ResourceRead(data: data) }
+        guard answer?["key"] as? String == key, let body = answer?["body"],
+              let epoch = answer?["epoch"] as? String, let revision = answer?["revision"] as? String else { throw URLError(.badServerResponse) }
+        return ResourceRead(data: try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), epoch: epoch, revision: revision)
     }
 }
 
@@ -161,6 +169,31 @@ struct TicketBackendCatalog: Decodable, Sendable {
         }
     }
 }
+/// What a model sheet says in place of its choices. After a failed read the error stands alone.
+enum ModelListNote: Equatable {
+    case loading, unavailable
+
+    static func of(loaded: Bool, failed: Bool, selected: TicketBackend?) -> Self? {
+        guard selected == nil, !failed else { return nil }
+        return loaded ? .unavailable : .loading
+    }
+}
+
+/// The picks in an open model sheet. They stay in the sheet until its own button writes them.
+struct ModelChoice: Equatable, Sendable {
+    var backend = ""
+    var model = ""
+    var effort = ""
+
+    mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
+        guard key != backend else { return }
+        let card = cards.first { $0.id == key }
+        backend = key
+        model = card?.choice(card?.defaultModelId)?.id ?? ""
+        effort = card?.defaultReasoningEffort ?? ""
+    }
+}
+
 struct TicketBackend: Decodable, Identifiable, Sendable {
     struct Model: Decodable, Identifiable, Sendable {
         let modelId: String
@@ -195,8 +228,12 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
         return choices.first { $0.id == value } ?? choices.first { $0.resolvedModelId == value }
     }
 
+    /// The picked row is what already runs. With no saved model, that is the backend's default,
+    /// and it stays unnamed.
+    func keeps(_ saved: String?, picked: String) -> Bool { choice(saved ?? defaultModelId)?.id == picked }
+
     func label(in drivers: DriverCatalog?) -> String {
-        if drivers?.driver(id)?.machineNamed == true, let name = choices.first?.name { return name }
+        if drivers?.driver(id)?.machineNamed == true, let name = availableModels.first?.name { return name }
         return DriverCatalog.label(id, in: drivers)
     }
 }

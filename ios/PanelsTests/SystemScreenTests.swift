@@ -54,6 +54,8 @@ final class SystemScreenTests: XCTestCase {
         let json = currentBackendsJSON.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#)
         let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8))
         XCTAssertTrue(catalog.pickerChoices().isEmpty)
+        let named = DriverCatalog(drivers: [DriverPresentation(machineNamed: true, driverKind: "reasoning", label: "Agent")])
+        XCTAssertEqual(catalog.backends.last?.label(in: named), "Family 4.7", "The machine's name survives a disabled model")
         XCTAssertEqual(ModelName.display("alias", in: catalog.backends.last), "Family 4.7")
         XCTAssertEqual(ModelName.display("plain-model", in: catalog.backends.first), "Plain")
         XCTAssertEqual(ModelName.display("claude-opus-5-6", in: nil), "Claude Opus 5.6")
@@ -61,28 +63,14 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(ModelName.format("test-model", label: "test-model"), "Test Model")
     }
 
-    @MainActor func testFailedRefreshKeepsSharedMachineCatalog() async throws {
-        let cache = ModelCatalogs()
-        let first = ModelCatalogs.Key(.ticket("first"), machineID: "mac")
-        let second = ModelCatalogs.Key(.ticket("second"), machineID: "mac")
-        let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(currentBackendsJSON.utf8))
-        try await cache.load(first) { catalog }
-        try await cache.load(second) { XCTFail("The same machine needs one read"); return catalog }
-        do {
-            try await cache.load(second, refresh: true) { throw URLError(.notConnectedToInternet) }
-            XCTFail("The refresh must report its error")
-        } catch let error as URLError { XCTAssertEqual(error.code, .notConnectedToInternet) }
-        XCTAssertEqual(cache[first]?.backends.first?.id, "plain")
-        XCTAssertNil(cache[.owner(.ticket("first"))])
-    }
-
     // New boundary: model catalogues must follow the Ticket, never the phone or VPS.
-    func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
+    @MainActor func testTicketCatalogueAndUsageUseCurrentServerContracts() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MachineContractStub.self]
         let client = APIClient(baseURL: URL(string: "https://machine.invalid")!, session: URLSession(configuration: config))
-        let remote = try await client.conversationBackends(owner: .ticket("t_mac"))
-        let local = try await client.conversationBackends(owner: .chief)
+        let resources = ResourceOwner(api: client)
+        let remote = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: nil))
+        let local = try await resources.read(ModelResources.catalog(.chief, machineID: nil))
         XCTAssertEqual(remote.backends.first?.defaultModelId, "mac-model")
         XCTAssertEqual(local.backends.first?.defaultModelId, "vps-model")
         // Risk: the new card fields break decoding, a backend with no effort shows one, or

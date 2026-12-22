@@ -166,6 +166,62 @@ import XCTest
         XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/machines" }.count }, 1)
     }
 
+    // Risk: a sheet that opens during another screen's read finds no list, clears the saved
+    // reasoning level, or a Ticket's list is kept under a machine that it left.
+    func testReadersOfOneMachineShareOneFilledModelList() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture() }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        defer { store.resources.stop() }
+        let seen = await withTaskGroup(of: Bool.self) { group in
+            for index in 0..<8 {
+                group.addTask { @MainActor in
+                    let list = store.modelCatalog(.ticket("t_\(index)"), machineID: "mac")
+                    list.acquire(); defer { list.release() }
+                    await list.refresh()
+                    return list.value != nil
+                }
+            }
+            return await group.reduce(into: [Bool]()) { $0.append($1) }
+        }
+        XCTAssertEqual(seen, Array(repeating: true, count: 8), "Each reader finds the list when its own wait ends")
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths.filter { $0 == "/api/conversation/backends" }.count }, 1)
+        let list = store.modelCatalog(machineID: "mac")
+        XCTAssertEqual(list.key, "/api/conversation/backends?machine_id=mac")
+        XCTAssertEqual(list.entry.revision, "1", "The list and its revision come from one answer")
+        XCTAssertFalse(list.isStale)
+        let home = store.modelCatalog(machineID: nil).key
+        XCTAssertEqual(home, "/api/conversation/backends")
+        XCTAssertEqual(store.modelCatalog(.ticket("t_1"), machineID: "75a49e78-97de-4e28-8dc5-79646761c46f").key, home, "Settings and a chat at home use one list")
+        XCTAssertEqual(store.modelCatalog(.ticket("t 1"), machineID: nil).key, home + "?ticket_id=t%201")
+    }
+
+    // Risk: a name or a sheet that failed offline stays empty until it opens again, a failed
+    // read says that the backend is missing, or a new home shows the last home's models.
+    func testModelListReadsAgainAfterReconnectAndForANewHome() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.pullStreams = true; $0.backendsFailure = .notConnectedToInternet }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let run = Task { await store.run() }
+        defer { run.cancel() }
+        try await until { store.connection == "Following changes" }
+        let list = store.modelCatalog(machineID: "studio")
+        list.acquire(); defer { list.release() }
+        await list.refresh()
+        XCTAssertNil(list.value)
+        XCTAssertNotNil(list.failure)
+        XCTAssertNil(ModelListNote.of(loaded: true, failed: list.failure != nil, selected: nil), "Only the error is shown")
+        XCTAssertEqual(ModelListNote.of(loaded: true, failed: false, selected: nil), .unavailable)
+        RefreshProtocol.state.withLock { $0.backendsFailure = nil }
+        try XCTUnwrap(RefreshProtocol.state.withLock { $0.socket }).close()
+        try await until(within: .seconds(5)) { list.value?.backends.first?.choices.first?.name == "refresh.invalid" }
+        XCTAssertNil(list.failure)
+
+        store.configure(baseURL: URL(string: "https://other.refresh.invalid")!)
+        let next = store.modelCatalog(machineID: "studio")
+        XCTAssertNil(next.value, "The last home's models are gone")
+        next.acquire(); defer { next.release() }
+        try await until(within: .seconds(5)) { next.value?.backends.first?.choices.first?.name == "other.refresh.invalid" }
+    }
+
     func testHealthFailureDoesNotCoverSuccessfulOrdinaryReads() async throws {
         RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.healthFailure = .cannotFindHost }
         let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
@@ -479,6 +535,7 @@ private struct RefreshFixture {
     var supportsVersions = true
     var failure: URLError.Code?
     var healthFailure: URLError.Code?
+    var backendsFailure: URLError.Code?
     var sections: [String] = []
     var holdCancellationStreams = false
     /// Every events stream sends one snapshot and stays open; streams after the first
@@ -613,6 +670,16 @@ private struct RefreshFixture {
         let body: Any
         switch key {
         case "/api/workers/chief-of-staff/settings": body = ["future_field": "preserved", "employee_id": "chief", "label": "Chief " + revision, "recap": "", "skill": ["name": "chief", "description": "", "markdown_body": ""], "launch_defaults": ["employee_backend": "codex"]] as [String: Any]
+        case "/api/conversation/backends":
+            if let backendsFailure { throw URLError(backendsFailure) }
+            let card: [String: Any] = ["backend_key": "claude", "installed": true, "reasoning_effort_options": [], "default_model_id": "m",
+                                       "available_models": [["model_id": "m", "display_name": url.host!, "enabled": true]]]
+            let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            let machine = parts.queryItems?.first { $0.name == "machine_id" }?.value
+            guard parts.queryItems?.contains(.init(name: "versioned", value: "true")) == true else {
+                body = ["backends": [card]]; break
+            }
+            body = ["epoch": epoch, "key": url.path + (machine.map { "?machine_id=" + $0 } ?? ""), "revision": revision, "body": ["backends": [card]]] as [String: Any]
         case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName]]]
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]
@@ -635,7 +702,7 @@ private final class RefreshProtocol: URLProtocol, @unchecked Sendable {
         config.httpAdditionalHeaders = ["X-Refresh-Fixture": state.withLock { $0.token }]
         return URLSession(configuration: config)
     }
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "refresh.invalid" }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix("refresh.invalid") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     private let stopped = OSAllocatedUnfairLock(initialState: false)
     override func startLoading() {

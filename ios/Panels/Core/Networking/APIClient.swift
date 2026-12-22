@@ -175,18 +175,20 @@ extension APIClient {
 }
 
 extension APIClient {
-    func conversationBackends(owner: ConversationOwner) async throws -> TicketBackendCatalog {
-        guard case .ticket(let id) = owner else { return try await get("/api/conversation/backends") }
+    /// A machine's model list. A Ticket whose machine is unknown is named in the body instead.
+    func modelCatalogData(ticketID: String?, query: [URLQueryItem]) async throws -> Data {
+        let path = "/api/conversation/backends"
+        guard let ticketID else { return try await responseData(path, query: query).0 }
         struct Body: Encodable { let ticketId: String }
-        var request = try self.request(try url("/api/conversation/backends"))
+        var request = try self.request(try url(path, query: query))
         request.httpMethod = "POST"
         request.timeoutInterval = 25
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let encoder = JSONEncoder(); encoder.keyEncodingStrategy = .convertToSnakeCase
-        request.httpBody = try encoder.encode(Body(ticketId: id))
+        request.httpBody = try encoder.encode(Body(ticketId: ticketID))
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
-        return try Self.decoder().decode(TicketBackendCatalog.self, from: data)
+        return data
     }
 }
 

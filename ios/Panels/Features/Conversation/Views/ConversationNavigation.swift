@@ -1126,35 +1126,44 @@ struct ConversationModelSheet: View {
     let owner: ConversationOwner
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    private var key: ModelCatalogs.Key { .init(owner, machineID: model.presentedMachineId) }
-    private var backends: [TicketBackend] { store.modelCatalogs[key]?.pickerChoices() ?? [] }
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(owner, machineID: model.presentedMachineId) }
+    private var backends: [TicketBackend] { catalog.value?.pickerChoices() ?? [] }
     @State private var loaded = false
-    @State private var backend = ""
-    @State private var selection = ""
-    @State private var effort = ""
-    @State private var error: String?
-    private var selected: TicketBackend? { backends.first { $0.id == backend } }
-    private var choice: TicketBackend.Model? { selected?.choice(selection) }
+    @State private var seeded = false
+    @State private var picks = ModelChoice()
+    @State private var openingReadFailed = false
+    /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
+    private var error: String? { loaded && (openingReadFailed || catalog.value == nil) ? catalog.failure?.message : nil }
+    private var selected: TicketBackend? { backends.first { $0.id == picks.backend } }
+    private var choice: TicketBackend.Model? { selected?.choice(picks.model) }
     private var efforts: [String] { choice?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
     private var locked: Bool { model.conversationID != nil }
 
-    private func selectBackend(_ key: String) {
-        backend = key
-        selection = selected?.choice(selected?.defaultModelId)?.id ?? ""
-        effort = selected?.defaultReasoningEffort ?? ""
+    /// Fills in the current model once per list. A later update of the list leaves the picks alone.
+    private func seed() {
+        guard loaded, !seeded, catalog.value != nil else { return }
+        seeded = true
+        let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
+        if locked { picks.backend = model.backendKey ?? "" }
+        else { picks.backend = backends.first { $0.id == current }?.id ?? backends.first?.id ?? "" }
+        let sameBackend = picks.backend == model.backendKey
+        let requested = sameBackend ? model.selectedModel : nil
+        picks.model = selected?.choice(requested ?? selected?.defaultModelId)?.id ?? ""
+        let currentEffort = sameBackend ? model.reasoningEffort : nil
+        picks.effort = currentEffort ?? (locked ? nil : selected?.defaultReasoningEffort) ?? ""
     }
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    if selected == nil && error == nil {
-                        if !loaded { RingSpinner("Loading models…") }
-                        else if backend.isEmpty { Text("No backends available on this machine.") }
-                        else { Text("\(store.backendLabel(backend)) is unavailable on this machine.") }
+                    switch ModelListNote.of(loaded: loaded && catalog.value != nil, failed: error != nil, selected: selected) {
+                    case .loading: RingSpinner("Loading models…")
+                    case .unavailable: Text(picks.backend.isEmpty ? "No backends available on this machine." : "\(store.backendLabel(picks.backend)) is unavailable on this machine.")
+                    case nil: EmptyView()
                     }
                     if loaded && !backends.isEmpty {
-                        Picker("Backend", selection: Binding(get: { backend }, set: { selectBackend($0); Haptics.play(.selection) })) {
-                            if selected == nil { Text("Choose a backend").tag(backend) }
+                        Picker("Backend", selection: Binding(get: { picks.backend }, set: { picks.selectBackend($0, in: backends); Haptics.play(.selection) })) {
+                            if selected == nil { Text("Choose a backend").tag(picks.backend) }
                             ForEach(backends) { entry in
                                 let name = entry.label(in: store.drivers)
                                 if backends.count <= 3 {
@@ -1173,42 +1182,34 @@ struct ConversationModelSheet: View {
                     } else { Text("Backend") }
                 }
                 Section("Model") {
-                    Picker("Model", selection: Binding(get: { selection }, set: { selection = $0; Haptics.play(.selection) })) {
+                    Picker("Model", selection: Binding(get: { picks.model }, set: { picks.model = $0; Haptics.play(.selection) })) {
                         ForEach(selected?.choices ?? []) { item in Text(item.name).tag(item.id) }
                     }.pickerStyle(.inline).labelsHidden()
                 }
                 if !efforts.isEmpty {
-                    Section("Reasoning") { Picker("Reasoning", selection: Binding(get: { effort }, set: { effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
+                    Section("Reasoning") { Picker("Reasoning", selection: Binding(get: { picks.effort }, set: { picks.effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
                 }
                 if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
                 Button {
-                    // Keep the running ID if the server lists that same model under another ID.
-                    if backend != model.backendKey || selected?.choice(model.selectedModel)?.id != selection {
-                        model.selectedModel = selection
-                    }
-                    model.backendKey = backend
-                    model.reasoningEffort = effort.isEmpty ? nil : effort
+                    guard let selected else { return }
+                    model.choose(picks, on: selected)
                     Haptics.play(.success); dismiss()
-                } label: { Text("Use \(choice?.name ?? "model")\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
-                    .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(choice == nil || (locked && backend != model.backendKey))
+                } label: { Text("Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44) }
+                    .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(choice == nil || (locked && picks.backend != model.backendKey))
             }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .task(id: key) {
-                    error = nil
-                    do { try await store.loadCatalog(key, owner: owner, refresh: true) }
-                    catch { self.error = error.localizedDescription }
+                .resourceDemand(catalog)
+                .task(id: catalog.entry.server + catalog.key) {
+                    loaded = false; seeded = false
+                    let catalog = catalog
+                    await catalog.refresh()
                     guard !Task.isCancelled else { return }
+                    openingReadFailed = catalog.failure != nil
                     loaded = true
-                    let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
-                    if locked { backend = model.backendKey ?? "" }
-                    else { backend = backends.first { $0.id == current }?.id ?? backends.first?.id ?? "" }
-                    let sameBackend = backend == model.backendKey
-                    let requested = sameBackend ? model.selectedModel : nil
-                    selection = selected?.choice(requested ?? selected?.defaultModelId)?.id ?? ""
-                    let currentEffort = sameBackend ? model.reasoningEffort : nil
-                    effort = currentEffort ?? (locked ? nil : selected?.defaultReasoningEffort) ?? ""
+                    seed()
                 }
-                .onChange(of: selection) { _, _ in if !effort.isEmpty && !efforts.contains(effort) { effort = "" } }
+                .onChange(of: catalog.value == nil) { _, _ in seed() }
+                .onChange(of: picks.model) { _, _ in if !picks.effort.isEmpty && !efforts.contains(picks.effort) { picks.effort = "" } }
         }.presentationDragIndicator(.visible)
     }
 }
