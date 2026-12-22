@@ -131,8 +131,9 @@ function compare_history() {
     for (let i = 0; i < HISTORY_PAGE_ITEMS + 1; i++) add('system_notice', { notice_text: 'Water' });
     // Narration splits ordinary work into groups. A page through the middle
     // must keep each boundary and count, even when the timeline skips work.
-    for (let i = 0; i < HISTORY_PAGE_ITEMS + 8; i++) {
+    for (let i = 0; i < 3 * HISTORY_PAGE_ITEMS; i++) {
       add('agent_message', { content: [{ piece: 'text', text: 'Row ' + i }] });
+      if ((i + 1) % 60 !== 0) continue;
       add('tool_call_started', {
         tool_call_id: 'mixed' + i,
         title: 'Read file',

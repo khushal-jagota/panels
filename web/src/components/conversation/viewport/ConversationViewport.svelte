@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Native anchoring owns ordinary scrollback unless the browser misses a prepend near the top.
+  /** Preserve the visible row when the browser does not anchor a prepend.
    * Entry and accepted sends retain their destination until presentation is ready.
    * Layout preserves the newest line or a held target without travel. Only actual
    * arriving stream text funds line travel, so a relayout cannot replay a backlog.
@@ -443,7 +443,13 @@
 
   function beginNavigation(direction: Navigation, jump = true): void {
     // Let wheel and touch input continue between batches. A jump needs its full range.
-    if (jump) initialRows = Infinity;
+    if (jump && initialRows !== Infinity) {
+      // Measure the gesture from the end of the filled page, before the
+      // browser applies the key. A prepend otherwise masks an upward step.
+      initialRows = Infinity;
+      flushSync();
+      if (threadElement) place(threadElement);
+    }
     if (threadElement) controller.startGesture(direction, threadElement.scrollTop);
   }
   // When the previous reply line was due to finish. Each line ends on the first frame
@@ -1147,7 +1153,7 @@
     outgoingMessages;
     threadElement;
     untrack(() => {
-      if (reader && controller.history && placed() && canMeasure() && threadElement && threadElement.scrollTop < threadElement.clientHeight)
+      if (reader && controller.history && placed() && canMeasure() && threadElement)
         void keepTopRow(threadElement);
       noteMessageArrivals();
       requestReconciliation();
