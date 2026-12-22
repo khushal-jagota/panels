@@ -101,3 +101,96 @@ enum SharedServerAddress {
         SecItemAdd(item as CFDictionary, nil)
     }
 }
+
+/// A location check never carries the device header, cookies or stored credentials.
+final class DirectRequest: NSObject, URLSessionTaskDelegate {
+    static let shared = DirectRequest()
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct HomeLocation: Equatable, Codable, Sendable {
+    let address: URL
+    let id: String
+    let number: Int
+    var requiredBuild: String?
+    var needsUpdate: Bool { requiredBuild == NativeBuildGate.build }
+
+    struct Answer: Decodable, Sendable {
+        let server_id: String
+        let move_number: Int
+        let state: String
+        let server_url: String?
+
+        static func header(_ response: URLResponse) -> Self? {
+            guard let encoded = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "x-panels-server-location") else { return nil }
+            var text = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            while !text.count.isMultiple(of: 4) { text += "=" }
+            guard let data = Data(base64Encoded: text) else { return nil }
+            return try? JSONDecoder().decode(Self.self, from: data)
+        }
+
+        func active(at address: URL, update: Bool = false) -> HomeLocation? {
+            guard state == "active", !server_id.isEmpty, (0...9_007_199_254_740_991).contains(move_number) else { return nil }
+            return HomeLocation(address: address, id: server_id, number: move_number, requiredBuild: update ? NativeBuildGate.build : nil)
+        }
+    }
+
+    /// Match the Mac's canonical HTTPS origin. In particular, no trailing slash or default port.
+    static func destination(_ text: String) -> URL? {
+        guard let parts = URLComponents(string: text), let url = parts.url,
+              let host = url.host, !host.isEmpty, host == host.lowercased(),
+              parts.port != 443, parts.port.map({ (0...65535).contains($0) }) ?? true,
+              text == "https://" + host + (parts.port.map { ":\($0)" } ?? "") else { return nil }
+        return url
+    }
+
+    static let anonymous: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
+
+    enum Reply: Sendable {
+        case active(HomeLocation)
+        case moved(Answer, URL)
+    }
+
+    static func ask(_ home: URL, session: URLSession = anonymous) async throws -> Reply {
+        guard home.scheme == "https", home.user == nil, home.password == nil else { throw URLError(.badURL) }
+        let request = URLRequest(url: home.appending(path: "api/server-link"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        let (body, response) = try await session.data(for: request, delegate: DirectRequest.shared)
+        guard response.url == request.url, let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if http.statusCode == 426, let value = Answer.header(http)?.active(at: home, update: true) { return .active(value) }
+        let answer = try JSONDecoder().decode(Answer.self, from: body)
+        if http.statusCode == 200, let value = answer.active(at: home) { return .active(value) }
+        if http.statusCode == 503, answer.state == "moved", let text = answer.server_url, let next = destination(text) {
+            return .moved(answer, next)
+        }
+        throw URLError(.badServerResponse)
+    }
+
+    /// The first moved answer still has the old number. Each later address must advance it.
+    func resolve(session: URLSession = anonymous) async throws -> HomeLocation {
+        var address = self.address
+        var minimum = number
+        for hop in 0...5 {
+            try Task.checkCancellation()
+            switch try await Self.ask(address, session: session) {
+            case .active(let location):
+                guard location.id == id, location.number >= minimum else { throw URLError(.badServerResponse) }
+                return location
+            case .moved(let answer, let next):
+                guard hop < 5, answer.server_id == id, answer.move_number >= minimum,
+                      answer.move_number < 9_007_199_254_740_991 else { throw URLError(.badServerResponse) }
+                address = next
+                minimum = answer.move_number + 1
+            }
+        }
+        throw URLError(.badServerResponse)
+    }
+}

@@ -440,7 +440,7 @@ private extension AppStore {
 /// Fictional homes behind one session. A test says how each request is answered.
 final class HomesStub: URLProtocol, @unchecked Sendable {
     /// `held` waits for `release`, so a test decides which of two answers comes first.
-    enum Answer: Sendable { case json(String), status(Int), removed, updateNeeded, fails(URLError.Code), held(String) }
+    enum Answer: Sendable { case location(Int, String, String?), json(String), status(Int), removed, updateNeeded, fails(URLError.Code), held(String) }
     private struct State: Sendable {
         var answer: @Sendable (URLRequest) -> Answer = { _ in .json("{}") }
         var requests: [URLRequest] = []
@@ -477,6 +477,7 @@ final class HomesStub: URLProtocol, @unchecked Sendable {
         let request = self.request
         let answer = Self.state.withLock { $0.requests.append(request); return $0.answer }
         switch answer(request) {
+        case .location(let status, let text, let header): send(status, text, header: header)
         case .json(let text): send(200, text)
         case .status(let code): send(code, "{}")
         case .removed: send(410, #"{"error":{"code":"device_removed","message":"Removed","detail":{}}}"#)
@@ -485,8 +486,8 @@ final class HomesStub: URLProtocol, @unchecked Sendable {
         case .held(let text): Self.state.withLock { $0.held.append(HeldAnswer(stub: self, body: text)) }
         }
     }
-    private func send(_ status: Int, _ body: String) {
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+    private func send(_ status: Int, _ body: String, header: String? = nil) {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: header.map { ["x-panels-server-location": $0] })!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
@@ -498,4 +499,54 @@ private actor Replies {
     private(set) var asked = 0
     init(_ queue: [Bool]) { self.queue = queue }
     func next() -> Bool { asked += 1; return queue.isEmpty ? true : queue.removeFirst() }
+}
+
+extension HomeChangeTests {
+    func testMoveChecksEachAddressWithoutSendingTheDeviceOrWork() async throws {
+        let saved = HomeLocation(address: old, id: "fern", number: 3)
+        let first = #"{"state":"moved","server_id":"fern","move_number":3,"server_url":"https://middle.example"}"#
+        let second = #"{"state":"moved","server_id":"fern","move_number":4,"server_url":"https://oak-home.example.ts.net:8443"}"#
+        let active = #"{"state":"active","server_id":"fern","move_number":5}"#
+        HomesStub.answer { request in
+            switch request.url?.host {
+            case "fern-home.example.ts.net": .location(503, first, nil)
+            case "middle.example": .location(503, second, nil)
+            default: .json(active)
+            }
+        }
+        let found = try await saved.resolve(session: session)
+        XCTAssertEqual(found, HomeLocation(address: new, id: "fern", number: 5))
+        XCTAssertEqual(HomesStub.requests.count, 3)
+        for request in HomesStub.requests {
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/api/server-link")
+            XCTAssertNil(request.httpBody)
+            for name in ["Cookie", "Authorization", "X-Panels-Client"] { XCTAssertNil(request.value(forHTTPHeaderField: name)) }
+        }
+        for url in ["http://oak.example", "https://user@oak.example", "https://oak.example/", "https://oak.example:443",
+                    "https://oak.example/path", "https://oak.example?q", "https://oak.example#x"] {
+            XCTAssertNil(HomeLocation.destination(url))
+        }
+    }
+
+    func testMovedHomeRequiresNewerProofIncludingWhenAnUpdateIsRequired() async throws {
+        let saved = HomeLocation(address: old, id: "fern", number: 3)
+        let moved = #"{"state":"moved","server_id":"fern","move_number":3,"server_url":"https://oak-home.example.ts.net:8443"}"#
+        let active = #"{"state":"active","server_id":"fern","move_number":4}"#
+        let foreign = active.replacingOccurrences(of: "fern", with: "pine")
+        let oldNumber = active.replacingOccurrences(of: "4", with: "3")
+        let invalid: [HomesStub.Answer] = [.json(foreign), .json(oldNumber), .status(302), .fails(.cannotConnectToHost),
+            .status(426), .location(426, "{}", Data(foreign.utf8).base64EncodedString()),
+            .location(426, "{}", Data(oldNumber.utf8).base64EncodedString())]
+        for reply in invalid {
+            HomesStub.answer { $0.url?.host == "fern-home.example.ts.net" ? .location(503, moved, nil) : reply }
+            let result = try? await saved.resolve(session: session)
+            XCTAssertNil(result)
+        }
+        HomesStub.answer { $0.url?.host == "fern-home.example.ts.net" ? .location(503, moved, nil) :
+            .location(426, "{}", Data(active.utf8).base64EncodedString()) }
+        let result = try await saved.resolve(session: session)
+        XCTAssertEqual(result.address, new)
+        XCTAssertTrue(result.needsUpdate)
+    }
 }
