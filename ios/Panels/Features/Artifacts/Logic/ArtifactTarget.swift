@@ -68,7 +68,7 @@ struct ArtifactTarget: Hashable, Identifiable, Sendable {
         result.percentEncodedFragment = preview.string
         return result.url!
     }
-    var kind: ArtifactKind { ArtifactKind(path: path) }
+    var kind: FileOpening { FileOpening(path: path) }
 }
 
 /// Where a link from an artifact goes. Pages on the Panels server stay in the viewer, as in
@@ -117,23 +117,50 @@ enum ArtifactLink {
     }
 }
 
-enum ArtifactKind: Equatable, Sendable {
-    case html, markdown, image, text, file
+/// Mirrors web/src/lib/fileTypes.ts. Ticket SVGs use the page viewer.
+enum FileOpening: Equatable, Sendable {
+    case html, markdown, image, text, pdf, video, audio, unsupportedMedia, file
+
     init(path: String) {
         switch (path as NSString).pathExtension.lowercased() {
         case "html", "htm", "svg": self = .html
         case "md", "markdown": self = .markdown
-        case "png", "jpg", "jpeg", "heic", "heif", "webp", "bmp", "avif": self = .image
-        case "txt", "json", "jsonl", "csv", "tsv", "log", "yaml", "yml", "swift", "py", "css", "js": self = .text
+        case "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "heic", "heif", "tif", "tiff": self = .image
+        case "pdf": self = .pdf
+        case "mp4", "mov", "m4v": self = .video
+        case "mp3", "wav", "m4a", "flac", "aac", "ogg", "oga", "opus": self = .audio
+        case "webm", "ogv": self = .unsupportedMedia
+        case "csv", "txt", "text", "log", "rst", "tsv", "json", "jsonl", "ndjson", "yaml", "yml",
+             "toml", "xml", "ini", "conf", "cfg", "diff", "patch", "srt", "vtt", "ts", "tsx", "js",
+             "jsx", "mjs", "cjs", "css", "svelte", "py", "swift", "go", "rs", "java", "kt", "rb",
+             "php", "c", "h", "cpp", "hpp", "cs", "sh", "bash", "zsh", "sql": self = .text
         default: self = .file
         }
     }
+
+    /// A message must never run a page. Its audio is download only.
+    var inChat: Self {
+        switch self {
+        case .html: .text
+        case .audio: .unsupportedMedia
+        default: self
+        }
+    }
+
+    static func chat(_ name: String, image: Bool, video: Bool) -> Self {
+        let opening = Self(path: name).inChat
+        guard opening == .file else { return opening }
+        return video ? .video : image ? .image : .file
+    }
+
     var symbol: String {
         switch self {
         case .html: "chevron.left.forwardslash.chevron.right"
         case .markdown, .text: "doc.text"
         case .image: "photo"
-        case .file: "doc"
+        case .pdf: "doc.richtext"
+        case .audio: "waveform"
+        case .video, .unsupportedMedia, .file: "doc"
         }
     }
 }

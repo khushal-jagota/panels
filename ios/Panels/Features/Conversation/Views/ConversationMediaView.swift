@@ -2,7 +2,6 @@ import AVKit
 import ImageIO
 import SwiftUI
 import UIKit
-import QuickLook
 
 /// Conversation-only type sizes. Review cards keep their compact presentation.
 enum ConversationTypography {
@@ -162,8 +161,8 @@ private struct ConversationMediaItem {
     }
 
     private static func stored(_ piece: ConversationBody.Piece, conversationID: String?, sent: ConversationSend.Piece?) -> Self {
-        let kind: Kind = piece.mediaType?.hasPrefix("video/") == true ? .video
-            : piece.piece == "image" || piece.mediaType?.hasPrefix("image/") == true ? .image : .file
+        let opening = FileOpening.chat(piece.fileName ?? "", image: piece.isImage, video: piece.isVideo)
+        let kind: Kind = opening == .video ? .video : opening == .image ? .image : .file
         return .init(kind: kind, name: piece.fileName ?? (piece.piece == "image" ? "Image" : "File"), fileName: piece.fileName,
                      box: piece, sent: sent, folder: nil) { client in
             guard let conversationID, let id = piece.storedFileId else { throw APIError(status: 0, message: "This attachment is unavailable.") }
@@ -228,9 +227,9 @@ private struct ConversationMediaLoad: View {
         }
         .task(id: "\(requestIdentity)|\(loaded ? 0 : store.connectionSession)") { await load() }
         .fullScreenCover(isPresented: $showing) {
-            ConversationMediaViewer(name: item.name, isImage: item.kind == .image, isVideo: item.kind == .video) { arriving in
+            ConversationMediaViewer(name: item.name, opening: item.folder?.kind ?? .chat(item.name, image: item.kind == .image, video: item.kind == .video)) { arriving in
                 if let original { return original }
-                return try await store.client.downloadChatOriginal(item.url(store.client), fileName: item.fileName, arriving: arriving)
+                return try await store.client.chatFilePreview(item.url(store.client), fileName: item.fileName, arriving: arriving)
             }
         }
     }
@@ -260,7 +259,7 @@ private struct ConversationMediaLoad: View {
             }
             let url = try item.url(client)
             if item.kind == .file {
-                let file = try await client.downloadChatOriginal(url, fileName: item.fileName)
+                let file = try await client.chatFilePreview(url, fileName: item.fileName)
                 try Task.checkCancellation()
                 guard identity == attemptedIdentity else { return }
                 original = file
@@ -356,22 +355,37 @@ struct ConversationMediaBox: Layout {
 
 struct ConversationMediaViewer: View {
     let name: String
-    let isImage: Bool
-    let isVideo: Bool
+    let opening: FileOpening
+    @Environment(AppStore.self) private var store
     let load: (_ arriving: @escaping DownloadArrival.Report) async throws -> ConversationMediaFile
     @Environment(\.dismiss) private var dismiss
     @State private var document: ConversationMediaFile?
     @State private var image: UIImage?
     @State private var player: AVPlayer?
     @State private var wait = FileWait()
-    private var shown: Bool { image != nil || player != nil || (document != nil && !isImage && !isVideo) }
+    @State private var sharing: ConversationMediaFile?
+    @State private var preparingShare = false
+    @State private var shareError: String?
+    private var shown: Bool { document != nil }
 
     var body: some View {
         NavigationStack {
             Group {
                 if let image { ArtifactImageView(image: image).accessibilityLabel(name) }
                 else if let player { VideoPlayer(player: player).onDisappear { player.pause() } }
-                else if let document, !isImage && !isVideo { ConversationFilePreview(url: document.url) }
+                else if let document {
+                    if let text = document.text {
+                        VStack {
+                            if opening == .markdown { ArtifactMarkdownView(source: text, baseURL: store.baseURL) }
+                            else { FileSourceView(text: text) }
+                            if document.fullDownload != nil { Text("Preview limited to 256 KB. Share exports the whole file.").font(.footnote) }
+                        }
+                    } else if opening == .pdf {
+                        ArtifactPDFView(url: document.url)
+                    } else {
+                        ShareLink("Share file", item: document.url)
+                    }
+                }
                 else { Color.clear }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -379,7 +393,21 @@ struct ConversationMediaViewer: View {
             .modifier(ServerConnectionBannerInset())
             .background(PanelsTheme.surface)
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("conversation-media-close") } }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let document, document.text != nil || opening == .pdf {
+                        Button("Share", systemImage: "square.and.arrow.up") { Task { await share(document) } }
+                            .disabled(preparingShare)
+                    }
+                    Button("Done") { dismiss() }.accessibilityIdentifier("conversation-media-close")
+                }
+            }
+            .sheet(isPresented: Binding(get: { sharing != nil }, set: { if !$0 { sharing = nil } })) {
+                if let sharing { ArtifactURLShareSheet(url: sharing.url) }
+            }
+            .alert("Couldn’t share file", isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } })) {
+                Button("OK") { shareError = nil }
+            } message: { Text(shareError ?? "") }
         }
         .task(id: wait.read) {
             guard !shown else { return }
@@ -387,41 +415,33 @@ struct ConversationMediaViewer: View {
             do {
                 let original = try await load { [number = wait.load] in wait.answer(load: number) }
                 try Task.checkCancellation()
-                document = original
-                if isImage {
+                if opening == .image {
                     let loaded = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: original.url.path) }.value
                     try Task.checkCancellation()
-                    guard let loaded else { throw APIError(status: 0, message: "This image could not be opened.") }
                     image = loaded
-                } else if isVideo {
+                } else if opening == .video {
                     let asset = AVURLAsset(url: original.url)
-                    guard try await asset.load(.isPlayable) else {
-                        throw APIError(status: 0, message: "This video could not be opened.")
+                    if (try? await asset.load(.isPlayable)) == true {
+                        try Task.checkCancellation()
+                        player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                        player?.play()
                     }
-                    try Task.checkCancellation()
-                    player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-                    player?.play()
                 }
+                try Task.checkCancellation()
+                document = original
             } catch {
                 if !Task.isCancelled { wait.fail(error) }
             }
         }
     }
-}
 
-private struct ConversationFilePreview: UIViewControllerRepresentable {
-    let url: URL
-    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
-    func makeUIViewController(context: Context) -> QLPreviewController {
-        let controller = QLPreviewController()
-        controller.dataSource = context.coordinator
-        return controller
-    }
-    func updateUIViewController(_ controller: QLPreviewController, context: Context) {}
-    final class Coordinator: NSObject, QLPreviewControllerDataSource {
-        let url: URL
-        init(url: URL) { self.url = url }
-        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
-        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { url as NSURL }
+    private func share(_ file: ConversationMediaFile) async {
+        preparingShare = true
+        defer { preparingShare = false }
+        do {
+            if let url = file.fullDownload {
+                sharing = try await store.client.downloadChatOriginal(url, fileName: name)
+            } else { sharing = file }
+        } catch { shareError = ServerActionFailure.readMessage(error) }
     }
 }

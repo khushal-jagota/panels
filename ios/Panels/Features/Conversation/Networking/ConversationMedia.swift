@@ -6,7 +6,11 @@ import UniformTypeIdentifiers
 final class ConversationMediaFile: Sendable {
     let url: URL
     let owned: Bool
-    init(url: URL, owned: Bool = true) { self.url = url; self.owned = owned }
+    let text: String?
+    let fullDownload: URL?
+    init(url: URL, owned: Bool = true, text: String? = nil, fullDownload: URL? = nil) {
+        self.url = url; self.owned = owned; self.text = text; self.fullDownload = fullDownload
+    }
     deinit { if owned { try? FileManager.default.removeItem(at: url) } }
 }
 
@@ -19,10 +23,6 @@ extension APIClient {
         components.percentEncodedPath = "/api/conversation/conversations/\(conversation)/files/\(file)"
         guard let result = components.url else { throw URLError(.badURL) }
         return result
-    }
-
-    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
-        try await downloadChatOriginal(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName, arriving: arriving)
     }
 
     /// The original URL keeps its normal authorization. The preview has its own representation.

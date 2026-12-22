@@ -15,6 +15,7 @@ actor ArtifactCopies {
         let name: String
         let etag: String?
         let bytes: Int
+        let previewOnly: Bool?
     }
     struct Entry: Codable, Sendable {
         let server: String
@@ -43,14 +44,12 @@ actor ArtifactCopies {
     /// The kinds a copy keeps: Markdown, text, HTML, images and PDFs. Video, audio and
     /// other files open as before.
     nonisolated static func keeps(_ path: String) -> Bool {
-        let ext = (path as NSString).pathExtension.lowercased()
-        return [.markdown, .text, .html, .image].contains(ArtifactKind(path: path)) || ["pdf", "gif", "tif", "tiff"].contains(ext)
+        [.markdown, .text, .html, .image, .pdf].contains(FileOpening(path: path))
     }
 
     /// A file an HTML page loads joins its copy, unless it is video or audio.
     nonisolated static func keepsPageFile(_ path: String) -> Bool {
-        let ext = (path as NSString).pathExtension.lowercased()
-        return !["mp4", "mov", "m4v", "webm", "mp3", "m4a", "wav", "ogg", "aac", "flac"].contains(ext)
+        ![.video, .audio, .unsupportedMedia].contains(FileOpening(path: path))
     }
 
     /// The copy of an artifact opened before. Opening it counts as use for eviction.
@@ -81,7 +80,7 @@ actor ArtifactCopies {
     /// file that cannot be kept also leaves the copy, so an older version is never served:
     /// over the file limit, or a page's file that would take its copy over the total.
     @discardableResult
-    func save(server: String, id: String, main: String, path: String, file source: URL, etag: String?) -> Bool {
+    func save(server: String, id: String, main: String, path: String, file source: URL, etag: String?, previewOnly: Bool = false) -> Bool {
         guard !refusesSaves else { return false }
         let key = Self.key(server, id)
         var index = entries()
@@ -112,7 +111,7 @@ actor ArtifactCopies {
             try FileManager.default.copyItem(at: source, to: staged)
             _ = try FileManager.default.replaceItemAt(target, withItemAt: staged)
         } catch { return false }
-        entry.files[path] = File(name: name, etag: etag, bytes: bytes)
+        entry.files[path] = File(name: name, etag: etag, bytes: bytes, previewOnly: previewOnly)
         entry.opened = now()
         index[key] = entry
         loaded = index

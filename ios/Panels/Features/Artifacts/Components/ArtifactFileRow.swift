@@ -68,8 +68,6 @@ struct ArtifactFileRow: View {
         switch (entry.path as NSString).pathExtension.lowercased() {
         case "json", "jsonl": "curlybraces"
         case "csv", "tsv": "tablecells"
-        case "pdf": "doc.richtext"
-        case "mp3", "m4a", "wav", "ogg": "waveform"
         default: target?.kind.symbol ?? "doc"
         }
     }
