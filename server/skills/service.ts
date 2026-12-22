@@ -14,6 +14,7 @@ import {
   capture_skill_version,
 } from './data.ts';
 import {
+  is_new_skill_name,
   parse_skill,
   normalize_skill_patch,
   render_new_skill,
@@ -117,7 +118,7 @@ export function apply_skills(
     if (!is_record(entry) || Object.keys(entry).sort().join(',') !== 'name,source_text')
       throw new PlannerError('validation', 'skill application must be an exact object');
     const { name, source_text } = entry as Record<string, unknown>;
-    if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/.test(name) || names.has(name))
+    if (typeof name !== 'string' || !is_new_skill_name(name) || names.has(name))
       throw new PlannerError('validation', 'skill name is invalid or duplicated');
     if (typeof source_text !== 'string')
       throw new PlannerError('validation', 'source text is invalid');
