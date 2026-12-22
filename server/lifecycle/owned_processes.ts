@@ -1,4 +1,4 @@
-import { spawn, spawnSync, fork, execFile } from 'node:child_process';
+import { spawn, fork, execFile } from 'node:child_process';
 import type {
   ChildProcess,
   ChildProcessWithoutNullStreams,
@@ -8,21 +8,13 @@ import type {
   ExecFileOptions,
   ExecFileException,
 } from 'node:child_process';
-import type {
-  OwnedChildProcesses,
-  OwnedWorkerUnit,
-  OwnedUnitControl,
-  OwnedOneShotChildren,
-  StopOptions,
-} from './contracts.ts';
+import type { OwnedChildProcesses, OwnedOneShotChildren, StopOptions } from './contracts.ts';
 import {
   monotonic_seconds,
   OWNED_PROCESS_KILL_WAIT_SECONDS,
   OWNED_PROCESS_STOP_GRACE_SECONDS,
 } from './configuration.ts';
 import { observe_promise } from '../core/promise_observer.ts';
-import { CONTROL_TIMEOUT_SECONDS } from '../conversation/worker_unit/configuration.ts';
-import { worker_unit_prefix } from '../core/environment.ts';
 
 /** Native exit and stream closure are separate facts. Never signal a retired PID. */
 export class ChildLifetime {
@@ -92,16 +84,9 @@ interface ChildRegistration {
   group: boolean;
   closed: Promise<void>;
 }
-interface UnitRegistration {
-  actual: Promise<void>;
-  control: OwnedUnitControl;
-}
 /** Actual native lifetimes belong to the invocation, independently of adapter outcomes. */
 export class ChildProcesses implements OwnedChildProcesses {
-  readonly #worker_unit_prefix = worker_unit_prefix();
   readonly #children = new Set<ChildRegistration>();
-  readonly #units = new Map<OwnedWorkerUnit, UnitRegistration>();
-  readonly #failures: unknown[] = [];
   #forcing = false;
   #sealed = false;
   seal(): void {
@@ -159,66 +144,13 @@ export class ChildProcesses implements OwnedChildProcesses {
     if (this.#forcing) this.#kill(registration);
     return child;
   }
-  retain_worker_unit(unit: OwnedWorkerUnit): OwnedUnitControl {
-    if (
-      !unit.name.startsWith(this.#worker_unit_prefix) ||
-      !/^[a-f0-9]{32}\.service$/.test(unit.name.slice(this.#worker_unit_prefix.length))
-    )
-      throw new Error('Invalid owned worker unit identity');
-    if (this.#forcing) throw new Error('Worker unit admission is closed at hard shutdown');
-    if (this.#sealed) throw new Error('Worker unit admission is closed at shutdown');
-    const existing = this.#units.get(unit);
-    if (existing) return existing.control;
-    const { promise: actual, resolve: release } = Promise.withResolvers<void>();
-    const name = unit.name;
-    const control: OwnedUnitControl = {
-      spawn: (action, extra) => {
-        if (this.#units.get(unit) !== registration)
-          throw new Error('Retained Worker unit cleanup authority is no longer active');
-        if (
-          !['show', 'stop', 'reset-failed'].includes(action) ||
-          (action === 'show'
-            ? extra.length !== 1 ||
-              ![
-                '--property=LoadState',
-                '--property=LoadState,ActiveState,SubState,Result,MainPID,ControlGroup,Slice,KillMode',
-              ].includes(extra[0])
-            : extra.length !== 0)
-        )
-          throw new Error('Invalid retained Worker unit cleanup command');
-        return this.#spawn('systemctl', ['--user', action, name, ...extra], {
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-      },
-    };
-    const registration = { actual, control };
-    this.#units.set(unit, registration);
-    void unit.finished.then(
-      () => {
-        this.#units.delete(unit);
-        release();
-      },
-      (error) => {
-        // An unsuccessful stop is not evidence that the service no longer exists.
-        this.#failures.push(error);
-      },
-    );
-    return control;
-  }
   async settled(): Promise<void> {
-    while (this.#children.size || this.#units.size)
-      await Promise.all(
-        [...this.#children]
-          .map((child) => child.closed)
-          .concat([...this.#units.values()].map((unit) => unit.actual)),
-      );
-    if (this.#failures.length)
-      throw new AggregateError(this.#failures, 'Owned native resources failed');
+    while (this.#children.size) await Promise.all([...this.#children].map((child) => child.closed));
   }
   #kill(registration: ChildRegistration): void {
     registration.lifetime?.signal('SIGKILL', registration.group);
   }
-  force_kill(force_deadline: number): void {
+  force_kill(_force_deadline: number): void {
     this.#forcing = true;
     const failures: unknown[] = [];
     for (const child of this.#children) {
@@ -226,34 +158,6 @@ export class ChildProcesses implements OwnedChildProcesses {
         this.#kill(child);
       } catch (error) {
         failures.push(error);
-      }
-    }
-    const names = [...this.#units.keys()].map((unit) => unit.name);
-    if (names.length) {
-      const remaining = Math.min(
-        CONTROL_TIMEOUT_SECONDS,
-        force_deadline - performance.now() / 1000,
-      );
-      if (remaining <= 0)
-        failures.push(new Error('Owned unit force budget expired before delivery'));
-      else {
-        const result = spawnSync(
-          'systemctl',
-          ['--user', 'kill', '--signal=SIGKILL', '--kill-whom=all', ...names],
-          {
-            shell: false,
-            stdio: 'ignore',
-            killSignal: 'SIGKILL',
-            timeout: Math.max(1, Math.floor(remaining * 1000)),
-          },
-        );
-        if (result.error) failures.push(result.error);
-        else if (result.status !== 0)
-          failures.push(
-            new Error(
-              `Owned unit force was not confirmed: status ${result.status}, signal ${result.signal}`,
-            ),
-          );
       }
     }
     if (failures.length)

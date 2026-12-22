@@ -8,7 +8,7 @@
   import type { ComposerAttachment } from "./composer/attachments";
   import { createComposerTextareaMeasurement } from "./composer/textareaMeasurement";
   import type { PendingAttachment } from "../../lib/conversation/attachmentUploads/contracts";
-  import { formatVoiceTime, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
+  import { formatVoiceTime, voiceFailureText, type VoiceCaptureState } from "../../lib/conversation/voiceCapture";
   import { isDesktopWindow } from "../../lib/stage/frame.svelte";
 
   type Attributes = Record<string, string | boolean | undefined>;
@@ -438,7 +438,7 @@
         <span class="chat-voice-word chat-voice-shimmer" role="status">Transcribing…</span>
         <span class="chat-voice-clock">{formatVoiceTime(voice.state.keptMs)}</span>
       {:else if voice.state.phase === "failed"}
-        <span class="chat-voice-word chat-voice-failed" role="status">Transcription failed. The recording is kept.</span>
+        <span class="chat-voice-word chat-voice-failed" role="status">{voiceFailureText(voice.state)}</span>
         <span class="chat-voice-clock">{formatVoiceTime(voice.state.keptMs)}</span>
       {/if}
     </div>
@@ -490,7 +490,7 @@
             title="Stop recording and transcribe"
             onclick={voice.stop}
           ><span class="chat-send-fill" aria-hidden="true"></span></button>
-        {:else if voicePhase === "failed"}
+        {:else if voice.state.phase === "failed" && voice.state.canRetry}
           <button
             type="button"
             class="cv-btn cv-btn--primary chat-voice-again"
@@ -623,7 +623,7 @@
     align-items: center;
     gap: var(--cv-s3);
     min-width: 0;
-    height: 24px;
+    min-height: 24px;
     padding: 0 var(--cv-s2);
     font-family: var(--cv-font);
     font-size: var(--cv-type-meta);
@@ -631,7 +631,7 @@
     color: var(--cv-t2);
   }
   .chat-voice-word { flex: none; white-space: nowrap; }
-  .chat-voice-failed { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--cv-danger); }
+  .chat-voice-failed { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--cv-danger); }
   .chat-voice-shimmer {
     background: linear-gradient(90deg, var(--cv-t2) 0%, var(--cv-t2) 35%, var(--cv-shimmer-peak) 50%, var(--cv-t2) 65%, var(--cv-t2) 100%);
     background-size: 200% 100%;

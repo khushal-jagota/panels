@@ -52,6 +52,7 @@ import { run_automatic_recovery } from '../conversation/deploy_interruptions/coo
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
+import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
 import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { capture_conversation_attention } from '../notifications/attention.ts';
@@ -82,9 +83,6 @@ import type {
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { command_run_receiver } from '../runtime/command_step_start.ts';
 import { ServiceResources } from './service_resources.ts';
-import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
-import { LocalChildCustody } from '../conversation/child_custody.ts';
-import type { WorkerSupervisionRuntime } from '../worker_supervision/runtime.ts';
 
 interface ServerLifetime {
   media_lifetime: AbortController;
@@ -97,7 +95,6 @@ interface ServerLifetime {
 
 /** Service constructors reserve custody before any factory or asynchronous continuation. */
 export class ServerServices {
-  readonly worker_supervision: WorkerSupervisionRuntime;
   readonly resources = new ServiceResources();
   readonly environments = this.resources.service<EnvironmentRuntime>(
     'environment services',
@@ -180,26 +177,6 @@ export class ServerServices {
     this.write_admission =
       options.conversationSystem?.write_admission ??
       new WriteAdmission(join(dirname(config.db_path), 'update-barrier.json'));
-    // Historical direct children only. Remove after every home starts this release once.
-    this.worker_supervision = create_worker_supervision_runtime({
-      one_shot_children: lifetime.one_shot_children,
-      // An unopened database throws here, and supervision then prunes nothing.
-      record_paths_in_use: () => {
-        if (!this.database)
-          throw new Error(
-            'The database is not open, so the supervision records in use are unknown',
-          );
-        return new Set(
-          this.database
-            .read((sql) =>
-              sql.all<{ supervision_record: string }>(
-                "SELECT supervision_record FROM conversation_child_custody WHERE state != 'retired' AND supervision_record IS NOT NULL",
-              ),
-            )
-            .map((row) => row.supervision_record),
-        );
-      },
-    });
   }
 
   requireOwnership = (): void => {
@@ -294,18 +271,6 @@ export class ServerServices {
       write_admission: this.write_admission,
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
-    await areas.prepareRecord(
-      database,
-      config,
-      clock,
-      new LocalChildCustody({
-        runtime: this.worker_supervision,
-        child_processes,
-        one_shot_children,
-      }),
-      open_runs,
-    );
-    this.assert_startup_open();
     areas.initialize(database, config, clock, open_runs);
     const context: ConversationCompositionContext = {
       ...before_record,
@@ -570,10 +535,17 @@ export class ServerServices {
     if (!core) return;
     uploads.recover_and_cleanup();
     this.assert_startup_open();
+    const clean_proposal_files = () =>
+      remove_unnamed_proposal_files(
+        () => context.database.read(stored_proposal_files),
+        context.config.db_path,
+      );
     this.attachment_cleanup_timer = setInterval(() => {
       if (this.lifetime.isClosing() || this.attachment_cleanup_work !== undefined) return;
       this.attachment_cleanup_work = core.write_admission.lease('save', async (admitted) => {
-        if (admitted) uploads.recover_and_cleanup();
+        if (!admitted) return;
+        uploads.recover_and_cleanup();
+        await clean_proposal_files();
       });
       void this.attachment_cleanup_work
         .catch((error) => {

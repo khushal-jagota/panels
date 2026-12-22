@@ -106,6 +106,12 @@ function fail_response(inv: Invocation, status: number, data: any, text: string)
       : error.code === 'http_error'
         ? 'No panels call can recover from this server response.'
         : undefined;
+  // A refusal of several lines is complete, and its lines show which part each problem is in.
+  if (/\n/.test(error.message))
+    throw new CliFailure(
+      { exit_code: 1, stdout: '', stderr: `error: ${error.message.trimEnd()}\n` },
+      { refusal: error },
+    );
   const detail =
     error.detail && Object.keys(error.detail).length ? `\nDetails: ${json(error.detail)}` : '';
   throw new CliFailure(human_error(inv.command, String(error.message) + detail, 1, { no_route }), {

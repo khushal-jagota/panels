@@ -3,8 +3,8 @@
  * function of the Ticket and the body, and runs inside `apply(propose)` before anything is
  * filed. The first failure refuses the proposal with its reason, and nothing is written.
  *
- * The shape check that the Proposals work adds goes first in this list. Async checks are not
- * built yet.
+ * A stage that takes parts checks them before this list, in `data/filed_texts.ts`, because that
+ * check also reads the files that came with the proposal. Async checks are not built yet.
  */
 import { PlannerError } from '../../../core/contracts.ts';
 import type { Ticket } from '../../contracts.ts';

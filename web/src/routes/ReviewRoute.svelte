@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack, setContext } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -30,7 +30,6 @@
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
-  import { createQueryList } from "../lib/queryList";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import { buildLifecycle, finalApprovalFor } from "../lib/lifecycle";
   import { approvalWords } from "../../../server/tickets/logic/status_presentation";
@@ -128,7 +127,6 @@
   // The deck: the one thing on screen moves out and the next moves in. See lib/review/deckMotion.
   const deck = new Deck();
   setContext(DECK_CONTEXT, deck);
-  let deckItemElement = $state<HTMLElement | null>(null);
   let finalPage = $state<HTMLElement | null>(null);
   let layerElement = $state<HTMLElement | null>(null);
   let coverEpoch = $state(0);
@@ -168,17 +166,27 @@
     shown = { kind: 'end' };
     returnError = null;
   });
+  let heldFile = $state<ViewerTarget | null>(null);
   // The card a file is fading back to, while it holds still (see afterTheFile).
   let landingCard = $state.raw<ReviewItem | null>(null);
   const landing = $derived(landingCard !== null);
 
+  // A card that leaves the queue by itself gives way to the next one in the same step. A step with
+  // no card would put an empty page on the deck.
+  // Under a file the card stays until the file has gone (see afterTheFile).
+  const shownNow = $derived(queueAvailable && !heldFile && !landing ? reconcileShown(shown, choiceQueue(), (key) => cardsByKey.has(key)) : shown);
   const currentCard = $derived.by<WebReviewCard | null>(() => {
-    if (!queueAvailable || shown.kind !== 'card') return null;
-    return cardsByKey.get(shown.key) ?? null;
+    if (!queueAvailable || shownNow.kind !== 'card') return null;
+    return cardsByKey.get(shownNow.key) ?? null;
   });
-  const currentItem = $derived<ReviewItem | null>(landingCard ?? currentCard?.item ?? null);
+  let lastItem: ReviewItem | null = null;
+  const currentItem = $derived.by<ReviewItem | null>(() => {
+    if (landingCard) return landingCard;
+    if (currentCard) return lastItem = currentCard.item;
+    return heldFile ? lastItem : null;
+  });
   const messageBusy = $derived(conversationsOf(currentItem).some((id) => busyConversations[id]));
-  const showFinal = $derived(queueLoaded && (shown.kind === 'end' || !queueAvailable));
+  const showFinal = $derived(queueLoaded && !landing && (shownNow.kind === 'end' || !queueAvailable));
 
   const passActionDisabled = $derived(returning || (showFinal ? chiefMessageBusy : messageBusy));
   const reviewNew = $derived<ReviewPassAction | null>(finalSummary?.new && (showFinal || pass === 'skipped')
@@ -205,17 +213,17 @@
   const proposals = $derived([...new Map([currentItem, nextItem, ...(currentCard ? waitingCards.slice(0, READ_AHEAD).map((card) => card.item) : [])].flatMap(item =>
     item?.review_item_type === 'ticket' && item.proposal ? [[reviewProposalIdentity(item.proposal), item.proposal] as const] : [])).values()]);
   // The shown proposal's workflow says whether its approval ends the Ticket. The card reads the same answer.
-  const proposalReads = createQueryList(() => proposals.map(queries.reviewProposal));
+  const proposalReads = createQueries(() => ({ queries: proposals.map(queries.reviewProposal) }));
   const approvalEnds = $derived.by(() => {
     if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
-    const ticket = proposalReads.data[0];
+    const ticket = proposalReads[0]?.data;
     if (!ticket || isBrokenTicket(ticket)) return false;
     return finalApprovalFor(buildLifecycle(ticket.workflow), ticket.stage);
   });
-  createQueryList(() => (nextItem ? messagesOf(nextItem) : []).map(reviewMessages));
-  createQueryList(() => {
+  createQueries(() => ({ queries: (nextItem ? messagesOf(nextItem) : []).map(reviewMessages) }));
+  createQueries(() => {
     const ask = nextItem?.review_item_type === 'ticket' ? nextItem.ask : nextItem?.review_item_type === 'ask' ? nextItem : null;
-    return (ask ? [ask] : []).map(reviewQuestion);
+    return { queries: (ask ? [ask] : []).map(reviewQuestion) };
   });
 
   // The top line's place: the shown card's owner, and "Review" on the final page.
@@ -240,14 +248,13 @@
   // Reconcile shown card against the server queue. A card that left the server queue (read,
   // decided, answered, settled, backlogged, or deleted elsewhere) leaves immediately.
   $effect(() => {
-    if (!queueLoaded || returning || landingCard) return;
+    if (!queueLoaded || returning || landingCard || heldFile) return;
     if (!queueAvailable) {
       if (shown.kind !== 'end') untrack(() => { shown = { kind: 'end' }; });
       return;
     }
-    const now = shown;
-    const next = reconcileShown(now, choiceQueue(), (key) => cardsByKey.has(key));
-    if (!sameShown(now, next)) untrack(() => { shown = next; });
+    const next = shownNow;
+    if (!sameShown(untrack(() => shown), next)) shown = next;
   });
 
   /** Start a pass over the new cards or over the skipped ones. */
@@ -288,9 +295,16 @@
 
   // A decision, reply or Skip made under a file. The file fades back to the card first and the
   // card holds still for a moment, so the reader sees what they decided on.
-  async function afterTheFile(apply: () => void, phoneExit: 'left' | 'drop'): Promise<void> {
-    if (!heldFile) { apply(); return; }
-    if (!viewerFades() || !currentItem) { deck.layerExit = phoneExit; void artifact.close(); apply(); return; }
+  async function afterTheFile(apply: () => void, phoneExit: 'under' | 'drop'): Promise<void> {
+    if (!heldFile || landing) { apply(); return; }
+    if (!viewerFades() || !currentItem) {
+      deck.layerExit = phoneExit;
+      // The file goes under the next card, and the card behind it must not show.
+      if (phoneExit === 'under') screenElement?.querySelector<HTMLElement>("[data-deck-item]:not([data-deck-leaving])")?.style.setProperty("visibility", "hidden");
+      void artifact.close();
+      apply();
+      return;
+    }
     landingCard = currentItem;
     try {
       await artifact.close();
@@ -313,7 +327,7 @@
       if (skipScope !== null && target) reviewSkips.skip(skipScope, target);
       skippedInVisit = { ...skippedInVisit, [key]: true };
       chooseNext(key);
-    }, 'left');
+    }, 'under');
   }
 
   function openTicket(item: ReviewItem): void {
@@ -341,7 +355,7 @@
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [conversationId]: false };
       void reviewQueueQuery.refetch();
-    }, leaves ? 'left' : 'drop');
+    }, leaves ? 'under' : 'drop');
   }
 
   // Drop local optimistic masks once the server queue no longer holds the covered item.
@@ -387,7 +401,7 @@
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [ask.conversation_id]: false };
       void reviewQueueQuery.refetch();
-    }, leaves ? 'left' : 'drop');
+    }, leaves ? 'under' : 'drop');
   }
 
   function messageBusyChanged(busy: boolean, conversationId: string): void {
@@ -410,16 +424,20 @@
       )
         chooseNext(itemKey(item));
       if (!waits) void reviewQueueQuery.refetch();
-    }, item?.review_item_type === 'ticket' && item.messages.length === 0 && !item.ask ? 'left' : 'drop');
+    }, item?.review_item_type === 'ticket' && item.messages.length === 0 && !item.ask ? 'under' : 'drop');
   }
 
-  let heldFile = $state<ViewerTarget | null>(null);
   const artifact = createArtifactOnThePage({
     shown: () => heldFile,
     keep: (file) => { heldFile = file; },
     conversationState: () => "rest",
     dismissConversation: () => undefined,
     root: () => screenElement,
+  });
+  // The card left the queue under its file: decided on another device, or a decision that waits.
+  $effect(() => {
+    if (!heldFile || landing || !queueAvailable || shown.kind !== 'card' || cardsByKey.has(shown.key)) return;
+    untrack(() => void afterTheFile(() => {}, 'under'));
   });
   let artifactCardKey: string | null = null;
   $effect(() => {
@@ -450,20 +468,12 @@
   $effect(() => () => onTicket?.(null));
 
   const viewKey = $derived(showFinal ? FINAL_VIEW : currentItem ? itemKey(currentItem) : 'none');
-  const partsKey = $derived(
-    currentItem?.review_item_type === 'ticket'
-      ? JSON.stringify([Boolean(currentItem.proposal), currentItem.messages.map((message) => message.conversation_id), currentItem.ask?.conversation_id ?? null])
-      : '',
-  );
   let opened = $state(false);
   $effect.pre(() => { if (viewKey !== 'none') opened = true; });
 
   // Character (DESIGN.md): the count of cards left, top right; the seams show what is on screen
-  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page's
-  // cut-out square lands with the page after a move within Review.
-  // A fast return can overlap the last square's fade. Never resume that visit.
-  const squareVisits = $derived(opened && showFinal ? [Symbol()] : []);
-  const countLeft = $derived(showFinal || !currentCard ? null : waitingCards.length);
+  // (lib/stage/seams.ts decides their colour, crossfade and pulse); the final page has a cut-out
+  // square.
   const avatars = createQuery(() => queries.avatars());
   const seams = $derived.by<ReviewSeamView>(() => {
     if (viewKey === "none") return null;
@@ -471,26 +481,11 @@
     const card = cardsByKey.get(viewKey);
     return { card: viewKey, colour: card ? seamColourOf(card.manager_id, avatars.data) : null };
   });
-  let moved = $state(false);
-  let seenView: string | null = null;
   $effect(() => {
-    const view = viewKey;
     const next = seams;
-    if (!opened || !next) return;
-    untrack(() => {
-      reviewSeams.show(next);
-      if (seenView !== null && view !== seenView) moved = true;
-      seenView = view;
-    });
+    if (opened && next) reviewSeams.show(next);
   });
   $effect(() => () => { reviewSeams.show(null); });
-  $effect.pre(() => {
-    const view = viewKey;
-    if (!opened) return;
-    void partsKey;
-    void artifact.shown;
-    untrack(() => deck.beforeChange(view, deckItemElement));
-  });
   let wasCovered = false;
   $effect.pre(() => {
     const isCovered = Boolean(artifact.shown);
@@ -683,19 +678,16 @@
 {/each}
 
 <div class="review-root" data-review-root>
-  <div class="review-character" aria-hidden="true">
-    {#if opened}<ReviewCount left={countLeft} view={seams} />{/if}
-    {#each squareVisits as visit (visit)}
-      <ReviewFinalSquare animate={moved} avatars={avatars.data} {finalPage} />
-    {/each}
-  </div>
-  <div class="review-scroll" data-deck-scroll data-page-scroll>
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <section class="review-screen" class:review-screen--final={showFinal} data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
-      <ResourceState shape="block" layout={showFinal ? "fill" : "flow"} loading={!opened} hasData={opened} loadingText="Loading review...">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <section class="review-pages" data-screen="review" inert={Boolean(artifact.shown && artifact.revealed) || landing} bind:this={screenElement} onclick={artifact.claimPress}>
+      <ResourceState shape="block" layout="fill" loading={!opened} hasData={opened} loadingText="Loading review...">
         {#if opened}
-        <ReviewDeck {deck} view={viewKey} final={showFinal} bind:element={deckItemElement}>
+        <ReviewDeck {deck} view={viewKey} final={showFinal}>
+          {#snippet character()}
+            {#if showFinal}<ReviewFinalSquare avatars={avatars.data} {finalPage} />
+            {:else if currentCard}<ReviewCount left={waitingCards.length} view={seams} />{/if}
+          {/snippet}
           {#key coverEpoch}
           {#if showFinal}
             <ReviewFinalState bind:element={finalPage} summary={finalSummary} pending={reviewQueueQuery.isPending} {runningWorkerCount} {returnError} {reviewNew} {reviewSkipped} bind:messageBusy={chiefMessageBusy} />
@@ -745,14 +737,14 @@
         </ReviewDeck>
         {/if}
       </ResourceState>
-    </section>
-  </div>
+  </section>
   {#key layerOpening}
   {#if artifact.shown && currentItem && !showFinal}
+    <!-- Global, because the key around it makes it new at each opening. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div class="review-layer" data-review-artifact data-deck-layer bind:this={layerElement}
-      in:deckLayerIn={{ deck }} out:deckLayerOut={{ deck }} onoutroend={() => { deck.covering = false; }} onclick={artifact.claimPress}>
+      in:deckLayerIn|global={{ deck }} out:deckLayerOut={{ deck }} onclick={artifact.claimPress}>
       <ArtifactPreview target={artifact.shown} reloadSignal={artifact.reloadSignal} bind:element={artifact.element}
         history={artifact.history} onRefresh={artifact.refresh} onClose={() => void artifact.close()} bar={reviewBar}
         revealed={artifact.revealed} onReveal={artifact.reveal} />
@@ -762,16 +754,10 @@
 </div>
 
 <style>
-  .review-root { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
-  .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
-  /* Behind the page (just over the panel's own fill), and cut by the panel's edges. A phone has
-     no room for it. */
-  .review-character { position:absolute; inset:0; z-index:-1; overflow:clip; pointer-events:none; }
-  @media (max-width:720px) { .review-character { display:none; } }
-  /* Put the usual card wash over a solid page color so the count cannot show through the card. */
-  .review-screen { --page-card-fill:linear-gradient(var(--page-card-wash) 0 0), var(--surface-1); }
-  .review-scroll:has(:global([data-review-empty])) { container-type:size; }
-  .review-screen--final { width:100%; min-height:0; padding:var(--page-top) 0 0; }
+  .review-root { position:relative; isolation:isolate; flex:1; min-height:0; display:flex; flex-direction:column; }
+  /* The pages of the deck. What moves past the edges is cut, and nothing can scroll it into view. */
+  .review-pages { position:absolute; inset:0; overflow:clip; }
+  .review-pages > :global(.resource) { height:100%; }
   .review-layer { position:absolute; inset:0; z-index:1; }
   .review-layer:has(> :global([data-artifact-waiting])) { pointer-events:none; }
 </style>

@@ -40,6 +40,7 @@ import type { WorkerTypeRegistry } from '../worker_types/registry.ts';
 import * as tickets_data from '../tickets/data/index.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { has_note } from '../tickets/data/decision_messages.ts';
+import { has_current_filed_text } from '../tickets/data/filed_texts.ts';
 import { stage_ownership_mode } from '../tickets/logic/rules/stages.ts';
 import * as conversation_start from './conversation_start.ts';
 import * as worker_memory from './worker_memory.ts';
@@ -300,6 +301,7 @@ async function _admitted_start_ready_worker_step(
                 last_decision_has_note: has_note(
                   step_attempts.current_decision(sql, current_ticket),
                 ),
+                has_last_text: has_current_filed_text(sql, current_ticket),
                 previous_command_run:
                   before?.ownership_mode === 'command'
                     ? latest_ended_stage_run(sql, ticket_id, before.id)
@@ -476,7 +478,12 @@ export async function tell_a_worker_it_lost_its_memory(
           options.conversation_system,
           database,
           ticket_id,
-          text_message_content(mid_step_memory_loss_prompt(ticket)),
+          text_message_content(
+            mid_step_memory_loss_prompt(
+              ticket,
+              database.read((sql) => has_current_filed_text(sql, ticket)),
+            ),
+          ),
           {
             conversation_id,
             sender_label: WORKER_STEP_SENDER_LABEL,

@@ -102,7 +102,6 @@ export class BackendLaunchGuard {
     }
     return {
       spawn,
-      retain_worker_unit: (unit) => owner.retain_worker_unit(unit),
       seal: () => owner.seal(),
       settled: () => owner.settled(),
       force_kill: (deadline) => owner.force_kill(deadline),

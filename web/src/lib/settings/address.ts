@@ -22,13 +22,13 @@ export type SettingsSection =
 
 export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 
-export const SETTINGS_GROUPS: readonly { label: string; sections: readonly SettingsSectionDefinition[] }[] = [
-  { label: "Regular Staff", sections: [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }] },
-  { label: "Staff", sections: [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }] },
-  { label: "System", sections: [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "diagnostics", label: "Diagnostics" }] }
+export const SETTINGS_GROUPS: readonly (readonly SettingsSectionDefinition[])[] = [
+  [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }],
+  [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }],
+  [{ key: "usage", label: "Usage" }, { key: "devices", label: "Devices" }, { key: "machines", label: "Machines" }, { key: "backends", label: "Backends" }, { key: "diagnostics", label: "Diagnostics" }]
 ];
 
-export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = SETTINGS_GROUPS.flatMap(group => group.sections);
+export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = SETTINGS_GROUPS.flat();
 
 export function settingsSectionLabel(section: SettingsSection): string {
   return SETTINGS_SECTIONS.find(item => item.key === section)?.label ?? section;

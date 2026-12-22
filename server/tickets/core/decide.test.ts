@@ -154,7 +154,7 @@ test.each(['receipt', 'business', 'integrity', 'operational'] as const)(
   },
 );
 
-test('command admission preserves integer digits and holder kinds', () => {
+test('command admission preserves integer digits and holder kinds, and refuses an upload piece with half a size', () => {
   const base = command(1, 'approve');
   for (const proposal_id of [true, null, '1', 0, new JsonNumber('1.0')])
     expect(() => parse_command({ ...base, proposal_id })).toThrow('positive integer');
@@ -184,17 +184,17 @@ test('command admission preserves integer digits and holder kinds', () => {
   expect(result.receipt?.outcome).toBe('refused');
   expect(stringify_numeric_json(result)).toContain('"proposal_id":' + revision);
   expect(db.read((sql) => lookup(sql, original.id, 'large', OWNER))).toEqual(result);
-});
 
-test('command admission accepts an upload piece with a size and refuses a half size', () => {
-  const base = { ...command(1, 'send_back'), message: '' };
-  const piece = { piece: 'attachment_upload', upload_id: 'vu_1' };
-  const size = { width: new JsonNumber('160'), height: new JsonNumber('96') };
-  expect(() => parse_command({ ...base, attachments: [] })).toThrow(
-    'revision guidance must be non-empty',
-  );
-  expect(() => parse_command({ ...base, attachments: [{ ...piece, ...size }] })).not.toThrow();
-  expect(() => parse_command({ ...base, attachments: [{ ...piece, width: size.width }] })).toThrow(
-    'image or file piece',
-  );
+  {
+    const base = { ...command(1, 'send_back'), message: '' };
+    const piece = { piece: 'attachment_upload', upload_id: 'vu_1' };
+    const size = { width: new JsonNumber('160'), height: new JsonNumber('96') };
+    expect(() => parse_command({ ...base, attachments: [] })).toThrow(
+      'revision guidance must be non-empty',
+    );
+    expect(() => parse_command({ ...base, attachments: [{ ...piece, ...size }] })).not.toThrow();
+    expect(() =>
+      parse_command({ ...base, attachments: [{ ...piece, width: size.width }] }),
+    ).toThrow('image or file piece');
+  }
 });

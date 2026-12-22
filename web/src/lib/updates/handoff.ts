@@ -200,6 +200,8 @@ export async function prepareUpdateScreenReplacement(restart = false): Promise<v
   noteUpdateRefusal('screens_outdated');
   try {
     capture?.();
+    const { keepVoiceNotesForReload } = await import('../conversation/voiceNotes.svelte');
+    await keepVoiceNotesForReload();
     const { prepareAttachmentUpdateHandoff } = await import('../conversation/attachmentUploads/updateHandoff');
     await prepareAttachmentUpdateHandoff();
     await writes;

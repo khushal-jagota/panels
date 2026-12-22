@@ -235,6 +235,46 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
       body: `Line 1 of many.\n\n*The output was cut here. The run record keeps the rest, up to 16 MB: ${record(4, 'output.md')}*\n`,
     },
   });
+
+  // Risk: a stage with parts keeps an output that does not fill them, so its card has no words. The
+  // output passes the check of a Worker's proposal, or the run fails and says why.
+  world.set_structure(ticket, 'needs_checks', [
+    { id: 'verdict', kind: 'text', label: 'Verdict', guidance: 'One line.', max_characters: 20 },
+    { id: 'slow', kind: 'text', label: 'Slow checks', guidance: 'If any.', optional: true },
+  ]);
+  const checks = world.manager(manager);
+  expect((await checks.send_back(ticket, 'Fill the parts.')).status).toBe(200);
+  await world.settle();
+  const both = '=== verdict\nAll pass.\n=== slow\nThe build.\n';
+  for (const [ended, why] of [
+    [{ output: 'All checks pass.\n' }, 'the proposal check refused the output'],
+    [{ output: '' }, 'the proposal check refused the output'],
+    [{ output: both.replace('All', 'x'.repeat(20)) }, 'The limit is 20'],
+    [{ output: both, output_too_large: true }, 'parts of it are missing'],
+  ] as const) {
+    world.take();
+    world.end_command(ticket, ended);
+    await world.settle();
+    expect(await world.ticket(ticket), why).toMatchObject({
+      ticket_status: 'errored',
+      pending_proposal: null,
+    });
+    expect(world.take().map(({ text }) => text)).toEqual([expect.stringContaining(why)]);
+    expect((await checks.rerun(ticket)).status).toBe(200);
+    await world.settle();
+  }
+  world.end_command(ticket, { output: both });
+  await world.settle();
+  expect((await world.ticket(ticket)).pending_proposal).toMatchObject({
+    body: '### Verdict\n\nAll pass.\n\n### Slow checks\n\nThe build.',
+    proposed_by: 'command',
+  });
+  // Each run prints the whole proposal, so a part that it leaves out is gone.
+  expect((await checks.send_back(ticket, 'Run it again.')).status).toBe(200);
+  await world.settle();
+  world.end_command(ticket, { output: '=== verdict\nAll fast.\n' });
+  await world.settle();
+  expect((await world.ticket(ticket)).pending_proposal.body).toBe('### Verdict\n\nAll fast.');
 });
 
 // Risk: the run's late result replaces the proposal, or lands on the next stage, or the next

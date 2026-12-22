@@ -8,17 +8,11 @@ import { parse } from 'yaml';
 import { PlannerError } from './contracts.ts';
 import { copy_environment } from './environment.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
-export { executor_client_settings, worker_unit_prefix } from './environment.ts';
+export { executor_client_settings } from './environment.ts';
 export const HOST = '127.0.0.1';
 export const DB_BUSY_TIMEOUT_MS = 5000;
 export { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 export const MAX_CONVERSATION_SEND_REQUEST_BYTES = 20 * 1024 * 1024;
-export function worker_read_only_paths(env: Readonly<NodeJS.ProcessEnv> = process.env): string[] {
-  const paths = env.PLAN_WORKER_READ_ONLY_PATHS?.split(delimiter) ?? [];
-  if (paths.some((path) => !isAbsolute(path) || /[\0\r\n]/.test(path)))
-    throw new Error('Worker read-only paths must be absolute paths');
-  return paths;
-}
 /** Only these explicit host inputs cross the installed application launcher boundary. */
 export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'HOME',
@@ -41,8 +35,6 @@ export const EXTERNAL_RUNTIME_ENVIRONMENT_KEYS: ReadonlySet<string> = new Set([
   'PLAN_AUTOMATIC_TICKETS_CREATED_AFTER',
   'PLAN_NOTIFICATIONS_ENABLED',
   'PLAN_READ_THREADS_LISTS',
-  'PLAN_WORKER_UNIT_PREFIX',
-  'PLAN_WORKER_READ_ONLY_PATHS',
   'PLAN_DISPATCHER_LOCK_PATH',
   'PLAN_LOGS_DIR',
   'PLAN_BACKUP_DIR',
@@ -84,6 +76,8 @@ export interface Config {
   trusted_ingress_provider: string | null;
   trusted_ingress_allowed_login: string | null;
   trusted_ingress_canonical_origin: string | null;
+  /** Empty means no list. */
+  package_list_url: string;
   /** Without trusted ingress, one more name of the home, for example through the owner's proxy. */
   home_name: string | null;
   /** Only the public demo sets this, in code. It holds fictional work. */
@@ -405,6 +399,11 @@ export function loadConfig(
     trusted_ingress_provider: provider,
     trusted_ingress_allowed_login: login,
     trusted_ingress_canonical_origin: origin,
+    package_list_url: text(
+      'package_list_url',
+      'PLAN_PACKAGE_LIST_URL',
+      test_mode ? '' : 'https://packages.regularstaff.com',
+    ),
     home_name: optional('home_name', 'PLAN_HOME_NAME'),
     voice_transcription_base_url: text(
       'voice_transcription_base_url',

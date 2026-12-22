@@ -1,0 +1,233 @@
+import { readdirSync, utimesSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { expect, test } from 'vitest';
+import { createApp } from '../app.ts';
+import { loadConfig } from '../core/config.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
+import { routes as file_routes } from '../files/routes.ts';
+import { apply } from '../tickets/core/apply.ts';
+import * as data from '../tickets/data/index.ts';
+import { filed_texts_for_agents, has_current_filed_text } from '../tickets/data/filed_texts.ts';
+import type { ProposalStructure } from '../tickets/logic/proposal_parts/contracts.ts';
+import { filed_values, read_filing } from '../tickets/logic/proposal_parts/filing.ts';
+import {
+  remove_unnamed_proposal_files,
+  sent_files,
+  stored_proposal_files,
+} from '../tickets/proposal_files.ts';
+import { ticket_json } from '../tickets/views.ts';
+import { create, edit, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
+
+const structure: ProposalStructure = [
+  { id: 'idea', kind: 'text', label: 'The idea', guidance: 'What changes.', max_characters: 20 },
+  { id: 'screens', kind: 'images', label: 'Screens', guidance: 'In order.', min: 1 },
+  { id: 'demo', kind: 'html', label: 'Try it', guidance: 'One interaction.' },
+  { id: 'question', kind: 'text', label: 'Question', guidance: 'Only if needed.', optional: true },
+];
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+
+// Risk: a refused proposal keeps half of its parts, a Send back loses the parts that the Worker does
+// not send again, or a link to a file opens another Ticket's bytes. Gap: no other proposal has files,
+// or a text beside the one on the Ticket. The real upload service, writer and file route run here.
+test('a proposal in parts keeps its content and its own files, and later filings change only what they name', async () => {
+  content_that_looks_like_a_heading_stays_content();
+  const database = fixture();
+  const db_path = fixture_path(database);
+  const uploads = new AttachmentUploadService(database, db_path, { now: () => now });
+  const structured = () => {
+    const { id, workflow, stage } = create(database);
+    const stages = workflow.stages.map((s) =>
+      s.id === stage ? { ...s, structure, design: {} } : s,
+    );
+    database.write((tx) =>
+      tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [
+        JSON.stringify({ ...workflow, stages }),
+        id,
+      ]),
+    );
+    return id;
+  };
+  const id = structured();
+  const other = structured();
+  const { workflow, stage } = read(database, id);
+  const field = workflow.stages.find((s) => s.id === stage)!.gating_field!;
+  const upload = async (ticket: string) => {
+    const { upload_id } = uploads.reserve(worker(ticket), {
+      destination: { kind: 'ticket', id: ticket, expected_conversation_id: null },
+      filename: 'a.png',
+      byte_count: PNG.length,
+    });
+    await uploads.transfer(upload_id, Readable.from([PNG]));
+    return upload_id;
+  };
+  const file = (body: string, files: Record<string, string> = {}, ticket = id) =>
+    database.write((tx) =>
+      apply(tx, 'propose', ticket, {
+        body,
+        principal: worker(ticket),
+        now,
+        files: sent_files(tx, () => uploads, ticket, files),
+      }),
+    );
+  const refusal = (...args: Parameters<typeof file>) => {
+    try {
+      file(...args);
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error('expected a refusal');
+  };
+  const shown = () =>
+    database.read(
+      (sql) => filed_texts_for_agents(sql, data.read_ticket(sql, id)).filed_texts?.[field],
+    );
+  const kept = () => [...database.read(stored_proposal_files)];
+
+  const image = { 'artifacts/a.png': await upload(id) };
+  const whole =
+    '=== idea\nOne day at a time.\n=== screens\n![Today](artifacts/a.png)\n=== demo\n<p>Hi</p>';
+  // One refusal names every problem, and nothing is kept.
+  const refused = refusal(whole.replace('at a time', 'x'.repeat(30)).replace('<p>Hi</p>', 'Hi'));
+  expect(refused).toContain('3 parts need a change');
+  for (const problem of ['The limit is 20', 'artifacts/a.png was not found', 'no HTML found'])
+    expect(refused).toContain(problem);
+  expect([shown(), kept(), read(database, id).pending_proposal]).toEqual([undefined, [], null]);
+
+  file(whole, image);
+  const plain = read(database, id).pending_proposal!.body;
+  const [stored] = kept();
+  const picture = `/files/tickets/${id}/filed/${stored}/a.png`;
+  expect(plain).toContain(`### Screens\n\n![Today](${picture})`);
+  const { html, text } = shown()!;
+  expect(text).toContain(picture);
+
+  const { proposal_id } = read(database, id);
+  const back = { decision: 'send_back', field, proposal_id } as const;
+  database.write((tx) =>
+    apply(tx, 'decide', id, 'back', back, { kind: 'owner', id: 'owner' }, now),
+  );
+  expect(database.read((sql) => has_current_filed_text(sql, data.read_ticket(sql, id)))).toBe(true);
+  // A file that the Worker names again must come again. A link names the copy that Panels keeps.
+  const again = '=== screens\n![Today](artifacts/a.png)\n=== demo\n@demo.html';
+  expect(refusal(again)).toMatch(/artifacts\/a\.png was not found[^]*demo\.html was not/);
+  const { parts } = file(`=== question\nKeep the map?\n=== screens\n![Today](${picture})`);
+  expect(parts).toEqual({ changed: ['screens', 'question'], removed: [], kept: ['idea', 'demo'] });
+  expect(read(database, id).pending_proposal!.body).toBe(
+    `${plain}\n\n### Question\n\nKeep the map?`,
+  );
+  expect(kept()).toEqual([stored]);
+
+  const config = loadConfig(undefined, { PLAN_DB_PATH: db_path, PLAN_TEST_MODE: '1' });
+  const app = await createApp(config, { database, areas: [{ prefix: '', routes: file_routes }] });
+  try {
+    expect((await app.inject({ url: picture })).rawPayload).toEqual(PNG);
+    expect((await app.inject({ url: picture.replace(id, other) })).statusCode).toBe(404);
+    // HTML of an agent never runs as a page of Panels.
+    const page = await app.inject({ url: html.demo });
+    expect(page.headers['content-security-policy']).toBe('sandbox allow-scripts allow-forms');
+    expect(page.body).toContain('sandbox="allow-scripts allow-forms" srcdoc="<p>Hi</p>"');
+  } finally {
+    await app.close();
+  }
+
+  // A release that does not know parts changed the text, so the parts are out of date.
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET pending_proposal=json_set(pending_proposal,'$.body','x') WHERE id=?",
+      [id],
+    ),
+  );
+  expect(shown()).toBeUndefined();
+
+  // Below the ceiling the parts settle at once. Then plain text cannot replace them, because the
+  // card would still show the old parts.
+  edit(database, read(database, other), { ceiling: 'needs_implementation' });
+  file(whole, { 'artifacts/a.png': await upload(other) }, other);
+  const settled = read(database, other);
+  expect(settled.stage).toBe('needs_implementation');
+  expect(database.read((sql) => has_current_filed_text(sql, settled, field))).toBe(true);
+  expect(() =>
+    edit(database, settled, {
+      field_values: { [field]: 'New' },
+      replaced_field_values: { [field]: settled.field_values[field]! },
+    }),
+  ).toThrow('Text cannot replace it');
+  // The Worker reads the parts, and not how the card looks.
+  const { stages } = (ticket_json(settled) as { workflow: { stages: object[] } }).workflow;
+  expect(stages.filter((s) => 'structure' in s)).toHaveLength(1);
+  expect(stages.filter((s) => 'design' in s)).toEqual([]);
+
+  // A Brief that comes with its Ticket passes the same check. No file can come with it.
+  const brief_parts = (parts: ProposalStructure, brief: string) =>
+    create(database, {
+      settle_kickoff: false,
+      brief,
+      workflow: {
+        ...workflow,
+        specialist_skill: null,
+        stages: workflow.stages.map(({ structure: _, design: __, ...s }, i) =>
+          i ? s : { ...s, structure: parts },
+        ),
+      },
+    });
+  const briefed = brief_parts([structure[0]!, structure[2]!], '=== idea\nGo\n=== demo\n<p>x</p>');
+  expect(briefed.pending_proposal?.body ?? briefed.field_values.brief).toMatch(
+    /^### The idea\n\nGo\n\n### Try it\n\n\[Open the HTML\]/,
+  );
+  expect(() => brief_parts([structure[1]!], '=== screens\n![T](artifacts/a.png)')).toThrow(
+    'Leave its Brief empty',
+  );
+
+  // The copies stay while a text names them, and leave after their Ticket does.
+  const folder = join(dirname(db_path), 'files', 'proposal-files', id);
+  const clean = () =>
+    remove_unnamed_proposal_files(() => database.read(stored_proposal_files), db_path);
+  utimesSync(join(folder, stored!), 1000, 1000);
+  await clean();
+  expect(readdirSync(folder)).toEqual([stored]);
+  database.write((tx) => tx.run('DELETE FROM tickets WHERE id=?', [id]));
+  await clean();
+  expect(readdirSync(dirname(folder))).toEqual([other]);
+});
+
+// Risk: a proposal that shows code or Markdown loses the lines that look like headings.
+function content_that_looks_like_a_heading_stays_content() {
+  const parts: ProposalStructure = [
+    { id: 'code', kind: 'text', label: 'Code', guidance: '' },
+    {
+      id: 'flats',
+      kind: 'items',
+      label: 'Flat',
+      guidance: '',
+      max: 2,
+      parts: [
+        { id: 'name', kind: 'text', label: 'Name', guidance: '' },
+        { id: 'rent', kind: 'number', label: 'Rent', unit: '€', guidance: '' },
+      ],
+    },
+  ];
+  const file = (text: string) =>
+    read_filing(parts, text, {
+      last: null,
+      own_path: (path) => path,
+      take_html: () => {},
+      find: () => null,
+    });
+  const code = '```\n=== flats\n--- name\n```\n === flats\n\n---\nAfter a line';
+  const flat = (name: string, rent: string) => `=== flats\n--- name\n${name}\n--- rent\n${rent}\n`;
+  const filing = file(`=== code\n${code}\n${flat('Graça', '1,250')}${flat('Alfama', '€990')}`);
+  if (filing.refusal !== null) throw new Error(filing.refusal);
+  expect(filing.values).toEqual({
+    code,
+    flats: [
+      { name: 'Graça', rent: '1250' },
+      { name: 'Alfama', rent: '990' },
+    ],
+  });
+  expect(filed_values(parts, filing.text)).toEqual(filing.values);
+  // The refusal says which item is wrong.
+  const wrong = file(`=== code\nx\n${flat('A', '1')}${flat('B', 'cheap')}${flat('C', '3')}`);
+  expect(wrong.refusal).toMatch(/flats 2.*rent/);
+  expect(wrong.refusal).toContain('takes up to 2 items');
+}

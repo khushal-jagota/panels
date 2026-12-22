@@ -13,7 +13,7 @@
    *
    * The Review screen (`ReviewRoute`) mounts the card.
    */
-  import { onMount, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { mutateJson } from "../lib/mutate";
   import { workspaceAddress } from "../lib/workspaceAddress";
@@ -27,7 +27,7 @@
   import ErrorLine from "./ErrorLine.svelte";
   import InlineEdit from "./InlineEdit.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
-  import { proposalNote } from "../lib/review/proposalState";
+  import { proposalNote, proposalNoteKey } from "../lib/review/proposalState";
   import { shownReadError } from "../lib/connectionSign";
   import WorkerProposalCard from "./WorkerProposalCard.svelte";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
@@ -35,13 +35,7 @@
   import type { PendingAttachment } from "../lib/conversation/attachmentUploads/contracts";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
   import type { PendingConversationImage } from "../lib/conversation/pendingImages";
-  import {
-    createVoiceCapture,
-    voiceCaptureAvailable,
-    voiceCaptureSupported,
-    type VoiceCapture,
-    type VoiceCaptureState
-  } from "../lib/conversation/voiceCapture";
+  import { voiceNoteInBox } from "../lib/conversation/voiceNotes.svelte";
 
   let {
     identity,
@@ -86,13 +80,6 @@
 
   let resolvedAnnounced = false;
 
-  // --- speaking a revision -----------------------------------------------------------------
-  // Same machine as the composer's, worn lighter: Approve is this screen's primary action,
-  // so the mic is only an affordance on the revision box.
-  let voiceSupported = $state(false);
-  let voiceState = $state<VoiceCaptureState>({ phase: "idle" });
-  let voice: VoiceCapture | null = null;
-
   // The Ticket behind the proposal on screen. The key follows the Ticket, so
   // moving to the next ask switches the query rather than re-opening a handle.
   const navigation = (() => { const value = navigationApplication(); if (!value) throw new Error("Review proposal requires the application navigation owner"); return value; })();
@@ -123,7 +110,8 @@
         }
       : null
   );
-  let voiceAvailable = $derived(voiceCaptureAvailable(voiceSupported, true));
+  // Approve is this screen's primary action, so the mic is only an affordance on the revision box.
+  const voice = voiceNoteInBox(() => cardDetail?.pending_proposal ? proposalNoteKey(ticketId, cardDetail.pending_proposal) : null);
 
   let manifestMissingWorkerType = $derived(Boolean(healthyDetail && !healthyDetail.workflow));
 
@@ -132,27 +120,6 @@
   /** The field to accept against, or null when this Ticket's Worker type has no
    *  such field — the decision is then not a Ticket field at all. */
   let acceptField = $derived(lc?.fieldIds.includes(field) ? field : null);
-
-  /** The spoken words join the revision draft the way typing them would have. An empty
-   *  transcript is a no-op. */
-  function landRevisionTranscript(transcript: string): void {
-    if (transcript === "" || !cardDetail?.pending_proposal) return;
-    const note = proposalNote(ticketId, cardDetail.pending_proposal);
-    const settled = note.text.trim();
-    note.text = settled === "" ? transcript : `${settled}\n\n${transcript}`;
-  }
-
-  onMount(() => {
-    voiceSupported = voiceCaptureSupported();
-    voice = createVoiceCapture({
-      onState: (state) => (voiceState = state),
-      onTranscript: landRevisionTranscript
-    });
-    return () => {
-      voice?.dispose();
-      voice = null;
-    };
-  });
 
   function isStale(ticketDetail: TicketDetail): boolean {
     return !reviewProposalDetailMatches(identity,ticketDetail) || ticketDetail.pending_proposal?.field !== field;
@@ -189,8 +156,6 @@
       decisionKey = currentKey;
 
       resolvedAnnounced = false;
-      // The box — and anything being spoken into it — belongs to one proposal.
-      voice?.cancel();
     }
   });
 
@@ -285,7 +250,7 @@
               onAccept={announceResolved}
               onScope={async (body) => { await write(`/api/tickets/${ticketId}`, { method:"PATCH", body }); }}
               onReturn={announceResolved}
-              {revisionEditor} {composerOnly} bind:revisionImages bind:revisionFiles bind:revisionUploads bind:attachmentReadBusy holdDecisions={voiceState.phase !== "idle"} />
+              {revisionEditor} {composerOnly} bind:revisionImages bind:revisionFiles bind:revisionUploads bind:attachmentReadBusy holdDecisions={voice.state.phase !== "idle"} />
             {/key}
           {:else if decisionActions}{@render decisionActions()}
           {/if}
@@ -308,14 +273,7 @@
             placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
-            voice={{
-              state: voiceState,
-              available: voiceAvailable,
-              start: () => void voice?.startRecording(),
-              cancel: () => voice?.cancel(),
-              stop: () => voice?.stopRecording(),
-              retry: () => voice?.retry()
-            }}
+            {voice}
           />
         </div>
       {/snippet}

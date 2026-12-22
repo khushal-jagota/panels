@@ -66,6 +66,8 @@ import {
   record_command_run,
 } from '../../command_runs/home.ts';
 import { OWNER } from '../../core/contracts.ts';
+import * as ticket_data from '../../tickets/data/index.ts';
+import type { ProposalStructure } from '../../tickets/logic/proposal_parts/contracts.ts';
 import type { CredentialSecret } from '../../credentials/contracts.ts';
 import { create_credential_in_transaction } from '../../credentials/actions.ts';
 import { DatabaseCredentialResolver, FileCredentialCipher } from '../../credentials/store.ts';
@@ -188,6 +190,8 @@ export interface World {
   readonly command_stops: readonly CommandRunStopRequest[];
   /** The machine reports how the Ticket's newest run ended. By default: exit 0 with output. */
   end_command(ticket: string, ended?: Partial<CommandRunEnded>): void;
+  /** Give a stage of the Ticket parts. No command can do this yet. */
+  set_structure(ticket: string, stage: string, structure: ProposalStructure): void;
   /** The owner saves a key in the home's credential store. */
   save_credential(name: string, secret: CredentialSecret): void;
   /**
@@ -363,7 +367,7 @@ async function compose(
             conversation_id,
           ),
       });
-      return conversations;
+      return registry.attach_core(conversations);
     },
     testAreas(context) {
       captured = context;
@@ -769,6 +773,16 @@ export async function open_world(): Promise<World> {
           slot,
         ),
       );
+    },
+    set_structure(ticket, stage, structure) {
+      current.context.database.write((tx) => {
+        const { workflow } = ticket_data.read_ticket(tx, ticket);
+        const stages = workflow.stages.map((s) => (s.id === stage ? { ...s, structure } : s));
+        tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [
+          JSON.stringify({ ...workflow, stages }),
+          ticket,
+        ]);
+      });
     },
     save_credential(name, secret) {
       current.context.database.write((tx) =>
