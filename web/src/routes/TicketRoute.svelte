@@ -13,7 +13,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationConversationSignal, type NavigationTicketMasthead } from "../lib/navigation/presentation";
-  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState, ticketSectionRunLabel } from "../lib/ticketSection";
+  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
@@ -395,7 +395,7 @@
                   pending={current && !!detail.pending_proposal} save={current && detail.pending_proposal ? saveScope : updateScope} />
               {/snippet}
               {#snippet work()}
-                {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>{ticketSectionRunLabel(section,currentView)}</p>{/if}
+                {#if sectionFacts?.agent_state === "running_command"}<p class="command-running" role="status" data-command-running>Running command</p>{/if}
                 {#if detail.employee_configuration_editable}<BriefConfiguration {detail} />{/if}
               {/snippet}
               <TicketStageSection {name} ticketId={stableId} draft={fieldDraft(name)} value={detail.field_values[name]}

@@ -3,6 +3,7 @@
  * sends the run through the machine's mailbox, and machine code reports how it ended through its
  * ordered outbox. Machine code reports facts. The home's one receiver decides what they mean.
  */
+import { stripVTControlCharacters } from 'node:util';
 import type { TransactionSql } from '../core/database/contracts.ts';
 import type {
   CommandRunCredentialRead,
@@ -38,9 +39,12 @@ export const COMMAND_LOG_TAIL_BYTES = 1024 * 1024;
 /** A fail's reason shows this many of the last lines that the command wrote, up to this size. */
 const LAST_LINES = 8;
 const LAST_LINES_CHARACTERS = 800;
-/** The last lines of a command's log or output, for a fail's reason. Null when it wrote nothing. */
+/**
+ * The last lines of a command's log or output, for a fail's reason, without terminal color codes.
+ * Null when it wrote nothing.
+ */
 export function last_lines(text: string): string | null {
-  const lines = text
+  const lines = stripVTControlCharacters(text)
     .split(/\r?\n/)
     .map((line) => line.trimEnd())
     .filter((line) => line !== '');

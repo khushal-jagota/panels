@@ -112,7 +112,13 @@ test.each([
     'status_awaiting_approval',
     'agent_approval',
   ],
-  ['errored claim', { ...live, ticket_status: 'errored' }, null, 'errored', 'errored'],
+  [
+    'a failed step stays Errored while its Worker answers in chat',
+    { ...live, ticket_status: 'errored' },
+    working,
+    'errored',
+    'errored',
+  ],
   ['failed last turn', { ...live, ticket_status: 'empty' }, failed, 'errored', 'errored'],
   [
     'a live turn outranks a failed one',

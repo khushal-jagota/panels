@@ -236,7 +236,7 @@ export function reconcile_ticket_needs(
             [ticket_id],
           )!;
           const questions = questions_for_review(JSON.parse(ticket.workflow_json), ticket.stage);
-          if (questions.length) summary += '\n' + review_questions_text(questions, '  ');
+          if (questions.length) summary += '\n' + review_questions_text(questions);
         }
         insert(tx, { ...need, ticket_id, summary }, now);
       }
@@ -638,7 +638,8 @@ export interface NoticeSubmission {
 function compose_message(summaries: readonly string[]): string {
   return (
     'Review these new events that need your attention:\n\n' +
-    summaries.map((summary) => `- ${summary}`).join('\n') +
+    // A summary's own lines, such as a command's log, can start with "- ". They stay in its item.
+    summaries.map((summary) => `- ${summary.replaceAll('\n', '\n  ')}`).join('\n') +
     '\n\nRead the canonical source or Ticket state before you act. These events can share one turn.'
   );
 }
