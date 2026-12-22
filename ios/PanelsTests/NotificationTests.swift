@@ -206,7 +206,7 @@ final class NotificationTests: XCTestCase {
         try await waitFor { sent("DELETE", "fern-home.invalid") == 2 }
         HomesStub.answer { $0.url?.host == "oak-home.invalid" ? .fails(.timedOut) : .json(registered) }
         // This iPhone gets a new id from the next home. The left home still knows the old one.
-        try NativeClientIdentity.adopt("fictional-new-id")
+        try NativeClientIdentity.adopt(UUID().uuidString)
         await first.refresh(using: fern)
         try await waitFor { first.leftHomeStillNotifies == oak.baseURL }
         first.toldAboutLeftHome()
