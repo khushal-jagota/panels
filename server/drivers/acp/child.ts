@@ -7,7 +7,6 @@ import type {
   ContentBlock,
   CreateElicitationResponse,
   LoadSessionResponse,
-  InitializeResponse,
   NewSessionResponse,
   PromptResponse,
   SessionNotification,
@@ -47,6 +46,7 @@ import type { ResolvedConversationStart } from '../../conversation/contracts.ts'
 import {
   ComposedMessageDoesNotContainSenderContent,
   MessageFile,
+  MessageImage,
   MessageText,
   message_content_starts_with_command,
   sender_labeled_composed_message_content,
@@ -62,7 +62,7 @@ import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from '../../conversation/runtim
 import { observe_promise } from '../../core/promise_observer.ts';
 import { Deferred } from '../../core/deferred.ts';
 import { AcpLauncher } from './client.ts';
-import type { AcpClient } from './client.ts';
+import type { AcpClient, AcpInitializeResponse } from './client.ts';
 import {
   AVAILABLE_COMMANDS_WAIT_TIMEOUT_SECONDS,
   EARLY_COMMAND_UPDATE_SESSION_LIMIT,
@@ -88,13 +88,13 @@ type PromptOptions = Parameters<BackendChild['write_prompt']>[2];
 /** The core's canonical automatic compaction request, sent as the agent's own command. */
 const COMPACT_COMMAND = 'compact';
 /**
- * The refusal text for a file attachment to an agent that ignores file links. It is fixed and
- * names no file, so it is safe on every path that may surface it: the server log, the executor
- * relay status, and a remote machine's turn-failed summary. The web and iPhone apps show the same
- * instruction from the `attachment_not_supported` reason code.
+ * The refusal text for an image or a file that the agent cannot read. It is fixed and names no
+ * file, so it is safe on every path that may surface it: the server log, the executor relay
+ * status, and a remote machine's turn-failed summary. The web shows the same instruction from the
+ * `attachment_not_supported` reason code.
  */
-const FILE_ATTACHMENT_NOT_SUPPORTED =
-  'This agent cannot read file attachments. Remove the file, then send it again.';
+const ATTACHMENT_NOT_SUPPORTED =
+  'This agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again.';
 
 export interface AcpChildDependencies {
   readonly child_processes: OwnedChildProcesses;
@@ -117,6 +117,7 @@ export class AcpBackendChild implements BackendChild {
   // The reporter clears events.turn before its final writes. Keep the receipt through Stop.
   private last_prompt: PromptReceipt | null = null;
   private quarantined = false;
+  private images_unsupported = false;
   /**
    * The session whose inbound updates and permission requests are this child's. For a resume it is
    * the requested cursor, known before the agent speaks; for a fresh session it stays null until
@@ -230,7 +231,7 @@ export class AcpBackendChild implements BackendChild {
           if (!this.stopped) await this.sink.report(null, new BackendStreamEnded());
         })
         .catch((error) => this.log(error));
-      let initialized: InitializeResponse;
+      let initialized: AcpInitializeResponse;
       try {
         initialized = await client.request('initialize', {
           protocolVersion: PROTOCOL_VERSION,
@@ -245,6 +246,7 @@ export class AcpBackendChild implements BackendChild {
         throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
       }
       this.require_running();
+      this.images_unsupported = initialized.declares_images_unsupported;
       const notice = options.notice;
       const session = {
         cwd: resolved_start.workspace_folder,
@@ -507,11 +509,15 @@ export class AcpBackendChild implements BackendChild {
         throw new PromptWriteRefused(error.message, { cause: error });
       }
     }
-    // An agent that ignores file links would answer without the file. Refuse the whole prompt
-    // here, before any file read, model change or wire write, so nothing is sent in part. The
-    // message is fixed and names no file, so no backend detail or file name can reach the client.
-    if (this.flavor.ignores_file_links && content.some((piece) => piece instanceof MessageFile))
-      throw new PromptAttachmentUnsupported(FILE_ATTACHMENT_NOT_SUPPORTED);
+    // Refuse before any file read, model change or wire write, so nothing is sent in part.
+    if (
+      content.some(
+        (piece) =>
+          (this.flavor.ignores_file_links && piece instanceof MessageFile) ||
+          (this.images_unsupported && piece instanceof MessageImage),
+      )
+    )
+      throw new PromptAttachmentUnsupported(ATTACHMENT_NOT_SUPPORTED);
     // Composed before the selection changes, so a message that cannot be sent changes nothing.
     const prompt = await this.messages.prompt_blocks(content);
     const { config } = this.bound();

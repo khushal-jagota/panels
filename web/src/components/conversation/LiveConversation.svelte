@@ -799,7 +799,7 @@
     // A second press while the first waits for Panels or is still going would send the words twice.
     await pressOnce(`send-again:${messageId}`, async () => { try {
       await reachPanels(NOT_SENT_UNREACHABLE);
-      // A message whose saved session is missing stops here: home would refuse the copy as well.
+      // A refusal that rules out Try again stops here.
       const message = await target.checkBeforeSendingAgain(messageId);
       if (!message || readOnly || target !== ledger) return;
       if (message.fate.kind === "refused") {

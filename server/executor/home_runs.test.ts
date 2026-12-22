@@ -54,6 +54,8 @@ import type { Database } from '../core/database/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+import { MessageImage, MessageText } from '../conversation/message_content.ts';
+import type { MessageContent } from '../conversation/message_content.ts';
 
 const limits = vi.hoisted(() => ({ wait: 10 }));
 vi.mock('../runtime/configuration.ts', () => ({
@@ -286,7 +288,10 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
 
 // Reuse the real core/record fixture without a provider process or artifact transport.
 // Earlier acknowledgement tests cannot prove that mailbox placement stays pending.
-async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'normal') {
+async function remote_fixture(
+  scenario: 'normal' | 'early' | 'after_stop' = 'normal',
+  content?: MessageContent,
+) {
   const early_result = scenario === 'early';
   const { for_every_built_in_backend, registry_of_factories } =
     await import('../drivers/testing/registry.ts');
@@ -457,7 +462,9 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   expect(
     f.core.start_admission.try_start(await f.core.automatic_start_request('sender', 'core')),
   ).toBe(true);
-  const sending = f.send();
+  const sending = content
+    ? f.core.send('core', content, { sender_label: 'Owner', sender_message_id: 'sender' })
+    : f.send();
   const command = await placed.promise;
   const state = f.core.conversations.get('core')!;
   if (!early_result)
@@ -2630,8 +2637,10 @@ test('a recovered steer settles from its exact late native result without resend
 test('an unsupported attachment refusal keeps its reason across the executor and a restart', async () => {
   // The executor serializes the real error under the shared write-refusal tag with a narrow
   // discriminator, so an older home refuses to write plainly and a newer home reads the attachment
-  // reason. The synthetic message names a file to prove no recorded row ever carries it.
-  const f = await remote_fixture();
+  // reason. The synthetic error names a file to prove no recorded row ever carries it.
+  const refused_image = new MessageImage({ stored_file_id: 'image-1', media_type: 'image/png' });
+  const content = [new MessageText({ text: 'look at this' }), refused_image];
+  const f = await remote_fixture('normal', content);
   try {
     const { OUTPUT_LINE_LIMIT_REASON, RESUME_OPTION_UNSUPPORTED_REASON } =
       await import('../conversation/backends/safe_failures.ts');
@@ -2673,7 +2682,7 @@ test('an unsupported attachment refusal keeps its reason across the executor and
 
   // After a home restart the retained write_prompt is still pending. Its late native outcome must
   // resume through recovery, record the attachment reason once with no detail, and never resend.
-  const g = await remote_fixture('after_stop');
+  const g = await remote_fixture('after_stop', content);
   const envelope = {
     command_id: g.command.command_id,
     command_sequence: 1,
@@ -2724,6 +2733,8 @@ test('an unsupported attachment refusal keeps its reason across the executor and
     expect((receipts[0].payload as { refusal_reason: string }).refusal_reason).toBe(
       'attachment_not_supported',
     );
+    // The refused message keeps its image, so Edit can bring it back.
+    expect((receipts[0].payload as { content: MessageContent }).content).toMatchObject(content);
     expect(
       (receipts[0].payload as { refusal_detail: string | null }).refusal_detail ?? null,
     ).toBeNull();

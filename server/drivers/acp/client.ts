@@ -3,6 +3,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { ndJsonStream, RequestError } from '@agentclientprotocol/sdk/unstable';
 import type {
   AnyMessage,
+  InitializeResponse,
   JsonRpcId,
   Stream,
   SessionNotification,
@@ -57,6 +58,10 @@ export interface AcpHandlers {
   ): Promise<{ answer: Promise<CreateElicitationResponse> }>;
   log?(error: unknown): void;
 }
+/** The agent's reply, and whether the agent itself sent `promptCapabilities.image: false`. */
+export type AcpInitializeResponse = InitializeResponse & {
+  readonly declares_images_unsupported: boolean;
+};
 export interface AcpRequest<T> {
   readonly written: Promise<void>;
   /**
@@ -76,6 +81,17 @@ export interface AcpRequestOptions {
    * independent.
    */
   after_response?: () => Promise<void>;
+}
+/** The SDK reports a missing or malformed image claim as false, so read the claim before its defaults. */
+function parse_initialize_response(value: unknown): AcpInitializeResponse {
+  const response = validators.zInitializeResponse.parse(value);
+  const sent = value as {
+    agentCapabilities?: { promptCapabilities?: { image?: unknown } | null } | null;
+  };
+  return {
+    ...response,
+    declares_images_unsupported: sent.agentCapabilities?.promptCapabilities?.image === false,
+  };
 }
 interface WriteReceipt {
   method: string;
@@ -322,7 +338,7 @@ export class AcpClient {
         );
       const response_schema = (
         {
-          initialize: validators.zInitializeResponse,
+          initialize: { parse: parse_initialize_response },
           'session/new': validators.zNewSessionResponse.passthrough(),
           'session/load': validators.zLoadSessionResponse.passthrough(),
           'session/set_mode': validators.zSetSessionModeResponse,

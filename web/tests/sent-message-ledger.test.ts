@@ -263,6 +263,20 @@ describe('the ledger', () => {
     // The cause can also arrive with the check itself.
     read.mockResolvedValue(refusal('unread', true));
     expect(await owned.checkBeforeSendingAgain('unread')).toBeNull();
+
+    // An agent that cannot read an attachment refuses each copy too. The words and files stay for Edit.
+    await owned.add(message({ kind: 'accepted' }, { messageId: 'picture', uploads: [upload(1, { phase: 'ready', uploadId: 'kept' })] }));
+    const { content } = owned.find('picture')!;
+    read.mockResolvedValue({ ...refusal('picture', false), refusal_reason: 'attachment_not_supported', reason: null });
+    await owned.takeReceipts(receipts('picture'));
+    await vi.waitFor(() => expect(owned.find('picture')?.fate).toMatchObject({ attachmentNotSupported: true }));
+    expect(await owned.checkBeforeSendingAgain('picture')).toBeNull();
+    await owned.apply({ kind: 'owner_send', messageId: 'picture', outcome: refusal('picture', false) });
+    expect(owned.find('picture')).toMatchObject({ content, fate: { kind: 'refused', attachmentNotSupported: true,
+      reason: 'Not delivered. This agent cannot read one or more attachments. Remove the unsupported image or file, then send the message again.' } });
+    // A reload keeps the cause.
+    const reloaded = (await recallSentMessages('receipts')).find(saved => saved.messageId === 'picture');
+    expect(reloaded?.fate).toMatchObject({ kind: 'refused', attachmentNotSupported: true });
   });
 
   /** A file of a sent message, and an upload service whose transfers the test answers. */
