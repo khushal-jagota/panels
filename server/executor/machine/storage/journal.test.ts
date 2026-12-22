@@ -562,8 +562,7 @@ test('failed compaction preserves settlement and restart rechecks rearmed output
   }
 });
 
-// Risk: a process that no kill can end gets one stop each minute, and the journal keeps every stop
-// as cleanup evidence, so it grows without a limit. Gap: the other compaction tests stop once.
+// Risk: a process that no kill can end adds one journal row each minute.
 test('a stop that fails again takes the place of the last one, and a proof stays', async () => {
   const f = await fixture();
   const journal = await open_production_journal(f.owner);

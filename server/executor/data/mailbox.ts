@@ -250,11 +250,7 @@ export function insert_child_command(
     turn_number,
   );
 }
-/**
- * Try the stop of a process again. The new try takes the place of the ended ones, so a process
- * that never ends keeps one row. The row keeps the time of the first try, so an alarm still sees
- * how long the process is left. The command in it has the time of this try.
- */
+/** The row keeps the time of the first try, or the alarm for a process that stays never comes due. */
 export function repeat_stop(
   tx: TransactionSql,
   child: ChildReference,
@@ -1499,8 +1495,7 @@ export function tracked_waits(
         started_at_ms: row.created_at_ms,
       });
   }
-  // A stop can be repeated each minute, and each try has a new command ID. So the wait has the
-  // name of the process, or each repeat raises a new alarm.
+  // Each repeat has a new command ID. That ID as the wait key raises a new alarm each minute.
   for (const row of sql.all<{ child_id: string; conversation_id: string; created_at_ms: number }>(
     'SELECT c.child_id,c.conversation_id,MIN(c.created_at_ms) AS created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
       'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN machine_presence AS p ON p.machine_id=? ' +

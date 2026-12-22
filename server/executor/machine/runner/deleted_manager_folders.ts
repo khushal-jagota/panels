@@ -1,4 +1,3 @@
-/** Removes the home folders of Managers that the home says were deleted. */
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { remove_anchored } from '../../../ticket_workspaces/filesystem/safety.ts';
@@ -11,7 +10,7 @@ const QUESTION_INTERVAL_SECONDS = 60;
 
 export interface DeletedManagerFoldersOptions {
   readonly paths: Pick<ExecutorPaths, 'managers' | 'former_manager_root' | 'manager_workspaces'>;
-  /** The home's own folders are not this machine's to remove. The delete does it there. */
+  /** The delete itself removes the folders that the home serves. */
   readonly folders_are_served: () => boolean;
   readonly client: {
     deleted_manager_ids(
@@ -50,7 +49,6 @@ export class DeletedManagerFolders {
       for (const name of names) {
         const path = join(root, name);
         const info = await lstat(path);
-        // Only a real folder with the name of a Manager is a Manager's home.
         if (info.isDirectory() && /^[A-Za-z0-9_-]{1,64}$/.test(name))
           found.push({
             manager_id: paths.manager_workspaces.owner_for_folder(name),
@@ -66,10 +64,7 @@ export class DeletedManagerFolders {
     signal.throwIfAborted();
     return new Set(answer);
   }
-  /**
-   * Asks at most once a minute, also after a folder went. So a folder that a last process wrote
-   * again goes too. Without a clear "deleted" from the home, a folder stays.
-   */
+  /** It asks again after a folder went, because a last process can write the folder again. */
   async cleanup(signal: AbortSignal): Promise<void> {
     if (this.options.folders_are_served() || performance.now() / 1000 < this.next_question) return;
     this.next_question = performance.now() / 1000 + QUESTION_INTERVAL_SECONDS;
@@ -86,7 +81,7 @@ export class DeletedManagerFolders {
   }
   private async remove({ manager_id, path, identity }: ManagerFolder, signal: AbortSignal) {
     try {
-      // A removal before this one can take long. Ask again, so this one acts on a fresh answer.
+      // An earlier removal can take long, so the first answer can be old.
       if (!(await this.deleted([manager_id], signal)).has(manager_id)) return;
       const runs_here = this.options
         .children()

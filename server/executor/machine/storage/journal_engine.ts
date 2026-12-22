@@ -41,7 +41,7 @@ export class JournalEngine {
   private readonly policy: JournalOutputPolicy;
   private readonly health: () => void;
   private readonly held = new Map<string, undefined>();
-  /** The last failed stop of each process. It proves nothing, so the next one replaces it. */
+  /** A failed stop proves nothing, so the next one of the same process replaces it. */
   private readonly failed_stops = new Map<string, string>();
   private singleton = false;
   private report_sequence = 0;

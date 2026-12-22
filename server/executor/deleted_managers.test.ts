@@ -1,7 +1,4 @@
-// Risk: this code deletes folders on another machine. A wrong "deleted" destroys the work of a
-// Manager that exists. Gap: no other test asks the home about a Manager's folder, or removes one.
-// It uses the real delete, database and folders. Only the connection is a direct call here, and
-// manager_artifacts.test.ts proves that part.
+// Risk: a wrong "deleted" destroys the folder of a Manager that exists. No other test covers it.
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -83,7 +80,6 @@ test('the home names only a Manager that ran, was deleted, and has no process on
     'Moved',
   ].map((title) => manager(title, [ORIGINAL_MAC_MACHINE_ID, HOME_MACHINE_ID])) as string[];
   const never_ran = manager('Never ran', []);
-  // A Manager from before the ID change, with a new ID that does not follow the usual rule.
   const migrated = manager('Migrated');
   const old_id = `si_${migrated!.slice(2)}`;
   const renamed = manager('Renamed');

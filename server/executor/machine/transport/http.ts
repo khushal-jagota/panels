@@ -431,7 +431,7 @@ export class MachineHttpClient {
     });
     return { ...result, states: result.states.map(workspace_from_wire) };
   }
-  /** Null when the home does not answer about Managers, as before this question existed. */
+  /** Null from a home that is too old for the question. */
   async deleted_manager_ids(
     manager_ids: readonly string[],
     signal?: AbortSignal,

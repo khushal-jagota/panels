@@ -1,22 +1,15 @@
-/** What the home can prove about the Managers whose folders a machine still holds. */
 import type { ReadSql } from '../../core/database/contracts.ts';
 
 /**
- * The Managers among `ids` that were deleted and have no open process on this machine.
- *
- * Every run of a Manager is on record before its folder exists on a machine, and that record is
- * never removed. So a Manager with a run and no row was deleted. The run and the Manager are in
- * one database, so a restored backup that lacks a Manager lacks its runs too. An ID with no run
- * is unknown, and an unknown folder must never count as a deletion.
- *
- * A folder can have the ID from before the change of `si_x` to `m_x`. A delete also removes the
- * stored pair of the two IDs, so the old ID is matched by that rule.
+ * A run is on record before its folder exists, so a Manager with a run and no row was deleted.
+ * An ID with no run is unknown, also after a restored backup, and must never count as deleted.
  */
 export function deleted_manager_ids(
   sql: ReadSql,
   machine_id: string,
   ids: readonly string[],
 ): string[] {
+  // A delete also removes the stored pair of an old `si_x` ID, so the usual rule finds `m_x`.
   return sql
     .all<{ id: string }>(
       `WITH asked AS (SELECT DISTINCT value AS id FROM json_each(?)),
