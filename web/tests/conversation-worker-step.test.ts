@@ -78,7 +78,7 @@ describe("a Worker step opener", () => {
     expect(workerErrorWords("could not start (backend_did_not_start)", [bossApproval("refused")], "Mac 1")).toEqual({
       line: "The Worker could not start.",
       body: ["Mac 1 did not start the Worker.", "The Boss's approval of Brief did not reach it."],
-      warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…" },
+      warn: null, retry: { label: "Restart and retry", busyLabel: "Restarting…", request: {} },
     });
     const uncertain = workerErrorWords("delivery uncertain", [bossApproval("uncertain")], "Mac 1");
     expect(uncertain.line).toBe("The Boss's approval of Brief may not have reached the Worker.");
@@ -87,7 +87,7 @@ describe("a Worker step opener", () => {
     const log = "/files/tickets/t_1/artifacts/command-runs/7/log.txt";
     expect(commandErrorWords(`the command exited with status 3. Its log ends:\nE: no space. Stop\nLog: ${log}`)).toEqual({
       line: "The command failed.", body: ["The command exited with status 3."], warn: null,
-      retry: { label: "Rerun", busyLabel: "Rerunning…" },
+      retry: { label: "Rerun", busyLabel: "Rerunning…", request: { rerun_command: true } },
       ends: "E: no space. Stop", link: { label: "Log", href: log },
     });
   });

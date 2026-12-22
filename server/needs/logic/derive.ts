@@ -91,8 +91,9 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       need_key: `error_alert:${facts.ticket_id}:${attempt.attempt_id}`,
       kind: 'error_alert',
       recipient: facts.supervisor,
+      // A command's reason ends with a path, so no full stop follows it.
       summary: attempt.runs_command
-        ? `The command of Ticket \`${facts.ticket_id}\` (${facts.title}) failed. \`panels ticket rerun ${facts.ticket_id}\` runs it again. Reason: ${attempt.error_reason ?? 'unknown'}.`
+        ? `The command of Ticket \`${facts.ticket_id}\` (${facts.title}) failed. \`panels ticket rerun ${facts.ticket_id}\` runs it again. Reason: ${attempt.error_reason ?? 'unknown'}`
         : `Ticket \`${facts.ticket_id}\` (${facts.title}) entered the explicit worker-error state: ${attempt.error_reason ?? 'unknown'}.`,
     });
   // The Worker that asked for a rerun hears of its fail too. No other fail wakes it.
@@ -101,7 +102,7 @@ export function derive_ticket_needs(facts: TicketNeedFacts): DerivedNeed[] {
       need_key: `error_alert:${facts.ticket_id}:${attempt.attempt_id}:worker`,
       kind: 'error_alert',
       recipient: { kind: 'ticket', id: facts.ticket_id },
-      summary: `The command that you reran failed. Reason: ${attempt.error_reason ?? 'unknown'}.`,
+      summary: `The command that you reran failed. Reason: ${attempt.error_reason ?? 'unknown'}`,
     });
   return needs;
 }

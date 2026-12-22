@@ -161,7 +161,8 @@ test('a fail stops the stage and tells the supervisor once, and a rerun that exi
   // The supervisor hears of it once. The Worker is not woken, and nothing runs again.
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
-  expect(notices[0]!.text).toContain(reason);
+  // The path ends its line, so an agent copies it whole.
+  expect(notices[0]!.text).toContain(`${reason}\n`);
   await world.settle();
   expect(world.take()).toEqual([]);
   expect(world.command_runs).toHaveLength(1);
