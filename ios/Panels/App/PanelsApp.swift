@@ -31,7 +31,7 @@ import SwiftUI
 /// What the app makes from its saved data: the open home's store, the entry that picks the
 /// screen, and the notifications. `start` makes it once, when iOS lets the app read that data.
 @MainActor @Observable final class OpenedApp {
-    static let start = AppStart(canRead: { SavedDataAccess.canRead(LocalStore.file) },
+    static let start = AppStart(canRead: { SavedDataAccess.canRead([LocalStore.file, SavedDataAccess.settingsFile]) },
                                 restoreSettings: { SavedDataAccess.restoreSettings() },
                                 open: { OpenedApp() })
 

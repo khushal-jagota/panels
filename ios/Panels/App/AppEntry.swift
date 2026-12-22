@@ -46,23 +46,25 @@ private let startLog = Logger(subsystem: "com.khushaljagota.panels", category: "
 }
 
 enum SavedDataAccess {
-    /// False only when iOS refuses the file. A file that does not exist is a new installation.
+    static let settingsFile = URL.libraryDirectory.appendingPathComponent("Preferences/\(Bundle.main.bundleIdentifier ?? "").plist")
+
+    /// False only when iOS refuses one of the files. A new installation has none of them. After an
+    /// update, the settings can exist before the store does.
     /// Call this only before the store opens: closing the file would drop SQLite's own locks.
-    static func canRead(_ file: URL) -> Bool {
-        let descriptor = Darwin.open(file.path, O_RDONLY)
-        guard descriptor < 0 else { close(descriptor); return true }
-        return errno != EPERM && errno != EACCES
+    static func canRead(_ files: [URL]) -> Bool {
+        files.allSatisfy { file in
+            let descriptor = Darwin.open(file.path, O_RDONLY)
+            guard descriptor < 0 else { close(descriptor); return true }
+            return errno != EPERM && errno != EACCES
+        }
     }
 
-    /// The settings can stay empty in a process that started before the first unlock. If the home
-    /// is missing there but is in the settings file, each missing key gets the file's value.
-    static func restoreSettings(
-        from file: URL = URL.libraryDirectory.appendingPathComponent("Preferences/\(Bundle.main.bundleIdentifier ?? "").plist"),
-        to defaults: UserDefaults = .standard
-    ) {
-        guard defaults.object(forKey: SettingsServerAddress.key) == nil,
-              let saved = NSDictionary(contentsOf: file) as? [String: Any], saved[SettingsServerAddress.key] != nil else { return }
+    /// The settings can stay empty in a process that started before the first unlock. Each key
+    /// that is missing there gets the value from the settings file.
+    static func restoreSettings(from file: URL = SavedDataAccess.settingsFile, to defaults: UserDefaults = .standard) {
+        guard let saved = NSDictionary(contentsOf: file) as? [String: Any] else { return }
         let missing = saved.filter { defaults.object(forKey: $0.key) == nil }
+        guard !missing.isEmpty else { return }
         for (key, value) in missing { defaults.set(value, forKey: key) }
         startLog.notice("The settings stayed empty after the first unlock. Restored \(missing.count) from their file.")
     }
