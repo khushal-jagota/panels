@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -151,6 +152,8 @@ test('an item is queued while an upload still runs, and a failed or refused file
     release = resolve;
   });
   const attempts: string[] = [];
+  let answered = false;
+  let sent: Promise<void> | undefined;
   const f = await fixture({
     async upload_ticket_file(manifest: FileManifest) {
       attempts.push(manifest.relative_path);
@@ -179,6 +182,12 @@ test('an item is queued while an upload still runs, and a failed or refused file
     await add('turn_end');
     expect(f.store.pending().map((row) => row.submission_id)).toEqual(['tool_result', 'turn_end']);
     expect(attempts).toHaveLength(2);
+    // A move asks for the files of a stopped Worker. The answer waits for the slow upload.
+    sent = f.sync.sent('ticket').then(() => {
+      answered = true;
+    });
+    await vi.waitFor(() => expect(f.store.pending()).toHaveLength(2));
+    expect(answered).toBe(false);
   } finally {
     release();
   }
@@ -189,8 +198,14 @@ test('an item is queued while an upload still runs, and a failed or refused file
       ]),
     { timeout: 5000 },
   );
+  await sent;
   await f.sync.settled();
-  // One retry for the offline failure. The refusal is reported and not retried by its own pass.
+  expect(answered).toBe(true);
+  // One retry for the offline failure. Later passes neither send the refused file again nor
+  // delete it from this disk.
+  await f.sync.sent('ticket');
+  expect(attempts.filter((path) => path === 'artifacts/refused.txt')).toHaveLength(1);
+  expect(readFileSync(join(f.ticket, 'artifacts/refused.txt'), 'utf8')).toBe('never accepted');
   expect(attempts.filter((path) => path === 'artifacts/large.bin')).toHaveLength(2);
   expect(f.warnings.some((line) => line.includes('home is offline'))).toBe(true);
   expect(f.warnings.some((line) => line.includes('artifacts/refused.txt: HTTP 403'))).toBe(true);

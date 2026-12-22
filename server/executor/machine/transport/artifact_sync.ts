@@ -92,7 +92,7 @@ export class MachineArtifactSync {
   private readonly upload_slots = new ArtifactUploadSlots();
   /** A present owner has a running pass. True means that another pass must follow it. */
   private readonly again = new Map<string, boolean>();
-  private readonly passes = new Set<Promise<void>>();
+  private readonly passes = new Map<string, Promise<void>>();
   /** File versions that the home refused. They are not hashed or sent again until they change. */
   private readonly refusals = new Map<string, string>();
   private startup: Promise<void> | undefined;
@@ -105,9 +105,17 @@ export class MachineArtifactSync {
       return;
     }
     this.again.set(owner_id, false);
-    const pass = this.run(owner_id).finally(() => this.passes.delete(pass));
-    this.passes.add(pass);
+    const pass = this.run(owner_id).finally(() => {
+      if (this.passes.get(owner_id) === pass) this.passes.delete(owner_id);
+    });
+    this.passes.set(owner_id, pass);
   };
+  /** Ends when the home has answered for each file that this owner's folder holds now. */
+  async sent(owner_id: string): Promise<void> {
+    this.request(owner_id);
+    await this.passes.get(owner_id);
+    if (this.closed) throw new Error('File sync stopped.');
+  }
   constructor(options: ArtifactSyncOptions) {
     this.options = options;
   }
@@ -327,6 +335,6 @@ export class MachineArtifactSync {
   }
   async settled(): Promise<void> {
     await this.startup;
-    while (this.passes.size) await Promise.allSettled([...this.passes]);
+    while (this.passes.size) await Promise.allSettled([...this.passes.values()]);
   }
 }

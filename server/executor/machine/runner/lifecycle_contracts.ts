@@ -83,6 +83,8 @@ export interface MachineRunnerOptions {
     child: ChildReference,
     step: WorkerSetupReport['step'],
   ) => Promise<void>;
+  /** Ends when the home has the Ticket's files. After a move, it takes none from this machine. */
+  readonly ticket_files_sent?: (ticket_id: string) => Promise<void>;
   readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,

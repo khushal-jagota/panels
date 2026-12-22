@@ -14,8 +14,14 @@
   const presenceLabel = $derived(machinePresenceLabel(health, undefined, undefined, name));
   const ticketLabel = $derived(ticket ? machineTicketActivityLabel(health, ticket, name) : null);
   const update = $derived(health?.update);
-  const cleanup = $derived(health?.cleanup_uncertainties ?? []);
-  const cleanupTickets = createQueries(() => ({ queries: cleanup.map(item => queries.ticket(item.ticket_id)) }), () => queryClient);
+  const records = $derived(health?.cleanup_uncertainties ?? []);
+  const recordTickets = createQueries(() => ({ queries: records.map(item => queries.ticket(item.ticket_id)) }), () => queryClient);
+  // A record can outlive the Ticket's time on this machine. Settings shows it. Another Ticket's page does not.
+  const cleanup = $derived(records.map((item, index) => {
+    const record = recordTickets[index]?.data;
+    const movedTo = machineId && record?.machine_id && record.machine_id !== machineId ? machineName(record.locale, record.machine_id, machines.data?.machines) : null;
+    return { ...item, title: record?.title ?? "Affected Ticket", movedTo };
+  }).filter(item => !ticket || item.movedTo === null));
   const legacyCleanup = $derived(health?.legacy_cleanup_notice);
 </script>
 
@@ -35,9 +41,9 @@
       {#if ticketLabel}<span class="machine-status-title" data-machine-ticket-activity>{ticketLabel}</span>{/if}
       <span class="machine-contact" data-machine-presence>{presenceLabel}</span>
     {/if}
-    {#each cleanup as item, index}
-      <span class="machine-status-title" data-worker-cleanup-notice>Worker cleanup not proven</span>
-      <span class="machine-contact"><a href={workspaceAddress({kind:"ticket",id:item.ticket_id})}>{linkLabels(cleanupTickets[index]?.data?.title ?? "Affected Ticket")}</a>: {item.reason}</span>
+    {#each cleanup as item}
+      <span class="machine-status-title" data-worker-cleanup-notice>{item.movedTo ? `An old process may still run on ${name}` : "Worker cleanup not proven"}</span>
+      <span class="machine-contact"><a href={workspaceAddress({kind:"ticket",id:item.ticket_id})}>{linkLabels(item.title)}</a>{#if item.movedTo}{" "}now runs on {item.movedTo}. {name} reports{/if}: {item.reason}</span>
     {/each}
     {#if legacyCleanup}<span class="machine-contact" data-worker-cleanup-notice>{legacyCleanup}</span>{/if}
     <span class="machine-contact">{measuredContact(health)}</span>

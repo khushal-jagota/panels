@@ -32,8 +32,10 @@ test('refresh capture and publication share the same owner', async () => {
   const unexpected = async (): Promise<never> => {
     throw new Error('No operational work belongs to refresh');
   };
+  const files_sent = vi.fn(() => new Promise<void>(() => {}));
   const runner = new MachineRunner({
     ...unexpected_workspaces,
+    ticket_files_sent: files_sent,
     incarnation: 'test',
     // Refresh never reads these owners; no persistence or native work starts.
     journal: {} as AsyncCommandJournal,
@@ -63,6 +65,17 @@ test('refresh capture and publication share the same owner', async () => {
   release.resolve({ uncertainties: [], sources: [], notice: 'old' });
   await Promise.all([first, second]);
   expect(runner.legacy_cleanup_notice).toBe('fresh');
+  // A move leaves this machine only after the home has the Ticket's files. The wait is bounded,
+  // because the home waits 60 seconds for the whole answer.
+  vi.useFakeTimers();
+  const move = runner.inspect_work_move({ owner_kind: 'ticket', owner_id: 't_01234567' });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(await move).toEqual({
+    proof: null,
+    error: "The machine still sends this Ticket's files. Try the move again later.",
+  });
+  vi.useRealTimers();
+  expect(files_sent).toHaveBeenCalledExactlyOnceWith('t_01234567');
   await runner.stop({ deadline: performance.now() / 1000 + 2 });
   await runner.settled();
 });
