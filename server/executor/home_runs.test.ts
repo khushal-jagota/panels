@@ -2719,7 +2719,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     tx.run("UPDATE tickets SET conversation_id='core' WHERE id=?", [ticket.id]),
   );
   /** The mover starts the next step while the turn runs, so its message joins as a steer. */
-  const steer_opener = async (text: string) => {
+  const steer_opener = async (text: string, decided = false) => {
     ticket = start_step(f.database, ticket.id)!;
     const { opener_message_id } = f.database.read((sql) =>
       sql.get<{ opener_message_id: string }>(
@@ -2729,14 +2729,17 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     )!;
     f.database.write((tx) =>
       tx.run(
-        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=? WHERE attempt_id=?",
-        [JSON.stringify([{ operation_id: text, text }]), ticket.step_attempt!.attempt_id],
+        "UPDATE ticket_step_attempts SET opener_dispatch='dispatch_started',decision_notes=COALESCE(?,decision_notes) WHERE attempt_id=?",
+        [
+          decided ? null : JSON.stringify([{ operation_id: text, text }]),
+          ticket.step_attempt!.attempt_id,
+        ],
       ),
     );
     await send(text, 'steer', opener_message_id);
     return opener_message_id;
   };
-  /** The next step carries each note that is not marked received and not delivered. */
+  /** The next step carries each note that is not marked received. */
   const note_received = () =>
     f.database.read((sql) =>
       sql.get<{ received: number | null }>(
@@ -2811,7 +2814,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       'what_changes',
     );
     const returned = await steer_opener('returned, with note two');
-    expect(note_received()).toBe(true);
+    expect(note_received()).toBe(false);
     const sending = send('urgent', 'send_now');
     await vi.waitFor(() => expect(f.cancels).toHaveLength(2));
     await answer_cancel({ unread_steers: [steers.get('returned, with note two')] });
@@ -2827,6 +2830,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     );
     await start_next(4);
     expect(prompt_texts()[2]).toContain('note two');
+    expect(note_received()).toBe(true);
     expect(rows().filter((row) => row.endsWith('note two'))).toEqual([
       'prompt:returned, with note two',
     ]);
@@ -2840,7 +2844,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
       f.database
         .read((sql) => decision_notes(sql, ticket.step_attempt!.attempt_id))
         .map((note) => note.text),
-    ).toEqual(['User approved the Implementation proposal.']);
+    ).toEqual([expect.stringMatching(/^User approved the Implementation proposal #\d+\.$/)]);
 
     // No list. A message after the end of a tool call proves that the agent read the steer. Words
     // before that end and a call after it do not.
@@ -2865,14 +2869,92 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     expect(await waiting()).toEqual([]);
     expect(f.prompts).toHaveLength(4);
 
+    // The same Stop leaves a decision's note without a message. The step brings it again.
+    const file = (body: string, read_note?: number | null) => {
+      try {
+        f.database.write((tx) =>
+          apply(tx, 'propose', ticket.id, {
+            body,
+            principal: { kind: 'ticket', id: ticket.id },
+            now: 100,
+            read_note,
+          }),
+        );
+        return 'filed';
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    const complete_turn = () =>
+      f.core.take_backend_event(
+        f.state.running_turn!.token,
+        new TurnEnded({ ending: 'completed' }),
+      );
+    const png = {
+      piece: 'image',
+      data: 'iVBORw0KGgo=',
+      media_type: 'image/png',
+      file_name: 'a.png',
+    };
+    let turns = 4;
+    for (const attachments of [[], [png]]) {
+      void send(`work ${turns}`, 'queue');
+      await start_next(++turns);
+      expect(file('Landed.', null)).toBe('filed');
+      const { proposal_id } = read(f.database, ticket.id);
+      const command = { decision: 'send_back', field: 'consequences', proposal_id, attachments };
+      f.database.write((tx) =>
+        apply(tx, 'decide', ticket.id, `d${turns}`, { ...command, message: 'Redo.' }, OWNER, 100),
+      );
+      await steer_opener(`redo ${turns}`, true);
+      const cancels = f.cancels.length;
+      await f.core.interrupt('core');
+      await vi.waitFor(() => expect(f.cancels).toHaveLength(cancels + 1));
+      await answer_cancel({});
+      await vi.waitFor(() => expect(rows()).toContain(`prompt_uncertain:redo ${turns}`));
+      const stopped = ticket.step_attempt!.attempt_id;
+      void send(`go on ${turns}`, 'queue');
+      await start_next(++turns);
+      const refusal = file('Again.', attachments.length ? Number(proposal_id) : undefined);
+      expect(refusal).toMatch(
+        /^Not filed[^]*Redo\.[^]*nd your turn\. The message[^]* starts the next one\.$/,
+      );
+      await complete_turn();
+      const again = read(f.database, ticket.id).step_attempt!;
+      expect(again).toMatchObject({ state: 'queued' });
+      expect(again.attempt_id).not.toBe(stopped);
+      const brought = steer_opener(`redo again ${turns}`, true);
+      await start_next(++turns);
+      await brought;
+      expect(note_received()).toBe(true);
+      expect(file('Again.')).toBe('filed');
+      f.database.write((tx) =>
+        apply(
+          tx,
+          'decide',
+          ticket.id,
+          `clear${turns}`,
+          {
+            ...command,
+            proposal_id: read(f.database, ticket.id).proposal_id,
+            attachments: [],
+            message: null,
+          },
+          OWNER,
+          100,
+        ),
+      );
+      await complete_turn();
+    }
+
     // The machine goes away, so nobody can ask. The resumed step carries the note again.
     void send('go on', 'queue');
-    await start_next(5);
+    await start_next(++turns);
     await agent_does(started('fourth'));
     await send('proved', 'steer');
     await agent_does(finished('fourth'), said());
     await steer_opener('cut off, with note three');
-    expect(note_received()).toBe(true);
+    expect(note_received()).toBe(false);
     await send('maybe read', 'steer');
     const { stored_file_id } = await f.core.options.message_files.keep(
       'core',
@@ -2896,8 +2978,8 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     /** As a new machine program ends the turn: the interruption first, and then the turn. */
     const cut = async (ending: () => Promise<unknown>) => {
       f.database.write((tx) => {
-        const turns = read_unresolved_turns(tx, { conversation_ids: ['core'] });
-        const id = `mac-process:${turns[0]!.turn_number}`;
+        const open_turns = read_unresolved_turns(tx, { conversation_ids: ['core'] });
+        const id = `mac-process:${open_turns[0]!.turn_number}`;
         import_captured_turns(
           tx,
           {
@@ -2907,7 +2989,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
             captured_at: 1,
             state: 'captured',
             detail: null,
-            turns,
+            turns: open_turns,
           },
           { ended_by: 'A machine restart' },
         );
@@ -2932,10 +3014,10 @@ test('an interrupt returns each steer that the agent did not read, one time and 
 
     // The notice in front of the resumed step quotes what the agent possibly did not read. The
     // step carries its own note. A second cut hides whether this notice arrived.
-    expect(f.prompts).toHaveLength(5);
+    expect(f.prompts).toHaveLength(turns);
     const resumed_step = 'the resumed step, with note three';
     void steer_opener(resumed_step).catch(() => {});
-    await vi.waitFor(() => expect(f.prompts).toHaveLength(6));
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(turns + 1));
     const content = () => (f.prompts.at(-1)!.arguments as never)['content'] as unknown[];
     expect(content()).toMatchObject([
       {
@@ -2980,9 +3062,9 @@ test('an interrupt returns each steer that the agent did not read, one time and 
         ),
       );
     });
-    expect(f.prompts).toHaveLength(6);
+    expect(f.prompts).toHaveLength(turns + 1);
     void send('next', 'queue');
-    await start_next(7);
+    await start_next(turns + 2);
     // The message was in both turns. The next step carries the note, so the notice does not.
     expect(prompt_texts().at(-1)).toMatch(/gone\.png[\s\S]*End of the messages[\s\S]*next/);
     expect(
@@ -3002,9 +3084,9 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     // No step resumes a Ticket that waits for a review. Only a possibly unread message starts it.
     propose(f.database, read(f.database, ticket.id), 'Done.');
     await cut(end);
-    expect(f.prompts).toHaveLength(7);
+    expect(f.prompts).toHaveLength(turns + 2);
     void send('hello', 'queue');
-    await start_next(8);
+    await start_next(turns + 3);
     expect(prompt_texts().at(-1)).not.toContain('just before the cut');
     await send('question', 'steer');
     // A Ticket that takes no work, or that has a new conversation, stays quiet.
@@ -3018,10 +3100,10 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     await recover();
     change_ticket(`stage='${stage}',conversation_id=NULL`);
     await recover();
-    expect(f.prompts).toHaveLength(8);
+    expect(f.prompts).toHaveLength(turns + 3);
     change_ticket("conversation_id='core'");
     const recovering = recover();
-    await vi.waitFor(() => expect(f.prompts).toHaveLength(9), { timeout: 10_000 });
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(turns + 4), { timeout: 10_000 });
     expect(prompt_texts().at(-1)).toMatch(
       /just before the cut[\s\S]*question[\s\S]*Inspect the interrupted work/,
     );
@@ -3039,7 +3121,7 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     );
     await recovering;
     void send('after the refusal', 'queue');
-    await start_next(10);
+    await start_next(turns + 5);
     expect(prompt_texts().at(-1)).not.toContain('question');
   } finally {
     await f.close();
