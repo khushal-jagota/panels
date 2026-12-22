@@ -4,7 +4,7 @@ import { ChildProcesses, signal_child } from '../../lifecycle/owned_processes.ts
 import { accessSync, constants, statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
-import { VideoUploadError } from './contracts.ts';
+import { AttachmentUploadError } from './contracts.ts';
 import {
   CONTAINER_HEADER_BYTES,
   PROBE_OUTPUT_BYTES,
@@ -21,7 +21,7 @@ export function require_probe(): string {
       /* Continue through PATH. */
     }
   }
-  throw new VideoUploadError('Video uploads are unavailable: ffprobe is not installed.', 503);
+  throw new AttachmentUploadError('Video uploads are unavailable: ffprobe is not installed.', 503);
 }
 export async function probe_video(
   path: string,
@@ -97,34 +97,36 @@ export async function probe_video(
     if (code !== 0) stop();
     await output_ended;
     options.signal?.throwIfAborted();
-    if (overflow) throw new VideoUploadError('Video validation produced too much output.');
-    if (timed_out) throw new VideoUploadError('Video validation failed or timed out.');
-    if (code !== 0) throw new VideoUploadError('This file could not be validated as video.');
+    if (overflow) throw new AttachmentUploadError('Video validation produced too much output.');
+    if (timed_out) throw new AttachmentUploadError('Video validation failed or timed out.');
+    if (code !== 0) throw new AttachmentUploadError('This file could not be validated as video.');
     let value: unknown;
     try {
       value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch (error) {
       console.warn('video upload: ffprobe output is not JSON', error);
-      throw new VideoUploadError('Video validation failed or timed out.', 400, { cause: error });
+      throw new AttachmentUploadError('Video validation failed or timed out.', 400, {
+        cause: error,
+      });
     }
-    if (!object(value)) throw new VideoUploadError('Video validation failed or timed out.');
+    if (!object(value)) throw new AttachmentUploadError('Video validation failed or timed out.');
     const format = value.format === undefined ? {} : value.format;
     const streams = value.streams === undefined ? [] : value.streams;
     if (!object(format) || !Array.isArray(streams) || !streams.every(object))
-      throw new VideoUploadError('Video validation failed or timed out.');
+      throw new AttachmentUploadError('Video validation failed or timed out.');
     const names = format.format_name === undefined ? '' : format.format_name;
     if (typeof names !== 'string')
-      throw new VideoUploadError('Video validation failed or timed out.');
+      throw new AttachmentUploadError('Video validation failed or timed out.');
     const formats = new Set(names.split(','));
     if (!streams.some((stream) => stream.codec_type === 'video'))
-      throw new VideoUploadError('This file has no video stream.');
+      throw new AttachmentUploadError('This file has no video stream.');
     const suffix = extname(filename).toLowerCase();
     if (['.mp4', '.mov'].includes(suffix) && formats.has('mov')) {
       const tags = format.tags === undefined ? {} : format.tags;
-      if (!object(tags)) throw new VideoUploadError('Video validation failed or timed out.');
+      if (!object(tags)) throw new AttachmentUploadError('Video validation failed or timed out.');
       const brand = tags.major_brand === undefined ? '' : tags.major_brand;
       if (typeof brand !== 'string')
-        throw new VideoUploadError('Video validation failed or timed out.');
+        throw new AttachmentUploadError('Video validation failed or timed out.');
       return brand.trim() === 'qt' || !brand ? 'video/quicktime' : 'video/mp4';
     }
     if (suffix === '.webm' && formats.has('webm')) {
@@ -162,7 +164,7 @@ export async function probe_video(
         }
       }
     }
-    throw new VideoUploadError('The video container does not match MP4, MOV, or WebM.');
+    throw new AttachmentUploadError('The video container does not match MP4, MOV, or WebM.');
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', abort);
