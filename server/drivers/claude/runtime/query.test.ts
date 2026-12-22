@@ -1,4 +1,3 @@
-/** Manager calls are mocked. Frames reach the client through a fake SDK Query. */
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { EventEmitter } from 'node:events';
@@ -38,7 +37,6 @@ vi.mock('../../../conversation/backends/cli_compatibility.ts', async (original) 
 }));
 vi.mock('../../../worker_supervision/index.ts', () => ({ WorkerSupervisor: { create: vi.fn() } }));
 vi.mock('../../../conversation/worker_scratch.ts', () => ({ WorkerScratch: { create: vi.fn() } }));
-// Every launch is supervised. Tests of transport mechanics take a synthetic supervisor.
 beforeEach(() => {
   vi.mocked(WorkerSupervisor.create).mockImplementation(
     async () => worker_supervision_fixture().supervisor as never,
@@ -231,8 +229,7 @@ it('waits for actual stdin completion', async () => {
   }
 });
 
-// Risk: a non-Worker launch escapes custody or takes the Worker settings. A real record and a
-// real supervised child prove what the Chief's custody row will name.
+// Risk: a non-Worker launch escapes custody or takes the Worker settings.
 it('supervises a Chief launch by its conversation, never by an inherited Ticket', async () => {
   vi.stubEnv('PLAN_TICKET_ID', 'inherited-worker');
   vi.mocked(WorkerSupervisor.create).mockImplementationOnce((...input) =>
@@ -319,7 +316,6 @@ it('admits a steer from its lifecycle frame while the adapter is still taking in
   const reader = client.receive_messages()[Symbol.asyncIterator]();
   yield_message({ type: 'assistant', message: { content: [] } });
   expect((await reader.next()).done).toBe(false);
-  // The adapter is inside take_in and does not pull the next message.
   client.watch_user_message('steer');
   yield_message({ type: 'command_lifecycle', command_uuid: 'steer', state: 'queued' });
   expect(await client.wait_for_user_message_admission('steer')).toBe(true);
@@ -482,9 +478,7 @@ it('holds an ask until the adapter has taken in the assistant message with its o
   const second = reader.next();
   yield_message(tool_use_assistant('own-call'));
   await second;
-  // A macrotask drains every microtask, so a released ask would have answered by now.
   const pending = new Promise<'waiting'>((resolve) => setImmediate(() => resolve('waiting')));
-  // Another tool use was taken in. This one is delivered but not yet taken in.
   expect(await Promise.race([own.then(() => 'answered'), pending])).toBe('waiting');
   expect(callback).not.toHaveBeenCalled();
   const third = reader.next();
@@ -498,7 +492,6 @@ it('holds an ask until the adapter has taken in the assistant message with its o
   yield_message(tool_use_assistant('earlier-call'));
   await fourth;
   const fifth = reader.next();
-  // Its tool use was already taken in, so the ask does not wait.
   await ask('earlier-call');
   expect(callback).toHaveBeenCalledTimes(3);
   await client.disconnect();

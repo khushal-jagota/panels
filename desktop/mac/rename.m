@@ -1,8 +1,8 @@
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 
-// Manually added Login Items use file bookmarks, not SMAppService registrations.
-// Resolve the bookmark before the move. Match this path only, even for another Panels.app.
+// Manually added Login Items use file bookmarks, not SMAppService registrations, so resolve the
+// bookmark before the move.
 static LSSharedFileListItemRef loginItem(LSSharedFileListRef list, NSURL *url) {
     NSArray *items = CFBridgingRelease(LSSharedFileListCopySnapshot(list, NULL));
     for (id item in items) {
@@ -14,8 +14,8 @@ static LSSharedFileListItemRef loginItem(LSSharedFileListRef list, NSURL *url) {
     return NULL;
 }
 
-// The Dock keeps the old file label independently of Launch Services. Replace
-// the path and label of this pin in place and let the Dock rebuild its bookmark.
+// The Dock keeps the old file label independently of Launch Services, so replace this pin's path
+// and label in place.
 static void updatePin(NSURL *source, NSURL *destination) {
     CFStringRef domain = CFSTR("com.apple.dock");
     NSArray *tiles = CFBridgingRelease(CFPreferencesCopyValue(CFSTR("persistent-apps"), domain,
@@ -57,7 +57,6 @@ static int reopenOriginal(NSURL *source, NSError *error) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        // Use the signed product name. The executable and ZIP keep the original updater path.
         NSURL *source = [NSURL fileURLWithPath:@(argv[0])].URLByDeletingLastPathComponent
             .URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
         NSBundle *bundle = [NSBundle bundleWithURL:source];
@@ -73,8 +72,8 @@ int main(int argc, char **argv) {
             return reopenOriginal(source, error);
         }
 
-        // macOS coalesces two entries for the same app. Remove the old entry
-        // first and restore it if either the new bookmark or the launch fails.
+        // macOS coalesces two entries for the same app, so remove the old entry first and restore
+        // it if the new bookmark or launch fails.
         NSDictionary *properties = nil;
         LSSharedFileListItemRef replacement = NULL;
         id hidden = old ? CFBridgingRelease(LSSharedFileListItemCopyProperty(old, kLSSharedFileListLoginItemHidden)) : nil;

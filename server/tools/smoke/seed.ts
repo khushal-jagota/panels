@@ -1,4 +1,3 @@
-/** The populated fixture: a fresh TypeScript database filled through the comparison host's HTTP API. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -101,7 +100,6 @@ const send = (text: string) => ({
   content: [{ piece: 'text', text }],
 });
 
-/** The ordinary populated records of the retired navigation comparison seed. */
 async function populate(
   request: SeedRequest,
   database: Database,
@@ -162,7 +160,6 @@ async function populate(
   const signal = AbortSignal.timeout(15_000);
   let claimed: Json;
   try {
-    // The test route waits for the mover's pass to drain. Give it only the Agent claim.
     await request('POST', '/api/test/poll/mover', undefined, { signal });
     claimed = await request('GET', `/api/tickets?detail=full&id=${agent}`, undefined, { signal });
   } catch (error) {
@@ -237,7 +234,6 @@ async function populate(
   await interrupt(chief.conversation_id);
 }
 
-/** Seeds root/data from a fresh database and returns the private homes the fixture used. */
 export async function seed_populated_fixture(
   root: string,
   source: string,

@@ -1,4 +1,3 @@
-/** Legacy migration borrows synthetic capabilities and never starts or signals a real process. */
 import { afterEach, expect, test, vi } from 'vitest';
 import { join } from 'node:path';
 import { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';

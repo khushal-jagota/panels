@@ -7,7 +7,6 @@ const MIN_GZIP_BYTES = 1024;
 const MAX_INLINE_GZIP_BYTES = 64 * 1024;
 const GZIP_LEVEL = 4;
 
-// File routes select the representation before they consider cache validators.
 const file_gzip = new WeakMap<FastifyReply, boolean>();
 
 function accepts_gzip(header: string | undefined): boolean {
@@ -64,7 +63,7 @@ export function file_response_etag(
     request.headers.range === undefined &&
     accepts_gzip(request.headers['accept-encoding']);
   file_gzip.set(reply, gzip);
-  // Keep the original strong tag for byte ranges. Gzip output can vary with zlib.
+  // Keep the original strong tag for byte ranges, because gzip output can vary with zlib.
   return gzip ? `W/${etag.slice(0, -1)}-gzip"` : etag;
 }
 
@@ -126,8 +125,6 @@ export function gzip_response(
   };
   response.once('close', cancel);
   gzip.once('close', () => response.off('close', cancel));
-  // The pipeline cancels upstream and joins the source's cleanup even after
-  // Fastify can no longer write the compressed output.
   const compress = () =>
     new Promise<void>((resolve) => {
       pipeline(source, gzip, () => resolve());

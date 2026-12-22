@@ -1,4 +1,3 @@
-/** Read-only proof shared by status, cleanup, and future backup publication. */
 import { is_record as object } from '../../core/records.ts';
 import { createHash } from 'node:crypto';
 import { lstat, stat, readFile, readdir } from 'node:fs/promises';
@@ -14,7 +13,6 @@ export function missing(error: unknown): boolean {
     error instanceof Error && 'code' in error && ['ENOENT', 'ENOTDIR'].includes(String(error.code))
   );
 }
-/** Existence includes every object that stat follows, not only files and directories. */
 export async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
@@ -98,7 +96,6 @@ async function read_metadata(path: string): Promise<unknown> {
       console.warn('backup metadata could not be read', path, error);
     return undefined;
   }
-  // Invalid UTF-8 propagates; malformed JSON makes the metadata unavailable.
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   try {
     return JSON.parse(text);
@@ -160,7 +157,6 @@ export async function verified_snapshots(backupDirectory: string): Promise<strin
         object(metadata) && typeof metadata.created_at === 'string' ? metadata.created_at : '',
     });
   }
-  // Order raw timestamp text, then names. Age and retention remain separate.
   snapshots.sort(
     (a, b) =>
       -compare_strings(a.created, b.created) ||

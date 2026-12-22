@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { clear_abandoned_server_state } from './abandoned_state_cleanup.ts';
 
-// The cleanup deletes recursively at every start, so it must never reach through a link.
 test('boot cleanup deletes abandoned state and never follows a link', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-abandoned-state-'));
   try {

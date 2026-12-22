@@ -1,4 +1,3 @@
-/** Shared launch evidence. Each adapter test controls its own lifecycle race. */
 import { vi } from 'vitest';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';

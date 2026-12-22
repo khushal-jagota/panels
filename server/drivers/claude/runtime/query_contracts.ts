@@ -9,18 +9,14 @@ import type { WorkerSupervisionRuntime } from '../../../worker_supervision/runti
 import type { LocalChildIdentity } from '../../../conversation/local_child_contracts.ts';
 import type { BackendEventSink } from '../../../conversation/backends/contracts.ts';
 
-/** Public SDK types omit native command lifecycle and some consumed result fields. */
 export type ClaudeSdkMessage = Record<string, unknown> & { type: string };
 export type ClaudeSdkOptions = Options & {
   pathToClaudeCodeExecutable: string;
   child_processes: OwnedChildProcesses;
   one_shot_children: OwnedOneShotChildren;
   worker_supervision: WorkerSupervisionRuntime;
-  /** Every launch is supervised under the conversation it serves. */
   conversation_id: string;
-  /** From `worker_ticket_id(resolved_start)`. Null for every conversation but a Worker's. */
   worker_ticket_id: string | null;
-  /** From `scratch_owner(resolved_start)`. A Worker's Ticket or a Manager. Defaults to the Worker's Ticket. */
   scratch_owner?: string | null;
   custody_sink?: BackendEventSink;
 };
@@ -36,11 +32,9 @@ export interface ClaudeSdkClient {
   user_message_is_settled(user_message_uuid: string): boolean;
   wait_for_user_message_settlement(user_message_uuid: string): Promise<void>;
   interrupt_and_cancel_queued(): Promise<readonly [ReadonlySet<string>, ReadonlySet<string>]>;
-  /** Abort the running command only. Queued commands stay queued. */
   interrupt_running_command(): Promise<void>;
   stop_task(id: string): Promise<void>;
   task_output_bytes(id: string): Promise<number>;
-  /** Change the live session's effort without a restart. */
   apply_reasoning_effort(level: EffortLevel): Promise<void>;
   disconnect(options?: StopOptions): Promise<void>;
   local_child_identity?(): Promise<LocalChildIdentity | null>;

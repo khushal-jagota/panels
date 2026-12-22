@@ -1,4 +1,3 @@
-/** Typed callbacks only. The CLI owns parsing and error presentation. */
 import { domain_error } from '../operator_errors.ts';
 import type { OperatorHandler } from '../command_contracts.ts';
 

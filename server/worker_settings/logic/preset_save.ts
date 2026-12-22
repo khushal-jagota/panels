@@ -47,7 +47,6 @@ export function change_launch_defaults(
   return with_defaults(stored, next);
 }
 
-/** The model picker owns the launch defaults. All other preset fields form one edit. */
 export function resolve_preset_save(
   stored: WorkerTypeDefinition | null,
   original: WorkerTypeDefinition | null,

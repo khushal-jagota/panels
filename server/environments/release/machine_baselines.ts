@@ -1,4 +1,3 @@
-/** Digest-checked permanent machine Releases: the supported floor and newest publication. */
 import { createWriteStream } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { mkdir, readFile, stat } from 'node:fs/promises';
@@ -30,7 +29,6 @@ function validate_pin(value: unknown): MachineBaselinePin {
     throw new Error('Invalid retained machine baseline pin');
   return value as unknown as MachineBaselinePin;
 }
-/** The supported floor is explicit. The previous baseline always comes from the release catalog. */
 async function baseline_contract() {
   return JSON.parse(await readFile(new URL('./machine_baselines.json', import.meta.url), 'utf8'));
 }
@@ -68,7 +66,6 @@ export async function extract_machine_baseline(
     zip_sha256: pin.zip_sha256,
   };
 }
-/** Read one baseline directly from a permanent Release, without an Actions or cache fallback. */
 export async function load_machine_baseline(
   platform: MachinePlatform,
   role: 'oldest' | 'previous',

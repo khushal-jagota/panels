@@ -1,4 +1,3 @@
-/** Streamed CLI files share the conversation store and travel only with their submission. */
 import type { Database } from '../core/database/contracts.ts';
 import type { Principal, RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';

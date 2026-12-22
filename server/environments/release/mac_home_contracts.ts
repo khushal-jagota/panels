@@ -1,4 +1,3 @@
-/** A home payload has its own native inventory, never an executor runtime identity. */
 import type { AppManifest } from './contracts.ts';
 
 export interface MacHomeBuildOptions {
@@ -9,7 +8,6 @@ export interface MacHomeBuildOptions {
   readonly agent_backends_root: string;
   readonly web_dist: string;
 }
-/** Filesystem composition accepts an already exported source tree and prepared inputs. */
 export interface MacHomePayloadOptions {
   readonly exported_source: string;
   readonly app: string;
@@ -25,7 +23,6 @@ export interface MacHomeBuildResult {
   readonly inventory_sha256: string;
   readonly node_version: string;
 }
-/** Published build evidence is written only after sealed admission and foreground boot. */
 export interface MacHomePublicationBuild extends MacHomeBuildResult {
   readonly version: 1;
   readonly build_run: {

@@ -1,4 +1,3 @@
-/** MastraCode's answers while Dangerous mode is on: approve tools, access and plans. */
 interface ResolutionPolicy {
   onToolApproval(event: unknown): 'approve' | 'deny';
   onSuspension(event: { toolName: string }): unknown;

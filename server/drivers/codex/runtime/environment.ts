@@ -2,7 +2,7 @@ import {
   LAUNCH_TOKEN_ENVIRONMENT_NAME,
   UNIDENTIFIED_LAUNCH_TOKEN,
 } from '../../../agent_identity/contracts.ts';
-/** A copied rotating credential is refused. */
+/** A copied Codex login is refused, since copying a rotating credential invalidates the login. */
 import { readlinkSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { driver_environment } from '../../core/environment.ts';
@@ -25,7 +25,6 @@ export function child_environment(
   return environment;
 }
 
-// Resolve existing symlinks even when the final path is absent.
 function resolved_home(path: string): string {
   const absolute = resolve(path);
   try {
@@ -56,7 +55,6 @@ export function refuse_a_duplicated_codex_login(
     if (resolved_home(home) === resolved_home(real_home)) return;
   } catch {
     // An unresolved path is not evidence that the credentials differ.
-    // Continue to the file comparison, which warns when it cannot read them.
   }
   const shared = logins_hold_the_same_credential(home, real_home);
   if (shared === null) {

@@ -1,4 +1,3 @@
-/** Port of the four pure policy cases; no backend or browser host. */
 import { describe, it, expect } from 'vitest';
 import { request_headers, response_headers } from '../previews/policy.ts';
 const PREFIX = '/dev/tickets/t_one/gen/';

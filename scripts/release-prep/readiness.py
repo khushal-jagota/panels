@@ -4,7 +4,7 @@ Usage: CANDIDATE_SHA=<full sha> python3 -I readiness.py REHEARSAL_ROOT PORT CHIE
 import json, os, sys, time, urllib.request, urllib.error
 root, port, chief, out = sys.argv[1:5]
 assert port != "8767"
-SHA = os.environ["CANDIDATE_SHA"]  # the full candidate SHA
+SHA = os.environ["CANDIDATE_SHA"]
 launched = float(open(f"{root}/launch.time").read())
 base = f"http://127.0.0.1:{port}"
 res = {"view_409_upgrading_seen": 0}

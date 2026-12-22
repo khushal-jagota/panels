@@ -1,4 +1,3 @@
-/** Own SQLite, codecs, full snapshots, and one ordered operation chain. */
 import { parentPort, workerData } from 'node:worker_threads';
 import { FILE_CHUNK_BYTES, MAX_MAILBOX_POLL_BYTES } from '../configuration.ts';
 import {
@@ -281,8 +280,7 @@ let compaction_scheduled = false;
 function schedule_compaction(): void {
   if (sealed || compaction_scheduled) return;
   compaction_scheduled = true;
-  // Offer each batch separately so requests can enter the ordered chain
-  // between batches. Settlement is already committed when this runs.
+  // Settlement is already committed. Separate batches let requests enter between them.
   setImmediate(() => {
     if (sealed) return;
     chain = chain.then(() => {
@@ -362,8 +360,8 @@ port.on('message', (message: JournalMainMessage) => {
     } finally {
       queued--;
     }
-    // A failed successful-response transfer can hide a committed command. Let that
-    // fatal transport error exit the worker instead of returning an ordinary error.
+    // A failed successful-response transfer can hide a committed command, so that fatal error
+    // must exit the worker, not return an ordinary error.
     reply(message.id, value);
   });
 });

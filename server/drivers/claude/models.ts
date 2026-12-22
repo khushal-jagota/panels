@@ -7,7 +7,6 @@ export const CLAUDE_CAPABILITIES: BackendCapabilities = {
   turns: { supportsActiveSteering: true, wakesOnBackgroundCompletion: true },
 };
 
-// A level the SDK no longer names fails to compile. A new SDK level still restarts.
 const LIVE_REASONING_EFFORTS: ReadonlySet<string> = new Set([
   'low',
   'medium',
@@ -18,7 +17,10 @@ const LIVE_REASONING_EFFORTS: ReadonlySet<string> = new Set([
 export function is_live_reasoning_effort(value: string): value is EffortLevel {
   return LIVE_REASONING_EFFORTS.has(value);
 }
-/** Claude takes its model when the child starts, and changes a live effort in the session. */
+/**
+ * Claude takes its model only when the child starts, but applies a live effort change inside the
+ * session.
+ */
 export function claude_selection_transition(
   input: SelectionTransitionInput,
 ): SelectionTransitionPlan {

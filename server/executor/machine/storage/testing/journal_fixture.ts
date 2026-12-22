@@ -1,4 +1,3 @@
-/** Finite Python output-policy oracle. All wire decoding and encoding use protocol.ts. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isMainThread } from 'node:worker_threads';
 import { register_test_root } from '../../../../core/test_paths.ts';
@@ -9,7 +8,6 @@ interface Fixture {
   entries: { root: string; hex: string }[];
   owed: [number, number, boolean][];
 }
-// Manual real-disk probes explicitly own this root. Each worker has a separate registry.
 const owned_root = new URL(import.meta.url).searchParams.get('owned_root');
 if (!isMainThread && owned_root) register_test_root(owned_root);
 const signature = (value: unknown) =>
@@ -44,7 +42,6 @@ export const command_owes_outputs: JournalOutputPolicy['command_owes_outputs'] =
   if (!isMainThread && command.command_id === parameters.get('gate_command_id')) {
     const gate = parameters.get('gate');
     if (!gate) throw new Error('The finite transaction gate requires its owned marker path');
-    // The comparison parent owns this child and kills it after this transaction callback.
     writeFileSync(gate, command.command_id, { flag: 'wx' });
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20_000);
     throw new Error('The owned comparison child did not receive SIGKILL at its transaction gate');

@@ -1,4 +1,3 @@
-/** Claude's card readers: its `auth status` answer and its local model catalog. */
 import type {
   BackendIdentity,
   CatalogReader,

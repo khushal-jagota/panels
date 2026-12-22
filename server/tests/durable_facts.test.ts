@@ -1,9 +1,7 @@
-/** Distinct gap: list attention reads durable facts for named conversations only. */
 import { expect, test } from 'vitest';
 import { fixture } from './ticket_fixture.ts';
 import { readAllDurableFacts, readDurableFactsFor } from '../conversation/publication/durable.ts';
 
-// The read-through mark is read only beside an owner message, and only named rows return.
 test('named durable facts match the complete read and omit other conversations', () => {
   const database = fixture();
   database.write((tx) => {
@@ -25,7 +23,6 @@ test('named durable facts match the complete read and omit other conversations',
     event('read', 1, 'message_to_owner');
     event('unread', 2, 'message_to_owner');
     event('failed', 1, 'turn_ended', '{"ending":"failed"}');
-    // Tool results after a failure must not mask it. A later prompt must.
     event('failed', 2, 'tool_call_finished');
     event('quiet', 1, 'turn_ended', '{"ending":"failed"}');
     event('quiet', 2, 'prompt');

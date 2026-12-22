@@ -2,11 +2,9 @@ import { SvelteMap } from "svelte/reactivity";
 import { readConversationSessionValue } from "./managerPersistence";
 import type { SendOwner } from "./ownerSend";
 
-/** The words somebody typed and has not sent.
- *
- * They live outside the component that draws them, because the component can be taken
- * away by anything above it — a brief disconnection, a reload, a pane that is rebuilt —
- * and words that were never sent cannot be recovered by retrying anything.
+/**
+ * Drafts live outside the component that draws them, because a remount, reload or pane rebuild
+ * would otherwise lose words that were never sent.
  */
 const PREFIX = "panels:composer-draft:";
 
@@ -26,14 +24,11 @@ export function writeComposerDraft(key: string, text: string): boolean {
   } catch { return false; }
 }
 
-/** Review, the workspace and file previews address the same recipient. */
 export function messageDraftKey(owner: SendOwner): string {
   if (owner.kind === "chief") return "owner:chief";
   return `owner:${owner.kind}:${owner.id}`;
 }
 
-// A card and its file bar can be on screen together. Edits reach both immediately.
-// Session storage also carries them across a reload.
 const edits = new SvelteMap<string, string>();
 
 export function textDraft(key: string) {

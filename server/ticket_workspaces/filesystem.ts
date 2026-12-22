@@ -1,4 +1,3 @@
-/** Local physical custody, Git preservation, and durable workspace retirement. */
 export { workspace_identity, read_workspace_identity } from './filesystem/shared.ts';
 export { prepare_workspace } from './filesystem/preparation.ts';
 export {

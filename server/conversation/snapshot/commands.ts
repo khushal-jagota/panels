@@ -1,4 +1,3 @@
-/** Own every command group until exit, including request cancellation and shutdown. */
 import type { OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { ChildProcess } from 'node:child_process';
 import { OneShotChildren } from '../../lifecycle/one_shot_children.ts';
@@ -79,7 +78,7 @@ export class BackendCommands {
         else resolve({ exit_code: -1, standard_output: '', standard_error: failure.message });
       });
       child.once('exit', () => {
-        // Exit retires signal authority, but stdout/stderr can still contain unread bytes.
+        // Exit retires signal authority, but stdout and stderr can still hold unread bytes.
         reaped = true;
         // A prior stop can leave inherited pipes after its only timeout/abort callback.
         if (timed_out || signal.aborted) close_pipes();

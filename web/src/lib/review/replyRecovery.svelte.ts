@@ -10,7 +10,6 @@ export function returnedReplyNote(fate: SentMessageFate): string {
   return `May not have arrived: ${reason} Sending it again can deliver it twice.`;
 }
 
-/** Return refused or uncertain replies once, even if Review closed during the send. */
 export function watchReplyRecovery(composer: ReviewReplyComposer): void {
   let returnedText = '';
   $effect(() => {
@@ -25,7 +24,6 @@ export function watchReplyRecovery(composer: ReviewReplyComposer): void {
     });
   });
   $effect(() => {
-    // The note for a reply that waits for Panels stays while the person edits. It goes when Panels is back.
     if (composer.returnedNote && composer.returnedNote !== NOT_SENT_UNREACHABLE && (composer.sending || composer.text !== returnedText)) {
       composer.returnedNote = undefined;
     }

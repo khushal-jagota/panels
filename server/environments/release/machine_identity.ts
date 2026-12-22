@@ -1,11 +1,9 @@
-/** Machine bytes have an identity independent of the release that carries them. */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, readFile, readlink } from 'node:fs/promises';
 import { relative, sep } from 'node:path';
 import { app_tree_paths } from './identity.ts';
 
-/** Only these provenance fields are excluded. Runtime contract and installer files remain bound. */
 const provenance_fields: Readonly<Record<string, readonly string[]>> = {
   'mac-runtime.json': ['application_revision', 'build_id'],
   'manifest.json': ['app_sha', 'source_digest', 'artifact_digest'],
@@ -58,7 +56,6 @@ export function digest_machine_build(root: string): Promise<string> {
   return digest_machine_tree(root);
 }
 
-/** Failure diagnostics bind the same bytes as the identity and expose no payload contents. */
 export async function machine_build_differences(
   first: string,
   repeated: string,

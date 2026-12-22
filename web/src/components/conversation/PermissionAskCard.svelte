@@ -1,15 +1,5 @@
 <script lang="ts">
   import LinkedText from "../LinkedText.svelte";
-  /** What the agent has stopped for, in the ask shell (AskShell) every ask wears, inside the
-   * composer's own frame while it waits.
-   *
-   * The ask is read first: its title, then the command in a well, then the answers as one
-   * list of numbered tiles, the same tiles a question's choices are. Only a one-time grant gets
-   * key 1. The standing permissions follow, and decline comes last, a
-   * tone down. v10 (4): there is no confirm pill: each row is the action, docked or not. A
-   * click or its number answers at once. No row is pre-highlighted; hover and keyboard focus
-   * light a row. The turn is stopped from the footer's "Stop turn" (the composer draws it).
-   */
   import type { Snippet } from "svelte";
   import AskShell from "./AskShell.svelte";
   import AskOptionContent from "./AskOptionContent.svelte";
@@ -43,14 +33,9 @@
     busy?: boolean;
     answerAvailable?: boolean;
     note?: string | null;
-    /** Whether it draws its own raised plane (the composer lends it its own frame). */
     framed?: boolean;
-    /** The composer's one-line reply, under the answers. */
     replyStrip?: Snippet;
-    /** Ends the waiting turn. v10 (3): the composer draws Stop turn in the footer, so it
-     *  passes none; standing alone the shell's header still offers it. */
     onStop?: () => void;
-    /** In the composer's place. v10 (4): rows answer at once either way. */
     docked?: boolean;
     onAnswer: (optionId: string) => void;
   } = $props();
@@ -60,17 +45,11 @@
     ? askQuestionChoices(ask).map((choice) => ({ ...choice, emphasis: "option" as const }))
     : permissionAnswerRows(ask));
   let detail = $derived(readableConversationDetail(ask.detail));
-  /** v17 (7): the command wraps only at spaces. Each run of non-space characters is one
-   *  unbreakable piece, so a line never breaks inside a flag, a path or after a hyphen. */
   let detailPieces = $derived(detail === null ? [] : detail.split(/([ \n]+)/).filter(piece => piece !== ""));
-  /** v9 (2): Deny is an option row (the last one), never a separate button. */
   let tiles = $derived(rows);
-  // v5: a permission ask says "Needs User permission" (v16: with the dot); a question keeps
-  // "Needs User answer". "Needs User review" belongs to proposals.
   let eyebrow = $derived(shape === "question" ? "Needs User answer" : "Needs User permission");
   let rawOpen = $state(false);
 
-  /** v10 (4): a row is the action: choosing it answers. */
   function pick(optionId: string): void {
     if (busy || !answerAvailable) return;
     onAnswer(optionId);
@@ -80,7 +59,6 @@
     if (busy || !answerAvailable) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target;
-    // Somebody typing a number into a field means the number, not the answer.
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
     const digit = Number.parseInt(event.key, 10);
     const byDigit = shape === "question"
@@ -107,7 +85,6 @@
   data-conversation-ask-shape={shape}
 >
   {#if shape !== "question" && detail}
-    <!-- The one place the command is shown while it waits: the answers sit right under it. -->
     <pre class="c2-ask-detail" data-conversation-ask-detail>{#each detailPieces as piece, index (index)}{#if /^[ \n]+$/.test(piece)}{piece}{:else}<span class="c2-ask-word">{piece}</span>{/if}{/each}</pre>
   {/if}
   {#if shape !== "question" && ask.reason}
@@ -154,10 +131,6 @@
 </AskShell>
 
 <style>
-  /* The command, or the request behind a question: a code block inside the ask, bounded so
-     the ask stays the composer's size and scrolls inside instead. It wraps only at spaces (each
-     word is one unbreakable piece), so a long command stays on one line with room to the
-     right, and a single word wider than the block scrolls inside it instead of breaking. */
   .c2-ask-detail {
     margin: 0;
     max-height: 240px;
@@ -175,8 +148,6 @@
   .c2-ask-raw-toggle { margin: var(--cv-s2) 0 0 calc(var(--cv-s2) * -1); }
   .c2-ask-raw-toggle + .c2-ask-detail { margin-block-start: var(--cv-s2); }
   .c2-ask-choices.after-detail { margin-block-start: var(--cv-s4); }
-  /* The declining row's label is the failure red; the first option's label (Allow once) is
-     white and 500. Nothing is preselected: the row itself looks like every other row. */
   .c2-ask-choice[data-conversation-ask-emphasis="decline"] :global(.cv-ask-label) { color: var(--cv-failure-ink); }
   .c2-ask-choice[data-conversation-ask-emphasis="primary"] :global(.cv-ask-label) { color: var(--cv-hover-ink); font-weight: var(--cv-weight-label); }
   .c2-ask-note {

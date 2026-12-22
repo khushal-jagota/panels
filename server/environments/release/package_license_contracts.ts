@@ -1,4 +1,3 @@
-/** Shipped-file evidence, without a legal compatibility or publication verdict. */
 export interface RetainedLicenseFile {
   readonly path: string;
   readonly sha256: string;

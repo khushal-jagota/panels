@@ -1,4 +1,3 @@
-/** One promise settled from outside. The first resolve or reject wins; later calls do nothing. */
 export class Deferred<T> {
   readonly promise: Promise<T>;
   settled = false;

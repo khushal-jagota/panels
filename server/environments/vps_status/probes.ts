@@ -40,7 +40,6 @@ export async function safe_under(root: string, path: string, directory: boolean)
 }
 export async function modified_microseconds(path: string): Promise<bigint> {
   const metadata = await stat(path, { bigint: true });
-  // Round floating-point stat seconds to microseconds.
   const seconds = Number(metadata.mtimeNs) / 1_000_000_000;
   const whole = Math.floor(seconds);
   return BigInt(whole) * 1_000_000n + BigInt(Math.round((seconds - whole) * 1_000_000));
@@ -83,7 +82,6 @@ async function command(
     }
   }
 }
-/** Production passes its invocation-owned cohort. Plain typed CLI calls own theirs. */
 export function create_vps_status_dependencies(
   children: OwnedOneShotChildren,
 ): VpsStatusDependencies {

@@ -7,7 +7,7 @@ After=panels-demo.socket
 Type=simple
 WorkingDirectory=%h/panels-demo/app
 EnvironmentFile=%h/panels-demo/app/revision.env
-# The socket unit opens the port on the host and hands it over as descriptor 3.
+# The socket unit opens the port on the host and hands it to the service as file descriptor 3.
 ExecStart=/usr/bin/env -i HOME=%h/panels-demo/state TMPDIR=%h/panels-demo/state PATH=/usr/bin:/bin /usr/bin/node server/demo/main.ts %h/panels-demo/state 18867 ${PANELS_DEMO_REVISION} 3
 Restart=on-failure
 RestartSec=3

@@ -1,4 +1,3 @@
-/** Existing environment allowlist. No runtime launcher argv. */
 import { expand_path } from '../paths.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import type { EnvironmentRunOptions, ResolvedEnvironmentInstance } from './contracts.ts';
@@ -27,11 +26,6 @@ export function build_environment_run_env(
       : { HOME: options.ambient.HOME, ...carried_homes(options.ambient.HOME) }),
   };
 }
-/**
- * The child uses the account's normal homes. A home named by a Panels setting (`PLAN_`) is
- * pinned to its default, because the launch rebuilds Panels settings instead of inheriting
- * them. A home named by the provider's own variable is left to the provider's default.
- */
 function carried_homes(account_home: string): Record<string, string> {
   const homes: Record<string, string> = {};
   for (const { manifest } of BUILT_IN_MANIFESTS)

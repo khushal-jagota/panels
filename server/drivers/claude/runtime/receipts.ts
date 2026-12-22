@@ -1,4 +1,3 @@
-/** Admission and settlement are native facts, never input queue offers. */
 import {
   CLAUDE_STEER_ADMISSION_TIMEOUT_SECONDS,
   CLAUDE_STEER_SETTLEMENT_TIMEOUT_SECONDS,

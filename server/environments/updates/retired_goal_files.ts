@@ -1,12 +1,6 @@
 /**
- * Before the `ts_20261203_retire_goals` schema step drops the goals table, keep every goal
- * as files in its holder's folder: `artifacts/goals/<goal id>/goal.json` holds the goal's
- * whole row, and the goal's own folder (`artifacts/`) sits beside it. A Manager's folder is
- * `files/sprint-items/<manager id>`, the Chief's is `files/chief`.
- *
- * Both halves can repeat. The export copies and overwrites, so a failed step leaves the
- * goals and their files as they were. Only once the table is gone does `remove_goal_files`
- * delete the old `files/goals` folder.
+ * Before the ts_20261203_retire_goals step drops the goals table, each goal is copied to files,
+ * so a failed step leaves the goals as they were.
  */
 import BetterSqlite3 from 'better-sqlite3';
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,7 +50,6 @@ function checklist_done(page: unknown, id: string): boolean | null {
   return found;
 }
 
-/** The goal's completion and outcome as its screens last showed them. */
 function outcome(goal: GoalRow, page: unknown, today: string) {
   const completed =
     goal.kind === 'quantitative' && goal.completion_rule !== null
@@ -85,7 +78,6 @@ export function goal_holder_folder(data_folder: string, goal: GoalRow): string {
   return join(holder, 'artifacts', 'goals', goal.id);
 }
 
-/** Write each goal's record and copy its files. Returns the goal ids it kept. */
 export function export_goal_files(database: string, today: string): string[] {
   if (!goals_table(database)) return [];
   const data_folder = dirname(database);
@@ -100,7 +92,6 @@ export function export_goal_files(database: string, today: string): string[] {
     const target = goal_holder_folder(data_folder, goal);
     mkdirSync(target, { recursive: true });
     const source = join(data_folder, 'files', 'goals', goal.id);
-    // The goal's folder is copied as it is, so no file can replace another.
     if (existsSync(source)) cpSync(source, target, { recursive: true, force: true });
     const page = parse_numeric_json(goal.page);
     const record = {
@@ -122,7 +113,6 @@ export function export_goal_files(database: string, today: string): string[] {
   return goals.map((goal) => goal.id);
 }
 
-/** After the step: the goals table is gone, so its old file folder goes too. */
 export function remove_goal_files(database: string): void {
   if (goals_table(database)) return;
   rmSync(join(dirname(database), 'files', 'goals'), { recursive: true, force: true });
