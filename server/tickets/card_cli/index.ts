@@ -101,7 +101,7 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
   if (design && 'html' in design && names_saved_design(design.html))
     fail_validation(
       inv,
-      'design.html names HTML that Panels keeps, and a preview needs the HTML itself. Get it with panels worker-type show NAME --out DIR. That writes a file for each design. Name the file here: {"html": "@FILE.html"}.',
+      'design.html names HTML that Regular Staff keeps, and a preview needs the HTML itself. Get it with panels worker-type show NAME --out DIR. That writes a file for each design. Name the file here: {"html": "@FILE.html"}.',
     );
   const content = await read_content(inv, structure);
   // The check asks for each file at once, so they are read first.
@@ -120,7 +120,7 @@ async function preview_structure(inv: Invocation): Promise<CommandResult> {
       const bytes = files.get(path);
       if (!bytes) return `${path} was not found. Paths count from the folder of the content file.`;
       if (kind === 'images' && !media_type(path).startsWith('image/'))
-        return `${path} is not a picture that Panels can show. Use a PNG, JPEG, WebP or GIF file.`;
+        return `${path} is not a picture that Regular Staff can show. Use a PNG, JPEG, WebP or GIF file.`;
       return kind === 'html' && bytes.length > HTML_PART_LIMIT_BYTES
         ? `${path} is larger than ${HTML_PART_LIMIT_BYTES / 1024} KB.`
         : null;

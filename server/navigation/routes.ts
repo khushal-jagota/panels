@@ -1,4 +1,5 @@
 import type { LiveSink } from '../live_updates/contracts.ts';
+import { named_work } from '../core/slow_tasks.ts';
 import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
@@ -172,13 +173,15 @@ export function createRoutes(): PreparedAreaRoutes {
       windowDeltas: boolean,
       client: ClientIdentity,
     ) =>
-      delivery.open(
-        sink,
-        authority,
-        token,
-        value,
-        () => capture(authority, services, scopedSnapshot(value, client), token).current,
-        windowDeltas,
+      named_work('sidebar', () =>
+        delivery.open(
+          sink,
+          authority,
+          token,
+          value,
+          () => capture(authority, services, scopedSnapshot(value, client), token).current,
+          windowDeltas,
+        ),
       );
     services.live_subscriptions?.register('navigation', (request, sink) => {
       const value = view(request.params);

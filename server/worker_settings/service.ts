@@ -147,7 +147,7 @@ export function read_chief_settings(sql: ReadSql): ManagedChiefSettings {
     'SELECT label, employee_backend, employee_launch_model, employee_launch_reasoning_effort, recap, recap_updated_at, recap_requested_at FROM chief_settings WHERE employee_id = ?',
     [CHIEF_SETTINGS_KEY],
   );
-  if (!row) fail('managed Chief settings are invalid');
+  if (!row) fail('settings for The Boss are invalid');
   return {
     employee_id: CHIEF_SETTINGS_KEY,
     label: row!.label,
@@ -182,7 +182,7 @@ export function update_chief_recap_in_transaction(
     Object.keys(payload).join(',') !== 'recap' ||
     typeof (payload as Record<string, unknown>).recap !== 'string'
   )
-    fail('Chief recap requires exactly one string recap');
+    fail('The Boss recap requires exactly one string recap');
   const recap = (payload as { recap: string }).recap;
   validate_recap(recap);
   tx.run(

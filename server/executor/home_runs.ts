@@ -279,7 +279,7 @@ export class MachineRuns {
     }
     if (actor === 'chief') {
       if (principal?.kind !== 'chief')
-        throw new BackendSpawnFailed("Machine runs require the Chief's current conversation");
+        throw new BackendSpawnFailed("Machine runs require The Boss's current conversation");
       return { kind: 'chief', id: principal.id };
     }
     if (actor === 'manager') {
@@ -699,11 +699,7 @@ export class MachineRuns {
     return { kind: binding[0] as Principal['kind'], id: binding[1] };
   }
   owns_conversation(conversation_id: string): boolean {
-    return this.store
-      .retained_runs()
-      .some(
-        (run) => run.reference.conversation_id === conversation_id && !run.retirement_confirmed,
-      );
+    return this.store.has_open_run(conversation_id);
   }
   validate_stop(outcome: WireValue<'CommandOutcome'>): void {
     const row = this.mailbox.command_row(outcome.command_id);
