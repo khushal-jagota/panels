@@ -36,10 +36,16 @@ sidecar_seconds = time.perf_counter() - started
 
 # Recovery starts even with dispatch off, so no old command or held prompt can be eligible when
 # the private home first opens.
-SANITIZE = [
+# A release before ts_20270204_messages holds its messages in three tables.
+tables = {r[0] for r in dst.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+SANITIZE = ([
+    ("message_commands", "DELETE FROM message_commands"),
+    ("messages", "DELETE FROM messages WHERE state IN ('waiting','sending','uncertain')"),
+] if "messages" in tables else [
     ("recipient_delivery_commands", "DELETE FROM recipient_delivery_commands"),
     ("recipient_deliveries", "DELETE FROM recipient_deliveries"),
     ("conversation_held_prompts", "DELETE FROM conversation_held_prompts"),
+]) + [
     ("conversation_native_timer_slots", "DELETE FROM conversation_native_timer_slots"),
     ("executor_commands", "DELETE FROM executor_commands"),
     ("executor_child_assignments", "DELETE FROM executor_child_assignments"),
@@ -65,8 +71,7 @@ SANITIZE = [
     ("deploy_interruption_deliveries", "DELETE FROM deploy_interruption_deliveries"),
     ("deploy_interruptions_closed", "UPDATE deploy_interruptions SET recovery_state='closed' WHERE recovery_state='awaiting_action'"),
 ]
-presence = "machine_presence" if dst.execute(
-    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='machine_presence'").fetchone() else "mac_executor_presence"
+presence = "machine_presence" if "machine_presence" in tables else "mac_executor_presence"
 SANITIZE.append((presence, f"DELETE FROM {presence}"))
 removed = {}
 with dst:

@@ -23,7 +23,10 @@ import {
   PromptDispatchDecision,
 } from '../conversation/contracts.ts';
 import { MessageFile, text_message_content } from '../conversation/message_content.ts';
-import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
+import {
+  reconcile_recipient_message,
+  resume_recipient_deliveries,
+} from '../message_delivery/recovery.ts';
 import {
   begin_message_attempt,
   decode_message,
@@ -725,9 +728,24 @@ test('an obsolete command cannot deliver or replace a newer attempt', async () =
       }),
     );
     expect([current('old-attempt'), current('waiting-start')]).toEqual([true, true]);
+    // A recovery of the old try waits for the lock while the new try begins.
+    f.database.write((tx) =>
+      tx.run(
+        "UPDATE executor_commands SET state='finished',outcome_json=? WHERE command_id='old-attempt'",
+        [JSON.stringify({ child_outcome: { disposition: 'uncertain', result: {} } })],
+      ),
+    );
+    const release = await f.core.conversation_state('core')!.lock.acquire();
+    const late = reconcile_recipient_message(f.core, 'core', 'held');
     f.database.write((tx) => queue_message(tx, 'core', message));
     expect([current('old-attempt'), current('waiting-start')]).toEqual([false, false]);
     const [next] = begin_message_attempt(f.database, 'core', [message]);
+    release();
+    await late;
+    expect(f.database.read((sql) => message_row(sql, 'core', 'held'))).toMatchObject({
+      state: 'sending',
+      attempt_id: next.attempt_id,
+    });
     expect(next.attempt_id).not.toBe(dispatch.attempt_id);
     expect([current('old-attempt'), current('waiting-start')]).toEqual([false, false]);
   } finally {

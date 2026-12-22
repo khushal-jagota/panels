@@ -332,6 +332,8 @@ export function begin_message_attempt(
       if (saved() === undefined)
         insert_message(tx, conversation_id, message, conversation_recipient(tx, conversation_id));
       const row = saved()!;
+      if (FINAL.includes(row.state))
+        throw new RecipientDeliveryStale('The message has its last state before dispatch');
       const { message_order } = row;
       require_message_target(tx, message_order);
       const attempt_id = randomUUID();
