@@ -141,7 +141,7 @@ export function fateOfAnswer(answer: PromptDeliveryFate, laterRead = false): Sen
     // accepted and then dropped on purpose, and its row says so.
     case "suppressed": if (laterRead) return null;
     // falls through
-    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.saved_session_missing ? { savedSessionMissing: true } : {}) };
+    case "refused": return { kind: "refused", reason: fateSentence(answer) ?? NOT_DELIVERED, ...(answer.fate === "refused" && answer.saved_session_missing ? { savedSessionMissing: true } : {}) };
   }
 }
 
