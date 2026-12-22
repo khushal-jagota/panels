@@ -156,7 +156,11 @@ struct StaffMemberView: View {
             if let instructions {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel).disabled(instructions.isSaving) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(instructions.isSaving ? "Saving…" : "Save") { Task { await save(instructions) } }
+                    Button(instructions.isSaving ? "Saving…" : "Save") {
+                        // A Japanese keyboard gives its last letters only when it closes.
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        Task { await save(instructions) }
+                    }
                         .disabled(!instructions.changed || instructions.isSaving).accessibilityIdentifier("staff.save-instructions")
                 }
             }
