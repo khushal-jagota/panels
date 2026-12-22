@@ -930,7 +930,12 @@ export class CodexAppServerBackendChild implements B.BackendChild {
     }
     return null;
   }
-  private async end_turn(turn: TurnInFlight, ending: E, summary: string | null): Promise<void> {
+  private async end_turn(
+    turn: TurnInFlight,
+    ending: E,
+    summary: string | null,
+    model_not_found = false,
+  ): Promise<void> {
     if (this.turn !== turn) return;
     if (ending === E.failed) await this.client.settle_standard_error();
     for (const [id, command] of this.commands)
@@ -953,6 +958,7 @@ export class CodexAppServerBackendChild implements B.BackendChild {
         error_summary: summary,
         standard_error_tail: ending === E.failed ? this.client.standard_error_tail() : null,
         child_disposition: this.client.is_alive ? 'reusable' : 'broken',
+        model_not_found,
       }),
     );
     turn.ended.resolve();
@@ -1177,7 +1183,12 @@ export class CodexAppServerBackendChild implements B.BackendChild {
               ? normalized_failure_summary(turn.last_error_summary)
               : error_summary(value.turn.error)
             : null;
-        await this.end_turn(turn, ending, summary);
+        await this.end_turn(
+          turn,
+          ending,
+          summary,
+          ending === E.failed && value.turn.error?.codexErrorInfo === 'modelNotFound',
+        );
         return;
       }
       case 'item/agentMessage/delta': {

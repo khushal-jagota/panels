@@ -283,7 +283,7 @@ export async function prove_message_attachment_delivery(
         'manager_' + manager.id,
         sender_id,
       ]);
-      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL)', [
+      tx.run('INSERT INTO executor_child_assignments VALUES (?,?,?,?,?,?,NULL,NULL)', [
         sender_child.executor_incarnation,
         sender_child.child_id,
         sender_id,

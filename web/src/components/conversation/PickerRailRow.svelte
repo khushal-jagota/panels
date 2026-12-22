@@ -60,7 +60,7 @@
   .picker-rail-row-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
   .picker-rail-row-label, .picker-rail-row-detail { overflow: hidden; text-overflow: ellipsis; }
   .picker-rail-row-detail { max-width: 110px; color: var(--text-faint); }
-  .picker-rail-row:hover { background-image: var(--interaction-hover); color: var(--text-muted); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .picker-rail-row:hover { background-image: var(--interaction-hover); color: var(--text-muted); } }
   .picker-rail-row.held { color: var(--text-strong); }
   .picker-rail-row.on { background: var(--surface-recessed); color: var(--text-strong); }
   .picker-rail-row.dim { color: var(--text-faintest); opacity: .45; }

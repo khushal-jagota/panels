@@ -912,7 +912,7 @@
       --cell-fill: color-mix(in srgb, var(--accent-bright) 12%, var(--cell-base));
     }
     tbody tr:has(.empty):hover td { --cell-fill: var(--cell-base); }
-    .clear:hover { background: color-mix(in srgb, var(--text-strong) 6%, transparent); }
+    @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .clear:hover { background: color-mix(in srgb, var(--text-strong) 6%, transparent); } }
     th[aria-sort="none"] .sort:hover { color: var(--text-strong); }
     th[aria-sort="none"] .sort:hover .sort-hint { opacity: 0.6; }
   }

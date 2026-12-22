@@ -112,7 +112,7 @@ test('deleting a Manager deletes its own and its agent notification rows', () =>
         [kind, subject],
       );
     }
-    delete_manager_rows(sql, id);
+    delete_manager_rows(sql, id, now);
   });
   for (const table of ['notification_attention_edges', 'notification_attention_state'])
     expect(
