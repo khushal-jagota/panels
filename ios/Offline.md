@@ -71,7 +71,7 @@ The home's HTTP responses, including its errors, and live heartbeats clear it. A
 or 504 that the home did not write comes from Tailscale Serve, which stands before the home:
 it counts as a failure, like a refused connection. The home writes its errors as JSON, so
 the headers tell the two apart (`homeDidNotAnswer`). A home that stops or
-starts says so in a 503, over HTTP or the live socket. Its two notes are in one place
+starts says so in a 503, over HTTP or the live socket. Its notes are in one place
 (`APIError.unavailable`). They are a lost connection for reads and actions, but still
 contact. Each other 503 is a refusal and shows its text, for example "The selected machine
 is unavailable." TLS and decode errors

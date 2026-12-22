@@ -20,8 +20,10 @@ struct APIError: LocalizedError, Sendable {
 }
 
 extension APIError {
-    /// What the home says in a 503 while it stops or starts, over HTTP and over the live socket.
-    private static let stopNotes: Set<String> = ["the server is shutting down", "navigation view is unavailable"]
+    /// What the home says in a 503 that passes by itself: while it stops or starts, or while its
+    /// navigation changes. Over HTTP and over the live socket.
+    private static let stopNotes: Set<String> = ["the server is shutting down", "navigation view is unavailable",
+                                                 "navigation publication is not ready"]
 
     /// A 503 with a plain `detail`. Each other text says why the home refused, for example that
     /// a machine is unavailable, which can last for hours.
