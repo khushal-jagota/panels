@@ -30,6 +30,7 @@ export interface AcpCatalog {
   environment(
     environment: Host['environment'],
     cwd: string,
+    signal?: AbortSignal,
   ): Promise<readonly (readonly [string, string])[]>;
   read_models(
     session: NewSessionResponse,
@@ -54,7 +55,7 @@ async function probe(
   let client: AcpClient | undefined;
   try {
     const environment = acp_child_environment(
-      await catalog.environment(host.environment, cwd),
+      await catalog.environment(host.environment, cwd, signal),
       { role_materials: null },
       host.environment,
     );

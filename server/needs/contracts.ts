@@ -18,6 +18,8 @@ export type NeedKind =
   | 'memory_notice'
   /** A measure source failed. Keyed by source, episode and responsibility. Written, not derived. */
   | 'source_failure_notice'
+  | 'schedule_wake'
+  | 'schedule_failure'
   /** An agent's message ended discarded or refused: its sender hears once. Keyed by the message's
    * ledger submission. Written by the ledger's settle point. */
   | 'delivery_failure_notice'

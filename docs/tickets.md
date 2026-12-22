@@ -99,7 +99,11 @@ If cleanup cannot establish that the old Worker ended, restart retains the conve
 
 Backlog pauses the next automatic Worker step. After work stops, the machine can clear the [private build cache](environments.md#ticket-scratch). The stage, any parked proposal, the conversation, and the artifacts stay. Approvals still work, and a turn already running keeps running. The owner, Chief and current Manager can still reach a backlogged Ticket. A message from anyone else is refused with its reason, and a sender whose message was already accepted hears that it did not arrive. Resume clears the pause and restores eligibility under the ordinary checks. A Manager's counts by need put deferred children in their own backlog count. Their direct records retain the proposal and conversation facts.
 
-Tickets come from the owner, Chief, or Managers. If a Manager omits the assignment, the Ticket goes to that Manager. If the owner or Chief omits it, the Ticket goes to the Chief. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate.
+Tickets come from the owner, Chief, or Managers. If a Manager omits the assignment, the Ticket goes to that Manager. If the owner or Chief omits it, the Ticket goes to the Chief.
+
+A [Manager schedule](managers.md#schedules) saves the Ticket definition, including the workflow, Reviewer choices and launch settings. Preset changes leave this copy intact. At the due time, Panels creates a fresh Ticket with the same authority and checks as direct creation. The Manager needs no turn. The core decides when the Worker can start.
+
+An open Ticket from the same schedule skips the next run, even in the backlog. A deleted or Done Ticket frees the next run. Changes to a schedule affect future Tickets only.
 
 The owner can delete a Ticket from its ••• menu on the web or iPhone. The web sidebar also offers Delete ticket on right-click. On iPhone, a confirmed deletion returns to the previous screen. The command line and API also allow the Chief and the Ticket’s Manager to delete it. Transfer or delete its measure sources first.
 
@@ -125,7 +129,7 @@ The Ticket page shows blockers, steps, artifacts and the conversation. The curre
 
 The Artifacts row starts closed on each visit. Its count includes files in folders. A site with an index counts as one file. Open the row to see the files. Select a file to preview it in place. A second preview replaces the first.
 
-The Workspace rail and each Manager page list Tickets by the attention they need. Creation happens from the command line, the API, or by asking Chief or a Manager. Tickets cannot be created on a timer. Daily schedules for measure sources remain separate. The browser has no new-Ticket form. A new Ticket starts from a preset or custom stages, and its stages belong to that Ticket.
+The Workspace rail and each Manager page list Tickets by the attention they need. Creation happens from the command line, the API, or by asking Chief or a Manager. The browser has no new-Ticket form. A new Ticket starts from a preset or custom stages, and its stages belong to that Ticket.
 
 ## Decisions that shape it
 
@@ -143,4 +147,4 @@ The Workspace rail and each Manager page list Tickets by the attention they need
 
 A Ticket can name a remote starting branch for a new checkout. That branch is the default pull request target unless the Ticket explicitly names another target. Existing checkouts do not switch when the choice changes.
 
-_Last verified: 2026-12-17._
+_Last verified: 2026-12-22._

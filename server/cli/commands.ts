@@ -672,6 +672,39 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group('schedule', 'Manage schedules for the current Manager or The Boss.', 'supervisor');
+  const scheduleName = () => argument('name', '<NAME>', text);
+  command('schedule list', 'List schedules and their last and next runs.', [json_output()]);
+  command('schedule show', 'Read one complete schedule.', [scheduleName(), json_output()]);
+  command('schedule stop', 'Stop future runs. Existing Tickets continue.', [
+    scheduleName(),
+    json_output(),
+  ]);
+  for (const action of ['create', 'edit']) {
+    command(
+      'schedule ' + action,
+      action === 'create'
+        ? 'Schedule a note or Ticket. Use --note or supply ticket create JSON.'
+        : 'Change future runs. Ticket JSON replaces the specified fields.',
+      [
+        scheduleName(),
+        option('once', '--once <DATE>', text, { description: 'One date in YYYY-MM-DD format.' }),
+        option('daily', '--daily', boolean, { default: false }),
+        option('weekly', '--weekly <DAYS>', text, {
+          description: 'Weekdays, for example monday,thursday.',
+        }),
+        option('at', '--at <TIMES>', text, {
+          description: 'Local times, for example 09:00,15:00,21:00.',
+        }),
+        option('zone', '--zone <ZONE>', text, {
+          description: 'Time zone, for example Europe/London.',
+        }),
+        option('note', '--note <TEXT>', text, { description: 'Wake with this note.' }),
+        json_input(),
+        json_output(),
+      ],
+    );
+  }
   group('measure-source', 'Configure measure sources and their runs.', 'data');
   command('measure-source create', 'Create a measure source from a JSON definition.', [
     json_input(),
