@@ -2,7 +2,8 @@
   // Mechanical translation of T3 mobile UsageRouteScreen.tsx:392–620.
   import { type UsageSummary, type UsageSummaryInput, type UsageProviderKind } from "../../lib/usage/contracts";
   import { calculateUsageTotals } from "../../lib/usage/usageTotals";
-  import { enumerateDays, enumerateHourStarts, formatUsd, formatTokens, formatPercent, formatCount, formatDayShort, formatHourShort, formatDateTimeShort } from "../../lib/usage/usageFormat";
+  import { calendarDayText } from "../../lib/calendarDay";
+  import { enumerateDays, enumerateHourStarts, formatUsd, formatTokens, formatPercent, formatCount, formatHourShort, formatDateTimeShort } from "../../lib/usage/usageFormat";
   import { usageSourceColor, usageSourceLabel } from "../../lib/usage/usageProviders";
   import type { DriverPresentation } from "../../lib/drivers/contracts";
   import type { MachineUsageSource } from "../../lib/usage/usageMerge";
@@ -43,9 +44,9 @@
     {#if hasActivity}<UsageChart {days} {daily} {metric} timeZone={input.timeZone} {drivers} />
     {:else}<p class="empty-chart">No activity in this window.</p>{/if}
     <div class="legend-line">
-      <span>{isPast24Hours ? formatHourShort(days[0] ?? "", input.timeZone) : formatDayShort(input.sinceDay)}</span>
+      <span>{isPast24Hours ? formatHourShort(days[0] ?? "", input.timeZone) : calendarDayText(input.sinceDay)}</span>
       <div class="legend">{#each totals.providers as provider (provider.provider)}<span><i style:background={usageSourceColor(provider.provider, drivers)}></i>{usageSourceLabel(provider.provider, drivers)}</span>{/each}</div>
-      <span>{isPast24Hours ? formatHourShort(days[days.length - 1] ?? "", input.timeZone) : formatDayShort(input.untilDay)}</span>
+      <span>{isPast24Hours ? formatHourShort(days[days.length - 1] ?? "", input.timeZone) : calendarDayText(input.untilDay)}</span>
     </div>
   </section>
   {#if ordered.length}
