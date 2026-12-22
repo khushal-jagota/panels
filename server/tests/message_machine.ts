@@ -48,7 +48,7 @@ export function new_home_database(): Database {
   database.write((tx) => {
     tx.run("INSERT INTO conversation_runtime_epoch VALUES (1,'home')");
     tx.run(
-      "INSERT INTO agents(agent_key,conversation_id) VALUES ('chief_of_staff',?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
+      "INSERT INTO agents(agent_key,conversation_id) VALUES ('manager_chief',?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
       [CONVERSATION],
     );
   });

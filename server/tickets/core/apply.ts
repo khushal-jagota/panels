@@ -1,3 +1,4 @@
+import { supervisor_with_id } from '../../managers/supervisors.ts';
 import type { CancellationOrigin } from '../../conversation/cancellations.ts';
 /**
  * The Ticket core door. Every change to a Ticket goes through `apply()`, inside the caller's
@@ -240,9 +241,7 @@ function loads(ticket: ChangedTicket): boolean {
 
 /** The Manager or the Chief that a Ticket image belongs to. */
 function assignee(image: TicketImage): Principal {
-  return image.manager_kind === 'chief'
-    ? { kind: 'chief', id: 'chief' }
-    : { kind: 'manager', id: image.manager_id! };
+  return supervisor_with_id(image.manager_id);
 }
 
 /**
@@ -314,18 +313,6 @@ function turn_change(intent: TicketIntent, result: unknown): TurnChange | null {
   return receipt.transition?.stage === 'done' ? 'done' : 'accept';
 }
 
-/** A Ticket belongs to the Chief, with no manager, or to exactly one Manager. */
-const check_ticket_assignment: TicketObserver = (_, change) => {
-  for (const { after } of change.tickets)
-    if (
-      after !== null &&
-      !(after.manager_kind === 'chief'
-        ? after.manager_id === null
-        : after.manager_kind === 'manager' && after.manager_id !== null)
-    )
-      throw new Error('invalid manager assignment');
-};
-
 /**
  * The `apply()` observer that moves the revision an open Ticket workspace reads, for every Ticket
  * a write changed. A new or removed blocker changes the blocked Ticket, so its revision moves too.
@@ -338,9 +325,8 @@ const observe_ticket_resource_versions: TicketObserver = (tx, change) => {
     );
 };
 
-/** The observers, in the order they run. The assignment check runs first, then attention. */
+/** The observers, in the order they run. Attention runs first. */
 const OBSERVERS: readonly TicketObserver[] = [
-  check_ticket_assignment,
   observe_ticket_attention,
   observe_ticket_needs,
   observe_ticket_workspace,

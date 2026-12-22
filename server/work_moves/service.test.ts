@@ -407,7 +407,7 @@ test('Chief and Manager moves retain their own destination after reset and recei
     tx.run("UPDATE managers SET goal='Keep this goal' WHERE id=?", [id]);
   });
   for (const owner of [{ kind: 'manager' as const, id }, { kind: 'chief' as const }]) {
-    const key = owner.kind === 'chief' ? 'chief_of_staff' : `manager_${id}`;
+    const key = owner.kind === 'chief' ? 'manager_chief' : `manager_${id}`;
     const home_id = owner.kind === 'chief' ? 'chief' : id;
     const move = () => move_work(services, { owner, machine_id: ORIGINAL_MAC_MACHINE_ID });
     const waits = () => database.read((sql) => awaited_home_request(sql, home_id));
@@ -521,7 +521,7 @@ test('bulk moves require a completed server move and preserve individual refusal
   expect(database.read((sql) => agent_machine_id(sql, { kind: 'chief' }))).toBe(HOME_MACHINE_ID);
   database.write((tx) =>
     tx.run(
-      "INSERT INTO agents(agent_key,machine_id) VALUES('chief_of_staff',?) ON CONFLICT(agent_key) DO UPDATE SET machine_id=excluded.machine_id",
+      "INSERT INTO agents(agent_key,machine_id) VALUES('manager_chief',?) ON CONFLICT(agent_key) DO UPDATE SET machine_id=excluded.machine_id",
       [HOME_MACHINE_ID],
     ),
   );

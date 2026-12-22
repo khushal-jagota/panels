@@ -284,7 +284,7 @@ beforeAll(async () => {
   server.context.database.write((tx) =>
     tx.run(
       'INSERT INTO agents(agent_key,conversation_id) VALUES (?,?) ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id',
-      ['chief_of_staff', chief_conversation],
+      ['manager_chief', chief_conversation],
     ),
   );
 }, 90_000);

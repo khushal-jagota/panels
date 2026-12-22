@@ -9,28 +9,19 @@ import { manager_document_dependencies, type PageReadingsPart } from './document
 import { prepare_plain_document, has_page_readings } from './logic/documents.ts';
 export function read_page(
   sql: ReadSql,
-  manager_id: string | null,
+  manager_id: string,
 ): { page: PageDocument | null; page_revision: number } {
-  const row =
-    manager_id === null
-      ? sql.get<{ page: string | null; page_revision: number }>(
-          'SELECT page,page_revision FROM chief_page WHERE singleton=1',
-        )
-      : sql.get<{ page: string | null; page_revision: number }>(
-          'SELECT page,page_revision FROM managers WHERE id=?',
-          [manager_id],
-        );
+  const row = sql.get<{ page: string | null; page_revision: number }>(
+    'SELECT page,page_revision FROM managers WHERE id=?',
+    [manager_id],
+  );
   if (!row) throw new PlannerError('not_found', 'holder not found');
   return {
     page: row.page ? (parse_numeric_json(row.page) as PageDocument) : null,
     page_revision: row.page_revision,
   };
 }
-export function write_page(
-  tx: TransactionSql,
-  manager_id: string | null,
-  body: Record<string, unknown>,
-) {
+export function write_page(tx: TransactionSql, manager_id: string, body: Record<string, unknown>) {
   body = document_edit(body, read_page(tx, manager_id).page_revision);
   if (Object.keys(body).length !== 1 || !Object.hasOwn(body, 'page'))
     throw new PlannerError('validation', 'provide exactly the page field');
@@ -47,13 +38,10 @@ export function write_page(
     if (has_page_readings(page)) manager_document_dependencies().validate_page_bindings(tx, page);
   }
   const saved = page === null ? null : page_json(page);
-  if (manager_id === null)
-    tx.run('UPDATE chief_page SET page=?,page_revision=page_revision+1 WHERE singleton=1', [saved]);
-  else
-    tx.run('UPDATE managers SET page=?,page_revision=page_revision+1 WHERE id=?', [
-      saved,
-      manager_id,
-    ]);
+  tx.run('UPDATE managers SET page=?,page_revision=page_revision+1 WHERE id=?', [
+    saved,
+    manager_id,
+  ]);
   return read_page(tx, manager_id);
 }
 export const page_json = stringify_numeric_json;
@@ -64,7 +52,7 @@ const kept = new WeakMap<
 >();
 export function page_readings_snapshot(
   sql: ReadSql,
-  manager_id: string | null,
+  manager_id: string,
   now: Date,
   calendar_iso: string | undefined,
   owner: object,
@@ -79,7 +67,7 @@ export function page_readings_snapshot(
     };
   }
   const dependencies = manager_document_dependencies(),
-    subject = { id: manager_id ?? 'chief', page: saved.page, revision: saved.page_revision },
+    subject = { id: manager_id, page: saved.page, revision: saved.page_revision },
     revision =
       saved.page_revision +
       ':' +
@@ -105,7 +93,7 @@ export function page_readings_snapshot(
   };
 }
 function plain_readings(
-  manager_id: string | null,
+  manager_id: string,
   page: PageDocument | null,
   revision: number,
   now: Date,
@@ -126,7 +114,7 @@ function plain_readings(
     midnight.setHours(0, 0, 0, 0);
   }
   return {
-    page_id: manager_id ?? 'chief',
+    page_id: manager_id,
     revision,
     status: page === null ? 'neutral' : checklist_headline_status(page, today),
     status_date: today,

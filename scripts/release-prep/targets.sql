@@ -1,5 +1,5 @@
 -- Chief, every Manager, and the five largest Ticket conversations by stored event payload bytes.
-SELECT json_object('kind','chief','id','chief','conversation_id',conversation_id) FROM agents WHERE agent_key='chief_of_staff';
+SELECT json_object('kind','chief','id','chief','conversation_id',conversation_id) FROM agents WHERE agent_key IN ('chief_of_staff','manager_chief');
 SELECT json_object('kind','manager','id',m.id,'title',m.title,'conversation_id',a.conversation_id)
 FROM managers m LEFT JOIN agents a ON a.agent_key='manager_'||m.id
 ORDER BY a.conversation_id IS NULL, m.settled, m.created_at;

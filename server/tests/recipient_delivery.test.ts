@@ -433,7 +433,7 @@ test.each(['conversation', 'generation'] as const)(
     await f.start();
     f.database.write((tx) =>
       tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', [
-        'chief_of_staff',
+        'manager_chief',
         'core',
       ]),
     );
@@ -450,7 +450,7 @@ test.each(['conversation', 'generation'] as const)(
               if (replacement === 'conversation')
                 tx.run('UPDATE agents SET conversation_id=? WHERE agent_key=?', [
                   'replacement',
-                  'chief_of_staff',
+                  'manager_chief',
                 ]);
               else tx.run("INSERT INTO recipient_lifecycles VALUES('chief','chief',1,0)");
             });
@@ -630,14 +630,14 @@ test('recap clearing and recipient custody commit or roll back together', async 
   const f = setup();
   await f.start();
   f.database.write((tx) =>
-    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', ['chief_of_staff', 'core']),
+    tx.run('INSERT INTO agents(agent_key,conversation_id) VALUES(?,?)', ['manager_chief', 'core']),
   );
   update_chief_recap(f.database, { recap: 'Keep this recap' }, 1);
   const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
   const target = { kind: 'chief' as const, id: 'chief' };
   f.database.write((tx) =>
     tx.run(
-      "CREATE TRIGGER reject_recap AFTER UPDATE OF recap ON chief_settings WHEN NEW.recap='' BEGIN SELECT RAISE(ABORT,'commit failed'); END",
+      "CREATE TRIGGER reject_recap AFTER UPDATE OF recap ON managers WHEN NEW.recap='' BEGIN SELECT RAISE(ABORT,'commit failed'); END",
     ),
   );
   try {
@@ -701,7 +701,7 @@ test('shutdown retains the admitted delivery and its original conversation link'
   await child.wait_for_barrier('shutdown-receipt');
   await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   expect((await delivery).name).toBe('AbortError');
-  expect(read_agent_conversation(f.database, 'chief_of_staff')).toBe('new-chief');
+  expect(read_agent_conversation(f.database, 'manager_chief')).toBe('new-chief');
   await f.core.settled();
 });
 
@@ -925,7 +925,7 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
     expect(outcome('second')).toMatchObject({ outcome: 'pending' });
     // A replaced recipient refuses the held message when its turn comes.
     f.database.write((tx) =>
-      tx.run("UPDATE agents SET conversation_id='replacement' WHERE agent_key='chief_of_staff'"),
+      tx.run("UPDATE agents SET conversation_id='replacement' WHERE agent_key='manager_chief'"),
     );
     await child.release('native');
     await vi.waitFor(() =>
@@ -1083,7 +1083,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
     workspace_root: f.database_path,
   });
   f.database.write((tx) =>
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','core')"),
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','core')"),
   );
   const target = { kind: 'chief' as const, id: 'chief' };
   const owner_send = owner_sender(
@@ -1118,7 +1118,7 @@ test('owner read-through applies when an accepted reply lands or is refused late
         after_admission: () =>
           f.database.write((tx) =>
             tx.run(
-              "UPDATE agents SET conversation_id='replacement' WHERE agent_key='chief_of_staff'",
+              "UPDATE agents SET conversation_id='replacement' WHERE agent_key='manager_chief'",
             ),
           ),
       }),
@@ -1253,7 +1253,7 @@ test('an external sender reaches a busy and an idle Chief as an ordinary message
     workspace_root: f.database_path,
   });
   f.database.write((tx) =>
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','core')"),
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','core')"),
   );
   const clock = buildClock(loadConfig(undefined, { PLAN_TEST_MODE: '1' }));
   const external = {

@@ -14,12 +14,17 @@ import {
 import { search_query } from '../conversation/search/contracts.ts';
 import { search_messages } from '../conversation/search/read.ts';
 import { origin_conversation } from '../credentials/requests/actions.ts';
-import { create_manager } from '../managers/data.ts';
+import { read_avatars } from '../managers/avatars.ts';
+import { create_manager, read_manager } from '../managers/data.ts';
+import { read_manager_order } from '../managers/order.ts';
+import { list_manager_summaries, list_managers } from '../managers/views.ts';
+import { parse_manager } from '../tickets/logic/principals.ts';
+import { unfinished_work } from '../work_moves/data.ts';
 import { supervisor_agent_key } from '../managers/supervisors.ts';
 import { read_work_activity } from '../measure_sources/work_activity.ts';
 import { sender_label } from '../message_delivery/service.ts';
 import { waiting_recipients } from '../needs/data.ts';
-import { admitMessage } from '../core/authority/intake.ts';
+import { admitCommand, admitMessage, principal as parse_target } from '../core/authority/intake.ts';
 import type { Principal } from '../core/contracts.ts';
 
 test('The Boss and a Manager are found from their own chats, and each sender has a clear label', () => {
@@ -38,7 +43,7 @@ test('The Boss and a Manager are found from their own chats, and each sender has
     }),
   );
   const under_manager = create(db, { title: 'Fix login', manager_id: manager.id });
-  const under_chief = create(db, { title: 'Plan roadmap', manager_kind: 'chief' });
+  const under_chief = create(db, { title: 'Plan roadmap' });
   const label = (principal: Principal) =>
     db.read((sql) => sender_label({ principal, conversationId: null }, sql));
   expect(label({ kind: 'ticket', id: under_manager.id })).toBe(
@@ -53,6 +58,68 @@ test('The Boss and a Manager are found from their own chats, and each sender has
   admitMessage({ kind: 'ticket', id: under_manager.id }, { kind: 'ticket', id: under_chief.id });
   admitMessage({ kind: 'manager', id: manager.id }, { kind: 'ticket', id: under_chief.id });
   admitMessage({ kind: 'ticket', id: under_chief.id }, { kind: 'manager', id: manager.id });
+
+  // The Boss is a row in `managers`, but no list, request or right takes it for an ordinary one.
+  const as_manager = { kind: 'manager', id: 'chief' } as const;
+  db.read((sql) => {
+    const ids = (rows: readonly { id?: unknown }[]) => rows.map(({ id }) => id);
+    expect(ids(list_managers(sql, null))).toEqual([manager.id]);
+    const page = { limit: 9, offset: 0 };
+    const all = { project_id: null, search: null, settled: null };
+    expect(list_manager_summaries(sql, page, all)).toMatchObject({
+      managers: [{ id: manager.id }],
+      page: { match_count: 1 },
+    });
+    expect(ids(read_manager_order(sql))).toEqual([manager.id]);
+    expect(ids(read_avatars(sql).managers)).toEqual([manager.id]);
+    expect(unfinished_work(sql).filter(({ kind }) => kind !== 'ticket')).toEqual([
+      { kind: 'manager', id: manager.id },
+      { kind: 'chief' },
+    ]);
+    const people = load_evidence(sql, 0, 10).destinations;
+    expect(people.filter(({ id }) => id === 'chief').map(({ kind }) => kind)).toEqual(['chief']);
+    expect(() => read_manager(sql, 'chief')).toThrow('manager not found');
+    expect(() => parse_target(as_manager)).toThrow('The Boss is named with kind chief');
+    expect(() => parse_manager(as_manager)).toThrow('The Boss is named with kind chief');
+
+    const own = { kind: 'manager', id: manager.id } as const;
+    const boss_worker = { kind: 'ticket', id: under_chief.id } as const;
+    const ask = (
+      caller: Principal,
+      method: string,
+      route: string,
+      params: Record<string, string>,
+      body = {},
+    ) => admitCommand(sql, caller, method, '/api' + route, params, body, {});
+    for (const caller of [own, boss_worker]) {
+      for (const [method, route, body] of [
+        ['PATCH', '/managers/:item_id', { recap: 'Mine' }],
+        ['PATCH', '/managers/:item_id/settled', { settled: true }],
+        ['DELETE', '/managers/:item_id', {}],
+        ['GET', '/managers/:item_id/workspace', {}],
+        ['PATCH', '/managers/:item_id/page', { page: null }],
+      ] as const)
+        expect(() => ask(caller, method, route, { item_id: 'chief' }, body), route).toThrow(
+          'does not stand above',
+        );
+      for (const route of ['/chief/page', '/workers/chief-of-staff/launch-defaults', '/projects'])
+        expect(() => ask(caller, 'PATCH', route, {}), route).toThrow('does not stand above');
+      expect(() =>
+        admitCommand(
+          sql,
+          caller,
+          'GET',
+          '/files/managers/:manager_id/*',
+          { manager_id: 'chief', '*': 'artifacts/plan.html' },
+          {},
+        ),
+      ).toThrow('does not stand above');
+    }
+    ask(own, 'PATCH', '/tickets/:ticket_id', { ticket_id: under_manager.id }, { title: 'Mine' });
+    expect(() =>
+      ask(own, 'PATCH', '/tickets/:ticket_id', { ticket_id: under_chief.id }, { title: 'Mine' }),
+    ).toThrow('does not stand above');
+  });
 
   const chats = [
     { owner: { kind: 'chief', id: 'chief' }, chat: 'boss-chat', name: 'The Boss' },

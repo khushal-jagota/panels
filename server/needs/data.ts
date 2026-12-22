@@ -23,7 +23,7 @@ import { questions_for_review, review_questions_text } from '../tickets/logic/re
 import { same_principal, type ReviewHandoff } from '../tickets/logic/review_transfer.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
-import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
+import { supervisor_with_id } from '../managers/supervisors.ts';
 import { MEMORY_NOTICE_MESSAGE_PREFIX } from '../runtime/worker_memory.ts';
 
 /** What did not arrive waits this long first, then twice as long each time, up to the limit. */
@@ -59,9 +59,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     title: string;
     parked_field: string | null;
     ceiling_holder: string;
-    manager_kind: string;
-    manager_id: string | null;
-    manager_exists: number;
+    manager_id: string;
     holder_manager_exists: number;
     attempt_id: number | null;
     attempt_state: string | null;
@@ -74,8 +72,7 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
     last_closed_attempt_id: number | null;
   }>(
     "SELECT t.title,json_extract(t.pending_proposal,'$.field') AS parked_field," +
-      't.ceiling_holder,t.manager_kind,t.manager_id,' +
-      'EXISTS (SELECT 1 FROM managers m WHERE m.id=t.manager_id) AS manager_exists,' +
+      't.ceiling_holder,t.manager_id,' +
       "EXISTS (SELECT 1 FROM managers m WHERE m.id=json_extract(t.ceiling_holder,'$.id')) AS holder_manager_exists," +
       'a.attempt_id,a.state AS attempt_state,a.error_reason,a.rerun_by_worker,a.opener_message_id,a.compacted_through_sequence,' +
       "EXISTS (SELECT 1 FROM json_each(t.workflow_json,'$.stages') s WHERE json_extract(s.value,'$.id')=a.stage AND json_extract(s.value,'$.ownership_mode')='command') AS runs_command," +
@@ -86,18 +83,12 @@ function ticket_need_facts(sql: ReadSql, ticket_id: string): TicketNeedFacts | n
   );
   if (row === undefined) return null;
   const holder = JSON.parse(row.ceiling_holder) as Principal;
-  const supervisor: Principal | null =
-    row.manager_kind === 'chief'
-      ? { kind: 'chief', id: 'chief' }
-      : row.manager_id !== null && row.manager_exists
-        ? { kind: 'manager', id: row.manager_id }
-        : null;
   return {
     ticket_id,
     title: row.title,
     parked_field: row.parked_field,
     holder,
-    supervisor,
+    supervisor: supervisor_with_id(row.manager_id),
     holder_can_receive:
       holder.kind === 'chief' || (holder.kind === 'manager' && !!row.holder_manager_exists),
     open_attempt:
@@ -795,16 +786,14 @@ export function waiting_recipients(
       '(SELECT json_array(t.machine_id,t.employee_backend,t.employee_launch_model,t.employee_launch_reasoning_effort,t.conversation_id) ' +
       "FROM tickets t WHERE n.recipient_kind='ticket' AND t.id=n.recipient_id)," +
       '(SELECT json_array(m.manager_backend,m.manager_model,m.manager_reasoning_effort) ' +
-      "FROM managers m WHERE n.recipient_kind='manager' AND m.id=n.recipient_id)," +
-      '(SELECT json_array(c.employee_backend,c.employee_launch_model,c.employee_launch_reasoning_effort) ' +
-      "FROM chief_settings c WHERE n.recipient_kind='chief')," +
+      "FROM managers m WHERE n.recipient_kind IN ('chief','manager') AND m.id=n.recipient_id)," +
       '(SELECT json_array(a.machine_id,a.conversation_id) FROM agents a ' +
-      "WHERE a.agent_key=CASE n.recipient_kind WHEN 'manager' THEN 'manager_'||n.recipient_id WHEN 'chief' THEN ? END)," +
+      "WHERE n.recipient_kind IN ('chief','manager') AND a.agent_key='manager_'||n.recipient_id)," +
       '(SELECT COUNT(*) FROM messages r ' +
       "WHERE r.recipient_kind=n.recipient_kind AND r.recipient_id=n.recipient_id AND r.state='delivered')," +
       "(SELECT json_group_array(e.backend_key||' '||e.model_id) FROM backend_model_enablement e WHERE e.enabled=0)" +
       ") AS depends_on FROM needs n WHERE n.state='open' AND n.not_before>?",
-    [CHIEF_AGENT_KEY, now],
+    [now],
   );
 }
 

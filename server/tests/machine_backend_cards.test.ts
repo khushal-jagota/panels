@@ -299,7 +299,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES ('c_chief','codex','sample','/synthetic','full',1)",
         );
         tx.run(
-          "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c_chief')",
+          "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('manager_chief','c_chief')",
         );
       });
       operations.length = 0;

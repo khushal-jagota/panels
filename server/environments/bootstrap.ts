@@ -2,7 +2,7 @@ import type { TransactionSql } from '../core/database/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import {
-  seed_chief_settings,
+  seed_the_boss,
   seed_shared_skills,
   seed_shipped_worker_types,
 } from '../worker_types/shipped.ts';
@@ -28,7 +28,6 @@ export function bootstrap_application(
 ): void {
   const epoch = randomUUID();
   seed_home_machine_row(tx);
-  tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
   tx.run(
     'INSERT INTO navigation_meta(singleton,scope,schema_version,epoch,revision) VALUES(1,?,7,?,0)',
     [randomUUID(), epoch],
@@ -54,7 +53,7 @@ export function bootstrap_application(
   navigation.rebuild(tx);
   seed_shared_skills(tx);
   seed_shipped_worker_types(tx);
-  seed_chief_settings(tx);
+  seed_the_boss(tx);
   initialize_notifications(tx, 0);
   navigation.finalize(tx);
   prune(tx);

@@ -66,11 +66,10 @@ async function setup(
   });
   database.write((tx) => {
     tx.run("INSERT INTO navigation_meta VALUES(1,'source',7,'view-epoch',0)");
-    tx.run('INSERT INTO chief_page(singleton) VALUES(1)');
     tx.run(`INSERT INTO conversations
       (conversation_id,backend_key,model,workspace_folder,access,created_at)
       VALUES('actual','codex','fixture','/synthetic','full',0)`);
-    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','actual')");
+    tx.run("INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','actual')");
     for (const [sequence, kind, payload, at = 0] of events)
       tx.run(
         "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('actual',?,?,?,?)",
@@ -947,7 +946,6 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
     const childMsg = create(f.database, {
       title: 'Child With Message And Ask',
       settle_kickoff: true,
-      manager_kind: 'manager',
       manager_id: 'm-settled',
     });
     const childProp = propose(
@@ -956,7 +954,6 @@ test('settling a Manager drops child Ticket messages and asks from Review while 
         title: 'Child With Proposal And Message',
         settle_kickoff: false,
         stated_ceiling: 'needs_what_changes',
-        manager_kind: 'manager',
         manager_id: 'm-settled',
       }),
       'Parked brief proposal',

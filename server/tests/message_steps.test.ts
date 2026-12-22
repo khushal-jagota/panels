@@ -206,7 +206,7 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     // The recovery waits here until the message is delivered and its turn ended.
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    const lock = conversation_link_lock('agent:chief_of_staff').run(() => held);
+    const lock = conversation_link_lock('agent:manager_chief').run(() => held);
     resume_recipient_deliveries(b.home.core);
     await b.home.accept(start);
     await b.settle();
@@ -712,7 +712,7 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
       workspace_root: dirname(fixture_path(b.database)),
     });
     b.database.write((tx) => tx.run('UPDATE agents SET conversation_id=NULL'));
-    const linked = () => read_agent_conversation(b.database, 'chief_of_staff');
+    const linked = () => read_agent_conversation(b.database, 'manager_chief');
     await b.home.send('stopped');
     await until(() => expect(b.home.commands('write_prompt')).toBe(1));
     const started = linked()!;

@@ -1,3 +1,4 @@
+import { CHIEF_ID } from '../managers/supervisors.ts';
 import type { FastifyRequest } from 'fastify';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from '../resource_versions/contracts.ts';
@@ -55,13 +56,13 @@ export class TicketWorkspaceResources implements ResourceProvider {
       };
     }
     const row = sql.get<{
-      manager_id: string | null;
+      manager_id: string;
       project_id: string | null;
       conversation_id: string | null;
     }>('SELECT manager_id, project_id, conversation_id FROM tickets WHERE id=?', [ticket_id]);
     if (!row) throw new PlannerError('not_found', 'ticket not found', { ticket_id });
     const dependencies: [string, string][] = [['ticket', ticket_id]];
-    if (row.manager_id !== null) dependencies.push(['manager', row.manager_id]);
+    if (row.manager_id !== CHIEF_ID) dependencies.push(['manager', row.manager_id]);
     if (row.project_id !== null) dependencies.push(['project', row.project_id]);
     dependencies.push(
       ...sql

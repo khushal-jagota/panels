@@ -3,7 +3,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { read_manager } from '../managers/data.ts';
-import { supervisor_agent_key, supervisor_id } from '../managers/supervisors.ts';
+import { ORDINARY_MANAGERS, supervisor_agent_key, supervisor_id } from '../managers/supervisors.ts';
 import { read_chief_settings } from '../worker_settings/service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { ticket_locale } from '../machines/data.ts';
@@ -111,7 +111,7 @@ export function unfinished_work(sql: ReadSql): WorkMoveOwner[] {
       )
       .map(({ id }) => ({ kind: 'ticket' as const, id })),
     ...sql
-      .all<{ id: string }>('SELECT id FROM managers WHERE settled=0 ORDER BY id')
+      .all<{ id: string }>(`SELECT id FROM ${ORDINARY_MANAGERS} WHERE settled=0 ORDER BY id`)
       .map(({ id }) => ({ kind: 'manager' as const, id })),
     { kind: 'chief' as const },
   ];

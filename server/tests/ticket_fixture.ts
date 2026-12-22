@@ -18,7 +18,7 @@ import { seed_original_mac_rows } from '../machines/testing/original_mac.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { load_worker_runtime_definitions } from '../worker_types/configuration.ts';
 import {
-  seed_chief_settings,
+  seed_the_boss,
   seed_shared_skills,
   seed_shipped_worker_types,
 } from '../worker_types/shipped.ts';
@@ -42,13 +42,13 @@ createDatabaseFromSeed(seed, schema, (tx) => {
   seed_original_mac_rows(tx);
   seed_shared_skills(tx);
   seed_shipped_worker_types(tx);
-  seed_chief_settings(tx);
+  seed_the_boss(tx);
   const scripted = new TicketModelSnapshots();
   tx.run(
     "UPDATE worker_types SET definition_json=json_set(definition_json, '$.profile.default_model', ?, '$.profile.default_reasoning_effort', ?)",
     [scripted.model, scripted.efforts[0]],
   );
-  tx.run('UPDATE chief_settings SET employee_launch_model=?, employee_launch_reasoning_effort=?', [
+  tx.run("UPDATE managers SET manager_model=?, manager_reasoning_effort=? WHERE id='chief'", [
     scripted.model,
     scripted.efforts[0],
   ]);
