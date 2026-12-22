@@ -20,6 +20,7 @@ import { loadConfig } from '../core/config.ts';
 import {
   ConversationStartRequest,
   PromptDeliveryQueued,
+  PromptDispatchDecision,
   PromptQueueReason,
 } from '../conversation/contracts.ts';
 import { MessageFile, text_message_content } from '../conversation/message_content.ts';
@@ -1107,6 +1108,70 @@ test('an accepted steer is listed as pending until its prompt row lands', async 
     ).toContainEqual(['steer', 'steer']);
   } finally {
     await child.release('native');
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+  }
+});
+
+// Risk: a message that the agent takes from the queue is in no list until its dispatch starts,
+// which a cold start delays, so every reader drops it. A held delivery that settled without a
+// prompt must not come back. Gap: the test above covers messages that never waited in the queue.
+// The model check runs between the two moments. Reuses the scripted core.
+test('a message taken from the queue stays listed until it settles', async () => {
+  const { accepted_unplaced_messages } =
+    await import('../message_delivery/data/recipient_deliveries.ts');
+  const listed = () =>
+    f.database.read((sql) =>
+      accepted_unplaced_messages(
+        sql,
+        'core',
+        new Set(
+          f.core
+            .conversation_state('core')!
+            .held_prompts.flatMap((held) => held.sender_message_id ?? []),
+        ),
+      ).map((message) => message.sender_message_id),
+    );
+  const taken: unknown[][] = [];
+  let refusal: string | null = null;
+  const f = setup({
+    core: {
+      delivery_model_refusal: () => {
+        taken.push(listed());
+        return refusal;
+      },
+    },
+    record: {
+      pre_dispatch_validate: (_tx, sender_message_id) =>
+        new PromptDispatchDecision({
+          sender_message_id,
+          suppression_reason: sender_message_id === 'suppressed' ? 'not wanted' : null,
+        }),
+    },
+  });
+  await f.start();
+  const outcome = (id: string) => f.store.sender_message_outcome('core', id)?.payload.kind;
+  try {
+    await f.send('first', 'first');
+    const child = await f.child;
+    await f.send('removed', 'removed');
+    const [removed] = await f.core.held_prompts('core');
+    await f.core.discard_held_prompt('core', removed.held_prompt_id);
+    expect(listed()).toEqual([]);
+    await f.send('second', 'second');
+    await f.send('suppressed', 'suppressed');
+    expect(listed()).toEqual([]);
+    await child.finish();
+    await vi.waitFor(() => expect(outcome('second')).toBe('prompt'));
+    expect(taken.at(-1)).toEqual(['second', 'suppressed']);
+    expect(outcome('suppressed')).toBe('prompt_discarded');
+    expect(listed()).toEqual([]);
+    await f.send('refused', 'refused');
+    refusal = 'The model left.';
+    await child.finish();
+    await vi.waitFor(() => expect(outcome('refused')).toBe('prompt_delivery_refused'));
+    expect(taken.at(-1)).toEqual(['refused']);
+    expect(listed()).toEqual([]);
+  } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });

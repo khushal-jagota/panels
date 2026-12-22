@@ -47,7 +47,7 @@ export class FailureQueue {
           Number.isSafeInteger(row.count) && row.count > 0 && row.count < Number.MAX_SAFE_INTEGER)
           saved.push({ cause: row.cause, count: row.count, at: row.at, sent: row.sent === true });
       }
-    } catch {}
+    } catch { }
     const quit = Number(await readFile(this.path + '.quit', 'utf8').catch(() => ''));
     const pending = this.entries;
     this.entries = saved;
@@ -68,7 +68,7 @@ export class FailureQueue {
   // synchronously.
   noteQuit(): void {
     try { writeFileSync(this.path + '.quit', String(Date.now()), { mode: 0o600 }); }
-    catch {}
+    catch { /* Never interfere with quit. */ }
   }
 
   report(cause: Cause): void {
