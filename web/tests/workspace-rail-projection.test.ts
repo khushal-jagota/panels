@@ -270,11 +270,12 @@ describe("manager rail projection", () => {
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"manager",id:"m"}, ceiling_holder_name:"Design"}).approval).toBe("Review at Consequences · Reviewer Design");
     expect(workspaceWorkerStage({...ticket, ceiling_holder:{kind:"owner",id:"owner"}}).approval).toBe("Review at Consequences · Reviewer User");
     expect(workspaceWorkerStage({...ticket, group:"done"})).toEqual({current:"Done", approval:""});
+    expect(workspaceWorkerStage({...ticket, conversation_signal:undefined, agent_state:"running_command"}).current).toBe("Running the command of Review");
     expect(workspaceWorkerStage({...ticket, conversation_signal:{working:false}})).toEqual({current:"At Review · Idle", approval});
     expect(workspaceWorkerStage({...ticket, ceiling:"review", ceiling_label:"Review"}).approval).toBe("Review at this stage · Reviewer The Boss");
     expect(workspaceWorkerStage({...ticket, ceiling:"done", ceiling_label:"Done"}).approval).toBe("No further review");
     expect(workspaceWorkerStage({...ticket, ceiling:undefined, ceiling_label:undefined}).approval).toBe("");
-    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Last turn failed at Review"], ["awaiting_answer", "Needs User answer at Review"], ["backlog", "Backlogged at Review"], ["assigned", "Paired on Review"]] as const)
+    for (const [group, current] of [["blocked", "Blocked at Review"], ["errored", "Errored at Review"], ["awaiting_answer", "Needs User answer at Review"], ["backlog", "Backlogged at Review"], ["assigned", "Paired on Review"]] as const)
       expect(workspaceWorkerStage({...ticket, group})).toEqual({current, approval});
     expect(workspaceWorkerStage({...ticket, stage_label:undefined})).toEqual({current:"", approval:""});
   });

@@ -6,6 +6,7 @@
   import { desktopBridge } from "../../desktop/bridge";
   import { bossLooksDifferent, clearDraft } from "../../lib/avatars/avatars.svelte";
   import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
+  import { setupJustFinished } from "../../lib/homeSetup/justFinished.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import FeltAvatar from "../avatars/FeltAvatar.svelte";
@@ -17,6 +18,7 @@
   import ChooseAgents from "./ChooseAgents.svelte";
   import ChooseLook from "./ChooseLook.svelte";
   import ChooseModel from "./ChooseModel.svelte";
+  import ChoosePackages from "./ChoosePackages.svelte";
   import ConnectGitHub from "./ConnectGitHub.svelte";
   import GiveFirstTask from "./GiveFirstTask.svelte";
 
@@ -74,12 +76,24 @@
     await save("look");
     step = "look";
   }
-  const packages = createQuery(() => queries.packages());
+  // A query keeps only what something reads now, and the steps read this one later.
+  const packages = createQuery(() => ({ ...queries.packages(), notifyOnChangeProps: "all" as const }));
   const hasCoding = $derived(!!packages.data?.packages.find(item => item.id === "coding")?.added_manager_id);
   const hasPackage = $derived(!!packages.data?.packages.some(item => item.added_manager_id));
   async function goTo(next: HomeSetupStep): Promise<void> { await save(next); step = next; }
+  let packagePicks = $state<string[]>([]);
+  async function packagesChosen(ids: string[]): Promise<void> {
+    const failure = ids.length === 0 ? null
+      : await mutateJson("/api/home-setup/packages", { method: "POST", body: { package_ids: ids } }).then(() => null, (cause: unknown) => ({ cause }));
+    // The home can add a package although its answer got lost. A failed read throws nothing here.
+    const { data } = await packages.refetch();
+    const here = (id: string) => !!data?.packages.find(item => item.id === id)?.added_manager_id;
+    if (failure && !ids.every(here)) throw failure.cause;
+    await goTo(ids.includes("coding") || here("coding") || hasCoding ? "github" : "task");
+  }
   async function finish(task: string): Promise<void> {
     const setup = await mutateJson<HomeSetup>("/api/home-setup/finish", { method: "POST", body: task ? { first_task: task } : {} });
+    setupJustFinished.here = true;
     window.location.hash = "#/workspace/chief-of-staff";
     void client.invalidateQueries({ queryKey: queries.firstTask().queryKey });
     keep(setup);
@@ -107,11 +121,13 @@
   {:else if step === "model"}
     <ChooseModel bind:agentPick bind:modelPick onback={() => { step = "agents"; }} onchosen={modelChosen} />
   {:else if step === "look"}
-    <ChooseLook onback={() => { step = "model"; }} onchosen={() => goTo(hasCoding ? "github" : "task")} />
+    <ChooseLook onback={() => { step = "model"; }} onchosen={() => goTo("packages")} />
+  {:else if step === "packages"}
+    <ChoosePackages bind:chosen={packagePicks} onback={() => { step = "look"; }} ondone={packagesChosen} />
   {:else if step === "github"}
-    <ConnectGitHub onback={() => { step = "look"; }} ondone={() => goTo("task")} />
+    <ConnectGitHub onback={() => { step = "packages"; }} ondone={() => goTo("task")} />
   {:else}
-    <GiveFirstTask {hasPackage} onback={() => { step = hasCoding ? "github" : "look"; }} ondone={finish} />
+    <GiveFirstTask {hasPackage} onback={() => { step = hasCoding ? "github" : "packages"; }} ondone={finish} />
   {/if}
 </Office>
 <AgentDidNotInstall bind:this={why} onother={() => { step = "agents"; }} />
