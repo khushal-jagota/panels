@@ -34,6 +34,7 @@ struct SheetForm<Content: View>: View {
     let title: String
     var confirmTitle: String? = nil
     var canConfirm = true
+    var cancelTitle = "Cancel"
     let action: SheetAction
     var confirm: () -> Void = {}
     @ViewBuilder let content: Content
@@ -50,7 +51,7 @@ struct SheetForm<Content: View>: View {
             .disabled(action.busy)
             .panelsNavigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(action.busy) }
+                ToolbarItem(placement: .cancellationAction) { Button(cancelTitle) { dismiss() }.disabled(action.busy) }
                 ToolbarItem(placement: .confirmationAction) {
                     if action.busy { ProgressView().accessibilityIdentifier("sheet-progress") }
                     else if let confirmTitle {

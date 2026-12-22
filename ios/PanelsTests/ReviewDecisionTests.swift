@@ -63,6 +63,53 @@ import UniformTypeIdentifiers
         XCTAssertNil(decision.error)
     }
 
+    /// A first read that times out says so, but only while the home answers something else.
+    func testTimedOutFirstReadIsReportedOnlyWhenTheHomeStillAnswers() async throws {
+        let (_, api, item) = try await setupDecision()
+        // No saved copy matches this item, so the card has no proposal to show.
+        let unread = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field,
+                                title: item.title, waitingSince: item.waitingSince + 1)
+        let answering = ReviewDecision()
+        ReviewStub.state.failNextTicketRead(.timedOut)
+        await answering.load(item: unread, api: api)
+        XCTAssertTrue(answering.timedOut)
+
+        let connection = ServerConnection(server: api.baseURL)
+        connection.begin()
+        let lost = ReviewDecision()
+        ReviewStub.state.failNextTicketRead(.timedOut)
+        await lost.load(item: unread, api: APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection))
+        XCTAssertFalse(lost.timedOut, "Nothing answered during the read, so the connection banner explains it")
+
+        let dropped = ReviewDecision()
+        ReviewStub.state.failNextTicketRead()
+        await dropped.load(item: unread, api: api)
+        XCTAssertFalse(dropped.timedOut)
+    }
+
+    /// One tap must never skip a Reviewer that this phone has not seen.
+    func testOneTapApprovalNeedsACompleteCurrentPlanWithNoLaterReviewer() async throws {
+        let (decision, api, item) = try await setupDecision()
+        let manifest = try XCTUnwrap(decision.manifest)
+        var ticket = try XCTUnwrap(decision.ticket)
+        XCTAssertTrue(decision.ticketIsCurrent)
+        XCTAssertFalse(manifest.isFinalApproval(at: ticket.stage))
+        XCTAssertTrue(manifest.approvesInOneTap(ticket, isCurrent: true))
+        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: false))
+
+        let plan = try XCTUnwrap(ticket.stageReviewers)
+        ticket.stageReviewers = plan.merging(["needs_implementation": Principal(kind: "owner", id: "owner")]) { _, new in new }
+        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "A later stage has a Reviewer")
+        ticket.stageReviewers = plan.filter { $0.key == ticket.stage }
+        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "A later stage is missing from the plan")
+        ticket.stageReviewers = nil
+        XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "The plan did not load")
+
+        ReviewStub.state.failNextTicketRead()
+        await decision.load(item: item, api: api)
+        XCTAssertFalse(decision.ticketIsCurrent, "A read that failed leaves an older copy")
+    }
+
     func testReadOnlyApprovalIgnoresLegacyEditsAndCarriesExactProposalIDAndNextGate() async throws {
         let (original, api, item) = try await setupDecision()
         let proposalID = try XCTUnwrap(original.proposal?.proposalID)
@@ -709,11 +756,11 @@ private final class ReviewStubState: @unchecked Sendable {
     private var operationResponse: (Int, Data)?
     private var operationRequests: [URLRequest] = []
     private var operationReceipts: [String: Data] = [:]
-    private var failNextScopeRead = false
+    private var nextTicketReadFailure: URLError.Code?
     private var ticketReadRequests: [URLRequest] = []
     var scopeTicketReads: [URLRequest] { lock.withLock { ticketReadRequests } }
-    func failNextTicketRead() {
-        lock.withLock { failNextScopeRead = true }
+    func failNextTicketRead(_ code: URLError.Code = .networkConnectionLost) {
+        lock.withLock { nextTicketReadFailure = code }
     }
     var protectedWrites: [URLRequest] { lock.withLock { operationRequests.filter { $0.httpMethod == "POST" } } }
     var protectedRequests: [URLRequest] { lock.withLock { operationRequests } }
@@ -726,7 +773,7 @@ private final class ReviewStubState: @unchecked Sendable {
         set { lock.withLock { failing = newValue } }
     }
     func reset(ticket: Data, manifest: Data) {
-        lock.withLock { self.ticket = ticket; self.manifest = manifest; recorded = []; failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; failNextScopeRead = false; ticketReadRequests = [] }
+        lock.withLock { self.ticket = ticket; self.manifest = manifest; recorded = []; failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; nextTicketReadFailure = nil; ticketReadRequests = [] }
     }
     func bumpProposalID() {
         lock.withLock {
@@ -769,7 +816,7 @@ private final class ReviewStubState: @unchecked Sendable {
             }
             if request.httpMethod == "GET", request.url!.path == "/api/tickets" {
                 ticketReadRequests.append(request)
-                if failNextScopeRead { failNextScopeRead = false; return (-1, Data()) }
+                if let code = nextTicketReadFailure { nextTicketReadFailure = nil; return (code.rawValue, Data()) }
             }
             if request.url!.path.contains("/decision-operations/") {
                 operationRequests.append(request)
@@ -819,8 +866,8 @@ private final class ReviewStub: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let (status, data) = Self.state.response(request)
-        if status == -1 {
-            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+        if status < 0 {
+            client?.urlProtocol(self, didFailWithError: URLError(URLError.Code(rawValue: status)))
             return
         }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)

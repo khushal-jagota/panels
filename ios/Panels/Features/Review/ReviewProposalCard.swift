@@ -23,6 +23,8 @@ struct ReviewProposalCard: View {
     private var recap: String? { decision.ticket?.recap ?? store.presentation?.ticketsById[item.ticketId]?.recap }
     /// A notice or a refusal of a proposal that no longer waits turns the decision off.
     private var actionable: Bool { notice == nil && decision.ready }
+    /// The connection banner explains a loss, and the card reads again when the server returns.
+    private var timedOut: Bool { decision.timedOut && refusal == nil && store.connection == "Following changes" }
     var body: some View {
         ReviewCardFrame(title: decision.ticket?.title ?? item.title, recap: recap, recapTarget: item.recapTarget, inline: true, motion: motion,
                         locked: busyAction != nil || decision.busy, onSkip: onSkip, refresh: { await refresh() }) {
@@ -50,6 +52,9 @@ struct ReviewProposalCard: View {
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                } else if timedOut {
+                    Text(ReviewDecision.timeoutMessage).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
+                    Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
                 } else if decision.error == nil && refusal == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
@@ -205,7 +210,10 @@ struct ReviewProposalDock: View {
 
     private func openApproval() {
         guard ready, busyAction == nil, let captured = decision.captureApproval(api: api) else { return }
-        if captured.final {
+        // A read-ahead or a change that arrived under a sheet can leave an older plan here.
+        let current = decision.ticketIsCurrent && store.connection == "Following changes"
+            && decision.loadedStamp == store.ticketStamp(captured.ticket.id)
+        if captured.manifest.approvesInOneTap(captured.ticket, isCurrent: current) {
             Haptics.prepare(.success)
             busyAction = "approve"
             let shown = decision.error

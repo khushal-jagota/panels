@@ -51,7 +51,8 @@ struct ServerConnectionEvidence {
     }
     private var server: String
     private var generation = 0
-    private var contact = 0
+    /// Changes each time the server answers anything.
+    private(set) var contact = 0
     private var foreground = false
     private var evidence = ServerConnectionEvidence()
     @ObservationIgnored private var deadlineTask: Task<Void, Never>?

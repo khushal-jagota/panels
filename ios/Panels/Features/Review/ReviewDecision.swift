@@ -147,6 +147,11 @@ struct ReviewCardExit: Equatable {
     var error: String?
     var changed = false
     var loading = false
+    /// The server gave this Ticket in the last read. False for the copy saved on this phone.
+    private(set) var ticketIsCurrent = false
+    /// The first read ran out of time while the server still answered other requests.
+    private(set) var timedOut = false
+    static let timeoutMessage = "The server did not answer in time."
     var busy = false
     private(set) var resolved = false
 
@@ -186,6 +191,8 @@ struct ReviewCardExit: Equatable {
         }
         loading = true
         defer { loading = false }
+        ticketIsCurrent = false; timedOut = false
+        let contact = api.serverConnection?.contact
         do {
             let fetched = try await api.ticket(item.ticketId)
             guard !Task.isCancelled else { return }
@@ -209,14 +216,19 @@ struct ReviewCardExit: Equatable {
                 throw APIError(status: 0, message: "This proposal field is unavailable for its Worker type.")
             }
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
-            ticket = fetched; manifest = lifecycle; changed = false
+            ticket = fetched; manifest = lifecycle; changed = false; ticketIsCurrent = true
             let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: LocalStore.server(api.baseURL), ticketID: fetched.id)) ?? []
             let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
             error = terminal?.note
         } catch {
             // A read that cannot reach the server says nothing: the card keeps what it
-            // has, and its decision is saved and sent when the server answers.
-            guard !Task.isCancelled, !(error is URLError) else { return }
+            // has, and its decision is saved and sent when the server answers. A card with
+            // no proposal says that the read timed out, unless nothing else got an answer.
+            guard !Task.isCancelled else { return }
+            if let error = error as? URLError {
+                timedOut = proposal == nil && error.code == .timedOut && (contact == nil || api.serverConnection?.contact != contact)
+                return
+            }
             self.error = error.localizedDescription
         }
     }
@@ -231,7 +243,7 @@ struct ReviewCardExit: Equatable {
             error = "The proposal changed. Refresh Review before a decision. Your note is kept."
             return
         }
-        ticket = current
+        ticket = current; ticketIsCurrent = true
     }
 
     func captureApproval(api: APIClient, includeNote: Bool = true) -> Approval? {
