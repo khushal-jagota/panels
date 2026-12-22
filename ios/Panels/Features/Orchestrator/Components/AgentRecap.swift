@@ -16,6 +16,7 @@ struct PendingRecap: View {
 }
 
 struct AgentRecap: View {
+    static let collapsedLines = 3
     let recap: String
     var requestedAt: Double? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -34,7 +35,7 @@ struct AgentRecap: View {
                 } else {
                     // Keep each text layout stable while only the clipping frame animates.
                     // Animating lineLimit makes SwiftUI interpolate glyphs between lines.
-                    recapText(lineLimit: 8)
+                    recapText(lineLimit: Self.collapsedLines)
                         .background { GeometryReader { geometry in Color.clear.onChange(of: geometry.size.height, initial: true) { _, height in clampedHeight = height } } }
                         .hidden().accessibilityHidden(true)
                         .overlay(alignment: .topLeading) {

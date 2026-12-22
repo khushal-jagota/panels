@@ -26,7 +26,7 @@ import Observation
     /// One identity for this message at this destination, so Try Again cannot send it twice.
     private var senderMessageID = UUID().uuidString
     private var sentAt = Date()
-    /// The uploads of this message by file, kept when a later upload fails.
+    /// The uploads of this message by file, reserved or finished, kept through a failed transfer.
     private var uploads: [String: String] = [:]
     /// Try Again reuses the first POST body, because the server can already hold the message.
     private var frozenBody: ConversationSendBody?
@@ -58,7 +58,7 @@ import Observation
     var destinationName: String {
         switch destination {
         case .choose: ""
-        case .chief: "The Boss"
+        case .chief: RoleName.boss
         case .manager(let manager): InlineMarkdown.label(manager.title)
         }
     }
@@ -89,6 +89,7 @@ import Observation
 
     private func refreshManagers(_ client: ShareClient) async {
         do {
+            let client = try await client.current()
             let fresh = try await client.activeManagers()
             managers = fresh
             managersNote = nil
@@ -142,6 +143,7 @@ import Observation
         case .manager(let manager): owner = .manager(manager.id); destinationID = manager.id
         }
         do {
+            let client = try await client.current()
             let body: ConversationSendBody
             if let frozenBody { body = frozenBody }
             else {

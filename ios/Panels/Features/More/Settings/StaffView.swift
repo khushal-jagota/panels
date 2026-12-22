@@ -25,7 +25,7 @@ struct StaffView: View {
                         FeltAvatarView(owner: .chief, size: 28, role: .settled).padding(.horizontal, -2)
                     }
                     if has(StaffSkill.manager) {
-                        member(.manager, title: "Manager", configuration: managerResource.value) { SettingsRowIcon(symbol: "person") }
+                        member(.manager, title: RoleName.manager, configuration: managerResource.value) { SettingsRowIcon(symbol: "person") }
                     }
                     if has(StaffSkill.worker) {
                         member(.workerSkill, title: "Worker skill", configuration: nil) { SettingsRowIcon(symbol: "square.3.layers.3d") }
@@ -85,8 +85,8 @@ struct StaffMemberView: View {
 
     private var title: String {
         switch member {
-        case .boss: InlineMarkdown.label(workersResource.value?.chiefOfStaff.label ?? "The Boss")
-        case .manager: "Manager"
+        case .boss: InlineMarkdown.label(workersResource.value?.chiefOfStaff.label ?? RoleName.boss)
+        case .manager: RoleName.manager
         case .workerSkill: "Worker skill"
         }
     }
@@ -167,7 +167,7 @@ struct StaffMemberView: View {
             }
         }
         // The open text belongs to the home that it came from.
-        .onChange(of: store.baseURL) { _, _ in edit = nil }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in edit = nil }
         .panelsNavigationTitle(title).panelsScreen()
         .resourceDemand(workersResource, active: member == .boss)
         .resourceDemand(skillsResource, active: member != .boss)

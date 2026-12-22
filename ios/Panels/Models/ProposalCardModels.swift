@@ -1,7 +1,7 @@
 import Foundation
 
 /// A proposal in parts: what a card draws. `web/src/components/proposalCard` draws the same data.
-struct ProposalCard: Codable, Equatable, Sendable {
+struct ProposalCard: Codable, Hashable, Sendable {
     let structure: [ProposalPart]
     /// `layout` is a list of parts. `html` is the address of the author's own HTML.
     let design: PageJSON?
@@ -14,7 +14,7 @@ struct ProposalCard: Codable, Equatable, Sendable {
 }
 
 /// An unknown kind fails to decode, so a card from a newer home falls back to the plain text.
-struct ProposalPart: Codable, Equatable, Sendable, Identifiable {
+struct ProposalPart: Codable, Hashable, Sendable, Identifiable {
     enum Kind: String, Codable, Sendable { case text, number, choice, table, images, file, html, items }
     let id: String
     let kind: Kind

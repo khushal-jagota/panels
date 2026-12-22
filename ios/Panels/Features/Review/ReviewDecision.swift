@@ -135,9 +135,9 @@ struct ReviewFailedRead: Equatable {
     /// The connection's count when the read began.
     private let contact: Int?
     init(_ error: Error, contact: Int?) {
-        let noAnswer = (error as? URLError)?.code == .timedOut || (error as? APIError)?.homeDidNotAnswer == true
-        message = noAnswer ? Self.timeoutMessage : error.localizedDescription
-        self.contact = ServerReadFailure(error).cannotReach ? contact : nil
+        let failure = ServerReadFailure(error)
+        message = failure.noAnswer ? Self.timeoutMessage : failure.message
+        self.contact = failure.cannotReach ? contact : nil
     }
     /// Until the home answers anything after that read began, a loss stays silent: the
     /// connection banner explains it. Any other fault, such as a bad certificate, shows at once.
@@ -146,16 +146,16 @@ struct ReviewFailedRead: Equatable {
 
 @MainActor @Observable final class ReviewDecision {
     let scopeChange = DecisionScopeChange()
-    /// The Ticket's view stamp that the last good read belongs to; a read-ahead taken before a
-    /// later change is not current when its card is shown.
-    private(set) var loadedStamp: String?
-    /// The view gets a Ticket's record only after its card asks for it, so its first stamp can
-    /// come after the read. It then belongs to that read. Each later stamp is a change.
-    func accept(stamp: String?) {
-        if ticketIsCurrent, loadedStamp == nil { loadedStamp = stamp }
+    /// The plan on the card is the one that the server has, as far as the shared copy shows.
+    func planIsCurrent(_ resources: ResourceOwner) -> Bool {
+        guard ticketIsCurrent, let ticket else { return false }
+        let copy = resources.handle(TicketResources.detail(ticket.id))
+        guard !copy.isStale, let shared = copy.value?.detail else { return false }
+        return shared.stageReviewers == ticket.stageReviewers && shared.pendingProposal == ticket.pendingProposal
     }
-    /// The plan on the phone is the one that the server has, as far as the view shows.
-    func planIsCurrent(stamp: String?) -> Bool { ticketIsCurrent && loadedStamp == stamp }
+    /// The navigation says so before the shared copy asks for its version.
+    func ticketChanged() { ticketIsCurrent = false; ticketChanges += 1 }
+    @ObservationIgnored private var ticketChanges = 0
     var ticket: TicketDetail?
     var manifest: ReviewWorkerManifest?
     var revisionDraft = "" { didSet { persistDraft(revisionDraft, old: oldValue, suffix: ":guidance") } }
@@ -226,12 +226,15 @@ struct ReviewFailedRead: Equatable {
     func failureNote(contact: Int?) -> String? { proposal == nil ? failedRead?.note(contact: contact) : nil }
     var busy = false
     private(set) var resolved = false
+    /// The server refused a decision on this card, so the next read goes past the shared copy,
+    /// and the card does not start with it.
+    @ObservationIgnored var readsDirectly = false
 
     var proposal: TicketProposal? { ticket?.pendingProposal }
     /// The card can start with this copy. A copy from an older home is read again: that home can
-    /// be updated by now, and its Ticket keeps the same stamp.
+    /// be updated by now.
     var isReadAhead: Bool { proposal != nil && ticket?.reviewerOff == nil }
-    var canReturn: Bool { proposal?.field != "brief" && ticket?.canSendBack == true }
+    var canReturn: Bool { proposal?.allowsSendBack == true && ticket?.canSendBack == true }
     var nextStage: String? { manifest?.advance[ticket?.stage ?? ""] }
     var approvalStages: [ReviewWorkerManifest.Stage] { manifest?.approvalBoundaries ?? [] }
     var finalApproval: Bool { manifest?.isFinalApproval(at: ticket?.stage ?? "") == true }
@@ -261,28 +264,58 @@ struct ReviewFailedRead: Equatable {
         lhs.field == rhs.field && lhs.createdAt == rhs.createdAt && lhs.proposalID == rhs.proposalID
     }
 
-    func load(item: ReviewItem, api: APIClient, discardDraft: Bool = false, stamp: () -> String? = { nil }) async {
+    private static func holds(_ item: ReviewItem, _ proposal: TicketProposal) -> Bool {
+        proposal.field == item.field && proposal.createdAt == item.waitingSince
+            && (item.proposalID == nil || proposal.proposalID == item.proposalID)
+    }
+
+    enum Reading {
+        /// Only a changed version is read.
+        case check
+        /// The server reported a change. A read that already runs can be older than that.
+        case changed
+        /// A person asked, or the connection is new. The shared read that runs is stopped, but an
+        /// earlier load of this card ends first.
+        case now
+    }
+
+    /// The card keeps its own Ticket after a read, so a change of the shared copy moves nothing
+    /// under the reader.
+    func load(item: ReviewItem, api: APIClient, resources: ResourceOwner, reading: Reading = .check, discardDraft: Bool = false) async {
         while loading {
             do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
         }
         guard !busy, !resolved, !Task.isCancelled else { return }
-        if ticket == nil, let saved = api.cachedTicket(item.ticketId), let proposal = saved.pendingProposal,
-           proposal.field == item.field, proposal.createdAt == item.waitingSince,
-           item.proposalID == nil || proposal.proposalID == item.proposalID {
-            ticket = saved
-            manifest = saved.workflow.map(ReviewWorkerManifest.init(workflow:))
-            restoreDrafts(api: api, ticket: saved, proposal: proposal)
-        }
         loading = true
         defer { loading = false }
-        ticketIsCurrent = false; failedRead = nil
-        let contact = api.serverConnection?.contact, before = stamp()
+        let changesBefore = ticketChanges
+        let copy = resources.handle(TicketResources.detail(item.ticketId))
+        copy.acquire(); defer { copy.release() }
+        if ticket == nil, !readsDirectly {
+            await copy.entry.restoring?.value
+            if !copy.entry.outdated, let saved = copy.value?.detail, let proposal = saved.pendingProposal, Self.holds(item, proposal) {
+                ticket = saved
+                manifest = saved.workflow.map(ReviewWorkerManifest.init(workflow:))
+                restoreDrafts(api: api, ticket: saved, proposal: proposal)
+            }
+        }
+        // One tap stays on while a card that was read early opens.
+        if reading != .check { ticketIsCurrent = false }
+        failedRead = nil
+        var contact = api.serverConnection?.contact
         do {
-            let fetched = try await api.ticket(item.ticketId)
+            var answer = readsDirectly ? nil : try await sharedTicket(item, copy, reading)
             guard !Task.isCancelled else { return }
-            guard let incoming = fetched.pendingProposal, incoming.field == item.field,
-                  incoming.createdAt == item.waitingSince,
-                  item.proposalID == nil || incoming.proposalID == item.proposalID else {
+            // The shared copy can be older than the queue, so only the Ticket itself says that a
+            // proposal does not wait any more.
+            if answer?.pendingProposal.map({ Self.holds(item, $0) }) != true {
+                contact = api.serverConnection?.contact
+                answer = try await api.ticket(item.ticketId)
+                readsDirectly = false
+                resources.outdate(copy.key)
+            }
+            guard let fetched = answer, !Task.isCancelled, !resolved else { return }
+            guard let incoming = fetched.pendingProposal, Self.holds(item, incoming) else {
                 changed = true
                 error = "This proposal is no longer waiting. Refresh Review for the latest queue."
                 return
@@ -292,16 +325,15 @@ struct ReviewFailedRead: Equatable {
                 error = "The proposal changed. Your note is kept below. Reload to read the new version."
                 return
             }
-            let lifecycle: ReviewWorkerManifest
-            if let workflow = fetched.workflow { lifecycle = ReviewWorkerManifest(workflow: workflow) }
-            else { lifecycle = try await api.reviewManifest(fetched.workerType) }
-            guard !Task.isCancelled else { return }
+            let lifecycle = try await Self.lifecycle(of: fetched, resources: resources)
+            guard !Task.isCancelled, !resolved else { return }
             guard lifecycle.fields.contains(where: { $0.id == incoming.field }) else {
                 throw APIError(status: 0, message: "This proposal field is unavailable for its Worker type.")
             }
             restoreDrafts(api: api, ticket: fetched, proposal: incoming, discard: discardDraft)
-            ticket = fetched; manifest = lifecycle; changed = false; ticketIsCurrent = true
-            loadedStamp = before ?? stamp()
+            ticket = fetched; manifest = lifecycle; changed = false
+            // A change that the navigation named during this read can be newer than the answer.
+            ticketIsCurrent = changesBefore == ticketChanges
             let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: LocalStore.server(api.baseURL), ticketID: fetched.id)) ?? []
             let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
             error = terminal.flatMap { ReturnedDecision($0).homeTooOld ? nil : $0.note }
@@ -310,10 +342,53 @@ struct ReviewFailedRead: Equatable {
             // has, and its decision is saved and sent when the server answers. A card with
             // no proposal says why once the server answers something else.
             guard !Task.isCancelled else { return }
+            ticketIsCurrent = false
             let failure = ServerReadFailure(error)
             guard failure.cannotReach else { self.error = failure.message; return }
             failedRead = ReviewFailedRead(error, contact: contact)
         }
+    }
+
+    /// Nil when the shared read gave no answer of its own.
+    private func sharedTicket(_ item: ReviewItem, _ copy: ResourceHandle<TicketRead>, _ reading: Reading) async throws -> TicketDetail? {
+        let start = Date()
+        let holdsItem = copy.value?.detail.pendingProposal.map { Self.holds(item, $0) } == true
+        await Self.untilCancelled {
+            switch reading {
+            // A copy that cannot answer, or whose last read failed, needs its body and not its version.
+            case .check: if holdsItem, copy.failure == nil { await copy.revalidate() } else { await copy.refresh() }
+            case .changed: await copy.refreshAfterServerChange()
+            case .now: await copy.refreshNow()
+            }
+        }
+        if copy.confirmed(since: start) { return copy.value?.detail }
+        if !Task.isCancelled, let failure = copy.failure, !failure.changedDuringRead { throw failure }
+        return nil
+    }
+
+    /// Other screens can wait for a shared read too, so it goes on when this card leaves. The card
+    /// does not wait for it, because its next load waits for this one.
+    private static func untilCancelled(_ work: @escaping @MainActor () async -> Void) async {
+        let (finished, end) = AsyncStream.makeStream(of: Void.self)
+        Task { await work(); end.finish() }
+        for await _ in finished {}
+    }
+
+    /// A Ticket has its own workflow. Older ones use the preset of their Worker type.
+    private static func lifecycle(of ticket: TicketDetail, resources: ResourceOwner) async throws -> ReviewWorkerManifest {
+        if let workflow = ticket.workflow { return ReviewWorkerManifest(workflow: workflow) }
+        guard let type = ticket.workerType else { throw APIError(status: 0, message: "This ticket has no saved workflow.") }
+        guard let preset = try await resources.read(TicketResources.manifest(type)).workerTypes.first(where: { $0.workerType == type }) else {
+            throw APIError(status: 0, message: "This Worker type is unavailable.")
+        }
+        return ReviewWorkerManifest(workflow: preset)
+    }
+
+    /// The home holds a new Reviewer. The shared copy is from before that, so it counts again only
+    /// after a new read. `current` is nil when the direct read after the save failed.
+    func reviewerChanged(_ ticketID: String, current: TicketDetail?, resources: ResourceOwner) {
+        resources.outdate(TicketResources.detail(ticketID).key)
+        if let current { acceptScopeRead(current) }
     }
 
     func acceptScopeRead(_ current: TicketDetail) {

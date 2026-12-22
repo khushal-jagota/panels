@@ -68,14 +68,31 @@ a gap, a reset or an ended subscription all start a
 fresh subscription, whose first frame is a fresh snapshot. A brief inactive moment, such as
 Control Center or a notification pull-down, keeps the socket. The socket closes when no
 stream is left to follow, as in the background. Every frame, a heartbeat too, is contact
-with the server. A socket with no frame for 35 seconds is replaced; the server's heartbeat
+with the server. A socket with no frame for 37.5 seconds is replaced; the server's heartbeat
 every 15 seconds keeps a good one open. A skipped sequence number or any close except
-"update needed" is a drop: every open stream ends with an error and its owner reopens it
-from its own cursor, and the server replays nothing. The change signal reopens with the
-navigation subscription and has no retry clock of its own. "Update needed" sets the
-same update latch as a refused request. A subscription that was current
-reconnects after one second, as the web does; failures retry after 1, 2, 4 and
-then 8 seconds. Short interruptions stay quiet. A sustained loss of server contact shows the native full-screen cover described in [Saved data and interrupted connections](Offline.md). Then saved work drains, as before.
+"update needed" is a drop: every open stream ends with an error, and the server replays
+nothing. "Update needed" sets the same update latch as a refused request.
+
+One owner, `ServerConnection`, decides when the socket opens again. Its state is connecting,
+connected or lost. After a loss it waits 1, 2, 4 and then 8 seconds. The navigation view, the
+change signal and each open conversation ask again at once from their own cursors, and
+`LiveSocket` holds these requests until the next socket is ready. So all of them return on the
+same try, and none has its own clock for a lost connection. A return to the app or of the
+network starts the waits again with a try at once, and replaces a socket that still looks
+open. A pull, or a refresh after a save, starts one try at once. A pull ends when that try fails.
+The [outbox](Offline.md#the-outbox) follows the same tries for work that did not reach the server.
+
+"Connected" says only that the socket is open. Each screen keeps its own mark for fresh data:
+`AppStore.viewState` for the navigation view, and `isStale` for each ordinary response.
+
+Some waits answer the server and not the connection, so they stay with their reader. A
+navigation subscription that the server ends reopens after one second, as on the web, and
+one that it refuses after 1, 2, 4 and then 8 seconds. A conversation that the server ends
+before its first frame waits 2, 4, 8 and then 30 seconds.
+
+Short interruptions stay quiet. A sustained loss shows what
+[Saved data and interrupted connections](Offline.md) describes. When the connection
+returns, saved work drains.
 
 Ordinary responses have one shared owner per server and exact resource key. Mounted
 screens acquire handles for their documents. A payload-free change signal probes
@@ -108,8 +125,8 @@ Readings retain shared measure and calendar dependencies, including datasets and
 Ticket, Chief, Manager, settings, and deployment details use domain registrations.
 Unversioned reads use their scoped navigation stamps where available. Volatile
 unversioned reads retain a bounded signal fallback. Failed automatic reads back off;
-explicit retry remains immediate. Artifact inventory still reads
-on selection, from its saved list first; previews draw from their
+explicit retry remains immediate. A file list (`ArtifactResources`) has no version on the
+server, so it reads on selection and on each connection, from its saved list first. Previews draw from their
 [saved copy](Offline.md#artifacts) first and retain Reload. Metrics retain their foreground sampling.
 
 Inactive resource responses have count, byte, and age bounds. The serial cache
@@ -202,9 +219,9 @@ regular for navigation and VPS, medium for configuration and Usage.
 keeps its semibold heading; other utility pages use medium. This retains native
 navigation geometry and restores the destination's style on back navigation.
 The Sidebar, proposals, Ticket and all Markdown use web base sizes with Dynamic Type
-scaling. Other font roles remain native. Markdown text is 14 points, headings 15 points
-with bold h1/h4–h6 and semibold h2/h3, and code 12.5 points. Messages have their own
-sizes, described below.
+scaling. Other font roles remain native. Markdown in a proposal, a Ticket field or
+a message is 15 points, headings 16 points with bold h1/h4–h6 and semibold h2/h3, and code
+13 points.
 
 ## Proposal decisions
 
@@ -461,7 +478,7 @@ last, in red, in its own group. The shell owns `RowActions`, which runs the acti
 A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
 as on the web. Failures, the cleanup answer and the Delete question name their row and show one
 after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
-A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
+A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to three lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
@@ -713,8 +730,9 @@ new window. Outside web pages open in Safari. Email, phone and app links open di
 A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
-PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
-supported files use Quick Look. Text wraps and previews at most 256 KB.
+PDF uses continuous PDFKit scrolling. AVKit plays supported media. Quick Look opens other supported documents, animated GIFs and multipage TIFFs. Other files offer Share.
+Ticket HTML and SVG open as pages. Chat shows their source and offers audio for download.
+Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.
 After 30 seconds with no answer the message comes too, while the read goes on, so a late file
@@ -726,7 +744,7 @@ pictures and videos in Markdown, and the full-screen attachment viewer use it. A
 is there once its text is in. The small chat previews, Review message pictures and list
 thumbnails keep their own fixed forms.
 Sharing sends the downloaded file through the system share sheet. Temporary files
-are removed when their preview and share sheet release them. Files too large for the Markdown or original sandboxed HTML preview remain available to Quick Look or sharing. Copy link
+are removed when their preview and share sheet release them. Large Markdown files can open in Quick Look. Large HTML files offer Share. Copy link
 copies the web preview address. Artifact pushes and zooms are silent; Copy link
 uses success feedback and reload errors use error feedback. The shared shell
 retains ownership of global navigation feedback and deployment chrome. The route's
@@ -760,8 +778,8 @@ One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposal
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
 size: the artifact page reads at the system body size. Manager and Chief page prose reads
 at 15 points in the recap's tone, with its headings one point larger, so it sits under
-the page's head as it does on the web. Proposals and Ticket fields keep the compact size.
-Messages, in the conversation and on a Review message card, read at 17 points. Code and tables scroll
+the page's head as it does on the web. Proposals and Ticket fields read at 15 points too.
+Messages, in the conversation and on a Review message card, read at 15 points. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
 bubble. The artifact page uses a lazy stack. Focus prepares blocks for long replies
 off the main thread. It groups adjacent paragraphs and reserves space for native text
@@ -911,10 +929,10 @@ asks, safety checks, commands, model changes and messages between agents are the
 items. A live request appears above the queue and composer. The words and icons are ported from the web's code, so both apps say the same thing.
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
 items. Short 28-point separators are two points thick between adjacent agent messages. What people and
-agents write is 17 points: messages, the composer, the queue and the words of a question or
-permission. Headings in a message are 20, code 14 and Focus tables 14.5. The app's own words
-and controls, such as the dock line, Latest and the model name, are 15. Status lines and notes
-are 14, and tool lines, tool output and times are 13. All follow Dynamic Type. `TypeScale` and
+agents write is 15 points: messages, the composer, the queue and the words of a question or
+permission. The app's own words and controls, such as the dock line, Latest and the model
+name, are 15 too. Headings in a message are 16. Code, Focus tables, status lines, notes,
+tool lines, tool output and times are 13. All follow Dynamic Type. `TypeScale` and
 `Item` in `Theme.swift` name the steps. Focus measures a reply before it draws it, and both
 read the same values.
 

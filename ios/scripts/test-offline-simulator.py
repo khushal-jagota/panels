@@ -1876,7 +1876,7 @@ def main() -> int:
                 return
             if state.get("card_reads_offline") and path.startswith(
                 "/api/conversation/conversations/"
-            ) and (path.endswith("/events") or path.count("/") == 4):
+            ) and (path.endswith("/unread-messages") or path.count("/") == 4):
                 self.drop_connection()
                 return
             # The store's refresh reads the update status. Held here, the refresh after a
@@ -2233,7 +2233,7 @@ def main() -> int:
                 self.end_headers()
                 self.wfile.write(content)
                 return
-            elif path.endswith("/events") and REVIEW_MESSAGES:
+            elif path.endswith("/unread-messages") and REVIEW_MESSAGES:
                 history = "/conversations/history/" in path
                 with lock:
                     hold = not history and review_read_armed.is_set()
@@ -2257,19 +2257,21 @@ def main() -> int:
                 )
                 if state["new_message"] and not history:
                     entries.append((4, "Arrived after display"))
-                value = {
-                    "events": [
-                        {"kind": "message_to_owner", "sequence": seq, "payload": {"text": text}}
-                        for seq, text in entries
-                    ]
-                }
-                if state.get("copy_walk") and not history:
-                    value["events"][1]["payload"] = dict(content=[
-                        dict(piece="text", text=entries[1][1]),
-                        dict(piece="image", stored_file_id="missing", file_name="missing.png"),
-                        dict(piece="file", stored_file_id="notes", file_name="notes.json"),
-                        dict(piece="image", stored_file_id="photo", file_name="photo.png"),
-                    ])
+                mark = (8 if state["historical_read"] else 0) if history else state["read_through"]
+                value = {"owner_read_through_sequence": mark, "messages": []}
+                for seq, text in entries:
+                    if seq <= mark:
+                        continue
+                    message = dict(sequence=seq, text=text)
+                    value["messages"].append(message)
+                    if state.get("copy_walk") and seq == 3:
+                        del message["text"]
+                        message["content"] = [
+                            dict(piece="text", text=text),
+                            dict(piece="image", stored_file_id="missing", file_name="missing.png"),
+                            dict(piece="file", stored_file_id="notes", file_name="notes.json"),
+                            dict(piece="image", stored_file_id="photo", file_name="photo.png"),
+                        ]
             elif path == "/api/navigation/view/snapshot":
                 value = view_snapshot(json.loads(query["view"][0]))
             elif path == "/api/workers/chief-of-staff/settings":

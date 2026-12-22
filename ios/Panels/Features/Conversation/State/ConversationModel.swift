@@ -7,6 +7,22 @@ import UniformTypeIdentifiers
     func displayDraft(_ draft: String)
 }
 
+/// How long an open chat waits between two streams that the server ended or refused.
+struct ConversationTailWaits {
+    private var misses = 0
+    /// The server ended two streams in a row before their first frame.
+    var statusUnknown: Bool { misses > 1 }
+
+    /// A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a failed
+    /// stream, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
+    /// first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
+    /// not cost it a request every 2 s.
+    mutating func next(applied: Bool, failed: Bool) -> Duration {
+        misses = applied || failed ? 0 : misses + 1
+        return failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
+    }
+}
+
 @MainActor @Observable final class ConversationModel: DraftFilesPage, DraftTextPage {
     @ObservationIgnored private let outbox: Outbox
     private var store: LocalStore { outbox.store }
@@ -71,7 +87,18 @@ import UniformTypeIdentifiers
     }
     func restore(owner: ConversationOwner, api: APIClient, draftID: String? = nil, savedWork: [PendingWork]? = nil, recoverConversationID: Bool = true) {
         recoversConversationIDFromOutbox = recoverConversationID
-        guard persistenceAPI?.baseURL != api.baseURL || persistenceOwner != owner || customDraftID != draftID else { syncOutbox(savedWork: savedWork); return }
+        if let prior = persistenceAPI, persistenceOwner == owner, customDraftID == draftID,
+           prior.baseURL == api.baseURL || LocalStore.server(prior.baseURL) == LocalStore.server(api.baseURL) {
+            if prior.baseURL != api.baseURL {
+                persistenceAPI = api
+                readerGeneration += 1
+                loadingScopes = []
+                tailGeneration += 1
+                composerConfigurationGeneration += 1
+            }
+            syncOutbox(savedWork: savedWork)
+            return
+        }
         composerConfigurationGeneration += 1
         draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
         outgoing = []; pendingMessages = []; seenInQueue = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]
@@ -1963,11 +1990,11 @@ import UniformTypeIdentifiers
     private(set) var ticketTitles: [String: TicketTitle] = [:]
     @ObservationIgnored private var ticketTitleReads: Set<String> = []
 
-    func readTicketTitle(_ id: String, using client: APIClient) async {
+    func readTicketTitle(_ id: String, using resources: ResourceOwner) async {
         guard ticketTitles[id] == nil, ticketTitleReads.insert(id).inserted else { return }
         do {
-            ticketTitles[id] = .title(try await client.ticket(id).title)
-        } catch let error as APIError where error.status == 404 {
+            ticketTitles[id] = .title(try await resources.read(TicketResources.detail(id)).detail.title)
+        } catch let error as ServerReadFailure where error.status == 404 {
             ticketTitles[id] = .deleted
         } catch {
             // A later appearance reads again.

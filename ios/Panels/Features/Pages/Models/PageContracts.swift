@@ -2,7 +2,7 @@ import Foundation
 
 /// Lossless JSON for the recursive page/chart union in pageKit/contracts.ts. Keeping
 /// the original keys also preserves authored fields during a single-field edit.
-indirect enum PageJSON: Codable, Equatable, Sendable {
+indirect enum PageJSON: Codable, Hashable, Sendable {
     case object([String: PageJSON]), array([PageJSON]), string(String), number(Double), bool(Bool), null
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()

@@ -28,7 +28,7 @@ struct OrchestratorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    AgentPageTitle(title: detail?.title ?? summary?.title ?? "Manager", owner: .manager(currentManagerID))
+                    AgentPageTitle(title: detail?.title ?? summary?.title ?? RoleName.manager, owner: .manager(currentManagerID))
                     if settled, let detail {
                         AgentRecap(recap: contentResource.value?.recap ?? detail.recap, requestedAt: contentResource.value?.recapRequestedAt ?? detail.recapRequestedAt)
                             // Nobody can write a new recap for an archived Manager.

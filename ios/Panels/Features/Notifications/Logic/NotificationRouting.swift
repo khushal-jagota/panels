@@ -32,7 +32,7 @@ enum NotificationRouting {
         // The one-off fixture host is the only HTTP notification origin. This
         // does not let a payload choose a host or alter the selected server.
         if let url = parts.url, SettingsServerAddress.fixtureOrigin(url.absoluteString) != nil,
-           let selected = AppStore.configuredBaseURL, LocalStore.server(url) == LocalStore.server(selected) { return true }
+           let selected = AppStore.configuredBaseURL, LocalStore.origin(url) == LocalStore.origin(selected) { return true }
 #endif
         return false
     }

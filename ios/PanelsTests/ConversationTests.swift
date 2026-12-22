@@ -939,6 +939,19 @@ struct StubUploads {
         XCTAssertEqual(model.rows.map(\.id), ["group"])
     }
 
+    /// Risk: the server ends the stream of a settled Manager at once, and the app asks for it
+    /// again every two seconds for as long as the page is open.
+    func testAChatThatTheServerEndsAtOnceWaitsLongerEachTime() {
+        var waits = ConversationTailWaits()
+        XCTAssertEqual((0..<5).map { _ in waits.next(applied: false, failed: false) }, [2, 4, 8, 30, 30].map { Duration.seconds($0) })
+        XCTAssertTrue(waits.statusUnknown)
+        XCTAssertEqual(waits.next(applied: true, failed: false), .milliseconds(250))
+        XCTAssertFalse(waits.statusUnknown)
+        XCTAssertEqual(waits.next(applied: false, failed: false), .seconds(2), "A frame starts the waits again")
+        XCTAssertFalse(waits.statusUnknown, "One empty stream does not make the status unknown")
+        XCTAssertEqual(waits.next(applied: false, failed: true), .seconds(2))
+    }
+
     func testTailGapResetOrChangedEpochNeedsFreshSnapshot() async throws {
         let model = ConversationModel(); model.conversationID = "conv_1"
         let service = ConversationStub()
@@ -1387,7 +1400,7 @@ struct StubUploads {
     }
 
     static func modelCard() throws -> TicketBackend {
-        try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true}]}"#.utf8))
+        try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true,"reasoning_effort_options":["low"]}]}"#.utf8))
     }
 
     // Risk: the thread's line shows a raw model ID, with or without the machine's list.
@@ -2164,7 +2177,7 @@ struct StubUploads {
                        "Field names keep their spelling, and the server applies the one trim rule")
         XCTAssertEqual(draft.fields, [:], "A save leaves no value behind")
         let shown = CredentialRequestEntry.current(body, draft: draft)
-        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect API key · APP_STORE_CONNECT · Saved")
+        XCTAssertEqual(CredentialRequestEntry.settledLine(shown), "App Store Connect · APP_STORE_CONNECT · API key saved")
         XCTAssertEqual(CredentialRequestEntry.deliveryNote(shown)?.text, "Result queued for the staff member.")
         XCTAssertEqual(CredentialRequestEntry.pastedKeyNote(" Bearer abc ", bearer: true)?.text,
                        "3 characters · Removes spaces at the ends and the \"Bearer \" prefix")

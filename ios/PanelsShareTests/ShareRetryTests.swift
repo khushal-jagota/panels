@@ -19,6 +19,23 @@ import XCTest
         return (model, session)
     }
 
+    func testOpenSheetUsesTheNewAddressOnlyForTheVerifiedHome() async throws {
+        let old = URL(string: "https://first.invalid")!
+        let new = URL(string: "https://second.invalid")!
+        let opened = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        let moved = SavedHome(address: new, location: HomeLocation(address: new, id: "fern", number: 1))
+        let session = HomesStub.session()
+        defer { HomesStub.reset(); session.invalidateAndCancel() }
+        HomesStub.answer { _ in .json(#"{"server_id":"fern","move_number":1,"state":"active"}"#) }
+        let client = ShareClient(home: opened, session: session, read: { moved })
+        let current = try await client.current()
+        XCTAssertEqual(current.baseURL, new)
+        HomesStub.answer { _ in .json(#"{"server_id":"pine","move_number":2,"state":"active"}"#) }
+        let denied = try? await client.current()
+        XCTAssertNil(denied)
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.url?.path == "/api/server-link" && $0.httpMethod == "GET" })
+    }
+
     func testSuggestedManagerMustStillBeActiveAtThisHome() async throws {
         let (plain, session) = await model { }
         defer { session.invalidateAndCancel() }
@@ -85,6 +102,12 @@ import XCTest
             piece: .init(piece: "attachment_upload", mediaType: "video/mp4", fileName: "clip.mp4", savedFile: video)),
             ShareItem(kind: .photo, name: "photo.png", piece: photo), ShareItem(kind: .file, name: "note.pdf", piece: file)]
         model.message = "Look at this"
+        // The home moves before it accepts the bytes. The reservation survives at the new home.
+        ShareRequestStub.breakTransfer = true
+        await model.send()
+        guard case .failed = model.phase else { return XCTFail("A broken transfer must wait for Try Again") }
+        XCTAssertTrue(ShareRequestStub.sends.isEmpty)
+        XCTAssertEqual(ShareRequestStub.reservations, 1)
         // The server records the first send, but its reply is lost.
         ShareRequestStub.nextSendFailure = .timedOut
         await model.send()
@@ -206,12 +229,13 @@ private extension SavedShareManagers {
 private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var sends: [Data] = []
     nonisolated(unsafe) static var nextSendFailure: URLError.Code?
+    nonisolated(unsafe) static var breakTransfer = false
     nonisolated(unsafe) static var loseUploads = false
     nonisolated(unsafe) static var loseCheck = false
     nonisolated(unsafe) static var reservations = 0
     nonisolated(unsafe) static var level = 2
     nonisolated(unsafe) static var active: [ShareManager] = []
-    static func reset() { level = 2; active = []; sends = []; nextSendFailure = nil; loseUploads = false; loseCheck = false; reservations = 0 }
+    static func reset() { level = 2; breakTransfer = false; active = []; sends = []; nextSendFailure = nil; loseUploads = false; loseCheck = false; reservations = 0 }
 
     private static func upload(_ id: String, state: String) -> Data {
         Data("""
@@ -245,11 +269,15 @@ private final class ShareRequestStub: URLProtocol, @unchecked Sendable {
         } else if path == "/api/conversation/attachment-uploads" {
             Self.reservations += 1
             body = Self.upload("upload_\(Self.reservations)", state: "reserved")
+        } else if path.hasSuffix("/bytes"), Self.breakTransfer {
+            Self.breakTransfer = false
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
         } else if path.hasSuffix("/bytes") {
             body = Self.upload(path.split(separator: "/")[3].description, state: "ready")
         } else if path.hasPrefix("/api/conversation/attachment-uploads/") {
             // The server linked the upload to the message it recorded.
-            body = Self.upload(path.split(separator: "/")[3].description, state: "linked")
+            body = Self.upload(path.split(separator: "/")[3].description, state: Self.sends.isEmpty ? "reserved" : "linked")
         } else {
             body = try! JSONEncoder().encode(["managers": Self.active])
         }

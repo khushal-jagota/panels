@@ -66,7 +66,7 @@ struct ConversationCredentialCard: View {
         let replacement = CredentialRequestEntry.isReplacement(current)
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text(["Needs User input", requester].compactMap { $0 }.joined(separator: " · ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
+                Text([UserAttentionLabel.input, requester].compactMap { $0 }.joined(separator: " · ")).conversationMetadata().foregroundStyle(PanelsTheme.accent)
                 Text(InlineMarkdown.label(CredentialRequestEntry.title(current))).font(.headline).foregroundStyle(PanelsTheme.strong)
                 if let use = current.use, !use.isEmpty {
                     InlineProse(use).font(ConversationTypography.body).foregroundStyle(PanelsTheme.muted)
@@ -244,8 +244,7 @@ extension ConversationCredentialCard {
     @ViewBuilder fileprivate func threadItem(_ current: ConversationBody, draft: CredentialRequestDraft, open: Binding<Bool>) -> some View {
         let provider = current.provider ?? "API"
         if current.state != "pending" {
-            let label = current.state == "rejected" ? "API key declined" : current.state == "replaced" ? "API key replaced"
-                : current.state == "reused" ? "API key reused" : "API key saved"
+            let label = CredentialRequestEntry.outcome(current)
             VStack(alignment: .leading, spacing: 4) {
                 ConversationItemRow(line: .init(mark: .icon(.key), label: label, preview: provider))
                 if let note = CredentialRequestEntry.deliveryNote(current) {
@@ -266,9 +265,9 @@ extension ConversationCredentialCard {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if readOnly {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs User input", preview: "\(provider) API key"))
+                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: UserAttentionLabel.input, preview: "\(provider) API key"))
                 } else {
-                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: "Needs User input", preview: CredentialRequestEntry.title(current)),
+                    ConversationItemRow(line: .init(mark: .icon(.key), status: .waiting, label: UserAttentionLabel.input, preview: CredentialRequestEntry.title(current)),
                                         open: open, note: current.use) {
                         threadForm(current, draft: draft)
                     }

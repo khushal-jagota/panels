@@ -1,5 +1,22 @@
 import Foundation
 
+enum RoleName {
+    static let user = "User"
+    static let boss = "The Boss"
+    static let manager = "Manager"
+    static let worker = "Worker"
+
+    static func title(_ kind: String, fallback: String) -> String {
+        switch kind {
+        case "owner": user
+        case "chief": boss
+        case "manager": manager
+        case "ticket": worker
+        default: fallback
+        }
+    }
+}
+
 // The message a Chief, Manager or Ticket conversation receives from the owner.
 // The app's composer and the share sheet both send this shape.
 enum ConversationOwner: Codable, Hashable, Sendable {

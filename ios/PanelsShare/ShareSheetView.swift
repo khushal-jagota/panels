@@ -189,7 +189,7 @@ struct ShareSheetView: View {
 
     private var destinations: some View {
         VStack(spacing: 0) {
-            destination("The Boss", .chief)
+            destination(RoleName.boss, .chief)
             ForEach(model.managers) { manager in
                 Palette.border.frame(height: 1)
                 destination(InlineMarkdown.label(manager.title), .manager(manager))

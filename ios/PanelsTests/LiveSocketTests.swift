@@ -19,6 +19,57 @@ final class LiveSocketTests: XCTestCase {
         XCTAssertNil(try LiveEnvelope.parse(envelope(1, "change")).data)
     }
 
+    @MainActor func testAReadyChatSendsWithoutAnotherLocationRequest() async throws {
+        let home = URL(string: "https://live-fern.invalid")!
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let session = HomesStub.session()
+        HomesStub.reset()
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+            session.invalidateAndCancel()
+        }
+        let location = HomeLocation(address: home, id: "fern", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: home, location: location))
+        let json = #"{"state":"active","server_id":"fern","move_number":0}"#
+        HomesStub.answer { request in
+            if request.url?.path == "/api/server-link" { return .json(json) }
+            return .location(200, "{}", Data(json.utf8).base64EncodedString())
+        }
+        let transport = FakeLiveTransport()
+        let app = AppStore(baseURL: home, session: session, liveTransport: transport)
+        let client = app.client
+        let socket = try XCTUnwrap(client.live)
+        let rows = await socket.events(kind: "navigation", params: ["view": "{}"])
+        defer { withExtendedLifetime(rows) {} }
+        let connection = try await transport.opened()
+        try await connection.waitForSent(1)
+        connection.deliver(envelope(1, "ready"))
+        try await connection.waitForSent(2)
+        var request = try client.request(client.url("/api/chief/conversation/send"))
+        request.httpMethod = "POST"
+        _ = try await client.data(for: request)
+        XCTAssertEqual(HomesStub.requests.count { $0.url?.path == "/api/server-link" }, 1)
+        XCTAssertEqual(HomesStub.requests.count { $0.httpMethod == "POST" }, 1)
+        // A restart closes the old socket. The next reader must check before opening another one.
+        let next = URL(string: "https://live-oak.invalid")!
+        let moved = #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://live-oak.invalid"}"#
+        let active = #"{"state":"active","server_id":"fern","move_number":1}"#
+        HomesStub.answer { request in
+            if request.url?.host == home.host { return .location(503, moved, Data(moved.utf8).base64EncodedString()) }
+            return .json(active)
+        }
+        connection.close(code: 4002)
+        do { for try await _ in rows {}; XCTFail("The old stream must end") } catch {}
+        app.serverConnection.tryNow()
+        let reopening = await socket.events(kind: "navigation")
+        defer { withExtendedLifetime(reopening) {} }
+        for _ in 0..<200 where app.baseURL != next { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(app.baseURL, next)
+        XCTAssertEqual(transport.count, 1, "No second socket at the old address")
+        XCTAssertEqual(HomesStub.requests.filter { $0.url?.host == next.host }.map { $0.url?.path }, ["/api/server-link"])
+    }
+
     func testRoutesFramesToTheirStreamsAndClosesWhenTheLastOneEnds() async throws {
         let transport = FakeLiveTransport()
         let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://routing.invalid")!), transport: transport)
@@ -79,6 +130,72 @@ final class LiveSocketTests: XCTestCase {
         try await connection.waitForSent(4)
         let last = try await connection.sentFrame(at: 3)
         XCTAssertEqual(last["op"] as? String, "unsubscribe")
+    }
+
+    /// Risk: a quiet but good connection is replaced, or a dead one looks alive. One missed
+    /// signal keeps the socket, and silence ends it.
+    func testOneMissedSignalKeepsTheSocketAndSilenceEndsIt() async throws {
+        XCTAssertEqual(LiveSocket.silence, Duration.seconds(15) * 2.5, "Two signals of 15 seconds can go missing")
+        let transport = FakeLiveTransport()
+        // A signal each 1.6 seconds here, with room for two missed ones, as with the real numbers.
+        let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!), transport: transport, silence: .seconds(4))
+        let changes = await socket.changes()
+        let connection = try await transport.opened()
+        connection.deliver(envelope(1, "ready", data: "{}"))
+        try await Task.sleep(for: .milliseconds(2500)) // The signal at 1.6 seconds is missing.
+        XCTAssertFalse(connection.isClosed)
+        connection.deliver(envelope(2, "heartbeat"))
+        try await Task.sleep(for: .milliseconds(2500))
+        XCTAssertFalse(connection.isClosed, "Each signal starts the wait again")
+        do { for try await _ in changes {}; XCTFail("Silence must end the stream") }
+        catch { XCTAssertEqual((error as? URLError)?.code, .timedOut) }
+        XCTAssertTrue(connection.isClosed)
+    }
+
+    /// Risk: readers of one dead connection count as several failures, or ask the server
+    /// without a pause. They ask again at once here, and one socket opens after the owner's wait.
+    func testReadersAskAgainAtOnceAndReturnTogetherOnTheNextTry() async throws {
+        let server = URL(string: "https://owner.invalid")!
+        let owner = await ServerConnection(server: server)
+        await owner.begin()
+        let transport = FakeLiveTransport()
+        let socket = LiveSocket(api: APIClient(baseURL: server, serverConnection: owner), transport: transport)
+        let readers = (0..<3).map { index in
+            Task {
+                for try await _ in await socket.events(kind: "reader-\(index)") {}
+            }
+        }
+        let changes = await socket.changes()
+        let first = try await transport.opened()
+        first.deliver(envelope(1, "ready", data: "{}"))
+        try await first.waitForSent(4)
+        let connected = await owner.isConnected
+        XCTAssertTrue(connected)
+        let dropped = ContinuousClock.now
+        first.fail(URLError(.networkConnectionLost))
+        for reader in readers { do { try await reader.value; XCTFail("A drop ends each stream") } catch {} }
+        do { for try await _ in changes {}; XCTFail("A drop ends the signal") } catch {}
+        let state = await owner.state
+        XCTAssertEqual(state, .lost, "A reader finds the connection lost, so it adds no wait of its own")
+        let again = (0..<3).map { index in
+            Task {
+                for try await _ in await socket.events(kind: "again-\(index)") {}
+            }
+        }
+        defer { for reader in again { reader.cancel() } }
+        let second = try await transport.opened(after: 1)
+        XCTAssertGreaterThan(ContinuousClock.now - dropped, .milliseconds(900), "The owner's wait")
+        XCTAssertEqual(second.sent.value.filter { $0.contains("subscribe") }.count, 0)
+        second.deliver(envelope(1, "ready", data: "{}"))
+        try await second.waitForSent(4)
+        XCTAssertEqual(second.sent.value.filter { $0.contains("again-") }.count, 3)
+        XCTAssertEqual(transport.count, 2)
+
+        // The app returned: the old socket goes without a wait, and what was asked on it ends.
+        await owner.begin()
+        await socket.replace()
+        XCTAssertTrue(second.isClosed)
+        for reader in again { do { try await reader.value; XCTFail("Its answer can never come") } catch {} }
     }
 
     func testEveryDropEndsEveryOpenStreamWithItsOwnError() async throws {
@@ -148,6 +265,7 @@ private final class FakeLiveTransport: LiveSocketTransport, @unchecked Sendable 
         made.withLock { $0.append(connection) }
         return connection
     }
+    var count: Int { made.withLock { $0.count } }
     /// The connection at `index`, once the socket opened it.
     func opened(after index: Int = 0) async throws -> FakeLiveConnection {
         for _ in 0..<500 {

@@ -39,7 +39,7 @@ extension APIClient {
         case .manager(let id): (path, method) = ("/api/managers/\(id)", "PATCH")
         }
         var request = try self.request(try url(path))
-        request.httpMethod = method; request.timeoutInterval = 25
+        request.httpMethod = method; request.timeoutInterval = RequestLimits.standard
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Body(avatar: look.avatar == entry.avatarDefault ? nil : look.avatar,
                                                          colour: look.colour == entry.colourDefault ? nil : look.colour))

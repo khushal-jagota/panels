@@ -20,7 +20,7 @@ struct ChiefView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-                    AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "The Boss", owner: .chief)
+                    AgentPageTitle(title: chief?.label ?? store.chief?.label ?? RoleName.boss, owner: .chief)
                     AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "", requestedAt: chief?.recapRequestedAt ?? store.chief?.recapRequestedAt)
                         .modifier(RecapMenu(target: Principal(kind: "chief", id: "chief"), refresh: load))
                         .modifier(ProseLinkNavigation(dock: .conversation(.chief)))
@@ -43,7 +43,7 @@ struct ChiefView: View {
         .reload(onChangeOf: store.chiefStamp()) { await resource.revalidate() }
         .navigationDemand("chief", windows: [NavigationScope.children(of: .chief)])
         .panelsRefreshable { await load() }
-        .screenLoadState("The Boss", hasContent: settled, error: error) { await load() }
+        .screenLoadState(RoleName.boss, hasContent: settled, error: error) { await load() }
         .accessibilityIdentifier("chief-screen")
     }
 

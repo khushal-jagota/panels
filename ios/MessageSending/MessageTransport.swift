@@ -10,6 +10,8 @@ struct APIError: LocalizedError, Sendable {
     /// The proxy answered in place of the home, or the home said that it stops or starts. It is
     /// a lost connection.
     var homeDidNotAnswer = false
+    /// The check failed before sending, or the home explicitly declined to admit the write.
+    var beforeSend = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
     }
@@ -132,7 +134,12 @@ extension MessageTransport {
         // The transport that sent the request has already told the app; see APIClient.data(for:).
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
-            let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
+            let detail = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error
+            let message = detail?.message
+            if http.statusCode == 503, detail?.code == "update_in_progress",
+               http.value(forHTTPHeaderField: "X-Panels-Write-Admitted") == "false" {
+                throw APIError(status: 503, message: message ?? "Server returned HTTP 503.", beforeSend: true)
+            }
             if message == nil, http.statusCode == 503, let detail = (try? JSONDecoder().decode(PlainDetail.self, from: data))?.detail {
                 throw APIError.unavailable(detail)
             }
@@ -153,7 +160,7 @@ extension MessageTransport {
     func sendConversation(_ owner: ConversationOwner, body: ConversationSendBody) async throws -> ConversationDelivery {
         var request = try self.request(try url(owner.path + "/send"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = RequestLimits.sendOrPreview
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body.data
         let (data, response) = try await self.data(for: request, navigation: false)
@@ -175,7 +182,7 @@ extension MessageTransport {
 
     func uploadStatus(_ id: String) async throws -> UploadStatus {
         var request = try self.request(try url("/api/conversation/attachment-uploads/\(id)"))
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await self.data(for: request, navigation: false)
         try Self.validate(response, data: data)
         return try Self.decoder().decode(UploadStatus.self, from: data)
@@ -192,8 +199,7 @@ extension MessageTransport {
     func upload(_ file: URL, uploadID: String) async throws -> UploadStatus {
         var request = try self.request(try url("/api/conversation/attachment-uploads/\(uploadID)/bytes"))
         request.httpMethod = "PUT"
-        // It counts only the time in which nothing moves.
-        request.timeoutInterval = 60
+        request.timeoutInterval = RequestLimits.upload
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let (data, response) = try await self.upload(for: request, fromFile: file)
         try Self.validate(response, data: data)
@@ -274,6 +280,31 @@ enum HomeNeed: Equatable, Sendable {
     @ObservationIgnored private var checkedUntil: ContinuousClock.Instant?
     @ObservationIgnored private var probe: Task<Void, Error>?
 
+    @ObservationIgnored private var checkedHome: HomeLocation?
+    @ObservationIgnored private var identityProbe: Task<HomeLocation, Error>?
+
+    struct Moved: Error {
+        let reply: HomeLocation.Reply
+    }
+
+    /// The first reads and the live socket can start together. Share their anonymous check.
+    func verify(_ saved: SavedHome, session: URLSession, fresh: Bool) async throws -> HomeLocation {
+        if !fresh, let checkedHome, saved.location == checkedHome { return checkedHome }
+        if let identityProbe { return try await identityProbe.value }
+        checkedHome = nil
+        let task = Task {
+            let reply = try await HomeLocation.ask(saved.address, session: session)
+            guard case .active(let proof) = reply else { throw Moved(reply: reply) }
+            guard saved.accepts(proof) else { throw URLError(.cannotConnectToHost) }
+            return proof
+        }
+        identityProbe = task
+        defer { identityProbe = nil }
+        let proof = try await task.value
+        checkedHome = proof
+        return proof
+    }
+
     nonisolated init(minimum: Int = HomeCompatibility.minimumHomeLevel) {
         self.minimum = minimum
     }
@@ -320,8 +351,8 @@ extension MessageTransport {
     }
     private func homeMetadata(session: URLSession) async throws -> Data {
         var request = try self.request(self.url("/api/meta"))
-        request.timeoutInterval = 10
-        let (data, response) = try await session.data(for: request)
+        request.timeoutInterval = RequestLimits.short
+        let (data, response) = try await session.data(for: request, delegate: DirectRequest.shared)
         guard let url = response.url,
               url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port else {
             throw URLError(.badServerResponse)

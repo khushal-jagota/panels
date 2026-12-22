@@ -1,3 +1,4 @@
+import os
 import XCTest
 import UniformTypeIdentifiers
 @testable import Panels
@@ -23,9 +24,13 @@ import UniformTypeIdentifiers
         XCTAssertEqual(legacyShape.removeValue(forKey: "field") as? String, field)
         try assertSharedDecisionBody(legacyShape, named: name)
     }
+    /// The shared copies of this phone. `setupDecision` starts it again.
+    private var resources: ResourceOwner!
+
     private func setupDecision() async throws -> (ReviewDecision, APIClient, ReviewItem) {
         // The shared store remembers each moved note for the whole run.
         LocalStore.shared.carriedDrafts = [:]
+        await LocalStore.shared.flushCache()
         for kind in ["cache", "draft", "attachments", "outbox"] {
             for entry in try LocalStore.shared.records(server: "https://review.invalid", kind: kind) {
                 try LocalStore.shared.remove(server: "https://review.invalid", kind: kind, id: entry.key.components(separatedBy: "\u{1f}").last!)
@@ -35,14 +40,15 @@ import UniformTypeIdentifiers
         let detail = try APIClient.decoder().decode(TicketDetail.self, from: ticket)
         let proposal = try XCTUnwrap(detail.pendingProposal)
         ReviewStub.state.reset(ticket: ticket, manifest: Data("""
-        {"worker_types":[{"worker_type":"\(detail.workerType ?? "")","stages":[{"id":"\(detail.stage)","label":"Current"},{"id":"needs_implementation","label":"Next gate"},{"id":"done","label":"Done"}],"advance":{"\(detail.stage)":"needs_implementation"},"fields":[{"id":"\(proposal.field)","label":"Proposal"}],"ceiling_range":["\(detail.stage)","needs_implementation","done"]}]}
+        {"worker_types":[{"worker_type":"\(detail.workerType ?? "")","label":"Preset","stages":[{"id":"\(detail.stage)","label":"Current","is_terminal":false},{"id":"needs_implementation","label":"Next gate","is_terminal":false},{"id":"done","label":"Done","is_terminal":true}],"advance":{"\(detail.stage)":"needs_implementation"},"fields":[{"id":"\(proposal.field)","label":"Proposal"}],"ceiling_range":["\(detail.stage)","needs_implementation","done"]}]}
         """.utf8))
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ReviewStub.self]
         let api = APIClient(baseURL: URL(string: "https://review.invalid")!, session: URLSession(configuration: configuration))
         let item = ReviewItem(reviewItemType: "proposal", ticketId: detail.id, field: proposal.field, title: detail.title, waitingSince: proposal.createdAt)
         let decision = ReviewDecision()
-        await decision.load(item: item, api: api)
+        resources = ResourceOwner(api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertTrue(decision.ready)
         return (decision, api, item)
     }
@@ -57,7 +63,7 @@ import UniformTypeIdentifiers
     func testDroppedTicketReadShowsNoErrorAndKeepsTheCardReady() async throws {
         let (decision, api, item) = try await setupDecision()
         ReviewStub.state.failNextTicketRead()
-        await decision.load(item: item, api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertNil(decision.error)
         XCTAssertTrue(decision.ready)
         let saved = await approve(decision, api: api, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
@@ -70,10 +76,10 @@ import UniformTypeIdentifiers
     func testABadCertificateSaysWhyOnTheTicketCard() async throws {
         let (decision, api, item) = try await setupDecision()
         ReviewStub.state.failNextTicketRead(.serverCertificateUntrusted)
-        await decision.load(item: item, api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertEqual(decision.error, URLError(.serverCertificateUntrusted).localizedDescription)
         XCTAssertTrue(decision.ready, "The loaded proposal stays")
-        await decision.load(item: item, api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertNil(decision.error)
 
         // The card with no proposal shows the reason at once, not only after another answer.
@@ -81,7 +87,7 @@ import UniformTypeIdentifiers
                                 title: item.title, waitingSince: item.waitingSince + 1)
         let empty = ReviewDecision()
         ReviewStub.state.failNextTicketRead(.serverCertificateUntrusted)
-        await empty.load(item: unread, api: api)
+        await empty.load(item: unread, api: api, resources: resources)
         XCTAssertEqual(empty.error, URLError(.serverCertificateUntrusted).localizedDescription)
     }
 
@@ -91,9 +97,14 @@ import UniformTypeIdentifiers
         // No saved copy matches this item, so the card has no proposal to show.
         let unread = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field,
                                 title: item.title, waitingSince: item.waitingSince + 1)
+        // Nor does the phone hold the Ticket, so no version check runs beside the read.
+        func emptyPhone(_ api: APIClient) -> ResourceOwner {
+            ResourceOwner(api: api, cacheStore: LocalStore(url: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString).appendingPathComponent("phone.store")))
+        }
         let answering = ReviewDecision()
         ReviewStub.state.failNextTicketRead(.timedOut)
-        await answering.load(item: unread, api: api)
+        await answering.load(item: unread, api: api, resources: emptyPhone(api))
         XCTAssertEqual(answering.failureNote(contact: nil), ReviewFailedRead.timeoutMessage)
 
         let connection = ServerConnection(server: api.baseURL)
@@ -101,7 +112,8 @@ import UniformTypeIdentifiers
         for code in [URLError.Code.timedOut, .networkConnectionLost] {
             let lost = ReviewDecision()
             ReviewStub.state.failNextTicketRead(code)
-            await lost.load(item: unread, api: APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection))
+            let connected = APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection)
+            await lost.load(item: unread, api: connected, resources: emptyPhone(connected))
             XCTAssertNil(lost.failureNote(contact: connection.contact), "Nothing answered yet, so the connection banner explains it")
             connection.answered(connection.attempt(server: api.baseURL))
             XCTAssertNotNil(lost.failureNote(contact: connection.contact), "The home answers again, so the card does not spin without end")
@@ -127,7 +139,7 @@ import UniformTypeIdentifiers
         XCTAssertFalse(manifest.approvesInOneTap(ticket, isCurrent: true), "The plan did not load")
 
         ReviewStub.state.failNextTicketRead()
-        await decision.load(item: item, api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertFalse(decision.ticketIsCurrent, "A read that failed leaves an older copy")
     }
 
@@ -136,15 +148,15 @@ import UniformTypeIdentifiers
         let (loaded, api, item) = try await setupDecision()
         let ticket = try XCTUnwrap(loaded.ticket)
         let after: [String: Any] = ["id": next, "label": "Next", "gating_field": field as Any? ?? NSNull(), "is_terminal": last]
-        let stages: [[String: Any]] = [["id": ticket.stage, "label": "Current"], after] + (last ? [] : [["id": "done", "label": "Done", "is_terminal": true]])
-        let manifest: [String: Any] = ["worker_type": ticket.workerType ?? "", "stages": stages,
+        let stages: [[String: Any]] = [["id": ticket.stage, "label": "Current", "is_terminal": false], after] + (last ? [] : [["id": "done", "label": "Done", "is_terminal": true]])
+        let manifest: [String: Any] = ["worker_type": ticket.workerType ?? "", "label": "Preset", "stages": stages,
             "advance": last ? [ticket.stage: next] : [ticket.stage: next, next: "done"],
             "fields": [["id": item.field, "label": "Proposal"]], "ceiling_range": [ticket.stage, next]]
         ReviewStub.state.useOlderHome(takesPlainApproval: last || field == "consequences",
                                       manifest: try JSONSerialization.data(withJSONObject: ["worker_types": [manifest]]))
         let decision = ReviewDecision(), exact = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
             waitingSince: item.waitingSince, proposalID: loaded.proposal?.proposalID)
-        await decision.load(item: exact, api: api)
+        await decision.load(item: exact, api: api, resources: resources)
         XCTAssertTrue(decision.ticketIsCurrent)
         return (decision, api, exact)
     }
@@ -208,14 +220,14 @@ import UniformTypeIdentifiers
 
             let card = ReviewDecision()
             card.restoreRefusedNote(api: api, item: item)
-            await card.load(item: item, api: api)
+            await card.load(item: item, api: api, resources: resources)
             XCTAssertEqual(refusal.shown(on: card.ticket)?.title(ends: false), "Not approved")
             XCTAssertEqual(refusal.shown(on: card.ticket)?.text, "Update Regular Staff on your home first")
             XCTAssertNil(card.error)
             XCTAssertEqual(card.revisionDraft, "Keep the wide layout")
 
             ReviewStub.state.updateHome()
-            await card.load(item: item, api: api)
+            await card.load(item: item, api: api, resources: resources)
             // These words can also come from a home with review plans, about a field of a later app.
             XCTAssertEqual(refusal.shown(on: card.ticket)?.text, carriesPlan ? "Regular Staff couldn’t save it." : nil)
             XCTAssertEqual(refusal.reason(ReturnedDecision.decided, on: card.ticket), "The proposal was already decided.", "The real reason stays")
@@ -236,7 +248,7 @@ import UniformTypeIdentifiers
         XCTAssertNotNil(decision.approvalOff)
         XCTAssertFalse(decision.isReadAhead)
         ReviewStub.state.updateHome()
-        await decision.load(item: item, api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertNil(decision.approvalOff)
         XCTAssertTrue(decision.isReadAhead)
     }
@@ -254,30 +266,37 @@ import UniformTypeIdentifiers
         XCTAssertNotNil(try XCTUnwrap(decision.manifest).approvalOff(older))
     }
 
-    /// The view gives a Ticket's record only after its card asks, so the stamp comes after the read.
-    func testAFirstStampAfterTheReadKeepsOneTapAndALaterOneDoesNot() async throws {
-        let (_, api, item) = try await setupDecision()
-        let decision = ReviewDecision()
-        await decision.load(item: item, api: api, stamp: { nil })
-        XCTAssertTrue(decision.planIsCurrent(stamp: nil))
-        decision.accept(stamp: "first")
-        XCTAssertTrue(decision.planIsCurrent(stamp: "first"))
-        decision.accept(stamp: "second")
-        XCTAssertFalse(decision.planIsCurrent(stamp: "second"), "The Ticket changed after the read")
+    /// Risk: one tap approves with a plan that changed after the read, or a card that was read
+    /// early loses its one tap, or reads its Ticket again, when it opens.
+    func testOneTapFollowsTheSharedCopyAndAnOpeningCardReadsNothing() async throws {
+        let (decision, api, item) = try await setupDecision()
+        XCTAssertTrue(decision.planIsCurrent(resources))
+        let bodies = ReviewStub.state.sharedTicketReads, reads = ReviewStub.state.scopeTicketReads.count
+        await decision.load(item: item, api: api, resources: resources)
+        XCTAssertTrue(decision.planIsCurrent(resources))
+        XCTAssertEqual(ReviewStub.state.sharedTicketReads, bodies, "The version did not move, so only the version was asked")
+        XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, reads)
 
-        // The stamp comes while the read runs.
-        var stamps: [String?] = [nil, "second"]
-        await decision.load(item: item, api: api, stamp: { stamps.removeFirst() })
-        XCTAssertTrue(decision.planIsCurrent(stamp: "second"))
-        // The Ticket changes while the read runs: the read belongs to the older stamp.
-        await decision.load(item: item, api: api, stamp: { "second" })
-        XCTAssertFalse(decision.planIsCurrent(stamp: "third"))
+        // The Ticket page or the version check brings the new plan while this card is open.
+        let copy = resources.handle(TicketResources.detail(item.ticketId))
+        let owner = ["kind": "owner", "id": "owner"], stage = try XCTUnwrap(decision.ticket?.stage)
+        ReviewStub.state.change(["stage_reviewers": [stage: owner, "needs_implementation": owner]])
+        copy.acquire(); defer { copy.release() }
+        await copy.revalidate()
+        XCTAssertFalse(decision.planIsCurrent(resources), "The card still shows the plan from before the change")
+        await decision.load(item: item, api: api, resources: resources)
+        XCTAssertTrue(decision.planIsCurrent(resources))
 
-        let failed = ReviewDecision()
+        // The navigation reports a change before the shared copy asks for its version.
+        decision.ticketChanged()
+        XCTAssertFalse(decision.planIsCurrent(resources))
+        await decision.load(item: item, api: api, resources: resources)
+        XCTAssertTrue(decision.planIsCurrent(resources))
+
         ReviewStub.state.failNextTicketRead()
-        await failed.load(item: item, api: api, stamp: { nil })
-        failed.accept(stamp: "first")
-        XCTAssertFalse(failed.planIsCurrent(stamp: "first"), "A copy from this phone stays unproven")
+        await decision.load(item: item, api: api, resources: resources)
+        XCTAssertFalse(decision.planIsCurrent(resources), "A copy from this phone stays unproven")
+        XCTAssertTrue(decision.ready)
     }
 
     func testReadOnlyApprovalIgnoresLegacyEditsAndCarriesExactProposalIDAndNextGate() async throws {
@@ -286,7 +305,7 @@ import UniformTypeIdentifiers
         let identity = DecisionGuidance.draftIdentity(ticketID: item.ticketId, proposal: try XCTUnwrap(original.proposal))
         LocalStore.shared.saveDraft("An old proposal edit", server: "https://review.invalid", id: identity + ":edit")
         let decision = ReviewDecision()
-        await decision.load(item: item, api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertEqual(decision.approvalStages.map(\.id), decision.manifest?.stages.map(\.id) ?? [])
         XCTAssertEqual(decision.nextStage, "needs_implementation")
         let accepted = await approve(decision, api: api, ceiling: "done", holder: Principal(kind: "owner", id: "owner"))
@@ -682,7 +701,7 @@ import UniformTypeIdentifiers
         let foreign = await approve(decision, api: other, ceiling: "needs_implementation", holder: .init(kind: "owner", id: "owner"), captured: captured)
         XCTAssertFalse(foreign)
         ReviewStub.state.bumpProposalID()
-        await decision.load(item: item, api: api, discardDraft: true)
+        await decision.load(item: item, api: api, resources: resources, discardDraft: true)
         let stale = await approve(decision, api: api, ceiling: "needs_implementation", holder: .init(kind: "owner", id: "owner"), captured: captured)
         XCTAssertFalse(stale)
         XCTAssertTrue(ReviewStub.state.protectedWrites.isEmpty)
@@ -695,11 +714,11 @@ import UniformTypeIdentifiers
         let exactOld = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field,
             title: item.title, waitingSince: item.waitingSince, proposalID: try XCTUnwrap(decision.proposal?.proposalID))
         ReviewStub.state.bumpProposalID()
-        await decision.load(item: item, api: api)
-        // GET caching is asynchronous; prove the replacement cache, not a still-valid A cache.
+        await decision.load(item: item, api: api, resources: resources)
+        // The copies are saved in the background; prove the saved replacement, not a still-valid A copy.
         await LocalStore.shared.flushCache()
         let strictOld = ReviewDecision()
-        await strictOld.load(item: exactOld, api: api)
+        await strictOld.load(item: exactOld, api: api, resources: ResourceOwner(api: api))
         XCTAssertTrue(strictOld.changed, "A same-second replacement cannot bind the old queue item")
         XCTAssertNil(strictOld.ticket, "Neither cached nor live replacement may populate the old item")
         XCTAssertTrue(decision.changed)
@@ -708,7 +727,7 @@ import UniformTypeIdentifiers
         let approved = await approve(decision, api: api, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
         XCTAssertFalse(returned); XCTAssertFalse(approved)
         XCTAssertTrue(ReviewStub.state.writes.isEmpty)
-        await decision.load(item: item, api: api, discardDraft: true)
+        await decision.load(item: item, api: api, resources: resources, discardDraft: true)
         XCTAssertTrue(decision.ready)
         XCTAssertEqual(decision.revisionDraft, "")
         ReviewStub.state.bumpProposalID()
@@ -730,7 +749,7 @@ import UniformTypeIdentifiers
                 ["id": "needs_wireframe", "label": "Checks", "gating_field": "wireframe", "is_terminal": false, "ownership_mode": "command"],
                 ["id": "done", "label": "Done", "is_terminal": true]]]
         ReviewStub.state.reset(ticket: try JSONSerialization.data(withJSONObject: object), manifest: Data("{}".utf8))
-        await decision.load(item: item, api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertNil(decision.ticket?.conversationId)
         let saved = await decision.sendBack(api: api, message: "Check the totals too")
         XCTAssertTrue(saved)
@@ -775,13 +794,13 @@ import UniformTypeIdentifiers
             note: "Other server", ticketID: item.ticketId, proposal: proposal), server: server + "-foreign")
         defer { try? LocalStore.shared.remove(server: server + "-foreign", kind: "outbox", id: "foreign") }
         let restored = ReviewDecision()
-        await restored.load(item: item, api: api)
+        await restored.load(item: item, api: api, resources: resources)
         XCTAssertEqual(restored.error, work.note)
         XCTAssertEqual(restored.revisionDraft, decision.revisionDraft)
         XCTAssertTrue(restored.ready)
         ReviewStub.state.bumpProposalID()
         let replacement = ReviewDecision()
-        await replacement.load(item: item, api: api, discardDraft: true)
+        await replacement.load(item: item, api: api, resources: resources, discardDraft: true)
         XCTAssertNil(replacement.error, "A replacement proposal must not inherit an old decision error")
         XCTAssertEqual(replacement.revisionDraft, "")
 
@@ -931,15 +950,15 @@ import UniformTypeIdentifiers
             }
             let opened = ReviewDecision()
             if readAhead {
-                await opened.load(item: card(number), api: api)
+                await opened.load(item: card(number), api: api, resources: resources)
                 XCTAssertEqual(opened.revisionDraft, "", "The note waits until the card opens")
             }
             opened.restoreRefusedNote(api: api, item: card(number))
-            await opened.load(item: card(number), api: api)
+            await opened.load(item: card(number), api: api, resources: resources)
             XCTAssertEqual(opened.revisionDraft, "Please split the screens")
             ReviewStub.state.bumpProposalID()
             let moved = ReviewDecision()
-            await moved.load(item: card(number + 1), api: api)
+            await moved.load(item: card(number + 1), api: api, resources: resources)
             XCTAssertEqual(moved.revisionDraft, "Please split the screens")
         }
     }
@@ -1064,7 +1083,7 @@ import UniformTypeIdentifiers
         }
         update(); session.startPass(.new)
         let decision = session.decisions.decision(for: card)
-        await decision.load(item: card, api: api)
+        await decision.load(item: card, api: api, resources: resources)
         decision.revisionDraft = "Keep this note"
         ReviewStub.state.setProtectedResponse(status: 503, data: Data())
         let saved = await approve(decision, api: api, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
@@ -1077,7 +1096,7 @@ import UniformTypeIdentifiers
         update(); session.startPass(.new)
         XCTAssertEqual(session.shown?.id, card.id)
         let again = session.decisions.decision(for: card)
-        await again.load(item: card, api: api)
+        await again.load(item: card, api: api, resources: resources)
         XCTAssertTrue(again.ready)
         XCTAssertEqual(again.revisionDraft, "Keep this note")
         XCTAssertEqual(session.decisionReturns, 0, "Undo is not a failure")
@@ -1283,11 +1302,258 @@ import UniformTypeIdentifiers
 #endif
     }
 
+    /// Risk: a card that was read early shows the old proposal after a revision (old fix f8cb5f652),
+    /// or a new version of the Ticket with the same proposal gives a notice and blocks the decision.
+    func testACardReadEarlyTakesTheRevisionAndANewVersionAloneBlocksNothing() async throws {
+        let (decision, api, item) = try await setupDecision()
+        let read = try XCTUnwrap(decision.proposal)
+        XCTAssertNil(read.card)
+        ReviewStub.state.replaceProposal()
+        let revised = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
+                                 waitingSince: item.waitingSince + 60, proposalID: read.proposalID + 1)
+        let opened = ReviewDecision()
+        await opened.load(item: revised, api: api, resources: resources)
+        XCTAssertEqual(opened.proposal?.body, "A newer version")
+        XCTAssertTrue(opened.ready)
+
+        opened.revisionDraft = "Keep my note"
+        // The Worker starts and asks. The home can also send the proposal in parts, or in parts that this app does not know.
+        for kind in ["text", "from-a-newer-home"] {
+            var proposal: [String: Any] = ["field": item.field, "body": "A newer version", "proposed_by": read.proposedBy,
+                                           "created_at": revised.waitingSince, "proposal_id": read.proposalID + 1]
+            proposal["card"] = ["structure": [["id": "why_now", "kind": kind, "label": "Why"]], "design": NSNull(),
+                                "values": ["why_now": ["long_text": "Because"]], "edited_at": NSNull()] as [String: Any]
+            ReviewStub.state.change(["recap": "Now with \(kind)", "agent_state": "asking", "awaiting_answer": true,
+                                     "worker_setup": ["state": "ready"], "pending_proposal": proposal])
+            await opened.load(item: revised, api: api, resources: resources)
+            XCTAssertEqual(opened.ticket?.recap, "Now with \(kind)")
+            XCTAssertEqual(opened.proposal?.card?.values["why_now"]?["long_text"].text, kind == "text" ? "Because" : nil)
+            XCTAssertFalse(opened.changed)
+            XCTAssertNil(opened.error)
+            XCTAssertTrue(opened.ready)
+            XCTAssertEqual(opened.revisionDraft, "Keep my note")
+        }
+    }
+
+    /// Risk: with no network after a restart, the cards that were read early are empty (old fix
+    /// 710925a22), or a card that was never read looks as if nothing waits.
+    func testThreeProposalsReadEarlyWorkOfflineAfterARestart() async throws {
+        let (loaded, api, item) = try await setupDecision()
+        let stage = try XCTUnwrap(loaded.ticket?.stage)
+        var ticket = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("ticket-full")) as? [String: Any])
+        ticket["workflow"] = ["worker_type": NSNull(), "label": "Own", "fields": [["id": item.field, "label": "Proposal"]],
+            "stages": [["id": stage, "label": "Current", "is_terminal": false], ["id": "needs_implementation", "label": "Next", "is_terminal": false],
+                       ["id": "done", "label": "Done", "is_terminal": true]],
+            "advance": [stage: "needs_implementation", "needs_implementation": "done"],
+            "ceiling_range": [stage, "needs_implementation", "done"]] as [String: Any]
+        let ids = ["first", "second", "third"]
+        let bodies = try Dictionary(uniqueKeysWithValues: ids.map { id in
+            ("/api/tickets/\(id)/workspace", try JSONSerialization.data(withJSONObject: ticket.merging(["id": id]) { _, new in new }))
+        })
+        func card(_ id: String) -> ReviewItem {
+            ReviewItem(reviewItemType: "proposal", ticketId: id, field: item.field, title: item.title, waitingSince: item.waitingSince)
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = LocalStore(url: directory.appendingPathComponent("phone.store"))
+        let online = ResourceOwner(api: api, transport: ResourceTransport(versions: { _, keys in
+            ResourceVersions(epoch: "home", resources: keys.map { .init(key: $0, revision: "1") })
+        }, read: { _, key, _ in
+            guard let body = bodies[key] else { throw URLError(.badURL) }
+            return ResourceRead(data: body, epoch: "home", revision: "1")
+        }), cacheStore: store)
+        for id in ids { await ReviewDecision().load(item: card(id), api: api, resources: online) }
+        await store.flushCache(); online.stop()
+
+        let connection = ServerConnection(server: api.baseURL)
+        connection.begin()
+        let lost = APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection)
+        let offline = ResourceOwner(api: lost, transport: ResourceTransport(versions: { _, _ in throw URLError(.notConnectedToInternet) },
+            read: { _, _, _ in throw URLError(.notConnectedToInternet) }), cacheStore: store)
+        defer { offline.stop() }
+        ReviewStub.state.setProtectedResponse(status: 503, data: Data())
+        for id in ids {
+            let decision = ReviewDecision()
+            await decision.load(item: card(id), api: lost, resources: offline)
+            XCTAssertEqual(decision.ticket?.id, id)
+            XCTAssertNotNil(decision.proposal)
+            XCTAssertNil(decision.error)
+            XCTAssertTrue(decision.ready)
+            guard id == "second" else { continue }
+            let saved = await approve(decision, api: lost, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
+            XCTAssertTrue(saved)
+            XCTAssertEqual(Outbox.shared.entries("https://review.invalid").map(\.ticketID), ["second"])
+        }
+        // The first start after the update can hold no copy. The card waits, as before a first read.
+        let unread = ReviewDecision()
+        await unread.load(item: card("never-read"), api: lost, resources: offline)
+        XCTAssertNil(unread.proposal)
+        XCTAssertFalse(unread.changed)
+        XCTAssertNil(unread.error)
+        XCTAssertNil(unread.failureNote(contact: connection.contact))
+    }
+
+    /// Risk: a shared copy from before a change of Reviewer puts the old Reviewer back on the card.
+    func testTheSharedCopyFromBeforeAChangeOfReviewerDoesNotComeBack() async throws {
+        let (decision, api, item) = try await setupDecision()
+        let ticket = try XCTUnwrap(decision.ticket)
+        let current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: ticket.manager)
+        decision.reviewerChanged(ticket.id, current: current, resources: resources)
+        let opened = ReviewDecision()
+        ReviewStub.state.failNextTicketRead()
+        await opened.load(item: item, api: api, resources: resources)
+        XCTAssertNil(opened.ticket, "The shared copy still names the old Reviewer")
+        await opened.load(item: item, api: api, resources: resources)
+        XCTAssertEqual(opened.ticket?.ceilingHolder, ticket.manager)
+    }
+
+    /// Risk: with no network, a pull marks the shared copy for a new read, and the next card of this
+    /// Ticket waits although the phone holds its proposal.
+    func testAPullWithNoNetworkKeepsTheCopyForTheNextCard() async throws {
+        let (decision, api, item) = try await setupDecision()
+        ReviewStub.state.failNextTicketRead()
+        await decision.load(item: item, api: api, resources: resources, reading: .now)
+        XCTAssertFalse(decision.ticketIsCurrent)
+        let next = ReviewDecision()
+        ReviewStub.state.failNextTicketRead()
+        await next.load(item: item, api: api, resources: resources)
+        XCTAssertEqual(next.proposal, decision.proposal)
+        XCTAssertNil(next.error)
+    }
+
+    /// Risk: a shared read hangs on a lost connection, and the card waits for it after the
+    /// connection is back.
+    func testACardThatLeftDoesNotWaitForAHangingRead() async throws {
+        let (decision, api, item) = try await setupDecision()
+        ReviewStub.state.holdsVersionChecks = true
+        let hanging = Task { await decision.load(item: item, api: api, resources: resources) }
+        while !decision.loading { await Task.yield() }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(decision.loading)
+        hanging.cancel()
+        ReviewStub.state.change(["recap": "After the connection"])
+        await decision.load(item: item, api: api, resources: resources, reading: .now)
+        XCTAssertEqual(decision.ticket?.recap, "After the connection")
+        XCTAssertTrue(decision.ticketIsCurrent)
+    }
+
+    /// Risk: the shared copy stays old, so the User approves a proposal that changed, and after the
+    /// refusal the same old copy comes back. The note must stay, and the card must show the new proposal.
+    func testAnOldSharedCopyCannotApproveAChangedProposal() async throws {
+        let (loaded, api, item) = try await setupDecision()
+        let old = try XCTUnwrap(loaded.proposal), server = LocalStore.server(api.baseURL)
+        let owner = Principal(kind: "owner", id: "owner")
+        let card = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
+                              waitingSince: item.waitingSince, proposalID: old.proposalID)
+        let newer = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
+                               waitingSince: item.waitingSince + 60, proposalID: old.proposalID + 1)
+        let store = AppStore(baseURL: api.baseURL, session: api.session)
+        let savedWork = ReviewSavedWork(), session = ReviewSession()
+        func update(_ queue: [ReviewItem]) {
+            savedWork.refresh(server)
+            session.update(review: ReviewResponse(items: queue, current: true), store: store, savedWork: savedWork, session: 1, connected: false)
+        }
+        update([card]); session.startPass(.new)
+        let decision = session.decisions.decision(for: card)
+        await decision.load(item: card, api: api, resources: resources)
+        decision.revisionDraft = "Check the totals"
+        ReviewStub.state.keepSharedTicket()
+        ReviewStub.state.replaceProposal()
+        await decision.load(item: card, api: api, resources: resources)
+        XCTAssertTrue(decision.ready, "The shared read does not know the change yet")
+        let approval = try XCTUnwrap(decision.captureApproval(api: api))
+        let saved = await decision.approve(approval, api: api, ceiling: "needs_implementation", holder: owner)
+        XCTAssertTrue(saved)
+        await decision.load(item: newer, api: api, resources: resources)
+        XCTAssertEqual(decision.proposal, old, "A saved decision keeps the version that the User decided on")
+        session.resolve(card); update([card]); session.finishExit(card)
+        await settle(api)
+        XCTAssertEqual(Outbox.shared.entries(server).last?.state, .failed, "The home refuses the old proposal")
+
+        // The queue can still name the old proposal. Its card does not start with the old copy again.
+        update([card])
+        let returned = session.decisions.decision(for: card)
+        let reads = ReviewStub.state.scopeTicketReads.count
+        await returned.load(item: card, api: api, resources: resources)
+        XCTAssertEqual(ReviewStub.state.scopeTicketReads.count, reads + 1, "The card reads the Ticket itself")
+        XCTAssertNil(returned.ticket)
+        XCTAssertFalse(returned.ready)
+
+        update([newer]); session.startPass(.new)
+        XCTAssertEqual(session.shown?.id, newer.id)
+        XCTAssertNotNil(session.returnedDecision(newer.id))
+        let next = session.decisions.decision(for: newer)
+        next.restoreRefusedNote(api: api, item: newer)
+        await next.load(item: newer, api: api, resources: resources)
+        XCTAssertEqual(next.proposal?.body, "A newer version")
+        XCTAssertEqual(next.revisionDraft, "Check the totals")
+        XCTAssertTrue(next.ready)
+        XCTAssertEqual(ReviewStub.state.protectedWrites.count, 1)
+    }
+
+    /// Risk: the phone gives up a decision while the home restarts, and the card comes back empty, so
+    /// the User cannot approve again.
+    func testADecisionThatThePhoneGaveUpComesBackWithItsProposal() async throws {
+        let (loaded, api, item) = try await setupDecision()
+        let proposal = try XCTUnwrap(loaded.proposal), server = LocalStore.server(api.baseURL)
+        let card = ReviewItem(reviewItemType: "proposal", ticketId: item.ticketId, field: item.field, title: item.title,
+                              waitingSince: item.waitingSince, proposalID: proposal.proposalID)
+        let store = AppStore(baseURL: api.baseURL, session: api.session)
+        let savedWork = ReviewSavedWork(), session = ReviewSession()
+        func update() {
+            savedWork.refresh(server)
+            session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, session: 1, connected: false)
+        }
+        update(); session.startPass(.new)
+        let decision = session.decisions.decision(for: card)
+        await decision.load(item: card, api: api, resources: resources)
+        ReviewStub.state.setProtectedResponse(status: 503, data: Data())
+        let saved = await approve(decision, api: api, ceiling: "needs_implementation", holder: Principal(kind: "owner", id: "owner"))
+        XCTAssertTrue(saved)
+        session.resolve(card); update(); session.finishExit(card)
+        await Outbox.shared.drain(api: api)
+        let id = try XCTUnwrap(Outbox.shared.entries(server).last?.id)
+        XCTAssertTrue(try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: id, bound: 1, note: "Not sent"))
+
+        update(); session.startPass(.new)
+        XCTAssertEqual(session.returnedDecision(card.id)?.gaveUp, true)
+        XCTAssertEqual(session.decisionReturns, 1)
+        let returned = session.decisions.decision(for: card)
+        ReviewStub.state.failNextTicketRead()
+        await returned.load(item: card, api: api, resources: resources)
+        XCTAssertEqual(returned.proposal, proposal)
+        XCTAssertTrue(returned.ready)
+    }
+
+    /// Risk: a Ticket that the home cannot read now is named as deleted in chat, or each row of a
+    /// long chat reads its Ticket again.
+    func testAChatNamesATicketDeletedOnlyWhenTheHomeSaysSo() async throws {
+        let ticket = try fixture("ticket-full")
+        let title = try APIClient.decoder().decode(TicketDetail.self, from: ticket).title
+        let failures: [String: any Error] = ["gone": APIError(status: 404, message: "ticket not found"),
+            "failing": APIError(status: 500, message: "The home could not read it."), "offline": URLError(.notConnectedToInternet)]
+        let reads = OSAllocatedUnfairLock(initialState: [String]())
+        let shared = ResourceOwner(api: APIClient(baseURL: URL(string: "https://titles.invalid")!), transport: ResourceTransport(
+            versions: { _, _ in throw URLError(.notConnectedToInternet) },
+            read: { _, key, _ in
+                let id = key.components(separatedBy: "/")[3]
+                let again = reads.withLock { reads in defer { reads.append(id) }; return reads.contains(id) }
+                if let failure = failures[id], !again || id == "gone" { throw failure }
+                return ResourceRead(data: ticket, epoch: "home", revision: "1")
+            }), cacheStore: LocalStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("phone.store")))
+        defer { shared.stop() }
+        let chat = ConversationModel()
+        for id in ["gone", "failing", "offline", "good"] { await chat.readTicketTitle(id, using: shared) }
+        XCTAssertEqual(chat.ticketTitles, ["gone": .deleted, "good": .title(title)])
+        for id in ["gone", "failing", "offline", "good"] { await chat.readTicketTitle(id, using: shared) }
+        XCTAssertEqual(chat.ticketTitles, ["gone": .deleted, "good": .title(title), "failing": .title(title), "offline": .title(title)])
+        XCTAssertEqual(reads.withLock { $0 }.sorted(), ["failing", "failing", "gone", "good", "offline", "offline"])
+    }
+
     func testGuidanceAloneIsKeptWhenProposalChanges() async throws {
         let (decision, api, item) = try await setupDecision()
         decision.revisionDraft = "Keep my send-back words"
         ReviewStub.state.bumpProposalID()
-        await decision.load(item: item, api: api)
+        await decision.load(item: item, api: api, resources: resources)
         XCTAssertTrue(decision.changed)
         XCTAssertEqual(decision.revisionDraft, "Keep my send-back words")
         XCTAssertFalse(decision.ready)
@@ -1306,8 +1572,9 @@ import UniformTypeIdentifiers
 
 private final class ReviewStubState: @unchecked Sendable {
     private let lock = NSLock()
-    private var ticket = Data()
-    private var manifest = Data()
+    private var ticket = Data() { didSet { version += 1 } }
+    private var manifest = Data() { didSet { version += 1 } }
+    private var version = 0
     private var recorded: [URLRequest] = []
     private var stubUploads = StubUploads()
     var uploads: StubUploads { lock.withLock { stubUploads } }
@@ -1319,6 +1586,18 @@ private final class ReviewStubState: @unchecked Sendable {
     private var ticketReadRequests: [URLRequest] = []
     var scopeTicketReads: [URLRequest] { lock.withLock { ticketReadRequests } }
     private var readsBeforeFailure = 0
+    /// The shared read answers with this older Ticket and its version until it is nil.
+    private var oldSharedTicket: (data: Data, version: Int)?
+    func keepSharedTicket() { lock.withLock { oldSharedTicket = (ticket, version) } }
+    private var sharedTicketReadCount = 0
+    var sharedTicketReads: Int { lock.withLock { sharedTicketReadCount } }
+    /// The version checks get no answer until the test ends.
+    var holdsVersionChecks: Bool {
+        get { lock.withLock { holding } }
+        set { lock.withLock { holding = newValue } }
+    }
+    private var holding = false
+    /// The next read of the Ticket fails, and the version checks before it.
     func failNextTicketRead(_ code: URLError.Code = .networkConnectionLost, after reads: Int = 0) {
         lock.withLock { nextTicketReadFailure = code; readsBeforeFailure = reads }
     }
@@ -1341,7 +1620,44 @@ private final class ReviewStubState: @unchecked Sendable {
         set { lock.withLock { failing = newValue } }
     }
     func reset(ticket: Data, manifest: Data) {
-        lock.withLock { self.ticket = ticket; self.manifest = manifest; olderHome = nil; recorded = []; stubUploads = StubUploads(); failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; nextTicketReadFailure = nil; ticketReadRequests = [] }
+        lock.withLock { self.ticket = ticket; self.manifest = manifest; olderHome = nil; recorded = []; stubUploads = StubUploads(); failing = false; operationResponse = nil; operationRequests = []; operationReceipts = [:]; nextTicketReadFailure = nil; ticketReadRequests = []; oldSharedTicket = nil; holding = false }
+    }
+    /// The Ticket changes, and its proposal does not.
+    func change(_ fields: [String: Any]) {
+        lock.withLock {
+            let object = (try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]).merging(fields) { _, new in new }
+            ticket = try! JSONSerialization.data(withJSONObject: object)
+        }
+    }
+    private func sharedBody(_ key: String) -> (data: Data, revision: String) {
+        if key.contains("manifest") { return (manifest, String(version)) }
+        let shared = oldSharedTicket ?? (data: ticket, version: version)
+        return (shared.data, String(shared.version))
+    }
+    private func sharedAnswer(_ request: URLRequest) -> (Int, Data)? {
+        let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+        func json(_ value: Any) -> Data { try! JSONSerialization.data(withJSONObject: value) }
+        switch request.url!.path {
+        case "/api/resource-versions":
+            if let code = nextTicketReadFailure, readsBeforeFailure == 0 { return (code.rawValue, Data()) }
+            let keys = try! JSONDecoder().decode([String].self, from: Data(query.first { $0.name == "keys" }!.value!.utf8))
+            return (200, json(["epoch": "home", "resources": keys.map { ["key": $0, "revision": sharedBody($0).revision] }]))
+        case "/api/resource-body":
+            let key = query.first { $0.name == "key" }!.value!, body = sharedBody(key)
+            if key.hasSuffix("/workspace") {
+                sharedTicketReadCount += 1
+                if let code = takeTicketReadFailure() { return (code.rawValue, Data()) }
+            }
+            return (200, json(["epoch": "home", "key": key, "revision": body.revision,
+                               "body": try! JSONSerialization.jsonObject(with: body.data)] as [String: Any]))
+        default: return nil
+        }
+    }
+    private func takeTicketReadFailure() -> URLError.Code? {
+        guard let code = nextTicketReadFailure else { return nil }
+        if readsBeforeFailure > 0 { readsBeforeFailure -= 1; return nil }
+        nextTicketReadFailure = nil
+        return code
     }
     /// Answers as the home before review plans, which gives and takes no plan.
     private var olderHome: (ticket: Data, takesPlainApproval: Bool)?
@@ -1423,9 +1739,9 @@ private final class ReviewStubState: @unchecked Sendable {
             }
             if request.httpMethod == "GET", request.url!.path == "/api/tickets" {
                 ticketReadRequests.append(request)
-                if nextTicketReadFailure != nil, readsBeforeFailure > 0 { readsBeforeFailure -= 1 }
-                else if let code = nextTicketReadFailure { nextTicketReadFailure = nil; return (code.rawValue, Data()) }
+                if let code = takeTicketReadFailure() { return (code.rawValue, Data()) }
             }
+            if let answer = sharedAnswer(request) { return answer }
             if request.url!.path.contains("/decision-operations/") {
                 operationRequests.append(request)
                 if let operationResponse { return operationResponse }
@@ -1483,6 +1799,7 @@ private final class ReviewStub: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "review.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        if Self.state.holdsVersionChecks, request.url?.path == "/api/resource-versions" { return }
         let (status, data) = Self.state.response(request)
         if status < 0 {
             client?.urlProtocol(self, didFailWithError: URLError(URLError.Code(rawValue: status)))

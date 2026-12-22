@@ -15,9 +15,9 @@ Unsent drafts and attachments remain with their owner. Explicit history links
 retain their requested conversation and remain read only when it is no longer current.
 
 Saved responses can supply display while fresh reads run. Review builds its cards
-from the saved view, and a message or ask card whose read cannot reach the server
-uses the phone's saved copy of its last read, so Mark read and an answer still
-save. A card whose detail this phone never read acts on the saved view: its Mark read
+from the saved view, and a card whose read cannot reach the server
+uses the phone's saved copy of its last read, so a decision, Mark read and an answer still
+save. A proposal card uses the saved copy of the Ticket page. A card whose detail this phone never read acts on the saved view: its Mark read
 reads through the conversation's newest message when the view was built, and its ask
 comes from the view ([Review](Review.md#cards)). New responses apply
 immediately, including changes that move rows. A failed refresh keeps the content
@@ -66,14 +66,20 @@ below its own navigation bar. Sheets built on the shared sheet form, the server 
 sheet, the model, avatar and date sheets, and the pushed Settings pages carry it. Share
 sheets, the camera and full-screen media do not. A banner appears only after its reason
 has held for 1.5 seconds and leaves only after 3 seconds, so a flapping network does not
-move the page or repeat "Back online.". A new server address clears the outage and the
+move the page or repeat "Back online.". "Can’t reach" already waited for its failures, so
+it shows at once. A new server address clears the outage and the
 banner, so the new home never reads as back.
 
 The two reasons other than no network need repeated failures that prove a sustained
-loss of server contact. Definite network, host, and DNS failures need two attempts and
-eight foreground seconds after the first failure. Timeouts and lost connections need
+loss of server contact. One try of the live connection counts as one failure, however many
+screens wait for it. Definite network, host, and DNS failures need two attempts and five
+foreground seconds after the first failure. "Tailscale is off" covers the app, so it needs
+eight seconds, and the phone says nothing before that. Timeouts and lost connections need
 three attempts and at least 45 foreground seconds from the first attempt. Existing
-request timeouts can extend that wait. Background time does not establish an outage.
+request timeouts can extend that wait. Background time does not establish an outage. A
+return to the app starts a new try at once. "Can’t reach", "Tell me when it’s back" and the
+"Tailscale is off" screen stay until the home answers. If Tailscale came or went in the
+meantime, the new reason starts its own count at the first failed try.
 The home's HTTP responses, including its errors, and live heartbeats clear it. A 502, 503
 or 504 that the home did not write comes from Tailscale Serve, which stands before the home:
 it counts as a failure, like a refused connection. The home writes its errors as JSON, so
@@ -162,7 +168,8 @@ until the outgoing work and the composer clear have committed together.
 
 An artifact that the phone opened keeps a saved copy. The copies are files in the
 `Artifacts` folder beside the store, because the response budget is shared by every
-screen. A copy holds Markdown, text, HTML, an image or a PDF of up to 10 MiB. An HTML
+screen. A copy holds Markdown, text, HTML, an image or a PDF of up to 10 MiB.
+A saved text preview can hold only the first 256 KB. Share then needs a connection to get the whole file. An HTML
 page's copy also holds the files that the page loaded from its own Ticket or Manager,
 such as screenshots and style files. Video, audio, other files and larger files keep no
 copy and are read each time.
@@ -200,20 +207,24 @@ Known limits:
   while the connection banner shows.
 
 All copies stay under 256 MiB, and one page's copy never takes more. The copy opened least
-recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. A Ticket's file list is a
-saved response, so a Ticket page lists its files offline.
+recently leaves first, and a copy not opened for 30 days leaves. Copies are kept per server address. The file lists of a
+Ticket and a Manager are saved responses, so their pages list the files offline.
 
 ## The outbox
 
 Every message, approval, send-back, mark read, Review recording and ask answer goes
 through one outbox. It saves the action first and shows it as done at once. It then
 sends it while the app is in the foreground and again by itself: without limit while
-the network is down, five times when the server answers 5xx, 408 or 429, then it
-fails. A message or an ask answer with a file whose connection drops or times out also fails
+the network is down or the home restarts, five times when the home itself answers 5xx,
+408 or 429, then it fails. A message or an ask answer with a file whose connection drops or times out also fails
 after five attempts ("the upload kept dropping"). If the home has no space for the file, it fails at once. An unreadable reply fails at once. Activation, a new item and a network
 change wake it. After a failed attempt an item
 waits 5 seconds, doubling up to 30; that delay lives only in memory, so a relaunch or
-a regained network tries again at once. Outside the foreground nothing is sent,
+a regained network tries again at once. While the connection is lost, an item that did
+not reach the home goes when the home answers one of the connection's tries, or after 30
+seconds, because a try can hang. A 502 from Tailscale did not reach the home
+(`homeDidNotAnswer`). None of this counts as an attempt. An item that the home answered
+without settling keeps its own wait and its count. Outside the foreground nothing is sent,
 except the one short attempt a [notification reply](NOTIFICATIONS.md) gets.
 
 Each conversation owner (Chief, a Manager, a Ticket), ticket decision, draft and read
@@ -385,3 +396,31 @@ booted lane under its lock, uses a separate test bundle, and never calls the liv
 Regular Staff server.
 
 Open Tailscale queries the `tailscale://` scheme and opens it only when iOS reports a handler. That scheme is undocumented by Tailscale. Otherwise the action opens Tailscale’s App Store page, which offers Open when the app is installed.
+
+## A home at a new address
+
+The app keeps the address, server identity and highest move number together. A phone that
+upgrades with an address alone can still open its saved work offline. It learns the identity
+from an active answer at that address. A move hint alone opens the existing Connect question.
+
+The original storage key stays with the verified home. A scan after a Mac rename can prove
+the same identity at the same number. Automatic moves require a direct 503 from the saved
+home and a strictly higher number at each next HTTPS origin, up to five. The identity check
+sends no device header, cookie or work. A verified 426 saves the address and holds work for
+the next build. A different identity cannot claim the original key.
+
+If the old address stops answering before the phone learns the new one, type the address or
+scan the Add iPhone code again. A link alone cannot prove a rename.
+
+The app opens the saved home immediately while it checks the address. A missing or foreign
+answer leaves the local display in place. The phone sends no work to a different identity.
+If an older phone receives a move announcement before it has learned the identity, Connect
+keeps the original storage key only after the destination confirms the announced identity
+and a higher move number. A failed identity check uses no send attempt.
+
+A live socket that closes for restart goes through the connection owner's usual retry.
+The next attempt checks the address before opening the socket. A moved response never
+counts as contact. A verified move replaces the client and socket while the open chat,
+Review position and page edits stay with the home. A write refused during the pause
+uses no attempt. After an interrupted file transfer the phone asks the saved address
+about a move. The next send checks the saved reservation and keeps the message ID.

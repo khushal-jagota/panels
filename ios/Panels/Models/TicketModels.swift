@@ -92,6 +92,7 @@ struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: Strin
 struct FieldSummary: Codable, Sendable { let byteCount: Int; let revision: String }
 struct FieldApproval: Codable, Sendable { let method: String; let principal: Principal?; let displayLabel: String }
 struct TicketProposal: Codable, Sendable, Hashable {
+    var allowsSendBack: Bool { field != "brief" }
     /// A reviewer handoff changes only the decision number, never the text under review.
     func sameContent(as other: Self) -> Bool {
         field == other.field && createdAt == other.createdAt && proposedBy == other.proposedBy && body == other.body
@@ -101,6 +102,8 @@ struct TicketProposal: Codable, Sendable, Hashable {
     let usesProposalRevision: Bool
     /// Set when a command wrote this proposal.
     var commandRun: CommandRun? = nil
+    /// The proposal in parts. A card that this app cannot read leaves the text to show.
+    var card: ProposalCard? = nil
     struct CommandRun: Codable, Sendable, Hashable {
         let runRecord: String
         let checkoutChanged: Bool
@@ -108,7 +111,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case field, body, proposedBy, createdAt, revision, commandRun
+        case field, body, proposedBy, createdAt, revision, commandRun, card
         case proposalID = "proposalId"
     }
 
@@ -124,6 +127,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
         proposedBy = try values.decode(String.self, forKey: .proposedBy)
         createdAt = try values.decode(Double.self, forKey: .createdAt)
         commandRun = try values.decodeIfPresent(CommandRun.self, forKey: .commandRun)
+        card = try? values.decodeIfPresent(ProposalCard.self, forKey: .card)
         let id = try values.decodeIfPresent(Int.self, forKey: .proposalID)
         usesProposalRevision = id == nil
         proposalID = try id ?? values.decode(Int.self, forKey: .revision)
@@ -137,6 +141,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
         try values.encode(createdAt, forKey: .createdAt)
         try values.encode(proposalID, forKey: usesProposalRevision ? .revision : .proposalID)
         try values.encodeIfPresent(commandRun, forKey: .commandRun)
+        try values.encodeIfPresent(card, forKey: .card)
     }
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }

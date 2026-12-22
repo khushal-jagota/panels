@@ -54,10 +54,11 @@ import Observation
                 let answer = await check(home)
                 guard !Task.isCancelled else { return }
                 switch answer {
-                case .ready(let newDeviceID):
+                case .ready(let newDeviceID, let proof):
                     // The home removed this iPhone before. It comes back as a new one, also after
                     // the app was deleted, because the keychain keeps the earlier id.
-                    if let newDeviceID, (try? NativeClientIdentity.adopt(newDeviceID)) == nil { break }
+                    do { try SettingsServerAddress.select(SavedHome(address: home, location: proof), newDeviceID: newDeviceID, in: defaults) }
+                    catch { phase = .waiting(home, .unreachable); break }
                     defaults.removeObject(forKey: Self.pendingKey)
                     connectedHome = home
                     return

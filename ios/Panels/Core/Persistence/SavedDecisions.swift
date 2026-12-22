@@ -102,7 +102,8 @@ struct ReturnedDecision: Equatable, Sendable {
     var homeTooOld: Bool { text == HomeNeed.message && note != Self.prefix + HomeNeed.message }
     /// One refusal of one decision.
     let attempt: String
-    private let gaveUp: Bool
+    /// The phone stopped trying. The home refused nothing.
+    let gaveUp: Bool
 
     init(_ saved: OutgoingStore.Summary, text: String? = nil) {
         id = saved.id; draftID = saved.draftID; note = saved.note; attempt = saved.refusalAttempt; gaveUp = saved.gaveUp

@@ -35,7 +35,7 @@ struct SealedHTMLView<Instead: View>: View {
                 HStack(spacing: 10) {
                     Text("\(holds == .part ? "This HTML" : "The design") \(stopped).").foregroundStyle(PanelsTheme.Web.tertiary)
                     Button("Run it") { frame.runAgain() }.foregroundStyle(PanelsTheme.Web.strong).frame(minHeight: 44)
-                }.panelsScaledFont(size: PanelsTheme.Web.smallSize)
+                }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             } else {
                 place
             }

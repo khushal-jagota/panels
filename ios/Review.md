@@ -138,10 +138,32 @@ a light impact on proposals and selection feedback on messages and asks. Crossin
 threshold gives a light impact.
 
 The next cards are read ahead, three at a time with the shown one: a proposal with its
-worker manifest, a message with its unread run, an ask with its wording. Each read is
-also saved on the phone. Offline, a message or ask card uses that saved copy, so Mark
+workflow, a message with its unread run, an ask with its wording. Each read is
+also saved on the phone. Offline, a card uses that saved copy, so a decision, Mark
 read and an answer still save. A card this phone never read acts on the cached
-`/api/review/queue` entry instead. Each message carries its newest message sequence to the
+`/api/review/queue` entry instead. A proposal card that this phone never read waits
+for its first read.
+
+A proposal card reads the Ticket from the same shared copy as the Ticket page
+(`TicketResources.detail`). While Review is open, it holds the copies of the shown card and
+the next two. The card keeps its own Ticket after each read, so a change of the shared copy
+moves nothing under the reader. It takes the shared copy again when it opens, when its
+Ticket changes, on a pull and on a new connection. Only the field, the time and the number of
+the proposal say if the proposal changed. The card reads the Ticket directly (`GET /api/tickets`)
+in these cases, and the shared copy counts again only after a new read:
+
+- before and after a change of Reviewer
+- after the server refused a decision on the card, but not after the phone gave up sending it
+- when the shared copy does not hold the proposal that the queue names.
+
+The mark for that new read is only in memory. It goes after a restart, after five minutes
+without use, or when memory is low. With no network, the card can then show the Reviewer from
+before the change. The server refuses an approval or a send-back made from it.
+
+The server checks the proposal number and the Reviewers of each decision, so an old copy
+cannot approve a changed proposal.
+
+Each message carries its newest message sequence to the
 owner (`latest_sequence`), and each ask carries its `pending_ask` while it is 4 KB or less.
 A message card then shows only its title and recap. Its Mark read reads through that newest
 message, so a later message stays unread. This is a deliberate exception to "Mark read
@@ -233,6 +255,22 @@ with a spinner, only while the request is in flight. A failed transcription keep
 the audio and offers Retry. Explicit discard removes it.
 
 ### Message card
+
+Review gets the server read mark and the messages after it from
+`GET /api/conversation/conversations/{id}/unread-messages`. The card keeps the text
+already on screen if another device advances the mark. It adds only newer messages.
+A newly opened card uses the new answer. Mark read waits for the refresh, but the
+last message on screen at the tap limits what it marks.
+
+After Mark read through a message, the card stays hidden until the queue read mark
+reaches that message. Any messages still in the queue then appear, even if the first
+remaining message has the same time as the old one. A refusal brings the card back.
+
+A server error keeps the saved text and shows the reason. Without saved text, Mark
+read stays off and Skip moves on without covering unseen messages. If the connection
+drops, the banner reports it. Only then can a card without saved text use the saved
+queue limit for Mark read and Skip. An old event answer can supply the text after an update.
+The phone never asks the server for that old answer.
 
 A message card shows its `Message` header, then the complete unread run as markdown,
 attached images and files, and linked photos and videos inline. The dock holds the
@@ -332,7 +370,9 @@ Simulator.
   tap saves through sequence 66 and that 67 survives the exit on the same card ID.
   The artifact cases check the last shown boundary, a boundary of zero, and a refusal.
 - `ReviewDecisionTests` covers approval with the visible proposal id, next gate and
-  holder; changed proposals; send-back guidance; a refused decision bringing back its
+  holder; changed proposals; the shared Ticket copy: a card read early and then revised, a new
+  version with the same proposal, three cards offline after a restart, a change of Reviewer,
+  and a refusal while the copy is old; the title of a deleted Ticket in chat; send-back guidance; a refused decision bringing back its
   note and attachments; voice; and deployment expiry.
 - `OutboxRecoveryTests` (in `OfflineTests.swift`) checks that a decision's
   attachments are frozen before sending, resent as the same bytes after a lost
