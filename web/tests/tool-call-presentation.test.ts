@@ -35,10 +35,10 @@ describe("a Claude tool call sent with a normalized kind", () => {
     ["mcp__github__search_code", "other", '{"q":"x"}', "hit"]
   ];
 
-  it.each(cases)("%s presents as its raw-name row did", (name, kind, args, output) => {
-    expect(presentToolCall(row(name, kind, args, output))).toEqual(
-      presentToolCall(row(name, name, args, output))
-    );
+  it("presents every tool as its raw-name row did", () => {
+    const present = (raw: boolean) => cases.map(([name, kind, args, output]) =>
+      ({ name, args, presented: presentToolCall(row(name, raw ? name : kind, args, output)) }));
+    expect(present(false)).toEqual(present(true));
   });
 });
 
@@ -75,9 +75,15 @@ describe("a row's line reads as what was done to what", () => {
     expect(claude("Edit", { file_path: "/a/b.ts" }, "updated").summary).toBe("/a/b.ts");
   });
 
-  it("says a Write that made a file created it", () => {
+  it("says what a created file, a fetched address, a search and an MCP tool did", () => {
     expect(claude("Write", { file_path: "/srv/p/web/src/x/search.ts" }, "File created successfully at: /srv/p/web/src/x/search.ts"))
       .toMatchObject({ title: "Created", summary: "…/x/search.ts" });
+    expect(claude("WebFetch", { url: "https://www.sqlite.org/fts5.html#the_bm25_function", prompt: "x" }, "y"))
+      .toMatchObject({ title: "Fetched", summary: "sqlite.org/fts5.html#the_bm25_function" });
+    expect(claude("Grep", { pattern: "conversation_events", path: "/srv" }, "Found 12 files").title).toBe("Searched for");
+    expect(presentToolCall(row("mcp__github__search_code", "other", '{"q":"x"}', "hit"))).toMatchObject({
+      title: "Used", summary: "github · search_code"
+    });
   });
 
   it("names a Codex file change by what changed rather than by its title", () => {
@@ -86,21 +92,6 @@ describe("a row's line reads as what was done to what", () => {
     const two = "update Wren/Export/ExportImporter.swift\nupdate WrenTests/ExportTests.swift";
     expect(presentToolCall(row("Change 2 files", "edit", two, two))).toMatchObject({
       title: "Edited 2 files", summary: "ExportImporter.swift, ExportTests.swift"
-    });
-  });
-
-  it("drops an address's scheme", () => {
-    expect(claude("WebFetch", { url: "https://www.sqlite.org/fts5.html#the_bm25_function", prompt: "x" }, "y"))
-      .toMatchObject({ title: "Fetched", summary: "sqlite.org/fts5.html#the_bm25_function" });
-  });
-
-  it("reads a search as a search for its pattern", () => {
-    expect(claude("Grep", { pattern: "conversation_events", path: "/srv" }, "Found 12 files").title).toBe("Searched for");
-  });
-
-  it("names an MCP tool by its server and tool", () => {
-    expect(presentToolCall(row("mcp__github__search_code", "other", '{"q":"x"}', "hit"))).toMatchObject({
-      title: "Used", summary: "github · search_code"
     });
   });
 });
@@ -118,15 +109,12 @@ describe("a to-do update", () => {
     "Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress."
   ));
 
-  it("reads as the list, never as the tool's confirmation", () => {
+  it("reads as the list in words, never as code or as the tool's confirmation", () => {
     expect(presented.title).toBe("Updated to-dos");
     expect(presented.summary).toBe("1 of 3 done · Writing the query");
     expect(presented.sentence).not.toContain("modified successfully");
     expect(presented.detail).toBe("✓ Schema step\n→ Ranking query\n○ Route");
     expect(presented.canExpand).toBe(true);
-  });
-
-  it("says its progress in words, not as code", () => {
     expect(presented.summaryIsLiteral).toBe(false);
   });
 
@@ -165,19 +153,16 @@ describe("a search that found nothing", () => {
 });
 
 describe("which summaries are set as code", () => {
-  it("sets a command, a path and a pattern as code", () => {
-    expect(presentToolCall(row("Bash", "execute", '{"command":"git rm web/a.ts"}', "")).summaryIsLiteral).toBe(true);
-    expect(presentToolCall(row("Read", "read", '{"file_path":"/repo/a/b/c.ts"}', "x")).summaryIsLiteral).toBe(true);
-    expect(presentToolCall(row("Grep", "search", '{"pattern":"conversation_events"}', "x")).summaryIsLiteral).toBe(true);
-  });
-
-  it("sets words about a call as words", () => {
-    expect(presentToolCall(row("WebSearch", "search", '{"query":"svelte runes"}', "results")).summaryIsLiteral).toBe(false);
-    expect(presentToolCall(row("Task", "think", '{"description":"Find the flaky test"}', "ok")).summaryIsLiteral).toBe(false);
-  });
-
-  it("is never literal without a summary", () => {
-    expect(presentToolCall(row("TodoWrite", "think", "{}", "ok")).summaryIsLiteral).toBe(false);
+  it("sets a command, a path and a pattern as code, and words about a call or no summary as words", () => {
+    const literal = (title: string, kind: string, args: string) => presentToolCall(row(title, kind, args, "x")).summaryIsLiteral;
+    expect({
+      command: literal("Bash", "execute", '{"command":"git rm web/a.ts"}'),
+      path: literal("Read", "read", '{"file_path":"/repo/a/b/c.ts"}'),
+      pattern: literal("Grep", "search", '{"pattern":"conversation_events"}'),
+      query: literal("WebSearch", "search", '{"query":"svelte runes"}'),
+      description: literal("Task", "think", '{"description":"Find the flaky test"}'),
+      noSummary: literal("TodoWrite", "think", "{}")
+    }).toEqual({ command: true, path: true, pattern: true, query: false, description: false, noSummary: false });
   });
 });
 

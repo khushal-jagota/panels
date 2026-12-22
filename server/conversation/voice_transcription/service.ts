@@ -5,7 +5,6 @@ import {
   VoiceTranscriptionTransportError,
   VoiceTranscriptionUnconfigured,
 } from './contracts.ts';
-import { VOICE_TRANSCRIPTION_TIMEOUT_SECONDS } from './configuration.ts';
 import { without_whisper_hallucination } from './logic.ts';
 import { production_voice_transcription_adapters } from './production.ts';
 export { without_whisper_hallucination } from './logic.ts';
@@ -31,7 +30,6 @@ export async function transcribe_conversation_audio(
       headers: { Authorization: `Bearer ${configuration.api_key}` },
       file: { filename: 'audio.ogg', contents: trimmed, media_type: 'audio/ogg' },
       data: { model: configuration.model, response_format: 'json' },
-      timeout_seconds: VOICE_TRANSCRIPTION_TIMEOUT_SECONDS,
       signal: configuration.signal,
     });
   } catch (error) {

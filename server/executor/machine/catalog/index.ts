@@ -1,3 +1,4 @@
+import { APP_CARD_READ_LIMIT_SECONDS } from '../../../conversation/snapshot/configuration.ts';
 import { failure_reason } from '../runner/logic/failure_reason.ts';
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import { snapshot_for_wire } from '../../backend_snapshot.ts';
@@ -315,6 +316,9 @@ export class MachineCatalog {
     if (this.closed) throw this.failure ?? new ServerLifecycleError('Mac catalog is stopped.');
     let snapshot: BackendSnapshot | null = null;
     let reason: string | undefined;
+    // An app waits for this card. A read that the limit cuts off gives no card, so the home keeps
+    // its last good one and marks it. Updates and sign-in read the card without this limit.
+    const time_ended = AbortSignal.timeout(APP_CARD_READ_LIMIT_SECONDS * 1000);
     try {
       signal.throwIfAborted();
       if (!this.dependencies.backend_ids.includes(request.backend_key))
@@ -324,13 +328,16 @@ export class MachineCatalog {
           parse_backend_instance_id(request.backend_key),
           {
             refresh: request.refresh,
-            signal,
+            signal: AbortSignal.any([signal, time_ended]),
           },
         );
     } catch (error) {
       if (this.failure) throw this.failure;
-      if (!signal.aborted) reason = failure_reason(error);
+      const cut_off = time_ended.aborted && !signal.aborted;
+      if (cut_off) reason = 'The agent did not answer in time';
+      else if (!signal.aborted) reason = failure_reason(error);
       if (!(
+        cut_off ||
         optional_failure(error) ||
         (signal.aborted && error === signal.reason && is_shutdown_business_cancellation(error))
       ))

@@ -46,6 +46,7 @@
     <span class="usage-card-key"><KeyCaps id="usage" faint /></span>
     <button type="button" class="usage-card-refresh" aria-label="Refresh usage" title="Refresh" aria-busy={busy} disabled={busy} onclick={() => void refresh()} data-usage-card-refresh><RefreshIcon spinning={busy} /></button>
   </div>
+  <div class="stage-drawer-scroll">
   {#if refreshError}<p class="usage-card-note" role="alert">{refreshError}</p>{/if}
   {#if limits.data}
     {#each limits.data.accounts as account (account.account_key)}
@@ -85,6 +86,7 @@
   {:else}
     <p class="usage-card-note">Reading limits…</p>
   {/if}
+  </div>
 </div>
 
 <style>
@@ -92,7 +94,7 @@
   .usage-card-title:hover { color:var(--tone-strong); }
   .usage-card-title:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--space-1); }
   .usage-card-key { display:flex; margin-left:auto; margin-right:var(--space-2); }
-  .usage-card { padding-bottom:var(--space-1); }
+  .usage-card { display:flex; flex-direction:column; min-height:0; padding-bottom:var(--space-1); }
   .usage-card-refresh { display:grid; place-items:center; width:24px; height:24px; margin-right:-4px; padding:0; border:0; border-radius:6px; background:none; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease); }
   .usage-card-refresh:hover:not(:disabled) { background:var(--surface-hover); color:var(--tone-strong); }
   .usage-card-refresh:disabled { cursor:default; color:var(--tone-strong); }

@@ -97,6 +97,7 @@ export async function createEnvironmentRuntime(
         write_admission.installer_active(attempt?.attempt_id ?? '')
       );
     },
+    children: context.one_shot_children,
     package_source: config.test_mode ? null : (operations.server_packages?.() ?? null),
     emit_change: () => changes.emit(),
   });

@@ -35,7 +35,6 @@ export interface OutboxFileRefusal {
   reason: string;
 }
 export interface OutboxDeliveryState {
-  started_at_ms: number | null;
   file_refusals: OutboxFileRefusal[];
   failure: string | null;
 }
