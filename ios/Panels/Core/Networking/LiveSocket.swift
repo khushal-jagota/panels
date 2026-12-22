@@ -107,8 +107,9 @@ struct URLSessionLiveTransport: LiveSocketTransport {
 }
 
 actor LiveSocket {
-    /// Two missed heartbeats and a margin: a socket that sends nothing for this long is replaced.
-    static let silence: Duration = .seconds(35)
+    /// Two and a half heartbeats of 15 seconds, as on the web: a socket that sends nothing for
+    /// this long is replaced.
+    static let silence: Duration = .milliseconds(37_500)
     static let path = "/api/live"
 
     private struct Subscription {

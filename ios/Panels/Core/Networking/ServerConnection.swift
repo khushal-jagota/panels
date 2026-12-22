@@ -5,7 +5,9 @@ import os
 
 /// Admission rules for a complete outage. A single slow or failed read stays quiet.
 enum ServerConnectionTiming {
-    static let unreachableDelay: TimeInterval = 8
+    static let unreachableDelay: TimeInterval = 5
+    /// "Tailscale is off" covers the app, so it waits longer than a banner.
+    static let tailscaleDelay: TimeInterval = 8
     static let uncertainDelay: TimeInterval = 45
     /// Live updates can stop while the home still answers. A shorter stop says nothing.
     static let liveDelay: TimeInterval = 20
@@ -30,17 +32,26 @@ struct ServerConnectionEvidence {
     private(set) var continuedOffline = false
     /// An outage from before the app returned to the screen.
     private(set) var carried = false
+    /// The server is a Tailscale address, and the phone had no Tailscale address at the last
+    /// failure. Every failure looks again, and contact clears it.
+    private(set) var tunnelMissing = false
     /// Only the "Tailscale is off" screen covers the app, and Continue offline puts it away.
     var isCovered: Bool { confirmed && !continuedOffline }
 
-    mutating func fail(_ kind: ServerConnectionFailure, started: TimeInterval, now: TimeInterval) {
+    private var unreachableDelay: TimeInterval {
+        tunnelMissing ? ServerConnectionTiming.tailscaleDelay : ServerConnectionTiming.unreachableDelay
+    }
+
+    mutating func fail(_ kind: ServerConnectionFailure, started: TimeInterval, now: TimeInterval, tunnelMissing: Bool = false) {
+        // Each reason has its own time, so another reason is confirmed again.
+        if tunnelMissing != self.tunnelMissing { self.tunnelMissing = tunnelMissing; confirmed = false }
         if firstFailure == nil { firstFailure = now; firstAttempt = started }
         failures += 1
         if case .unreachable = kind { unreachableFailures += 1 }
         evaluate(now: now)
     }
     mutating func evaluate(now: TimeInterval) {
-        if unreachableFailures >= 2, let firstFailure, now - firstFailure >= ServerConnectionTiming.unreachableDelay {
+        if unreachableFailures >= 2, let firstFailure, now - firstFailure >= unreachableDelay {
             confirmed = true
         } else if failures >= 3, let firstAttempt, now - firstAttempt >= ServerConnectionTiming.uncertainDelay {
             confirmed = true
@@ -48,7 +59,7 @@ struct ServerConnectionEvidence {
     }
     var deadline: TimeInterval? {
         guard !confirmed else { return nil }
-        if unreachableFailures >= 2, let firstFailure { return firstFailure + ServerConnectionTiming.unreachableDelay }
+        if unreachableFailures >= 2, let firstFailure { return firstFailure + unreachableDelay }
         if failures >= 3, let firstAttempt { return firstAttempt + ServerConnectionTiming.uncertainDelay }
         return nil
     }
@@ -86,7 +97,8 @@ enum ConnectionBannerState: Equatable {
 }
 
 /// A banner changes only after its reason has held for a moment, so a flapping network
-/// does not move the page or repeat "Back online.".
+/// does not move the page or repeat "Back online.". "Can't reach" already waited for its
+/// failures, so it shows at once.
 enum ServerConnectionBannerTiming {
     static let show: TimeInterval = 1.5
     static let hide: TimeInterval = 3
@@ -191,9 +203,6 @@ enum ConnectionTestHooks {
         var number: Int?
     }
     private var server: String
-    /// Whether the server is a Tailscale address, and the phone had no Tailscale address
-    /// at the last failure. Every failure looks again, and contact clears it.
-    private var tunnelMissing = false
     private var tailscaleServer: Bool
     private var generation = 0
     /// Changes each time the server answers anything.
@@ -302,7 +311,7 @@ enum ConnectionTestHooks {
     var loss: ServerConnectionLoss? {
         if !networkAvailable { return .offline }
         guard evidence.confirmed else { return nil }
-        return tunnelMissing ? .tailscaleOff : .homeUnreachable
+        return evidence.tunnelMissing ? .tailscaleOff : .homeUnreachable
     }
     var isCovered: Bool { loss == .tailscaleOff && evidence.isCovered }
     /// "Tell me when it's back", for this outage. The back note or a new server clears it.
@@ -338,12 +347,12 @@ enum ConnectionTestHooks {
         startTriesAgain(.connecting)
         // A new try starts now, so an old outage says nothing about this moment. The "Tailscale
         // is off" screen waits for that try's answer.
-        if evidence.confirmed, !tunnelMissing { forgetOutage() } else { evidence.carry() }
+        if evidence.confirmed, !evidence.tunnelMissing { forgetOutage() } else { evidence.carry() }
         settleBanner()
     }
     /// Ends an outage that nothing answered yet, so its banner leaves with no "is back".
     private func forgetOutage() {
-        evidence = ServerConnectionEvidence(); tunnelMissing = false
+        evidence = ServerConnectionEvidence()
         if banner == .homeUnreachable || banner == .tailscaleOff { banner = nil; pending = nil }
     }
     func pause() {
@@ -356,7 +365,7 @@ enum ConnectionTestHooks {
     func configure(server: URL) {
         pause(); self.server = LocalStore.server(server); evidence = ServerConnectionEvidence()
         startTriesAgain(.connecting)
-        tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active; tunnelMissing = false; tellWhenBack = false
+        tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active; tellWhenBack = false
         bannerTask?.cancel(); bannerTask = nil; pending = nil; noteUntil = nil; banner = nil
     }
     func attempt(server: URL) -> Attempt? {
@@ -373,7 +382,6 @@ enum ConnectionTestHooks {
         deadlineTask?.cancel(); deadlineTask = nil
         if evidence.confirmed { restartLiveWait() }
         evidence.answered()
-        tunnelMissing = false
         // A return to the app took the outage's banner away, so no banner is left to become the note.
         if tellWhenBack, loss == nil, banner == nil {
             banner = .homeBack; tellWhenBack = false; pending = nil
@@ -387,8 +395,7 @@ enum ConnectionTestHooks {
         let missing = tailscaleServer && !tunnelUp()
         // Tailscale came back while the app was away: the home's own count starts now.
         if evidence.carried, !missing { forgetOutage() }
-        tunnelMissing = missing
-        evidence.fail(kind, started: attempt.started, now: now())
+        evidence.fail(kind, started: attempt.started, now: now(), tunnelMissing: missing)
         armDeadline()
         settleBanner()
     }
@@ -441,7 +448,9 @@ enum ConnectionTestHooks {
             pending = nil
         } else {
             if pending == nil || pending?.goal != goal { pending = (goal, time) }
-            let due = pending!.since + (goal == nil ? ServerConnectionBannerTiming.hide : ServerConnectionBannerTiming.show)
+            let hold = goal == nil ? ServerConnectionBannerTiming.hide
+                : goal == .homeUnreachable && shown == nil ? 0 : ServerConnectionBannerTiming.show
+            let due = pending!.since + hold
             if time >= due {
                 pending = nil
                 show(goal, after: shown, at: time)

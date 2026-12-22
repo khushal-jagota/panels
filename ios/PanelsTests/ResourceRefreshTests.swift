@@ -18,9 +18,16 @@ import XCTest
         var evidence = ServerConnectionEvidence()
         evidence.fail(.unreachable, started: 0, now: 0)
         evidence.fail(.unreachable, started: 1, now: 1)
-        XCTAssertEqual(evidence.deadline, 8)
-        evidence.evaluate(now: 7.99)
+        XCTAssertEqual(evidence.deadline, 5)
+        evidence.evaluate(now: 4.99)
         XCTAssertFalse(evidence.isCovered)
+        evidence.evaluate(now: 5)
+        XCTAssertTrue(evidence.isCovered)
+        // "Tailscale is off" covers the app, so it keeps its longer time, also when Tailscale
+        // goes off after the home was named.
+        evidence.fail(.unreachable, started: 6, now: 6, tunnelMissing: true)
+        XCTAssertFalse(evidence.isCovered)
+        XCTAssertEqual(evidence.deadline, 8)
         evidence.evaluate(now: 8)
         XCTAssertTrue(evidence.isCovered)
         evidence.continueOffline()
@@ -188,9 +195,12 @@ import XCTest
         func outage(from start: TimeInterval) throws {
             at(start)
             connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
-            at(start + 8)
+            at(start + 1)
             connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
-            at(start + 9.5)
+            at(start + 4.9)
+            XCTAssertNil(connection.banner)
+            at(start + 5)
+            connection.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(connection.attempt(server: home)))
             XCTAssertEqual(connection.banner, .homeUnreachable)
         }
         try outage(from: 30)
