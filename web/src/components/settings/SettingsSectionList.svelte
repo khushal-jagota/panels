@@ -1,17 +1,12 @@
 <script lang="ts">
   import { SETTINGS_GROUPS, settingsHref, type SettingsSection } from "../../lib/settings/address";
-  import { onMount } from "svelte";
-  import AddIPhoneDialog from "./AddIPhoneDialog.svelte";
-  import { returnedFromHomeSharing } from "../../desktop/homeSharing";
+  import { openAddIPhone } from "../../lib/iphone/addIPhone.svelte";
   import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
 
   /* The Settings sections, each with its icon, in three groups that space separates. In the
      wide layout they open in the sidebar's bottom card while Settings is on the page; on a
      phone they are Settings' first screen, and each group is one card. */
   let { section, page = false }: { section: SettingsSection | null; page?: boolean } = $props();
-  let addIPhone = $state<AddIPhoneDialog | null>(null);
-  // Sharing the home for an iPhone ends back here, where the code is next.
-  onMount(() => { void returnedFromHomeSharing("iphone").then((shared) => { if (shared) addIPhone?.open(); }); });
 </script>
 
 <nav class="settings-sections" class:settings-sections--page={page} aria-label="Settings" data-settings-sections>
@@ -27,12 +22,11 @@
     </div>
   {/each}
   <div class="settings-sections-group">
-    <button type="button" class="settings-sections-item settings-iphone-link" onclick={() => addIPhone?.open()} data-add-iphone-open>
+    <button type="button" class="settings-sections-item settings-iphone-link" onclick={openAddIPhone} data-add-iphone-open>
       <SettingsSectionIcon section="iphone" />Add iPhone
     </button>
   </div>
 </nav>
-<AddIPhoneDialog bind:this={addIPhone} />
 
 <style>
   .settings-sections { display:flex; flex-direction:column; }
