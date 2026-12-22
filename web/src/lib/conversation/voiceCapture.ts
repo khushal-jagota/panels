@@ -1,5 +1,6 @@
 import { clientFetch } from "../clientIdentity";
-/** A failed transcription keeps its recording, and only an explicit cancel may discard it. */
+/** One recording: the microphone, its states and its transcription. A failed transcription keeps
+ *  the recording, and only an explicit cancel may discard it. `voiceNotes` gives it its draft. */
 
 import { mutationHeaders } from "../releaseMonitor";
 import { VOICE_TRANSCRIPTION_LIMIT_MS } from "../requestLimit/config";
@@ -78,10 +79,9 @@ function failureFrom(raw: string, status: number): VoiceTranscriptionError {
   let message = `The server answered ${status}.`;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && "detail" in parsed) {
-      const detail = (parsed as { detail: unknown }).detail;
-      if (typeof detail === "string" && detail !== "") message = detail;
-    }
+    const answer = parsed as { detail?: unknown; error?: { message?: unknown } | null } | null;
+    const reason = [answer?.detail, answer?.error?.message].find(value => typeof value === "string" && value !== "");
+    if (reason) message = reason as string;
   } catch {
   }
   return new VoiceTranscriptionError(message, !FINAL_REFUSAL_STATUSES.includes(status));
@@ -93,8 +93,27 @@ export function voiceFailureText(failure: { reason: string; canRetry: boolean })
   return `Transcription failed. ${sentence}${failure.canRetry ? " The recording is kept." : ""}`;
 }
 
+/** One space joins them. After a closed code block a space would open the block again. */
 export function joinSpokenWords(draft: string, spoken: string): string {
-  return [draft.trim(), spoken].filter(Boolean).join(" ");
+  const typed = draft.trim();
+  return [typed, spoken].filter(Boolean).join(endsWithClosedCodeBlock(typed) ? "\n" : " ");
+}
+
+function endsWithClosedCodeBlock(text: string): boolean {
+  let open: string | null = null;
+  let closedHere = false;
+  for (const line of text.split("\n")) {
+    closedHere = false;
+    const [, fence, rest] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (fence === undefined) continue;
+    if (open === null) {
+      if (fence.startsWith("~") || !rest.includes("`")) open = fence;
+    } else if (fence.startsWith(open) && rest.trim() === "") {
+      open = null;
+      closedHere = true;
+    }
+  }
+  return closedHere;
 }
 
 export function formatVoiceTime(milliseconds: number): string {
@@ -110,13 +129,6 @@ export function voiceCaptureSupported(): boolean {
     && typeof navigator !== "undefined"
     && typeof navigator.mediaDevices?.getUserMedia === "function"
   );
-}
-
-export function voiceCaptureAvailable(
-  supported: boolean,
-  transcriptAccepted: boolean
-): boolean {
-  return supported && transcriptAccepted;
 }
 
 export type VoiceRecorderLike = {
@@ -245,19 +257,28 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+/** A finished recording that waits for its words. */
+export type VoiceRecording = { blob: Blob; mediaType: string; keptMs: number };
+
 export type VoiceCapture = {
   state: () => VoiceCaptureState;
   startRecording: () => Promise<void>;
   stopRecording: () => void;
   cancel: () => void;
   retry: () => void;
-  dispose: () => void;
+  /** The person left: a recording ends and keeps its words, and a microphone that is still
+   *  asked for does not open. */
+  leave: () => void;
+  /** A recording from before a reload waits here for Retry or Cancel. */
+  restore: (recording: VoiceRecording, reason: string) => void;
 };
 
 export function createVoiceCapture(
   options: {
     onState: (state: VoiceCaptureState) => void;
     onTranscript: (transcript: string) => void;
+    /** The recording ended, and its sound now waits for its words. */
+    onRecorded?: (recording: VoiceRecording) => void;
   },
   overrides: Partial<VoiceCaptureDeps> = {}
 ): VoiceCapture {
@@ -272,11 +293,7 @@ export function createVoiceCapture(
   let meter: VoiceLevelMeter | null = null;
   let levels: number[] = [];
   let releaseWakeLock: (() => void) | null = null;
-  let kept: {
-    blob: Blob;
-    mediaType: string;
-    keptMs: number;
-  } | null = null;
+  let kept: VoiceRecording | null = null;
   let abort: AbortController | null = null;
 
   function setState(next: VoiceCaptureState): void {
@@ -384,6 +401,7 @@ export function createVoiceCapture(
       mediaType,
       keptMs: state.keptMs
     };
+    options.onRecorded?.(kept);
     void transcribeKept();
   }
 
@@ -464,10 +482,17 @@ export function createVoiceCapture(
     stopRecording,
     cancel,
     retry,
-    dispose: () => {
-      cancel();
-      endRecordingMachinery();
-      stopTracks();
+    leave: () => {
+      if (state.phase === "recording") stopRecording();
+      else if (state.phase === "idle") {
+        cancellations += 1;
+        setState({ phase: "idle" });
+      }
+    },
+    restore: (recording, reason) => {
+      if (state.phase !== "idle") return;
+      kept = recording;
+      setState({ phase: "failed", keptMs: recording.keptMs, reason, canRetry: true });
     }
   };
 }
