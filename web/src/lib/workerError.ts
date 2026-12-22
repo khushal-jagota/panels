@@ -5,6 +5,9 @@
 import type { UnresolvedDecisionFeedback } from "./ticketWorkspace/contracts";
 import { turnFailureSentence } from "./conversation/transcript";
 
+/** The body of the restart request. */
+export type RestartRequest = { rerun_command?: true };
+
 export type WorkerErrorWords = {
   /** The red line itself. */
   line: string;
@@ -12,8 +15,9 @@ export type WorkerErrorWords = {
   body: string[];
   /** Said only when a retry can repeat a message that may have arrived. */
   warn: string | null;
-  /** The button that tries again: a Worker restarts, and a command reruns. */
-  retry: { label: string; busyLabel: string };
+  /** The button that tries again: a Worker restarts, and a command reruns. The request says which
+   *  one the button named, so a late press of Rerun cannot restart the Worker of the next stage. */
+  retry: { label: string; busyLabel: string; request: RestartRequest };
   /** The last lines that a failed command wrote. */
   ends?: string;
   /** The file that keeps the rest: the command's log or output, or its run record. */
@@ -33,8 +37,8 @@ export function decisionPhrase(feedback: readonly UnresolvedDecisionFeedback[]):
   return `${who}'s ${note.decision === "approve" ? "approval" : "send-back"} of ${note.field_label}`;
 }
 
-const RESTART = { label: "Restart and retry", busyLabel: "Restarting…" };
-const RERUN = { label: "Rerun", busyLabel: "Rerunning…" };
+const RESTART: WorkerErrorWords["retry"] = { label: "Restart and retry", busyLabel: "Restarting…", request: {} };
+const RERUN: WorkerErrorWords["retry"] = { label: "Rerun", busyLabel: "Rerunning…", request: { rerun_command: true } };
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 

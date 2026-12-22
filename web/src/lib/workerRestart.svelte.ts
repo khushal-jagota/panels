@@ -5,6 +5,7 @@
  */
 import { getContext, setContext } from "svelte";
 import { mutateJsonAndWaitForScreen } from "./mutate";
+import type { RestartRequest } from "./workerError";
 
 const KEY = Symbol("worker restart");
 
@@ -17,12 +18,12 @@ export class WorkerRestart {
     readonly needed: () => boolean
   ) {}
 
-  async restart(): Promise<void> {
+  async restart(request: RestartRequest = {}): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     this.error = null;
     try {
-      await mutateJsonAndWaitForScreen(`/api/tickets/${encodeURIComponent(this.ticketId())}/restart-worker`, { method: "POST", body: {} });
+      await mutateJsonAndWaitForScreen(`/api/tickets/${encodeURIComponent(this.ticketId())}/restart-worker`, { method: "POST", body: request });
     } catch (error) {
       this.error = error;
     } finally {

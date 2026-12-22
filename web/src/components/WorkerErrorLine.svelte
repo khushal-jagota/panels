@@ -39,7 +39,7 @@
         {#if restart.error}<p class="worker-error-failure" role="alert">{errorMessage(restart.error)}</p>{/if}
         <div class="worker-error-actions">
           <Button variant="ghost" disabled={restart.busy} onclick={() => (open = false)}>Cancel</Button>
-          <Button variant="secondary" disabled={restart.busy} onclick={() => void restart.restart()} data-worker-restart>{restart.busy ? words.retry.busyLabel : words.retry.label}</Button>
+          <Button variant="secondary" disabled={restart.busy} onclick={() => void restart.restart(words.retry.request)} data-worker-restart>{restart.busy ? words.retry.busyLabel : words.retry.label}</Button>
         </div>
       </div>
     {/if}
