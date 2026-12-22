@@ -187,13 +187,41 @@ describe('unsent review skip buffer', () => {
     const storage = new Map<string, string>();
     const refused = await openTab(storage, {
       send: async () => {
-        throw new (await import('../src/lib/api')).PlannerFetchError('invalid skip', 'validation');
+        throw new (await import('../src/lib/api')).PlannerFetchError('invalid skip', 'validation', { status: 400 });
       },
     });
     refused.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
     await settle();
     expect(storage.size).toBe(0);
     expect(refused.pendingIds('server-1')).toEqual([]);
+  });
+
+  // Distinct risk: a server error counted as a refusal, so the skip was lost and the card came back.
+  it('keeps a skip after a server error, 408 and 429, and sends it again', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const status of [500, 408, 429]) {
+        let failing = true;
+        const storage = new Map<string, string>();
+        const tab = await openTab(storage, {
+          send: async (entries) => {
+            if (failing)
+              throw new (await import('../src/lib/api')).PlannerFetchError('failed', 'http_error', { status });
+            return entries;
+          },
+        });
+        tab.store.skip('server-1', { kind: 'ticket', id: 'x', marks: emptyMarks() });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(tab.pendingIds('server-1'), `${status}`).toEqual(['x']);
+        expect(storage.size, `${status}`).toBe(1);
+        failing = false;
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(tab.sent, `${status}`).toHaveLength(2);
+        expect(storage.size, `${status}`).toBe(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps offline skips across tabs and reloads, isolated by server', async () => {
