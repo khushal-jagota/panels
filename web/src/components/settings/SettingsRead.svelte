@@ -4,21 +4,15 @@
   import SettingsReadFailure from "./SettingsReadFailure.svelte";
   import SettingsSection from "./SettingsSection.svelte";
 
-  /* What a Settings page shows for one read: skeleton rows while it waits, one row with the
-     reason and Retry when it fails, and the content once there is some. A failed refresh keeps
-     the content on screen under that row. */
   let { error, hasData, onRetry, loadingText, failure = "Could not read this page.", rows = 3, switches = false, first = true, title, children }: {
     error: unknown;
     hasData: boolean;
     onRetry: () => Promise<unknown>;
     loadingText: string;
-    /** The title of the row that a failed read shows. */
     failure?: string;
-    /** How many skeleton rows, and whether each ends in a switch. */
     rows?: number;
     switches?: boolean;
     first?: boolean;
-    /** The section title over the skeleton and the failure, when the content has the same one. */
     title?: string;
     children: Snippet;
   } = $props();
@@ -60,7 +54,6 @@
 <style>
   .settings-read:focus { outline:0; }
   .settings-read-stale { margin-bottom:var(--page-block-gap); }
-  /* The skeleton waits the shared skeleton delay before it fades in, so a quick read never flashes it. */
   .settings-skeleton { animation:settings-skeleton-in var(--skeleton-fade) var(--timing-ease) var(--skeleton-delay) both; }
   .settings-skeleton-row { position:relative; display:flex; align-items:center; gap:var(--space-4); min-height:54px; padding:var(--space-3) var(--page-card-pad); }
   .settings-skeleton-row + .settings-skeleton-row::before { content:""; position:absolute; top:0; left:var(--page-card-pad); right:var(--page-card-pad); border-top:var(--border-hairline) solid var(--border-color); }

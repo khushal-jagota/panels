@@ -4941,8 +4941,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
   :is(#key, .c2-rest):is(:active, [data-key="down"]):not(:has(.c2-rest-lens:hover)) .c2-rest-control { box-shadow:var(--key-bright-press-shadow); translate:0 var(--key-sink); transition-duration:var(--motion-fast); }
   .c2-rest[data-key="up"] .c2-rest-control { transition-duration:var(--timing-move-duration); }
 
-  /* The key of a Settings row is a layer in its card, under the words. An archived Manager's row is
-     lit by its link, which covers it. The hairlines that touch the key step back. */
+  /* A layer, because the card clips its rows. An archived Manager's row is lit by the link that covers it. */
   :is(#key, .settings-row--link):is(:hover, :active, [data-key]) { box-shadow:none; }
   .settings-row:is(.settings-row--link, .settings-row--open) { isolation:isolate; }
   .settings-row--open { transition:var(--key-motion); }

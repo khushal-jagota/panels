@@ -7,7 +7,6 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { machineUpdateStatusLabel, machineUpdateNeedsAttention } from "../../lib/machines/machineUpdateStatus";
   // Show what the Ticket is doing while its machine is away.
-  // `problemsOnly` leaves out presence and the last contact, for a page that says them itself.
   let { health, ticket, machineId, problemsOnly = false }: { health?: MachineStatus; ticket?: MachineTicketFacts; machineId?: string; problemsOnly?: boolean } = $props();
   const machines = createQuery(() => queries.machines(), () => queryClient);
   const name = $derived(machineName(ticket?.locale, machineId, machines.data?.machines));

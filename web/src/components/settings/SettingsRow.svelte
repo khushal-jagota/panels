@@ -12,9 +12,7 @@
     label: string;
     tag?: string;
     description?: string | Snippet;
-    /** A read-only value. `quiet` follows it on the line; `detail` is a second line under it. */
     value?: { text?: string; quiet?: string; detail?: string | null; failed?: boolean };
-    /** Buttons before the control. On a phone they stand under the description. */
     actions?: Snippet;
     control?: Snippet;
     lead?: Snippet;
@@ -25,7 +23,6 @@
     openHref?: string;
     rowId?: string;
     role?: "alert";
-    /** On a phone the control takes its own line under the label. */
     stack?: boolean;
     danger?: boolean;
   } = $props();
@@ -68,7 +65,6 @@
   .settings-item--lead { --settings-lead:calc(var(--settings-lead-size) + var(--space-4)); }
   :global(.settings-item) + .settings-item::before { content:""; position:absolute; top:0; left:calc(var(--page-card-pad) + var(--settings-lead)); right:var(--page-card-pad); border-top:var(--border-hairline) solid var(--border-color); pointer-events:none; }
   .settings-row { position:relative; display:flex; align-items:center; gap:var(--space-4); min-height:54px; padding:var(--space-3) var(--page-card-pad); color:inherit; text-decoration:none; }
-  /* The whole width of the card takes the hover color, and the focus ring stays inside it. */
   .settings-row--link, .settings-row-open { --focus-offset:calc(-1 * var(--focus-width)); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease); }
   @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .settings-row--link:hover, .settings-row-open:hover { background:var(--wash-context); } }
   .settings-row--link:focus-visible, .settings-row-open:focus-visible { border-radius:var(--page-card-radius); }
@@ -87,7 +83,6 @@
   .settings-row--value .settings-row-value { max-width:49%; line-height:1.4; }
   .settings-row-detail { margin-top:2px; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
   .settings-row-detail--failed { color:var(--accent-error); }
-  /* A control without a fill ends its label, not its box, on the card's inner edge. */
   .settings-row-control { flex:none; display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2); max-width:100%; min-width:0; }
   .settings-row-control:has(> :global(.button--ghost:last-child)) { margin-right:calc(-1 * var(--button-pad-x)); }
   .settings-row-control:has(> :global(:is(.page-actions, .settings-menu-slot))) { margin-right:-7px; }

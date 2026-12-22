@@ -3,9 +3,7 @@
   import Button from "../Button.svelte";
   import SettingsRow from "./SettingsRow.svelte";
 
-  /* The one row that a failed read shows: what failed, why, and Retry. The button goes away
-     while the read runs again. So the focus waits on the nearest part of the page that stays
-     (`data-settings-focus`), and comes back to Retry if the read fails once more. */
+  // Retry goes away while the read runs, so the focus waits on the nearest part that stays (`data-settings-focus`).
   let { title, error, disabled = false, onRetry }: { title: string; error: unknown; disabled?: boolean; onRetry: () => void } = $props();
   const reason = $derived.by(() => {
     const message = errorMessage(error);

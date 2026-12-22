@@ -1,18 +1,14 @@
 <script lang="ts" generics="Value extends string">
-  /** A button that shows the current choice and opens the product menu to change it. It stands
-   *  in for the browser's own list where the choices have icons. */
   import type { Snippet } from "svelte";
   import { floatingPanel } from "../lib/floatingPanel";
   import { popoverIn, popoverOut } from "../lib/motion/popover";
 
   let { label, options, value, icon, variant = "secondary", wide = false, disabled = false, onchange }: {
-    /** What is being chosen, for a screen reader. */
     label: string;
     options: readonly { value: Value; label: string }[];
     value: Value;
     icon?: Snippet<[Value]>;
     variant?: "secondary" | "ghost";
-    /** The button and its menu fill the field that holds them. */
     wide?: boolean;
     disabled?: boolean;
     onchange: (value: Value) => void;
@@ -72,7 +68,6 @@
   .choice-name { min-width:0; overflow:hidden; text-overflow:ellipsis; line-height:1.4; }
   .choice .choice-caret { width:12px; height:12px; margin-right:-2px; color:var(--tone-tertiary); }
   .choice :global(svg) { flex:none; }
-  /* On desktop the menu and its rows come from "Popovers" in app.css. The looks here are for the phone layout. */
   .choice-menu { min-width:200px; max-width:calc(100vw - 2 * var(--space-2)); padding:var(--space-1); overflow:auto; border:0; border-radius:var(--radius-lg); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); }
   .choice-item { display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--tone-primary); font-family:var(--font-ui); font-size:var(--type-row); text-align:left; white-space:nowrap; cursor:pointer; }
   .choice-item:focus-visible { background:var(--state-step); color:var(--tone-strong); outline:0; }

@@ -62,7 +62,6 @@
       if (turn === asks) throw problem;
     } finally { if (turn === asks) asking = false; }
   }
-  // A window that does not open shows that usage is unavailable. Retry and Refresh ask again.
   async function openWindow(): Promise<void> {
     openProblem = null;
     try { await ask(openRecordedUsage, windowSelection); } catch (problem) { openProblem = problem; }

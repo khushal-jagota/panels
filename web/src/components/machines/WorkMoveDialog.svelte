@@ -120,8 +120,6 @@
     dialog?.querySelector<HTMLElement>("[data-move-submit]")?.focus();
   });
 
-  /** The button of a move that runs or waits to be seen, for a page that keeps the dialog
-   *  apart. Null while there is none. */
   export function status(): Snippet | null { return active || shown ? moveButton : null; }
 
   export function openDialog() {

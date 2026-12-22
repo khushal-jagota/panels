@@ -36,7 +36,7 @@
 [data-screen="vps"] .trend-legend span { display:flex; align-items:center; gap:var(--space-1); }
 [data-screen="vps"] .trend-legend i { width:var(--space-3); border-top:var(--border-strong) solid var(--vps-line); }
 [data-screen="vps"] .trend-legend i.secondary { border-top-style:dashed; border-color:var(--chart-reference); }
-/* A waiting card has the height of a loaded one: its text lines, then the plot with room for the times, and for the legend of a card that has one. */
+/* A waiting card has the height of a loaded one, so the page does not jump. */
 [data-screen="vps"] .trend-loading { height:calc(var(--space-7) + var(--space-5)); margin:0 var(--page-card-pad) calc(var(--space-3) + var(--space-1) + var(--chart-axis-size)); }
 [data-screen="vps"] :is([data-vps-metric="io"],[data-vps-metric="network"]) .trend-loading { margin-bottom:calc(var(--space-3) + 2 * (var(--space-1) + var(--chart-axis-size))); }
 [data-screen="vps"] :is(.instrument-name,.instrument-value,.waiting):has(> .vps-block) { display:flex; align-items:center; min-height:1.55em; }
@@ -56,7 +56,6 @@
 /* On paper, old data dims its drawings and keeps its words readable. */
 :root[data-theme="light"] [data-screen="vps"][data-current="false"] :is(.instrument-unit,.instrument-unavailable,.instrument-of,.waiting,.trend,.list-row) { opacity:1; }
 :root[data-theme="light"] [data-screen="vps"][data-current="false"] :is(.waiting-track,.trend-plot,.trend-legend i,.row-share) { opacity:.55; }
-/* The line keeps its height while its text is on the way, so the page under it stays in place. */
 .vps-machine { display:flex; align-items:center; min-height:1.55em; }
 :is([data-screen="vps"], .vps-controls, .vps-machine) .vps-block { display:block; width:calc(var(--space-7) + var(--space-2)); height:var(--type-small); border-radius:var(--radius-sm); background:var(--skeleton-line); animation:vps-shimmer var(--motion-loop-bounce) linear infinite alternate; }
 [data-screen="vps"] .vps-block--value { width:calc(var(--space-7) * 2); height:var(--type-chart-reading); }

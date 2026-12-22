@@ -34,7 +34,6 @@
   const serverMove = createQuery(() => queries.serverMove());
   const workMoves = createQuery(() => queries.workMoves());
   const move = $derived(serverMove.data?.move ?? null);
-  /** The one machine that everything, or the Boss, can move to. */
   const moveMachineId = $derived(workMoves.data?.move_everything_machine_id ?? null);
   let moveDialog = $state<ServerMoveDialog | null>(null);
   let everythingDialog = $state<WorkMoveDialog | null>(null);
@@ -87,7 +86,6 @@
 
   const iconLabel = (option: MachineIcon) => option === "cloud" ? "Cloud machine" : option[0].toUpperCase() + option.slice(1);
 
-  /** What the "…" menu offers, each under the condition that machine must meet for it. */
   function menu(machine: Machine): PageMenuEntry[] {
     const entries: PageMenuEntry[] = [{ id: "edit", label: "Edit", run: () => edit(machine) }];
     if (canMoveServerTo(machine, move)) entries.push({ id: "move-server", label: "Move the server here", run: () => void moveDialog?.openDialog(machine) });

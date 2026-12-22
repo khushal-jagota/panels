@@ -3,8 +3,6 @@
   import { closeDialog, dialogClosing, openDialog } from "../../lib/motion/presence";
   import "./settings.css";
 
-  /* The one sheet of Settings: Add a machine, and signing a backend in or out. The page decides
-     what Escape does, and whether a click beside the sheet does the same. */
   let { title, wide = false, scrimCancels = false, onCancel, onClosed, children, ...rest }: {
     title: string;
     wide?: boolean;
@@ -21,12 +19,10 @@
   /** Resolves once the sheet is gone. False when it opened again before that. */
   export function close(): Promise<boolean> { return closeDialog(dialog); }
   export function isOpen(): boolean { return dialog.open; }
-  /** New content replaced the control that had focus. */
   export function focus(): void { dialog.focus(); }
 
-  /* Chromium closes a dialog after a few Escapes, also when `cancel` refuses every one. So the
-     key itself stops here. The window hears it, because a press that disables the focused
-     control ("Creating…") leaves the focus on the page. */
+  /* Chromium closes a dialog after a few Escapes, also when `cancel` refuses every one, so the key stops here.
+     The window hears it, because a press that disables the focused control leaves the focus on the page. */
   function escape(event: KeyboardEvent): void {
     if (event.key !== "Escape" || !dialog.open || event.defaultPrevented) return;
     event.preventDefault();
@@ -36,7 +32,6 @@
 
 <svelte:window onkeydown={escape} />
 
-<!-- The click is for the pointer only. Escape and the sheet's own buttons close it from the keyboard. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dialog} class="settings-sheet" class:settings-sheet--wide={wide} aria-labelledby={heading} tabindex="-1" {...rest}
   oncancel={event => { event.preventDefault(); onCancel(); }}

@@ -12,7 +12,6 @@
     /** The list page a detail page belongs to. */
     parent?: { label: string; href: string };
     actions?: Snippet;
-    /** A quiet line of facts right under the title. */
     meta?: Snippet;
     /** The line under the title, such as Usage's tabs. */
     sub?: Snippet;
@@ -46,7 +45,6 @@
   .settings-page-title-row h1 { margin:0; min-width:0; font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); line-height:1.25; color:var(--tone-strong); }
   .settings-page-actions { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
   .settings-page-meta { margin-top:var(--space-1); font-size:var(--type-small); line-height:1.55; color:var(--tone-tertiary); }
-  /* The first tab's label, not its box, stands under the title. */
   .settings-page-sub { margin:var(--page-sub-gap) 0 0 calc(-1 * var(--button-pad-x)); }
   .settings-page-back { display:none; }
   .settings-page-back svg { width:var(--button-icon); height:var(--button-icon); }

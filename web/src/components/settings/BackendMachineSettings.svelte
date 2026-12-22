@@ -202,7 +202,6 @@
     };
   });
 
-  /** Update shows only for a newer version that Panels can install. */
   function offersUpdate(snapshot: BackendSnapshot | undefined): boolean {
     return Boolean(snapshot?.installed && snapshot.update_advisory?.update_available && snapshot.update_advisory.update_command);
   }
@@ -277,7 +276,6 @@
 <style>
   .backend-refresh-error { margin-bottom:var(--page-block-gap); }
   .backend-mark { display:block; width:18px; height:18px; }
-  /* Rows without a "…" menu keep its place, so the buttons line up. */
   .settings-menu-slot { width:var(--button-height); }
   @media (pointer: coarse) { .settings-menu-slot { width:40px; } }
   .backend-output summary { width:max-content; cursor:pointer; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }

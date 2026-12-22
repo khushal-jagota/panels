@@ -2,8 +2,6 @@
   import type { SettingsSection } from "../../lib/settings/address";
   import DestinationIcon from "../DestinationIcon.svelte";
 
-  /* Each Settings section's icon, in the sidebar's icon family. A section that is also a place
-     in the sidebar, or a machine, has that place's icon. */
   let { section }: { section: SettingsSection | "iphone" } = $props();
 </script>
 

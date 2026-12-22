@@ -40,7 +40,6 @@
   .settings-sections-item[aria-current="page"] { background:var(--wash-selected); color:var(--tone-strong); }
   .settings-sections-item:is(:hover, [aria-current="page"]) :global(svg) { color:currentColor; }
   .settings-sections-item .settings-sections-end { width:12px; height:12px; margin-left:auto; color:var(--tone-faint); }
-  /* A phone's first Settings screen: the page title, then each group as a card of rows. */
   .settings-sections--page { padding:var(--space-4) 0 var(--space-page-tail); }
   .settings-sections-title { margin:var(--space-3) 0 var(--space-4); font-size:var(--type-page-title); font-weight:var(--weight-page-title); letter-spacing:var(--tracking-page-title); color:var(--tone-strong); }
   .settings-sections--page .settings-sections-group { overflow:clip; background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); }

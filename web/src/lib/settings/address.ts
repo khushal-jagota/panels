@@ -22,7 +22,6 @@ export type SettingsSection =
 
 export type SettingsSectionDefinition = { key: SettingsSection; label: string };
 
-/** The groups have no names. Space separates them in the list. */
 export const SETTINGS_GROUPS: readonly (readonly SettingsSectionDefinition[])[] = [
   [{ key: "appearance", label: "Appearance" }, { key: "notifications", label: "Notifications" }],
   [{ key: "agents", label: "Staff" }, { key: "workers", label: "Worker types" }, { key: "schedules", label: "Schedules" }, { key: "archived", label: "Archived" }],
