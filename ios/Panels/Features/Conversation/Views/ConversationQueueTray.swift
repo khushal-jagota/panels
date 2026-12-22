@@ -144,12 +144,8 @@ extension AnyTransition {
     }
 }
 
-private struct QueueFold: ViewModifier, Animatable {
-    var amount: CGFloat
-    var animatableData: CGFloat {
-        get { amount }
-        set { amount = newValue }
-    }
+private struct QueueFold: ViewModifier {
+    let amount: CGFloat
     func body(content: Content) -> some View {
         content.scaleEffect(x: 1, y: amount, anchor: .bottom).opacity(amount)
     }
