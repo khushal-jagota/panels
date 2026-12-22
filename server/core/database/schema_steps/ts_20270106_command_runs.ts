@@ -12,6 +12,8 @@ export const command_runs_step: SchemaStepBody = {
     );
     tx.run('CREATE INDEX command_runs_ticket ON command_runs(ticket_id)');
     // The mover reads the unfinished runs on every pass, and finished ones only add up.
-    tx.run('CREATE INDEX command_runs_unfinished ON command_runs(attempt_id) WHERE ended_at_ms IS NULL');
+    tx.run(
+      'CREATE INDEX command_runs_unfinished ON command_runs(attempt_id) WHERE ended_at_ms IS NULL',
+    );
   },
 };
