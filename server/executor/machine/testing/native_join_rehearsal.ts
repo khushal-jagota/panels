@@ -200,8 +200,16 @@ try {
   steps.quiesce = 'passed';
 
   // The machine takes itself off, as after Remove in Settings. Only a real launchd proves the end.
-  await run(['launchctl', 'kickstart', `${domain}/${paths.job}`]);
   const { registry, context } = server;
+  const running_program = () =>
+    context.database.read((sql) =>
+      sql.get<{ id: string }>(
+        'SELECT executor_incarnation AS id FROM machine_presence WHERE machine_id=?',
+        [grant.machine_id],
+      ),
+    )?.id;
+  const ended_program = running_program();
+  await run(['launchctl', 'kickstart', `${domain}/${paths.job}`]);
   const wait_for = async (what: string, ready: () => Promise<boolean> | boolean) => {
     const signal = AbortSignal.timeout(120_000);
     while (!(await ready())) await pause(500, undefined, { signal }).catch(() => assert.fail(what));
@@ -222,7 +230,11 @@ try {
       await assert.rejects(lstat(path), { code: 'ENOENT' }, path);
     assert.equal(await readFile(own_file, 'utf8'), 'the person made this');
   };
-  await wait_for('The machine did not return', () => registry.is_present(grant.machine_id));
+  // The ended program counts as present for a moment, and it cannot answer the check.
+  await wait_for(
+    'The machine did not return',
+    () => running_program() !== ended_program && registry.is_present(grant.machine_id),
+  );
   const programs = await run(['/bin/ps', '-axo', 'args']);
   assert.ok(programs.stdout.includes(paths.app), 'The app does not run while it is removed');
   const removal = await fetch(new URL(`/api/machines/${grant.machine_id}/remove`, server.address), {
@@ -230,6 +242,16 @@ try {
     headers: { 'tailscale-user-login': login },
   });
   assert.equal(removal.status, 202, await removal.clone().text());
+  await wait_for('The check of the machine did not end', async () => {
+    const view = await fetch(
+      new URL(`/api/machines/${grant.machine_id}/removal`, server!.address),
+      { headers: { 'tailscale-user-login': login } },
+    );
+    const { machine } = (await view.json()) as { machine: { check: { state: string } } | null };
+    if (machine === null) return true;
+    assert.equal(machine.check.state, 'checking', JSON.stringify(machine.check));
+    return false;
+  });
   await all_gone();
 
   // The same Mac joins again. Its deletion fails, stops half way, and ends after the cause is gone.
