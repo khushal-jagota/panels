@@ -159,7 +159,7 @@ struct TicketView: View {
                 }
             }
             .buttonStyle(.plain)
-            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .foregroundStyle(PanelsTheme.Web.tertiary)
             .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
             .accessibilityIdentifier("ticket-owner")

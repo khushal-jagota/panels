@@ -68,7 +68,7 @@ struct PageChart: View {
                 chart
             }
             if session.readingsAreStale, !preview, block.kind != "binary" {
-                Text("Previous readings · refresh needed").textSelection(.enabled).font(.caption2).foregroundStyle(PanelsTheme.PageKit.faint)
+                Text("Previous readings · refresh needed").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint)
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("page-chart-\(block.id)")
@@ -98,7 +98,7 @@ struct PageChart: View {
                     InlineProse(quiet).textSelection(.enabled).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint)
                 } else if !["gauge", "time-budget", "allocation"].contains(block.kind) {
                     VStack(alignment: .leading, spacing: 8) {
-                        if block.kind == "progress" { Text("Completed").textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
+                        if block.kind == "progress" { Text("Completed").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint) }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             PageCounter(block: block, value: headline.value, size: PanelsTheme.PageKit.compactReading)
                             if block.kind == "progress", let target = headline.target, target > 0 { Text("of " + PageChartPresentation.format(block, target)).textSelection(.enabled).font(.body).foregroundStyle(PanelsTheme.PageKit.faint) }
@@ -121,7 +121,7 @@ struct PageChart: View {
             if quiet == nil { plot.zIndex(1) }
             if !supporting, quiet == nil, !block["binding"].isNull, ["gauge", "time-budget", "allocation"].contains(block.kind) { comparison }
             rangeSwitch
-            if let caption = block["caption"].string { InlineProse(caption).textSelection(.enabled).font(.caption).foregroundStyle(PanelsTheme.PageKit.faint) }
+            if let caption = block["caption"].string { InlineProse(caption).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.PageKit.faint) }
         }
     }
     @ViewBuilder private var title: some View {
@@ -132,7 +132,7 @@ struct PageChart: View {
         let split = block.kind == "allocation" ? PageChartPresentation.allocationSummary(block, data: data, projection: projection, range: range) : nil
         let text = split ?? (headline.value == nil ? (supporting ? "Current reading unavailable" : data.contains { !$0.values.filter { $0.key != "target" }.isEmpty } ? "No reading for \(headline.label ?? "this range")" : "No readings yet") : !block["expectation"].isNull && headline.target == nil ? "Expected reading unavailable" : PageChartPresentation.comparison(block, headline: headline))
         let label = Text((headline.figureLabel.map { InlineMarkdown.label($0) + (text.isEmpty ? "" : " · ") } ?? "") + text + (block["aggregate"].text == "sum" && headline.label == nil && headline.value != nil && headline.missingCount > 0 ? " · \(headline.missingCount) missing readings" : ""))
-            .font(supporting ? .caption : .footnote).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+            .font(PanelsTheme.TypeScale.small).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var plot: some View {

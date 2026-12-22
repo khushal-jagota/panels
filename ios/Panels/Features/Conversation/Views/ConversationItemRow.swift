@@ -46,7 +46,7 @@ struct ConversationItemRow<Details: View>: View {
         let fill = nested ? PanelsTheme.Item.control : PanelsTheme.Item.well
         VStack(alignment: .leading, spacing: 0) {
             row
-            if let note, !note.isEmpty { Text(note).conversationNote() }
+            if let note, !note.isEmpty { Text(note).font(ConversationTypography.body).conversationNote() }
             if opens && (drawn || open) {
                 details()
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,7 +139,7 @@ struct ConversationItemRow<Details: View>: View {
                 Text($0).modifier(PreviewFont(literal: line.previewLiteral)).foregroundStyle(PanelsTheme.Item.system)
             }
             let ended = line.ended.map {
-                Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .caption)
+                Text($0).panelsScaledFont(size: PanelsTheme.Item.captionSize, relativeTo: .footnote)
                     .monospacedDigit().foregroundStyle(PanelsTheme.Item.system)
             }
             if stacked {
@@ -181,7 +181,7 @@ struct ConversationItemRow<Details: View>: View {
 
     private struct PreviewFont: ViewModifier {
         let literal: Bool
-        @ScaledMetric(relativeTo: .caption) private var monoSize = PanelsTheme.Item.captionSize
+        @ScaledMetric(relativeTo: .footnote) private var monoSize = PanelsTheme.Item.captionSize
         func body(content: Content) -> some View {
             if literal { content.font(.system(size: monoSize, design: .monospaced)) } else { content }
         }
@@ -233,7 +233,7 @@ struct ConversationThreadButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-/// The words inside an open card: 13 points in the card's quiet ink, with the same space
+/// The words inside an open card: 14 points in the card's quiet ink, with the same space
 /// above as below.
 struct ConversationItemWords<Content: View>: View {
     @ViewBuilder var content: () -> Content
@@ -258,7 +258,7 @@ struct PanelsSelectableTextWrapper: View {
 /// A command's or a tool's output inside an open card: mono, capped in height, scrolling in place.
 struct ConversationItemOutput: View {
     let text: String
-    @ScaledMetric(relativeTo: .caption) private var size = PanelsTheme.Item.outputSize
+    @ScaledMetric(relativeTo: .footnote) private var size = PanelsTheme.Item.outputSize
     var body: some View {
         ScrollView(.vertical) {
             PanelsSelectableText(text, font: .monospacedSystemFont(ofSize: size, weight: .regular), color: UIColor(PanelsTheme.Item.quiet))
@@ -272,7 +272,7 @@ struct ConversationItemOutput: View {
 }
 
 /// The thread's one system line: a mark in a 16-point slot, then the words, in system ink
-/// at 13 points (SystemLine.svelte).
+/// at 14 points (SystemLine.svelte).
 struct ConversationStatusLineView<Actions: View>: View {
     let line: ConversationStatusLine
     var turning = true
