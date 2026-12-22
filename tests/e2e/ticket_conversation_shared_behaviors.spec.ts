@@ -112,6 +112,7 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   const conversationId = 'e2e-ticket-listed-answer-draft';
   const ticketId = await createTicketConversation(server, { conversationId, title: 'Keep the follow-up' });
   const context = await newContext();
+  await keepHttpRequests(context);
   const page = await openTicketConversation(server, ticketId, context, '[data-conversation-input]');
   const box = page.locator('[data-conversation-box]');
   const input = box.locator('[data-conversation-input]');
