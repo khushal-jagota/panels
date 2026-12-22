@@ -3,6 +3,7 @@
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import ConversationHistoryPicker from "./ConversationHistoryPicker.svelte";
   import SkeletonRegion from "../SkeletonRegion.svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { contextMenu, pointerAnchor, type MenuPoint } from "../../lib/contextMenu";
   import { floatingPanel } from "../../lib/floatingPanel";
   import type { HistoryOwnerKind } from "../../lib/catalogs/history";
@@ -18,7 +19,7 @@
   import ConversationDockRow from "./ConversationDockRow.svelte";
   import ConversationLensSwitch from "./ConversationLensSwitch.svelte";
   import { stageConversation, wideLayout } from "../../lib/stage/frame.svelte";
-  import { conversationMenuRows } from "../../lib/pageHeader/logic/conversationMenu";
+  import { conversationMenuRows, newConversationConfirm } from "../../lib/pageHeader/logic/conversationMenu";
   import type { ListboxPickerController } from "./ListboxPicker.svelte";
   import SystemLine from "./SystemLine.svelte";
   import HeldPromptStack from "./composer/HeldPromptStack.svelte";
@@ -333,7 +334,7 @@
     if (!(await copyText(path))) return;
     workspaceCopied = true;
     if (workspaceCopiedTimer) clearTimeout(workspaceCopiedTimer);
-    workspaceCopiedTimer = setTimeout(() => (workspaceCopied = false), 1500);
+    workspaceCopiedTimer = setTimeout(() => (workspaceCopied = false), COPIED_MARK_MS);
   }
   // A model list that could not be read because the machine is not connected is that same
   // machine state, which the dock already says. The model picker keeps the sentence and its
@@ -398,8 +399,11 @@
     await tick();
     stageHistoryPicker?.open();
   }
+  /** The server's queue, from any sender and at any stop: a new conversation discards all of it. */
+  let messagesWaitInTheQueue = $derived((sentMessages?.messages ?? outgoingMessages)
+    .some(message => message.conversationId === conversationId && message.fate.kind === "held"));
   let stageOptions = $derived(conversationMenuRows(
-    { readOnly, stoppable: running && !!onStop, hasHistory: !!historyOwner, workspaceFolder: workspaceFolder ?? null },
+    { readOnly, stoppable: running && !!onStop, messagesWaitInTheQueue, hasHistory: !!historyOwner, workspaceFolder: workspaceFolder ?? null },
     { stop: () => onStop?.(), startNew: () => onNewConversation?.(), openHistory: () => void openStageHistory(), copyWorkspace: folder => void copyText(folder) }));
   $effect(() => {
     if (!inStage || conversationState !== "opened") return;
@@ -563,7 +567,7 @@
                   role="menuitem"
                   data-conversation-new-confirm
                   onclick={confirmNewConversation}
-                >Confirm — this ends the current one</button>
+                >{newConversationConfirm(messagesWaitInTheQueue)}</button>
               {:else}
                 <button
                   type="button"

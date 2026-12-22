@@ -91,7 +91,9 @@
     const message = saved.command.message ?? "";
     // Words written since then stay, under the note that did not go.
     if (message && !note.text.includes(message)) note.text = note.text ? `${message}\n\n${note.text}` : message;
-    const pieces = await decisionAttachments(saved);
+    let pieces;
+    // Files that could not be read stay saved. The card says so.
+    try { pieces = await decisionAttachments(saved); } catch (problem) { error = problem; return; }
     if (!mounted || !pieces.length || hasAttachments) return;
     const restoredImages = restoredPendingImages(pieces, 0);
     revisionImages = restoredImages.images;
