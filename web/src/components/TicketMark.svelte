@@ -4,15 +4,22 @@
   import StageMark from "./StageMark.svelte";
   import PairedIcon from "./PairedIcon.svelte";
   import { railMark } from "../lib/railMark";
+  import { waitingDecisions } from "../lib/review/decision";
   import type { WorkItemTicketFacts } from "../lib/workItemPresentation";
 
   let { ticket }: { ticket: WorkItemTicketFacts } = $props();
-  const mark = $derived(railMark(ticket));
+  const mark = $derived.by(() => {
+    const own = railMark(ticket);
+    return own?.kind === "review" && $waitingDecisions.some(decision => decision.ticketId === ticket.id)
+      ? { kind: "waiting" as const, name: "Decision waits for the connection" } : own;
+  });
 </script>
 
 <span class="rail-mark" data-rail-mark={mark?.kind}>
   {#if mark?.kind === "review" || mark?.kind === "agent_review"}
     <span class={`conversation-signal-marks rail-mark-icon ${mark.kind === "review" ? "rail-mark-icon--yours" : "rail-mark-icon--agent"}`} role="img" aria-label={mark.name} data-approval-mark={mark.kind === "review" ? "owner" : "agent"} data-conversation-id={ticket.conversation_id ?? undefined}><DestinationIcon name="review" /></span>
+  {:else if mark?.kind === "waiting"}
+    <span class="rail-mark-icon rail-mark-icon--waiting" role="img" aria-label={mark.name}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.75" /><path d="M12 7.75V12l2.75 1.75" /></svg></span>
   {:else if mark?.kind === "paired"}
     <span class="conversation-signal-marks rail-mark-icon rail-mark-icon--yours" role="img" aria-label={mark.name}><PairedIcon /></span>
   {:else if mark?.kind === "errored"}
@@ -37,6 +44,7 @@
   .rail-mark :global(.stage-mark--current-running) { border-color:var(--border-color); border-top-color:var(--tone-tertiary); border-right-color:var(--tone-tertiary); }
   .rail-mark-icon--yours { color:var(--rail-mark-yours-shown, var(--accent-bright)); }
   .rail-mark-icon--errored { color:var(--accent-error); }
+  .rail-mark-icon--waiting { color:var(--tone-tertiary); }
   .rail-mark-icon--agent { color:var(--rail-tone-label); }
   /* The mark's name, after the pointer rests --rail-mark-name-delay on the mark itself. It shows nothing while a
      Mac's activity is unknown, when the working mark is not drawn. */

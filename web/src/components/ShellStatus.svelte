@@ -195,11 +195,14 @@
       {@const action = press(card)}
       {@const phase = checking && card.statusAction === "reconnect" ? "running" : card.phase ?? "rest"}
       {@const done = phase === "done"}
-      {@const copy = done && card.done ? card.done : card}
+      {@const copy = (done || phase === "sending") && card.done ? card.done : card}
       {@const slim = card.size === "slim"}
       {#snippet pill()}
         {#if phase === "running"}
           <span class="poster-pill"><span class="spin"></span>{card.running}</span>
+        {:else if done && card.done?.action}
+          <span class="poster-pill">{card.done.action}</span>
+        {:else if phase === "sending"}
         {:else if done && !slim}
           <span class="poster-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>
         {:else if !done && action}
@@ -211,14 +214,14 @@
       <div class="status-card" data-size={card.size} data-phase={phase} data-picture={card.picture}
         data-kind={card.kind} data-status-state={card.id} data-navigation-health={card.health}
         data-connection-status={card.health ? undefined : ""} data-connection-state={connectionState}>
-        <button type="button" class="poster" disabled={phase !== "rest" || !action}
+        <button type="button" class="poster" disabled={!action || !(phase === "rest" || (done && card.done?.action))}
           aria-label={copy.title} data-status-action={card.statusAction} onclick={action}>
           {#if card.picture}
             {#key card.picture}
               <span class={slim ? "tile" : "pic"} style:background-image={`url(/assets/poster/${card.picture}.webp)`}></span>
             {/key}
           {/if}
-          {#if !slim}
+          {#if !slim && phase !== "sending" && !card.done?.action}
             <svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
           {/if}
           <span class="swap" data-out={textOut ? "" : undefined}>
@@ -305,7 +308,7 @@
   button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: -3px; }
   .swap { position: relative; width: var(--copy-width); }
   .title { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: 18px; font-weight: 650; line-height: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
-  .line { display: block; margin-top: 5px; font-size: 12.5px; line-height: 17px; opacity: .62;
+  .line { display: block; text-wrap: balance; margin-top: 5px; font-size: 12.5px; line-height: 17px; opacity: .62;
     transition: opacity var(--timing-state-duration) var(--timing-ease); }
   .poster-pill {
     position: relative; margin-top: auto; height: 30px; padding: 0 14px; border-radius: var(--radius-pill);
@@ -324,10 +327,11 @@
   .big { position: absolute; right: 18px; bottom: 16px; width: 92px; height: 92px; stroke-width: 2.6;
     color: var(--place-tile-settled-glyph); opacity: 0; transform: scale(.6) rotate(-12deg);
     transition: transform var(--timing-move-duration) var(--timing-ease), opacity var(--timing-state-duration) var(--timing-ease); }
-  [data-phase="done"] .pic { opacity: 0; }
+  :is([data-phase="done"], [data-phase="sending"]) .pic { opacity: 0; }
   [data-phase="done"] .big { opacity: 1; transform: none; }
-  [data-phase="done"] .poster { background: color-mix(in oklab, var(--place-tile-settled) 70%, var(--poster-base)); }
+  :is([data-phase="done"], [data-phase="sending"]) .poster { background: color-mix(in oklab, var(--place-tile-settled) 70%, var(--poster-base)); }
   [data-kind="problem"] .poster-pill { background: var(--final-square-5); }
+  [data-phase="done"] .poster:enabled .poster-pill { background: rgb(255 255 255 / 16%); }
   [data-size="large"] .poster { height: 196px; --copy-width: 180px; }
   [data-size="large"] .title { -webkit-line-clamp: 4; line-clamp: 4; font-size: 21px; line-height: 1.05; }
   [data-size="large"] .line { font-size: 13px; }

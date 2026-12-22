@@ -449,11 +449,16 @@ export class VideoUploadService {
       if (!retry && row.sender_message_id !== null && row.sender_message_id !== sender_message_id) {
         throw new VideoUploadError('This attachment already belongs to another message.', 409);
       }
+      if (
+        ['failed', 'cancelled'].includes(row.state) ||
+        (row.state === 'ready' && row.expires_at <= this.now())
+      )
+        throw new VideoUploadError(
+          `"${row.filename}" is no longer available. Attach it again.`,
+          409,
+        );
       if (!['ready', 'admitted', 'linked'].includes(row.state))
-        throw new VideoUploadError('The attachment is not ready. Retry its upload.', 409);
-      if (row.state === 'ready' && row.expires_at <= this.now()) {
-        throw new VideoUploadError('The attachment expired. Attach it again.', 409);
-      }
+        throw new VideoUploadError(`"${row.filename}" is not ready. Retry its upload.`, 409);
       if (row.state !== 'linked') {
         tx.run(
           "UPDATE conversation_video_uploads SET state='admitted',sender_message_id=? WHERE upload_id=?",

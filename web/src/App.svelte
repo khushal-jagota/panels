@@ -7,7 +7,9 @@
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { recoverSavedReviewDecisions } from "./lib/review/decision";
+  import { forgetReturnedDecisions, returnedDecisions, startDecisionSending, waitingDecisions } from "./lib/review/decision";
+  import { cameBackLine, sendingLine, waitingLine, wentThroughLine } from "./lib/review/decisionWords";
+  import type { ReturnedDecision, SavedDecision } from "./lib/review/contracts";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
@@ -65,8 +67,26 @@
   const navigation = provideNavigationApplication();
   let displayed = $state.raw<import("./lib/navigation/knowledge").EffectiveNavigationView | null>(null);
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
-  // The server's Review count. The queue's own window holds the same members.
-  let reviewCount = $derived(displayed ? navigation.presentationFor(displayed).globalCounts?.review ?? 0 : 0);
+  const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
+  // The server's Review count, less the cards that left with a decision the server does not have yet.
+  // The queue's own window holds the same members.
+  let reviewCount = $derived.by(() => {
+    const decided = new Set($waitingDecisions.map(decision => decision.ticketId));
+    const left = [...decided].filter(id => {
+      const ticket = presented?.ticketsById.get(id);
+      return ticket?.awaiting_approval && !ticket.conversation_signal?.message_for_owner && ticket.group !== "awaiting_answer";
+    });
+    return Math.max(0, (presented?.globalCounts?.review ?? 0) - left.length);
+  });
+  // A decision that came back leaves with its proposal. Only a current view can say that none waits.
+  $effect(() => {
+    if (!$returnedDecisions.length || !navigation.selectors.effective?.runtimeCurrent) return;
+    const tickets = presented?.ticketsById;
+    void forgetReturnedDecisions(({ ticketId }) => {
+      const ticket = tickets?.get(ticketId);
+      return !!ticket && !ticket.awaiting_approval && !ticket.awaiting_agent_approval;
+    });
+  });
 
   // A server receipt can predate the Mac restart, or a dismissed failure.
   let desktopResult = $state.raw<import("../../desktop/src/updates/contracts").DesktopUpdateResult | null>();
@@ -207,17 +227,56 @@
     macAvailable, success: desktopResult === undefined ? null : updateSession.success, now: updateClock }));
   const sidebar = sidebarQueue();
   onDestroy(sidebar.destroy);
+  let route = $state<ShellDestination>(parseRoute());
+  let reviewTicket = $state<string | null>(null);
+  const ticketOnScreen = $derived(route.name === "review" ? reviewTicket
+    : route.workspace?.selection.kind === "ticket" ? route.workspace.selection.id : null);
   let connectionCard: SidebarCard | null = null;
+  /** The decisions that waited when the connection came back, until the card can say what became of them. */
+  let returning: SavedDecision[] = [];
+  /** The ones that came back, while the card offers to open the first. */
+  let cameBack: ReturnedDecision[] = [];
+  /** Review shows this Ticket's card. `at` makes each press a new request. */
+  let reviewRequest = $state.raw<{ ticketId: string; at: number } | null>(null);
+  function openReturned(): void {
+    const ticketId = cameBack[0]?.ticketId;
+    if (!ticketId) return;
+    reviewRequest = { ticketId, at: Date.now() };
+    window.location.hash = "#/review";
+  }
+  /** What the card says of the decisions once the connection is back. */
+  function backAgain(card: SidebarCard, waiting: SavedDecision[], returned: ReturnedDecision[], open: string | null): SidebarCard | null {
+    const title = "Back again";
+    if (cameBack.length) {
+      const decided = !returned.some(entry => cameBack.some(back => back.operationId === entry.operationId));
+      return decided || open === cameBack[0].ticketId ? null : card;
+    }
+    if (!returning.length) return { ...card, id: "back", phase: "done", statusAction: undefined };
+    const left = waiting.filter(entry => returning.some(sent => sent.operationId === entry.operationId));
+    // An update or a sign-in comes first, and has its own card.
+    if (left.some(entry => entry.held)) return null;
+    const base = { ...card, id: "back", statusAction: undefined };
+    if (left.length) return { ...base, phase: "sending", done: { title, line: sendingLine(returning) } };
+    const sent = returning;
+    returning = [];
+    cameBack = returned.filter(entry => sent.some(({ operationId }) => operationId === entry.operationId));
+    return cameBack.length
+      ? { ...base, phase: "done", press: openReturned, done: { title, line: cameBackLine(sent, cameBack.length), action: "Open it" } }
+      : { ...base, phase: "done", done: { title, line: wentThroughLine(sent) } };
+  }
   $effect(() => {
     const cards: SidebarCard[] = [];
     const state = update.state;
     const health = navigation.state.health?.state ?? ($savedSessionOnScreen ? "saved_session" : null);
     if (state === "unreachable" || state === "offline") {
       connectionCard = updateCard(state, updates.data);
+      if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
+      returning = $waitingDecisions;
+      cameBack = [];
     } else if (shellBlocked || (state && state !== "check_unavailable")) {
       connectionCard = null;
-    } else if (connectionCard && connectionCard.phase !== "done" && $shownConnection === "connected") {
-      connectionCard = { ...connectionCard, id: "back", phase: "done", statusAction: undefined };
+    } else if (connectionCard && (connectionCard.phase !== "done" || cameBack.length) && $shownConnection === "connected") {
+      connectionCard = backAgain(connectionCard, $waitingDecisions, $returnedDecisions, ticketOnScreen);
     }
     if (connectionCard) cards.push(connectionCard);
     if (state && state !== "offline" && state !== "unreachable") cards.push(updateCard(state, updates.data, desktopVersion, $updateStarting !== null));
@@ -225,7 +284,6 @@
       title: health === "saved_session" ? "Showing the last session" : `Navigation ${health}` });
     sidebar.show(shellBlocked ? [] : [...cards, ...Object.values($sidebarRequests)]);
   });
-  let route = $state<ShellDestination>(parseRoute());
   let reviewSelection = $state(0);
   const routeModule = $derived.by(() => {
     switch (route.name) {
@@ -327,7 +385,7 @@
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
     }
-    void recoverSavedReviewDecisions();
+    const stopDecisions = startDecisionSending();
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;
@@ -363,6 +421,7 @@
     return () => {
       window.clearInterval(macOfferTimer);
       stopHandoff();
+      stopDecisions();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("hashchange", onHash);
       stopChangeStream();
@@ -429,7 +488,7 @@
     <div class="destination-pane" class:destination-pane--document={!["review", "preview"].includes(route.name)} class:screen-enter={true}>
       {#snippet selectedRoute()}
         {#if route.name === "review"}
-          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} />{:catch error}<ErrorLine {error} />{/await}
+          {#await import("./routes/ReviewRoute.svelte") then view}<view.default selection={reviewSelection} request={reviewRequest} onTicket={(id) => reviewTicket = id} />{:catch error}<ErrorLine {error} />{/await}
         {:else if route.name === "settings"}
           <!-- A phone's first Settings screen is the section list; the wide layout opens it in the sidebar. -->
           {#if compact && route.params.chosen !== "true"}<SettingsSectionList section={null} page />

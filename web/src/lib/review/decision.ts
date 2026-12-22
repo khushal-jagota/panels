@@ -28,7 +28,11 @@ export const DECISION_ANSWER_MS = 400;
 
 const waiting = writable<SavedDecision[]>([]);
 const returned = writable<ReturnedDecision[]>([]);
-/** The decisions that the server has not settled. */
+/** Pressed just now. The card still waits for the answer, so no screen says that it waits. */
+const answering = new Set<string>();
+/** Settled, until the screens show what the server made of it. */
+const settling = new Map<string, SavedDecision>();
+/** The decisions that wait for the server. Each one leaves the list once the screens caught up. */
 export const waitingDecisions: Readable<SavedDecision[]> = { subscribe: waiting.subscribe };
 /** The decisions that did not count, with the reason. */
 export const returnedDecisions: Readable<ReturnedDecision[]> = { subscribe: returned.subscribe };
@@ -87,7 +91,8 @@ function readAll<T extends SavedDecision>(prefix: string): T[] {
   return found;
 }
 function publish(): void {
-  waiting.set(readAll(waitingPrefix));
+  const saved = readAll<SavedDecision>(waitingPrefix).filter(entry => !answering.has(identityOf(entry)));
+  waiting.set([...settling.values(), ...saved]);
   returned.set(readAll(returnedPrefix));
 }
 function canonical(value: unknown): string {
@@ -114,7 +119,7 @@ export async function forgetReturnedDecisions(gone: (decision: ReturnedDecision)
   publish();
   await Promise.all(leaving.map(entry => forgetAttachments(identityOf(entry), entry)));
 }
-function identityOf(saved: SavedDecision): string { return decisionIdentity(saved.ticketId, saved.command.proposal_id); }
+export function identityOf(saved: SavedDecision): string { return decisionIdentity(saved.ticketId, saved.command.proposal_id); }
 export function validateDecisionResponse(value: unknown, saved: SavedDecision, allowMissing: boolean): DecisionReceipt | null {
   const invalid = () => new Error("The decision result is unconfirmed.");
   if (!isObject(value) || value.receipt_contract !== 1) throw invalid();
@@ -157,8 +162,9 @@ export function startDecisionSending(): () => void {
   };
   const fromOtherTab = (event: StorageEvent) => {
     if (event.key !== null && !event.key.startsWith(waitingPrefix) && !event.key.startsWith(returnedPrefix)) return;
-    publish();
-    // The other tab can close in the middle of its send. This one then takes the lock and goes on.
+    // The other tab's own card waits this long for the answer, so an ordinary press shows nothing here.
+    setTimeout(publish, DECISION_ANSWER_MS);
+    // It can also close in the middle of its send. This one then takes the lock and goes on.
     sendWaiting();
   };
   publish();
@@ -220,10 +226,11 @@ async function sendLocked(identity: string, since: number, signal: AbortSignal):
     return "waiting";
   }
   window.localStorage.removeItem(storageKey(identity));
+  // The decision is settled when the server answers. The screens catch up after it.
+  if (!answering.has(identity)) settling.set(identity, saved);
   publish();
+  void refreshScreen().catch(() => {}).finally(() => { if (settling.delete(identity)) publish(); });
   await forgetAttachments(identity, saved);
-  // The decision is settled when the server answers. The screen catches up after it.
-  void refreshScreen();
   return "went_through";
 }
 function sendAfter(identity: string, delay: number): void {
@@ -272,28 +279,34 @@ export async function submitReviewDecision(ticketId: string, field: string, deci
   const command = JSON.parse(JSON.stringify({ decision: decision.action, field, ...body })) as SavedDecision["command"];
   const attachmentCount = attachments.length || undefined;
   const identity = decisionIdentity(ticketId, command.proposal_id);
-  await locked(identity, async () => {
-    const previous = recall(identity);
-    if (previous) {
-      if (canonical(previous.command) === canonical(command) && previous.attachmentCount === attachmentCount) return;
-      throw new Error("A decision on this proposal already waits to go.");
-    }
-    if (attachmentCount && !await saveReviewDraft(attachmentKey(identity), attachments)) {
-      throw new Error("The pictures and files could not be saved in this browser. The note is kept.");
-    }
-    save(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
-      ...(attachmentCount ? { attachmentCount } : {}), lastTryAt: null, serverErrors: 0 });
-    // The new decision replaces an earlier one that came back. Its own files have the same key.
-    for (const entry of readAll<ReturnedDecision>(returnedPrefix)) {
-      if (entry.ticketId !== ticketId || entry.command.field !== field) continue;
-      window.localStorage.removeItem(returnedPrefix + identityOf(entry));
-      if (identityOf(entry) !== identity || !attachmentCount) void forgetAttachments(identityOf(entry), entry);
-    }
-    publish();
-  });
-  if (!connection) return "waiting";
-  return Promise.race([send(identity),
-    new Promise<DecisionOutcome>(resolve => setTimeout(() => resolve("waiting"), DECISION_ANSWER_MS))]);
+  if (connection) answering.add(identity);
+  try {
+    await locked(identity, async () => {
+      const previous = recall(identity);
+      if (previous) {
+        if (canonical(previous.command) === canonical(command) && previous.attachmentCount === attachmentCount) return;
+        throw new Error("A decision on this proposal already waits to go.");
+      }
+      if (attachmentCount && !await saveReviewDraft(attachmentKey(identity), attachments)) {
+        throw new Error("The pictures and files could not be saved in this browser. The note is kept.");
+      }
+      save(identity, { version: 1, ticketId, operationId: crypto.randomUUID(), command,
+        ...(attachmentCount ? { attachmentCount } : {}), lastTryAt: null, serverErrors: 0 });
+      // The new decision replaces an earlier one that came back. Its own files have the same key.
+      for (const entry of readAll<ReturnedDecision>(returnedPrefix)) {
+        if (entry.ticketId !== ticketId || entry.command.field !== field) continue;
+        window.localStorage.removeItem(returnedPrefix + identityOf(entry));
+        if (identityOf(entry) !== identity || !attachmentCount) void forgetAttachments(identityOf(entry), entry);
+      }
+      publish();
+    });
+    if (!connection) return "waiting";
+    return await Promise.race([send(identity),
+      new Promise<DecisionOutcome>(resolve => setTimeout(() => resolve("waiting"), DECISION_ANSWER_MS))]);
+  } finally {
+    // The card moves on first, then the screens hear that the decision waits.
+    if (answering.delete(identity)) setTimeout(publish);
+  }
 }
 
 /** Take back a decision that no send started for. Null when it is too late: the decision goes. */

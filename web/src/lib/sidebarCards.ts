@@ -11,8 +11,10 @@ export type SidebarCard = {
   action?: string;
   press?: () => void;
   running?: string;
-  done?: { title: string; line?: string };
-  phase?: "rest" | "running" | "done";
+  /** With an action, the card still leads somewhere after it is done. */
+  done?: { title: string; line?: string; action?: string };
+  /** `sending`: the connection is back and saved work is on its way. */
+  phase?: "rest" | "running" | "sending" | "done";
   otherDevice?: boolean;
   statusAction?: "install" | "refresh" | "retry" | "reconnect" | "retry_machines";
   health?: string;

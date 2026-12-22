@@ -5,6 +5,8 @@
    *  sent it, and the card still shows it after the artifact closed. */
   const decisionsInFlight = new SvelteSet<string>();
   const decisionFailures = new SvelteMap<string, unknown>();
+  /** The returned decisions whose note is back in its box, so a note that the owner then clears stays clear. */
+  const putBack = new Set<string>();
   function deciding(key: string): () => void {
     decisionsInFlight.add(key);
     return () => { decisionsInFlight.delete(key); };
@@ -26,10 +28,11 @@
   import { pendingFilesAsPieces, restoredPendingFiles, type PendingConversationFile } from "../lib/conversation/pendingFiles";
   import { pendingImagesAsPieces, releasePendingImages, restoredPendingImages, type PendingConversationImage } from "../lib/conversation/pendingImages";
   import { advanceTargetFor, finalApprovalFor, fieldLabelFor, preferredScopeCeilingFor, type Lifecycle } from "../lib/lifecycle";
-  import { decisionIdentity, decisionRefusals, DecisionRefusedError, recallDecisionAttachments, recallReviewDecision, recoverReviewDecision, submitReviewDecision } from "../lib/review/decision";
-  import { NOT_DONE_UNREACHABLE, reachPanels } from "../lib/connectionSign";
+  import { decisionIdentity, identityOf, recallDecisionAttachments, returnedDecisions, submitReviewDecision, undoReviewDecision, waitingDecisions, type ReviewDecision } from "../lib/review/decision";
+  import { MADE, NOT_MADE, returnedReason } from "../lib/review/decisionWords";
+  import { connectionStatus } from "../lib/liveSocket";
+  import type { SentMessagePiece } from "../lib/conversation/wire";
   import { buildProposalApproveDecision, buildProposalSendBackDecision, proposalNote } from "../lib/review/proposalState";
-  import type { SavedDecision } from "../lib/review/contracts";
   import type { PendingTicketProposal, Principal, TicketDetail } from "../lib/types";
   import { shortcutAttributes } from "../lib/keyboard/shortcuts";
 
@@ -39,10 +42,11 @@
     revisionUploads?: PendingAttachment[];
     proposal: PendingTicketProposal; lifecycle: Lifecycle; stage: string; ceiling: string; holder: Principal;
     manager: { id: string; title: string } | null;
-    onAccept: () => Promise<unknown>;
+    /** `waits` says that the decision is saved here and the server does not have it yet. */
+    onAccept: (waits: boolean) => Promise<unknown>;
     /** Moves the review. Only the card that shows its own header needs it. */
     onScope?: (body: Record<string,unknown>) => Promise<unknown>;
-    onReturn: () => Promise<unknown>;
+    onReturn: (waits: boolean) => Promise<unknown>;
     canReturn?: boolean;
     disabled?: boolean;
     /** The Review screen's voice-enabled note field beside the decision controls.
@@ -74,22 +78,16 @@
     releasePendingImages(revisionImages);
     revisionImages = []; revisionFiles = []; revisionUploads = []; clearAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`);
   }
-  // An unconfirmed decision made with attachments brings them back with its note, so a retry matches it.
-  $effect(() => {
-    const key = decisionKey;
-    untrack(() => {
-      let saved;
-      try { saved = recallReviewDecision(key); } catch { return; }
-      if (!saved?.attachmentCount || hasAttachments) return;
-      void recallDecisionAttachments(key).then((pieces) => {
-        if (!mounted || decisionKey !== key || hasAttachments) return;
-        const restoredImages = restoredPendingImages(pieces, 0);
-        revisionImages = restoredImages.images;
-        revisionFiles = restoredPendingFiles(pieces, restoredImages.nextId).files;
-        revisionUploads = openAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`, restoredPendingUploads(pieces, { kind: "ticket", id: ticketId, expected_conversation_id: conversationId }));
-      });
-    });
-  });
+  /** The note and files of a decision that did not go, back in their box. */
+  function restore(message: string, pieces: SentMessagePiece[]): void {
+    // Words written since then stay, under the note that did not go.
+    if (message && !note.text.includes(message)) note.text = note.text ? `${message}\n\n${note.text}` : message;
+    if (!pieces.length || hasAttachments) return;
+    const restoredImages = restoredPendingImages(pieces, 0);
+    revisionImages = restoredImages.images;
+    revisionFiles = restoredPendingFiles(pieces, restoredImages.nextId).files;
+    revisionUploads = openAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`, restoredPendingUploads(pieces, { kind: "ticket", id: ticketId, expected_conversation_id: conversationId }));
+  }
   let decisionRow = $state<HTMLElement | null>(null);
   // Enter in the note cannot know which decision is meant, so it shows the choices: the focus
   // ring breathes once around each decision button that can be used, then leaves.
@@ -100,45 +98,34 @@
     decisionRow.classList.add("flash");
   }
   let note = $derived(proposalNote(ticketId, proposal));
-  let pendingDecision = $state<SavedDecision | null>(null);
+  /** The decision on this proposal that waits for the server, and an earlier one that did not count. */
+  const waitingDecision = $derived($waitingDecisions.find(entry => identityOf(entry) === decisionKey));
+  const returnedDecision = $derived(waitingDecision ? undefined
+    : $returnedDecisions.find(entry => entry.ticketId === ticketId && entry.command.field === proposal.field));
+  // Review moves on to its next card. The Ticket page stays, and says what waits.
+  const made = $derived(revisionEditor ? undefined : waitingDecision);
+  const offline = $derived($connectionStatus === "unreachable" || $connectionStatus === "offline");
+  const canUndo = $derived(offline && made?.lastTryAt === null);
   $effect(() => {
-    const key = decisionKey;
-    busy; terminalRefusal;
-    untrack(() => {
-      try {
-        pendingDecision = recallReviewDecision(key);
-        if (pendingDecision && !note.text) note.text = pendingDecision.command.message ?? "";
-      } catch (problem) { error = problem; }
+    const back = returnedDecision;
+    if (!back || putBack.has(back.operationId)) return;
+    putBack.add(back.operationId);
+    untrack(() => restore(back.command.message ?? "", []));
+  });
+  // The files come back to each card that opens, because only the card holds them.
+  $effect(() => {
+    const back = returnedDecision;
+    if (!back?.attachmentCount) return;
+    void recallDecisionAttachments(identityOf(back)).then((pieces) => {
+      if (mounted && returnedDecision?.operationId === back.operationId) restore(note.text, pieces);
     });
   });
-  /** Wait for Panels before a decision. A decision made while Panels cannot be reached is not kept
-   *  for later: the card says so. A press that waited goes only if this card still shows the
-   *  proposal it was made on; otherwise it is dropped without a word. */
-  async function reachPanelsFor(key: string): Promise<boolean> {
-    await reachPanels(NOT_DONE_UNREACHABLE);
-    return mounted && decisionKey === key;
-  }
-  async function checkDecision(): Promise<void> {
-    const saved = pendingDecision;
-    if (!saved || busy || disabled) return;
-    const key = decisionKey;
-    const submittedNote = note;
-    const done = deciding(key);
-    error = null; decisionFailures.delete(key);
-    try {
-      if (!await reachPanelsFor(key)) return;
-      if (!await recoverReviewDecision(saved)) return;
-      submittedNote.clearSubmitted(saved.command.message ?? "");
-      if (saved.command.decision === "approve") await onAccept(); else await onReturn();
-      if (!mounted || decisionKey !== key) return;
-      clearAttachments(); resolved = true;
-    } catch (problem) { if (!(problem instanceof DecisionRefusedError)) decisionFailures.set(key, problem); }
-    finally { done(); }
+  async function undo(): Promise<void> {
+    const undone = await undoReviewDecision(decisionKey).catch((problem) => { error = problem; return null; });
+    if (undone && mounted) restore(undone.saved.command.message ?? "", undone.attachments);
   }
   let resolved = $state(false);
   let error = $state<unknown>(null);
-  // A refusal names the Ticket and field, so it survives replacement of the reviewed proposal.
-  let terminalRefusal = $derived($decisionRefusals.filter(entry => entry.saved.ticketId === ticketId && entry.saved.command.field === proposal.field).slice(-1)[0]?.error);
   let newStage = $derived(advanceTargetFor(lifecycle, stage, ""));
   const plan = $derived(briefDetail?.stage_reviewers);
   const nextCeiling = $derived(plan ? lifecycle.stageOrder.slice(lifecycle.stageOrder.indexOf(stage)+1).find(id=>plan[id]) ?? "done" : preferredScopeCeilingFor(lifecycle,newStage));
@@ -148,61 +135,46 @@
   let approvesDirectly = $derived(finalApproval || nextCeiling === "done");
   let decisionKey = $derived(decisionIdentity(ticketId, proposal.proposal_id));
   let busy = $derived(decisionsInFlight.has(decisionKey));
-  let visibleError = $derived(error ?? terminalRefusal ?? decisionFailures.get(decisionKey));
-  async function sendApproval(change: { ceiling?: string; holder: Principal | null }): Promise<void> {
-    if (!change.holder || disabled || busy || resolved || pendingDecision || holdDecisions || attachmentReadBusy) return;
-    // Capture the exact proposal displayed for this gesture before awaiting any write.
-    const proposalId = proposal.proposal_id;
+  const locked = $derived(disabled || busy || resolved || !!waitingDecision);
+  let visibleError = $derived(error ?? decisionFailures.get(decisionKey));
+  async function decide(decision: ReviewDecision, submitted: string, moveOn: (waits: boolean) => Promise<unknown>): Promise<void> {
     const key = decisionKey;
-    const text = note.text;
-    const attachments = attachmentPieces;
     const submittedNote = note;
     const done = deciding(key);
     error = null; decisionFailures.delete(key);
     try {
-      if (!await reachPanelsFor(key)) return;
-      await submitReviewDecision(ticketId, proposal.field, buildProposalApproveDecision({
-        proposal: { proposal_id: proposalId },
-        message: text,
-        attachments,
-        finalApproval,
-        expectedReviewers: originalPlan,
-        nextCeiling: change.ceiling,
-        nextHolder: change.holder
-      }));
-      submittedNote.clearSubmitted(text);
-      // Run onAccept before checking mounted/decisionKey: the refresh that
-      // submitReviewDecision starts can clear pending_proposal and unmount this bar first.
-      await onAccept();
+      const outcome = await submitReviewDecision(ticketId, proposal.field, decision);
+      if (outcome === "came_back") return;
+      submittedNote.clearSubmitted(submitted);
+      // Run this before checking mounted/decisionKey: the refresh that the decision
+      // starts can clear pending_proposal and unmount this bar first.
+      await moveOn(outcome === "waiting");
       if (!mounted || decisionKey !== key) return;
       clearAttachments();
-      resolved = true;
-    } catch (err) { if (!(err instanceof DecisionRefusedError)) decisionFailures.set(key, err); }
+      resolved = outcome === "went_through";
+    } catch (problem) { decisionFailures.set(key, problem); }
     finally { done(); }
   }
+  async function sendApproval(change: { ceiling?: string; holder: Principal | null }): Promise<void> {
+    if (!change.holder || locked || holdDecisions || attachmentReadBusy) return;
+    const text = note.text;
+    await decide(buildProposalApproveDecision({
+      proposal: { proposal_id: proposal.proposal_id },
+      message: text,
+      attachments: attachmentPieces,
+      finalApproval,
+      expectedReviewers: originalPlan,
+      nextCeiling: change.ceiling,
+      nextHolder: change.holder
+    }), text, onAccept);
+  }
   async function sendBack(message: string): Promise<void> {
-    if (proposal.field === "brief" || disabled || !canReturn || busy || resolved || pendingDecision || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
-    const attachments = attachmentPieces;
-    const key = decisionKey;
-    const submittedNote = note;
-    const done = deciding(key);
-    error = null; decisionFailures.delete(key);
-    const proposalId = proposal.proposal_id;
-    try {
-      if (!await reachPanelsFor(key)) return;
-      await submitReviewDecision(ticketId, proposal.field, buildProposalSendBackDecision({
-        proposal: { proposal_id: proposalId },
-        message,
-        attachments
-      }));
-      submittedNote.clearSubmitted(message);
-      await onReturn();
-      if (!mounted || decisionKey !== key) return;
-      clearAttachments();
-      resolved = true;
-    }
-    catch (err) { if (!(err instanceof DecisionRefusedError)) decisionFailures.set(key, err); }
-    finally { done(); }
+    if (proposal.field === "brief" || locked || !canReturn || holdDecisions || attachmentReadBusy || (!message.trim() && !hasAttachments)) return;
+    await decide(buildProposalSendBackDecision({
+      proposal: { proposal_id: proposal.proposal_id },
+      message,
+      attachments: attachmentPieces
+    }), message, onReturn);
   }
   let revisionSlot = $state<HTMLElement | null>(null);
   // Send back needs a note. Asked for with none, the note takes the caret and says so, until
@@ -233,13 +205,17 @@
   }
 
   // Keep the approval panel outside the clipped fold.
-  export const stepHeader = { picker, get inert() { return disabled || busy || resolved; } };
+  export const stepHeader = { picker, get inert() { return locked; } };
 </script>
 
 {#snippet picker()}
   <CeilingPicker externalTrigger newStage={stage} {lifecycle} {ceiling} {holder} {manager} below={!composerOnly} pendingStage={stage}
     reviewers={plan} approvalCeiling={nextCeiling} bind:controller={scopePicker}
     holderLabel={(value) => value ? reviewerLabel(value) : "User"} onComplete={(change) => void sendApproval(change)} />
+{/snippet}
+
+{#snippet mark(decision: "approve" | "send_back")}
+  {#if decision === "approve"}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>{:else}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 9.5 2.5 6 6 2.5" /><path d="M2.5 6h7a3.5 3.5 0 0 1 0 7H8" /></svg>{/if}
 {/snippet}
 
 {#snippet notices()}
@@ -254,7 +230,8 @@
   </div>
   {/if}
   {#if !composerOnly && proposal.field === "brief" && briefDetail?.employee_configuration_editable}<div class="context"><BriefConfiguration detail={briefDetail} /></div>{/if}
-  <div class="revision" bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
+  {#if made?.command.message?.trim()}<p class="decision-kept">{made.command.message}</p>{/if}
+  <div class="revision" hidden={!!made} bind:this={revisionSlot} data-asking-for-note={askingForNote || undefined}>
     {#if revisionEditor}{@render revisionEditor(flashDecisions, askingForNote, note)}{:else}
       <DraftComposer draftKey={`proposal:${ticketId}:${proposal.proposal_id}`} uploadDestination={{ kind: "ticket", id: ticketId, expected_conversation_id: conversationId }} bind:uploads={revisionUploads} bind:value={note.text} bind:images={revisionImages} bind:files={revisionFiles} bind:intakeBusy={attachmentReadBusy}
         placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
@@ -264,23 +241,33 @@
   <!-- Every button row sits at the right, the most important action furthest right, as in a
        macOS dialog: the actions about the queue (Skip, Open ticket), 16px, then the decision
        group, Send back and Approve last. -->
-  <div class="actions">
+  <div class="actions" data-made={made ? "" : undefined}>
     {#if utilityActions}<div class="utilities">{@render utilityActions()}</div>{/if}
     <div class="decision" bind:this={decisionRow} onanimationend={() => decisionRow?.classList.remove("flash")}>
-      {#if pendingDecision}<Button variant="secondary" data-check-decision disabled={disabled || busy || resolved} onclick={() => void checkDecision()}>Check decision</Button>{/if}
+      {#if made}
+        <span class="decision-made" role="status">{@render mark(made.command.decision)}<b>{MADE[made.command.decision]}</b><span>{offline ? "Goes when you're back online." : made.held ? "Waits to be sent." : "Sending…"}</span></span>
+        {#if canUndo}<Button variant="secondary" data-undo-decision onclick={() => void undo()}>Undo</Button>{/if}
+      {:else}
       {#if proposal.field !== "brief"}
-        <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={disabled || !canReturn || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy}
-          onclick={() => void sendItBack()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 9.5 2.5 6 6 2.5" /><path d="M2.5 6h7a3.5 3.5 0 0 1 0 7H8" /></svg>Send back</Button>
+        <Button variant="secondary" data-send-back {...shortcutAttributes("sendBack")} disabled={locked || !canReturn || holdDecisions || attachmentReadBusy}
+          onclick={() => void sendItBack()}>{@render mark("send_back")}Send back</Button>
       {/if}
       <!-- Approve wears Send back's fill (owner): its place, furthest right, marks it. -->
       <Button variant="secondary" data-accept {...shortcutAttributes("approve")} aria-haspopup={approvesDirectly ? undefined : "listbox"} aria-expanded={approvesDirectly ? undefined : scopePicker?.expanded ?? false} aria-controls={approvesDirectly ? undefined : scopePicker?.controls}
-        onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={disabled || busy || resolved || Boolean(pendingDecision) || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
-        onclick={(event) => approve(event.currentTarget as HTMLElement)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>Approve</Button>
+        onkeydown={(event: KeyboardEvent) => { if (!approvesDirectly && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); openApproval(event.currentTarget as HTMLElement); } }} disabled={locked || holdDecisions || attachmentReadBusy || (!finalApproval && !nextCeiling)}
+        onclick={(event) => approve(event.currentTarget as HTMLElement)}>{@render mark("approve")}Approve</Button>
+      {/if}
     </div>
   </div>
+  {#if returnedDecision}
+    <p class="decision-line" role="status" data-decision-returned>
+      {#if holder.kind === "owner"}<b>{NOT_MADE[returnedDecision.command.decision]}.</b> {returnedReason(returnedDecision, proposal.proposal_id)}
+      {:else}{returnedDecision.command.decision === "approve" ? "Approval" : "Send back"} did not apply: {returnedDecision.reason.message}{/if}
+    </p>
+  {/if}
 {/snippet}
 
-<section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
+<section inert={locked && !made} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
   {#if !composerOnly && !step}
   <div class="proposal-line">
     <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
@@ -325,6 +312,15 @@
   /* The decision marks, a return arrow and a tick, are drawn in the label's colour at the app's icon stroke. */
   .decision :global(.button:is([data-accept], [data-send-back]) svg) { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   .decision :global(.button:is([data-accept], [data-send-back]):hover:not(:disabled)) { background:var(--control-decision-fill-hover); color:var(--control-lit-ink); }
+  .decision-line { grid-column:1 / -1; margin:var(--space-3) 0 0; text-align:right; font-size:var(--type-small); line-height:18px; color:var(--tone-secondary); }
+  .decision-line b, .decision-made b { font-weight:500; color:var(--tone-primary); }
+  /* The Ticket page while a decision waits: the note as a quote, then what was decided, and Undo at the end. */
+  .decision-made { display:inline-flex; align-items:center; gap:var(--space-2); min-height:var(--cv-composer-rest-height); font-size:var(--type-small); color:var(--tone-secondary); }
+  .decision-made svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .actions[data-made] .decision { width:100%; }
+  .actions[data-made] .decision :global(.button) { margin-left:auto; }
+  .decision-kept { max-height:192px; margin:var(--space-4) 0 0; padding-left:var(--space-3); overflow:auto; border-left:var(--border-strong) solid rgb(var(--lift-rgb) / 14%); color:var(--tone-secondary); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .step-content > .decision-kept { margin-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
   .context { margin-top:var(--space-4); }
   .utilities { display:flex; align-items:center; gap:var(--space-2); margin-right:calc(var(--space-4) - var(--space-2)); }
   .decision { display:flex; align-items:center; gap:var(--space-2); }
@@ -343,6 +339,9 @@
   :is(.worker-proposal, .step-content):has(> .revision) > * { grid-column:1 / -1; }
   :is(.worker-proposal, .step-content):has(> .revision) > .revision { grid-column:1; }
   :is(.worker-proposal, .step-content):has(> .revision) > .actions { grid-column:2; margin-top:0; }
+  :is(.worker-proposal, .step-content):has(> .revision) > .actions[data-made] { grid-column:1 / -1; margin-top:var(--space-3); }
+  .step-content:has(> .revision) > .actions[data-made] { padding-left:calc(var(--list-inset) - var(--page-card-pad) - var(--border-hairline)); }
+  .revision[hidden] { display:none; }
   /* Beside the note the decisions take the composer's own rest height and corner (one source in
      tokens.css), so their edges and shapes line up whatever the composer's size. */
   :is(.worker-proposal, .step-content):has(> .revision) > .actions .decision :global(.button) { height:var(--cv-composer-rest-height); border-radius:var(--cv-surface-radius); }

@@ -111,6 +111,7 @@ it("counts once with no second press when the drop comes before the press, befor
     const outcome = app.submitReviewDecision("ticket", "plan", approve());
     await settle(app.DECISION_ANSWER_MS);
     expect(await outcome, drop).toBe("waiting");
+    await settle(1);
     expect(app.waiting(), drop).toHaveLength(1);
     app.connect(false);
     await settle(60_000);

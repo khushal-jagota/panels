@@ -68,8 +68,9 @@
     /** Given, the card carries its own Skip control. */
     onSkip?: () => void;
     /** The decision has left the queue: approved, sent back, or found already
-     *  gone. Fires at most once per proposal. */
-    onResolved?: () => void;
+     *  gone. Fires at most once per proposal. `waits`: the decision is saved here
+     *  and the server does not have it yet. */
+    onResolved?: (waits: boolean) => void;
     /** Rendered under the card, only once the ask itself is on screen. */
     footer?: Snippet;
     /** The queue's own Skip / Open ticket, placed in the decision card's action row. */
@@ -174,10 +175,10 @@
   }
 
   /** One announcement per proposal, whichever way it left the queue. */
-  async function announceResolved(): Promise<void> {
+  async function announceResolved(waits = false): Promise<void> {
     if (resolvedAnnounced) return;
     resolvedAnnounced = true;
-    onResolved?.();
+    onResolved?.(waits);
   }
 
   $effect(() => {
