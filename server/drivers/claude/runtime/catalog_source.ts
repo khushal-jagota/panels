@@ -41,7 +41,7 @@ export function create_claude_catalog_source(
     }
   };
   return {
-    async source(executable) {
+    async source(executable, signal) {
       if (closed) throw new ClaudeModelCatalogUnavailable('Claude model discovery is shut down.');
       if (backend_io_is_test())
         throw new ClaudeModelCatalogUnavailable(
@@ -50,7 +50,8 @@ export function create_claude_catalog_source(
       try {
         return await owned(
           probe_claude_model_catalog(executable, children, {
-            signal: children.signal,
+            // The probe adds the children's own signal.
+            signal: signal ?? children.signal,
             environment,
             stop_options: () => stop_options,
           }),

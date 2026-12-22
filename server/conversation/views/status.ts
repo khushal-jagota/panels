@@ -19,6 +19,8 @@ import { Selection } from './data/selection.ts';
 import { shown_in, turn_drawn_in, type RowRecord, type Segment } from './logic/layout.ts';
 import { excerpt, owner_message_preview, event_has_rest_text } from './logic/rest.ts';
 import { conversation_activity } from '../activity.ts';
+import type { ConversationAttention, OpenQuestion } from '../contracts.ts';
+import { shown_of_each_kind } from '../publication/questions.ts';
 import { _body, _body_reference, _payload, encode_wire, read_turn } from './data/storage.ts';
 /** The status reader consumes runtime output through this narrow synchronous seam. */
 export interface ViewStatusLiveOutput {
@@ -87,20 +89,6 @@ function rest_event(sql: ReadSql, conversation_id: string, row: RowRecord): View
   }
   return null;
 }
-function request_identity(
-  segment: Segment | undefined,
-  kind: 'permission' | 'user_input',
-  allowed: readonly string[],
-): ViewRequestIdentity | null {
-  if (!segment || !allowed.length || segment.turn?.ending_sequence) return null;
-  let result: ViewRequestIdentity | null = null;
-  for (const row of segment.rows.values()) {
-    const id = row.effect.lookup_id;
-    if (row.effect.lookup_kind === kind && id && allowed.includes(id) && !row.settlement_sequence)
-      result = { kind, request_id: id, row_key: `e${row.sequence}`, source_sequence: row.sequence };
-  }
-  return result;
-}
 // Follow the task ID back to its own turn. A later prompt can arrive before it ends.
 // A finish can settle the start row without a separate display row. Read the recorded
 // event only in the range after the last turn ended.
@@ -154,12 +142,12 @@ export function read_status(
   live: ViewStatusLiveOutput,
   options: {
     running: boolean | null;
-    permission_ids?: readonly string[];
-    input_ids?: readonly string[];
+    /** What the conversation published. Absent means that nothing waits and nothing failed. */
+    attention?: ConversationAttention;
   },
   view = new Selection(sql, conversation_id),
 ): ConversationViewStatus {
-  const { running, permission_ids = [], input_ids = [] } = options;
+  const { running, attention } = options;
   let newest: Segment | undefined,
     head: Segment | undefined,
     full: RowRecord | undefined,
@@ -209,9 +197,17 @@ export function read_status(
       latest_tool = found?.kind === 'tool_call' ? found : null;
     }
   }
-  const permission = request_identity(newest, 'permission', permission_ids);
-  const user_input = request_identity(newest, 'user_input', input_ids);
-  const ask = permission ? newest?.rows.get(permission.source_sequence)?.payload : null;
+  const waiting = shown_of_each_kind(running ? attention : undefined);
+  const request = (question: OpenQuestion | null): ViewRequestIdentity | null =>
+    question && {
+      kind: question.kind,
+      request_id: question.request_id,
+      row_key: `e${question.sequence}`,
+      source_sequence: question.sequence,
+    };
+  const permission = request(waiting.permission);
+  const user_input = request(waiting.user_input);
+  const ask = permission ? _payload(sql, conversation_id, permission.source_sequence) : null;
   const permission_title =
     ask?.kind === 'permission_asked' ? excerpt(ask.title) || excerpt(ask.detail ?? '') : null;
   let plan_reference: ViewBodyReference | null = null;
@@ -251,7 +247,7 @@ export function read_status(
     [conversation_id],
   );
   const message = owner_message ? _payload(sql, conversation_id, owner_message.sequence) : null;
-  const failed = boundary?.payload.kind === 'turn_ended' && boundary.payload.ending === 'failed';
+  const failed = attention?.last_turn_failed ?? false;
   const background_tasks = sql.all<ViewBackgroundTask>(
     'SELECT task_id,task_description FROM conversation_background_tasks WHERE conversation_id=? ORDER BY rowid',
     [conversation_id],

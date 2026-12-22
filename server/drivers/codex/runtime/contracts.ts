@@ -14,7 +14,7 @@ export interface CodexModelCatalog {
   readonly complete: boolean;
 }
 export interface CodexModelCatalogSource {
-  (codex_executable: string): Promise<CodexModelCatalog>;
+  (codex_executable: string, signal?: AbortSignal): Promise<CodexModelCatalog>;
 }
 export interface CodexLoginGeneration {
   readonly account_id: string;
