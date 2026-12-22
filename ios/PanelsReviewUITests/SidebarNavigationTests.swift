@@ -18,7 +18,7 @@ final class SidebarNavigationTests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         app.openDestination("sidebar-settings")
-        app.segmentedControls.buttons["Notifications"].tap()
+        app.buttons["Notifications"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = app.buttons["allow-notifications"]
         if allow.waitForExistence(timeout: 5) {
@@ -26,6 +26,7 @@ final class SidebarNavigationTests: XCTestCase {
             let permission = springboard.buttons["Allow"]
             if permission.waitForExistence(timeout: 5) { permission.tap() }
         }
+        app.backButton.tap()
         app.openDestination("sidebar-review")
         app.openReviewCards()
         let skip = app.buttons["review.skip"]

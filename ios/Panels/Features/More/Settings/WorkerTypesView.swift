@@ -63,8 +63,9 @@ struct WorkerTypeDetailView: View {
             if let worker {
                 let configuration = worker.launchDefaults
                 let words = store.modelWords(configuration, in: catalog.value)
+                let backend = catalog.value?.backends.first { $0.id == configuration.employeeBackend }
                 Section {
-                    MoreSelectableValue("Backend", value: store.backendLabel(configuration.employeeBackend))
+                    MoreSelectableValue("Backend", value: backend?.label(in: store.drivers) ?? store.backendLabel(configuration.employeeBackend))
                     MoreSelectableValue("Model", value: words.model)
                     if let effort = words.effort { MoreSelectableValue("Reasoning", value: effort.capitalized) }
                 } header: { SettingsHeading("Launch Defaults") }.listRowBackground(PanelsTheme.raised)

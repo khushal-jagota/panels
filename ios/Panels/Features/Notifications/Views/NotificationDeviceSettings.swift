@@ -10,16 +10,17 @@ struct NotificationDeviceSettings: View {
 
     private var allowed: Bool { [.authorized, .provisional, .ephemeral].contains(notifications.authorization) }
     private var on: Bool { allowed && !notifications.turnedOff }
+    private var turningOff: Bool { notifications.changing && notifications.turnedOff }
 
     var body: some View {
         Section {
             row("Push notifications", detail: state) { pushButton }
-            if on || notifications.homeStillNotifies {
+            if on || turningOff || notifications.homeStillNotifies {
                 // One line for every message, so a longer failure does not push the switches down.
                 // VoiceOver and Copy carry a message that is cut short.
                 row("Connection", detail: connection, lines: 1) {
                     Button("Check") { Task { await notifications.refresh(using: store.client) } }
-                        .accessibilityLabel("Check connection")
+                        .disabled(turningOff).accessibilityLabel("Check connection")
                 }
             }
             if allowed {
@@ -48,7 +49,8 @@ struct NotificationDeviceSettings: View {
     }
 
     private var connection: String {
-        notifications.homeStillNotifies ? "Your home did not answer yet. A notification can still arrive." : notifications.registrationMessage
+        if turningOff { return "Asking your home to stop…" }
+        return notifications.homeStillNotifies ? "Your home did not answer yet. A notification can still arrive." : notifications.registrationMessage
     }
 
     @ViewBuilder private var pushButton: some View {

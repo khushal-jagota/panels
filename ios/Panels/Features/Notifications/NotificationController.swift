@@ -24,6 +24,8 @@ import UserNotifications
     /// A stop finished while a registration was on its way. The home can handle the two in
     /// either order, so one more registration follows.
     private var registerAgain = false
+    /// The home in use did not take the stop after Turn off, so a notification can still arrive.
+    private(set) var homeStillNotifies = false
     /// A home that this iPhone left and that did not answer, for one message to the person.
     private(set) var leftHomeStillNotifies: URL?
     private var stopping = Set<URL>()
@@ -81,12 +83,6 @@ import UserNotifications
     /// iOS lets notifications through, and the person did not turn them off here.
     private var wantsDelivery: Bool { permissionAllowsDelivery && !turnedOff }
 
-    /// The home that still holds this iPhone's token after Turn off, because it did not answer yet.
-    var homeStillNotifies: Bool {
-        guard turnedOff, let client else { return false }
-        return registrations.contains { Self.same($0.home, client.baseURL) }
-    }
-
     func turnOff() async {
         guard !changing else { return }
         changing = true
@@ -107,6 +103,7 @@ import UserNotifications
         changing = true
         defer { changing = false }
         turnedOff = false
+        homeStillNotifies = false
         defaults.removeObject(forKey: Self.turnedOffKey)
         if authorization == .notDetermined { await requestPermission() }
         else if let client { await refresh(using: client) }
@@ -126,6 +123,7 @@ import UserNotifications
             registrationVersion = nil
             reports = ReviewActivityReports()
             observedGeneration = 0
+            homeStillNotifies = false
         }
         self.client = client
         refreshInventory?(observedGeneration)
@@ -186,6 +184,7 @@ import UserNotifications
             }
             for await (registration, stopped) in group {
                 stopping.remove(registration.home)
+                if turnedOff, Self.same(registration.home, self.client?.baseURL) { homeStillNotifies = !stopped }
                 if !turnedOff, Self.same(registration.home, self.client?.baseURL) {
                     // The person came back to this home meanwhile. Register again after the stop.
                     await registerAfterStop()
@@ -303,7 +302,7 @@ import UserNotifications
         }
         deviceToken = nil; registeredDevice = nil; registeredServer = nil; registrationVersion = nil
         defaults.removeObject(forKey: Self.registrationsKey); leftHomeStillNotifies = nil
-        defaults.removeObject(forKey: Self.turnedOffKey); turnedOff = false
+        defaults.removeObject(forKey: Self.turnedOffKey); turnedOff = false; homeStillNotifies = false
         client = nil; pendingOpen = nil; routingError = nil
         reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0
         liveActivityTokens = LiveActivityTokens()

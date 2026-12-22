@@ -80,9 +80,11 @@ struct SettingsLink<Label: View>: View {
 struct SettingsModelValue: View {
     let words: SettingsModelWords
     var backend: String?
+    @Environment(AppStore.self) private var store
     var body: some View {
         HStack(spacing: PanelsTheme.Space.sm) {
-            if let backend { ConversationBackendMark(backend: backend).accessibilityHidden(true) }
+            // The mark says the agent's name. With no model set, the words already say it.
+            if let backend { ConversationBackendMark(backend: backend).accessibilityHidden(words.model == store.backendLabel(backend)) }
             (Text(words.model).foregroundStyle(PanelsTheme.muted)
                 + Text(words.effort.map { " " + $0 } ?? "").foregroundStyle(PanelsTheme.faint))
                 .font(.subheadline).multilineTextAlignment(.trailing)
