@@ -89,7 +89,7 @@ struct PanelsSelectableText: UIViewRepresentable {
             onSelectionChanged(active)
             selectionChanged(active)
         }
-        context.coordinator.openURL = { url in openURL(url) }
+        context.coordinator.openURL = { [openURL] url in openURL(url) }
         // UIKit adds its own attributes during selection. Reapplying the
         // same prepared text would clear the native range and menu.
         if let prepared, context.coordinator.applied === prepared.text { return }
@@ -260,12 +260,34 @@ struct PanelsSelectableText: UIViewRepresentable {
         func textViewDidEndEditing(_ textView: UITextView) { setSelection(false) }
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
                       defaultAction: UIAction) -> UIAction? {
-            // Only the primary link tap changes routes. UIKit retains its native
-            // long-press menu because no menu configuration is overridden.
             guard case .link(let url) = textItem.content else { return defaultAction }
-            return UIAction(title: defaultAction.title, image: defaultAction.image) { [weak self] _ in
-                self?.openURL(url)
+            return linkAction(for: url, replacing: defaultAction)
+        }
+
+        func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem,
+                      defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
+            guard case .link(let url) = textItem.content else {
+                return .init(preview: .default, menu: defaultMenu)
             }
+            return .init(preview: .default, menu: linkMenu(for: url, replacing: defaultMenu))
+        }
+
+        func linkMenu(for url: URL, replacing defaultMenu: UIMenu) -> UIMenu {
+            // UIKit supplies a separate Open Link action. Match its accessibility
+            // identifier so the localized title, preview and other actions stay native.
+            let children = defaultMenu.children.map { item -> UIMenuElement in
+                if let group = item as? UIMenu { return linkMenu(for: url, replacing: group) }
+                guard let action = item as? UIAction, action.accessibilityIdentifier == "dd-open-url" else { return item }
+                return linkAction(for: url, replacing: action)
+            }
+            return defaultMenu.replacingChildren(children)
+        }
+
+        func linkAction(for url: URL, replacing action: UIAction) -> UIAction {
+            // A lazy chat row can disappear before UIKit invokes the action.
+            let link = UIAction(title: action.title, image: action.image) { [openURL] _ in openURL(url) }
+            link.accessibilityIdentifier = action.accessibilityIdentifier
+            return link
         }
     }
 }

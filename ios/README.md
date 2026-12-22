@@ -1037,7 +1037,9 @@ including their section spacing. Tickets stay in one fixed place and old authore
 Tickets blocks do not render.
 
 Chat, page cards, recaps, Ticket fields, Review and Settings use the same Markdown link rules.
-A file link opens the in-app viewer. Back returns to the source, and the viewer retains
+In chat, a tap and Open Link use the same rules. Ticket links open in Panels.
+Outside web links open in the browser. A file link opens the in-app viewer.
+Back returns to the source, and the viewer retains
 the source conversation or Review controls. Global Settings uses the Chief conversation.
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
