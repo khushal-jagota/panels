@@ -1066,7 +1066,7 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.writes, [id], "A receipt never resends by itself")
     }
 
-    func testQueueKeepsOneVisualIdentityThroughDeliveryAndLatestLine() async throws {
+    func testQueueKeepsOneVisualIdentityThroughDelivery() async throws {
         let (model, _) = chat()
         model.deliveryMode = "queue"
         let id = try await send("Hello", from: model)

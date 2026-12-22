@@ -1172,30 +1172,6 @@ extension View {
 }
 
 #if DEBUG
-/// Uses real detail pages with the existing loopback-only conversation test host.
-struct ConversationDetailSmokeView: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var path: [AppRoute] = []
-    // Every pushed route reads these, as under AppShell.
-    @State private var savedReviewWork = ReviewSavedWork()
-    @State private var reviewSession = ReviewSession()
-    var body: some View {
-        RouteStack(path: $path) {
-            List {
-                NavigationLink("Ticket fixture", value: AppRoute.ticket("t_02zd37tz"))
-                NavigationLink("Manager fixture", value: AppRoute.orchestrator("si_4chgag3w"))
-                NavigationLink("Chief fixture", value: AppRoute.chief)
-            }.panelsScreen()
-        }
-        .environment(savedReviewWork)
-        .environment(reviewSession)
-        .task(id: "\(store.baseURL.absoluteString):\(scenePhase == .active)") {
-            if scenePhase == .active { await store.run() }
-        }
-    }
-}
-
 struct ConversationSmokeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase

@@ -509,7 +509,7 @@ import UniformTypeIdentifiers
             XCTAssertEqual(model.rows.first?.own, sender == "owner")
             XCTAssertEqual(model.rows.first?.senderLabel, sender == "owner" ? nil : sender)
             XCTAssertNil(model.rows.first?.note, "A delivered message shows no status")
-            XCTAssertEqual(model.latestLine, "\(sender == "owner" ? "User" : sender): Continue the authorized step.")
+            XCTAssertEqual(model.latestMessage?.text, "Continue the authorized step.")
         }
     }
     func testUnchangedPollRetainsProjectionButBodyAndOutgoingChangesRefreshIt() async throws {
@@ -517,18 +517,18 @@ import UniformTypeIdentifiers
         let service = ConversationStub()
         await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "Before")]))
         await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.latestLine, "Before")
+        XCTAssertEqual(model.latestMessage?.text, "Before")
         let count = model.projectionBuildCount
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.rows.first?.text, "Before")
-        XCTAssertEqual(model.latestLine, "Before")
+        XCTAssertEqual(model.latestMessage?.text, "Before")
         XCTAssertEqual(model.projectionBuildCount, count)
         await service.setSnapshot(Self.snapshot([Self.item("reply", kind: "agent_message", text: "After")]))
         await model.refresh(using: service, transcript: true)
-        XCTAssertEqual(model.latestLine, "After")
+        XCTAssertEqual(model.latestMessage?.text, "After")
         XCTAssertEqual(model.projectionBuildCount, count + 1)
         model.outgoing = [.init(id: "pending", text: "New")]
-        XCTAssertEqual(model.latestLine, "User: New")
+        XCTAssertEqual(model.latestMessage?.text, "New")
         XCTAssertEqual(model.projectionBuildCount, count + 2)
         model.expandedBodies["reply"] = try APIClient.decoder().decode(ConversationBody.self, from: Data(#"{"kind":"agent_message","content":[{"piece":"text","text":"Expanded"}]}"#.utf8))
         XCTAssertEqual(model.rows.first?.text, "Expanded")
@@ -581,7 +581,7 @@ import UniformTypeIdentifiers
         model.beginTail()
         let applied = await model.applyTail(try await frame("snapshot", snapshot), using: service)
         XCTAssertTrue(applied)
-        XCTAssertEqual(model.latestLine, "Second")
+        XCTAssertEqual(model.latestMessage?.text, "Second")
         let status = snapshot["status"]!
         let changes: [String: Any] = ["kind": "changes", "lens": "focus", "from_sequence": 2, "coverage": ["through_sequence": 4],
             "upserts": [ordered("b", 2, "Second,\u{2028}edited"), ordered("c", 4, "Third")],
@@ -1395,7 +1395,7 @@ import UniformTypeIdentifiers
         await model.refresh(using: service, transcript: true)
         XCTAssertEqual(model.rows.count, 1)
         XCTAssertEqual(model.rows.first?.id, liveID)
-        XCTAssertEqual(model.latestLine, "Live words completed")
+        XCTAssertEqual(model.latestMessage?.text, "Live words completed")
     }
 
     // As on the desktop, an open chat is read through its newest server row, also one

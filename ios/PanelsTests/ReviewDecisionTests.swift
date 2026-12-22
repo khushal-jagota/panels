@@ -297,7 +297,7 @@ import UniformTypeIdentifiers
         let ticket = try XCTUnwrap(decision.ticket), proposal = try XCTUnwrap(decision.proposal)
         // The shared store remembers each move for the whole run, so this note has its own number.
         let next = TicketProposal(field: proposal.field, body: proposal.body, proposedBy: proposal.proposedBy,
-                                  createdAt: proposal.createdAt, proposalID: proposal.proposalID + 1000)
+                                  createdAt: proposal.createdAt, proposalID: proposal.proposalID + 10)
         let note = decision.noteAttachments
         let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         try Data([1, 2, 3]).write(to: source)

@@ -175,7 +175,7 @@ import XCTest
         model.items = [ConversationItem(kind: "row", key: "recovery", senderMessageId: nil, turnKey: nil, sourceSequence: 5, body: .init(kind: "inline", value: body, reference: nil))]
         XCTAssertFalse(model.rows.first!.own)
         XCTAssertEqual(model.rows.first?.senderLabel, "Panels deployment recovery")
-        XCTAssertEqual(model.latestLine, "Panels deployment recovery: Inspect interrupted work")
+        XCTAssertEqual(model.latestMessage?.text, "Inspect interrupted work")
     }
     func testCompleteUnreadRunAndMarkReadFreezeTheDisplayedBoundary() async throws {
         let api = makeAPI()

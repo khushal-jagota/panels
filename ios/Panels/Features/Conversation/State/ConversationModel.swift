@@ -543,7 +543,7 @@ import UniformTypeIdentifiers
             // A message whose send went out and never settled may already be on the server.
             // Only Try Again keeps its identity, so Edit, which sends it as new, stays off.
             let fact = try? store.outgoing.summary(server: LocalStore.server(api.baseURL), id: row.id)
-            row.editable = failed && !(fact?.gaveUp == true && fact?.attempted == true)
+            row.editable = failed && fact?.mayHaveReachedServer != true
             return row
         }
         if let savedWork {
@@ -1106,10 +1106,6 @@ import UniformTypeIdentifiers
     }
     var latestMessage: ConversationRow? {
         rows.last(where: { $0.own || $0.senderLabel != nil || ["agent_message", "user_input", "permission_ask"].contains($0.body?.kind ?? $0.item?.body?.value?.kind ?? "") || $0.id == liveRow?.id })
-    }
-    var latestLine: String {
-        guard let row = latestMessage else { return "Conversation" }
-        return row.previewText
     }
     /// The queue as the tray shows it: a held prompt whose row has arrived is in the thread.
     var waitingPrompts: [ConversationConfiguration.HeldPrompt] {
