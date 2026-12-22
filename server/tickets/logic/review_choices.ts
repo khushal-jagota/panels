@@ -1,6 +1,6 @@
 import type { Principal } from '../../core/contracts.ts';
 import type { Ticket } from '../contracts.ts';
-import { approvalLabel } from './status_presentation.ts';
+import { approvalEndsTicket, approvalLabel } from './status_presentation.ts';
 
 export type PendingCeilingIntent = 'scope' | 'approve';
 
@@ -43,7 +43,12 @@ export function reviewChoices(ticket: Ticket, reader: Principal) {
     approval_labels: Object.fromEntries(
       Object.entries(ticket.field_approvals).map(([field, approval]) => [
         field,
-        approvalLabel(approval),
+        approvalLabel(
+          approval,
+          ticket.workflow.stages.some(
+            (s) => s.gating_field === field && approvalEndsTicket(ticket.workflow.stages, s.id),
+          ),
+        ),
       ]),
     ),
   };
