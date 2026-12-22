@@ -680,10 +680,13 @@ test('a held server answers only its target on the local link, and its commit ta
     machine_id: folder.target.machine_id,
   });
   /** One pass of the correction that each server runs beside its work. */
-  const correct_labels = async (admission: WriteAdmission) => {
+  const correct_labels = async (admission: WriteAdmission, corrected: () => void) => {
     const stop = start_home_labels(folder.database, admission);
-    await new Promise((done) => setTimeout(done, 50));
-    stop();
+    try {
+      await vi.waitFor(corrected, WAIT);
+    } finally {
+      stop();
+    }
   };
   const labels = () =>
     folder.database.read((sql) =>
@@ -775,19 +778,21 @@ test('a held server answers only its target on the local link, and its commit ta
     // Each Ticket stays on its machine. Only the label "on the home" changes, also for the other
     // Tickets when one is refused. The next pass corrects that one.
     const expected_failure = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await correct_labels(folder.admission);
-    expect(expected_failure).toHaveBeenCalledTimes(1);
+    await correct_labels(folder.admission, () => {
+      expect(expected_failure).toHaveBeenCalledTimes(1);
+      expect(labels()).toEqual([
+        [HOME_MACHINE_ID, 'vps'],
+        [folder.target.machine_id, 'vps'],
+      ]);
+    });
     expected_failure.mockRestore();
-    expect(labels()).toEqual([
-      [HOME_MACHINE_ID, 'vps'],
-      [folder.target.machine_id, 'vps'],
-    ]);
     folder.database.write((tx) => tx.run('DROP TRIGGER refuses'));
-    await correct_labels(folder.admission);
-    expect(labels()).toEqual([
-      [HOME_MACHINE_ID, 'external'],
-      [folder.target.machine_id, 'vps'],
-    ]);
+    await correct_labels(folder.admission, () =>
+      expect(labels()).toEqual([
+        [HOME_MACHINE_ID, 'external'],
+        [folder.target.machine_id, 'vps'],
+      ]),
+    );
     expect(existsSync(join(folder.root, SERVER_MOVE_HELD_FILE))).toBe(false);
     expect(!folder.admission.writes_admitted).toBe(false);
     expect((await local_request(socket_path, port, probe, folder.target)).status).toBe(404);
@@ -838,10 +843,11 @@ test('a held server answers only its target on the local link, and its commit ta
   });
   expect(returned.commit(first.machine_id, { move_id }).move_number).toBe(location.move_number + 1);
   expect(returned.result()).toBeNull();
-  await correct_labels(admission);
-  expect(labels()).toEqual([
-    [HOME_MACHINE_ID, 'vps'],
-    [folder.target.machine_id, 'external'],
-  ]);
+  await correct_labels(admission, () =>
+    expect(labels()).toEqual([
+      [HOME_MACHINE_ID, 'vps'],
+      [folder.target.machine_id, 'external'],
+    ]),
+  );
   await back.stop();
 });
