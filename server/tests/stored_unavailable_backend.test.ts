@@ -102,6 +102,8 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
     PLAN_SERVER_URL: 'http://127.0.0.1:0',
     PLAN_TEST_MODE: '1',
     PLAN_DISPATCH_ENABLED: 'false',
+    // One Ticket read would load a reader thread for a second. It has nothing to do with Hermes.
+    PLAN_READ_THREADS_LISTS: 'false',
     PLAN_DISPATCHER_LOCK_PATH: join(root, 'dispatcher.lock'),
     PLAN_LOGS_DIR: join(root, 'logs'),
     PLAN_BACKUP_DIR: join(root, 'backups'),
@@ -125,27 +127,30 @@ test('a build without Hermes reads every saved Hermes row and refuses only its l
           environment: new RecordingBackendProbeEnvironment(),
         }),
       createConversationCore(context) {
-        return new SqliteProcessConversationSystem({
-          store: context.record.store,
-          execution_refusal: (id) =>
-            context.database.read((sql) =>
-              conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
-            ),
-          delivery_model_refusal: (backend, model, conversation_id) =>
-            new BackendStateStore(context.database).delivery_model_refusal(
-              backend,
-              model,
-              conversation_id,
-            ),
-          backend_registry: registry.registry,
-          message_files: new ConversationMessageFiles(context.config.db_path),
-          require_runtime_ownership: context.require_runtime_ownership,
-          require_signal_current: () => context.publication.current_read(),
-          save_attempt: context.publication.save_attempt,
-          publish_event: (event) => context.record.live_tail.publish_event(event),
-          publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
-          publish_status_changed: (id) => context.record.live_tail.views.publish_status_changed(id),
-        });
+        return registry.attach_core(
+          new SqliteProcessConversationSystem({
+            store: context.record.store,
+            execution_refusal: (id) =>
+              context.database.read((sql) =>
+                conversation_execution_refusal(sql, id, canonical_ticket_execution_refusal),
+              ),
+            delivery_model_refusal: (backend, model, conversation_id) =>
+              new BackendStateStore(context.database).delivery_model_refusal(
+                backend,
+                model,
+                conversation_id,
+              ),
+            backend_registry: registry.registry,
+            message_files: new ConversationMessageFiles(context.config.db_path),
+            require_runtime_ownership: context.require_runtime_ownership,
+            require_signal_current: () => context.publication.current_read(),
+            save_attempt: context.publication.save_attempt,
+            publish_event: (event) => context.record.live_tail.publish_event(event),
+            publish_frame: (id, frame) => context.record.live_tail.publish_frame(id, frame),
+            publish_status_changed: (id) =>
+              context.record.live_tail.views.publish_status_changed(id),
+          }),
+        );
       },
       testAreas: (context) => [
         moverTestArea(

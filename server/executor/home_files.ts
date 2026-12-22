@@ -1,13 +1,16 @@
 /** Verified transfer custody. The served tree is published later by the inbox. */
 import { createHash, randomUUID } from 'node:crypto';
+import { access, constants, lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { path_is_within } from '../core/path_containment.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { resolve_path_sync } from '../core/path_resolution.ts';
 import { PRIVATE_TICKET_NAMES, served_files_root } from '../files/logic/paths.ts';
 import { LOGS_DIRECTORY } from '../agent_homes/agent_home.ts';
-import { ARTIFACTS_DIRECTORY } from '../files/logic/ticket_folder.ts';
-import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
+import { ARTIFACTS_DIRECTORY, ticket_folder } from '../files/logic/ticket_folder.ts';
+import { CHECKOUT_RECORD } from '../ticket_workspaces/filesystem/checkout_record.ts';
+import type { ExecutorIdentity } from '../execution_identity.ts';
 import type { ConversationMessageFiles } from '../conversation/message_files.ts';
 import { MessageFileMissing } from '../conversation/record/message_files.ts';
 import { is_shutdown_business_cancellation, observe_shutdown } from '../conversation/shutdown.ts';
@@ -24,7 +27,11 @@ import type {
   WireValue,
 } from './contracts.ts';
 import type { SqliteCommandMailbox } from './home_mailbox.ts';
-import { FILE_CHUNK_BYTES, FILE_TRANSFER_STALL_SECONDS } from './configuration.ts';
+import {
+  FILE_CHUNK_BYTES,
+  FILE_TRANSFER_STALL_SECONDS,
+  READ_AGAIN_SECONDS,
+} from './configuration.ts';
 import {
   FileCleanupError,
   assert_file_support,
@@ -34,7 +41,9 @@ import {
   directory_descriptor,
   file_version_at,
   fsync_directory,
+  regular_descriptor,
   with_regular_descriptor,
+  type ReadableFileHandle,
   type WritableFileHandle,
   install_verified,
   command_input_reader,
@@ -45,6 +54,7 @@ import {
 } from './files.ts';
 import { command_input_file_ids } from './input_files.ts';
 import { FileHasher } from './file_hasher.ts';
+import type { UnsentTicketFile } from './wire.generated.ts';
 import { ExecutorValidationError } from './protocol.ts';
 import { file_manifest_key } from './file_manifest.ts';
 function aborted(signal: AbortSignal): unknown {
@@ -68,6 +78,25 @@ function has_code(error: unknown, code: string): boolean {
 function missing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
+type UnsentReason = UnsentTicketFile['reason'];
+/** The home's own rights or disk stop it. */
+function unreadable(error: unknown): boolean {
+  return ['EACCES', 'EPERM', 'EIO'].some((code) => has_code(error, code));
+}
+/** A disk can fail for a moment. A second failure counts. */
+async function read_twice<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!has_code(error, 'EIO')) throw error;
+    await sleep(READ_AGAIN_SECONDS * 1000);
+    return read();
+  }
+}
+function unsent_reason(error: unknown): UnsentReason | null {
+  if (unreadable(error)) return 'unreadable';
+  return error instanceof ExecutorValidationError ? 'name' : null;
+}
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   let reject!: (error: unknown) => void;
@@ -86,14 +115,11 @@ export class FileStaging {
   private readonly tickets: string;
   private readonly managers: string;
 
-  constructor(db_path: string, machine_id = ORIGINAL_MAC_MACHINE_ID) {
+  constructor(db_path: string, machine_id: string) {
     this.db_path = db_path;
     this.machine_id = machine_id;
     const root = dirname(resolve_path_sync(db_path));
-    this.staging =
-      machine_id === ORIGINAL_MAC_MACHINE_ID
-        ? join(root, 'executor-uploads')
-        : join(root, 'executor-uploads', safe_component(machine_id));
+    this.staging = join(root, 'executor-uploads', safe_component(machine_id));
     this.tickets = served_files_root(root, 'ticket');
     this.managers = served_files_root(root, 'manager');
   }
@@ -157,6 +183,7 @@ export class HomeFiles {
   private readonly mailbox: Pick<SqliteCommandMailbox, 'command_for_input'>;
   private readonly message_files: ConversationMessageFiles;
   private readonly message_root: string;
+  private readonly tickets: string;
   private readonly media_signal: AbortSignal;
   private readonly operations = new Set<Promise<unknown>>();
   private readonly cleanup_failures = new Set<unknown>();
@@ -176,6 +203,7 @@ export class HomeFiles {
     this.mailbox = mailbox;
     this.message_files = message_files;
     this.message_root = join(resolve_path_sync(dirname(db_path)), 'files', 'conversations');
+    this.tickets = served_files_root(resolve_path_sync(dirname(db_path)), 'ticket');
     this.media_signal = options.signal;
     void this.actual.promise.catch(() => {});
   }
@@ -401,6 +429,113 @@ export class HomeFiles {
       })(),
     );
   }
+  /** What the home holds in a Ticket's `artifacts/` and `logs/` folders, without reading a file. */
+  private async *ticket_entries(
+    ticket_id: string,
+    signal: AbortSignal,
+  ): AsyncGenerator<{ relative_path: string; path: string; reason: UnsentReason | null }> {
+    const root = ticket_folder(this.tickets, safe_component(ticket_id));
+    const waiting = [LOGS_DIRECTORY, ARTIFACTS_DIRECTORY];
+    while (waiting.length) {
+      check(signal);
+      const relative_path = waiting.pop()!;
+      if (relative_path === CHECKOUT_RECORD) continue;
+      const path = join(root, relative_path);
+      try {
+        const info = await read_twice(() => lstat(path));
+        if (info.isDirectory())
+          for (const name of (await read_twice(() => readdir(path))).sort().reverse())
+            waiting.push(`${relative_path}/${name}`);
+        else yield { relative_path, path, reason: info.isFile() ? null : 'not_a_file' };
+      } catch (error) {
+        if (missing(error)) continue;
+        if (!unreadable(error)) throw error;
+        yield { relative_path, path, reason: 'unreadable' };
+      }
+    }
+  }
+  /**
+   * The version of each file that the home serves in a Ticket's `artifacts/` and `logs/` folders.
+   * One that it cannot send is named, so it never holds back the others.
+   */
+  async *ticket_files(
+    ticket_id: string,
+    options: FileOperationOptions = {},
+  ): AsyncGenerator<WireValue<'TicketFileListLine'>> {
+    const signal = this.admit(options);
+    for await (const { relative_path, path, reason } of this.ticket_entries(ticket_id, signal)) {
+      if (reason !== null) {
+        yield { unsent: { relative_path, reason } };
+        continue;
+      }
+      let version: readonly [string, number];
+      try {
+        version = await this.retain(
+          read_twice(() =>
+            with_regular_descriptor(path, (served) => this.hasher.digest(served.fd)),
+          ),
+        );
+      } catch (error) {
+        check(signal);
+        if (missing(error)) continue;
+        const refused = unsent_reason(error);
+        if (refused === null) throw error;
+        yield { unsent: { relative_path, reason: refused } };
+        continue;
+      }
+      const [sha256, byte_count] = version;
+      yield { file: { scope: 'ticket', owner_id: ticket_id, relative_path, sha256, byte_count } };
+    }
+  }
+  /** The files that a machine cannot get from the home, for the person who moves the Ticket. */
+  async unsent_ticket_files(ticket_id: string): Promise<string[]> {
+    const signal = this.admit({});
+    const unsent: string[] = [];
+    for await (const { relative_path, path, reason } of this.ticket_entries(ticket_id, signal)) {
+      if (reason === null)
+        try {
+          await contained_path(this.tickets, `${ticket_id}/${relative_path}`);
+          await access(path, constants.R_OK);
+          continue;
+        } catch (error) {
+          if (missing(error)) continue;
+          if (unsent_reason(error) === null) throw error;
+        }
+      unsent.push(relative_path);
+    }
+    return unsent;
+  }
+  /** One served Ticket file for the machine where the Ticket runs. The machine checks its bytes. */
+  async ticket_file(
+    manifest: WireValue<'FileManifest'>,
+    authorize: () => void,
+    options: FileOperationOptions = {},
+  ): Promise<InputFile> {
+    const signal = this.admit(options);
+    return this.start<InputFile>(signal, async (reply) => {
+      authorize();
+      const changed = () =>
+        new PlannerError('retry_later', `"${manifest.relative_path}" changed at the home`);
+      const path = await this.synced_file_target(manifest);
+      let served: ReadableFileHandle;
+      try {
+        served = await regular_descriptor(path);
+      } catch (error) {
+        throw missing(error) ? changed() : error;
+      }
+      let finished: Promise<void> | undefined;
+      try {
+        if (Number((await served.stat({ bigint: true })).size) !== manifest.byte_count)
+          throw changed();
+        const held = this.input_stream(served, path, manifest.sha256, manifest.byte_count, signal);
+        finished = held.finished;
+        reply.resolve(held.input);
+      } finally {
+        if (finished === undefined) await served.close();
+      }
+      await finished;
+    });
+  }
   private async receive(
     sha256: string,
     manifest: WireValue<'FileManifest'>,
@@ -560,6 +695,12 @@ export class HomeFiles {
           }
         }
       }
+      // The person whose move waits reads this reason.
+      if (errors.length === 1 && ['ENOSPC', 'EDQUOT'].some((code) => has_code(errors[0], code)))
+        throw Object.assign(
+          new PlannerError('retry_later', 'The home has no free disk space for this file'),
+          { cause: errors[0] },
+        );
       if (errors.length) throw failure(errors);
       reply.resolve();
     });

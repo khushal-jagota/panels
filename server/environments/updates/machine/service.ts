@@ -6,7 +6,6 @@ import {
 import type { ExecutorIdentity } from '../../../execution_identity.ts';
 import { counter } from '../../../executor/logic/counters.ts';
 import { same_identity } from '../../../executor/home_presence_store.ts';
-/** Pinned Mac bytes and reports survive publication expiry and later VPS failures. */
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fsyncSync, openSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, rename, rm, unlink } from 'node:fs/promises';
@@ -103,12 +102,10 @@ function json(path: string): unknown {
 function fullmatch(pattern: RegExp, value: unknown): boolean {
   return typeof value === 'string' && pattern.exec(value)?.[0] === value;
 }
-/** A format failure is not a filesystem permission or read failure. */
 function archive_failure(error: unknown): never {
   if (error instanceof Error && 'errno' in error && typeof error.errno === 'number') throw error;
   throw new InvalidMacArchive('The machine runtime archive is invalid.', { cause: error });
 }
-/** Main-branch signing adds its proof next to the runtime and its publication record. */
 async function zip_runtime_size(
   path: string,
   signal: AbortSignal,
@@ -255,7 +252,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
   constructor(context: MachineUpdateCompositionContext) {
     this.context = context;
     this.root = context.root;
-    this.machine_id = context.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = context.machine_id;
     this.archive_root = context.archive_root ?? context.root;
     this.platform = context.platform ?? 'darwin';
     this.attempts = context.attempts;
@@ -270,8 +267,8 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     this.restore_legacy_trial();
     const attempt = this.attempt();
     this.retain_applied(attempt);
-    // Start the retained Linux archive check during trial startup. The target
-    // stays inactive until commit, and stays hidden until validation finishes.
+    // The retained Linux archive check starts during trial startup; the target stays inactive
+    // until commit and hidden until validation finishes.
     if (
       context.platform === undefined &&
       attempt?.state === 'installing' &&
@@ -311,7 +308,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     return (this.linux_archive_owner ??= new MachineUpdateService({
       ...this.context,
       root: join(this.root, 'linux'),
-      machine_id: ORIGINAL_MAC_MACHINE_ID,
       archive_root: join(this.root, 'linux'),
       platform: 'linux',
     }));
@@ -328,6 +324,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     } catch (error) {
       if (!missing(error)) throw error;
     }
+    // The previous version numbers the request of Mac 1 without its ID, and an update can start there.
     const request_id =
       is_object(retry) &&
       retry.attempt_id === attempt.attempt_id &&
@@ -567,7 +564,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     } catch (error) {
       console.warn('The applied update attempt record is invalid', this.applied_path, error);
       return null;
-    } // Source tolerates legacy request/invalid attempt JSON here only.
+    }
   }
   private retain_applied(attempt: UpdateAttempt | null): void {
     if (
@@ -604,7 +601,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
     };
     await drain(this);
   }
-  /** Wait for this home's required package while other machines download independently. */
   async prepare_home(release: PublishedUpdate): Promise<void> {
     const home = this.context.machines().find((machine) => machine.is_home);
     if (home === undefined) return;
@@ -725,7 +721,6 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
         await unlink(join(this.archive_root, 'archives', name));
     }
   }
-  /** Every preparation path for either platform comes through here. */
   private async prepare_once(release: PublishedUpdate): Promise<void> {
     if (!(await this.prepare_archive(release))) return;
     this.signal.throwIfAborted();
@@ -880,7 +875,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       request_id,
       application_revision: attempt.to_sha,
       ...this.build_identity(attempt.release),
-      // Installed machines require this field. None reads it.
+      // Installed machines require this field, although nothing in this code reads it.
       mode: 'now',
       activate: attempt.state === 'done' && attempt.to_sha === this.current_app_sha,
       archive_sha256: mac.archive_sha256,

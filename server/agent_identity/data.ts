@@ -4,7 +4,6 @@ import type { Database, ReadSql } from '../core/database/contracts.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
 import type { AgentIdentity } from './contracts.ts';
 
-/** Display name in a decision or a recap request. */
 export function actor_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'User';
   if (principal.kind === 'chief') return 'Chief';

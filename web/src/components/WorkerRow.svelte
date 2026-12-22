@@ -17,9 +17,7 @@
     href?: string | null;
     active?: boolean;
     onclick?: ((event: MouseEvent) => void) | undefined;
-    /** A mark drawn before the title, in the row's own leading space. */
     lead?: import("svelte").Snippet;
-    /** A mark drawn at the start of the title, inside the title line. */
     titleMark?: import("svelte").Snippet;
     class?: string;
     [key: string]: unknown;

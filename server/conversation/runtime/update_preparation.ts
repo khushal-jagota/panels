@@ -1,8 +1,6 @@
-/** What an owner update interrupts. */
 import { state_holds_work_in_flight } from './state.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-/** Named on the update card for information. It never refuses or delays an update. */
 export function update_interrupted_work(
   host: SqliteProcessConversationSystem,
   machine_ids?: readonly string[],

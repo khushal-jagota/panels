@@ -1,4 +1,3 @@
-/** Cancelable maintenance exposes its actual operation join to the complete runner. */
 import { same_reference } from '../../child_reference.ts';
 import {
   ConversationStartAborted,
@@ -126,7 +125,16 @@ export class MachineMaintenance
             assert_active(signal);
             if (this.busy(this.counts())) return false;
             this.dependencies.native_children.begin_retirement(child.reference);
-            await this.dependencies.native_children.stop_native(child.reference);
+            try {
+              await this.dependencies.native_children.stop_native(child.reference);
+            } catch (error) {
+              const { conversation_id } = child.reference;
+              const unkilled = this.dependencies.native_children.unkilled_children();
+              if (!unkilled.some((item) => item.conversation_id === conversation_id)) throw error;
+              // The kill could not be sent, so this machine code is not ready. The stop goes on.
+              this.dependencies.finish_stop(child.reference);
+              return false;
+            }
             this.dependencies.native_children.retire(child.reference);
             this.dependencies.retirement.prune(child.reference);
             this.dependencies.state.clear(child.reference);
@@ -184,8 +192,8 @@ export class MachineMaintenance
     return this.finishing;
   }
   private async join_operations(): Promise<readonly unknown[]> {
-    // Capture before releasing any continuation. Lifetime calls this synchronously
-    // before it schedules native stop, which can make an owned operation reject.
+    // Capture before releasing any continuation. The native stop that follows can make an owned
+    // operation reject.
     let pending = [...this.operations];
     this.replaying = false;
     this.release_replay?.();

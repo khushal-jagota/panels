@@ -22,6 +22,9 @@ import type { DriverManifest } from '../../../drivers/core/manifest.ts';
 import type { DriverSignInController } from '../../../drivers/core/sign_in.ts';
 import type { ExecutorCatalogSource } from '../../../drivers/core/executor.ts';
 import { SignInEngine, type SignInReading } from '../../../drivers/sign_in/engine.ts';
+import { GITHUB_CONTROL_KEY } from '../../../github/contracts.ts';
+import { install_gh } from '../../../github/install.ts';
+import type { GitHubMachine } from '../../../github/machine.ts';
 import type { UsageService } from '../../../conversation/usage/UsageService.ts';
 export function create_machine_catalog(options: {
   readonly host: MachineAdapterHost;
@@ -35,6 +38,7 @@ export function create_machine_catalog(options: {
   readonly now?: () => Date;
   /** This machine's recorded usage. The catalog stops it with its sources. */
   readonly recorded_usage?: UsageService;
+  readonly github?: GitHubMachine;
 }): MachineCatalog {
   const environment =
     options.environment ??
@@ -43,6 +47,9 @@ export function create_machine_catalog(options: {
       options.host.environment,
       options.host.executable_path,
     );
+  void environment
+    .remove_install_leftovers?.()
+    .catch(() => console.warn('Could not remove what an unfinished agent install left.'));
   const failed_cleanup = new Map<ModelCatalogCleanupFailed, string>();
   let environment_stop: Promise<PromiseSettledResult<void | undefined>[]> | undefined;
   let source_stop_options: StopOptions | undefined;
@@ -145,6 +152,7 @@ export function create_machine_catalog(options: {
       instance_id: driver.instance_id,
       executable_name: driver.manifest.executable.name,
       home: driver.manifest.home,
+      account_install: driver.manifest.account_install,
       source: with_sign_in(source, driver.manifest, engine),
       engine,
     };
@@ -161,18 +169,25 @@ export function create_machine_catalog(options: {
       const file = source.status.local_executable ?? environment.executable_path(executable_name);
       return file && environment.real_path(file);
     });
-  const updates = guard ? new BackendUpdates(guard, changed) : undefined;
+  const updates = guard
+    ? new BackendUpdates(guard, async (key, signal) => {
+        if (key !== GITHUB_CONTROL_KEY) await changed?.(key, signal);
+      })
+    : undefined;
   const snapshots = new BackendSnapshotService({
     write_when_idle: updates?.write_when_idle.bind(updates),
-    observed: (source, card) =>
-      versions?.observe(source, card, (path) => environment.real_path(path)),
+    observed: (source, card) => {
+      if (card.installed) updates?.found(source.instance_id);
+      versions?.observe(source, card, (path) => environment.real_path(path));
+    },
     environment,
     now: options.now,
     machine_catalog: true,
-    sources: sources.map(({ instance_id, executable_name, home, source }) => ({
+    sources: sources.map(({ instance_id, executable_name, home, account_install, source }) => ({
       instance_id,
       executable_name,
       home,
+      account_install,
       status: source.status,
     })),
   });
@@ -197,6 +212,8 @@ export function create_machine_catalog(options: {
           snapshots,
           updates,
           recorded_usage: options.recorded_usage,
+          github: options.github,
+          install_gh: (stop) => install_gh(environment, stop),
         },
       ),
     backend_ids: sources.map(({ instance_id }) => instance_id),
@@ -229,6 +246,7 @@ export function create_machine_catalog(options: {
         ...sources.map(({ engine }) =>
           Promise.resolve().then(() => engine?.shutdown(stop_options)),
         ),
+        Promise.resolve().then(() => options.github?.shutdown(stop_options)),
         Promise.resolve().then(() => options.recorded_usage?.stop(stop_options)),
       ];
       const cleanup = await Promise.allSettled([...shutdowns, ...probes]);

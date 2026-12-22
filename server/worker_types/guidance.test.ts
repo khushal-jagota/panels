@@ -69,7 +69,7 @@ const definition: WorkerTypeDefinition = {
   },
 };
 
-test('conversion accounts for exact prose and stage instructions', () => {
+test('conversion accounts for exact prose, and stage subtitles, nested headings and examples keep their owner', () => {
   const stage = definition.stages[0];
   const body = `# Owner instructions\n\nKeep every byte.\n\n## ${stage.label}\n\nDo exactly this.\n\n# Shared rules\n\nKeep these too.\n`;
   const source = `---\nname: probe-worker\ndescription: Probe\n---\n${body}`;
@@ -122,9 +122,7 @@ test('conversion accounts for exact prose and stage instructions', () => {
   expect(different).toContain(source);
   expect(different).toContain(render_workflow_guide(changed));
   expect(render_worker_guide(changed, '')).toContain(render_workflow_guide(changed));
-});
 
-test('stage subtitles nested headings and fenced examples keep their owner', () => {
   const [first, second] = definition.stages;
   for (const separator of ['—', '–', '-']) {
     const escaped_id = first.id.replaceAll('_', '\\_');

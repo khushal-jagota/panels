@@ -79,6 +79,7 @@ test('idle sweep does not restart a stopped child for compaction', async () => {
   await f.core.wait_until_quiescent();
   now += 31 * 60;
   await f.core.sweep_idle_children();
+  await f.core.wait_until_quiescent();
   expect(f.core.conversation_state('core')?.child).toBeNull();
   now += 19 * 60;
   await f.core.sweep_idle_children();

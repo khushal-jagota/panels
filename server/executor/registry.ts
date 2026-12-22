@@ -1,4 +1,5 @@
-import type { WorkMoveOwner, WorkMoveProof } from '../work_moves/contracts.ts';
+import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
+import type { WorkMoveOwner, WorkMoveSource } from '../work_moves/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 /** One executor owner per destination, shared by startup adoption and new work. */
 import type { FastifyInstance } from 'fastify';
@@ -35,13 +36,17 @@ import type {
   PreviewRequest,
   ServerMoveNotice,
   WorkMoveSourceRequest,
+  WorkMoveSourceResult,
 } from './wire.generated.ts';
 import { CommandRunReceiverSlot } from '../command_runs/home.ts';
 import { CommandRunRefused } from '../command_runs/contracts.ts';
 import type { CommandRunReceiver } from '../command_runs/contracts.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
-import { PREVIEW_REGISTRATION_LIMIT_SECONDS } from './configuration.ts';
+import {
+  PREVIEW_REGISTRATION_LIMIT_SECONDS,
+  WORK_MOVE_FILES_LIMIT_SECONDS,
+} from './configuration.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -49,11 +54,15 @@ declare module 'fastify' {
   }
 }
 
+export interface HomeExecutorRegistryOptions extends Omit<HomeExecutorOptions, 'machine_id'> {
+  readonly original_enabled?: boolean;
+}
+
 export class HomeExecutorRegistry {
   readonly db_path: string;
   private readonly database: Database;
   private readonly clock: Clock;
-  private readonly options: HomeExecutorOptions;
+  private readonly options: HomeExecutorRegistryOptions;
   private readonly original_enabled: boolean;
   private readonly owners = new Map<string, HomeExecutor>();
   /** Includes an endpoint whose asynchronous start did not finish. */
@@ -75,11 +84,7 @@ export class HomeExecutorRegistry {
   private actual_stop: Promise<void> | undefined;
   private readonly completion = Promise.withResolvers<void>();
 
-  constructor(
-    database: Database,
-    clock: Clock,
-    options: HomeExecutorOptions & { readonly original_enabled?: boolean },
-  ) {
+  constructor(database: Database, clock: Clock, options: HomeExecutorRegistryOptions) {
     this.database = database;
     this.clock = clock;
     this.options = options;
@@ -154,16 +159,63 @@ export class HomeExecutorRegistry {
       files_only: true,
     });
   }
-  work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveProof> {
-    return this.ask_work_move_source(machine_id, {
-      owner_kind: owner.kind,
-      owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
+  async work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveSource> {
+    if (owner.kind !== 'ticket')
+      return this.ask_work_move_source(machine_id, {
+        owner_kind: owner.kind,
+        owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
+      });
+    const repository = this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
+    const source = await this.ask_work_move_source(machine_id, {
+      owner_kind: 'ticket',
+      owner_id: owner.id,
+      repository,
     });
+    // This names files for a person. It never decides about the move.
+    const files_unsent = await this.get(machine_id)!
+      .unsent_ticket_files(owner.id)
+      .catch((error: unknown) => {
+        console.warn(`Cannot check which files of ${owner.id} the home can send`, error);
+        return [];
+      });
+    return {
+      ...source,
+      files_unsent,
+      ...(source.published_revision === null && repository.repository_url !== null
+        ? {
+            home_start:
+              repository.published_branch != null && repository.published_revision != null
+                ? { branch: repository.published_branch, revision: repository.published_revision }
+                : {
+                    branch:
+                      repository.starting_branch ??
+                      repository.default_branch ??
+                      'the default branch of origin',
+                    revision: null,
+                  },
+          }
+        : {}),
+    };
   }
   private async ask_work_move_source(
     machine_id: string,
     request: WorkMoveSourceRequest,
-  ): Promise<WorkMoveProof> {
+  ): Promise<WorkMoveSource> {
+    const deadline = performance.now() + WORK_MOVE_FILES_LIMIT_SECONDS * 1000;
+    for (;;) {
+      const answer = await this.ask_work_move_source_once(machine_id, request);
+      // Large files take longer than one answer can. A machine says so only while files arrive.
+      if (answer.files_sending === true && performance.now() < deadline) continue;
+      if (answer.error || !answer.proof)
+        throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
+      const { files_refused, files_refused_count, checkout_note } = answer;
+      return { ...answer.proof, files_refused, files_refused_count, checkout_note };
+    }
+  }
+  private async ask_work_move_source_once(
+    machine_id: string,
+    request: WorkMoveSourceRequest,
+  ): Promise<WorkMoveSourceResult> {
     this.admit();
     const endpoint = this.get(machine_id);
     if (!endpoint?.presence.is_present())
@@ -175,9 +227,7 @@ export class HomeExecutorRegistry {
       const result = await endpoint.mailbox.wait_result(command.command_id, 60);
       const answer = result?.work_move_result;
       if (!answer) throw new HttpError(503, 'The source machine did not answer.');
-      if (answer.error || !answer.proof)
-        throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
-      return answer.proof;
+      return answer;
     } finally {
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }
@@ -239,6 +289,12 @@ export class HomeExecutorRegistry {
       throw new CommandRunRefused(
         'update_machine_code',
         "Update the Ticket's machine code before a command run.",
+      );
+    // Older machine code would run the command without the moved Ticket's files.
+    if (request.bring_ticket_files && !endpoint.presence.brings_ticket_files())
+      throw new CommandRunRefused(
+        'update_machine_code',
+        "Update the Ticket's machine code. It cannot bring the moved Ticket's files.",
       );
     await endpoint.mailbox.put_command_run(request, options);
   }

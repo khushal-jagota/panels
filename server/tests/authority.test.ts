@@ -206,7 +206,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       updated_at: null,
     });
     db.write((tx) => tx.run("UPDATE tickets SET manager_id='m' WHERE id='t'"));
-    // Risk: Credential  rotation must revoke, and current associations must govern authority.
+    // Credential rotation must revoke, and current associations must govern authority.
     const original = chiefHeaders.authorization.slice('Bearer '.length);
     expect(
       db.read((sql) =>
@@ -467,21 +467,30 @@ test('the desktop app origin may write and stream; other origins stay refused', 
       expect(nameless.json().error.message).not.toContain('home_name');
       // A home without Tailscale answers to one more name when its owner sets it.
       config.home_name = hosted ? null : 'Panels.example';
-      for (const [origin, status] of [
+      for (const [origin, status, site] of [
         ['https://other.example', 403],
         ['null', 403],
         ['https://panels.example', 200],
+        ['https://panels.example', 200, 'same-origin'],
+        ['https://panels.example', 403, 'cross-site'],
+        [DESKTOP_APP_ORIGIN, 200, 'cross-site'],
         ['http://panels.example', hosted ? 403 : 200],
         [undefined, 200],
-      ] as const) {
+        [undefined, 403, 'cross-site'],
+        [undefined, 403, 'same-site'],
+      ] as [string | undefined, number, string?][]) {
         const response = await app.inject({
           method: 'POST',
           url: '/api/write',
-          headers: { host: 'panels.example', ...(origin ? { origin } : {}) },
+          headers: {
+            host: 'panels.example',
+            ...(origin ? { origin } : {}),
+            ...(site ? { 'sec-fetch-site': site } : {}),
+          },
           payload: {},
         });
-        expect(response.statusCode, `${origin} hosted=${hosted}`).toBe(status);
-        expect(allowed(response)).toBeUndefined();
+        expect(response.statusCode, `${origin} ${site} hosted=${hosted}`).toBe(status);
+        expect(allowed(response)).toBe(origin === DESKTOP_APP_ORIGIN ? origin : undefined);
       }
     }
   } finally {

@@ -33,6 +33,7 @@ import type {
   MachineRunningChild,
 } from './contracts.ts';
 import type { MachineSourceWorkContract } from './retirement_contracts.ts';
+import type { MoveFilesAnswer } from '../transport/artifact_sync.ts';
 import type { MachineMaintenanceContract } from './maintenance_contracts.ts';
 import type { MachineRunnerLifetimeContract } from './lifetime_contracts.ts';
 
@@ -73,6 +74,7 @@ export interface MachineRunnerOptions {
     | 'register_workspace'
     | 'report_worker_setup'
     | 'worker_cleanup'
+    | 'finish_stop'
   >;
   readonly workspace_git: NonNullable<WorkspaceOptions['git_execution']>;
   readonly register_workspace: (
@@ -84,8 +86,8 @@ export interface MachineRunnerOptions {
     child: ChildReference,
     step: WorkerSetupReport['step'],
   ) => Promise<void>;
-  /** Null when the home has the Ticket's files. After a move, it takes none from this machine. */
-  readonly ticket_files_unsent?: (ticket_id: string) => Promise<string | null>;
+  /** The files that still go to the home. After a move, it takes none from this machine. */
+  readonly ticket_files_unsent?: (ticket_id: string) => Promise<MoveFilesAnswer>;
   readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,
@@ -113,6 +115,8 @@ export interface MachineRunnerContract
   cleanup_workspaces(states: readonly WorkspaceState[], now: number): Promise<void>;
   readonly cleanup_uncertainties: WorkerCleanupUncertainty[];
   readonly legacy_cleanup_notice: string | null;
+  /** The host calls this again and again. Only cleanups that are due do any work. */
+  repeat_open_cleanups(): Promise<void>;
   refresh_worker_cleanup(options?: { ticket_id?: string; revoke_pending?: boolean }): Promise<void>;
   /** Unjournaled exact stop with durable FIFO publication before custody release.
    * Concurrent calls for the same source join its settled outcome or receive a refusal.

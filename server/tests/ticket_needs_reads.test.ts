@@ -1,8 +1,13 @@
 // Distinct risk: the list reads join need words, scope and paging in the route. A page cut before
 // need filtering, a done Ticket counted as waiting, or a lost not_shown count each mislead every
 // agent that reads them. Hand-written navigation records pin each Ticket's facts; no conversation.
+// The live list case runs on real reader threads. A list there could miss a write that was just
+// answered, lose the words of a refusal, or never answer again after
+// the pause for the database log. The other cases run the same read on the main line.
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
+import { checkpointDatabase } from '../core/database/index.ts';
+import { DatabaseReaders } from '../database_readers/index.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -14,10 +19,15 @@ import { TicketListResources } from '../tickets/resource_versions.ts';
 import type { FastifyRequest } from 'fastify';
 import type { ReadSql, SqlValue } from '../core/database/contracts.ts';
 import { list_ticket_summaries } from '../tickets/views.ts';
+import type { TicketListRequest } from '../tickets/list_read.ts';
 
 const owner = { kind: 'owner', id: 'owner' };
-async function setup() {
+async function setup(on_readers = false) {
   const database = fixture();
+  const readers = on_readers
+    ? new DatabaseReaders(fixture_path(database), () => checkpointDatabase(database, 'PASSIVE'))
+    : undefined;
+  await readers?.start();
   const held = manager(database, 'Held work');
   manager(database, 'Settled work');
   database.write((tx) => tx.run("UPDATE managers SET settled=1 WHERE title='Settled work'"));
@@ -90,12 +100,17 @@ async function setup() {
     PLAN_DB_PATH: fixture_path(database),
   });
   for (const routes of [tickets, managers])
-    registerArea(app, { prefix: '/api', routes }, { database, config, clock: buildClock(config) });
+    registerArea(
+      app,
+      { prefix: '/api', routes },
+      { database, readers, config, clock: buildClock(config) },
+    );
+  if (readers) app.addHook('onClose', () => readers.close());
   await app.ready();
   const get = async (path: string) => (await app.inject(`/api${path}`)).json();
   const names = (body: { tickets: { id: string; needs: string }[] }) =>
     body.tickets.map((row) => `${Object.keys(ids).find((k) => ids[k] === row.id)}:${row.needs}`);
-  return { app, database, held, ids, get, names };
+  return { app, database, readers, held, ids, get, names };
 }
 
 // Distinct risk: a list reads only the Tickets that its index filter picks. A filter that drops a
@@ -169,7 +184,7 @@ const holders = (held: string): [string, (row: Placed) => boolean][] => {
 };
 
 test('the live list orders by need, pages after need filtering, and counts what it hides', async () => {
-  const f = await setup();
+  const f = await setup(true);
   try {
     const live = await f.get('/tickets?detail=summary&scope=live');
     expect(f.names(live)).toEqual([
@@ -242,20 +257,43 @@ test('the live list orders by need, pages after need filtering, and counts what 
       allowed: expect.arrayContaining(['owner_approval', 'done']),
     });
 
+    // Each read sees the write before it, also while the log pauses the readers.
+    const titles = async (query: string) =>
+      (await f.get(`/tickets?detail=${query}`)).tickets.map((row: { title: string }) => row.title);
+    const { stage } = f.database.read((sql) =>
+      sql.get<{ stage: string }>('SELECT stage FROM tickets WHERE id=?', [f.ids.approve!]),
+    )!;
+    for (const title of ['first pear', 'second pear', 'third pear']) {
+      f.database.write((tx) =>
+        tx.run('UPDATE tickets SET title=? WHERE id=?', [title, f.ids.approve!]),
+      );
+      const paused = f.readers!.leave_log_gap(0);
+      expect(await titles(`full&stage=${stage}`)).toContain(title);
+      expect(await titles('summary&scope=all&needs=errored')).toEqual([]);
+      await paused;
+    }
     // Distinct risk: the answers stay right when SQLite reads every Ticket or every summary for
     // one list, and only the live server gets slow. The plan is the one place that shows it.
     for (const scope of ['live', 'all'] as const)
       for (const manager of [null, { kind: 'manager', id: f.held } as const]) {
         const filters = { manager, scope, machine_id: null, unblocked: false, needs: [] };
-        const rest = { stages: [], excluded_stages: [], worker_types: [], search: null };
-        const steps = f.database.read((sql) =>
-          plans(sql, (seen) => list_ticket_summaries(seen, { ...filters, ...rest }, null, null)),
+        const rest = { stages: [], excluded_stages: [], worker_types: [] };
+        const planned = (search: string | null) =>
+          f.database.read((sql) =>
+            plans(sql, (seen) =>
+              list_ticket_summaries(seen, { ...filters, ...rest, search }, null, null),
+            ),
+          );
+        const steps = [...planned(null), ...planned('agreed')];
+        // In the index, a long search with repeated words held the server for up to 27 seconds.
+        expect(planned('the '.repeat(51)).join()).not.toContain('ticket_search');
+        const reads = steps.filter(
+          (step) => !/^(USE TEMP B-TREE|LIST SUBQUERY|CREATE BLOOM FILTER)/.test(step),
         );
-        const reads = steps.filter((step) => !step.startsWith('USE TEMP B-TREE'));
-        expect(reads.length).toBeGreaterThan(3);
+        expect(reads.filter((step) => step.startsWith('SCAN ticket_search '))).toHaveLength(1);
         for (const step of reads)
           expect(step).toMatch(
-            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_/,
+            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_|^SCAN ticket_search VIRTUAL TABLE|^SEARCH ticket_search_documents USING INTEGER PRIMARY KEY/,
           );
       }
 
@@ -283,6 +321,94 @@ test('the live list orders by need, pages after need filtering, and counts what 
         });
       }
     }
+
+    // Distinct risk: a write leaves the text index unlike the Ticket, and a search then misses the
+    // Ticket without an error. So each search must equal a plain read of the stored text.
+    const long = 'the plot and '.repeat(20);
+    f.database.write((tx) => {
+      const set = (name: string, column: string, value: string) =>
+        tx.run(`UPDATE tickets SET ${column}=? WHERE id=?`, [value, f.ids[name]!]);
+      set('approve', 'recap', 'Fähre "nine" 40% \\ row');
+      set(
+        'working',
+        'pending_proposal',
+        JSON.stringify({
+          field: 'what_changes',
+          body: 'Zinnia\nplan',
+          proposed_by: 'x',
+          created_at: 1,
+        }),
+      );
+      set('done', 'recap', long.toUpperCase());
+      set('ready_old', 'field_values', JSON.stringify({ brief: 'Larch', what_changes: 'Ash' }));
+      set('ready_new', 'title', 'Zinnia bed');
+      tx.run(
+        "UPDATE navigation_records SET value=json_set(value,'$.title','Zinnia bed') WHERE id=?",
+        [f.ids.ready_new!],
+      );
+      set('true,done,true,true', 'field_values', '{"brief":');
+      tx.run('DELETE FROM tickets WHERE id=?', [f.ids['false,done,false,false']!]);
+    });
+    // SQLite gives a new Ticket the index place of the deleted one.
+    f.ids.after = create(f.database, { title: 'after' }).id;
+    f.database.write((tx) =>
+      tx.run("INSERT INTO navigation_records VALUES ('ticket',?,?)", [
+        f.ids.after!,
+        JSON.stringify({ title: 'after', worker_type: 'coding', stage: 'needs_what_changes' }),
+      ]),
+    );
+    type Stored = Record<'id' | 'title' | 'recap' | 'field_values' | 'pending_proposal', string>;
+    const stored = f.database.read((sql) =>
+      sql.all<Stored>('SELECT * FROM tickets WHERE integrity_error_reason IS NULL'),
+    );
+    const texts = new Map(
+      stored.map((row) => [
+        row.id,
+        [
+          row.title,
+          row.recap,
+          ...Object.values(JSON.parse(row.field_values)),
+          JSON.parse(row.pending_proposal ?? '{"body":""}').body,
+        ].join('\n'),
+      ]),
+    );
+    const all: Placed[] = (await read('all')).tickets;
+    const stale = 'false,done,false,false';
+    const searches = ['FÄHRE "Nine" 40% \\', 'zinnia', 'innia\nPlan', 'agreed brief', 'integrity'];
+    // The index does not answer a search that is short, long, or holds a line break.
+    for (const search of [...searches, '"brief"', stale, 'ag', 'Z', 'larch\nash', long]) {
+      const found: Placed[] = (await read(`all&search=${encodeURIComponent(search)}`)).tickets;
+      expect(found, search).toEqual(
+        all.filter((row) =>
+          (texts.get(row.id) ?? JSON.stringify(row)).toLowerCase().includes(search.toLowerCase()),
+        ),
+      );
+      expect(found.length > 0, search).toBe(!['"brief"', stale].includes(search));
+    }
+
+    // The line drops a read whose caller left. A stop refuses each read that waits, so it takes as
+    // long as the one that runs. A read of one Ticket without detail=full ends at once: it ran.
+    const wait = (gone?: AbortSignal) =>
+      f
+        .readers!.run(
+          'ticket_list',
+          { level: 'summary', id: 'none' } as TicketListRequest,
+          'long',
+          gone,
+        )
+        .catch((error: { code: string }) => error.code);
+    const line = [wait(), wait(AbortSignal.abort()), wait()];
+    expect(await Promise.all(line)).toEqual(['validation', 'caller_left', 'validation']);
+    const stopped = [wait(), wait(), wait()];
+    f.readers!.seal();
+    expect(await Promise.all(stopped)).toEqual([
+      'validation',
+      'server_stopping',
+      'server_stopping',
+    ]);
+    const late = await f.app.inject('/api/tickets?detail=summary&scope=all&search=brief');
+    expect(late.statusCode).toBe(503);
+    expect(late.json().error.message).toContain('Try again when the server is back');
   } finally {
     await f.app.close();
   }
@@ -314,6 +440,16 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
     const done = await f.get(`${base}&include_terminal=true&stage=done&${holder}`);
     expect(f.names(done)).toEqual(['both:done', 'done:done']);
     expect(done.tickets.map((row: { activity_at: number }) => row.activity_at)).toEqual([550, 500]);
+    // Older callers do not search the text of a stage that the workflow no longer declares.
+    f.database.write((tx) =>
+      tx.run('UPDATE tickets SET field_values=? WHERE id=?', [
+        JSON.stringify({ brief: 'Larch', old_stage: 'Firethorn' }),
+        f.ids.ready_old!,
+      ]),
+    );
+    const searched = async (text: string) => f.names(await f.get(`${base}&search=${text}`));
+    expect(await searched('larc')).toEqual(['ready_old:ready']);
+    expect(await searched('firethorn')).toEqual([]);
     // An older panels CLI sends these.
     expect(f.names(await f.get(`${base}&active=true`))).toEqual([
       'approve:owner_approval',

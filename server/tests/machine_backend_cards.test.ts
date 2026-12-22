@@ -32,6 +32,8 @@ import { run_backend_request } from '../executor/backend_controls.ts';
 import { decode_machine_usage } from '../conversation/backend_usage/machine.ts';
 import type { BackendUsageAdapter } from '../conversation/backend_usage/contracts.ts';
 import { usage_window } from '../conversation/backend_usage/logic/windows.ts';
+import { built_in_driver_of } from '../drivers/built_in_manifests.ts';
+import { launch_headers } from '../testing/launch_identity.ts';
 import { HomeBackendControlRelay } from '../executor/backend_control_relay.ts';
 import { Deferred } from '../core/deferred.ts';
 import { createUsageRoutes } from '../conversation/usage/routes.ts';
@@ -118,6 +120,9 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
     const home_sign_in = vi.fn(() => null);
     const operations: string[] = [];
     let available = true;
+    let installs = true;
+    const install_id = '0b9b14f6-3fe8-4bcc-a23b-e57af4c4b410';
+    let install_failure: string | undefined;
     let sign_in_state = 'pending';
     let queued = false;
     const queue_entry = {
@@ -133,7 +138,7 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       backend_state: state,
       backend_ids: [key],
       drivers: [],
-      driver_of: () => null,
+      driver_of: (name) => built_in_driver_of(name) ?? null,
       reports_allowance_usage: () => false,
       backend_snapshots: {
         retained: () => snapshot,
@@ -157,6 +162,9 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
           get available() {
             return available;
           },
+          get installs() {
+            return installs;
+          },
           async request(request) {
             operations.push(request.operation);
             if (!available) throw new Error('machine absent');
@@ -165,11 +173,21 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
                 can_sign_in: true,
                 reports_allowance_usage: true,
                 ...(queued ? { update: queue_entry } : {}),
+                install_failure,
               };
             if (request.operation === 'update_backend') {
               expect(request.allow_queue).toBe(true);
               queued = true;
               return queue_entry;
+            }
+            if (request.operation === 'install_backend') {
+              // Only the agent crosses to the machine.
+              expect(request).toEqual({
+                backend_key: key,
+                operation: 'install_backend',
+                update_id: install_id,
+              });
+              return { outcome: 'succeeded', detail: 'Installed 2.0.0.', output_tail: '' };
             }
             if (request.operation === 'cancel_update') {
               expect(request.update_id).toBe('sample');
@@ -267,6 +285,54 @@ test.each([HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID])(
       expect((await app.inject(cancel)).json().outcome).toBe('cancelled');
       expect((await app.inject(cancel)).statusCode).toBe(409);
       expect(operations.filter((operation) => operation === 'cancel_update')).toHaveLength(1);
+      // An install runs a vendor's code. Anything but an agent of the list, a machine and the User
+      // is refused before the machine hears of it.
+      const install = (agent: string, more = {}, query = '') =>
+        app.inject({
+          method: 'POST',
+          url: `/api/conversation/backends/${agent}/install${selection}${query}`,
+          payload: { install_id },
+          ...more,
+        });
+      database.write((tx) => {
+        tx.run(
+          "INSERT INTO conversations (conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES ('c_chief','codex','sample','/synthetic','full',1)",
+        );
+        tx.run(
+          "INSERT OR REPLACE INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','c_chief')",
+        );
+      });
+      operations.length = 0;
+      const refused = [
+        await install('unknown'),
+        await install('codex', { payload: {} }),
+        await install('codex', { payload: { install_id: 'any text' } }),
+        await install('codex', { payload: { install_id, version: '1.0.0' } }),
+        await install('codex', {}, '&address=https%3A%2F%2Fexample.test'),
+        await install('codex', { headers: launch_headers(database, 'c_chief') }),
+      ];
+      expect(refused.map(({ statusCode }) => statusCode)).toEqual([422, 422, 422, 422, 422, 400]);
+      expect(refused.at(-1)!.json().error.code).toBe('agent_forbidden');
+      expect(operations).toEqual([]);
+      expect((await install('codex')).json().outcome).toBe('succeeded');
+      expect(operations).toEqual(['install_backend']);
+      expect(card.can_install).toBeUndefined();
+      // A machine without the agent: it can install it, says why the last try failed, or, with
+      // older code, says what to do first.
+      const missing = async () => {
+        catalog_snapshot.mockResolvedValueOnce({ ...snapshot, installed: false });
+        const answer = await app.inject({ method: 'GET', url: path + '&refresh=true' });
+        const { can_install, install_note, install_failure: why } = answer.json().backends[0];
+        return { can_install, install_note, why };
+      };
+      install_failure = 'The disk is full.';
+      expect(await missing()).toEqual({ can_install: true, why: install_failure });
+      installs = false;
+      install_failure = undefined;
+      expect(await missing()).toEqual({
+        install_note: 'Update Regular Staff on this machine, then you can install it from here.',
+        why: null,
+      });
       available = false;
       const cached = (await app.inject({ method: 'GET', url: path })).json().backends[0];
       expect(cached.cached_usage.windows[0].used_percent).toBe(17);

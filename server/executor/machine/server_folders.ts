@@ -62,7 +62,6 @@ function holds_work_of_moved_server(folders: ServerFolders): boolean {
   if (!existsSync(folders.tickets)) return false;
   return read_old_server_location(old_server_data_folder(folders))?.state !== 'active';
 }
-/** True while the current address is the local link whose server folder holds these folders. */
 export function work_folders_are_served(folders: ServerFolders | null, address: string): boolean {
   if (folders === null) return false;
   const link = local_server_address(address);

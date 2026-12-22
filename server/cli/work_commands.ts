@@ -7,6 +7,11 @@ import type { WorkingAgents } from '../navigation/views/contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import { upload_message_files } from './message_attachments.ts';
+import { send_proposal_files } from './proposal_files.ts';
+import { read_design_files } from './stage_designs.ts';
+import { read_served_text } from '../files/cli/index.ts';
+import { filed_part_text } from '../tickets/logic/proposal_parts/filing.ts';
+import type { FiledParts, ProposalStructure } from '../tickets/logic/proposal_parts/contracts.ts';
 import type { CommandResult, Invocation } from './contracts.ts';
 import { executor_client_settings } from '../core/environment.ts';
 import { executor_request, send, send_text, emit, fail_validation, json } from './http.ts';
@@ -293,6 +298,18 @@ function ticket_headers(data: Body): [Body, Body] {
     if (!(key in human) && !hidden.includes(key)) human[key] = value;
   return [header, human];
 }
+const filed_text = (data: Body, field: string) =>
+  data.filed_texts && Object.hasOwn(data.filed_texts, field) ? data.filed_texts[field] : null;
+/** One part of a result, such as `price.model`, or `design.flats.2.photo` inside an item. */
+async function filed_part(inv: Invocation, data: Body, name: string): Promise<string | null> {
+  const [field, ...address] = name.split('.');
+  const filed = filed_text(data, field!);
+  if (!filed || !address.length) return null;
+  const link = filed.html[address.join('.')];
+  if (link) return read_served_text(inv, link);
+  const { structure } = data.workflow.stages.find((s: Body) => s.gating_field === field);
+  return filed_part_text(structure as ProposalStructure, filed.text, address);
+}
 async function ticket_parts(
   inv: Invocation,
   data: Body,
@@ -300,15 +317,20 @@ async function ticket_parts(
   worker_view: boolean,
 ): Promise<RecordParts> {
   const parts: RecordParts = new Map();
-  for (const field of data.workflow.fields)
+  for (const field of data.workflow.fields) {
+    const settled = Object.hasOwn(data.field_values, field.id) ? data.field_values[field.id] : null;
+    const filed = filed_text(data, field.id)?.text ?? null;
     parts.set(
       field.id,
-      part(Object.hasOwn(data.field_values, field.id) ? data.field_values[field.id] : null, {
+      part(settled && (filed ?? settled), {
+        // A text in parts that waits, or that a Send back returned.
+        proposal: settled === null ? filed : null,
         approval: Object.hasOwn(data.field_approvals ?? {}, field.id)
           ? data.field_approvals[field.id]
           : undefined,
       }),
     );
+  }
   const workflow = data.workflow;
   parts.set(
     'workflow',
@@ -318,10 +340,17 @@ async function ticket_parts(
         : workflow,
     ),
   );
-  parts.set('proposal', part(data.pending_proposal ?? null));
+  const waiting = data.pending_proposal ?? null;
+  const filed = waiting && filed_text(data, waiting.field);
+  parts.set('proposal', part(filed ? { ...waiting, body: filed.text } : waiting));
   parts.set('recap', part(data.recap ?? ''));
   for (const field of new Set(record_parts(inv, names) ?? [])) {
     if (parts.has(field) || field === 'rejection') continue;
+    const one = await filed_part(inv, data, field);
+    if (one !== null) {
+      parts.set(field, part(one));
+      continue;
+    }
     const body = await send(
       inv,
       'GET',
@@ -350,6 +379,11 @@ async function show_ticket(inv: Invocation): Promise<CommandResult> {
     inv,
     has(data, 'needs') && (!inv.values.send_back || has(data, 'send_back')),
   );
+  // One part prints as it is, so that an agent can keep it in a file and change it.
+  if (positional.length === 1 && !inv.values.as_json) {
+    const one = await filed_part(inv, data, positional[0]!);
+    if (one !== null) return raw(one.endsWith('\n') ? one : one + '\n');
+  }
   const [header, human] = ticket_headers(data);
   if (inv.values.send_back)
     return emit_record(
@@ -1059,7 +1093,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         results
           .map(
             (result) =>
-              `${result.title}: ${result.error ? `${result.moved ? 'Moved, but ' : ''}${result.error}` : result.moved ? 'Moved' : 'Already on this machine'}`,
+              `${result.title}: ${result.error ? `${result.moved ? 'Moved, but ' : ''}${result.error}` : result.moved ? 'Moved' : 'Already on this machine'}${result.note ? `. ${result.note}` : ''}`,
           )
           .join('\n'),
       );
@@ -1128,6 +1162,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         if ('machine_id' in body) fail_validation(inv, 'machine_id accepts one input source');
         body.machine_id = v.machine_id;
       }
+      await read_design_files(inv, body.workflow);
       data = await send(inv, 'POST', '/api/tickets', { json_body: body });
       return emit(
         data,
@@ -1142,10 +1177,17 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
     case 'ticket propose': {
       const tid = own_ticket(inv);
       const body = await read_text(inv, { inline: 'message', label: 'proposal' });
-      const json_body: Record<string, unknown> = { body };
+      const json_body: Record<string, unknown> = await send_proposal_files(inv, tid, body!);
       if (v.stage != null) json_body.expected_stage = v.stage;
       data = await send(inv, 'POST', `/api/tickets/${tid}/propose`, { json_body });
-      return emit(data, as_json, `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}`);
+      const parts = Object.entries((data.filed_parts ?? {}) as FiledParts)
+        .filter(([, ids]) => ids.length)
+        .map(([what, ids]) => ` ${what[0]!.toUpperCase()}${what.slice(1)}: ${ids.join(', ')}.`);
+      return emit(
+        data,
+        as_json,
+        `proposed on ${scalar(data.id)} at ${scalar(data.filed_stage)}${parts.length ? '.' : ''}${parts.join('')}`,
+      );
     }
     case 'ticket approve':
       return approve(inv);
@@ -1288,8 +1330,6 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       } else if (v.reasoning_effort != null) {
         fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
       }
-      if (v.project == null && v.project_id == null)
-        fail_validation(inv, 'project required: pass --project or --project-id');
       if (v.project != null) body.project = v.project;
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
@@ -1390,8 +1430,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         label: `${v.field} value`,
         clearable: true,
       });
-      if (['title', 'project', 'project-id'].includes(v.field) && value === null)
-        fail_validation(inv, `${scalar(v.field)} cannot be cleared`);
+      if (v.field === 'title' && value === null) fail_validation(inv, 'title cannot be cleared');
       const field = v.field === 'project-id' ? 'project_id' : v.field;
       data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}`, {
         json_body: { [field]: value },

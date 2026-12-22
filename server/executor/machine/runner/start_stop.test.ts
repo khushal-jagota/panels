@@ -102,7 +102,6 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
           factory: (_start, launch) => () => {
             const attempt = ++attempts;
             return {
-              stop_outside_lock: false,
               withdraw_delivery: unexpected,
               detach: unexpected,
               write_prompt: unexpected,
@@ -224,12 +223,12 @@ test('initialization retries wait for exact cleanup, stay bounded and protect th
 // Gap: on 22 Nov a scratch folder that another process kept writing failed a Worker stop, and
 // the runner faulted and stopped every Mac Worker. Reuse the synthetic native options; the
 // fixture backend stops through a real WorkerScratch whose folder cannot be deleted.
-test('a busy scratch folder does not fault a Worker stop, but repeated native failures report once', async () => {
+test('a kill that could not be sent holds only its own Ticket or Manager, and a sent one holds nobody', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mac-busy-scratch-'));
   const processes = new ChildProcesses();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const failures: Error[] = [];
-  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'c' };
+  const reference = { executor_incarnation: 'inc', child_id: 'child', conversation_id: 'child' };
   const scratch = await WorkerScratch.create(
     { PLAN_TICKET_ID: 't_one' },
     { home: root, processes },
@@ -243,8 +242,14 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
   };
   try {
     const report_failure = vi.fn();
-    const stop = vi.fn(() => scratch.close());
-    const owner = new MachineNativeChildren({
+    // A repeated stop waits a real, short time here.
+    vi.mocked(pause).mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    const ignoring = new Set<string>(),
+      accepted = new Set<string>();
+    let tries = 0;
+    const owner: MachineNativeChildren = new MachineNativeChildren({
       report_failure,
       ...native_fixture_options({
         paths: new ExecutorPaths(join(root, 'executor')),
@@ -252,8 +257,7 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
         native_skill_home: () => ({ path: root, skills_directory: 'skills' }),
         snapshot_directory: root,
         on_failure: (error) => failures.push(error),
-        factory: () => () => ({
-          stop_outside_lock: false,
+        factory: (resolved) => () => ({
           withdraw_delivery: unexpected,
           detach: unexpected,
           write_prompt: unexpected,
@@ -261,15 +265,28 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
           cancel_running_turn: unexpected,
           answer_permission_ask: unexpected,
           answer_user_input: unexpected,
-          async start() {},
-          stop,
+          async start() {
+            if (resolved.conversation_id === 'no-start') throw new Error('No session');
+          },
+          async stop() {
+            tries++;
+            if (ignoring.has(resolved.conversation_id)) throw new Error('EPERM');
+            await scratch.close();
+          },
         }),
       }),
       event_sink: () => ({ async report() {} }),
       async report_worker_setup() {},
+      kill_accepted: (child_id) => accepted.has(child_id),
+      // The runner tells the home first, and then it retires the child.
+      finish_stop: (child) => owner.retire(child),
     });
-    const start = () =>
-      owner.start(
+    const start = (
+      child = 'child',
+      identity: [string, string][] = [['PLAN_TICKET_ID', 't_one']],
+    ) => {
+      const reference = { executor_incarnation: 'inc', child_id: child, conversation_id: child };
+      return owner.start(
         reference,
         {
           canonical_skill_snapshot: { required_skill_names: [], sources: [] },
@@ -281,14 +298,12 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
             access: 'full',
             workspace_folder: root,
             workspace_path_policy: 'absolute',
-            role_materials: {
-              role_text: '',
-              identity_environment_variables: [['PLAN_TICKET_ID', 't_one']],
-            },
+            role_materials: { role_text: '', identity_environment_variables: identity },
           },
         },
         () => {},
       );
+    };
     await start();
     await owner.stop_child(reference, () => {});
     expect(warn).toHaveBeenCalledWith(
@@ -297,22 +312,62 @@ test('a busy scratch folder does not fault a Worker stop, but repeated native fa
     expect(failures).toEqual([]);
     expect(report_failure).not.toHaveBeenCalled();
     owner.retire(reference);
-    stop
-      .mockRejectedValueOnce(new Error('EPERM'))
-      .mockRejectedValueOnce(new Error('EPERM'))
-      .mockResolvedValueOnce(undefined);
+
+    const manager: [string, string][] = [
+      ['PLAN_ACTOR', 'manager'],
+      ['PLAN_MANAGER_ID', 'm_one'],
+    ];
+    const child = (id: string) => ({ ...reference, child_id: id, conversation_id: id });
     await start();
-    for (let attempt = 0; attempt < 2; attempt++)
-      await expect(owner.stop_child(reference, () => {})).rejects.toThrow('EPERM');
-    await owner.stop_child(reference, () => {});
+    await start('manager', manager);
+    await start('sibling', [['PLAN_TICKET_ID', 't_sibling']]);
+    ignoring.add('child').add('manager');
+    let answered = 0;
+    const stops = ['child', 'manager'].map((id) =>
+      owner.stop_child(child(id), () => {}).then(() => answered++),
+    );
+    // The first answer waits for a sent kill. The machine code stays open meanwhile.
+    await vi.waitFor(() => expect(tries).toBeGreaterThanOrEqual(6));
+    expect(answered).toBe(0);
+    expect(failures).toEqual([]);
+    expect(owner.admission_stopped).toBe(false);
+    expect(owner.is_retiring('sibling')).toBe(false);
+    expect(owner.unkilled_children()).toEqual([
+      { ticket_id: 't_one', conversation_id: 'child', reason: 'Permission denied' },
+      { ticket_id: '', conversation_id: 'manager', reason: 'Permission denied' },
+    ]);
+    expect(report_failure.mock.calls).toEqual([
+      ['worker_stop_failed', 'Permission denied'],
+      ['command_failed', 'Stop agent: Permission denied'],
+    ]);
+    // Only these two owners wait. Another Ticket starts as usual.
+    await expect(start('child-2')).rejects.toThrow('already has a retained source child');
+    await expect(start('manager-2', manager)).rejects.toThrow('already has retained agent process');
+    await start('other', [['PLAN_TICKET_ID', 't_other']]);
+    // One driver can stop its process now. The other still waits for the exit of a killed one.
+    accepted.add('manager');
+    ignoring.delete('child');
+    await Promise.all(stops);
+    expect(owner.unkilled_children()).toEqual([]);
+    for (const id of ['child', 'manager']) owner.retire(child(id));
+    await start('child-2');
+    await start('manager-2', manager);
+
+    // A failed start answers at once, so the home frees its start place. Its owner still waits.
+    ignoring.add('no-start');
+    const third: [string, string][] = [['PLAN_TICKET_ID', 't_third']];
+    const failed = await start('no-start', third).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(BackendSpawnFailed);
+    expect(failed).toHaveProperty('message', 'No session');
+    await expect(start('third', third)).rejects.toThrow('already has a retained source child');
+    ignoring.clear();
+    await vi.waitFor(() => expect(owner.get('no-start')).toBeNull());
+    await start('third', third);
     await owner.stop({ deadline: performance.now() / 1000 + 2 });
     await owner.settled();
-    expect(failures).toHaveLength(1);
-    expect(report_failure).toHaveBeenCalledExactlyOnceWith(
-      'worker_stop_failed',
-      'Permission denied',
-    );
+    expect(failures).toEqual([]);
   } finally {
+    vi.mocked(pause).mockImplementation(async () => undefined);
     await chmod(locked, 0o700);
     warn.mockRestore();
     processes.seal();
@@ -344,6 +399,18 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
         throw error;
       },
     });
+    // After Done, a reopen and a move here, the logs can hold the checkout record of another
+    // machine, which older machine code sent to the home. It is not about this workspace.
+    mkdirSync(join(paths.ticket_folders, 't_one/logs'), { recursive: true });
+    writeFileSync(
+      join(paths.ticket_folders, 't_one/logs/.panels-checkout.json'),
+      JSON.stringify({
+        ticket_id: 't_one',
+        machine_id: 'another-machine',
+        branch: 'ticket/t_one-work',
+        revision: 'a'.repeat(40),
+      }),
+    );
     const localized = await localize_start(
       {
         canonical_skill_snapshot: { required_skill_names: [], sources: [] },
@@ -504,13 +571,20 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       expect(await readFile(join(worktree, 'README.md'), 'utf8')).toBe('hello\n');
       events.push('registered');
     });
+    const bring = vi.fn(async (_ticket_id: string) => {});
+    const reported: unknown[] = [];
     const owner = new MachineNativeChildren({
       ...options,
+      bring_ticket_files: bring,
+      event_sink: () => ({
+        async report(_turn, event) {
+          reported.push(event);
+        },
+      }),
       register_workspace: register,
       factory: () =>
         Object.assign(
           () => ({
-            stop_outside_lock: false,
             withdraw_delivery: unexpected,
             detach: unexpected,
             write_prompt: unexpected,
@@ -556,13 +630,55 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       await expect(owner.start(reference, retired, invoke)).rejects.toThrow('retiring');
       expect(events.splice(0)).toEqual(['transport', 'retired', 'stop']);
     }
-    const child = await owner.start(reference, managed_start, invoke);
+    // A moved Ticket: a failure names its reason and starts no process, and the next start
+    // tries again. The Worker and the person then hear the words that the arrival left.
+    const moved_start = { ...managed_start, bring_ticket_files: true, move_id: 'move-1' };
+    const ticket_home = join(paths.ticket_folders, ticket_id);
+    bring.mockRejectedValueOnce(new Error('"artifacts/plan.html": home is away'));
+    await expect(owner.start(reference, moved_start, invoke)).rejects.toThrow(
+      /files did not arrive.*Restart the Ticket to try again.*plan\.html.*home is away/,
+    );
+    expect(events).toEqual([]);
+    expect(existsSync(worktree)).toBe(false);
+    bring.mockImplementationOnce(async () => {
+      mkdirSync(join(ticket_home, 'artifacts'), { recursive: true });
+      writeFileSync(join(ticket_home, 'artifacts/plan.html'), 'plan');
+      writeFileSync(join(ticket_home, '.arrival-notice'), 'Look in earlier-files.');
+    });
+    const child = await owner.start(reference, moved_start, invoke);
+    expect(await readFile(join(ticket_home, 'artifacts/plan.html'), 'utf8')).toBe('plan');
+    expect(child.notice!.text).toBe('Look in earlier-files.');
+    child.notice!.delivered();
+    await vi.waitFor(() => expect(existsSync(join(ticket_home, '.arrival-notice'))).toBe(false));
+    expect(reported).toEqual([{ notice_text: 'Look in earlier-files.' }]);
     const cloned = child.localized_start;
     expect(events).toEqual(
       process.platform === 'linux'
         ? ['transport', 'registered', 'admitted', 'thread']
         : ['registered', 'admitted', 'transport', 'thread'],
     );
+    await owner.stop_child(reference, () => {});
+    expect(bring.mock.calls.map(([id]) => id)).toEqual([ticket_id, ticket_id]);
+    owner.retire(reference);
+    // Nobody could check the starting branch before the move, and it is gone. A moved Ticket
+    // starts from the default branch, and its Worker hears that after the other words.
+    const elsewhere = start_for('t_c1aned03');
+    bring.mockImplementationOnce(async (id) => {
+      const home = join(paths.ticket_folders, id);
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, '.arrival-notice'), 'Nobody could check them.');
+    });
+    const on_default = await owner.start(
+      reference,
+      {
+        ...elsewhere,
+        bring_ticket_files: true,
+        move_id: 'move-1',
+        workspace_repository: { ...elsewhere.workspace_repository!, starting_branch: 'gone' },
+      },
+      invoke,
+    );
+    expect(on_default.notice!.text).toMatch(/^Nobody could check them\.\n\nBranch gone is not on/);
     await owner.stop_child(reference, () => {});
     expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_c1aned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
@@ -627,7 +743,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     await children.settled();
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 15_000);
 
 // Gap: every earlier start carries a Ticket identity. A Chief or Manager start must find its own
 // home, on the server's folders or the machine's, without any Ticket step or Worker setting.

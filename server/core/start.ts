@@ -210,6 +210,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // Independent fences all run, even if one throws. The coordinator publishes
       // its latch/deadlines and referenced hard timer before entering this callback.
       stages.own('HTTP admission', () => request_lifetime.seal());
+      stages.own('database reads that wait', () => services.readers?.seal());
       stages.own('conversation write admission', () => conversationWrites.seal());
       stages.own('attachment admission', () => {
         services.uploads.value?.seal();
@@ -257,14 +258,6 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // Producer cleanup can publish additional native control children. Take this
       // snapshot only AFTER every producer begins, then make a FRESH native join.
       const producer_actual = shutdown.shutdown_settled;
-      stages.own('Worker supervision', async () => {
-        await producer_actual.catch(() => {});
-        // The coordinator observes the shared deadline. This stage owns actual cleanup.
-        void services.worker_supervision
-          .close(stop)
-          .catch((error: unknown) => console.error('Worker supervision close failed', error));
-        await services.worker_supervision.shutdown_settled;
-      });
       stages.own('native processes and worker units', async () => {
         await producer_actual.catch(() => {}); // Individual stages retain their failures.
         await child_processes.settled();
@@ -273,6 +266,7 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
     finalize: [
       { name: 'conversation record', run: () => areas.closeRecord() },
       { name: 'navigation detach', run: () => areas.detachNavigation() },
+      { name: 'database readers', run: () => services.readers?.close() },
       {
         name: 'database',
         run: () => {

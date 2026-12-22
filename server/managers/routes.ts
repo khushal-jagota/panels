@@ -2,7 +2,6 @@ import { discover_model } from '../conversation/backend_state.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
 import { home_machine_id } from '../machines/home.ts';
 import { JsonNumber, parse_numeric_json } from '../core/http/numeric_json.ts';
-/** Manager and Chief document HTTP surface. */
 import { randomUUID } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -22,7 +21,8 @@ import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 import { order_manager } from './order.ts';
-import { parse_avatar_choice, parse_colour, read_avatars } from './avatars.ts';
+import { read_avatars } from './avatars.ts';
+import { parse_avatar_choice, parse_colour } from './logic/avatar_choice.ts';
 import {
   parse_launch_configuration,
   launch_configuration_json,
@@ -45,6 +45,8 @@ import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
 import { current_manager_id } from './id_replacements.ts';
+import { declared_client } from '../client_versions/identity.ts';
+import { readable_managers } from '../ios_compatibility/manager_projects.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -63,7 +65,6 @@ function conversations(services: AreaServices): ConversationSystem {
   if (!services.conversationSystem) throw new Error('conversation system is unavailable');
   return services.conversationSystem;
 }
-/** `chief` names The Boss. Any other word is a Manager id. */
 function ticket_holder(value: unknown): TicketHolder {
   if (typeof value !== 'string' || !value.trim())
     throw new PlannerError('validation', 'tickets_to must be chief or a Manager id');
@@ -87,6 +88,9 @@ function ticket_fate(query: {
     : { kind: 'move', to: ticket_holder(query.tickets_to) };
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  app.addHook('preSerialization', async (request, _reply, payload) =>
+    readable_managers(declared_client(request.headers['x-panels-client']), payload),
+  );
   const { database, clock } = services;
   const files = new ConversationMessageFiles(services.config.db_path);
   app.get('/managers/launch-defaults', async (request) => {
@@ -193,11 +197,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
     const item = database.write((tx) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);
-      const resolved = resolveProject(tx, project_id, project, true)!;
+      const resolved = resolveProject(tx, project_id, project);
       const created = data.create_manager(tx, {
         title,
         goal,
-        project_id: resolved.id,
+        project_id: resolved?.id ?? null,
         clock,
       });
       return configuration === null
@@ -511,12 +515,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const avatar = 'avatar' in body ? parse_avatar_choice(body.avatar) : undefined;
     return database.write((tx) => {
       if ('project' in body || 'project_id' in body)
-        edits.project_id = resolveProject(
-          tx,
-          body_opt_str(body, 'project_id'),
-          body_opt_str(body, 'project'),
-          true,
-        )!.id;
+        edits.project_id =
+          resolveProject(tx, body_opt_str(body, 'project_id'), body_opt_str(body, 'project'))?.id ??
+          null;
       data.update_manager(tx, request.params.item_id, { edits, clock, avatar, colour });
       return views.manager_detail(tx, request.params.item_id);
     });
@@ -541,7 +542,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       });
     },
   );
-  // Only holder page intake retains numeric token kinds. Ordinary JSON routes stay unchanged.
   await app.register(async (pageApp) => {
     pageApp.setReplySerializer((payload, statusCode) =>
       stringify_numeric_response(payload, statusCode >= 200 && statusCode < 300),
@@ -578,7 +578,6 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         database.read((sql) => read_page(sql, kind === 'chief' ? null : request.params.item_id!)),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
-        // Numeric metadata is an internal object, but its wire value is a scalar.
         if (request.body instanceof JsonNumber) {
           return reply.code(422).send({
             detail: [

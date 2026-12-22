@@ -64,12 +64,9 @@ describe("backendCanBeSignedIn", () => {
 });
 
 describe("signInOutcome", () => {
-  it("says nothing while a sign-in is pending", () => {
+  it("says nothing while a sign-in is pending, and names the account a confirmed one landed on", () => {
     expect(signInOutcome(signIn(), "Codex")).toBeNull();
     expect(signInOutcome(signIn({ state: "awaiting_return_url", user_code: null }), "Codex")).toBeNull();
-  });
-
-  it("names the account a confirmed sign-in landed on", () => {
     expect(
       signInOutcome(
         signIn({ state: "confirmed", account_label: "owner@example.com", user_code: null }),

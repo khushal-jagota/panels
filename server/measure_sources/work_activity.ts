@@ -1,7 +1,6 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 import { AUTOMATIC_COMPACTION_PROMPT } from '../conversation/runtime/configuration.ts';
 import { calendar_date, invalid } from '../measures/logic/dates.ts';
-import { TICKET_PROJECT_ID } from '../tickets/data/project.ts';
 import { activity_roles, MAINTENANCE, PROMPT_START } from './activity_sql.ts';
 import { WORK_ACTIVITY_MAX_DAYS } from './configuration.ts';
 import type { WorkActivityCounts, WorkActivityDay, WorkActivityJob } from './contracts.ts';
@@ -20,7 +19,6 @@ export function work_activity_window(first: unknown, last: unknown, now: number)
 }
 
 // SQLite otherwise prefers the recipient index and reads prompts from every date.
-// Resolve each conversation once, even when it has starts on several days.
 const COUNTS = `
   WITH starts AS MATERIALIZED (
     SELECT e.conversation_id, CAST(e.created_at / ${DAY} AS INTEGER) AS day, count(*) AS runs
@@ -41,9 +39,9 @@ const TICKET_COUNTS = `
     UNION ALL
     SELECT id, done_at, 0, 1 FROM tickets WHERE done_at IS NOT NULL
   )
-  SELECT CAST(d.at / ${DAY} AS INTEGER) AS day, ${TICKET_PROJECT_ID} AS project_id,
+  SELECT CAST(d.at / ${DAY} AS INTEGER) AS day, t.project_id,
     sum(d.created) AS tickets_created, sum(d.finished) AS tickets_finished
-  FROM dates d JOIN tickets t ON t.id=d.id LEFT JOIN managers m ON m.id=t.manager_id
+  FROM dates d JOIN tickets t ON t.id=d.id
   WHERE d.at>=? AND d.at<? AND d.at<=?
   GROUP BY 1, 2`;
 

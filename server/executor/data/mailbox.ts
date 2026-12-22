@@ -10,7 +10,6 @@ import {
 import { randomUUID } from 'node:crypto';
 import { current_manager_id } from '../../managers/id_replacements.ts';
 import { close_settled_worker_setups } from '../../tickets/core/worker_setups.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../../execution_identity.ts';
 import type { ReadSql, TransactionSql } from '../../core/database/contracts.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { ChildReference } from '../../conversation/backends/contracts.ts';
@@ -93,7 +92,7 @@ function read_command_row(sql: ReadSql, command_id: string): MailboxRow | null {
 export function command_row(
   sql: ReadSql,
   command_id: string,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): MailboxRow | null {
   const row = read_command_row(sql, command_id);
   if (row !== null) require_incarnation_owner(sql, row.executor_incarnation, machine_id);
@@ -170,7 +169,7 @@ export function insert_child_command(
   tx: TransactionSql,
   command: WireValue<'ChildCommand'>,
   now: number,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): WireValue<'MailboxCommand'> | WireValue<'CommandOutcome'> {
   command = decode_value(command, 'ChildCommand');
   require_incarnation_owner(tx, command.child.executor_incarnation, machine_id);
@@ -250,11 +249,37 @@ export function insert_child_command(
     turn_number,
   );
 }
+/** The row keeps the time of the first try, or the alarm for a process that stays never comes due. */
+export function repeat_stop(
+  tx: TransactionSql,
+  child: ChildReference,
+  now: number,
+  machine_id: string,
+): WireValue<'MailboxCommand'> | WireValue<'CommandOutcome'> {
+  const ended =
+    "conversation_id=? AND executor_incarnation=? AND child_id=? AND operation='stop' AND state NOT IN ('waiting','delivered')";
+  const parameters = [child.conversation_id, child.executor_incarnation, child.child_id];
+  const first = tx.get<{ at: number | null }>(
+    `SELECT MIN(created_at_ms) AS at FROM executor_commands WHERE ${ended}`,
+    parameters,
+  )!.at;
+  tx.run(`DELETE FROM executor_commands WHERE ${ended}`, parameters);
+  const command_id = randomUUID();
+  const placed = insert_child_command(
+    tx,
+    { command_id, child, operation: 'stop', turn: null, arguments: { kind: 'stop' } },
+    now,
+    machine_id,
+  );
+  if (first !== null)
+    tx.run('UPDATE executor_commands SET created_at_ms=? WHERE command_id=?', [first, command_id]);
+  return placed;
+}
 export function insert_model_list_request(
   tx: TransactionSql,
   request: WireValue<'ModelListRequest'>,
   now: number,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): WireValue<'MailboxCommand'> {
   const incarnation = current_incarnation(tx, machine_id);
   if (incarnation === null)
@@ -763,7 +788,7 @@ export function read_fetch_rows(
   sql: ReadSql,
   incarnation: string,
   after: number,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): FetchRows {
   require_current_incarnation_in_transaction(sql, incarnation, machine_id);
   const presence =
@@ -900,7 +925,7 @@ export function fetch(
   now: number,
   arrived_at: number,
   prepared: PreparedFetch,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
   start_admission: AutomaticStartAdmission | null = null,
 ): MailboxFetchResult | null {
   const rows = read_fetch_rows(tx, incarnation, after, machine_id);
@@ -1149,7 +1174,7 @@ export function record(
   incarnation: string,
   values: readonly WireValue<'CommandResult'>[],
   now: number,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): MailboxRecordResult {
   require_current_incarnation_in_transaction(tx, incarnation, machine_id);
   const recorded: string[] = [],
@@ -1228,7 +1253,7 @@ export function replace_incarnation_in_transaction(
   replaced: string,
   current: string,
   now: number,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
   /** Whether the new process's code takes command runs. */
   retarget_runs = false,
 ): MailboxSettlements {
@@ -1261,7 +1286,7 @@ export function replace_incarnation_in_transaction(
   close_setups_of_settled_starts(tx, settled, now);
   return settled;
 }
-export function high_sequence(sql: ReadSql, machine_id = ORIGINAL_MAC_MACHINE_ID): number {
+export function high_sequence(sql: ReadSql, machine_id: string): number {
   return counter(
     sql.get<{ value: string }>(
       'SELECT CAST(COALESCE(MAX(command_sequence),0) AS TEXT) AS value FROM executor_commands WHERE machine_id=?',
@@ -1280,7 +1305,7 @@ export function open_command_ids_of(sql: ReadSql, child: ChildReference): readon
 export function command_for_input(
   sql: ReadSql,
   command_id: string,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): WireValue<'ChildCommand'> | null {
   const row = command_row(sql, command_id, machine_id);
   if (row === null || is_settled(row)) return null;
@@ -1330,7 +1355,7 @@ export function prompt_withdrawn_at_replacement(
 }
 export function prompts_written_again(
   sql: ReadSql,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): readonly PromptWrittenAgain[] {
   const rows = sql.all<{
     executor_incarnation: string;
@@ -1373,7 +1398,7 @@ export function prompts_written_again(
 }
 export function late_steers_left_by_a_restart(
   sql: ReadSql,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): readonly LateSteerAfterRestart[] {
   const uncertain = sql.all<{ conversation_id: string; sequence: string; payload: string }>(
     "SELECT e.conversation_id,CAST(e.sequence AS TEXT) AS sequence,e.payload FROM conversation_events AS e WHERE e.kind='prompt_delivery_uncertain' " +
@@ -1435,17 +1460,19 @@ export function late_steers_left_by_a_restart(
 export function tracked_waits(
   sql: ReadSql,
   _now: number,
-  machine_id = ORIGINAL_MAC_MACHINE_ID,
+  machine_id: string,
 ): readonly TrackedWait[] {
   const waits: TrackedWait[] = [];
   for (const row of sql.all<{
     command_id: string;
+    child_id: string | null;
     operation: string;
     conversation_id: string | null;
     state: string;
     created_at_ms: number;
+    tried_at_ms: number | null;
   }>(
-    "SELECT command_id,operation,conversation_id,state,created_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
+    "SELECT command_id,child_id,operation,conversation_id,state,created_at_ms,json_extract(command_json,'$.created_at_vps_ms') AS tried_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
     [machine_id],
   )) {
     if (row.state === 'waiting')
@@ -1455,29 +1482,28 @@ export function tracked_waits(
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: `The machine has not fetched a ${row.operation} command`,
-        started_at_ms: row.created_at_ms,
+        started_at_ms: row.tried_at_ms ?? row.created_at_ms,
       });
     if (row.operation === 'stop')
       waits.push({
         kind: 'machine_stop_unproven',
-        wait_key: row.command_id,
+        wait_key: row.child_id ?? row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: 'A stop has no proof that the agent stopped',
         started_at_ms: row.created_at_ms,
       });
   }
-  // A stop can be repeated each minute. Its agent stays one wait, named by the first stop that
-  // failed, or each repeat raises a new alarm. SQLite takes the row of the MIN.
-  for (const row of sql.all<{ command_id: string; conversation_id: string; created_at_ms: number }>(
-    'SELECT c.command_id,c.conversation_id,c.created_at_ms,MIN(c.command_sequence) FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
+  // Each repeat has a new command ID. That ID as the wait key raises a new alarm each minute.
+  for (const row of sql.all<{ child_id: string; conversation_id: string; created_at_ms: number }>(
+    'SELECT c.child_id,c.conversation_id,MIN(c.created_at_ms) AS created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
       'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN machine_presence AS p ON p.machine_id=? ' +
       "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping' GROUP BY c.executor_incarnation,c.child_id",
     [machine_id, machine_id],
   ))
     waits.push({
       kind: 'machine_stop_unproven',
-      wait_key: row.command_id,
+      wait_key: row.child_id,
       conversation_id: row.conversation_id,
       machine_id: null,
       detail: 'A stop failed, and the agent may still be running',
@@ -1488,7 +1514,7 @@ export function tracked_waits(
 /** Stateless reads use the caller's SQL scope and are independent of mailbox admission. */
 export class MailboxStallSource implements StallSource {
   readonly machine_id: string;
-  constructor(machine_id = ORIGINAL_MAC_MACHINE_ID) {
+  constructor(machine_id: string) {
     this.machine_id = machine_id;
   }
   tracked_waits(sql: ReadSql, now: number): readonly TrackedWait[] {

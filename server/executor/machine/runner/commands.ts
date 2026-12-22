@@ -129,6 +129,7 @@ async function invoke(
         {
           sender_content: args.sender_content == null ? null : native_content(args.sender_content),
           sender_label: args.sender_label,
+          message_id: command.command_id,
         },
       );
       if (result instanceof BackendSteerRefused)
@@ -147,6 +148,8 @@ async function invoke(
     case 'cancel_running_turn': {
       invoking();
       const stop = await child.native.cancel_running_turn();
+      if (typeof stop === 'object' && 'unread_steers' in stop)
+        return { unread_steers: [...stop.unread_steers] };
       const result = typeof stop === 'object' ? await stop.completion : stop;
       if (result === 'unconfirmed' && child.native.process_session_identity)
         return {
@@ -241,6 +244,10 @@ export async function dispatch_command(
     }
     if (!same_reference(child.reference, command.child))
       return outcome(command, 'uncertain', { reason: 'child_gone' });
+    // The start failed, and its process does not take the kill yet. This is no proof of a stop.
+    const failed = start_failed.get(command.child.child_id);
+    if (failed && same_reference(failed.child, command.child))
+      return outcome(command, 'refused', { error_message: outcome_detail(failed, 'unknown') });
     // A stale steer must reach the driver and refuse, so the prior turn's ending can settle.
     const waits_for_activation = command.arguments.kind !== 'steer';
     for (;;) {

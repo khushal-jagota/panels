@@ -68,8 +68,9 @@ function is_own_name(config: Config, name: string | null): boolean {
 /**
  * HTTP and raw WebSocket upgrades share this gate. Every request must use one of the home's own
  * names. On every home, a write or an upgrade from a web page must come from the server's own
- * address or the desktop app. A request with no Origin is not a web page. The Tailscale login
- * applies only where trusted ingress is configured.
+ * address or the desktop app. A request with no Origin is normally not a web page, so it passes
+ * unless its browser marks it as sent from another address. The Tailscale login applies only where
+ * trusted ingress is configured.
  */
 export function trusted_ingress_login(
   config: Config,
@@ -98,12 +99,10 @@ export function trusted_ingress_login(
   const own_origins = config.trusted_ingress_provider
     ? [config.trusted_ingress_canonical_origin]
     : [`http://${host}`, `https://${host}`];
-  if (
-    origin !== undefined &&
-    !safe.has(method) &&
-    !own_origins.includes(origin) &&
-    origin !== DESKTOP_APP_ORIGIN
-  )
+  const own_page =
+    (origin === undefined || own_origins.includes(origin)) &&
+    !['cross-site', 'same-site'].includes(raw.get('sec-fetch-site')?.[0] ?? '');
+  if (!safe.has(method) && !own_page && origin !== DESKTOP_APP_ORIGIN)
     refuse('request origin is not allowed');
   if (!config.trusted_ingress_provider) return null;
   const login = raw.get('tailscale-user-login')?.[0]?.trim();

@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { artifactForPressOnThePage, type RegisterManagedArtifactFrame } from "../lib/managedArtifactPress";
-  import { resolvePreview, type ViewerTarget } from "../lib/filePreview";
-  import { appPreview, panelsOrigin } from "../lib/appPreview";
+  import { resolvePreview, targetFromPreviewHref, type ViewerTarget } from "../lib/filePreview";
+  import { appPageHash, appPreview, panelsOrigin } from "../lib/appPreview";
+  import { parseShellDestination } from "../lib/shellDestination";
   import { connectDesktopPreview } from "../lib/desktopPreview";
   import { isDesktopWindow, toggleStageSidebar, wideLayout } from "../lib/stage/frame.svelte";
   import { untrack } from "svelte";
@@ -52,7 +53,7 @@
     bar?: Snippet;
     /** Whether the viewer is on screen. Until then it loads its file unseen. */
     revealed?: boolean;
-    /** The file is ready, or the viewer has waited long enough for it: bring it on screen. */
+    /** The file is ready or, for an HTML page, asked for, or the viewer has waited long enough: bring it on screen. */
     onReveal?: () => void;
   } = $props();
   let resolved = $derived(target.kind === "app-preview"
@@ -102,6 +103,16 @@
     window.open(address, "_blank", "noopener");
   }
 
+  /** A link to a page of the app, pressed inside the artifact. */
+  function openInApp(url: URL): void {
+    const hash = appPageHash(url, window.location, panelsOrigin()) || "#/";
+    const file = targetFromPreviewHref(hash);
+    if (file && history) history.follow(file);
+    // A link to the page under the viewer moves nothing, so the viewer only goes away.
+    else if (parseShellDestination(hash).hash === window.location.hash) onClose();
+    else window.location.hash = hash;
+  }
+
   function registerFrame(element: HTMLIFrameElement): () => void {
     const stopShared = registerArtifactFrame?.(element);
     frame = element;
@@ -121,8 +132,10 @@
         return true;
       },
       link: (action, url) => {
-        if (action === "inside") element.contentWindow?.location.assign(url.href);
-        else window.open(url.href, "_blank", "noopener");
+        if (action === "outside") window.open(url.href, "_blank", "noopener");
+        // A previewed app's links are its own.
+        else if (action === "app" && target.kind !== "app-preview") openInApp(url);
+        else element.contentWindow?.location.assign(url.href);
       },
       key: (action, event) => {
         // Escape and the app's ⌘ keys belong to the page under the viewer, which knows whether
@@ -192,7 +205,7 @@
     if (!body.first && fades) element.style.opacity = "0";
     // From its arrival on, a file still on its way shows its own wait (FileWait).
     element.setAttribute("data-artifact-file-coming", "");
-    const stopWatching = watchFileReady(content, body.kind, arrive);
+    const stopWatching = watchFileReady(content, body.kind, body.first, arrive);
     if (!fades) arrive();
     else if (!arrived) timer = setTimeout(arrive, body.first ? VIEWER_OPEN_WAIT_MS : VIEWER_SWITCH_WAIT_MS);
     return { destroy: () => { clearTimeout(timer); stopWatching(); } };

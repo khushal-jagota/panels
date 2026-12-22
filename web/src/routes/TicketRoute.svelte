@@ -13,7 +13,7 @@
   import { queries } from "../lib/queryCatalogue";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationConversationSignal, type NavigationTicketMasthead } from "../lib/navigation/presentation";
-  import { settledFieldEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
+  import { settledFieldEdit, settledPartsEdit, ticketSection, ticketSectionFacts, ticketSectionFieldState } from "../lib/ticketSection";
 
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { labelize } from "../lib/ui";
@@ -85,7 +85,7 @@
   $effect(()=>{if(currentMasthead) heldMasthead=currentMasthead;});
   let masthead=$derived(heldMasthead ? {...heldMasthead,
     conversation_signal:navigationConversationSignal(currentView,heldMasthead.conversation_id)} : undefined);
-  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id), enabled: masthead?.locale === EXTERNAL_LOCALE}));
+  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id ?? ""), enabled: masthead?.locale === EXTERNAL_LOCALE}));
   const ticket = createQuery(() => queries.workspaceTicket(stableId));
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
   let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
@@ -261,15 +261,14 @@
     }
   }
 
-  function saveValue(field: string, body: string, replaced: string): Promise<unknown> {
-    return mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, {
-      method: "PATCH", body: settledFieldEdit(field, body, replaced)});
+  function saveSettled(body: ReturnType<typeof settledFieldEdit> | ReturnType<typeof settledPartsEdit>): Promise<unknown> {
+    return mutateJsonAndWaitForScreen(`/api/tickets/${stableId}`, { method: "PATCH", body });
   }
 
   // The composer names the worker from the sidebar's record, so it reads the same before and
   // after the Ticket's own record comes.
   function conversationEmployeeLabel(): string {
-    return /worker$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
+    return /(?:er|or)$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
   }
 
   async function removeBlocker(blockerTicketId: string): Promise<void> {
@@ -417,7 +416,8 @@
                   onAccept: async () => {}, onReturn: async () => {}
                 } : undefined}
                 {reviewer} live={current && sectionFacts ? {...sectionFacts, id:detail.id, title:detail.title, stage:detail.stage, is_backlogged:detail.is_backlogged, blocked:detail.blocked, conversation_id:detail.conversation_id, machine_id:detail.machine_id, locale:detail.locale} : undefined}
-                onSaveValue={(raw, replaced) => saveValue(name,raw,replaced)} />
+                onSaveValue={(raw, replaced) => saveSettled(settledFieldEdit(name, raw, replaced))}
+                onSaveParts={(raw, replaced) => saveSettled(settledPartsEdit(name, raw, replaced))} />
             {/each}
           </div>
           <div class="page-list worker-bands">

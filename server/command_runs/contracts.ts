@@ -52,9 +52,10 @@ export function last_lines(text: string): string | null {
   if (last.length <= LAST_LINES_CHARACTERS) return last || null;
   return `…${last.slice(-LAST_LINES_CHARACTERS).toWellFormed()}`;
 }
+export const COMMAND_RUN_STREAM_PREFIX = 'command-run-';
 /** The outbox orders each run's result on its own stream, apart from every conversation. */
 export function command_run_stream(attempt_id: string): string {
-  return `command-run-${attempt_id}`;
+  return COMMAND_RUN_STREAM_PREFIX + attempt_id;
 }
 /** The served path of a run record, relative to the Ticket's `artifacts/`. */
 export function command_run_record_path(attempt_id: string): string {

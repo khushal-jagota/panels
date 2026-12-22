@@ -1,5 +1,4 @@
-/** Cancelable maintenance and permanent shutdown share the command settlement owner. */
-import type { Quiescence, WorkingTurn } from '../../wire.generated.ts';
+import type { ChildReference, Quiescence, WorkingTurn } from '../../wire.generated.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import type { MachineCommandServiceContract } from './command_contracts.ts';
 import type {
@@ -9,13 +8,13 @@ import type {
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 
 export interface MachineMaintenanceDependencies extends MachineRetirementDependencies {
-  /** Composition resolves the cycle before admission opens. No placeholder command owner. */
   readonly commands: () => MachineCommandServiceContract;
   readonly retirement: MachineRetirementContract;
   readonly outbox: Pick<OutboxStore, 'pending_count'>;
   /** A running command keeps an update waiting, as an agent turn does. */
   readonly command_runs: { running(): number };
-  /** Permanent lifetime belongs to the final runner. The component fixture uses its actual native owner. */
+  /** Repeats a stop whose kill could not be sent, and tells the home when it is done. */
+  readonly finish_stop: (child: ChildReference) => void;
   permanently_stopped(): boolean;
 }
 export interface MachineMaintenanceContract {

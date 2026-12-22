@@ -339,6 +339,13 @@ test('test_html_artifact_interacts_loads_sibling_assets_and_refreshes_in_place',
   expect(await page.locator(ticketSelector).count()).toBe(1);
   expect(await artifact.isVisible()).toBe(true);
 
+  // A link to a page of the app opens in the app, also when it names the Ticket under the viewer.
+  writeFileSync(documentPath, `<a href="/#/workspace/${ticketId}">Open the Ticket</a>`, 'utf8');
+  await artifact.locator('[data-ticket-artifact-refresh]').click({ timeout: WAIT_MS });
+  await frame.getByRole('link', { name: 'Open the Ticket' }).click({ timeout: WAIT_MS });
+  await page.waitForURL(`${server.base}/#/workspace/${ticketId}`, { timeout: WAIT_MS });
+  await expect(artifact).toHaveCount(0);
+
   writeFileSync(documentPath, '<h1>Standalone index</h1><a href="nested/child.html">Open child</a>', 'utf8');
   await page.goto(`${server.base}/#/preview?source=ticket&ticket=${ticketId}&path=previews%2Findex.html`);
   const standalone = page.locator('[data-file-preview-route]');
@@ -563,7 +570,7 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
   writeFileSync(join(root, 'artifacts', 'source.md'),
     '# Source\n\n[Sibling](sibling.md)\n\n[JSON](receipt.json)\n\n[Missing](missing.md)\n\n[Private](../worktree/secret.md)\n\n[Refused](..%252fsecret.md)\n\n[HTML](page.html)');
   writeFileSync(join(root, 'artifacts', 'sibling.md'), '# Sibling evidence');
-  writeFileSync(join(root, 'artifacts', 'receipt.json'), '{}');
+  writeFileSync(join(root, 'artifacts', 'receipt.json'), '{"receipt":1}');
   writeFileSync(join(root, 'artifacts', 'page.html'), '<base target="_top"><h1>HTML source</h1><a href="missing.html">Missing HTML</a>');
   const context = await newContext();
   const page = await openPage(context, server,
@@ -571,7 +578,7 @@ test('test_markdown_relative_links_and_failed_destinations_stay_in_the_viewer', 
   const location = page.url();
   const viewer = page.locator('[data-ticket-artifact]');
   const file = viewer.locator(CURRENT_FILE);
-  for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', 'Download'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
+  for (const [label, text] of [['Sibling', 'Sibling evidence'], ['JSON', '{"receipt":1}'], ['Missing', 'This file is not available'], ['Private', 'This file is not available']]) {
     await file.getByRole('link', { name: label, exact: true }).click();
     await expect(file).toContainText(text);
     expect(page.url()).toBe(location);

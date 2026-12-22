@@ -1,15 +1,16 @@
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { mkdirSync, writeFileSync, symlinkSync, unlinkSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { fixture, fixture_path, create } from './ticket_fixture.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { mountStatic } from '../core/http/static.ts';
 import { routes } from '../files/routes.ts';
 import { ChatPreviews } from '../files/chat_previews.ts';
+import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { OneShotChildren } from '../lifecycle/owned_processes.ts';
 // Agents write files directly, bypassing database revisions, so validators must come from the
 // delivered bytes.
@@ -152,6 +153,70 @@ test('managed and static files revalidate the negotiated representation', async 
     expect(precompressed.rawPayload.equals(archive)).toBe(true);
   } finally {
     await app.close();
+  }
+});
+
+test('a chat preview stops its job when nobody waits for it', async () => {
+  const database = fixture();
+  const db = fixture_path(database);
+  const chief = join(dirname(db), 'files', 'chief');
+  mkdirSync(chief, { recursive: true });
+  for (const name of ['a', 'b', 'c']) writeFileSync(join(chief, `${name}.png`), name);
+  const children = new OneShotChildren();
+  const started: ChildProcess[] = [];
+  const slow = {
+    signal: children.signal,
+    spawn: (_command: string, _args: readonly string[], options: SpawnOptions) => {
+      const child = children.spawn(
+        process.execPath,
+        ['-e', 'setTimeout(() => {}, 30000)'],
+        options,
+      );
+      started.push(child);
+      return child;
+    },
+  } as unknown as OwnedOneShotChildren;
+  const previews = new ChatPreviews(slow);
+  const app = await createApp(loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' }), {
+    database,
+    areas: [{ prefix: '', routes }],
+    chatPreviews: previews,
+  });
+  try {
+    const base = await app.listen({ port: 0, host: '127.0.0.1' });
+    const ask = (name: string) => {
+      const leaving = new AbortController();
+      const answer = fetch(`${base}/files/chat-previews/chief/${name}.png`, {
+        signal: leaving.signal,
+      });
+      return { leave: () => leaving.abort(), gone: expect(answer).rejects.toThrow() };
+    };
+    /** Undefined when nobody waits for the preview. */
+    const readers = (name: string) => previews['cache'].get(`chief/${name}.png`)?.readers;
+    const until = (fact: () => void) => vi.waitFor(fact, { timeout: 5000 });
+    const first = ask('a');
+    await until(() => expect(started).toHaveLength(1));
+    const second = ask('b');
+    await until(() => expect(started).toHaveLength(2));
+    const waiting = ask('c');
+    const shared = ask('a');
+    await until(() => expect([readers('c'), readers('a')]).toEqual([1, 2]));
+    waiting.leave();
+    first.leave();
+    await until(() => expect([readers('c'), readers('a')]).toEqual([undefined, 1]));
+    second.leave();
+    await until(() => expect(started[1]!.signalCode).toBe('SIGKILL'));
+    expect(started[0]!.signalCode).toBeNull();
+    shared.leave();
+    await until(() => expect(started[0]!.signalCode).toBe('SIGKILL'));
+    expect(started).toHaveLength(2);
+    const again = ask('c');
+    await until(() => expect(started).toHaveLength(3));
+    again.leave();
+    await Promise.all([first, second, waiting, shared, again].map((request) => request.gone));
+  } finally {
+    children.seal();
+    await Promise.all([children.settled(), app.close()]);
   }
 });
 

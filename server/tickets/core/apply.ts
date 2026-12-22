@@ -100,6 +100,10 @@ const INTENTS = {
     now,
   })),
   move: intent(data.move_ticket, ticket_and_options),
+  /** The machine that the Ticket moved to has its files. */
+  files_arrived: intent(data.record_files_arrived, ticket_and_options),
+  /** A Worker on that machine took its first message. */
+  move_note_read: intent(data.record_move_note_read, ticket_and_options),
   /** The server moved, so another machine is the home now. */
   home_moved: intent(data.relabel_ticket_after_home_move, ticket_and_options),
   delete: intent(data.delete_ticket, ticket_and_options),
@@ -115,7 +119,7 @@ const INTENTS = {
     now: o.now,
     actor: o.principal,
   })),
-  manager_project_changed: intent(data.touch_manager_tickets, ([manager_id, now], sql) => ({
+  manager_project_changed: intent(data.follow_manager_project, ([manager_id, { now }], sql) => ({
     ticket_ids: sql
       .all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [manager_id])
       .map((row) => row.id),

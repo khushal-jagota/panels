@@ -5,6 +5,8 @@ import {
   connectedMessage,
   expect,
   openReviewPass,
+  REVIEW_FRONT as FRONT,
+  reviewFront,
   settleAnimations,
   test,
   ticketPrincipal,
@@ -13,8 +15,7 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
-const FRONT = '[data-deck-item]:not([data-deck-leaving])';
-const FRONT_SKIP = `${FRONT} button, [data-stage-top-line] button`;
+const FRONT_SKIP = '[data-review-phone-line] button, [data-stage-top-line] button';
 
 async function waitingMessages(server: ServerHandle, count: number, managerTitle?: string): Promise<void> {
   const project = await api.post(server, '/api/projects', { name: 'Transitions' });
@@ -54,9 +55,12 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
   const page = await openReviewPass(context, server, '[data-review-card][data-review-loaded="true"]');
   page.setDefaultTimeout(WAIT_MS);
   await page.setViewportSize({ width: 390, height: 844 });
+  // The phone's layout draws the card again, and a Skip covers only the messages that the card has shown.
+  await page.locator('[data-review-phone-line]').waitFor();
+  await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
   await settleAnimations(page);
   await page.evaluate(() => {
-    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
+    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: string | null }>; __stop: boolean };
     w.__arrive = [];
     w.__stop = false;
     const tick = () => {
@@ -64,11 +68,12 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
       if (node) {
         const style = getComputedStyle(node);
         const box = node.getBoundingClientRect();
+        const bar = node.closest('[data-deck-place]')!.querySelector('[data-review-phone-line] [data-review-top-decisions]')?.getBoundingClientRect();
         w.__arrive.push({
           shown: style.visibility !== 'hidden' && Number(style.opacity) > 0,
           height: box.height,
           top: box.top,
-          bar: (node.querySelector('[data-review-top-decisions]') ?? document.querySelector('[data-stage-top-line] [data-review-top-decisions]'))?.getBoundingClientRect().top ?? null,
+          bar: bar ? `${bar.right}, ${bar.top}` : null,
         });
       }
       if (!w.__stop) requestAnimationFrame(tick);
@@ -76,11 +81,11 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
     requestAnimationFrame(tick);
   });
   await page.locator(FRONT_SKIP, { hasText: /^Skip$/ }).first().click();
-  await page.locator('[data-deck-item]:not([data-deck-leaving]) [data-review-card][data-review-loaded="true"]').waitFor();
+  await reviewFront(page).locator('[data-review-card][data-review-loaded="true"]').waitFor();
   await expect(page.locator('[data-deck-item][data-deck-leaving]')).toHaveCount(0);
   await settleAnimations(page);
   const frames = await page.evaluate(() => {
-    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: number | null }>; __stop: boolean };
+    const w = window as unknown as { __arrive: Array<{ shown: boolean; height: number; top: number; bar: string | null }>; __stop: boolean };
     w.__stop = true;
     return w.__arrive;
   });
@@ -93,7 +98,7 @@ test('test_review_next_card_arrives_at_its_final_size_on_phone', async ({ signal
     expect(frame.bar, 'the top bar is shown only where it stays').toBe(settled.bar);
   }
   const place = page.locator(`${FRONT} [data-page-facts]`);
-  await expect(page.locator(`${FRONT} [data-review-pass]`)).toHaveText('Skipped 1');
+  await expect(page.locator('[data-review-phone-line] [data-review-pass]')).toHaveText('Skipped 1');
   await expect(place).toHaveText('Harbour Planning');
   expect(await place.evaluate((node) => node.scrollWidth <= node.clientWidth), 'the Manager is not cut short').toBe(true);
 });
@@ -107,5 +112,5 @@ test('test_review_final_page_still_says_unavailable_when_the_queue_cannot_load',
   await page.waitForTimeout(800);
   await context.route(/\/api\/review\/queue|\/api\/resource-body\?key=%2Fapi%2Freview%2Fqueue/, (route) => route.abort());
   await page.locator('[data-stage-top-line] button', { hasText: /^Skip$/ }).first().click();
-  await expect(page.locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });
+  await expect(reviewFront(page).locator('[data-review-final-status]')).toContainText('Unavailable', { timeout: 30_000 });
 });

@@ -23,7 +23,7 @@ it("keeps legacy linked managed artifacts when optional canonical listing is abs
   expect(items[0].path).toBe("old.md");
 });
 
-it("decodes retained Manager file addresses and emits the same canonical target", () => {
+it("reads back each file address that it writes, and decodes retained Manager addresses", () => {
   const expected = {kind:"manager-file",managerId:"si_existing",path:"artifacts/plan.md"} as const;
   expect(targetFromHref("/files/sprint-items/si_existing/artifacts/plan.md")).toEqual(expected);
   expect(targetFromPreviewHref("#/preview?source=sprint-item&item=si_existing&path=artifacts%2Fplan.md")).toEqual(expected);
@@ -31,6 +31,10 @@ it("decodes retained Manager file addresses and emits the same canonical target"
   expect(managerFileHref(expected)).toBe("/files/managers/si_existing/artifacts/plan.md");
   expect(targetFromHref("/files/managers/m_replaced/artifacts/plan.md")).toEqual({...expected,managerId:"m_replaced"});
   expect(previewHashHref(expected)).toBe("#/preview?source=manager&manager=si_existing&path=artifacts%2Fplan.md");
+  const sent = {kind:"conversation-file",href:"/api/conversation/conversations/c-1/files/f_1",fileName:"site plan.yaml"} as const;
+  expect(targetFromPreviewHref(previewHashHref(sent))).toEqual(sent);
+  for (const other of ["https://example.test/a.yaml","/api/tickets","data:text/plain;base64,aGk="])
+    expect(targetFromPreviewHref(`#/preview?source=conversation&name=a.txt&href=${encodeURIComponent(other)}`)).toBeNull();
 });
 
 
@@ -38,7 +42,7 @@ it("resolves Markdown links and chat previews on the same Panels server", () => 
   const base = "/files/tickets/t_staff000/artifacts/notes/consequences.md";
   for (const [href, path, kind] of [
     ["implementation-evidence.md", "artifacts/notes/implementation-evidence.md", "markdown"],
-    ["merge-result.json", "artifacts/notes/merge-result.json", "download"],
+    ["merge-result.json", "artifacts/notes/merge-result.json", "text"],
     ["../field%20guide.md", "artifacts/field guide.md", "markdown"]
   ]) {
     const target = targetFromHref(resolveMarkdownHref(href, base));

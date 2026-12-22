@@ -1,8 +1,9 @@
 <script module lang="ts">
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
-  /** The conversations being marked read, and why the last try failed. A card and the bar under
-   *  its artifact are two copies of one message, so both show it, whichever of them pressed Mark
-   *  read, and the card still shows it after the artifact closed. */
+  /**
+   * A card and the bar under its artifact are two copies of one message, so both show a failed
+   * Mark read, whichever of them pressed it.
+   */
   const markingReadConversations = new SvelteSet<string>();
   const markReadFailures = new SvelteMap<string, unknown>();
 </script>
@@ -33,10 +34,8 @@
   import ErrorLine from './ErrorLine.svelte';
 
   let { item, onSkip, onResolved, onBusy, onShown, shownThrough, footer, decisionActions, embedded=false, replyOnly=false }: {
-    /** The queue's Skip / Open ticket for the Ticket this message belongs to, in the card's action row. */
     decisionActions?:Snippet;
     embedded?:boolean;
-    /** Only the reply and its row, for the bar under an artifact opened from this message. */
     replyOnly?:boolean;
     /** The card reports the newest message it shows, or null while it shows none. */
     onShown?:(through:number|null)=>void;
@@ -107,13 +106,10 @@
   onMount(() => {
     const unmount = composer.mount();
     if (!replyOnly) { onShown?.(null); void load(); }
-    // The other copy of this message still reports work that both share, such as a Mark read
-    // sent from the bar under an artifact that closed meanwhile.
     return () => { destroyed = true; unmount(); if (!markingReadConversations.has(conversationId) && !composer.submitting && !composer.intakeBusy) onBusy?.(false, conversationId); };
   });
 
   function resolve(bound: number): void {
-    // With the artifact open its bar is the active copy of this card.
     if (destroyed || leaving || root?.closest('[inert]')) return;
     leaving = true;
     onResolved(bound);
@@ -127,7 +123,6 @@
       const bound = through;
       await reachPanels(NOT_DONE_UNREACHABLE);
       await advanceOwnerRead(conversationId, bound);
-      // The copy that was pressed answers for it, even when its artifact closed meanwhile.
       if (!leaving) { leaving = true; onResolved(bound); }
     } catch (problem) { markReadFailures.set(conversationId, problem); }
     finally { markingReadConversations.delete(conversationId); }
@@ -149,8 +144,7 @@
   </div>
   {/if}
 
-<!-- Only this message waits. The title stays visible and a discarded render
-     takes its hold with it, even if its read never finishes. -->
+<!-- A discarded render takes its hold with it, even if its read never finishes. -->
 {#if pending && !replyOnly}
   <SkeletonRegion shape="block" loadingText="Loading messages..." />
   <div class="review-read-row"><div class="review-card-utilities">{@render ownActions()}</div></div>
@@ -162,7 +156,7 @@
           {#each events as event (event.sequence)}<div class="review-message-said" data-review-message-sequence={event.sequence}><MessagePieces content={messageContentOf(event.payload)} {conversationId}/></div>{/each}
         </div>{/if}
         <ReviewSentLine {composer} />
-        <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} uploadDestination={composer.uploadDestination}
+        <ReviewReplyInput bind:this={reply} draftKey={composer.draftKey} textKey={composer.textKey} uploadDestination={composer.uploadDestination}
           bind:uploads={composer.uploads} bind:text={composer.text} bind:files={composer.files} bind:images={composer.images}
           bind:intakeBusy={composer.intakeBusy} bind:voiceActive attachmentDisabled={!composer.attachmentReady || markingRead}
           sendDisabled={markingRead || !composer.ready || !through}
@@ -175,21 +169,16 @@
 {@render footer?.()}
 
 <style>
-  /* Every button row sits at the right, the most important action furthest right: the actions
-     about the queue, 16px, then Mark read (or Retry). */
   .review-card-utilities{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);min-width:0}
   .review-card-utilities :global(.review-ticket-decision-line){flex-wrap:wrap;justify-content:flex-end}
   .review-read-row:has(:global(.review-card-main)) .review-card-utilities{margin-right:calc(var(--space-4) - var(--space-2))}
   .review-message-card{margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-2);box-shadow:var(--page-card-lift);border-radius:var(--radius-lg)}
-  /* Under an artifact the reply stands bare, like the composer it takes the place of. */
   .review-message-card--reply-only{margin-top:0;padding:0;background:none;box-shadow:none;border-radius:0}
   .review-message-card--reply-only :global(.review-reply){margin-top:0}
   .review-message-run{font-family:var(--font-ui);font-size:var(--type-md);line-height:1.68}
   .review-message-said+.review-message-said{position:relative;margin-top:var(--space-5);padding-top:var(--space-4)}
   .review-message-said+.review-message-said::before{content:"";position:absolute;inset-block-start:0;inset-inline-start:0;inline-size:var(--space-6);border-block-start:var(--border-hairline) solid var(--text-faintest);opacity:.55}
   .review-recap-request{display:flex;justify-content:flex-end;margin-top:var(--space-2);font-size:var(--type-sm)}
-  /* Where the row does not fit, its buttons wrap at the right; none is ever cut off. Mark
-     read keeps staging's 37px height. */
   .review-read-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);margin-top:var(--space-3)}
   .review-read-row :global(.review-card-main.button){height:auto;min-height:37px;line-height:1.6}
 </style>

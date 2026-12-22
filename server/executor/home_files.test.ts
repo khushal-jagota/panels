@@ -444,6 +444,20 @@ test('a synced Ticket file is served once its bytes match, and leaves on removal
     message: 'upload is short or corrupt',
   });
   expect(readFileSync(served)).toEqual(Buffer.from(content));
+  // A person whose move waits for this file reads the reason.
+  await expect(
+    service.save_ticket_file(
+      file.sha256,
+      file,
+      content.byteLength,
+      new Readable({
+        read() {
+          this.destroy(Object.assign(new Error('no space left'), { code: 'ENOSPC' }));
+        },
+      }),
+      authorize,
+    ),
+  ).rejects.toMatchObject({ message: 'The home has no free disk space for this file' });
   await expect(
     send({ ...manifest, relative_path: 'build/app.bin' }, content),
   ).rejects.toMatchObject({

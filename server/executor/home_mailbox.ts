@@ -1,6 +1,5 @@
 /** Durable rows own commands. This owner supplies only waits and commit announcements. */
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { observe_shutdown, is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import { ServerLifecycleError } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
@@ -147,10 +146,10 @@ export class SqliteCommandMailbox {
   private readonly database: Database;
   readonly machine_id: string;
 
-  constructor(database: Database, options: { clock?: () => number; machine_id?: string } = {}) {
+  constructor(database: Database, options: { clock?: () => number; machine_id: string }) {
     this.database = database;
     this.clock = options.clock ?? now_ms;
-    this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = options.machine_id;
     // Retain the raw rejection even when a bounded stop observer already expired.
     void this.resource_join.promise.catch(() => {});
   }
@@ -251,6 +250,12 @@ export class SqliteCommandMailbox {
       false,
       options,
     );
+  }
+  async repeat_stop(
+    child: WireValue<'ChildReference'>,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<void> {
+    await this.put((tx, now) => data.repeat_stop(tx, child, now, this.machine_id), false, options);
   }
   async put_model_list_request(
     request: WireValue<'ModelListRequest'>,

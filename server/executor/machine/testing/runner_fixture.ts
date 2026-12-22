@@ -1,4 +1,3 @@
-/** Shared synthetic native setup and real-store custody for the Mac direct proofs. */
 import { mkdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { WorkerSupervisionRuntime } from '../../../worker_supervision/runtime.ts';
@@ -43,7 +42,6 @@ export const unexpected_workspaces: Pick<
     },
   },
   register_workspace: async () => unexpected_workspace_operation(),
-  // Every start reports its setup steps; this fixture discards them.
   report_worker_setup: async () => {},
   check_workspace: async () => unexpected_workspace_operation(),
   retire_workspace: async () => unexpected_workspace_operation(),
@@ -83,6 +81,7 @@ export function native_fixture_options(
       async stop() {},
       async settled() {},
     },
+    finish_stop() {},
     worker_cleanup: {
       async refresh() {},
       uncertain: () => false,
@@ -90,7 +89,6 @@ export function native_fixture_options(
   };
 }
 
-/** Synthetic natives grant no signal authority. The real journal still supplies source history. */
 export function fixture_cleanup_dependencies(
   journal: AsyncCommandJournal,
 ): CleanupReconciliationDependencies {
@@ -187,8 +185,6 @@ export async function open_fixture_stores(
     );
     return { store, journal };
   } catch (error) {
-    // The spool registers its journal before initialization and owns that join,
-    // including failed opens. Keep its original cleanup and lock capabilities.
     const cleanup = store ?? (error as { cleanup?: Cleanup } | null)?.cleanup;
     if (!cleanup) throw error;
     try {

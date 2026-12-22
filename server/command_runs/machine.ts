@@ -30,10 +30,17 @@ import type { OwnedProcess } from '../lifecycle/owned_processes.ts';
 import type { OwnedChildProcesses, StopOptions } from '../lifecycle/contracts.ts';
 import type { WorkspaceOptions } from '../ticket_workspaces/contracts.ts';
 import { prepare_workspace } from '../ticket_workspaces/filesystem.ts';
+import type { TicketMove } from '../executor/machine/transport/ticket_file_arrival.ts';
+import {
+  add_arrival_notice,
+  requested_move,
+} from '../executor/machine/transport/ticket_file_arrival.ts';
+import type { MachineNativeChildrenOptions } from '../executor/machine/runner/contracts.ts';
 import { git } from '../ticket_workspaces/filesystem/shared.ts';
 import { WorkerSupervisor } from '../worker_supervision/index.ts';
 import type { WorkerSupervisionRuntime } from '../worker_supervision/index.ts';
 import { RECORD_ROOT_ENV } from '../worker_supervision/config.ts';
+import { repeat_until_killed } from '../worker_supervision/repeat_stop.ts';
 import {
   COMMAND_CONTEXT_ENVIRONMENT,
   COMMAND_LOG_TAIL_BYTES,
@@ -64,6 +71,8 @@ export interface MachineCommandRunsOptions {
   /** Tells the journal that the run's result is in the outbox. */
   readonly mark_published: (command_id: string) => Promise<void>;
   readonly now_ms: () => number;
+  /** The same step as before a Worker start. */
+  readonly bring_ticket_files?: MachineNativeChildrenOptions['bring_ticket_files'];
 }
 /** Who a `panels` call from a running command is. It is never an agent. */
 export interface CommandRunIdentity {
@@ -80,6 +89,8 @@ interface LiveRun {
   /** Why this process stopped the command, when it did. */
   halted: 'stopped' | 'timed_out' | 'sealed' | null;
   readonly halt: Deferred<void>;
+  /** Why the last stop could not kill this command. The stop repeats until it can. */
+  unkilled?: string;
   task: Promise<void> | null;
 }
 interface RunRecord {
@@ -251,6 +262,7 @@ export class MachineCommandRuns {
   private readonly live = new Map<string, LiveRun>();
   private readonly tasks = new Set<Promise<void>>();
   private sealed = false;
+  private readonly closing = new AbortController();
   constructor(options: MachineCommandRunsOptions) {
     this.options = options;
   }
@@ -263,7 +275,7 @@ export class MachineCommandRuns {
     const run: LiveRun = {
       command_id,
       request,
-      run_id: `command-run-${safe_component(request.attempt_id)}`,
+      run_id: command_run_stream(safe_component(request.attempt_id)),
       capability: randomBytes(32).toString('base64url'),
       secrets: new RunSecrets(),
       halted: null,
@@ -369,6 +381,16 @@ export class MachineCommandRuns {
   remember(attempt_id: string, name: string, value: string): void {
     this.live.get(attempt_id)?.secrets.add(name, value);
   }
+  /** The process records that belong to the runs of this process. */
+  record_ids(): readonly string[] {
+    return [...this.live.values()].map((run) => run.run_id);
+  }
+  /** Runs that must end, but whose kill could not be sent. */
+  unkilled(): readonly { readonly run_id: string; readonly reason: string }[] {
+    return [...this.live.values()].flatMap(({ run_id, unkilled }) =>
+      unkilled === undefined ? [] : [{ run_id, reason: unkilled }],
+    );
+  }
   /** Runs that this process holds. */
   running(): number {
     return this.live.size;
@@ -376,6 +398,7 @@ export class MachineCommandRuns {
   /** Stops every command. Their results stay owed, so the next start reports them. */
   seal(): void {
     this.sealed = true;
+    this.closing.abort();
     for (const run of this.live.values()) {
       run.halted ??= 'sealed';
       run.halt.resolve();
@@ -424,6 +447,9 @@ export class MachineCommandRuns {
     let ended: CommandRunEnded;
     let sealed: boolean;
     try {
+      // The record and the results go into the Ticket's files, so those must be there first.
+      const move = requested_move(request);
+      if (move !== null) await this.bring_ticket_files(run, move);
       await mkdir(record_folder, { recursive: true });
       if ((await read_record(record_file)) !== null)
         throw new Error('A run record for this attempt already exists.');
@@ -459,6 +485,13 @@ export class MachineCommandRuns {
     }
     await this.publish(run.command_id, ended);
   }
+  private async bring_ticket_files({ request, halt }: LiveRun, move: TicketMove): Promise<void> {
+    if (!this.options.bring_ticket_files)
+      throw new Error("this machine cannot bring the moved Ticket's files");
+    const halted = new AbortController();
+    void halt.promise.then(() => halted.abort());
+    await this.options.bring_ticket_files(request.ticket_id, move, halted.signal);
+  }
   private async run_process(
     run: LiveRun,
     folder: string,
@@ -473,7 +506,13 @@ export class MachineCommandRuns {
         folder,
         request.ticket_id,
         request.workspace_repository ?? { repository_url: null, default_branch: null },
-        { git_execution: this.options.workspace_git, mirror_root: this.options.mirror_root },
+        {
+          git_execution: this.options.workspace_git,
+          mirror_root: this.options.mirror_root,
+          after_move: request.bring_ticket_files === true,
+          // The next Worker hears it.
+          on_default_branch: (words) => add_arrival_notice(folder, words),
+        },
       ),
     );
     const repository = request.workspace_repository?.repository_url != null;
@@ -579,12 +618,33 @@ export class MachineCommandRuns {
     let scratch: WorkerScratch | null = null;
     let owned: OwnedProcess | null = null;
     let registration: Promise<void> = Promise.resolve();
+    const gone = (): boolean => {
+      const process = owned?.child;
+      return process?.pid === undefined || process.exitCode !== null || process.signalCode !== null;
+    };
+    // While the process of the command lives, the stop repeats until the kill is sent. When it is
+    // gone, one try is enough for a result. The supervision repeats the rest of the cleanup.
     const stop = async (): Promise<string | null> => {
-      const result = await supervisor.stop(async () => {
-        await owned?.stop();
+      let unproven: string | null = null;
+      await repeat_until_killed(
+        async () => {
+          const result = await supervisor.stop(async () => {
+            await owned?.stop();
+          });
+          if (!result.complete) throw new Error(result.reason);
+          delete run.unkilled;
+        },
+        this.closing.signal,
+        (error) => {
+          if (gone()) return true;
+          run.unkilled = message(error);
+          return false;
+        },
+      ).catch((error: unknown) => {
+        unproven = `Process cleanup is not proven: ${message(error)}`;
       });
       await scratch?.close();
-      return result.complete ? null : `Process cleanup is not proven: ${result.reason}`;
+      return unproven;
     };
     try {
       // The Worker's kind of temporary folder and npm wrapper, under the runs' own name.

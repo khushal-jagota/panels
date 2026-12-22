@@ -123,7 +123,7 @@ async function mapped_workspace(
   }
 }
 type LocalizationOptions = MachineNativeChildrenOptions &
-  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy'>;
+  Pick<WorkspaceOptions, 'defer_clone' | 'on_fresh_copy' | 'on_default_branch'>;
 interface LocalizedFolder {
   readonly workspace_folder: string;
   readonly role_text: string;
@@ -155,6 +155,8 @@ async function localize_ticket_folder(
       workspace = await prepare_workspace(folder, ticket_id, repository, {
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         on_fresh_copy: options.on_fresh_copy,
+        on_default_branch: options.on_default_branch,
+        after_move: input.bring_ticket_files === true,
         git_execution: options.workspace_git,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });

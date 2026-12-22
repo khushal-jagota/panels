@@ -4,9 +4,9 @@
 
 Production loads credentialed destinations before retained adoption. Enrollment commits the machine grant, then awaits the same registry's `ensure(machine_id)` before it returns the grant. A configured executor ID also enables the original Mac's legacy endpoint. `LocaleBackendChildFactory` selects remote children by the canonical Ticket's `machine_id` and keeps Home work local. A remote Ticket with absent or conflicting Worker identity hints refuses before child creation. Recovery selects the persisted incarnation and assignment, even after the Ticket changes destination. Unknown destinations and Home cannot create an executor through `ensure`.
 
-Each endpoint accepts one `machine_id`, with the original Mac as the default. Its mailbox, presence, run custody, inbox, catalog relay, and upload staging share that destination. Each owner scopes presence, commands, cursors, retained recovery, replacement stalls, receipts, and catalog rows to that machine. Command sequences remain global. Public command-ID and child-authority reads check machine ownership. Trusted exact-child transaction participants retain their existing caller authority. The registry tags aggregate stalls with their machine. Its `is_present(machine_id)` reads existing owners and never allocates one.
+Each endpoint names its `machine_id`. No code has a default machine. Its mailbox, presence, run custody, inbox, catalog relay, and upload staging share that destination. Each owner scopes presence, commands, cursors, retained recovery, replacement stalls, receipts, and catalog rows to that machine. Command sequences remain global. Public command-ID and child-authority reads check machine ownership. Trusted exact-child transaction participants retain their existing caller authority. The registry tags aggregate stalls with their machine. A stall that belongs to no machine belongs to the Home. Its `is_present(machine_id)` reads existing owners and never allocates one.
 
-Inbox admission checks the sender, child incarnation, and conversation before receipt replay or any batch effects. Receipt rows record their machine. Uploads for named machines use `executor-uploads/<machine_id>` while the original Mac keeps `executor-uploads`. At boot, the server deletes abandoned uploads. This happens once after it takes runtime ownership and before it creates transfer services, so no active transfer exists at that point. It also deletes the `executor-upload-archive/` folder where earlier servers kept them. Publication still targets the canonical Ticket files only after authority checks.
+Inbox admission checks the sender, child incarnation, and conversation before receipt replay or any batch effects. Receipt rows record their machine. Each machine's uploads use `executor-uploads/<machine_id>`. At boot, the server deletes abandoned uploads. This happens once after it takes runtime ownership and before it creates transfer services, so no active transfer exists at that point. It also deletes the `executor-upload-archive/` folder where earlier servers kept them. Publication still targets the canonical Ticket files only after authority checks.
 
 Ticket execution admission, readiness, restart, memory notices, and decision delivery use `ticket.machine_id`. The policy helpers are `can_execute_machine(machine_id, connection)` and `machine_unavailable_reason(machine_id, connection)`. Home remains local. A known compatible remote incarnation permits queued work while absent, but readiness and restart also require that destination's presence. Refusals keep their existing payload fields.
 
@@ -43,10 +43,13 @@ Only the original configured executor can request bootstrap credentials, with no
 | PUT | `/api/executor/uploads/:sha256` | Authorized child's digest-named raw upload into private staging, for an executor from before the file sync |
 | PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that runs on this machine now |
 | DELETE | `/api/executor/ticket-files/:sha256` | File sync: remove one file from that folder |
+| GET | `/api/executor/tickets/:ticket_id/files` | One JSON line for each `artifacts/` and `logs/` file that the home serves, for the machine where the Ticket runs now |
+| GET | `/api/executor/ticket-files/:sha256` | The bytes of one of those files |
+| POST | `/api/executor/tickets/:ticket_id/files/arrived` | The machine has a moved Ticket's files, so the home takes its changes again |
 | GET | `/api/executor/commands/:command_id/files/:stored_file_id` | Authorized input of a waiting or delivered command |
 | POST | `/api/executor/reads` | Allowlisted application read as the assigned principal |
 | POST | `/api/executor/conversations/:conversation_id/live` | Transient events for the exact current child |
-| POST | `/api/executor/workspaces/states` | Bounded lifecycle states for local workspace maintenance |
+| POST | `/api/executor/workspaces/states` | Bounded lifecycle states for local workspace maintenance, and which of the given Managers were deleted |
 | POST | `/api/executor/workspaces/register` | Bind physical workspace identity to an exact open child |
 | POST | `/api/executor/workspaces/retire` | Check whether the machine can clean this Ticket workspace |
 | GET | `/api/executor/update` | Real update service's current check |
@@ -55,7 +58,7 @@ Only the original configured executor can request bootstrap credentials, with no
 | POST | `/api/executor/update` | Strict typed update report with current health |
 | WebSocket | `/api/executor/connect` | Refuse the obsolete transport before upgrade |
 
-`ComposedEnvironmentRuntime.machine_updates` supplies `for_machine(machine_id)` for each current or later endpoint's presence checks and update routes. Update reports pass strict generated decoding before the current health snapshot and synchronous service call. The health route selects the requested destination and keeps the original Mac's native-build generation adjustment exclusive to that destination. The default production backend/environment dependency table remains a supplier-owned gate.
+`ComposedEnvironmentRuntime.machine_updates` supplies `for_machine(machine_id)` for each current or later endpoint's presence checks and update routes. Update reports pass strict generated decoding before the current health snapshot and synchronous service call. The health route answers for the named machine. A request that names no machine is from the iPhone app, and it gets Mac 1 with a connection generation of at least one. The default production backend/environment dependency table remains a supplier-owned gate.
 
 ## Stop and recovery ownership
 

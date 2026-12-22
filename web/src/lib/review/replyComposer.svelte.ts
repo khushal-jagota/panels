@@ -144,6 +144,8 @@ export class ReviewReplyComposer {
       && !this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending')));
   }
   get #transfers() { return attachmentTransfersFor(this.draftKey, attachmentUploadAdapter); }
+  /** The draft that this reply shares with the conversation, so a voice note is shared too. */
+  get textKey() { return messageDraftKey(this.#options.owner); }
   get text() { return this.#draft.text; }
   set text(value: string) {
     this.#draft.text = value;
@@ -239,7 +241,7 @@ export class ReviewReplyComposer {
           const view = await readConversation(id);
           if (scope.signal.aborted) return;
           // The queue tells the ledger which replies the agent's queue holds.
-          void this.#ledger.apply({ kind: 'view', conversationId: id, held: view.held_prompts, pending: view.pending_messages,
+          void this.#ledger.apply({ kind: 'view', conversationId: id, drawn: new Set(), held: view.held_prompts, pending: view.pending_messages,
             shownInLenses: prompt => heldPromptLenses(prompt, 'owner') });
           closeTail ??= openConversationTail(id, view.latest_sequence, {
             onLiveFrame: frame => { if (frame.frame === 'held_prompts_changed') void refresh(); },

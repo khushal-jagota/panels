@@ -49,7 +49,21 @@ describe("a press on a link inside the artifact", () => {
     expect(frameLinkAction(link("https://github.com/a"), { button: 1 }, web, false)).toBeNull();
     expect(frameLinkAction(link("javascript:void(0)"), plain, app, true)).toBeNull();
     expect(frameLinkAction(link("https://panels.test/not-found", "_top"), plain, web, false)).toBe("inside");
-    expect(frameLinkAction(link("https://panels.test/#/workspace", "_parent"), plain, web, false)).toBe("inside");
+  });
+
+  it("opens a page of the app in the app, and leaves a new tab to the browser", () => {
+    const ticket = "https://panels.test/#/workspace/t_abc12345";
+    expect(frameLinkAction(link(ticket), plain, web, false, "https://panels.test")).toBe("app");
+    expect(frameLinkAction(link(ticket, "_top"), plain, web, false)).toBe("app");
+    expect(frameLinkAction(link("https://panels.test/"), plain, web, false)).toBe("app");
+    expect(frameLinkAction(link("panels://screens/#/review"), plain, app, true)).toBe("app");
+    // A full server address, inside the Mac app.
+    expect(frameLinkAction(link(ticket), plain, app, true, "https://panels.test")).toBe("app");
+    expect(frameLinkAction(link(ticket, "_blank"), plain, web, false)).toBeNull();
+    expect(frameLinkAction(link(ticket), { metaKey: true }, app, true, "https://panels.test")).toBeNull();
+    // A place in the artifact's own page.
+    expect(frameLinkAction(link("https://panels.test/files/tickets/t_1/a.html#/workspace"), plain, web, false)).toBeNull();
+    expect(frameLinkAction(link("https://panels.test/#end"), plain, web, false)).toBeNull();
   });
 });
 

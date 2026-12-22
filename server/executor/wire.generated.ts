@@ -96,13 +96,17 @@ export type BackendRequest = {
     | 'capabilities'
     | 'refresh_usage'
     | 'update_backend'
+    | 'install_backend'
     | 'cancel_update'
     | 'sign_in_read'
     | 'sign_in_start'
     | 'sign_in_cancel'
     | 'sign_in_return_url'
     | 'sign_out'
-    | 'read_usage_summary';
+    | 'read_usage_summary'
+    | 'github_status'
+    | 'github_repositories'
+    | 'github_use_for_git';
   secret_id?: string;
   session_id?: string;
   update_id?: string;
@@ -228,8 +232,11 @@ export type CommandRunEnding =
   'exited' | 'timed_out' | 'interrupted' | 'stopped' | 'not_started' | 'failed';
 export type CommandRunRequest = {
   attempt_id: string;
+  bring_ticket_files?: boolean;
   command_text: string;
   context: JsonObject;
+  move_id?: string;
+  move_note?: string;
   ticket_id: string;
   time_limit_seconds: number;
   workspace_repository: WorkspaceRepository | null;
@@ -344,9 +351,12 @@ export type LeaseReply = {
 export type LeaseRequest = {
   admission_stopped: boolean;
   backend_controls?: boolean;
+  backend_installs?: boolean;
+  brings_ticket_files?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   command_runs?: boolean;
   driver_kinds?: ConversationBackendKey[];
+  github?: boolean;
   going_to_sleep?: boolean;
   identity: ExecutorIdentity;
   legacy_cleanup_notice?: string | null;
@@ -527,8 +537,11 @@ export type ServerLocation = {
 };
 export type ServerMoveNotice = { move_id: string };
 export type StartRun = {
+  bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   kind?: 'start';
+  move_id?: string;
+  move_note?: string;
   previous_manager_id?: string;
   resolved_start: ResolvedConversationStart;
   supervision_protocol?: number;
@@ -545,6 +558,7 @@ export type Steer = {
 };
 export type StopRun = { kind?: 'stop' };
 export type SystemNoticeReported = { notice_text: string };
+export type TicketFileListLine = { file?: FileManifest; unsent?: UnsentTicketFile };
 export type TokenUsageReported = {
   cached_input_tokens?: number | null;
   cost_usd?: number | null;
@@ -576,6 +590,10 @@ export type UnconfirmedCliResult = {
   publication: 'unknown' | 'preparing' | 'queued';
   request_id: string;
   submission_id: string;
+};
+export type UnsentTicketFile = {
+  reason: 'unreadable' | 'not_a_file' | 'name';
+  relative_path: string;
 };
 export type UpdateMode = 'now' | 'idle';
 export type UsageSummaryRequest = {
@@ -609,8 +627,16 @@ export type WorkMoveSourceRequest = {
   files_only?: boolean;
   owner_id: string;
   owner_kind: 'ticket' | 'manager' | 'chief';
+  repository?: WorkspaceRepository;
 };
-export type WorkMoveSourceResult = { error: string | null; proof: WorkMoveProof | null };
+export type WorkMoveSourceResult = {
+  checkout_note?: string;
+  error: string | null;
+  files_refused?: string[];
+  files_refused_count?: number;
+  files_sending?: boolean;
+  proof: WorkMoveProof | null;
+};
 export type WorkerCleanupUncertainty = {
   conversation_id: string;
   reason: string;
@@ -645,10 +671,15 @@ export type WorkspaceState = {
 };
 export type WorkspaceStatesReply = {
   at_vps_ms: number;
+  deleted_manager_ids?: string[];
   simulator_public_key?: string;
   states: WorkspaceState[];
 };
-export type WorkspaceStatesRequest = { simulator_issuer?: string; ticket_ids: string[] };
+export type WorkspaceStatesRequest = {
+  manager_ids?: string[];
+  simulator_issuer?: string;
+  ticket_ids: string[];
+};
 export type WritePrompt = {
   automatic_compaction?: boolean;
   content: MessageContent;
@@ -772,5 +803,6 @@ export interface WireTypes {
   CommandRunStopRequest: CommandRunStopRequest;
   CommandRunCredentialRead: CommandRunCredentialRead;
   CommandRunCredentialValue: CommandRunCredentialValue;
+  TicketFileListLine: TicketFileListLine;
 }
 export type WireRootName = keyof WireTypes;

@@ -14,7 +14,6 @@ import type { StallSource, TrackedWait } from '../stalls/contracts.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import {
   NEEDS_UPDATE,
-  ORIGINAL_MAC_MACHINE_ID,
   ProtocolRefused,
   refusal_reason_for_versions,
   supports_executor_versions,
@@ -111,7 +110,7 @@ export class MachinePresenceService {
     this.database = database;
     this.mailbox = mailbox;
     this.options = options;
-    this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = options.machine_id;
     this.clock = options.clock ?? now_ms;
     this.resource_join = new Promise((resolve, reject) => {
       this.resolve_join = resolve;
@@ -514,7 +513,9 @@ export class MachinePresenceService {
     return (
       record?.lease?.backend_controls === true &&
       (operation !== 'update_backend' || (record.identity?.protocol_version ?? 0) >= 27) &&
-      (operation !== 'read_usage_summary' || record.lease.recorded_usage === true)
+      (operation !== 'install_backend' || record.lease.backend_installs === true) &&
+      (operation !== 'read_usage_summary' || record.lease.recorded_usage === true) &&
+      (!operation?.startsWith('github_') || record.lease.github === true)
     );
   }
   supports_ticket_previews(): boolean {
@@ -523,6 +524,9 @@ export class MachinePresenceService {
   /** Machine code from before command runs leaves this out of its lease. */
   supports_command_runs(): boolean {
     return this.get_record()?.lease?.command_runs === true;
+  }
+  brings_ticket_files(): boolean {
+    return this.get_record()?.lease?.brings_ticket_files === true;
   }
   current_identity(): ExecutorIdentity | null {
     const record = this.get_record();

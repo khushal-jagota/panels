@@ -1,5 +1,3 @@
-/* Focus reads from the bottom. Keep these values on the thread so the composer,
-   previews, Team and Full keep the ordinary conversation scale. */
 [data-conversation-pane][data-conversation-lens="focus"] .chat-thread {
   --cv-leading-prose: 22px;
   --cv-gap-block: 14px;
@@ -64,7 +62,6 @@
   .chat-u[data-undelivered] :is(.c2-bubble-words, .file-preview-media) { outline: 1.5px solid var(--cv-failure-ink); outline-offset: -1.5px; }
   .chat-u .file-preview-media, .chat-u .file-preview-media > .file-preview-image { max-width: min(220px, 100%); }
 
-  /* Keep the actions within the message's height, even in a run with 3px gaps. */
   [data-message-actions-reach]::after { display: none; }
   .message-actions {
     inset: 50% auto auto 100%;
@@ -85,7 +82,7 @@
   .message-action-glyph { width: 14px; height: 14px; }
 
   .chat-a .markdown, .chat-u .markdown { color: inherit; --cv-gap-block: 8px; }
-  .chat-a .markdown a:not(.pv-act, .pv-name), .chat-u .markdown a:not(.pv-act, .pv-name) {
+  .chat-a .markdown a:not(.pv-act), .chat-u .markdown a:not(.pv-act) {
     color: inherit;
     text-decoration: underline;
     text-underline-offset: 2px;

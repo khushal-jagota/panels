@@ -23,6 +23,8 @@ export interface WorkerSetup {
   step: "preparing_workspace" | "starting_worker";
   began_at: number;
   machine_id: string;
+  /** The machine has no copy of this code yet, so the first one can take minutes. */
+  first_copy?: true;
 }
 
 export interface TicketValue {
@@ -95,7 +97,7 @@ export interface ManagerValue {
   recap_preview: string;
   recap_updated_at: number | null;
   created_at: number;
-  project_id: string;
+  project_id: string | null;
   settled: boolean;
   archived_at?: number;
   conversation_id: string | null;
@@ -354,7 +356,7 @@ export interface ReplayPage {
   has_more: boolean;
 }
 
-export type ViewSection = "rail_parents" | "rail_tickets" | "children" | "settled" | "unread";
+export type ViewSection = "rail_parents" | "rail_tickets" | "active_tickets" | "children" | "settled" | "unread";
 
 export type ViewGroup = "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
 
@@ -364,7 +366,7 @@ export interface ViewOwner {
 }
 
 export interface ViewWindowRequest {
-  section: "rail_parents" | "rail_tickets" | "children" | "settled" | "unread";
+  section: "rail_parents" | "rail_tickets" | "active_tickets" | "children" | "settled" | "unread";
   owner: ViewOwner | null;
   group: "all" | "awaiting_approval" | "awaiting_answer" | "assigned" | "awaiting_reply" | "errored" | "backlog" | "agent" | "status_awaiting_approval" | "empty" | "blocked" | "done";
   child_filter: "all" | "active" | "backlogged" | "done";
@@ -465,7 +467,7 @@ export interface ViewManagerValue {
   recap_preview: string;
   recap_updated_at: number | null;
   created_at: number;
-  project_id: string;
+  project_id: string | null;
   settled: boolean;
   archived_at?: number;
   conversation_id: string | null;
@@ -534,10 +536,21 @@ export interface ViewCounts {
   settled: number;
 }
 
+/** A Ticket that is not Done and whose Worker works now, with the card it belongs to. */
+export interface ViewWorkingTicket {
+  id: string;
+  parent_kind: "chief" | "manager";
+  parent_id: string;
+  machine_id: string;
+  locale: string;
+}
+
 export interface ViewContent {
   records: Array<ViewRecord>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
+  /** Every one of them, in ID order. The windows hold only some of a card's Tickets. */
+  working_tickets: Array<ViewWorkingTicket>;
 }
 
 export interface ViewIdentity {
@@ -583,6 +596,8 @@ export interface ViewPatch {
   window_order?: Array<string>;
   windows: Array<ViewWindow>;
   counts: ViewCounts;
+  /** The whole new list, or absent while it did not change. */
+  working_tickets?: Array<ViewWorkingTicket>;
 }
 
 export interface ViewCheckpoint {

@@ -1,3 +1,4 @@
+import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
@@ -42,11 +43,7 @@ import {
   read_skill_source_rows,
   write_skill_source,
 } from '../skills/data.ts';
-import {
-  is_new_skill_name,
-  render_skill_from_existing_frontmatter,
-  render_new_skill,
-} from '../skills/logic.ts';
+import { render_skill_from_existing_frontmatter, render_new_skill } from '../skills/logic.ts';
 import type {
   ManagedChiefSettings,
   ManagedWorkerLaunchDefaults,
@@ -59,7 +56,6 @@ export const CHIEF_SKILL_NAME = 'panels-chief-of-staff';
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
-/** The model is checked on `machine_id`: the Chief's machine for the Chief, else the home. */
 export function resolve_launch_defaults(
   sql: ReadSql,
   raw: unknown,
@@ -132,7 +128,6 @@ export function update_worker_launch_defaults(
     read_worker_settings(sql, configured_worker_type_registry(), worker_type),
   );
 }
-/** `GET /api/workers`: the supported Workers and the Chief with its conversation signals. */
 export function read_worker_roster(sql: ReadSql) {
   return {
     workers: read_worker_management_index(configured_worker_type_registry()),

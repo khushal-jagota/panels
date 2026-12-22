@@ -2,7 +2,6 @@ import { reviewChoices } from './logic/review_choices.ts';
 /** Public Ticket reads. All queries share the caller's read snapshot. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
-import { TICKET_PROJECT_ID } from './data/project.ts';
 import { TICKET_NEEDS } from './contracts.ts';
 import type {
   LegacyTicketListFilters,
@@ -14,16 +13,18 @@ import { settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_send_back } from './data/step_attempts.ts';
+import { filed_texts_for_agents } from './data/filed_texts.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
+import { quote_search_term } from '../conversation/search/match.ts';
 export type Json = Record<string, unknown>;
 
 export function broken_ticket(sql: ReadSql, id: string): Json | null {
   const row = sql.get<Record<string, unknown>>(
-    `SELECT t.*, ${TICKET_PROJECT_ID} AS effective_project_id, p.name AS project_name, m.title AS manager_title
+    `SELECT t.*, p.name AS project_name, m.title AS manager_title
      FROM tickets t LEFT JOIN managers m ON m.id=t.manager_id
-     LEFT JOIN projects p ON p.id=${TICKET_PROJECT_ID} WHERE t.id=?`,
+     LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?`,
     [id],
   );
   if (!row?.integrity_error_reason) return null;
@@ -58,7 +59,7 @@ export function broken_ticket(sql: ReadSql, id: string): Json | null {
     manager_id: row.manager_id,
     manager_kind: row.manager_kind,
     manager_title: row.manager_title,
-    project_id: row.effective_project_id,
+    project_id: row.project_id,
     project: row.project_name,
     is_backlogged: Boolean(row.is_backlogged),
     created_at: row.created_at,
@@ -73,16 +74,18 @@ export function blocker_summary_json(summary: ReturnType<typeof blocker_summary>
   };
 }
 export function ticket_json(ticket: Ticket, _now = 0): Json {
+  const workflow = workflow_manifest(
+    ticket.workflow,
+    ticket.worker_type,
+    ticket.workflow.specialist_skill,
+  );
   return {
     is_backlogged: ticket.is_backlogged,
     id: ticket.id,
     title: ticket.title,
     worker_type: ticket.worker_type,
-    workflow: workflow_manifest(
-      ticket.workflow,
-      ticket.worker_type,
-      ticket.workflow.specialist_skill,
-    ),
+    // The Worker reads this too. How the card of a proposal looks is not its concern.
+    workflow: { ...workflow, stages: workflow.stages.map(({ design: _design, ...s }) => s) },
     locale: ticket.locale,
     machine_id: ticket.machine_id,
     employee_backend: ticket.employee_backend,
@@ -135,6 +138,8 @@ export function ticket_creation_json(_sql: ReadSql, ticket: Ticket, now: number)
     parts.push(p ? `Review at ${s.label}. Reviewer ${label}.` : `${s.label} · Reviewer None.`);
     if (s.ownership_mode === 'user') parts.push(`${s.label} is a Paired stage.`);
   }
+  if (ticket.manager_kind === 'manager' && ticket.project_id === null)
+    parts.push('This Ticket has no project, so its Worker gets no code.');
   return { ...ticket_json(ticket, now), supervision_receipt: parts.join(' ') };
 }
 export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Principal): Json {
@@ -145,6 +150,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
   const result = {
     ...ticket_json(ticket, now),
     send_back: current_send_back(sql, ticket),
+    ...filed_texts_for_agents(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
     ...reviewChoices(ticket, reader),
@@ -170,7 +176,7 @@ export function list_tickets(
     params.push(stage);
   }
   if (project_id !== null) {
-    clauses.push(`${TICKET_PROJECT_ID}=?`);
+    clauses.push('t.project_id=?');
     params.push(project_id);
   }
   if (manager_id !== null) {
@@ -227,20 +233,36 @@ function listed_where(listed: ListedTickets): { where: string; params: string[] 
     clauses.push(`(t.integrity_error_reason IS NOT NULL OR (${settled.join(' AND ')}))`);
   return { where: clauses.join(' AND '), params };
 }
+/** A long search with repeated words costs the text index more than a read of all text. */
+const LONGEST_INDEXED_SEARCH = 200;
+/**
+ * The search in the query language of the text index, or null if all text must be read. The index
+ * finds no text under three characters or across two fields, and its language stops at a NUL.
+ */
+function text_index_match(search: string): string | null {
+  return [...search].length < 3 || search.length > LONGEST_INDEXED_SEARCH || /[\n\0]/.test(search)
+    ? null
+    : quote_search_term(search);
+}
 function summary_records(
   sql: ReadSql,
   search: string | null,
   listed: ListedTickets,
 ): SummaryRecord[] {
-  // Only a text search needs the bodies. The navigation record already carries the recap.
-  const text = search ? ',t.recap,t.field_values,t.pending_proposal' : '';
+  const match = search ? text_index_match(search) : null;
+  const text = search && match === null ? ',t.recap,t.field_values,t.pending_proposal' : '';
   const { where, params } = listed_where(listed);
+  // A broken Ticket shows other text than it stores, so each list searches it itself.
+  const found =
+    match === null
+      ? ''
+      : ' AND (t.integrity_error_reason IS NOT NULL OR t.id IN (SELECT ticket_id FROM ticket_search_documents WHERE id IN (SELECT rowid/4 FROM ticket_search WHERE ticket_search MATCH ?)))';
   // The index picks and orders the Tickets, then each summary is one lookup. Left to choose, SQLite
   // walks through the long text of every Ticket to its `done_at`, or builds an index of every
   // summary for one request. So the query names both steps.
   return sql.all<SummaryRecord>(
-    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') WHERE ${where} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
-    params,
+    `SELECT t.id,r.value,t.done_at,p.name AS project_name,m.title AS manager_title${text} FROM tickets t INDEXED BY idx_tickets_list CROSS JOIN navigation_records r INDEXED BY sqlite_autoindex_navigation_records_1 ON r.kind='ticket' AND r.id=t.id LEFT JOIN managers m ON m.id=t.manager_id LEFT JOIN projects p ON p.id=json_extract(r.value,'$.project_id') WHERE ${where}${found} ORDER BY t.done_at IS NOT NULL,t.done_at DESC,t.created_at,t.id`,
+    match === null ? params : [...params, match],
   );
 }
 /** How many done and backlogged Tickets a live list hides, when no other filter applies. */
@@ -343,14 +365,15 @@ export function list_ticket_summaries_by_flags(
     )
       continue;
     if (filters.search) {
+      // The text index also holds the text of stages that the workflow no longer declares.
       const ticket = data.read_ticket(sql, row.id);
       const text = [
         v.title,
-        row.recap,
+        ticket.recap,
         ...ticket.workflow.fields
           .filter((field) => Object.hasOwn(ticket.field_values, field.id))
           .map((field) => ticket.field_values[field.id]),
-        row.pending_proposal ? (JSON.parse(row.pending_proposal) as { body: string }).body : '',
+        ticket.pending_proposal?.body ?? '',
       ].join('\n');
       if (!text.toLowerCase().includes(filters.search.toLowerCase())) continue;
     }
@@ -443,7 +466,8 @@ export function list_ticket_summaries(
     const in_scope = filters.scope === 'all' || filters.scope === (settled_need ?? 'live');
     if (!in_scope && !not_shown) continue;
     if (settled_need !== null && !wanted(settled_need)) continue;
-    if (filters.search) {
+    // The text index already answered a search that it can match.
+    if (filters.search && text_index_match(filters.search) === null) {
       // The stored columns hold the whole text, so no row needs a full Ticket read.
       const text = [
         v.title,

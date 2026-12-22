@@ -101,11 +101,21 @@ function shell_quote(value: string): string {
  */
 export function in_terminal(argv: readonly string[], platform: NodeJS.Platform): string[] {
   const size = `stty cols ${TERMINAL_COLUMNS} rows ${TERMINAL_ROWS} 2>/dev/null; exec`;
+  // Node gives a child a socket as its input, and the macOS `script` ends at once on a socket. It
+  // takes a pipe. bash becomes `script`, so the run still ends when the agent does.
   if (platform === 'darwin')
-    return ['script', '-q', '/dev/null', '/bin/sh', '-c', `${size} "$@"`, 'sh', ...argv];
+    return [
+      '/bin/bash',
+      '-c',
+      'exec script -q /dev/null /bin/sh -c "$0" sh "$@" < <(exec cat)',
+      `${size} "$@"`,
+      ...argv,
+    ];
   return ['script', '-q', '-e', '-c', `${size} ${argv.map(shell_quote).join(' ')}`, '/dev/null'];
 }
 
+/** How long a killed login has to be gone before its ordinary stop goes on. */
+const KILLED_EXIT_MS = 5000;
 /** An escape sequence that the end of a chunk cut short. */
 const CUT_ESCAPE = /\x1b(?:\][^\x07\x1b]*\x1b?|\[[0-?]*[ -/]*)?$/;
 /** The first match, only when more output follows it, so a chunk boundary did not cut it. */
@@ -258,7 +268,9 @@ async function start_run(
         // launcher exits, its group is never signalled again, so kill the whole group while the
         // launcher lives. A login has nothing to save. In a terminal, `script` passes SIGTERM on to
         // the agent, which runs in a session of its own that a group kill would not reach.
-        if (!terminal) held.owned?.signal('SIGKILL');
+        if (!terminal && held.owned?.signal('SIGKILL'))
+          // macOS refuses a second signal to a killed group until its launcher is collected.
+          await observe_promise(held.owned.exited, KILLED_EXIT_MS);
         await held.owned?.stop(options);
       } finally {
         await rm(cwd, { recursive: true, force: true }).catch(() =>
@@ -462,6 +474,14 @@ export class SignInEngine implements DriverSignInController {
       return this.settle(session, 'ended', 'The sign-in was cancelled.');
     });
   }
+  /** Ends a sign-in that still waits, and shows none from now on. */
+  forget(detail: string): Promise<void> {
+    return this.with_lock(async () => {
+      if (this.session !== null && this.waiting(this.session))
+        await this.settle(this.session, 'ended', detail);
+      this.session = null;
+    });
+  }
   submit_return_url(session_id: string, text: string): Promise<SignInSession> {
     return this.with_lock(async () => {
       const session = this.in_force(session_id);
@@ -586,7 +606,10 @@ export class SignInEngine implements DriverSignInController {
     return this.view(session);
   }
 
-  private async start_command(recipe: CommandSignInRecipe): Promise<Omit<Session, Mutable>> {
+  private async start_command(
+    recipe: CommandSignInRecipe,
+    login: readonly string[] = recipe.arguments,
+  ): Promise<Omit<Session, Mutable>> {
     const reader = new OutputReader(recipe);
     const offered = Promise.withResolvers<Offer>();
     void offered.promise.catch(() => {});
@@ -594,7 +617,7 @@ export class SignInEngine implements DriverSignInController {
     let quiet: ReturnType<typeof setTimeout> | undefined;
     void offered.promise.finally(() => clearTimeout(quiet)).catch(() => {});
     let run: Run;
-    const argv = [this.host.executable(), ...expand_arguments(recipe.arguments, this.host.home)];
+    const argv = [this.host.executable(), ...expand_arguments(login, this.host.home)];
     try {
       run = await start_run(
         argv,
@@ -627,6 +650,8 @@ export class SignInEngine implements DriverSignInController {
     ).catch((error: unknown) => error as Error);
     if (waited instanceof Error || !waited.completed) {
       await run.stop(this.stop_options);
+      if (waited instanceof Error && recipe.older_arguments && login === recipe.arguments)
+        return this.start_command(recipe, recipe.older_arguments);
       throw new SignInUnavailable(
         waited instanceof Error
           ? waited.message

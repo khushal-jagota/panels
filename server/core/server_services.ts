@@ -21,7 +21,8 @@ import { ChatPreviews } from '../files/chat_previews.ts';
 import { buildClock } from './clock.ts';
 import { applicationRootFromEnvironment, type Config } from './config.ts';
 import { ATTENTION_CHANGED, ChangeSignal } from './changes/index.ts';
-import { createDatabase } from './database/index.ts';
+import { checkpointDatabase, createDatabase } from './database/index.ts';
+import { DatabaseReaders } from '../database_readers/index.ts';
 import { require_application_schema } from './database/admission.ts';
 import { recover_interrupted_install } from '../environments/updates/interrupted_install.ts';
 import { notify_chief as notify_chief_of_integrity_faults } from '../tickets/integrity_notice.ts';
@@ -34,6 +35,7 @@ import {
 } from '../conversation/routes.ts';
 import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
+import { create_github_routes } from '../github/routes.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
@@ -51,6 +53,8 @@ import { run_automatic_recovery } from '../conversation/deploy_interruptions/coo
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { createAttachmentUploadRoutes } from '../conversation/attachment_uploads/routes.ts';
 import { createVoiceRoutes } from '../conversation/voice_transcription/routes.ts';
+import { remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
+import { remove_unnamed_proposal_files, stored_proposal_files } from '../tickets/proposal_files.ts';
 import { CLEANUP_INTERVAL_SECONDS } from '../conversation/attachment_uploads/configuration.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { capture_conversation_attention } from '../notifications/attention.ts';
@@ -81,9 +85,6 @@ import type {
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { command_run_receiver } from '../runtime/command_step_start.ts';
 import { ServiceResources } from './service_resources.ts';
-import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
-import { LocalChildCustody } from '../conversation/child_custody.ts';
-import type { WorkerSupervisionRuntime } from '../worker_supervision/runtime.ts';
 
 interface ServerLifetime {
   media_lifetime: AbortController;
@@ -96,7 +97,6 @@ interface ServerLifetime {
 
 /** Service constructors reserve custody before any factory or asynchronous continuation. */
 export class ServerServices {
-  readonly worker_supervision: WorkerSupervisionRuntime;
   readonly resources = new ServiceResources();
   readonly environments = this.resources.service<EnvironmentRuntime>(
     'environment services',
@@ -151,6 +151,8 @@ export class ServerServices {
     (value) => value.settled(),
   );
   database: ReturnType<typeof createDatabase> | undefined;
+  readers: DatabaseReaders | undefined;
+  #readers_ready: Promise<void> | undefined;
   dispatcher: ReturnType<typeof acquireLock> = null;
   publication: SignalPublicationCoordinator | undefined;
   environmentsStarting: Promise<void> | undefined;
@@ -177,26 +179,6 @@ export class ServerServices {
     this.write_admission =
       options.conversationSystem?.write_admission ??
       new WriteAdmission(join(dirname(config.db_path), 'update-barrier.json'));
-    // Historical direct children only. Remove after every home starts this release once.
-    this.worker_supervision = create_worker_supervision_runtime({
-      one_shot_children: lifetime.one_shot_children,
-      // An unopened database throws here, and supervision then prunes nothing.
-      record_paths_in_use: () => {
-        if (!this.database)
-          throw new Error(
-            'The database is not open, so the supervision records in use are unknown',
-          );
-        return new Set(
-          this.database
-            .read((sql) =>
-              sql.all<{ supervision_record: string }>(
-                "SELECT supervision_record FROM conversation_child_custody WHERE state != 'retired' AND supervision_record IS NOT NULL",
-              ),
-            )
-            .map((row) => row.supervision_record),
-        );
-      },
-    });
   }
 
   requireOwnership = (): void => {
@@ -239,6 +221,18 @@ export class ServerServices {
       },
     });
     this.database = database;
+    if (config.read_threads_lists) {
+      this.readers = new DatabaseReaders(config.db_path, () =>
+        checkpointDatabase(database, 'PASSIVE'),
+      );
+      // They load while the rest starts, and `create_http` waits for them. So an update with a
+      // broken reader fails its start. A test server starts each one with its first read, because
+      // their code takes about a second to load.
+      if (!config.test_mode) {
+        this.#readers_ready = this.readers.start();
+        void this.#readers_ready.catch(() => {});
+      }
+    }
     initialize_server_location(database);
     const publication = new SignalPublicationCoordinator({
       database,
@@ -279,18 +273,6 @@ export class ServerServices {
       write_admission: this.write_admission,
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
-    await areas.prepareRecord(
-      database,
-      config,
-      clock,
-      new LocalChildCustody({
-        runtime: this.worker_supervision,
-        child_processes,
-        one_shot_children,
-      }),
-      open_runs,
-    );
-    this.assert_startup_open();
     areas.initialize(database, config, clock, open_runs);
     const context: ConversationCompositionContext = {
       ...before_record,
@@ -452,6 +434,7 @@ export class ServerServices {
       },
       request_lifetime,
       database,
+      readers: this.readers,
       changes,
       previews: areas.previews,
       chatPreviews: new ChatPreviews(this.lifetime.one_shot_children),
@@ -499,6 +482,12 @@ export class ServerServices {
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
         {
+          prefix: '/api',
+          routes: create_github_routes({
+            machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
+          }),
+        },
+        {
           prefix: '/api/conversation',
           routes: createBackendRoutes(backendServices, {
             available: conversationSystem !== undefined,
@@ -539,6 +528,7 @@ export class ServerServices {
     );
     const routes_ready = begin_startup_phase('HTTP routes');
     await app.ready();
+    await this.#readers_ready;
     routes_ready();
     this.assert_startup_open();
     return { app, background };
@@ -552,11 +542,19 @@ export class ServerServices {
     const { core, uploads } = conversation;
     if (!core) return;
     uploads.recover_and_cleanup();
+    context.database.write(remove_unused_stage_designs);
     this.assert_startup_open();
+    const clean_proposal_files = () =>
+      remove_unnamed_proposal_files(
+        () => context.database.read(stored_proposal_files),
+        context.config.db_path,
+      );
     this.attachment_cleanup_timer = setInterval(() => {
       if (this.lifetime.isClosing() || this.attachment_cleanup_work !== undefined) return;
       this.attachment_cleanup_work = core.write_admission.lease('save', async (admitted) => {
-        if (admitted) uploads.recover_and_cleanup();
+        if (!admitted) return;
+        uploads.recover_and_cleanup();
+        await clean_proposal_files();
       });
       void this.attachment_cleanup_work
         .catch((error) => {

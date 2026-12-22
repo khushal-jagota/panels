@@ -2,6 +2,16 @@
  * Real processes on this host: a run prepares the Ticket workspace, runs under the Worker
  * supervisor, keeps a run record, and reports one result. A run never stops the Ticket's Worker.
  */
+import { createHash } from 'node:crypto';
+import { FilesService } from '../executor/machine/files.ts';
+import { OutboxStore } from '../executor/machine/storage/outbox.ts';
+import { MachineArtifactSync } from '../executor/machine/transport/artifact_sync.ts';
+import {
+  add_arrival_notice,
+  read_arrival_notice,
+  save_arrival_notice,
+} from '../executor/machine/transport/ticket_file_arrival.ts';
+import type { TicketMove } from '../executor/machine/transport/ticket_file_arrival.ts';
 import {
   existsSync,
   mkdirSync,
@@ -38,6 +48,11 @@ let root: string;
 let processes: ChildProcesses;
 let children: OneShotChildren;
 let runtime: WorkerSupervisionRuntime;
+vi.mock('../worker_supervision/config.ts', async (original) => ({
+  ...(await original<typeof import('../worker_supervision/config.ts')>()),
+  UNSENT_KILL_REPEAT_SECONDS: 0.05,
+}));
+
 /** Real processes, git and supervision are slower on a shared CI runner. */
 const TIMEOUT_MS = 60_000;
 let published: { entry: MachineOutputEntry; owner: unknown }[];
@@ -51,6 +66,7 @@ const environment = (): Record<string, string> => {
   copy.PLAN_DB_PATH = join(root, 'secret.sqlite3');
   return copy;
 };
+const bring = vi.fn(async (_ticket_id: string, _move: TicketMove, _signal: AbortSignal) => {});
 function make_runs(): MachineCommandRuns {
   return new MachineCommandRuns({
     ticket_folders: join(root, 'tickets'),
@@ -70,6 +86,7 @@ function make_runs(): MachineCommandRuns {
       marked.push(command_id);
     },
     now_ms: () => Date.now(),
+    bring_ticket_files: (...args) => bring(...args),
   });
 }
 beforeEach(() => {
@@ -182,10 +199,35 @@ test(
       'exit 3',
     ].join('\n');
     mkdirSync(join(root, 'proof'));
+    // The Ticket moved here. Without its files the command does not run, and a rerun can.
+    const moved = {
+      bring_ticket_files: true,
+      move_id: 'move-1',
+      move_note: 'Look at the branch.',
+    };
+    bring.mockRejectedValueOnce(new Error('home is away'));
+    runs.begin(runs.admit('cmd-0', request('a_zero', 'true', moved))!);
+    expect(await ended('a_zero')).toMatchObject({
+      ending: 'failed',
+      detail: expect.stringContaining('home is away'),
+    });
+    expect(existsSync(join(folder, 'artifacts/command-runs/a_zero/log.txt'))).toBe(false);
+    // The files come before the run record, so no later arrival takes the results away.
+    bring.mockImplementationOnce(async (_ticket_id, { move_id, move_note: note }) => {
+      expect([move_id, note]).toEqual(['move-1', 'Look at the branch.']);
+      expect(existsSync(join(folder, 'artifacts/command-runs/a_one'))).toBe(false);
+      await save_arrival_notice(folder, note);
+    });
+    published.length = marked.length = 0;
     const run = runs.admit(
       'cmd-1',
       request('a_one', `TMPDIR_PROOF=${join(root, 'proof')}\n${script}`, {
-        workspace_repository: { repository_url: remote, default_branch: 'main' },
+        ...moved,
+        workspace_repository: {
+          repository_url: remote,
+          default_branch: 'main',
+          starting_branch: 'gone',
+        },
       }),
     )!;
     expect(runs.admit('cmd-1', request('a_one', 'true'))).toBeNull();
@@ -212,6 +254,10 @@ test(
     expect(published[0]!.owner).toEqual({ kind: 'ticket', id: ticket });
     expect(marked).toEqual(['cmd-1']);
 
+    // The next Worker hears what the home and this machine know about the move.
+    expect((await read_arrival_notice(folder))!.text).toMatch(
+      /^Look at the branch\.\n\nBranch gone is not on origin/,
+    );
     const record_folder = join(folder, 'artifacts', 'command-runs', 'a_one');
     const record = JSON.parse(readFileSync(join(record_folder, 'run.json'), 'utf8'));
     expect(record).toMatchObject({
@@ -255,6 +301,89 @@ test(
     await worker.stop(async () => {
       await worker_process?.stop();
     });
+
+    // Risk: a move starts a Worker and the command stage that is due. Both ask for the files, and
+    // the later one takes what the earlier one wrote. The Worker start is its file step here.
+    const store = await OutboxStore.open(
+      join(root, 'spool'),
+      {
+        monotonic: () => performance.now() / 1000,
+        now_ns: () => BigInt(Date.now()) * 1_000_000n,
+      },
+      { deadline: performance.now() / 1000 + 10 },
+      () => {},
+    );
+    const files = new FilesService();
+    let count = 0;
+    for (const served of [false, true])
+      for (const first of ['command', 'worker']) {
+        const id = `t_both${++count}`;
+        const own = join(root, 'tickets', id);
+        const plan = 'plan of the old machine';
+        const transfer = {
+          list_ticket_files: vi.fn(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const sha256 = createHash('sha256').update(plan).digest('hex');
+            const file = { relative_path: 'artifacts/plan.html', sha256, byte_count: plan.length };
+            return { files: [{ scope: 'ticket' as const, owner_id: id, ...file }], unsent: [] };
+          }),
+          download_ticket_file: async (_file: unknown, target: string) =>
+            writeFileSync(target, plan),
+          confirm_ticket_files: vi.fn(async () => {}),
+          upload_ticket_file: async () => {},
+          remove_ticket_file: async () => {},
+        };
+        const make_sync = () =>
+          new MachineArtifactSync({
+            scope: 'ticket',
+            store,
+            files,
+            transfer,
+            owners_root: join(root, 'tickets'),
+            now_ns: () => BigInt(Date.now()) * 1_000_000n,
+            warn: () => {},
+          });
+        let sync = make_sync();
+        const arrive = (move_id: string, signal = new AbortController().signal) =>
+          sync.bring_before_start(id, { move_id, move_note: 'Look.' }, signal, { served });
+        bring.mockImplementation((_id, { move_id }, signal) => arrive(move_id, signal));
+        const command = () =>
+          runs.begin(
+            runs.admit(`cmd-${id}`, request(`a_${id}`, 'echo done', { ...moved, ticket_id: id }))!,
+          );
+        const worker = async () => {
+          await arrive('move-1');
+          mkdirSync(join(own, 'artifacts'), { recursive: true });
+          writeFileSync(join(own, 'artifacts/unsent.txt'), 'the Worker wrote this');
+        };
+        if (first === 'command') command();
+        const working = worker();
+        if (first === 'worker') command();
+        await working;
+        const label = `${first} first, ${served ? 'local' : 'https'}`;
+        expect(await ended(`a_${id}`), label).toMatchObject({ ending: 'exited', exit_status: 0 });
+        await add_arrival_notice(own, 'Branch gone is not on origin.');
+        // Machine code starts again, and the home did not hear of the arrival.
+        await sync.stop({ deadline: performance.now() / 1000 + 5 });
+        sync = make_sync();
+        await arrive('move-1');
+        const kept = ['command-runs/a_' + id + '/run.json', 'unsent.txt'];
+        for (const file of [...kept, ...(served ? [] : ['plan.html'])])
+          expect(existsSync(join(own, 'artifacts', file)), `${label}: ${file}`).toBe(true);
+        expect(existsSync(join(own, 'earlier-files')), label).toBe(false);
+        expect((await read_arrival_notice(own))!.text).toBe(
+          'Look.\n\nBranch gone is not on origin.',
+        );
+        expect(transfer.list_ticket_files).toHaveBeenCalledTimes(served ? 0 : 1);
+        expect(transfer.confirm_ticket_files).toHaveBeenCalledTimes(3);
+        // A later move back to this machine is another move.
+        await arrive('move-2');
+        expect(existsSync(join(own, 'artifacts/unsent.txt')), label).toBe(served);
+        expect((await read_arrival_notice(own))!.text).not.toContain('Branch gone');
+        await sync.stop({ deadline: performance.now() / 1000 + 5 });
+      }
+    await files.stop({ deadline: performance.now() / 1000 + 5 });
+    await store.stop({ deadline: performance.now() / 1000 + 5 });
   },
   TIMEOUT_MS,
 );
@@ -284,14 +413,34 @@ test(
       'output.md',
     );
     while (!existsSync(started)) await new Promise((resolve) => setTimeout(resolve, 20));
+    // The kill cannot be sent at first. The run repeats it and says so.
+    const unsent = { complete: false, reason: 'cgroup refused the kill', scope: '' };
+    const real_stop = WorkerSupervisor.prototype.stop;
+    let refuses = true;
+    const stop = vi.spyOn(WorkerSupervisor.prototype, 'stop').mockImplementation(async function (
+      this: WorkerSupervisor,
+      ...input
+    ) {
+      return refuses ? unsent : real_stop.apply(this, input);
+    });
+    expect(runs.unkilled()).toEqual([]);
     runs.stop({ attempt_id: 'a_stop', ticket_id: 'another-ticket' });
     runs.stop({ attempt_id: 'a_stop', ticket_id: ticket });
+    await vi.waitFor(() =>
+      expect(runs.unkilled()).toContainEqual({ run_id: stopped.run_id, reason: unsent.reason }),
+    );
+    refuses = false;
     expect(await ended('a_slow')).toMatchObject({
       ending: 'timed_out',
       exit_status: null,
       detail: 'The command ran past its time limit of 1 seconds.',
     });
-    expect(await ended('a_stop')).toMatchObject({ ending: 'stopped', exit_status: null });
+    expect(await ended('a_stop')).toMatchObject({
+      ending: 'stopped',
+      exit_status: null,
+      detail: null,
+    });
+    expect(runs.unkilled()).toEqual([]);
     // A folder that cannot be prepared fails the run. A rerun would meet the same fault.
     const missing = { repository_url: join(root, 'no-repository.git'), default_branch: 'main' };
     const broken = request('a_broken', 'true', { workspace_repository: missing });
@@ -315,6 +464,38 @@ test(
       ending: 'not_started',
       detail: 'Machine code is stopping.',
     });
+    // Risk: a command whose process is gone waits for a cleanup proof that can never come, as on a
+    // machine without cgroups. Its result says what is not proven.
+    for (const [id, lasting] of [
+      ['a_unproven', async () => unsent],
+      ['a_unread', () => Promise.reject(new Error('unreadable record'))],
+    ] as const) {
+      stop.mockImplementation(lasting);
+      runs.begin(runs.admit(`cmd-${id}`, request(id, 'echo good'))!);
+      expect(await ended(id)).toMatchObject({
+        ending: 'exited',
+        exit_status: 0,
+        output: 'good\n',
+        detail: expect.stringMatching(/^Process cleanup is not proven: /),
+      });
+    }
+    stop.mockImplementation(async function (this: WorkerSupervisor, ...input) {
+      await real_stop.apply(this, input);
+      return unsent;
+    });
+    runs.begin(runs.admit('cmd-late', request('a_late', 'sleep 30', { time_limit_seconds: 1 }))!);
+    const halted = runs.admit('cmd-halted', request('a_halted', 'sleep 30'))!;
+    runs.begin(halted);
+    while (!existsSync(started.replace('a_stop', 'a_halted')))
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    runs.stop({ attempt_id: 'a_halted', ticket_id: ticket });
+    const note = 'Process cleanup is not proven: cgroup refused the kill';
+    expect(await ended('a_halted')).toMatchObject({ ending: 'stopped', detail: note });
+    expect(await ended('a_late')).toMatchObject({
+      ending: 'timed_out',
+      detail: expect.stringContaining(note),
+    });
+    stop.mockRestore();
     const run = runs.admit('cmd-done', request('a_done', 'echo kept'))!;
     runs.begin(run);
     const first = await ended('a_done');

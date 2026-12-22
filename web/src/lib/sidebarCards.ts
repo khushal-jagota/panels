@@ -28,8 +28,6 @@ export type SidebarCard = {
   health?: string;
 };
 
-// Independent features publish their current requests by stable id. Both layouts
-// subscribe through App, so changing width never consumes another step.
 export const sidebarRequests = writable<Record<string, SidebarCard>>({});
 
 /** A finished card leaves by itself, unless it still leads somewhere. */
@@ -52,10 +50,9 @@ function priority(card: SidebarCard) {
 
 export function sidebarQueue(storage: Pick<Storage, "getItem" | "setItem"> = {
   getItem(key) { try { return localStorage.getItem(key); } catch { return null; } },
-  setItem(key, value) { try { localStorage.setItem(key, value); } catch { /* Storage is disabled. */ } },
+  setItem(key, value) { try { localStorage.setItem(key, value); } catch {} },
 }) {
   const hidden = (id: string) => "sidebar.dismissed." + id;
-  // undefined before the first choice, null once this opening has no step left.
   let step: string | null | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let confirmation: string | undefined;
