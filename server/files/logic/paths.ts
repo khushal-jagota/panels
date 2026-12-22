@@ -90,9 +90,14 @@ export function filesRoot(db: string, kind: OwnerKind): string {
 export function chief_home_folder(data_folder: string): string {
   return join(server_files_folder(data_folder), 'chief');
 }
-const PRIVATE_CHIEF_NAMES = new Set(['.claude', 'tmp']);
+/** The home of an agent that moved to this machine is built or put aside in these folders. */
+const PRIVATE_HOME_NAMES = ['.arriving-files', 'earlier-files'];
+const PRIVATE_CHIEF_NAMES = new Set(['.claude', 'tmp', ...PRIVATE_HOME_NAMES]);
 export function is_private_chief_name(name: string): boolean {
   return PRIVATE_CHIEF_NAMES.has(name);
+}
+export function is_private_manager_name(name: string): boolean {
+  return PRIVATE_HOME_NAMES.includes(name);
 }
 export function resolveChiefFile(db: string, path: string): string {
   safeRelative(path);
@@ -128,6 +133,9 @@ export function resolveFile(
   const target = realpathSync(join(ownerRoot, path));
   inside(root, ownerRoot);
   inside(join(ownerRoot, folder), target);
+  if (kind === 'manager')
+    for (const name of [path, relative(ownerRoot, target)])
+      if (PRIVATE_HOME_NAMES.includes(name.split('/')[0]!)) throw new Error('private home folder');
   if (!statSync(target).isFile()) throw new Error('managed file is not a regular file');
   return target;
 }

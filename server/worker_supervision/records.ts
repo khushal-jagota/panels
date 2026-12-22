@@ -12,11 +12,45 @@ import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { flock } from '../core/locks/flock.ts';
+import type { WorkerSupervisionRuntime } from './runtime.ts';
 import type { WorkerProcessRecord } from './contracts.ts';
 import { process_from_json } from './logic/ownership.ts';
 
 const RECORD_NAME = /^[0-9a-f]{32}\.json$/;
-export async function read(path: string): Promise<WorkerProcessRecord> {
+export async function read_for_cleanup(
+  path: string,
+  runtime: WorkerSupervisionRuntime,
+  ticket_id?: string,
+): Promise<WorkerProcessRecord | null> {
+  const known = runtime.record_tickets.get(path);
+  if (ticket_id !== undefined && known !== undefined && known !== ticket_id) return null;
+  let owner = known;
+  try {
+    const record = await read(path, (ticket) => {
+      owner ??= ticket;
+    });
+    runtime.record_tickets.set(path, record.ticket_id);
+    return ticket_id === undefined || record.ticket_id === ticket_id ? record : null;
+  } catch (error) {
+    const reason = `Cannot read Worker process record ${path}`;
+    console.warn(reason);
+    if (ticket_id !== undefined && owner !== undefined && owner !== ticket_id) return null;
+    throw new InvalidProcessRecord(reason, owner, { cause: error });
+  }
+}
+
+export class InvalidProcessRecord extends Error {
+  readonly ticket_id: string | undefined;
+  constructor(message: string, ticket_id: string | undefined, options: ErrorOptions) {
+    super(message, options);
+    this.ticket_id = ticket_id;
+  }
+}
+
+export async function read(
+  path: string,
+  identify?: (ticket: string) => void,
+): Promise<WorkerProcessRecord> {
   if (!RECORD_NAME.test(basename(path))) throw new Error('Invalid Worker process record name');
   for (const candidate of [dirname(path), path]) {
     const info = await lstat(candidate);
@@ -24,6 +58,14 @@ export async function read(path: string): Promise<WorkerProcessRecord> {
       throw new Error('Worker process record is not private and owned');
   }
   const value: unknown = parse_numeric_json(await readFile(path, 'utf8'));
+  if (
+    value &&
+    typeof value === 'object' &&
+    'ticket_id' in value &&
+    typeof value.ticket_id === 'string' &&
+    value.ticket_id
+  )
+    identify?.(value.ticket_id);
   if (
     value === null ||
     typeof value !== 'object' ||

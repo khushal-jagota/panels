@@ -1,5 +1,5 @@
 import { rename, rm, stat, lstat } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { basename } from 'node:path';
 import {
   DEFAULT_DEPENDENCIES,
   bounded_children,
@@ -12,10 +12,11 @@ import {
   expand_path,
   is_directory,
   is_symlink,
-  is_verified_snapshot,
+  apply_retention,
   missing,
   resolved_path,
-  verified_snapshot_retention_plan,
+  verified_snapshots,
+  retention_targets,
 } from '../backup/evidence.ts';
 import { instant, utc_iso } from './logic/status.ts';
 import type {
@@ -59,8 +60,9 @@ export async function collect_cleanup_inventory(
   const backupRoot = expand_path(config.backup_dir);
   const logsRoot = expand_path(config.logs_dir);
   const candidates: CleanupCandidate[] = [];
+  const snapshots = await verified_snapshots(backupRoot);
   if ((await is_directory(backupRoot)) && !(await is_symlink(backupRoot))) {
-    for (const path of await verified_snapshot_retention_plan(backupRoot)) {
+    for (const { path } of retention_targets(snapshots)) {
       candidates.push({ kind: 'backup_retention', path, root: backupRoot, expires_at: null });
     }
     let children: string[];
@@ -99,7 +101,7 @@ export async function collect_cleanup_inventory(
       }
     }
   }
-  return { candidates, policy, dependencies };
+  return { candidates, policy, dependencies, snapshots };
 }
 async function temporary_still_safe(
   candidate: CleanupCandidate,
@@ -118,37 +120,6 @@ async function temporary_still_safe(
     ),
   );
   return !references.has(await resolved_path(candidate.path));
-}
-async function apply_retention(
-  root: string,
-  paths: readonly string[],
-  signal?: AbortSignal,
-  admit_path?: (path: string) => string,
-): Promise<void> {
-  signal?.throwIfAborted();
-  const admitted_root = admit_path?.(root) ?? root;
-  if ((await is_symlink(root)) || !(await is_directory(admitted_root)))
-    throw new Error('backup retention root is no longer a regular directory');
-  const canonical = await resolved_path(admitted_root);
-  const current = new Set(
-    await Promise.all(
-      (await verified_snapshot_retention_plan(admitted_root)).map((path) => resolved_path(path)),
-    ),
-  );
-  for (const candidate of paths) {
-    signal?.throwIfAborted();
-    const resolved = admit_path?.(candidate) ?? (await resolved_path(candidate));
-    if (
-      (await is_symlink(candidate)) ||
-      dirname(resolved) !== canonical ||
-      !current.has(resolved) ||
-      !(await is_verified_snapshot(resolved))
-    ) {
-      throw new Error('backup retention target is no longer verified');
-    }
-    signal?.throwIfAborted();
-    await rm(resolved, { recursive: true });
-  }
 }
 export async function apply_cleanup_inventory(
   inventory: CleanupInventory,
@@ -204,7 +175,7 @@ export async function apply_cleanup_inventory(
     if (backups.some((candidate) => candidate.root !== root)) review_needed.push(...paths);
     else {
       try {
-        await apply_retention(root, paths, signal, admit_path);
+        await apply_retention(root, inventory.snapshots, signal, admit_path);
       } catch (error) {
         signal?.throwIfAborted();
         console.warn('VPS backup retention failed; the snapshots need review', paths, error);
