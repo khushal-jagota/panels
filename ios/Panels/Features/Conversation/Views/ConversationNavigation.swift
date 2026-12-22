@@ -405,9 +405,9 @@ private struct ConversationSurface: View {
                         guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
                             break
                         }
-                        // Held prompts, the read boundary and the running model change with a
-                        // new owner message, a turn edge or a held prompt's arrival, and are
-                        // read once per connection.
+                        // The waiting messages, the read boundary and the running model change with
+                        // the server's own count, a new owner message or a turn edge, and are read
+                        // once per connection.
                         if !applied || configurationFacts != before { await readConfiguration() }
                         applied = true
                     }
@@ -430,18 +430,13 @@ private struct ConversationSurface: View {
         .onChange(of: store.machines.first { $0.machineId == model.presentedMachineId }?.available) { _, _ in
             if active, scenePhase == .active, !model.heldPrompts.isEmpty { Task { await readConfiguration() } }
         }
-        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
-            let before = model.outgoing
-            model.syncOutbox()
-            // A saved message can be held by the server; its queue lives in the configuration.
-            if active, scenePhase == .active, model.outgoing != before { Task { await readConfiguration() } }
-        }
+        .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.syncOutbox() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
         .onChange(of: store.baseURL) { _, _ in speech.cancel() }
     }
 
     private var configurationFacts: String {
-        "\(model.status?.rest.latestOwnerMessageSequence ?? -1)|\(model.status?.turnRunning.map(String.init) ?? "unknown")|\(model.deliveredHeldPromptCount)"
+        "\(model.status?.rest.latestOwnerMessageSequence ?? -1)|\(model.status?.turnRunning.map(String.init) ?? "unknown")|\(model.status?.waitingMessagesRevision ?? -1)"
     }
 
     private func readConfiguration() async {

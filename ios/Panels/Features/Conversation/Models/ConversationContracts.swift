@@ -319,10 +319,13 @@ struct ConversationStatus: Equatable, Codable, Sendable {
     /// What the agent is doing now, as the server decides it. Nil while home has no
     /// current authority for the conversation.
     var activity: ConversationActivity? = nil
+    /// Changes each time the messages that wait on the server change.
+    var waitingMessagesRevision: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case authority, turnRunning, liveOutput, rest, stoppedWithoutEnding, runtimeEpoch, pendingPermission
         case pendingUserInput, backgroundTasks, diagnosticsExpired, liveToolKey, liveToolProgress, activity
+        case waitingMessagesRevision
     }
 
     var requests: [RequestIdentity] {
@@ -388,6 +391,7 @@ extension ConversationStatus {
         diagnosticsExpired = try c.decodeIfPresent(Bool.self, forKey: .diagnosticsExpired)
         liveToolKey = try c.decodeIfPresent(String.self, forKey: .liveToolKey)
         liveToolProgress = try c.decodeIfPresent(ConversationBodyReference.self, forKey: .liveToolProgress)
+        waitingMessagesRevision = try c.decodeIfPresent(Int.self, forKey: .waitingMessagesRevision)
         // An older server sends no activity, and this build may not name a newer one: the
         // turn, its asks and its background tasks then decide, as they did here before.
         guard authority == "current" else { activity = nil; return }
@@ -421,6 +425,7 @@ struct ConversationConfiguration: Decodable, Sendable {
     let reasoningEffort: String?
     var machineWaitingReason: String?
     var heldPrompts: [HeldPrompt] = []
+    var pendingMessages: [PendingMessage] = []
     let latestSequence: Int?
     let ownerReadThroughSequence: Int?
     struct HeldPrompt: Equatable, Decodable, Sendable {
@@ -437,7 +442,17 @@ struct ConversationConfiguration: Decodable, Sendable {
         }
         var text: String { content.compactMap(\.text).joined(separator: "\n") }
     }
-    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, latestSequence, ownerReadThroughSequence }
+    /// A message that the server accepted. It left the queue, or never was in it, and has no row yet.
+    struct PendingMessage: Equatable, Decodable, Sendable {
+        let senderMessageId: String
+        /// The message as its row will hold it.
+        let body: ConversationBody
+        /// Full shows each message, Team also another agent's, and every lens the owner's, as on the web.
+        func isShown(in lens: ConversationLens) -> Bool {
+            lens == .full || body.isOwnerPrompt || (lens == .team && body.sender != nil)
+        }
+    }
+    enum CodingKeys: String, CodingKey { case machineId, backendKey, supportsSteer, model, reasoningEffort, machineWaitingReason, heldPrompts, pendingMessages, latestSequence, ownerReadThroughSequence }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = try values.decodeIfPresent(String.self, forKey: .machineId)
@@ -449,18 +464,36 @@ struct ConversationConfiguration: Decodable, Sendable {
         reasoningEffort = try values.decodeIfPresent(String.self, forKey: .reasoningEffort)
         machineWaitingReason = try values.decodeIfPresent(String.self, forKey: .machineWaitingReason)
         heldPrompts = try values.decodeIfPresent([HeldPrompt].self, forKey: .heldPrompts) ?? []
+        pendingMessages = try values.decodeIfPresent([PendingMessage].self, forKey: .pendingMessages) ?? []
+    }
+}
+private extension KeyedDecodingContainer {
+    /// The server writes a message of plain text as `text`, and any other message as `content` pieces.
+    func messageContent(_ content: Key, text: Key) throws -> [ConversationBody.Piece] {
+        if let pieces = try decodeIfPresent([ConversationBody.Piece].self, forKey: content) { return pieces }
+        return [.init(piece: "text", text: try decode(String.self, forKey: text), fileName: nil)]
+    }
+}
+extension ConversationConfiguration.PendingMessage {
+    private enum Keys: String, CodingKey { case senderMessageId, senderLabel, sender, recipient, content, text }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: Keys.self)
+        senderMessageId = try values.decode(String.self, forKey: .senderMessageId)
+        body = ConversationBody(kind: "prompt", content: try values.messageContent(.content, text: .text), title: nil, detail: nil,
+            state: nil, ending: nil, errorSummary: nil, refusalDetail: nil, reason: nil, questions: nil,
+            senderLabel: try values.decodeIfPresent(String.self, forKey: .senderLabel),
+            sender: try values.decodeIfPresent(ConversationBody.Principal.self, forKey: .sender),
+            recipient: try values.decodeIfPresent(ConversationBody.Principal.self, forKey: .recipient))
     }
 }
 extension ConversationConfiguration.HeldPrompt {
     private enum Keys: String, CodingKey { case heldPromptId, senderMessageId, senderLabel, content, text }
-    /// The server writes a message of plain text as `text`, and any other message as `content` pieces.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
         senderLabel = try values.decodeIfPresent(String.self, forKey: .senderLabel)
         heldPromptId = try values.decode(String.self, forKey: .heldPromptId)
         senderMessageId = try values.decodeIfPresent(String.self, forKey: .senderMessageId)
-        if let pieces = try values.decodeIfPresent([ConversationBody.Piece].self, forKey: .content) { content = pieces }
-        else { content = [.init(piece: "text", text: try values.decode(String.self, forKey: .text), fileName: nil)] }
+        content = try values.messageContent(.content, text: .text)
     }
 }
 struct ConversationRow: Identifiable, Equatable {

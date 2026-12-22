@@ -1250,6 +1250,65 @@ import XCTest
         XCTAssertNotNil(model.error, "The read that failed reports as a read")
     }
 
+    /// Risk: a message that another device queued left the screen between the queue and its row, or
+    /// showed as the User's own words, because the outbox rebuilt a list that it does not own.
+    func testAMessageFromAnotherDeviceStaysOnScreenFromTheQueueToItsRow() async throws {
+        let (model, _) = chat()
+        model.lens = .team
+        let words = #""sender_message_id":"desk","sender_label":"Release notes","sender":{"kind":"ticket","id":"t_1"},"text":"Desk""#
+        func read(_ queue: String, latest: Int) throws {
+            model.applyConfiguration(try configuration(#"{"backend_key":"codex","latest_sequence":\#(latest),\#(queue)}"#))
+        }
+        /// Where the message is, and with which name.
+        func shown() -> [String] {
+            model.waitingPrompts.map { "tray: \($0.queueSender ?? "User")" } + model.rows.map { "thread: \($0.own ? "User" : $0.senderLabel ?? "")" }
+        }
+        func frame(_ from: Int, to: Int, _ rows: [[String: Any]]) async throws {
+            let json: [String: Any] = ["from_sequence": from, "coverage": ["through_sequence": to], "lens": "team", "upserts": rows,
+                "scope_changes": [["scope": ["kind": "timeline", "key": NSNull()], "item_keys": rows.map { $0["key"]! }, "removed_keys": []]],
+                "removed_keys": [], "invalidated_scopes": [],
+                "status": ["authority": "current", "turn_running": true, "rest": ["plan_progress": [:]]]]
+            let applied = await model.applyTail(.changes(try APIClient.decoder().decode(ConversationTailChanges.self, from: JSONSerialization.data(withJSONObject: json))), using: api)
+            XCTAssertTrue(applied)
+        }
+        model.beginTail()
+        let opening = #"{"coverage":{"through_sequence":1},"page":{"items":[]},"status":{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}}"#
+        let opened = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(opening.utf8))), using: api)
+        XCTAssertTrue(opened)
+
+        try read(#""held_prompts":[{"held_prompt_id":"held",\#(words)}]"#, latest: 1)
+        XCTAssertEqual(shown(), ["tray: Release notes"])
+        // The agent takes it. The server has accepted it and has no row yet.
+        try read(#""held_prompts":[],"pending_messages":[{\#(words)}]"#, latest: 1)
+        XCTAssertEqual(shown(), ["thread: Release notes"])
+        _ = try await send("From this phone", from: model)
+        XCTAssertEqual(shown(), ["thread: Release notes", "thread: User"], "An outbox change keeps the other device's message")
+        model.lens = .focus
+        XCTAssertEqual(shown(), ["thread: User"], "Focus leaves out another agent's message, as it does its row")
+        model.lens = .team
+        model.beginTail()
+        _ = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(opening.utf8))), using: api)
+        // This read knows of the row before the thread has it.
+        try read(#""held_prompts":[]"#, latest: 2)
+        XCTAssertEqual(shown(), ["thread: Release notes", "thread: User"], "The message stays until the thread has its row")
+        var arrived = row("e2", 2, sender: "desk")
+        arrived["body"] = ["kind": "inline", "value": ["kind": "prompt", "sender_label": "Release notes", "sender": ["kind": "ticket", "id": "t_1"],
+                                                   "content": [["piece": "text", "text": "Desk"]]]]
+        try await frame(1, to: 2, [arrived])
+        XCTAssertEqual(shown(), ["thread: Release notes", "thread: User"])
+        XCTAssertEqual(model.rows.map(\.id).first, "desk", "The row takes the message's place under one ID")
+        XCTAssertTrue(model.pendingMessages.isEmpty)
+    }
+
+    /// Risk: a queued message from another device is dropped as out of date, and nothing says so.
+    /// The server writes no row for it.
+    func testADroppedMessageFromAnotherDeviceSaysWhy() throws {
+        let (model, _) = chat()
+        model.applyHeldChange(try APIClient.decoder().decode(ConversationHeldChange.self,
+            from: Data(#"{"promoted":true,"fate":"suppressed","reason":"no longer current"}"#.utf8)), senderID: "desk")
+        XCTAssertEqual(model.composerError, "Not delivered · no longer current")
+    }
+
     /// The phone once showed only its own sent messages, a day old: they waited in the outbox
     /// for late refusals and drew whenever their rows were not on screen. A message whose row
     /// reached the screen once never draws again by itself, even with no saved copy of the chat.
