@@ -53,12 +53,20 @@ cards that were skipped when the pass began.
   switching between Review new and Review skipped is synchronous with no tail-window reads or hold
   timers.
 - **Offline buffer.** The phone persists only skips that have not reached `POST /api/review-skips`
-  yet, keyed per server installation. An offline skip hides its exact card mark across relaunches
-  and flushes when the connection recovers; a 4xx-refused skip is dropped. Once accepted, the
-  unsent entry clears and `/api/review/queue` refreshes. Unsent skips untouched for 30 days are
-  removed.
-- **Installations.** When the server's installation changes during a run, Review returns
-  to its summary and starts over with that installation's pending skips.
+  yet, under the server address and the queue's `scope`, the server's lasting name. An offline skip
+  hides its exact card mark across relaunches and server restarts, and flushes when the connection
+  recovers. Once accepted, the unsent entry clears and `/api/review/queue` refreshes. Only a 400
+  from the server that names one skip by its place in the batch ends that skip, and the others go
+  again. An ended sign-in, the answer of a proxy or a server error keeps every skip. Unsent skips
+  untouched for 30 days are removed.
+- **Older names.** A home without `scope` keeps its skips under `installation_id`, which is new at
+  each start. When `scope` arrives, every skip under an old name of that address moves to it. An
+  old record goes only after the skips are saved under `scope`. If a home steps back to a release
+  without `scope`, the skips under `scope` wait on the phone until it sends `scope` again.
+- **Another server.** When another `scope` or another address answers during a run, Review returns
+  to its summary and starts over with that server's pending skips. A restart with the same `scope`
+  keeps the pass open, and so does the first `scope` of a home. Without `scope`, a new
+  `installation_id` counts as another server.
 - **Counts.** Each card counts as skipped when the server marked it `skipped` or an unsent local
   skip still covers its mark. A card skipped in this pass that gains a newer part counts as new,
   though the active pass still hides it.
@@ -302,9 +310,10 @@ Simulator.
   reviewer-move notice; and refusal cards built from each proposal's latest saved decision.
 - `ReviewSkipsTests` checks the unsent offline skip buffer and session: a pending skip ends
   when its card gains a newer part, wire round-tripping with underscore conversation IDs,
-  offline persistence across relaunch, flushing when online, dropping on 4xx refusal,
+  offline persistence across relaunch, the take-over by `scope`, flushing when online,
+  ending only a skip that the server names,
   fail-closed behavior when `available` is false, new-before-skipped entry, and state reset
-  on installation change.
+  when another server answers but not on a restart.
 - `NavigationViewTests` checks navigation frame application, Ticket/Manager workspace
   presentation, `/api/review/queue` decoding (preserving underscore conversation keys in
   `skip_mark`, decoding `user_input` and `credential_request` `pending_ask`, fail-closed
