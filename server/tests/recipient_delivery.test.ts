@@ -20,8 +20,6 @@ import { loadConfig } from '../core/config.ts';
 import {
   ConversationStartRequest,
   PromptDeliveryQueued,
-  PromptDeliveryRefused,
-  PromptDeliveryRefusalReason,
   PromptDispatchDecision,
   PromptQueueReason,
 } from '../conversation/contracts.ts';
@@ -289,6 +287,15 @@ test.each(['direct', 'queued', 'healthy'])(
         ),
       );
       expect(f.children).toHaveLength(2);
+      // Both rows tell clients that no retry and no other model can help.
+      if (path === 'direct')
+        for (const kind of ['prompt_delivery_refused', 'turn_ended'])
+          expect(
+            row_body(
+              events.findLast((event) => event.kind === kind)!,
+              { created_at: 1 },
+            ),
+          ).toMatchObject({ kind: expect.any(String), saved_session_missing: true });
       expect(await reset_agent_conversation(f.core, f.database, key)).toBeNull();
       await f.core.start_conversation(
         new ConversationStartRequest({
