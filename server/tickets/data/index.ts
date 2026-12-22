@@ -282,9 +282,12 @@ function manager_project(sql: ReadSql, manager_id: string): string | null {
   if (!row) throw new PlannerError('not_found', 'manager not found', { manager_id });
   return row.project_id;
 }
-/** The Tickets whose Worker never started. A started Worker can have a checkout of its project. */
+/** The Tickets whose Worker never started. A started Worker can have a checkout of its project.
+ * A start that is taken back leaves its workspace row, and an opener that never left stays prepared. */
 const NEVER_STARTED = `NOT EXISTS(SELECT 1 FROM ticket_conversations c WHERE c.ticket_id=tickets.id)
-  AND NOT EXISTS(SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.opener_message_id IS NOT NULL)`;
+  AND NOT EXISTS(SELECT 1 FROM ticket_workspace_conversations w WHERE w.ticket_id=tickets.id)
+  AND NOT EXISTS(SELECT 1 FROM ticket_step_attempts a WHERE a.ticket_id=tickets.id AND a.opener_message_id IS NOT NULL
+    AND NOT (a.state='closed' AND a.opener_dispatch='prepared'))`;
 function never_started(sql: ReadSql, ticket_id: string): boolean {
   return !!sql.get(`SELECT 1 FROM tickets WHERE id=? AND ${NEVER_STARTED}`, [ticket_id]);
 }

@@ -46,7 +46,7 @@ import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
 import { current_manager_id } from './id_replacements.ts';
 import { declared_client } from '../client_versions/identity.ts';
-import { readable_manager } from '../ios_compatibility/manager_projects.ts';
+import { readable_managers } from '../ios_compatibility/manager_projects.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -88,6 +88,9 @@ function ticket_fate(query: {
     : { kind: 'move', to: ticket_holder(query.tickets_to) };
 }
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
+  app.addHook('preSerialization', async (request, _reply, payload) =>
+    readable_managers(declared_client(request.headers['x-panels-client']), payload),
+  );
   const { database, clock } = services;
   const files = new ConversationMessageFiles(services.config.db_path);
   app.get('/managers/launch-defaults', async (request) => {
@@ -324,12 +327,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return { response, rows: response.managers };
     });
     await add_work_attention(database, [], result.rows);
-    if (!('managers' in result.response)) return result.response;
-    const client = declared_client(request.headers['x-panels-client']);
-    return {
-      ...result.response,
-      managers: result.rows.map((manager) => readable_manager(client, manager)),
-    };
+    return result.response;
   });
   app.get<{ Params: { item_id: string } }>(
     '/managers/:item_id/workspace-content',
@@ -348,7 +346,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     }));
     await add_work_attention(database, result.tickets, [result]);
     return {
-      ...readable_manager(declared_client(request.headers['x-panels-client']), result),
+      ...result,
       artifacts: await list_artifact_entries(services.config.db_path, id),
     };
   });

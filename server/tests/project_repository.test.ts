@@ -13,11 +13,12 @@ import { MachinePresenceService } from '../executor/home_presence.ts';
 import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
 import { MachineRuns } from '../executor/home_runs.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
-import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
+import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { TestClock } from '../core/clock.ts';
 import { create_manager, update_manager } from '../managers/data.ts';
 import { save as save_schedule, schedule } from '../schedules/data.ts';
-import { details } from '../schedules/rows.ts';
+import { schedule_clock } from '../schedules/clock.ts';
+import { apply } from '../tickets/core/apply.ts';
 import type { Ticket } from '../tickets/contracts.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 import { create, edit, fixture, fixture_path, now, start_step } from './ticket_fixture.ts';
@@ -101,7 +102,7 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   // A Ticket that kept its project still takes other edits.
   expect(edit(database, runs, { title: 'Runs on' }).project_id).toBe('project_vylo');
 
-  // A scheduled Ticket got its project from the Manager, so it keeps it too.
+  // A scheduled Ticket is a new Ticket at each run.
   database.write((tx) =>
     save_schedule(
       tx,
@@ -120,14 +121,13 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   set(garden, null);
   set(open, null);
   expect(all()).toEqual(['project_other', 'project_vylo', created.id, 'project_other', null]);
-  expect(
-    database.read(
-      (sql) => details(schedule(sql, { kind: 'manager', id: garden }, 'Water')).ticket!.input,
-    ),
-  ).toMatchObject({ project_id: 'project_other' });
 
   // A move between Managers follows the same rule.
   set(garden, 'project_vylo');
+  schedule_clock.poll(database, new TestClock(new Date((now + 86400) * 1000).toISOString()));
+  const run = database.read((sql) => schedule(sql, { kind: 'manager', id: garden }, 'Water'));
+  expect(run).toMatchObject({ result: 'created' });
+  expect(project({ id: run.last_ticket_id! })).toBe('project_vylo');
   const planted = create(database, { manager_id: garden });
   edit(database, planted, { manager: { kind: 'manager', id: open } });
   expect(project(planted)).toBe('project_vylo');
@@ -135,6 +135,31 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   for (const ticket of [moved, runs, bare])
     edit(database, ticket, { manager: { kind: 'manager', id: other } });
   expect([moved, runs, bare].map(project)).toEqual(['project_other', 'project_vylo', null]);
+
+  // An opener that never left started nothing. A start that was taken back can leave a checkout.
+  const unsent = started(create(database, { manager_id: garden }));
+  const checkout = create(database, { manager_id: garden });
+  database.write((tx) => {
+    apply(tx, 'opener_not_sent', read_ticket(tx, unsent.id).step_attempt!.attempt_id, now);
+    tx.run(
+      "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at,machine_id) VALUES('taken_back','codex','/','full',?,?)",
+      [now, HOME_MACHINE_ID],
+    );
+    const conversation = { conversation_id: 'taken_back', now };
+    apply(tx, 'conversation_started', checkout.id, {
+      ...conversation,
+      backend: 'codex',
+      model: 'sample-primary',
+      reasoning_effort: null,
+    });
+    tx.run("INSERT INTO ticket_workspace_conversations VALUES('taken_back',?,?,'folder')", [
+      checkout.id,
+      HOME_MACHINE_ID,
+    ]);
+    apply(tx, 'conversation_start_removed', checkout.id, conversation);
+  });
+  set(garden, 'project_other');
+  expect([unsent, checkout].map(project)).toEqual(['project_other', 'project_vylo']);
 
   // By hand, a started Ticket changes only to a project with the same repository.
   for (const ticket of [runs, bare])

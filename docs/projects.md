@@ -12,7 +12,9 @@ A Ticket that still waits follows its Manager while both have the same Project, 
 
 - When the Manager changes to another Project, the Ticket changes too.
 - When the Ticket moves to a Manager with a Project, it takes that Project. The Boss counts as a Manager without one.
-- When the Manager loses its Project, or the Ticket moves to a Manager without one or to The Boss, the Ticket keeps its Project. A scheduled Ticket keeps it too.
+- When the Manager loses its Project, or the Ticket moves to a Manager without one or to The Boss, the Ticket keeps its Project.
+
+A scheduled Ticket is a new Ticket at each run, so it starts with the Project that the Manager has then.
 
 The iPhone app cannot read a Manager with an empty Project, so the home sends it empty text (`server/ios_compatibility/manager_projects.ts`).
 

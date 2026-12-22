@@ -1,9 +1,4 @@
-import {
-  keep_scheduled_project,
-  pause_schedules,
-  resume_schedules,
-  remove_schedules,
-} from '../schedules/lifecycle.ts';
+import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -250,7 +245,6 @@ export function update_manager(
       `UPDATE managers SET ${fields.map((field) => `${field}=?`).join(', ')}, updated_at=? WHERE id=?`,
       [...values, now, id],
     );
-    if (to === null && from !== null) keep_scheduled_project(tx, id, from);
     if (to !== null && to !== from) apply(tx, 'manager_project_changed', id, { from, to, now });
   }
   return read_manager(tx, id).item;
