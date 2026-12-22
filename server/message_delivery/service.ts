@@ -293,6 +293,7 @@ async function send_message_owned(
               ...metadata,
               signal: options.chief_admission_signal,
               pick,
+              retain_created_conversation: options.retain_created_conversation ?? false,
               conversation_id: target,
               created_conversation_id:
                 options.created_conversation_id ?? conversation_start.new_conversation_id(),

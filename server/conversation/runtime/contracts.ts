@@ -41,6 +41,10 @@ export interface Message {
   readonly internal_task_notice?: true;
   /** Panels adds this note at delivery, so a message that goes again does not bring the old one. */
   readonly dispatch_note?: boolean;
+  /** The conversation that it left in a move. It waits for the first prompt of the new one. */
+  readonly moved_from?: string;
+  /** It waited behind a Stop that nobody confirmed. Only a person sends it. */
+  readonly stop_unconfirmed?: true;
   readonly told_stages?: ToldStages;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;

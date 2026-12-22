@@ -2,7 +2,8 @@ import { markdown_text } from '../../core/markdown_text.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { is_complete_attention } from '../../conversation/publication/attention_shape.ts';
 import { published_attention } from '../../conversation/publication/persistence.ts';
-import { read_question, shown_question } from '../../conversation/publication/questions.ts';
+import { shown_question } from '../../conversation/activity.ts';
+import { read_question } from '../../conversation/publication/questions.ts';
 import type {
   LifecycleSummary,
   PendingAsk,
@@ -185,7 +186,7 @@ function pendingCredentialAsk(sql: ReadSql, id: string): WaitingAsk | null {
 /** The question that the conversation shows. A key request outlives its turn, so it is not one. */
 function openTurnAsk(sql: ReadSql, id: string): WaitingAsk | null {
   const published = published_attention(sql, [id]).get(id);
-  const question = published ? shown_question(published) : null;
+  const question = published ? shown_question(published.open_questions) : null;
   if (!question) return null;
   const asked = question.kind === 'permission' ? 'permission_asked' : 'user_input_requested';
   return {

@@ -8,13 +8,16 @@ The installer creates the database and writes `unfinished_setup.json` beside it 
 
 `POST /api/home-setup/finish` ends the setup. The last Continue sends it, with the first task as `first_task`. The release checks send it with the body `{}` (`server/environments/release/testing/finish_home_setup.ts`). The browser tests remove the file before their server starts. The request asks for no agent. A release from before the setup answers 404. The file then stays until The Boss has a conversation, because it holds [the first task](#the-first-task).
 
+A new home has no Worker types and none of their skills. The packages bring them. A home that exists keeps its types. The demo, the browser tests and the other test homes add the shipped types with `seed_shipped_worker_types`.
+
 ## The steps
 
-Hello, agents, model, look, GitHub and first task. Each Continue saves its choice in its real place, and then the next step with `PUT /api/home-setup/step`. On a finished home this request and `PUT /api/home-setup/agent` change nothing.
+Hello, agents, model, look, packages, GitHub and first task. Each Continue saves its choice in its real place, and then the next step with `PUT /api/home-setup/step`. On a finished home this request and `PUT /api/home-setup/agent` change nothing.
 
 - **Hello** is the first page of the Mac app, before the home exists (`DesktopSetup.svelte`). A browser that opens a new home gets it from the home.
 - **Model** gives the agent and the model to The Boss and to new Managers. Each Worker type whose own agent is not ready gets them too. A default is saved as an empty model, which is the agent's own choice.
 - **Look** saves to the same place as the avatar editor.
+- **Packages** shows the packages that ship with Regular Staff, with the card of the Packages page. Continue adds them with `POST /api/home-setup/packages`. Their Worker types follow the rule of the model step.
 - **GitHub** shows only when the home has the Coding package. A Mac without Git can install it with Apple's tools: `POST /api/github/git/install` opens Apple's own window on that Mac, and the page looks for Git until it is there.
 - **First task** can be empty.
 
@@ -41,7 +44,7 @@ The home keeps the task in the file and sends it to The Boss as a message of the
 
 The wait holds only while The Boss has no conversation. If the person writes to him first, the task goes out right after that message.
 
-The task is sent once. It has its message ID before the send, and the message record holds each message before an agent gets it. A home that stops between the send and the end of the file finds the ID in the record, and does not send again. A start that failed goes again with a new ID. A Stop ends the task.
+The task is sent once. It has its message ID before the send, and the message record holds each message before an agent gets it. A home that stops between the send and the end of the file finds the ID in the record, and does not send again. A start that failed goes again with a new ID, after 30 seconds at the earliest. The third failed start is the last one, and its refused message stays in the conversation. A Stop ends the task.
 
 Until The Boss has a conversation, his page says what the task waits for. "Choose your agents" and "Connect GitHub" open those steps again over the app. Without a task, he asks for one.
 
