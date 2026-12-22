@@ -488,6 +488,8 @@ import XCTest
             var seen = 0, faintest: Float = 1, farthest: CGFloat = 0
             for _ in 0..<40 {
                 try await Task.sleep(for: .milliseconds(8))
+                // Draw what changed, or the place on screen is still the one before the change.
+                CATransaction.flush()
                 guard Self.texts(view).contains(where: { $0.text == "Harbor report 39" }) else { continue }
                 seen += 1
                 let offset = view.layer.presentation()?.bounds.origin.y ?? view.contentOffset.y
