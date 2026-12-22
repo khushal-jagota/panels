@@ -18,6 +18,8 @@ import {
   QueryIntegerError,
 } from '../list_reads/http.ts';
 import { body_str } from '../tickets/routes.ts';
+import { filed_reference } from '../tickets/logic/proposal_parts/addresses.ts';
+import { read_filed_file } from '../tickets/proposal_files.ts';
 import type { OwnerKind } from './contracts.ts';
 import {
   resolveFile,
@@ -109,7 +111,7 @@ async function serve(request: FastifyRequest, reply: FastifyReply, file: string)
  * with a size limit, so a picture or a large file cannot pass in one text answer.
  */
 async function file_part(file: string, start: string): Promise<FilePart> {
-  if (!/^\d{1,15}$/.test(start)) throw new PlannerError('validation', 'invalid file part', {});
+  const from = part_start(start);
   const handle = await open(file, 'r');
   try {
     const revision = async () => {
@@ -118,13 +120,41 @@ async function file_part(file: string, start: string): Promise<FilePart> {
     };
     const before = await revision();
     const bytes = Buffer.alloc(FILE_PART_BYTES);
-    const { bytesRead } = await handle.read(bytes, 0, bytes.length, Number(start));
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, from);
     if ((await revision()).version !== before.version)
       throw new PlannerError('retry_later', 'the file changed during the read', {});
     return { base64: bytes.toString('base64', 0, bytesRead), ...before };
   } finally {
     await handle.close();
   }
+}
+function part_start(start: string): number {
+  if (!/^\d{1,15}$/.test(start)) throw new PlannerError('validation', 'invalid file part', {});
+  return Number(start);
+}
+/** The same for HTML that the database keeps. */
+function text_part(text: string, start: string): FilePart {
+  const bytes = Buffer.from(text);
+  const from = part_start(start);
+  return {
+    base64: bytes.toString('base64', from, from + FILE_PART_BYTES),
+    size: bytes.length,
+    version: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+/**
+ * HTML from an agent opens as a small page with a sealed frame in it. The page inside has no login
+ * and cannot reach Panels. It also cannot move the outer page.
+ */
+function send_sealed_page(reply: FastifyReply, html: string) {
+  const inside = html.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  return reply
+    .header('cache-control', 'private, no-cache')
+    .header('content-security-policy', 'sandbox allow-scripts allow-forms')
+    .type('text/html; charset=utf-8')
+    .send(
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms" srcdoc="${inside}"></iframe>`,
+    );
 }
 const requested_part = (request: FastifyRequest) =>
   (request.query as Record<string, string | undefined>)[FILE_PART_QUERY];
@@ -145,17 +175,30 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           const key = `${kind}/${owner}/${params['*']!}`;
           const part = requested_part(request);
           let file: string;
+          const stored_id = kind === 'ticket' ? filed_reference(params['*']!) : null;
+          const filed =
+            stored_id === null
+              ? null
+              : services.database.read((sql) =>
+                  read_filed_file(sql, services.config.db_path, owner, stored_id),
+                );
+          if (filed && 'html' in filed && !preview) {
+            if (part !== undefined) return text_part(filed.html, part);
+            return send_sealed_page(reply, filed.html);
+          }
           try {
+            if (filed && 'file' in filed) file = filed.file;
             // Admission lets a Worker read only the artifacts of its own Manager.
-            const worker =
-              kind === 'manager' && services.identity(request).principal.kind === 'ticket';
-            file = resolveFile(
-              services.config.db_path,
-              kind,
-              owner,
-              params['*']!,
-              worker ? ARTIFACTS_DIRECTORY : '',
-            );
+            else
+              file = resolveFile(
+                services.config.db_path,
+                kind,
+                owner,
+                params['*']!,
+                kind === 'manager' && services.identity(request).principal.kind === 'ticket'
+                  ? ARTIFACTS_DIRECTORY
+                  : '',
+              );
           } catch {
             if (preview && services.chatPreviews) return services.chatPreviews.missing(key, reply);
             if (kind === 'ticket' && part !== undefined) {

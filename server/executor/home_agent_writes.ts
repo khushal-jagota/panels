@@ -48,6 +48,8 @@ import { read_ticket } from '../tickets/data/index.ts';
 import { proposal_filed_event } from '../tickets/logic/proposal_events.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { ticket_json } from '../tickets/views.ts';
+import { sent_files } from '../tickets/proposal_files.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { current_agent_owner } from './data/child_custody.ts';
 import { InboxStore } from './data/inbox.ts';
 import type { PublishedFiles } from './data/inbox.ts';
@@ -177,6 +179,8 @@ export function write_ticket_mutation(
   write: WireValue<'CliWrite'>,
   principal: Principal,
   clock: Clock,
+  /** For the files of a proposal. */
+  uploads?: () => AttachmentUploadService,
 ): Json {
   const args = write.arguments;
   if (!is_json_object(args.body))
@@ -246,13 +250,14 @@ export function write_ticket_mutation(
       throw new PlannerError('validation', 'proposal body must be text');
     if (body.expected_stage != null && typeof body.expected_stage !== 'string')
       throw new PlannerError('validation', 'expected_stage must be text');
-    const { ticket, filed_stage } = apply(tx, 'propose', ticket_id, {
+    const { ticket, filed_stage, parts } = apply(tx, 'propose', ticket_id, {
       body: body.body,
       principal,
       now: clock.nowUnix(),
       expected_stage: body.expected_stage as string | null | undefined,
+      files: uploads ? sent_files(tx, uploads, ticket_id, principal, body.files) : null,
     });
-    return { ...ticket_json(ticket, clock.nowUnix()), filed_stage } as Json;
+    return { ...ticket_json(ticket, clock.nowUnix()), filed_stage, filed_parts: parts } as Json;
   }
   if (write.operation === 'ticket.edit')
     return write_patch_ticket(tx, ticket_id, body, principal, clock.nowUnix()) as Json;
@@ -343,9 +348,11 @@ export class AgentWrites {
     const published = await publish();
     if (write.operation === 'message.send')
       return this.deliver_message(envelope, write, principal, identity, published);
+    const uploads = () =>
+      new AttachmentUploadService(this.store.database, this.store.staging.db_path);
     const mutate = (tx: TransactionSql) => {
       require_same_agent_owner(tx, write.child, principal);
-      return write_ticket_mutation(tx, write, principal, this.clock);
+      return write_ticket_mutation(tx, write, principal, this.clock, uploads);
     };
     const options = { identity, published };
     const chat = context.conversationId;

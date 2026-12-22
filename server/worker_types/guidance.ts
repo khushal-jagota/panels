@@ -22,8 +22,17 @@ export function worker_stage({
   is_terminal,
   ownership_mode,
   instructions,
+  structure,
 }: StageDefinition) {
-  return { id, label, gating_field, is_terminal, ownership_mode, instructions };
+  return {
+    id,
+    label,
+    gating_field,
+    is_terminal,
+    ownership_mode,
+    instructions,
+    ...(structure ? { structure } : {}),
+  };
 }
 
 export function render_workflow_guide(definition: WorkflowDefinition): string {
@@ -34,6 +43,10 @@ export function render_workflow_guide(definition: WorkflowDefinition): string {
       `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
     );
     if (stage.instructions) sections.push(stage.instructions);
+    if (stage.structure)
+      sections.push(
+        `This result has parts: ${stage.structure.map((part) => (part as { id: string }).id).join(', ')}. The rules for each part come with the step.`,
+      );
   }
   return sections.join('\n\n') + '\n';
 }

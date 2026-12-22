@@ -45,6 +45,8 @@ import { read_review_queue, review_body } from '../navigation/views/review_cards
 import { workspace_ticket, workspace_field } from './workspace/views.ts';
 import { write_with_chat_rows } from '../conversation/courtesy_rows.ts';
 import { decision_routes } from './decision_routes.ts';
+import { sent_files } from './proposal_files.ts';
+import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { add_work_attention } from '../work_attention.ts';
 
 export function body_str(body: Json, key: string, fallback = ''): string {
@@ -648,11 +650,20 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         now = services.clock.nowUnix();
       if (expected_stage !== null && typeof expected_stage !== 'string')
         throw new PlannerError('validation', 'expected_stage must be text');
+      const files = request.body.files;
+      const uploads = () => new AttachmentUploadService(services.database, services.config.db_path);
       const propose = (tx: TransactionSql) =>
-        apply(tx, 'propose', id, { body, principal, now, expected_stage });
-      const answer = ({ ticket, filed_stage }: ReturnType<typeof propose>) => ({
+        apply(tx, 'propose', id, {
+          body,
+          principal,
+          now,
+          expected_stage,
+          files: sent_files(tx, uploads, id, principal, files),
+        });
+      const answer = ({ ticket, filed_stage, parts }: ReturnType<typeof propose>) => ({
         ...ticket_json(ticket, now),
         filed_stage,
+        filed_parts: parts,
       });
       // The chat of the agent that filed it keeps a "Proposal filed" row.
       const { conversationId } = services.identity(request);

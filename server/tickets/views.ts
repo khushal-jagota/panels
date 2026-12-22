@@ -14,6 +14,7 @@ import { settled_ticket_group } from './logic/status_presentation.ts';
 import * as data from './data/index.ts';
 import { blocker_summary } from './data/blocks.ts';
 import { current_send_back } from './data/step_attempts.ts';
+import { filed_texts_for_agents } from './data/filed_texts.ts';
 import { workflow_manifest } from '../worker_types/registry.ts';
 import { checkPage, pageFacts } from '../list_reads/logic/index.ts';
 import type { ListPageRequest } from '../list_reads/contracts.ts';
@@ -145,6 +146,7 @@ export function ticket_detail(sql: ReadSql, id: string, now: number, reader: Pri
   const result = {
     ...ticket_json(ticket, now),
     send_back: current_send_back(sql, ticket),
+    ...filed_texts_for_agents(sql, ticket),
     record_sha256: data.ticket_record_sha256(sql, id),
     blocked: summary.blocked,
     ...reviewChoices(ticket, reader),

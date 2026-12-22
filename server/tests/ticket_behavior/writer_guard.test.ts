@@ -41,6 +41,8 @@ const DATA_READS = new Set([
   'employee_configuration_editable',
   'employee_launch_configuration',
   'expected_open_attempt',
+  'filed_texts_for_agents',
+  'has_current_filed_text',
   'has_undelivered_notes',
   'is_paired_stage',
   'load_ticket_for_write',

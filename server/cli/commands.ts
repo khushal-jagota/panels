@@ -1177,7 +1177,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
         description: 'A Ticket id (t_...). Default: your own Ticket.',
       }),
       argument('part_names', '[PART_NAMES...]', text, {
-        description: 'Parts to print. Separate them by spaces or commas.',
+        description:
+          'Parts to print. Separate them by spaces or commas. If a result has parts, RESULT.PART prints one of them.',
       }),
       option('send_back', '--send-back', boolean, {
         description: 'Read the current send-back reason and its delivery status.',

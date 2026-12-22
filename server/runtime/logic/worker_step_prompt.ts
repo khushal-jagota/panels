@@ -2,6 +2,11 @@
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
+import type { ProposalStructure } from '../../tickets/logic/proposal_parts/contracts.ts';
+import {
+  change_instructions,
+  filing_instructions,
+} from '../../tickets/logic/proposal_parts/filing.ts';
 import { render_workflow_guide, stage_owner_label } from '../../worker_types/guidance.ts';
 function first_read(ticket: Ticket): string {
   return ticket.workflow.fields.some((field) => field.id === 'brief')
@@ -13,6 +18,16 @@ export const READ_SEND_BACK =
 export const FOLLOW_YOUR_WORKFLOW_GUIDE =
   'Follow this Ticket’s workflow guide. ' +
   'Read the full guide again with panels ticket show workflow if needed.';
+/** How to file a stage that takes parts. After Send back, Panels still has the last text. */
+function proposal_help(ticket: Ticket, has_last_text: boolean): string | null {
+  const stage = ticket.workflow.stages.find(({ id }) => id === ticket.stage);
+  if (!stage?.structure) return null;
+  const structure = stage.structure as ProposalStructure;
+  return [
+    ...(has_last_text ? [change_instructions(structure, stage.gating_field!)] : []),
+    filing_instructions(structure),
+  ].join('\n\n');
+}
 export interface WorkerStepInput {
   name: string;
   text: string;
@@ -34,6 +49,8 @@ export function compose_worker_step_prompt(
     /** The attempt resumes a step whose last turn was cut off, for this reason. */
     resume_reason?: string | null;
     read_send_back?: boolean;
+    /** Panels has the text that a Send back returned. */
+    has_last_text?: boolean;
   },
 ): WorkerStepPrompt {
   const field = gating_field(options.worker_type_definition, ticket.stage) ?? 'the next step';
@@ -86,6 +103,7 @@ export function compose_worker_step_prompt(
   if (options.read_send_back) instruction += ` ${READ_SEND_BACK}`;
   if (ticket.starting_branch)
     instruction += ` The Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`;
+  const help = proposal_help(ticket, options.has_last_text ?? false);
   return new WorkerStepPrompt({
     inputs: [
       {
@@ -105,6 +123,7 @@ export function compose_worker_step_prompt(
           ]
         : []),
       ...(include_brief ? [{ name: 'Ticket Brief', text: brief, quoted: true }] : []),
+      ...(help ? [{ name: 'How to file this proposal', text: help, quoted: true }] : []),
     ],
   });
 }
@@ -112,7 +131,8 @@ function _render_worker_step_input(item: WorkerStepInput): string {
   return item.quoted ? `[${item.name}]\n${item.text}\n[/${item.name}]` : item.text;
 }
 
-export function worker_step_memory_loss_prompt(ticket: Ticket): string {
+export function worker_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
+  const help = proposal_help(ticket, has_last_text);
   return (
     'Your context was compacted, so the conversation you were working from is gone. ' +
     `Re-read your Ticket with ${first_read(ticket)}, read the full result and reload panels and panels-worker. ` +
@@ -123,15 +143,16 @@ export function worker_step_memory_loss_prompt(ticket: Ticket): string {
     '\n\n[Ticket workflow guidance]\n' +
     render_workflow_guide(ticket.workflow) +
     '\n[/Ticket workflow guidance]' +
+    (help ? `\n\n[How to file this proposal]\n${help}\n[/How to file this proposal]` : '') +
     (ticket.starting_branch
       ? `\n\nThe Ticket starting branch is ${ticket.starting_branch}. Target it for the pull request unless the Ticket explicitly names another target.`
       : '')
   );
 }
 
-export function mid_step_memory_loss_prompt(ticket: Ticket): string {
+export function mid_step_memory_loss_prompt(ticket: Ticket, has_last_text = false): string {
   return (
     `You are part-way through a step on ticket ${ticket.id} — ${ticket.title}, at Stage '${ticket.stage}'. ` +
-    worker_step_memory_loss_prompt(ticket)
+    worker_step_memory_loss_prompt(ticket, has_last_text)
   );
 }
