@@ -3,7 +3,7 @@ import { createConversationDismissal, isPrimaryPressOutsideConversation } from "
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("dismisses for a primary press in a visible registered artifact and removes listeners", () => {
+it("dismisses for a primary press in a visible registered artifact and removes listeners, and keeps a phone message box open", () => {
   const windowEvents = Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 800 });
   vi.stubGlobal("window", windowEvents);
   vi.stubGlobal("document", { visibilityState: "visible" });
@@ -32,9 +32,8 @@ it("dismisses for a primary press in a visible registered artifact and removes l
   unregister(); press(true, 0);
   expect(dismiss).toHaveBeenCalledTimes(1);
   surface.destroy();
-});
 
-it("keeps the phone message box open for a press beside it at 720 pixels, and not at 721 (#656)", () => {
+  // On a phone, a press beside the pane keeps the message box open. The edge is 720 pixels (#656).
   vi.stubGlobal("Element", class {});
   const pressBesideThePane = (width: number): boolean => {
     vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)![1]) }) });
