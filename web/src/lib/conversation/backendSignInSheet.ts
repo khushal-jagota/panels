@@ -187,8 +187,8 @@ export class BackendSignInSheet {
     if (step && signIn !== null && signInIsPending(signIn))
       void inTurn(this.turnKey(step.machineId), () => this.cancelUnseen(step.machineId, signIn.session_id));
     this.session?.leave();
-    // A switch signed this machine out before its sign-in, so its card is out of date.
-    if (step && this.action === "switch") void this.reload(step.machineId);
+    // A switch or an install changed this machine before its sign-in, so its card is out of date.
+    if (step && (this.action === "switch" || step.install)) void this.reload(step.machineId);
     // An install goes on without the sheet. What shows the machine's cards can show it from here.
     const installing = this.state.steps.find(item => item.status === "installing");
     if (installing) void this.reload(installing.machineId);

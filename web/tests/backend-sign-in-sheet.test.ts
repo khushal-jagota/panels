@@ -305,7 +305,8 @@ it("a start that got no answer cancels the sign-in it began, and never one that 
 });
 
 // Risk: the sign-in starts before the agent is there, or a machine whose install failed gets a
-// sign-in that cannot work and hides the reason.
+// sign-in that cannot work and hides the reason. Or the person closes the sheet at the sign-in, and
+// the row still says "Not installed".
 it("a machine without the agent gets it first, then the sign-in, and a failed install says why", async () => {
   const { calls, timers, ports } = bench(new Set());
   const seen: string[] = [];
@@ -320,6 +321,14 @@ it("a machine without the agent gets it first, then the sign-in, and a failed in
   expect(calls).toEqual(["install mac", "reload mac", "install vps", "read vps", "start vps", "read vps", "reload vps"]);
   expect(last!.steps[0]!.detail).toBe("Not installed. Install git on this machine, then try again.");
   expect([...new Set(seen)]).toEqual(["installing queued", "failed queued", "failed installing", "failed signing_in", "failed done"]);
+
+  calls.length = 0;
+  const closed = new BackendSignInSheet("claude", "Claude Code", "sign_in",
+    [{ machineId: "vps", name: "VPS 1", install: true }], ports, () => {});
+  void closed.run();
+  await expect.poll(() => timers.length).toBe(1);
+  closed.leave();
+  expect(calls).toEqual(["install vps", "read vps", "start vps", "reload vps"]);
 });
 
 // Risk: a phone locks or the home restarts while an agent installs. The page says "Not installed"
