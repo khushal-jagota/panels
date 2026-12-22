@@ -128,13 +128,14 @@ async function recordServerChange(desktop: DesktopApp, oldServer: string): Promi
 }
 const NOTHING_KEPT = { session: [], local: [], databases: [], caches: [] };
 
-/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. The refused
- *  and put back places are not in this build yet. Returns what each place then holds. */
+/** Keep one decision in each place that holds one: waiting, refused, put back, and its files. Returns
+ *  what each place then holds. */
 async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
   return page.evaluate(async (id) => {
     const identity = JSON.stringify([id, 7]);
     const saved = JSON.stringify({ version: 1, ticketId: id, operationId: 'old-decision',
-      command: { decision: 'approve', field: 'brief', proposal_id: 7 } });
+      command: { decision: 'approve', field: 'brief', proposal_id: 7 },
+      reason: { code: 'validation', message: 'The visible proposal changed.' } });
     const places = [`panels:decision-operation:v1:${identity}`, `panels:decision-returned:v1:${identity}`];
     for (const place of places) localStorage.setItem(place, saved);
     const putBack = `panels:decision-put-back:${identity}`;
