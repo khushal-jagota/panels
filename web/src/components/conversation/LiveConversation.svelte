@@ -32,7 +32,7 @@
   import {rowForBody} from "../../lib/conversation/view/presentation";
   import { fateSentence, sendBodyFor, type ConversationSendOutcome, type RunSelection, type RunValues } from "../../lib/conversation/composer";
   import { dropUploads, editableUploadsFromRecorded, RESEND_RECORDED_MESSAGE, uploadsFromRecorded, type ResendRecordedMessage } from "../../lib/conversation/resendRefused";
-  import type { SendOwner } from "../../lib/conversation/ownerSend";
+  import { readOwnerSend, type SendOwner } from "../../lib/conversation/ownerSend";
   import { MACHINE_WAITING_REASON, type MachineWaitingReason } from "../../lib/conversation/heldPrompts";
   import {
     heldPromptLenses,
@@ -334,8 +334,15 @@
       if (!edited) errorNote = "Finish the current draft before editing this message.";
       return edited ?? false;
     },
-    resend: async (recordedIn, content, mode, refusedSequence) => {
+    resend: async (recordedIn, content, mode, refusedSequence, uncertainId) => {
       if (readOnly || recordedIn !== openedId) return false;
+      if (uncertainId !== undefined) {
+        if (!sendOwner || !uncertainId) return false;
+        try {
+          const answer = await readOwnerSend(sendOwner, uncertainId);
+          if (answer?.outcome !== "uncertain" || recordedIn !== openedId) return false;
+        } catch { return false; }
+      }
       const destination = destinationNow(recordedIn);
       let uploads: PendingAttachment[];
       try {
@@ -585,8 +592,7 @@
     selectConversation(id);
     awaitingConversation = null;
     ledger.followUnread(null);
-    // Reading back what this tab saved is part of opening. App recovery must not start
-    // a second opening while it runs. A send does not wait for it: the ledger takes it.
+    // The conversation and composer open while the outbox reads the saved line.
     opening = true;
     previousStatus = null;
     // A swipe back to this page opens the conversation at the line where it was read.
@@ -595,14 +601,12 @@
     openTools=new SvelteSet();
     view = null;
     reader = null;
-    await ledger.importLegacy({ conversationKeys: [{ key: id, conversationId: id }, { key: persistenceKey, conversationId: null }] });
-    if (openedId !== id) return;
     void ledger.check();
     await openConversation(id);
   }
 
   async function adoptUnopenedPersistence(storageKey: string): Promise<void> {
-    await ledger.importLegacy({ conversationKeys: [{ key: storageKey, conversationId: null }] });
+    await ledger.load();
     if (openedId !== null || conversationId !== null || persistenceKey !== storageKey) return;
     theRecordHasBeenRead();
     void ledger.check();
@@ -771,16 +775,6 @@
     const target = ledger;
     const conversationTarget = sendContext ? sendContext.expectedConversationId
       : sendOwner ? openedId ?? conversationId : started ? openedId : null;
-    // A message typed while Panels cannot be reached stays in the box with a note. In the first
-    // seconds of a drop it waits, and goes if the connection is back in time.
-    if (fromComposer) {
-      try { await reachPanels(NOT_SENT_UNREACHABLE); }
-      catch (problem) {
-        if (!isPanelsUnreachable(problem)) throw problem;
-        errorNote = problem.message;
-        return "refused";
-      }
-    }
     // Include any older sends from this tab in the order decision.
     if (!target.ready) await target.load();
     const sentAtUnixMilliseconds = sendContext?.sentAtUnixMilliseconds ?? Date.now();
@@ -791,17 +785,15 @@
     });
     // A send behind one still in the destination's line waits its turn, so the order holds.
     const waits = fromComposer || target.lineIsBusy;
-    const refusal = await target.add({
+    const refusal = await target.submit({
       messageId, ...(displayMessageId ? { displayMessageId } : {}), restored: false, conversationId: conversationTarget,
       request, content, senderLabel, mode, sentAtUnixMilliseconds,
       queueWhilePending: sendContext?.queueWhilePending ?? (mode === "queue" && running),
       ...(runSelection === null ? {} : { runSelection }),
       ...(sendContext?.uploads?.length ? { uploads: sendContext.uploads } : {}),
       ...(sendContext?.attempt ? { composerAttempt: sendContext.attempt } : {}),
-      // A send that goes now is on its way from the start, so the ledger's own sending of
-      // waiting messages never picks it up: this page posts it and waits for the answer.
-      ...(waits ? { fate: { kind: "waiting" } as const } : { fate: { kind: "sending" } as const, postedAtUnixMilliseconds: Date.now() })
-    });
+      fate: { kind: "waiting" }
+    }, !waits, sendMessage);
     if (refusal) {
       errorNote = refusal;
       return "refused";
@@ -810,7 +802,7 @@
       void target.pump();
       return "accepted";
     }
-    const fate = await target.post(messageId, sendMessage);
+    const fate = target.find(messageId)?.fate;
     if (fate?.kind === "refused") return "refused";
     return fate?.kind === "uncertain" || fate?.kind === "no_answer" ? "uncertain" : "accepted";
   }
@@ -829,7 +821,7 @@
       // A refusal that rules out Try again stops here.
       const message = await target.checkBeforeSendingAgain(messageId);
       if (!message || readOnly || target !== ledger) return;
-      if (message.fate.kind === "refused") {
+      if (message.fate.kind === "refused" || message.fate.kind === "uncertain") {
         // A message without a conversation goes to the chat that is open now.
         const pinned = message.conversationId === null ? currentDestination() : message.request?.conversation_id ?? null;
         if ((pinned !== null && pinned !== currentDestination()) || startingDestination !== currentDestination()) {

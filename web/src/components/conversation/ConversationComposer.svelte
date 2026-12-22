@@ -20,7 +20,8 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
-  import { editKey, pendingEdit, secureEdit } from "../../lib/conversation/sentMessages/heldEdit";
+  import { savedEdit, saveDraft, flushDrafts } from "../../lib/outbox/drafts";
+  import { secureEdit, withdrawEdit } from "../../lib/conversation/sentMessages/heldEdit";
   import { messageUploads } from "../../lib/conversation/sentMessages/parts";
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import type { SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
@@ -30,7 +31,7 @@
   import { rememberSentAttachments } from "../../lib/conversation/localSentMedia";
   import type { PendingAttachment, UploadDestination, ComposerSendContext } from "../../lib/conversation/attachmentUploads/contracts";
   import { editUploads, importMessageFiles, resumeDraftUploads } from "../../lib/conversation/attachmentUploads/messageDraft";
-  import { recallDraftUploads, rememberDraftUploads } from "../../lib/conversation/attachmentUploads/localSends";
+  import { recallDraftUploads } from "../../lib/conversation/attachmentUploads/localSends";
 
   import { catalogEntriesForTrigger, catalogEntriesMatching } from "./composer/catalog";
   import Composer from "./Composer.svelte";
@@ -47,7 +48,7 @@
     type ComposerSendAttempt
   } from "./composer/draftTransaction";
   import { untrack } from "svelte";
-  import { textDraft, writeComposerDraft } from "../../lib/conversation/composerDraft";
+  import { textDraft } from "../../lib/conversation/composerDraft";
   import {
     applyComposerRunSelectionIntent,
     composerPlaceholderFor,
@@ -241,6 +242,7 @@
   });
   let inputElement = $state<HTMLTextAreaElement | null>(null);
   let saving = $state(false);
+  let savingText = false;
   let lastSubmitted: string | null = null;
   /** Where the cursor is in the box, read back from it after anything that can have moved
    *  it. Which command is being written is a question about where the cursor is, and the
@@ -271,7 +273,6 @@
     const target = destination;
     const id = key === "owner:chief" ? key : conversationId;
     untrack(() => {
-      void sentMessages?.importLegacy({ composerKey: key });
       if (id) void importMessageFiles(key, target, id).catch(error => {
         if (!destroyed && key === draftKey) intakeError = error.message;
       });
@@ -512,9 +513,14 @@
 
   function restoreUploads(files: PendingAttachment[], messageId?: string): void {
     publishAttachmentDraft(draftKey, files);
-    // Removing the message releases its progress listener before the draft takes over.
-    if (messageId) void sentMessages?.apply({ kind: "remove", messageId });
-    resumeDraftUploads(draftKey, files);
+    const ledger = sentMessages;
+    const key = draftKey;
+    if (!messageId) { resumeDraftUploads(key, files); return; }
+    // A close during Edit must leave at least one durable copy.
+    void tick().then(() => flushDrafts()).then(async () => {
+      await ledger?.apply({ kind: "remove", messageId });
+      resumeDraftUploads(key, files);
+    }).catch(error => { intakeError = String(error); });
   }
 
   function applyComposerDraft(draft: ComposerDraft, pieces: readonly SentMessagePiece[], messageId?: string): void {
@@ -548,7 +554,7 @@
       // A pending question keeps this send on the answer path.
       return;
     }
-    if (!sendAvailable) return;
+    if (!sendAvailable || savingText) return;
     const trimmed = text.trim();
     if ((!trimmed && pendingUploads.length === 0) || inputDisabled) return;
     const mode = runControlsView.deliveryMode;
@@ -564,7 +570,11 @@
     const key = draftKey;
     const submitted = text;
     const place = preparePlacement?.(context.messageId);
-    saving = true;
+    // Disabling the focused input lays out the whole thread before the browser
+    // can commit a text send. Keep focus during this short write.
+    const field = inputElement;
+    if (uploads.length || !field) saving = true;
+    else { savingText = true; field.readOnly = true; }
     try {
       // Only local custody releases this draft. The ledger posts in order and hears the answer.
       const result = await onSend([...attempt.content], mode, attempt.carriedRunSelection, context);
@@ -582,6 +592,7 @@
       intakeError = null;
       place?.();
     } finally {
+      if (savingText && field) { field.readOnly = false; savingText = false; }
       if (!destroyed && key === draftKey) {
         saving = false;
         await tick();
@@ -603,7 +614,8 @@
       void restoreRefusedAttempt(attempt).then(restored => {
         if (!restored) return;
         intakeError = reason;
-        void ledger.apply({kind: "remove", messageId: message.messageId});
+        void flushDrafts().then(() => ledger.apply({kind: "remove", messageId: message.messageId}))
+          .catch(error => { intakeError = String(error); });
       });
     });
   });
@@ -876,41 +888,33 @@
   export async function editHeld(message?: SentMessage): Promise<void> {
     if (!conversationId || !onDiscardHeldPrompt || editing || saving || takenOver || disabled) return;
     const origin = conversationId;
-    const key = editKey(draftKey, origin);
+    const key = draftKey;
     const destination = uploadDestination ?? {kind: "conversation" as const, id: origin, expected_conversation_id: origin};
-    const current = () => !destroyed && origin === conversationId && key === editKey(draftKey, origin);
+    const current = () => !destroyed && origin === conversationId && key === draftKey;
+    const previous = await savedEdit(key).catch(() => undefined);
+    if (!current() || editing || (previous && previous.conversationId !== origin) || (!previous && !message)) return;
     editing = true;
     try {
-      const previous = pendingEdit(key);
       if (!previous && (!message || message.conversationId !== origin)) return;
       let id = nextUploadId();
       const edit = previous ?? await secureEdit(key, message!, destination, transfers, () => id++);
       if (!current()) return;
-      let withdrawn;
-      try {
-        withdrawn = await onDiscardHeldPrompt(edit.heldPromptId, edit.operationId);
-      } catch {
-        if (!current()) return;
-        withdrawn = await onDiscardHeldPrompt(edit.heldPromptId, edit.operationId);
-      }
+      const withdrawn = await withdrawEdit(edit, onDiscardHeldPrompt);
       if (!current()) return;
       if (withdrawn === false) {
         for (const file of edit.files) transfers.remove(file);
-        sessionStorage.removeItem(key);
+        await saveDraft(key, { edit: undefined });
         return;
       }
       if (withdrawn !== true || takenOver || saving) return;
       // Release the saved edit only after the destination draft can survive another reload.
       const combined = withMissingUploads(pendingUploads, edit.files);
-      if (!rememberDraftUploads(draftKey, combined) || !writeComposerDraft(draftKey, queuedWords(edit.words))) {
-        rememberDraftUploads(draftKey, pendingUploads);
-        throw new Error("The edit is saved. Free browser storage and reopen this conversation to restore it.");
-      }
+      await saveDraft(key, { words: queuedWords(edit.words), files: combined, edit: undefined });
+      if (!current()) return;
       runSelection ??= edit.runSelection ?? null;
       restoredSendContext = {messageId: mintSentMessageId(), expectedConversationId: origin, destination};
       publishAttachmentDraft(draftKey, combined);
       takeBackQueuedWords(edit.words);
-      sessionStorage.removeItem(key);
       intakeError = null;
       await sentMessages?.apply({kind: "remove", messageId: edit.messageId});
     } catch (error) {

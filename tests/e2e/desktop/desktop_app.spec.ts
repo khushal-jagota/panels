@@ -92,7 +92,17 @@ async function keptByScreens(desktop: DesktopApp) {
     }))()`) as Promise<{ files: number; session: string[]; local: string[]; databases: string[]; caches: string[] }>;
   });
 }
-const sessionText = (page: Page) => () => page.evaluate(() => JSON.stringify({ ...sessionStorage }));
+const sessionText = (page: Page) => () => page.evaluate(() => new Promise<string>((resolve, reject) => {
+  const request = indexedDB.open('panels-web-outbox');
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const db = request.result;
+    const items = db.transaction('items').objectStore('items').getAll();
+    items.onerror = () => reject(items.error);
+    items.onsuccess = () => resolve(JSON.stringify({ ...sessionStorage, items: items.result }));
+    db.close();
+  };
+}));
 
 /** Ask the screens to keep their edits for a restart, as an update does. */
 async function keepForRestart(page: Page): Promise<boolean | undefined> {
@@ -756,7 +766,7 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect.poll(() => savedSession(first.window), { timeout: WAIT_MS }).toContain('Saved ticket before the change');
     // Risk: session storage ends with the process, so an update restart loses an unsaved draft.
     // The app asks the screens to keep their edits before a restart, as an update does.
-    await first.window.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'draft kept across the restart'));
+    await first.window.locator('[data-conversation-input]').first().fill('draft kept across the restart');
     // Risk: a skip that waits in the outbox is lost in the restart, and its card comes back. One
     // waits for this server, and one for another server that must not get it here.
     const { scope: home } = await api.get(server, '/api/review/queue');
@@ -777,8 +787,7 @@ test('the app reopens with the last session, marks it until the server replaces 
   try {
     const page = second.window;
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
-    expect(await page.evaluate(() => sessionStorage.getItem('panels:composer-draft:owner:chief')))
-      .toBe('draft kept across the restart');
+    await expect(page.locator('[data-conversation-input]').first()).toHaveValue('draft kept across the restart');
     // Both came back. The one for this server went, though nobody opened Review.
     await expect.poll(() => page.evaluate(() => Object.keys(localStorage).flatMap((name) => name.split('panels:outbox:review-skips:')[1]?.split(':')[0] ?? [])),
       { timeout: WAIT_MS }).toEqual(['another-home']);

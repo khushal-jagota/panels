@@ -10,6 +10,8 @@
   import { decisions as decisionOutbox, returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
   import { leftBehindLine, waitingLine } from "./lib/review/decisionWords";
   import { returnSign } from "./lib/review/returnSign";
+  import { startMessageSending } from "./lib/outbox/messageSender";
+  import { selectMessageHome } from "./lib/outbox/storage";
   import { reviewSkips } from "./lib/review/skipStore.svelte";
   import { readMarks } from "./lib/review/readMarks.svelte";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
@@ -79,7 +81,9 @@
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
   $effect(() => {
     const view = navigation.selectors.effective;
-    if (!view?.runtimeCurrent) return;
+    if (!view) return;
+    selectMessageHome(view.publication.authority.permit.scope);
+    if (!view.runtimeCurrent) return;
     for (const outbox of [decisionOutbox, readMarks, reviewSkips]) outbox.sendTo(view.publication.authority.permit.scope);
   });
   const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
@@ -390,7 +394,7 @@
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
     }
-    const stopOutbox = [startDecisionSending(), readMarks.start(), reviewSkips.start()];
+    const stopOutbox = [startMessageSending(), startDecisionSending(), readMarks.start(), reviewSkips.start()];
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;

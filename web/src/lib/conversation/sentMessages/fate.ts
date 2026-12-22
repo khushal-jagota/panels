@@ -65,6 +65,7 @@ export type SentMessage = {
   composerAttempt?: ComposerSendAttempt;
   /** When its request last went out. The wait for an answer counts from here. */
   postedAtUnixMilliseconds?: number;
+  failedChecks?: number;
   fate: SentMessageFate;
 };
 
@@ -72,6 +73,12 @@ import { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, MESSAGE_OUTCOME_ROW_KIN
 export { AGENT_DID_NOT_CONFIRM, isMessageOutcomeRowKind, MESSAGE_OUTCOME_ROW_KINDS, type MessageOutcomeRowKind };
 
 export const NOT_DELIVERED = "The message did not reach the backend.";
+
+export function confirmationMissing(message: SentMessage): boolean {
+  return message.fate.kind === "uncertain" ||
+    ((message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived))
+      && (message.failedChecks ?? 0) >= 5 && Date.now() >= message.sentAtUnixMilliseconds + 60_000);
+}
 
 /** The note under a message for each fate. Null says nothing: arriving is the normal case. */
 export function sentMessageNote(message: SentMessage): string | null {
@@ -83,7 +90,7 @@ export function sentMessageNote(message: SentMessage): string | null {
     case "held":
     case "uncertain":
     case "delivered": return null;
-    case "no_answer": return "No response from Regular Staff";
+    case "no_answer": return message.fate.neverArrived ? NOT_DELIVERED : null;
     case "refused": return message.fate.reason;
   }
 }
@@ -211,7 +218,7 @@ export type SentMessageInput =
   | { kind: "record_read"; conversationId: string | null }
   | { kind: "deadline"; now: number }
   | { kind: "retry"; messageId: string }
-  | { kind: "update"; messageId: string; changes: Pick<SentMessage, "uploads">; fate?: SentMessageFate }
+  | { kind: "update"; messageId: string; changes: Pick<SentMessage, "uploads" | "failedChecks">; fate?: SentMessageFate }
   | { kind: "remove"; messageId: string };
 
 export type SentMessageState = {
@@ -243,7 +250,7 @@ export function reduceSentMessages(state: SentMessageState, input: SentMessageIn
     const place = conversationId && conversationId !== message.conversationId ? { conversationId } : {};
     // An answer never moves a message back a step, and a settled message stays settled. A refusal
     // that rules out Try again keeps its cause: a later refusal can only say less.
-    const holds = settled(message.fate)
+    const holds = settled(message.fate) && message.fate.kind !== "uncertain"
       ? fate.kind !== message.fate.kind || cannotGoAgain(message)
       : STEP[fate.kind] < STEP[message.fate.kind];
     if (holds) return "conversationId" in place ? { ...message, ...place } : message;
