@@ -92,7 +92,6 @@ function toMessageItem(message: ReviewQueueMessage): ReviewMessageItem {
     latest_sequence: message.latest_sequence,
     owner_read_through_sequence: message.owner_read_through_sequence,
     recap: message.recap,
-    recap_reference: message.recap_reference,
   };
 }
 
@@ -106,7 +105,6 @@ function toAskItem(ask: ReviewQueueAsk): ReviewAskItem {
     title: ask.title,
     waiting_since: ask.waiting_since,
     recap: ask.recap,
-    recap_reference: ask.recap_reference,
     pending_ask: ask.pending_ask,
     request_identity: Object.keys(ask.skip_mark.asks)[0],
   };

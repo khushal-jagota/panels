@@ -1,14 +1,17 @@
 """Installer interruption must wait until the sealed installer completes rollback."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import io
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 import zipfile
+from email.message import Message
 from pathlib import Path
 import signal
 import subprocess
@@ -399,6 +402,35 @@ class SharedReleaseCases(unittest.TestCase):
                     except ValueError as error:
                         answer = "refused" if "failed its trust check" in str(error) else "none"
                     self.assertEqual(answer, expected)
+
+
+class GitHubHourlyLimit(unittest.TestCase):
+    def test_only_the_limit_has_its_own_sentence_and_exit_status(self) -> None:
+        def ends(code: int, remaining: str) -> tuple[object, str]:
+            headers = Message()
+            headers["x-ratelimit-remaining"] = remaining
+            refused = urllib.error.HTTPError("https://api.github.com", code, "", headers, None)
+            errors = io.StringIO()
+            with (
+                patch.object(sys, "argv", ["panels_install.py", "home"]),
+                patch.object(panels_install, "host_target", return_value="linux"),
+                patch.object(panels_install, "preflight"),
+                patch("urllib.request.OpenerDirector.open", side_effect=refused),
+                contextlib.redirect_stderr(errors),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(SystemExit) as end,
+            ):
+                panels_install.main()
+            return end.exception.code, errors.getvalue()
+
+        for code in (403, 429):
+            status, said = ends(code, "0")
+            self.assertEqual(status, panels_install.DOWNLOAD_LIMIT_STATUS)
+            self.assertIn("Try again in an hour.", said)
+        self.assertIn("(403)", str(ends(403, "41")[0]))
+        # The setup script on a server knows the limit only by this number.
+        script = Path(__file__).with_name("panels_server_setup.sh").read_text()
+        self.assertIn(f'[ "$status" != {panels_install.DOWNLOAD_LIMIT_STATUS} ]', script)
 
 
 if __name__ == "__main__":

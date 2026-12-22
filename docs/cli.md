@@ -59,7 +59,7 @@ Each result names the conversation and event sequence. For example, read sequenc
 
 **Decisions pin what was read.** `ticket approve` keeps the plan. The optional `--ceiling` and `--holder` shortcut sets the [next review](tickets.md#reviewers-and-assignment). The legacy `none` ceiling selects the next stage. Use `done` for No further review. Only Brief approval accepts `--kickoff-title`. The approval and rename take effect together. `ticket approve --note TEXT` and `ticket send-back --message TEXT` carry instructions into the next Worker prompt. Both commands use the proposal ID from their own read or from `--proposal-id`.
 
-`ticket edit` passes its JSON unchanged. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
+`ticket edit` passes its JSON unchanged, except that it puts the HTML file of a new stage's design into it. `add_stages` and `remove_stages` [change the stages ahead](tickets.md#change-the-stages-ahead). The answer shows the stages before and after, and a refusal names each wrong stage. To change a settled field, the JSON must also carry `replaced_field_values`, the text that the edit replaces. Without it, or if that text changed since, the edit is refused.
 
 `panels ticket show` always has a line for the last decision, and it says if there was a note. `panels ticket show --decision` gives the full note, who decided, the number of files and whether the message arrived, also after a conversation change. `panels ticket propose --read-note NUMBER` names a note that came during the turn. See [how a step is sent](worker-steps.md#how-a-step-is-sent).
 

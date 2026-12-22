@@ -80,13 +80,13 @@ test('recap age survives unrelated edits and same-second stage decisions until i
   });
   // A recap saved before the 80-character limit is cut, so live data stays small.
   const long = 'Legacy recap detail. '.repeat(200);
-  const cut = projectRecap('ticket', ticket.id, {
+  const cut = projectRecap({
     recap: long,
     recap_preview: recap_preview(long),
   });
   expect(Buffer.byteLength(long)).toBeGreaterThan(VIEW_CONFIG.inline_recap_bytes);
-  expect(Buffer.byteLength(cut.recap)).toBeLessThanOrEqual(VIEW_CONFIG.inline_recap_bytes);
-  expect([cut.recap, cut.recap_reference === null]).toEqual([recap_preview(long), false]);
+  expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(VIEW_CONFIG.inline_recap_bytes);
+  expect(cut).toBe(recap_preview(long));
 });
 
 test('recap admission precedes clearing and sends the requester through the ordinary door', async () => {

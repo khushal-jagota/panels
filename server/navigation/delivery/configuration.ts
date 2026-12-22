@@ -6,5 +6,4 @@ export const DELIVERY = {
   retentionMilliseconds: 30_000,
   retainedBatchCount: 10_000,
   retainedBytes: 64 * 1024 * 1024,
-  contentChunkBytes: 64 * 1024,
 } as const;
