@@ -101,7 +101,7 @@ Ticket files travel apart from items. An item never carries a file and never wai
 
 ### Files of a moved Ticket
 
-A Ticket's `artifacts/` and `logs/` folders go with it. The home marks the Ticket when it moves. While the mark stands, the home takes no file and no removal from the new machine, so an older copy there cannot replace a newer file. Each start of the Worker first brings the files that the home serves, and the mark goes when they are all there. The machine checks each file beside the Ticket's folders and swaps the folders only when the set is complete.
+A Ticket's `artifacts/` and `logs/` folders go with it. The home marks the Ticket when it moves. While the mark stands, the home takes no file and no removal from the new machine, so an older copy there cannot replace a newer file. Each start of the Worker, and each command run, first brings the files that the home serves. The mark goes when they are all there. The machine checks each file beside the Ticket's folders and swaps the folders only when the set is complete.
 
 If a file does not come, the Worker does not start and the failed start names the file. Every later start tries again, and it keeps the files that already arrived. A file that is already on the machine is used where it is, so it needs no download and no second place on the disk. Some files can never arrive: the home cannot read them, they are links, or the machine cannot take their name or size. They do not stop the start. The first message to the Worker names them and says what to do.
 
