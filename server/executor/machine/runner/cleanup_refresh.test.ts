@@ -32,8 +32,13 @@ test('refresh capture and publication share the same owner', async () => {
   const unexpected = async (): Promise<never> => {
     throw new Error('No operational work belongs to refresh');
   };
+  const files_unsent = vi
+    .fn<(ticket_id: string) => Promise<string | null>>()
+    .mockResolvedValueOnce('a.txt waits')
+    .mockResolvedValue(null);
   const runner = new MachineRunner({
     ...unexpected_workspaces,
+    ticket_files_unsent: files_unsent,
     incarnation: 'test',
     // Refresh never reads these owners; no persistence or native work starts.
     journal: {} as AsyncCommandJournal,
@@ -63,6 +68,14 @@ test('refresh capture and publication share the same owner', async () => {
   release.resolve({ uncertainties: [], sources: [], notice: 'old' });
   await Promise.all([first, second]);
   expect(runner.legacy_cleanup_notice).toBe('fresh');
+  // Files that did not go refuse the move, and the question about files alone reads no Worker.
+  const ticket = { owner_kind: 'ticket' as const, owner_id: 't_01234567' };
+  expect(await runner.inspect_work_move(ticket)).toEqual({ proof: null, error: 'a.txt waits' });
+  expect(await runner.inspect_work_move({ ...ticket, files_only: true })).toEqual({
+    proof: { published_branch: null, published_revision: null },
+    error: null,
+  });
+  expect(files_unsent.mock.calls).toEqual([['t_01234567'], ['t_01234567']]);
   await runner.stop({ deadline: performance.now() / 1000 + 2 });
   await runner.settled();
 });

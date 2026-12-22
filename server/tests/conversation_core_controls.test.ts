@@ -134,6 +134,73 @@ test('cleanup recheck refuses absent evidence and delegates only matching histor
     reason: 'The Worker source changed during cleanup inspection',
   });
   expect(f.children).toHaveLength(0);
+  // The Ticket now runs on the home, whose fresh check-in holds no record. The other machine
+  // still holds one, so cleanup is not complete, also when that machine is away.
+  const place = (machine_id: string) =>
+    f.database.write((tx) =>
+      tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [machine_id, ticket.id]),
+    );
+  const elsewhere = {
+    complete: false,
+    reason: expect.stringMatching(
+      /^An old process may still run on .+, where this Ticket ran before$/,
+    ),
+  };
+  const home_incarnation = '33333333-3333-4333-8333-333333333333';
+  const home_lease = {
+    ...lease,
+    identity: { ...lease.identity, executor_incarnation: home_incarnation },
+    cleanup_uncertainties: [],
+  };
+  f.database.write((tx) =>
+    tx.run(
+      'INSERT INTO machine_presence(machine_id,executor_incarnation,lease_json,last_lease_at_ms) VALUES(?,?,?,100000) ON CONFLICT(machine_id) DO UPDATE SET executor_incarnation=excluded.executor_incarnation,lease_json=excluded.lease_json,last_lease_at_ms=excluded.last_lease_at_ms',
+      [HOME_MACHINE_ID, home_incarnation, JSON.stringify(home_lease)],
+    ),
+  );
+  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject(elsewhere);
+  f.database.write((tx) =>
+    tx.run('UPDATE machine_presence SET last_lease_at_ms=1 WHERE machine_id=?', [
+      ORIGINAL_MAC_MACHINE_ID,
+    ]),
+  );
+  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject(elsewhere);
+  // A restart asks only the machine where the Ticket runs now.
+  const restart = async (id: string) => {
+    await f.core.start_conversation(
+      new ConversationStartRequest({
+        conversation_id: id,
+        model: 'model',
+        workspace_folder: '/workspace',
+        role_materials: new ConversationRoleMaterials({ role_text: 'Role' }),
+      }),
+    );
+    f.database.write((tx) =>
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [id, ticket.id]),
+    );
+    const finish = vi.fn(async () => {});
+    const outcome = await f.core
+      .kill_for_restart(id, ticket.id, finish, { reason: 'worker_restart', principal: OWNER })
+      .then(
+        () => 'restarted',
+        (error: Error) => error.message,
+      );
+    return [outcome, finish.mock.calls.length];
+  };
+  expect(await restart('on-the-home')).toEqual(['restarted', 1]);
+  // Back on the machine that holds the record, the record is that machine's own again.
+  place(ORIGINAL_MAC_MACHINE_ID);
+  f.database.write((tx) => tx.run('UPDATE machine_presence SET last_lease_at_ms=100000'));
+  recheck.mockImplementation(async () => ({
+    complete: false,
+    reason: 'Still alive',
+    scope: 'fixture',
+  }));
+  expect(await f.core.recheck_worker_cleanup(ticket.id)).toMatchObject({
+    complete: false,
+    reason: 'Still alive',
+  });
+  expect(await restart('back-again')).toEqual(['Still alive', 0]);
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
 });
 

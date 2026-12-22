@@ -20,6 +20,7 @@ import {
   now,
   start_step,
   propose,
+  accept,
   advance,
 } from './ticket_fixture.ts';
 import * as data from '../tickets/data/index.ts';
@@ -363,15 +364,75 @@ test('an occupied conversation gets no step opener until its turn ends', async (
   expect(system.backend_prompt_writes(taken.conversation_id!)).toHaveLength(2);
   expect(read(db, ticket.id).step_attempt?.state).toBe('active');
 });
-test('start refusal releases a new link and the claim', async () => {
+// Risk: a Ticket whose start fails, or whose session is lost, queued a new attempt every second.
+test('a step that cannot start waits longer each time, and one that can starts at once', async () => {
   const { db, system, options } = setup();
-  const ticket = create(db);
-  vi.spyOn(system, 'start_conversation').mockRejectedValue(new Error('start refused'));
-  await start_ready_worker_step(ticket.id, options);
-  expect(read(db, ticket.id)).toMatchObject({
-    step_attempt: expect.objectContaining({ state: 'queued' }),
-    conversation_id: null,
-  });
+  let time = now;
+  options.now = () => time;
+  const clock = new TestClock(new Date(now * 1000).toISOString());
+  vi.spyOn(clock, 'nowUnix').mockImplementation(() => time);
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const failing = create(db);
+  const start = vi
+    .spyOn(system, 'start_conversation')
+    .mockRejectedValue(new Error('start refused'));
+  const loop = mover(db, system, options, { clock });
+  const starts = async (seconds: number) => {
+    time += seconds;
+    const started = await loop.poll_once();
+    await loop.drain();
+    return started;
+  };
+  try {
+    for (const wait of [5, 10, 20, 40]) {
+      expect(await starts(0)).toEqual([failing.id]);
+      expect(read(db, failing.id)).toMatchObject({
+        step_attempt: expect.objectContaining({ state: 'queued' }),
+        conversation_id: null,
+      });
+      expect(await starts(wait - 1)).toEqual([]);
+      time += 1;
+    }
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(await starts(0)).toEqual([failing.id]);
+    expect(await starts(1)).toEqual([]);
+
+    // The cause goes: a new model choice ends the wait, and the session is lost instead.
+    start.mockRestore();
+    const refused = vi
+      .spyOn(system, 'send')
+      .mockResolvedValue(new PromptDeliveryRefused({ refusal_reason: 'session_did_not_load' }));
+    db.write((tx) =>
+      tx.run("UPDATE tickets SET employee_launch_reasoning_effort='other' WHERE id=?", [
+        failing.id,
+      ]),
+    );
+    expect(await starts(0)).toEqual([failing.id]);
+    expect(await starts(4)).toEqual([]);
+    // A message that goes through ends it too.
+    refused.mockResolvedValue(new PromptDeliveryStarted());
+    db.write((tx) =>
+      tx.run(
+        "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES ('c:m','ticket',?,'c','1','{}','delivered','a')",
+        [failing.id],
+      ),
+    );
+    expect(await starts(0)).toEqual([failing.id]);
+    expect(read(db, failing.id).step_attempt?.state).toBe('active');
+
+    // An approval opens the next step, and nothing holds it.
+    const approved = accept(db, propose(db, read(db, failing.id), 'Done.', time), 'what_changes');
+    expect(approved.stage).toBe('needs_implementation');
+    vi.spyOn(system, 'is_running').mockResolvedValue(true);
+    // A turn that still runs is no failure: the step starts as soon as the turn ends.
+    expect(await starts(0)).toEqual([failing.id]);
+    expect(read(db, failing.id).step_attempt?.state).toBe('queued');
+    vi.mocked(system.is_running).mockResolvedValue(false);
+    expect(await starts(0)).toEqual([failing.id]);
+    expect(read(db, failing.id).step_attempt?.state).toBe('active');
+  } finally {
+    await loop.stop({ deadline: performance.now() / 1000 + 1 });
+  }
 });
 test('late uncertainty cannot overwrite a newer claim', async () => {
   const { db, system, options } = setup();
