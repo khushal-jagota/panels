@@ -61,6 +61,7 @@ import { readTailscaleStatus, tailscaleIsOn, TAILSCALE_APP } from './tailscale';
 import { findTailscaleHomes } from './tailscale_homes';
 import { desktopIdentity } from './client_identity';
 import { isScreenEntryPath, routeLink, USER_ACTION_INPUTS, userJustActed, type LinkRoute } from './link_routing';
+import { pageMayUse } from './page_permissions';
 import { ScreenStore } from './screens/store';
 import { ScreenController } from './screens/controller';
 import { SCREEN_CHECK_INTERVAL_MS } from './screens/configuration';
@@ -536,15 +537,32 @@ function openLink(window: BrowserWindow, link: string): void {
  * A frame inside the page, such as an artifact, that navigates to a scheme the browser cannot
  * show asks Electron to open it outside, and Electron asks this permission first. The same
  * rule answers it, so a page script cannot open an app or a refused scheme that way either.
- * Every other permission keeps Electron's default, which grants it.
+ * page_permissions.ts answers every other permission. Electron grants what no handler refuses, and
+ * some features only check, so both handlers are necessary.
  */
 function answerPermissionRequests(): void {
+  const justActed = (contents: WebContents | null) =>
+    contents !== null && userJustActed(lastUserAction.get(contents) ?? 0, Date.now());
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (permission !== 'openExternal') return callback(true);
+    if (permission !== 'openExternal')
+      return callback(pageMayUse({
+        permission,
+        mainFrame: details.isMainFrame,
+        url: details.requestingUrl,
+        mediaTypes: ('mediaTypes' in details ? details.mediaTypes : undefined) ?? [],
+        userJustActed: justActed(contents),
+      }));
     const link = 'externalURL' in details ? details.externalURL : undefined;
     const route = link ? linkRoute(contents, link) : null;
     callback(route?.kind === 'browser' || route?.kind === 'app');
   });
+  session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => pageMayUse({
+    permission,
+    mainFrame: details.isMainFrame,
+    url: details.requestingUrl ?? origin,
+    mediaTypes: details.mediaType ? [details.mediaType] : [],
+    userJustActed: justActed(contents),
+  }));
 }
 
 /** The click had no result the person could see, so say why. */
