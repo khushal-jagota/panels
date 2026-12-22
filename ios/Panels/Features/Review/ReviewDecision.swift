@@ -199,11 +199,19 @@ struct ReviewFailedRead: Equatable {
     private(set) var resolved = false
 
     var proposal: TicketProposal? { ticket?.pendingProposal }
+    /// The card can start with this copy. A copy from an older home is read again: that home can
+    /// be updated by now, and its Ticket keeps the same stamp.
+    var isReadAhead: Bool { proposal != nil && ticket?.reviewerOff == nil }
     var canReturn: Bool { proposal?.field != "brief" && ticket?.conversationId != nil }
     var nextStage: String? { manifest?.advance[ticket?.stage ?? ""] }
     var approvalStages: [ReviewWorkerManifest.Stage] { manifest?.approvalBoundaries ?? [] }
     var finalApproval: Bool { manifest?.isFinalApproval(at: ticket?.stage ?? "") == true }
     var ready: Bool { eligible && !savingApproval }
+    var approvalOff: String? { ticket.flatMap { manifest?.approvalOff($0) } }
+    /// The User pressed the Reviewer button on a home that cannot change the Reviewer.
+    var reviewerPressed = false
+    /// What the card says about an older home.
+    var olderHome: String? { approvalOff ?? (reviewerPressed ? ticket?.reviewerOff : nil) }
     private var eligible: Bool { proposal != nil && !changed && !busy && !resolved && nextStage != nil && !approvalStages.isEmpty }
     private(set) var savingApproval = false
 
@@ -263,7 +271,7 @@ struct ReviewFailedRead: Equatable {
             loadedStamp = before ?? stamp()
             let facts = (try? LocalStore.shared.outgoing.decisionSummaries(server: LocalStore.server(api.baseURL), ticketID: fetched.id)) ?? []
             let terminal = facts.last { $0.proposalField == incoming.field && $0.proposalID == incoming.proposalID && $0.proposalCreatedAt == incoming.createdAt && $0.refused }
-            error = terminal?.note
+            error = terminal.flatMap { ReturnedDecision($0).homeTooOld ? nil : $0.note }
         } catch {
             // A read that cannot reach the server says nothing: the card keeps what it
             // has, and its decision is saved and sent when the server answers. A card with
@@ -289,7 +297,7 @@ struct ReviewFailedRead: Equatable {
     }
 
     func captureApproval(api: APIClient, includeNote: Bool = true) -> Approval? {
-        guard ready, let ticket, let proposal, let manifest else { return nil }
+        guard ready, approvalOff == nil, let ticket, let proposal, let manifest else { return nil }
         let server = LocalStore.server(api.baseURL)
         let guidance = includeNote ? DecisionGuidance.capture(text: revisionDraft, server: server,
             ticketID: ticket.id, proposal: proposal, loadedServer: draftServer, loadedIdentity: draftIdentity) : nil

@@ -36,9 +36,8 @@ struct ReviewProposalCard: View {
                 if let notice {
                     ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.")
                 }
-                if let refusal {
-                    ReviewInlineNote(tone: .info, title: refusal.title(ends: decision.finalApproval), text: refusal.text)
-                }
+                DecisionReason(returned: refusal?.shown(on: decision.ticket), ends: decision.finalApproval,
+                               olderHome: notice == nil ? decision.olderHome : nil)
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
                         ViewThatFits(in: .horizontal) {
@@ -62,7 +61,7 @@ struct ReviewProposalCard: View {
                 } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
-                if let error = decision.error, refusal == nil, decision.proposal == nil || decision.changed {
+                if let error = decision.error, refusal?.shown(on: decision.ticket) == nil, decision.proposal == nil || decision.changed {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     Button(decision.changed ? "Reload proposal" : "Try again") {
                         Task { await store.refresh(); await decision.load(item: item, api: store.client, discardDraft: decision.changed, stamp: { stamp }) }
@@ -82,7 +81,7 @@ struct ReviewProposalCard: View {
             guard isActive else { return }
             if refusal != nil { decision.restoreRefusedNote(api: store.client, item: item) }
             let firstAppearance = !appeared; appeared = true
-            if firstAppearance, decision.proposal != nil, decision.loadedStamp == stamp { return }
+            if firstAppearance, decision.isReadAhead, decision.loadedStamp == stamp { return }
             guard sheet == nil, busyAction == nil, notice == nil || decision.proposal == nil else { return }
             await load()
         }
@@ -97,8 +96,11 @@ struct ReviewProposalCard: View {
         Text(InlineMarkdown.label(decision.fieldLabel(item.field))).panelsScaledFont(size: PanelsTheme.Web.smallSize)
     }
     private func reviewer(_ ticket: TicketDetail) -> some View {
-        ReviewerKey(ticket: ticket, open: sheet != nil, name: notice?.reviewer) { sheet = .reviewer }
-            .disabled(!actionable || busyAction != nil || ticket.stageReviewers == nil)
+        ReviewerKey(ticket: ticket, open: sheet != nil, name: notice?.reviewer) {
+            if ticket.reviewerOff == nil { sheet = .reviewer } else { decision.reviewerPressed = true }
+        }
+        .accessibilityHint(ticket.reviewerOff ?? "")
+        .disabled(!actionable || busyAction != nil)
     }
 
     private func load() async {
@@ -150,7 +152,7 @@ struct ReviewProposalDock: View {
                           refreshSaved: { savedWork.refresh(LocalStore.server(api.baseURL)) },
                           reloadDraft: { decision.refreshVoiceDraft() }) { voice in
             DecisionNoteActions(note: $decision.revisionDraft, showsSendBack: decision.proposal?.field != "brief",
-                                canReturn: decision.canReturn || decision.proposal == nil, ready: ready, ends: decision.finalApproval,
+                                canReturn: decision.canReturn || decision.proposal == nil, ready: ready, approvalOff: decision.approvalOff != nil, ends: decision.finalApproval,
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
                                 attachments: decision.noteAttachments,

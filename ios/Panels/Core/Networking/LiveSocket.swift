@@ -178,6 +178,9 @@ actor LiveSocket {
             do {
                 try await api.requireCompatibleHome(api.homeCompatibility, session: api.session, fresh: true)
                 guard generation == self.generation, !Task.isCancelled else { return }
+                // An update restarts the home, so each connection reads the level again. It does
+                // not wait for the answer.
+                Task { [api] in try? await api.readHomeLevel(api.homeCompatibility, session: api.session) }
                 let request = try api.request(try api.url(Self.path))
                 deviceID = NativeClientIdentity.deviceID(in: request)
                 let connection = transport.connect(request)

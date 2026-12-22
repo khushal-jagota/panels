@@ -84,12 +84,12 @@ struct ReviewReturnedCard: View {
 
     private var manifest: ReviewWorkerManifest? { ticket?.workflow.map(ReviewWorkerManifest.init(workflow:)) }
     /// The view does not carry each Ticket, so the Ticket read here can know more.
-    private func reason(_ returned: ReturnedDecision) -> String {
+    private func reason(_ returned: ReturnedDecision) -> String? {
         if deleted { return ReturnedDecision.deleted }
         guard let ticket, let manifest, let proposalID = item.proposalID,
-              let stage = manifest.stages.first(where: { $0.id == ticket.stage }) else { return returned.text }
+              let stage = manifest.stages.first(where: { $0.id == ticket.stage }) else { return returned.reason(nil, on: ticket) }
         let version = ProposalVersion(ticketID: item.ticketId, field: item.field, createdAt: item.waitingSince, proposalID: proposalID)
-        return returned.reason(version.settledReason(gate: stage.gatingField, pending: ticket.pendingProposal?.createdAt))
+        return returned.reason(version.settledReason(gate: stage.gatingField, pending: ticket.pendingProposal?.createdAt), on: ticket)
     }
     private var ends: Bool {
         guard let manifest,
