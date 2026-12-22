@@ -8,6 +8,7 @@ import { expect, test, vi } from 'vitest';
 import Fastify from 'fastify';
 import {
   fixture,
+  advance,
   edit,
   fixture_path,
   create,
@@ -29,7 +30,7 @@ import {
 } from '../runtime/conversation_start.ts';
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { read_manager } from '../managers/data.ts';
+import { delete_manager_rows, read_manager } from '../managers/data.ts';
 import { record_command_run, unowned_command_runs } from '../command_runs/home.ts';
 import { open_step_tickets } from '../needs/data.ts';
 import { start_ready_command_step } from '../runtime/command_step_start.ts';
@@ -47,6 +48,7 @@ import {
   require_recipient_available,
 } from '../message_delivery/data/lifecycles.ts';
 import { routes } from './routes.ts';
+import { _unlink_give_back_the_claim_and_write_configuration } from '../tickets/worker_restart.ts';
 import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
@@ -787,13 +789,8 @@ test('browser operation returns before the move, survives reread, rejects duplic
 /** Gap: a restart must never strand durable progress or silently repeat relocation. */
 test('server interruption settles unfinished items with their actual destination and preserves completed results', async () => {
   const services = setup();
-  const {
-    create_operation,
-    interrupt_operations,
-    read_operations,
-    resume_moves_with_messages,
-    run_operation,
-  } = await import('./operations.ts');
+  const { create_operation, interrupt_operations, read_operations, run_operation } =
+    await import('./operations.ts');
   const ticket = create(services.database);
   const done = create_operation(services, ORIGINAL_MAC_MACHINE_ID, {
     kind: 'ticket',
@@ -816,33 +813,76 @@ test('server interruption settles unfinished items with their actual destination
     error: expect.stringContaining('server stopped'),
   });
   expect(read(services.database, ticket.id).machine_id).toBe(ORIGINAL_MAC_MACHINE_ID);
-  // Messages of three agents had no new conversation yet. An archived Manager keeps them, and a
-  // deleted one cannot get them.
-  const { database } = services;
-  const archived = manager(database, 'Archived');
-  database.write((tx) => {
-    tx.run('UPDATE managers SET archived_at=1,settled=1 WHERE id=?', [archived]);
-    for (const [kind, id] of [
-      ['ticket', ticket.id],
-      ['manager', archived],
-      ['manager', 'm_deleted'],
-    ])
+  // Messages of four agents had no new conversation yet, and the server starts closed.
+  const { database, system, registry } = services;
+  const [archived, deleted] = ['Archived', 'Deleted'].map((title) => manager(database, title));
+  const [ended, approved, restarted] = [create(database), create(database), create(database)];
+  const wait = (kind: string, id: string) =>
+    database.write((tx) =>
       tx.run(
         `INSERT INTO messages(message_id,recipient_kind,recipient_id,sender_kind,sender_id,target,state,queue_order,attempt_id,payload)
-          VALUES(?,?,?,'owner','owner','{}','waiting',1,'a','{"text":"Hi","moved_from":"old"}')`,
-        [id!, kind!, id!],
-      );
+          VALUES(?,?,?,'ticket',?,'{}','waiting',1,'a','{"text":"Hi","sender_label":"x","moved_from":"old"}')`,
+        [id, kind, id, ticket.id],
+      ),
+    );
+  wait('ticket', ticket.id);
+  wait('ticket', ended.id);
+  wait('ticket', approved.id);
+  wait('ticket', restarted.id);
+  wait('manager', archived!);
+  wait('manager', deleted!);
+  database.write((tx) => {
+    tx.run('UPDATE managers SET archived_at=1,settled=1 WHERE id=?', [archived!]);
+    delete_manager_rows(tx, deleted!, now);
+    tx.run("UPDATE tickets SET stage='done' WHERE id=?", [ended.id]);
+    _unlink_give_back_the_claim_and_write_configuration(tx, restarted.id, {
+      killed_conversation_id: null,
+      now,
+    });
   });
-  expect(resume_moves_with_messages(database).map(({ items }) => items[0]!.owner)).toEqual([
-    { kind: 'ticket', id: ticket.id },
+  advance(database, approved);
+  const states = () =>
+    Object.fromEntries(
+      database
+        .read((sql) =>
+          sql.all<{ message_id: string; state: string }>('SELECT message_id,state FROM messages'),
+        )
+        .map((row) => [row.message_id, row.state]),
+    );
+  expect([deleted!, approved.id, restarted.id].map((id) => states()[id])).toEqual([
+    'refused',
+    'discarded',
+    'discarded',
   ]);
+  // The agent that wrote them hears of each.
   expect(
-    database.read((sql) => sql.all('SELECT message_id,state FROM messages ORDER BY message_order')),
-  ).toEqual([
-    { message_id: ticket.id, state: 'waiting' },
-    { message_id: archived, state: 'waiting' },
-    { message_id: 'm_deleted', state: 'refused' },
-  ]);
+    database.read((sql) =>
+      sql.all("SELECT recipient_id FROM needs WHERE summary LIKE '%was not delivered%'"),
+    ),
+  ).toEqual([1, 2, 3].map(() => ({ recipient_id: ticket.id })));
+  const app = Fastify();
+  const config = loadConfig(undefined, {
+    PLAN_DB_PATH: fixture_path(database),
+    PLAN_TEST_MODE: '1',
+  });
+  app.decorate('executor_registry', registry as never);
+  registerArea(
+    app,
+    { prefix: '', routes },
+    { database, config, clock: buildClock(config), conversationSystem: system },
+  );
+  system.write_admission.close('update', 'writes_closed');
+  await app.ready();
+  const resumed = () =>
+    database
+      .read(read_operations)
+      .filter((one) => ![done.operation_id, pending.operation_id].includes(one.operation_id))
+      .map((one) => one.items[0]!.owner);
+  expect(resumed()).toEqual([]);
+  system.write_admission.reopen('update');
+  await vi.waitFor(() => expect(resumed()).toEqual([{ kind: 'ticket', id: ticket.id }]));
+  await app.close();
+  expect([states()[archived!], states()[ended.id]]).toEqual(['waiting', 'waiting']);
 });
 
 /** Gap: background work must not continue relocation after producer shutdown seals it. */

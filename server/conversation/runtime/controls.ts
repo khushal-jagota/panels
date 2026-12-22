@@ -263,7 +263,7 @@ export async function discard_held_prompt(
     return true;
   });
 }
-/** A stop for a move leaves the messages that move with their recipient. */
+/** The messages that go to a next conversation stay, until the write that ends the link. */
 export async function discard_all(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -272,6 +272,7 @@ export async function discard_all(
   for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
   for (const message of state.held_prompts) {
     if (state.moving && moves_with_its_recipient(message)) continue;
+    if (state.keeps_moved_messages && message.moved_from !== undefined) continue;
     host.note_written(
       state,
       await host.persist(state, () =>
@@ -292,6 +293,7 @@ export async function kill(
 ): Promise<void> {
   state.being_killed = true;
   if (origin.reason === 'work_moved') state.moving = true;
+  state.keeps_moved_messages = origin.reason === 'conversation_start_cleanup';
   let succeeded = false;
   let background_settled = false;
   try {

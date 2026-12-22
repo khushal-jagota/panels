@@ -1,3 +1,4 @@
+import { FIRST_MESSAGE_PREFIX } from '../../message_delivery/data/moved_messages.ts';
 import { ownerReceipt } from '../../core/authority/logic.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
@@ -12,6 +13,7 @@ import {
   start_sending,
   type MessageRow,
   recipient_is_closed,
+  message_left,
 } from '../../message_delivery/data/messages.ts';
 import { conversation_waits_for_deletion } from '../../message_delivery/data/lifecycles.ts';
 import { release_admission_leases } from '../../runtime/admission_locks.ts';
@@ -375,7 +377,10 @@ async function deliver_accepted(
     if (
       message.record_refusal &&
       fate instanceof PromptDeliveryRefused &&
-      database.read((sql) => message_row(sql, conversation_id, message_id))?.state !== 'refused'
+      database.read((sql) => {
+        const row = message_row(sql, conversation_id, message_id);
+        return row?.state !== 'refused' && !message_left(row, message);
+      })
     )
       await record_send_refusal(host, state, message, fate.refusal_reason);
     const boundary = message.owner_read_through_sequence;
@@ -445,7 +450,10 @@ async function deliver_accepted(
   }
 }
 
-/** Moved messages go after the first prompt of their new agent. A held one waits for a person. */
+/**
+ * Until a new agent took its first prompt, moved messages wait and one other message goes out
+ * alone. A held one waits for a person.
+ */
 export function queue_that_goes_out(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -455,9 +463,12 @@ export function queue_that_goes_out(
   const agent_started =
     state.has_delivered_prompt ||
     host.options.store.has_delivered_prompt(state.record.conversation_id);
-  return queue.filter(
-    (message) => message.moved_from === undefined || (agent_started && !message.stop_unconfirmed),
-  );
+  if (agent_started) return queue.filter((message) => !message.stop_unconfirmed);
+  const others = queue.filter((message) => message.moved_from === undefined);
+  const first =
+    others.find((message) => message.sender_message_id?.startsWith(FIRST_MESSAGE_PREFIX)) ??
+    others[0];
+  return first === undefined ? [] : [first];
 }
 export async function queue(
   host: SqliteProcessConversationSystem,

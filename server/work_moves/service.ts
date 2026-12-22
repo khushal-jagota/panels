@@ -1,6 +1,8 @@
 import { keep_waiting_messages } from '../message_delivery/data/messages.ts';
 import {
+  FIRST_MESSAGE_PREFIX,
   needs_a_first_prompt,
+  stopped_before_its_first_prompt,
   take_waiting_messages,
 } from '../message_delivery/data/moved_messages.ts';
 import { name_list } from '../files/logic/name_list.ts';
@@ -36,6 +38,7 @@ import { read_manager } from '../managers/data.ts';
 import type { HomeMove } from './home_moves.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type {
+  WorkMoveOwner,
   WorkMoveRequest,
   WorkMoveResult,
   WorkMoveBatchResult,
@@ -134,6 +137,26 @@ async function stop_command_run(
     await pause(100);
   }
 }
+/** The new agent starts from the record, not from the old conversation. */
+function first_message(database: Database, owner: WorkMoveOwner): string {
+  const record = database.read((sql) => read_work(sql, owner).record);
+  return (
+    'Your work moved to this machine. This is a fresh conversation. ' +
+    'Recover your context from the following canonical record and read your Regular Staff skill layers. ' +
+    (owner.kind === 'ticket'
+      ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
+      : owner.kind === 'manager'
+        ? 'Read your Manager page, goal, recap and current child Tickets through Regular Staff before you act. Continue only work that the record authorizes. '
+        : 'Read your current page for The Boss, recap and Manager and Ticket records through Regular Staff before you act. Continue only work that the record authorizes. ') +
+    '\n\nCanonical record:\n' +
+    JSON.stringify(record)
+  );
+}
+const move_message = () => ({
+  sender_label: 'machine move',
+  sender_message_id: `${FIRST_MESSAGE_PREFIX}${conversations.new_conversation_id()}`,
+  mode: 'queue' as const,
+});
 export async function move_work(
   services: WorkMoveServices,
   request: WorkMoveRequest,
@@ -280,17 +303,7 @@ export async function move_work(
           return { owner, title, machine_id, moved: false, error: null };
         moved = true;
         progress('recovering');
-        const record = database.read((sql) => read_work(sql, owner).record);
-        const prompt =
-          'Your work moved to this machine. This is a fresh conversation. ' +
-          'Recover your context from the following canonical record and read your Regular Staff skill layers. ' +
-          (owner.kind === 'ticket'
-            ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
-            : owner.kind === 'manager'
-              ? 'Read your Manager page, goal, recap and current child Tickets through Regular Staff before you act. Continue only work that the record authorizes. '
-              : 'Read your current page for The Boss, recap and Manager and Ticket records through Regular Staff before you act. Continue only work that the record authorizes. ') +
-          '\n\nCanonical record:\n' +
-          JSON.stringify(record);
+        const prompt = first_message(database, owner);
         if (owner.kind === 'ticket') {
           const ticket = database.read((sql) => read_ticket(sql, owner.id));
           const conversation_id =
@@ -305,11 +318,11 @@ export async function move_work(
               )
             ).conversation_id;
           progress('recovering', conversation_id);
-          const fate = await system.send(conversation_id, text_message_content(prompt), {
-            sender_label: 'machine move',
-            sender_message_id: `work-move:${conversations.new_conversation_id()}`,
-            mode: 'queue',
-          });
+          const fate = await system.send(
+            conversation_id,
+            text_message_content(prompt),
+            move_message(),
+          );
           if (fate instanceof PromptDeliveryQueued) progress('queued', conversation_id, true);
           if (fate instanceof PromptDeliveryRefused)
             throw new PlannerError(
@@ -335,9 +348,7 @@ export async function move_work(
             {
               conversation_id: null,
               created_conversation_id,
-              sender_label: 'machine move',
-              sender_message_id: `work-move:${conversations.new_conversation_id()}`,
-              mode: 'queue',
+              ...move_message(),
               required_manager_id: owner.kind === 'manager' ? owner.id : null,
               retain_created_conversation: true,
             },
@@ -377,7 +388,22 @@ export async function move_work(
     };
   } finally {
     release_agent();
-    if (stopped_conversation !== null) system.end_move(stopped_conversation, { moved });
+    if (stopped_conversation !== null) {
+      const conversation_id: string = stopped_conversation;
+      system.end_move(conversation_id, { moved });
+      // The stop dropped the first message of an earlier move, and messages of that move wait for it.
+      if (
+        stays_on !== undefined &&
+        database.read((sql) => stopped_before_its_first_prompt(sql, conversation_id))
+      )
+        await system
+          .send(
+            conversation_id,
+            text_message_content(first_message(database, owner)),
+            move_message(),
+          )
+          .catch((error: unknown) => console.error('A stopped agent did not start again', error));
+    }
     await home_move
       ?.end()
       .catch((error: unknown) => console.warn('Cannot remove the copy of a moved home', error));

@@ -1,3 +1,4 @@
+import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
 import { pause_schedules, resume_schedules, remove_schedules } from '../schedules/lifecycle.ts';
 import { readProject } from '../projects/data/index.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
@@ -455,6 +456,7 @@ export function delete_manager_rows(
   const item = require_manager_can_delete(tx, id);
   remove_schedules(tx, id);
   end_manager_agent(tx, id, now);
+  end_messages_without_conversation(tx, { kind: 'manager', id }, 'refused');
   tx.run('DELETE FROM managers WHERE id=?', [id]);
   tx.run('DELETE FROM agents WHERE agent_key=?', [item.manager_agent_key]);
   drop_notices_to_manager(tx, id);

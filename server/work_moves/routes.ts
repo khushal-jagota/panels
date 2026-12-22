@@ -49,11 +49,14 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const { conversationSystem: system, database, clock } = services;
     const registry = app.executor_registry;
     if (!system || !registry) return;
-    for (const operation of resume_moves_with_messages(database))
-      runtime.submit(
-        { database, system, registry, now: () => clock.nowUnix(), principal: OWNER },
-        operation,
-      );
+    // An update or a server move can keep the server closed for a while.
+    system.write_admission.on_open(() => {
+      for (const operation of resume_moves_with_messages(database))
+        runtime.submit(
+          { database, system, registry, now: () => clock.nowUnix(), principal: OWNER },
+          operation,
+        );
+    });
   });
   const move_services = (request: FastifyRequest) => {
     if (!services.conversationSystem || !app.executor_registry)

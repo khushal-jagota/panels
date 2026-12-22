@@ -5,7 +5,10 @@ import {
   type MovedMessage,
 } from '../message_delivery/data/moved_messages.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
-import { conversation_has_open_messages } from '../message_delivery/data/messages.ts';
+import {
+  conversation_has_open_messages,
+  end_messages_without_conversation,
+} from '../message_delivery/data/messages.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { chief_home_folder, filesRoot } from '../files/logic/paths.ts';
 import { apply } from '../tickets/core/apply.ts';
@@ -554,14 +557,14 @@ async function let_go_ticket(
   conversation_id: string,
   now: number,
 ): Promise<void> {
-  database.write((tx) =>
-    take_waiting_messages(tx, conversation_id, { kind: 'ticket', id }, { only_moved: true }),
-  );
   await system.kill(conversation_id, {
     reason: 'conversation_start_cleanup',
     subsystem: 'conversation_runtime',
   });
-  database.write((tx) => apply(tx, 'conversation_start_removed', id, { conversation_id, now }));
+  database.write((tx) => {
+    take_waiting_messages(tx, conversation_id, { kind: 'ticket', id }, { only_moved: true });
+    apply(tx, 'conversation_start_removed', id, { conversation_id, now });
+  });
 }
 export async function send_to_ticket_conversation(
   system: ConversationSystem,
@@ -708,6 +711,8 @@ function unlink_agent(
   database.write((tx) => {
     if (retirement_generation !== undefined)
       finish_recipient_lifecycle(tx, agent_principal(agent_key), retirement_generation);
+    else
+      take_waiting_messages(tx, conversation_id, agent_principal(agent_key), { only_moved: true });
     return tx.run(
       'UPDATE agents SET conversation_id=NULL WHERE agent_key=? AND conversation_id=?',
       [agent_key, conversation_id],
@@ -720,9 +725,6 @@ async function let_go_agent(
   agent_key: string,
   id: string,
 ): Promise<void> {
-  database.write((tx) =>
-    take_waiting_messages(tx, id, agent_principal(agent_key), { only_moved: true }),
-  );
   await system.kill(id, {
     reason: 'conversation_start_cleanup',
     subsystem: 'conversation_runtime',
@@ -834,6 +836,7 @@ export async function reset_agent_conversation(
     });
     if (id === null) {
       database.write((tx) => {
+        end_messages_without_conversation(tx, target, 'discarded');
         finish_recipient_lifecycle(tx, target, generation);
         tx.run('DELETE FROM agent_reset_ownership WHERE agent_key=? AND generation=?', [
           agent_key,
@@ -884,7 +887,10 @@ export async function reset_ticket_conversation(
     });
     const generation = database.write((tx) => begin_recipient_lifecycle(tx, target));
     if (id === null) {
-      database.write((tx) => finish_recipient_lifecycle(tx, target, generation));
+      database.write((tx) => {
+        end_messages_without_conversation(tx, target, 'discarded');
+        finish_recipient_lifecycle(tx, target, generation);
+      });
       return;
     }
     release_admission_leases();

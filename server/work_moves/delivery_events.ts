@@ -9,6 +9,7 @@ import {
 } from '../conversation/events.ts';
 import { apply } from '../tickets/core/apply.ts';
 import { unread_move_note_ticket } from '../tickets/data/index.ts';
+import { FIRST_MESSAGE_PREFIX } from '../message_delivery/data/moved_messages.ts';
 import { read_active_operations, set_phase, write_operation } from './operations.ts';
 
 export function observe_move_delivery(
@@ -30,7 +31,7 @@ export function observe_move_delivery(
         payload instanceof PromptDeliveryUncertainEventPayload ||
         payload instanceof PromptDiscardedEventPayload) &&
       payload.sender_label === 'machine move' &&
-      payload.sender_message_id?.startsWith('work-move:'),
+      payload.sender_message_id?.startsWith(FIRST_MESSAGE_PREFIX),
   );
   if (!outcome) return;
   const error =

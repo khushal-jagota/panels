@@ -77,6 +77,13 @@ export function message_row(
         message_id,
       ]);
 }
+/**
+ * Home saves each message of a sender before its delivery starts. Without its row here, a move took
+ * it, and a late delivery must write nothing for it.
+ */
+export function message_left(row: MessageRow | undefined, message: Message): boolean {
+  return row === undefined && message.sender !== null;
+}
 /** The message with this ID from one sender, in whichever conversation it went to. */
 export function message_from(
   sql: ReadSql,
@@ -404,6 +411,8 @@ export function begin_message_attempt(
     messages.flatMap((message) => {
       if (message.sender_message_id === null) return [];
       const saved = () => message_row(tx, conversation_id, message.sender_message_id);
+      if (message_left(saved(), message))
+        throw new RecipientDeliveryStale('The message moved to another conversation');
       if (saved() === undefined)
         insert_message(tx, conversation_id, message, conversation_recipient(tx, conversation_id));
       const row = saved()!;
@@ -661,6 +670,27 @@ export function settle_message_without_row(
     write_outcome(tx, row.message_order, state, outcome, false);
     tell_of_outcome(tx, row, row.message_id, state, outcome);
   });
+}
+/**
+ * A reset, a restart or the end of a Ticket drops the messages that wait for a next conversation,
+ * as it drops a queue. A delete refuses them.
+ */
+export function end_messages_without_conversation(
+  tx: TransactionSql,
+  recipient: Principal,
+  end: 'discarded' | 'refused',
+): void {
+  const outcome =
+    end === 'refused'
+      ? { fate: 'refused', refusal_reason: 'recipient_unavailable' }
+      : { fate: 'suppressed' };
+  for (const row of tx.all<MessageRow>(
+    "SELECT * FROM messages WHERE recipient_kind=? AND recipient_id=? AND state='waiting' AND conversation_id IS NULL ORDER BY queue_order",
+    [recipient.kind, recipient.id],
+  )) {
+    write_outcome(tx, row.message_order, end, outcome, false);
+    tell_of_outcome(tx, row, row.message_id, end, outcome);
+  }
 }
 function write_outcome(
   tx: TransactionSql,

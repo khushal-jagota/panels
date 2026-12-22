@@ -16,7 +16,7 @@ import {
   quiet,
 } from './message_machine.ts';
 import { crashed_copy, create, fixture_path, now, read } from './ticket_fixture.ts';
-import { OWNER } from '../core/contracts.ts';
+import { OWNER, PlannerError } from '../core/contracts.ts';
 import { PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { text_message_content } from '../conversation/message_content.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -28,12 +28,14 @@ import { RealClock } from '../core/clock.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
+import { begin_message_attempt, decode_message } from '../message_delivery/data/messages.ts';
 import { take_waiting_messages } from '../message_delivery/data/moved_messages.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {
   configure_conversation_start,
   conversation_link_lock,
   read_agent_conversation,
+  reset_agent_conversation,
 } from '../runtime/conversation_start.ts';
 
 const until = <T>(read: () => T | Promise<T>) =>
@@ -716,6 +718,116 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
     await b.home.end();
     await b.settle();
     expect(await takes(true)).toEqual([]);
+    // A delivery that comes too late finds no row, so it sends and writes nothing.
+    const { store } = b.home;
+    b.database.write((tx) => take_waiting_messages(tx, 'core', { kind: 'chief', id: 'chief' }));
+    const late = store.start_admission_database.read((sql) =>
+      sql.get<{ payload: string }>('SELECT payload FROM messages WHERE conversation_id IS NULL'),
+    )!;
+    const count = () =>
+      b.database.read((sql) => sql.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages')!.n);
+    const before = count();
+    expect(() =>
+      begin_message_attempt(b.database, 'core', [
+        b.database.read((sql) => decode_message(sql, 'core', late.payload)),
+      ]),
+    ).toThrow('moved to another conversation');
+    expect(count()).toBe(before);
+  },
+  async 'a new message does not pass moved ones, also after a second move that fails'(b) {
+    await wait_in_order(b);
+    // The new machine is away for a moment, so the first message of the move waits too.
+    const away = vi
+      .spyOn(b.home.core, 'execution_refusal')
+      .mockImplementation((id) => (id === 'core' ? null : new PlannerError('retry_later', 'Away')));
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
+    const moved_to = b.home.here();
+    await b.home.send('four');
+    expect(await b.home.waiting()).toHaveLength(4);
+    const failed = async () => {
+      throw new Error('not pushed');
+    };
+    // The stop of the second move drops that first message, and the agent stays with the queue.
+    expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
+    expect([b.home.here(), b.machine.received]).toEqual([moved_to, ['hello']]);
+    expect(await b.home.waiting()).toEqual([
+      'two',
+      'three',
+      'four',
+      expect.stringMatching(/^work-move:/),
+    ]);
+    away.mockRestore();
+    b.home.core.schedule_drain(b.home.core.conversation_state(moved_to)!);
+    await b.settle();
+    expect(b.machine.received).toEqual([
+      'hello',
+      OPENER,
+      expect.stringMatching(/^two[^]*three[^]*four$/),
+    ]);
+  },
+  async 'a start that ends after the take-over sends and writes nothing'(b) {
+    // This agent loads its saved session before the home writes the prompt.
+    await b.home.end();
+    await until(() => expect(b.home.turn_is_open()).toBe(false));
+    b.machine.replace();
+    b.machine.loads_sessions = true;
+    await b.restart('stop');
+    await b.home.send('two');
+    const start = await b.home.take('start');
+    b.database.write((tx) => take_waiting_messages(tx, 'core', { kind: 'chief', id: 'chief' }));
+    await b.home.accept(start);
+    await quiet();
+    await b.home.work();
+    expect(b.machine.received).toEqual(['hello']);
+    expect(b.home.chat()).toEqual(['hello delivered', 'turn completed']);
+    expect(b.home.status('two')).toBe('pending');
+    expect(
+      b.database.read((sql) => sql.all("SELECT 1 FROM messages WHERE message_id='two'")),
+    ).toHaveLength(1);
+  },
+  async 'a start that is taken back keeps the messages with the link'(b) {
+    await wait_in_order(b);
+    const { core } = b.home;
+    vi.spyOn(core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
+    await start_move(b).run();
+    const rows = () =>
+      b.database.read((sql) =>
+        sql.all<{ conversation_id: string | null }>(
+          "SELECT DISTINCT conversation_id FROM messages WHERE message_id IN ('two','three')",
+        ),
+      );
+    expect(rows()).toEqual([{ conversation_id: null }]);
+    const refuse = () =>
+      vi
+        .spyOn(core, 'send')
+        .mockResolvedValueOnce(
+          new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' }),
+        );
+    // The stop of the refused conversation fails, so its link and its messages stay.
+    refuse();
+    const kill = core.kill.bind(core);
+    vi.spyOn(core, 'kill').mockImplementationOnce(async (...stop) => {
+      await kill(...stop);
+      throw new Error('No proof.');
+    });
+    await b.home.send('lost').catch(() => {});
+    const linked = b.home.here();
+    expect(linked).not.toBe('core');
+    expect(rows()).toEqual([{ conversation_id: linked }]);
+    await start_move(b).resume();
+    await start_move(b).resume();
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', OPENER, TWO_THREE]);
+  },
+  async 'a reset drops them as it drops a queue'(b) {
+    await wait_in_order(b);
+    vi.spyOn(b.home.core, 'start_conversation').mockRejectedValueOnce(new Error('No start.'));
+    await start_move(b).run();
+    await reset_agent_conversation(b.home.core, b.database, 'chief_of_staff');
+    expect(['two', 'three'].map((id) => b.home.status(id))).toEqual(['discarded', 'discarded']);
+    await start_move(b).resume();
+    await quiet();
+    expect(b.machine.received).toEqual(['hello']);
   },
   async 'a queue behind an unconfirmed Stop keeps its hold'(b) {
     b.machine.confirms_stops = true;

@@ -83,12 +83,25 @@ export function place_moved_messages(
   );
 }
 
-/** Moved messages wait for a first prompt, and nothing that can still arrive will be that prompt. */
+const NO_PROMPT_YET =
+  "NOT EXISTS (SELECT 1 FROM conversation_events e WHERE e.conversation_id=m.conversation_id AND e.kind='prompt')";
+/** Nothing that waits, or can still arrive, will be the first prompt that moved messages wait for. */
 const NEEDS_FIRST_PROMPT = `m.state='waiting' AND json_extract(m.payload,'$.moved_from') IS NOT NULL
-  AND (m.conversation_id IS NULL OR (
-    NOT EXISTS (SELECT 1 FROM conversation_events e WHERE e.conversation_id=m.conversation_id AND e.kind='prompt')
+  AND (m.conversation_id IS NULL OR (${NO_PROMPT_YET}
     AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.conversation_id=m.conversation_id
       AND o.state IN ('waiting','sending','uncertain') AND json_extract(o.payload,'$.moved_from') IS NULL)))`;
+
+/** The first message of a move. A stop drops it, and a prompt before the stop starts nothing now. */
+export const FIRST_MESSAGE_PREFIX = 'work-move:';
+export function stopped_before_its_first_prompt(sql: ReadSql, conversation_id: string): boolean {
+  return (
+    sql.get(
+      `SELECT 1 FROM messages m WHERE m.conversation_id=? AND m.state='waiting'
+        AND json_extract(m.payload,'$.moved_from') IS NOT NULL AND ${NO_PROMPT_YET} LIMIT 1`,
+      [conversation_id],
+    ) !== undefined
+  );
+}
 
 export function recipients_that_need_a_first_prompt(sql: ReadSql): Principal[] {
   return sql.all<Principal & { kind: 'ticket' | 'manager' | 'chief' }>(
@@ -102,18 +115,5 @@ export function needs_a_first_prompt(sql: ReadSql, recipient: Principal): boolea
       `SELECT 1 FROM messages m WHERE m.recipient_kind=? AND m.recipient_id=? AND ${NEEDS_FIRST_PROMPT} LIMIT 1`,
       [recipient.kind, recipient.id],
     ) !== undefined
-  );
-}
-/** The Ticket or the Manager is deleted, so no conversation comes for these. */
-export function refuse_moved_messages(tx: TransactionSql, recipient: Principal): void {
-  tx.run(
-    `UPDATE messages SET state='refused',outcome=?,settled_at=? WHERE recipient_kind=? AND recipient_id=?
-      AND state='waiting' AND conversation_id IS NULL`,
-    [
-      JSON.stringify({ fate: 'refused', refusal_reason: 'recipient_unavailable' }),
-      Date.now(),
-      recipient.kind,
-      recipient.id,
-    ],
   );
 }

@@ -123,8 +123,9 @@ export function write_cancellation_outcome(
 }
 
 /**
- * The last Stop, unless a later prompt started. The stop of a move holds no queue: a move goes on
- * only when it proved that stop.
+ * The last Stop, unless a later prompt started. The stop of a move holds no queue. A move goes on
+ * only when it proved that stop. A machine that is gone proves nothing, but its work goes on elsewhere
+ * by the wish of a person.
  */
 export function last_stop(sql: ReadSql, conversation_id: string) {
   return (
