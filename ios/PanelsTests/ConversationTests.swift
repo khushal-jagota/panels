@@ -383,29 +383,6 @@ import UniformTypeIdentifiers
         XCTAssertFalse(policy.hasNewOutput)
     }
 
-    func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
-        let turn = ConversationModel()
-        turn.draft = "Chat"
-        let insert = ConversationComposer(model: turn, owner: .chief).speechInsertion()
-        turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
-            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
-        let speech = ConversationSpeech()
-        defer { speech.cancel() }
-        let editor = ConversationModel()
-        let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
-            replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
-        insert("dictation")
-        XCTAssertEqual(turn.draft, "Chat dictation")
-        XCTAssertEqual(editor.draft, "")
-        XCTAssertTrue(box.primaryDisabled)
-        speech.recording = true
-        XCTAssertFalse(box.primaryDisabled)
-        editor.draft = "First answer"
-        XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
-        box.primaryAction(box.primary)
-        XCTAssertTrue(speech.transcribing)
-    }
-
     func testSpeechOnlyReleasesFinishedCaptureAndRejectsLateCallbacks() {
         var capture = ConversationSpeechDraft()
         let cancelled = capture.begin()
@@ -2598,6 +2575,60 @@ private final class CredentialRequestStub: CredentialRequestServing, @unchecked 
 #if canImport(UIKit)
 import SwiftUI
 import os
+
+/// The message box is a view, so the host tests do not build it.
+@MainActor final class ConversationComposerTests: XCTestCase {
+    func testStopRecordingRemainsEnabledWhenAnswerCannotSend() throws {
+        let turn = ConversationModel()
+        turn.draft = "Chat"
+        let insert = ConversationComposer(model: turn, owner: .chief).speechInsertion()
+        turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"q","row_key":"ask","source_sequence":1}}"#.utf8))
+        let speech = ConversationSpeech()
+        defer { speech.cancel() }
+        let editor = ConversationModel()
+        let box = ConversationComposer(model: editor, owner: .chief, reviewReply: true,
+            replySendDisabled: true, answeringQuestion: true, chatTurn: turn, speech: speech)
+        insert("dictation")
+        XCTAssertEqual(turn.draft, "Chat dictation")
+        XCTAssertEqual(editor.draft, "")
+        XCTAssertTrue(box.primaryDisabled)
+        speech.recording = true
+        XCTAssertFalse(box.primaryDisabled)
+        editor.draft = "First answer"
+        XCTAssertFalse(box.primaryDisabled, "A second unanswered question blocks Send, not Stop recording")
+        box.primaryAction(box.primary)
+        XCTAssertTrue(speech.transcribing)
+    }
+
+    func testAPressOnAnAnswerWhoseQuestionLeftSendsNothing() async throws {
+        let api = APIClient(baseURL: URL(string: "https://composer-\(UUID().uuidString.lowercased()).invalid")!)
+        let server = LocalStore.server(api.baseURL), saved = try api.url("/api/conversation/conversations/spoken").absoluteString
+        // The saved question answers the read, so nothing leaves the test.
+        try await LocalStore.shared.cacheResponse(server: server, id: saved, data: Data(
+            #"{"is_running":true,"pending_permission_ask":null,"pending_user_input":{"request_id":"request-1","questions":[{"question_id":"colour","header":"","question":"Which colour?","options":[{"label":"Blue","description":"Calm"}],"multi_select":false,"allow_other":true}]}}"#.utf8))
+        defer { try? LocalStore.shared.remove(server: server, kind: "cache", id: saved) }
+        let turn = ConversationModel()
+        turn.draft = "Chat words"
+        turn.status = try APIClient.decoder().decode(ConversationStatus.self, from: Data(
+            #"{"authority":"current","turn_running":true,"rest":{"plan_progress":{}},"pending_user_input":{"kind":"user_input","request_id":"request-1","row_key":"row","source_sequence":4}}"#.utf8))
+        let decision = try XCTUnwrap(turn.askDecision)
+        await decision.loadChat(try XCTUnwrap(turn.pendingRequests.first), id: "spoken", owner: .chief, api: api)
+        let answer = try XCTUnwrap(decision.editors["colour"])
+        answer.draft = "Green"
+        var sent = false
+        let box = ConversationComposer(model: answer, owner: .chief, reviewReply: true,
+            sendReply: { sent = true }, answeringQuestion: true, chatTurn: turn)
+        let press = box.primary
+        turn.status?.pendingUserInput = nil
+        box.primaryAction(press)
+        XCTAssertFalse(sent)
+        let message = ConversationComposer(model: turn, owner: .chief)
+        XCTAssertNotEqual(press, message.primary)
+        turn.draft = ""
+        XCTAssertNotEqual(press, message.primary)
+    }
+}
 
 @MainActor final class ConversationPreviewTests: XCTestCase {
     func testLinkActionSurvivesRemovalOfItsChatRow() throws {
