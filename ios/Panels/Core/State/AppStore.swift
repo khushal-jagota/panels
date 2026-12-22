@@ -167,6 +167,14 @@ import SwiftUI
         restore()
     }
 
+    /// After Remove: nothing this store started may save again.
+    func retire() {
+        runGeneration += 1
+        displayGeneration += 1
+        displaySaveTask?.cancel(); displaySaveTask = nil; pendingDisplays = [:]
+        closeStreams()
+    }
+
     // MARK: Saved views
 
     /// The reduced current display is replaceable. It never supplies a stream base.

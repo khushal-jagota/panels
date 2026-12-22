@@ -159,6 +159,21 @@ import UserNotifications
         Task { await registerTokenIfPossible() }
     }
 
+    /// After Remove: the home already dropped this phone's token. The phone forgets it too,
+    /// stops asking Apple for one, and clears what it showed.
+    func forget() {
+        deviceToken = nil; registeredDevice = nil; registeredServer = nil; registrationVersion = nil
+        client = nil; pendingOpen = nil; routingError = nil
+        reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0
+        liveActivityTokens = LiveActivityTokens()
+        registrationMessage = "Server delivery is not connected yet."
+#if canImport(UIKit)
+        UIApplication.shared.unregisterForRemoteNotifications()
+#endif
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+    }
+
     func registrationFailed(_ error: Error) {
         registrationMessage = registrationEnabled
             ? "Apple could not register this device. Check your connection and try again."
