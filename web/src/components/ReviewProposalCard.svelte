@@ -18,7 +18,7 @@
   import { mutateJson } from "../lib/mutate";
   import { workspaceAddress } from "../lib/workspaceAddress";
   import { queries } from "../lib/queryCatalogue";
-  import { buildLifecycle, canSendBack } from "../lib/lifecycle";
+  import { buildLifecycle, canSendBack, isCommandStage } from "../lib/lifecycle";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { reviewProposalIdentity, reviewProposalDetailMatches } from "../lib/navigation/presentation";
 
@@ -271,6 +271,7 @@
             bind:images={revisionImages}
             bind:files={revisionFiles}
             bind:intakeBusy={attachmentReadBusy}
+            attachmentsHidden={isCommandStage(cardDetail)}
             placeholder={askingForNote ? "Add a note to send back" : "Add a note for the Worker…"}
             inputAttributes={{ "data-review-revision-input": "" }}
             onsubmit={flashDecisions}
