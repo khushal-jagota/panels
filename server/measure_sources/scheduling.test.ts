@@ -264,8 +264,6 @@ test('source clock is off by default and shares dispatcher ownership and the sto
       dispatcher_owned: true,
       areaLoops: { measureSources: true },
     });
-    await admitted.start();
-    expect(start).toHaveBeenCalledTimes(1);
     // Exercise the real server composition. A failed source cannot starve the next participant.
     const now = context.clock.nowUnix();
     database.write((tx) =>
@@ -286,7 +284,10 @@ test('source clock is off by default and shares dispatcher ownership and the sto
       });
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      start.mock.instances[0]!.poll_once();
+      await admitted.start();
+      expect(start).toHaveBeenCalledTimes(1);
+      // The server schedules its first tick immediately on startup.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       expect(database.read((sql) => schedule(sql, CHIEF, 'Orchard')).last_at).toBe(now);
       expect(log).toHaveBeenCalledWith(expect.any(String), broken);
     } finally {

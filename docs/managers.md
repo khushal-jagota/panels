@@ -43,7 +43,9 @@ A schedule runs once or at selected local times every day or on selected weekday
 
 The clock records each result and the next time together. After downtime it takes only the latest missed run per schedule. Each schedule keeps only its latest undelivered wake and its latest undelivered failure notice. The [mover](needs.md) delivers the note or a failure notice. To check a condition, a Manager schedules a wake and checks it on receipt.
 
-A settled or archived Manager skips its runs. On return, each repeat resumes at its next normal time. A missed one-time run shows its scheduled time and the reason for the skip. Delete removes its schedules. Existing Tickets follow their own rules.
+An edit applies after the latest due run. A time change keeps a waiting note. If the note changes before delivery, the run shows as skipped.
+
+A settled or archived Manager skips its runs and any wake that still awaits delivery. On return, each repeat resumes at its next normal time. A missed one-time run shows its scheduled time and the reason for the skip. Delete removes its schedules. Existing Tickets follow their own rules.
 
 ## The page and its headline
 

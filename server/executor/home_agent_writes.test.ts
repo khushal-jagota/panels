@@ -402,6 +402,7 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
     client: {
       async read(request) {
         if (request.path === '/api/executor/capabilities') return { cli_request: true };
+        expect(request.path).toBe('/api/schedules');
         return agent_response_json(200, JSON.stringify(rows), {
           'content-type': 'application/json',
         });

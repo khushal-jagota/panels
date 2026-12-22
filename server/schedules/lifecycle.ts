@@ -5,7 +5,7 @@ import type { Timing } from './contracts.ts';
 
 const owned = "FROM manager_schedules WHERE actor_kind='manager' AND actor_id=?";
 
-/** Pause and resume share the Manager write, even if no clock tick sees the pause. */
+/** Only a wake still held by the mover can be withdrawn. */
 export function skip_pending_wake(tx: TransactionSql, id: string, reason: string) {
   if (withdraw_schedule_wake(tx, id))
     tx.run("UPDATE manager_schedules SET result='skipped',reason=? WHERE id=? AND result='sent'", [
@@ -14,6 +14,7 @@ export function skip_pending_wake(tx: TransactionSql, id: string, reason: string
     ]);
 }
 
+/** Pause and resume share the Manager write, even if no clock tick sees the pause. */
 export function pause_schedules(tx: TransactionSql, manager: string, from: 'settled' | 'archived') {
   for (const { id } of tx.all<{ id: string }>('SELECT id ' + owned, [manager]))
     skip_pending_wake(tx, id, `The Manager was ${from}.`);

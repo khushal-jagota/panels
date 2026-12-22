@@ -3,7 +3,7 @@ import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { discover_ticket_model } from '../tickets/routes.ts';
-import { ticket_input } from './tickets.ts';
+import { reuses_saved_model, ticket_input } from './tickets.ts';
 import { dictionaryBody } from '../list_reads/http.ts';
 import { details } from './rows.ts';
 import { list_schedules, save, schedule, settings, stop } from './data.ts';
@@ -46,7 +46,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
             ? database.read((sql) => details(schedule(sql, caller, name)).ticket)
             : null;
           const input = ticket_input(body.ticket, prior);
-          const discovered = await discover_ticket_model(database, input);
+          const discovered = reuses_saved_model(input, prior)
+            ? input
+            : await discover_ticket_model(database, input);
           if (discovered !== input)
             body.ticket = {
               ...body.ticket,
