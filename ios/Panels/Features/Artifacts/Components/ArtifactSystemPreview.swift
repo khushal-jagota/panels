@@ -2,8 +2,9 @@ import SwiftUI
 import QuickLook
 
 struct ArtifactSystemPreview: UIViewControllerRepresentable {
-    let document: ArtifactDocument
-    func makeCoordinator() -> Coordinator { Coordinator(document: document) }
+    let url: URL
+    let owner: AnyObject
+    func makeCoordinator() -> Coordinator { Coordinator(preview: self) }
     func makeUIViewController(context: Context) -> QLPreviewController {
         let controller = QLPreviewController()
         controller.dataSource = context.coordinator
@@ -11,10 +12,10 @@ struct ArtifactSystemPreview: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: QLPreviewController, context: Context) {}
     final class Coordinator: NSObject, QLPreviewControllerDataSource {
-        let document: ArtifactDocument
-        init(document: ArtifactDocument) { self.document = document }
+        let preview: ArtifactSystemPreview
+        init(preview: ArtifactSystemPreview) { self.preview = preview }
         func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
-        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { document.localURL as NSURL }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { preview.url as NSURL }
     }
 }
 

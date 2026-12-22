@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The page actions button for Chief and Manager pages. It opens the actions sheet.
 struct AgentPageMenu: View {
     let target: Principal
     let settled: Bool?
@@ -15,7 +14,6 @@ struct AgentPageMenu: View {
     }
 }
 
-/// The rare page actions. Each waits for the server inside the sheet and shows its failure inline.
 struct AgentActionsSheet: View {
     let target: Principal
     let settled: Bool?
@@ -25,12 +23,10 @@ struct AgentActionsSheet: View {
     @State private var running: String?
     @State private var opened: PageAction?
     @State private var moveStarted = false
-    /// The archive or delete question. It stays while its page slides away.
     @State private var retirement: ManagerRetirementModel?
     @State private var asks = false
     @State private var askHeight: CGFloat?
     @Environment(\.dismiss) private var dismiss
-    /// The Review card that opens this sheet did not read the Manager, so the sheet does.
     private var content: ResourceHandle<ManagerDocumentContent>? {
         target.kind == "manager" ? store.resources.handle(ManagerResources.content(target.id)) : nil
     }
@@ -38,7 +34,7 @@ struct AgentActionsSheet: View {
     private var machineID: String? { target.kind == "chief" ? store.chief?.machineId : content?.value?.machineId }
 
     var body: some View {
-        SheetForm(title: target.kind == "chief" ? "The Boss" : "Manager", action: action, page: question) {
+        SheetForm(title: target.kind == "chief" ? RoleName.boss : RoleName.manager, action: action, page: question) {
             let groups = PageAction.agent(settled: settled, archived: archived)
             Section {
                 if !archived { row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap) }
@@ -100,7 +96,7 @@ struct AgentActionsSheet: View {
     private func askForRecap() async throws {
         let result = try await store.client.requestRecap(target: target)
         await refresh()
-        if let note = result.note { throw APIError(status: 0, message: note) }
+        if let note = result.recapNote { throw APIError(status: 0, message: note) }
     }
 
     private func setSettled() async throws {

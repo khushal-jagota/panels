@@ -1,14 +1,11 @@
 import Foundation
 
-/// Which part stands where on a card, and in what form. The rules are the ones of
-/// `web/src/lib/proposalCard/layout.ts`.
+/// The rules are the ones of `web/src/lib/proposalCard/layout.ts`.
 struct DrawnPart: Equatable {
     let part: ProposalPart
     let value: PageJSON
     var form = Form.plain
-    /// Nil when the part stands without one.
     var label: String?
-    /// The first part, which the reader sees first.
     var lead = false
 
     enum Form: String { case plain = "", single, strip, grid, stack, cover }
@@ -20,8 +17,6 @@ enum CardRow: Equatable {
     case columns([[DrawnPart]])
     case fold(title: String, parts: [DrawnPart])
 
-    /// Parts stand in the order of the layout. The ones that it does not name follow, and a part
-    /// without a value takes no place.
     static func rows(_ card: ProposalCard) -> [CardRow] {
         let parts = Dictionary(card.structure.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let order = card.design?["layout"].array ?? []
@@ -32,7 +27,6 @@ enum CardRow: Equatable {
 
         func draw(_ place: PageJSON, inside: Bool) -> DrawnPart? {
             guard let part = parts[partID(place)], let value = card.values[part.id] else { return nil }
-            // The text after a leading choice says why, so it leads with it.
             let lead = !inside && ((first && [.text, .choice, .items].contains(part.kind)) || (afterChoice && part.kind == .text))
             afterChoice = first && !inside && part.kind == .choice
             first = false
@@ -80,7 +74,6 @@ enum CardRow: Equatable {
 }
 
 private extension [CardRow] {
-    /// Neighboring facts share one row.
     mutating func add(_ drawn: DrawnPart, isFact: Bool) {
         if !isFact { append(.part(drawn)) }
         else if case .facts(let facts)? = last { self[count - 1] = .facts(facts + [drawn]) }
@@ -89,11 +82,9 @@ private extension [CardRow] {
 }
 
 extension ProposalPart {
-    /// A number or a choice.
     var isFact: Bool { kind == .number || kind == .choice }
 }
 
-/// One of several things of the same sort: its picture, then its first text as the title.
 struct DrawnItem: Equatable {
     let images: DrawnPart?
     let title: DrawnPart?
@@ -112,7 +103,6 @@ struct DrawnItem: Equatable {
     }
 }
 
-/// "1250.5" with the unit "$" is "$1,250.5". A unit that is a word stands beside the number.
 struct CardNumber: Equatable {
     let text: String
     let unit: String
@@ -130,11 +120,8 @@ struct CardNumber: Equatable {
 }
 
 struct CardTableForm: Equatable {
-    /// Columns of numbers stand at the right.
     let numeric: [Bool]
-    /// On a narrow card, each row becomes a small block.
     let blocks: Bool
-    /// In a block, short values stand two beside each other.
     let pairs: Bool
 
     init(columns: [String], rows: [[String]]) {
@@ -149,7 +136,7 @@ struct CardTableForm: Equatable {
     }
 }
 
-/// "692 B", "1.7 KB", "262 MB", as the web writes a size.
+/// Writes a size as the web does.
 func cardByteSize(_ bytes: Double) -> String {
     let (unit, name) = [(1e12, "TB"), (1e9, "GB"), (1e6, "MB"), (1e3, "KB")].first { bytes >= $0.0 } ?? (1, "B")
     let amount = bytes / unit

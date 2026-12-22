@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// Settings › Archived: each archived Manager, the last archived first. Its name opens its page to read.
 struct ArchivedManagersView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openRoute) private var openRoute
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var restoring: String?
     @State private var failure: (id: String, message: String)?
-    /// Rows that left here, until the list is read again.
     @State private var gone: Set<String> = []
     @State private var deleting: ArchivedManagers.Row?
     private var resource: ResourceHandle<ArchivedManagers> { store.resources.handle(ManagerResources.archived) }

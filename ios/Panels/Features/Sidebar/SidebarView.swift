@@ -8,13 +8,18 @@ struct SidebarView: View {
     let width: CGFloat
     let current: AppDestination
     let reviewBadge: Int
+    var opening: Bool = false
     let select: (AppDestination) -> Void
     /// Opens the Settings page itself.
     let openSettings: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     private var avatars: ResourceHandle<AvatarsResponse> { store.resources.handle(AvatarResources.all) }
+    @State private var crewClock = SidebarCrewClock()
+    @State private var scrolling = false
+    @State private var visibleCards = Set<String>()
     /// The card open above the bottom row, one at a time.
     @State private var drawer: SidebarDrawer?
     /// What the box holds: the open card, or the one closing, so it closes with its content.
@@ -31,18 +36,23 @@ struct SidebarView: View {
     @State private var slotHeight: CGFloat = 0
 
     var body: some View {
+        let workingCrews = store.resolvedWorkingCrews
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: PanelsTheme.Web.Rail.gap) {
-                    card("sidebar-chief", owner: .chief, title: store.chief?.label ?? "The Boss",
-                         signal: store.chiefSignal, destination: .chief)
+                    card("sidebar-chief", owner: .chief, title: store.chief?.label ?? RoleName.boss,
+                         signal: store.chiefSignal, destination: .chief, workingCrews: workingCrews)
                     ForEach(store.managers) { manager in
                         card("sidebar-manager-\(manager.id)", owner: .manager(manager.id), title: manager.title,
-                             signal: manager.conversationSignal, destination: .manager(manager.id))
+                             signal: manager.conversationSignal, destination: .manager(manager.id),
+                             workingCrews: workingCrews)
                     }
                 }.padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.vertical, PanelsTheme.Web.Rail.gap)
             }
             .scrollIndicators(.hidden)
+            .onScrollPhaseChange { _, phase in
+                scrolling = phase != .idle
+            }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY
             } action: { _, below in listBelow = max(0, below) }
@@ -89,12 +99,22 @@ struct SidebarView: View {
         .onChange(of: drawer == .settled, initial: true) { _, open in
             store.setNavigationDemand("sidebar.settled", open ? [ViewWindowRequest(section: "settled", limit: NavigationScope.maximumWindowRows)] : nil)
         }
-        .onDisappear { store.setNavigationDemand("sidebar.settled", nil) }
+        .onChange(of: scenePhase == .active && !reduceMotion, initial: true) { _, active in
+            crewClock.setActive(active)
+        }
+        .onChange(of: workingCrews, initial: true) { _, next in
+            store.rememberWorkingCrews(next)
+        }
+        .onDisappear {
+            store.setNavigationDemand("sidebar.settled", nil)
+            crewClock.stop()
+            CrewPainter.shared.cancelPending()
+        }
         .onChange(of: store.baseURL) { _, _ in drawer = nil; shown = nil; boxHeight = 0 }
     }
 
     private func card(_ identifier: String, owner: AvatarOwner, title: String, signal: ConversationSignal?,
-                      destination: AppDestination) -> some View {
+                      destination: AppDestination, workingCrews: [String: [String]?]?) -> some View {
         let title = InlineMarkdown.label(title)
         let selected = current == destination
         let look = AvatarDrafts.shared.shown(owner, in: avatars.value)
@@ -103,12 +123,21 @@ struct SidebarView: View {
         case .manager(let id): Principal(kind: "manager", id: id)
         }
         let busy = actions.isBusy(target.id)
+        let crewTickets = WorkingCrewsResolver.crew(for: target.id, in: workingCrews)
+        let isVisible = visibleCards.contains(target.id)
         return Button { select(destination) } label: { Text(title) }
-            .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
+            .buttonStyle(SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look,
+                                              signal: signal, crewTickets: crewTickets, crewClock: crewClock,
+                                              crewVisible: isVisible, suppressCrewMotion: scrolling || opening))
             .accessibilityLabel(title)
-            .accessibilityValue(signal?.spokenState ?? "")
+            .accessibilityValue(CrewWords.cardAccessibilityValue(spokenSignal: signal?.spokenState,
+                                                                 workingCount: crewTickets?.count))
             .accessibilityIdentifier(identifier)
             .accessibilityAddTraits(selected ? .isSelected : [])
+            .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if visible { visibleCards.insert(target.id) } else { visibleCards.remove(target.id) }
+                crewClock.setCardVisible(target.id, visible: visible)
+            }
             .pageActionMenu(PageAction.agentMenu(settled: owner == .chief ? nil : false), radius: PanelsTheme.Web.cardRadius,
                             can: { actions.can($0, target.id) }) {
                 run($0, on: target, title: title)
@@ -388,20 +417,12 @@ private struct SidebarUsageCard: View {
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
     }
 
-    /// The one refresh, as on the Usage page: it answers as the run starts, and each account
-    /// then settles as its machines answer.
     @MainActor private func refresh() async {
         guard !busy else { return }
         refreshing = true
         defer { refreshing = false }
-        let client = store.client
-        var failure: String?
-        do { try await client.refreshUsageAccounts() } catch { failure = ServerActionFailure.message(error) }
-        guard store.baseURL == client.baseURL else { return }
-        store.resources.invalidate([resource.key])
-        await resource.refresh()
-        guard store.baseURL == client.baseURL, !Task.isCancelled else { return }
-        refreshError = failure ?? resource.error
+        guard let failures = await UsageResources.refreshAccounts(using: store.client, in: store.resources) else { return }
+        refreshError = failures.first
     }
 }
 
@@ -535,9 +556,14 @@ private struct SidebarTitleSize: PreferenceKey {
 private struct SidebarPortraitStyle: ButtonStyle {
     typealias Rail = PanelsTheme.Web.Rail
     let width: CGFloat
+    let cardId: String
     let title: String
     let look: AvatarLook?
     let signal: ConversationSignal?
+    let crewTickets: [String]?
+    let crewClock: SidebarCrewClock
+    let crewVisible: Bool
+    let suppressCrewMotion: Bool
     @ScaledMetric(relativeTo: .title3) private var titleSize = Rail.titleSize
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .title3) private var inlineWidth: CGFloat = 240
@@ -548,6 +574,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
     private var colours: ColourSteps {
         PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
+    private var place: ScenePlace { ScenePlace(card: cardId, light: scheme == .light) }
     private var day: SceneByDay? { scheme == .light ? SceneByDay(fill: colours.css[3]) : nil }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -606,11 +633,26 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 let print = StoryPrint(character: look?.avatar.character, colours: colours.css, day: day,
                                        scale: scale, card: card.size, stacked: stacked, label: label,
                                        leading: leading, lineHeight: lineHeight, direction: direction)
-                SidebarScene(print: print)
+                let ground = day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)
+                SidebarScene(place: place, ground: look == nil ? .clear : ground, print: print)
                     .overlay(alignment: .topLeading) {
-                        speech(label).fade(day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)).opacity(visible ? 1 : 0)
+                        speech(label).fade(ground).opacity(visible ? 1 : 0)
                             .animation(still ? nil : PanelsTiming.state.animation, value: visible)
                             .allowsHitTesting(false)
+                    }
+                    .overlay {
+                        if crewTickets != nil {
+                            let placement = CrewPlacement(
+                                width: card.size.width,
+                                height: card.size.height,
+                                nameHeight: label?.height ?? lineHeight,
+                                stacked: stacked,
+                                narrow: narrow
+                            )
+                            ManagerCrewView(cardId: cardId, look: look, tickets: crewTickets,
+                                            placement: placement, clock: crewClock,
+                                            visible: crewVisible, suppressMotion: suppressCrewMotion)
+                        }
                     }
             }
         }
@@ -618,7 +660,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
             GeometryReader { _ in
                 let layout = speech(label)
                 if visible {
-                    SpeechBubble(layout: layout, colour: scheme == .light ? colours.fill : colours.light, message: message)
+                    SpeechBubble(layout: layout, colour: scheme == .light ? colours.fill : colours.light, lit: colours.light, message: message)
                         .transition(still ? .identity : .opacity.animation(PanelsTiming.state.animation)
                             .combined(with: .scale(scale: 0.84, anchor: UnitPoint(x: 0.12, y: 0.94))
                                 .animation(PanelsTiming.move.animation)))
@@ -634,11 +676,40 @@ private struct SidebarPortraitStyle: ButtonStyle {
 
     private func portrait(size: CGFloat) -> some View {
         ZStack {
-            if let look {
-                FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini)
-                    .id(look.avatar.character)
-            }
+            if let look { SidebarCharacter(place: place, look: look, size: size) }
         }.frame(width: size, height: size)
+    }
+}
+
+/// The card's character. It never shows before the card's picture. When both must still be
+/// made, they fade in together.
+private struct SidebarCharacter: View {
+    let place: ScenePlace
+    let look: AvatarLook
+    let size: CGFloat
+    @State private var painted = false
+    @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let felt = FeltPainter.Look(look, markStep: .lit)
+        let ready = ScenePictures.shared.picture(place) != nil
+            && (painted || FeltPainter.shared.cached(felt, points: size, scale: scale, role: .mini) != nil)
+        ZStack {
+            if ready {
+                FeltImage(look: felt, size: size, role: .mini)
+                    .id(look.avatar.character)
+                    .transition(.opacity)
+            }
+        }
+        .animation(still ? nil : PanelsTiming.state.animation, value: ready)
+        .task {
+            let (size, scale) = (size, scale)
+            await Task.detached(priority: .userInitiated) {
+                _ = try? FeltPainter.shared.image(felt, points: size, scale: scale, role: .mini)
+            }.value
+            painted = true
+        }
     }
 }
 
@@ -663,6 +734,7 @@ private struct SidebarSpeech {
 private struct SpeechBubble: View {
     let layout: SidebarSpeech
     let colour: Color
+    let lit: Color
     let message: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
@@ -672,18 +744,25 @@ private struct SpeechBubble: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
             if message {
-                Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                ZStack(alignment: .topLeading) {
+                    Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
+                    Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .foregroundStyle(Color(dark: 0x111318, light: Paper.card))
+                }
+                .compositingGroup()
+                .shadow(color: Color(dark: Color(hex: 0x090909).opacity(0.44), light: PanelsTheme.lift.opacity(0.24)), radius: 2, y: scheme == .light ? 1 : 2)
             } else {
                 ForEach(0..<3) { index in
-                    let dot = Circle().frame(width: 4.4, height: 4.4)
+                    // The desktop's working dots: WorkspaceRailCard.svelte, `.own i`.
+                    let dot = Circle().fill(PanelsTheme.Web.secondary.mix(with: lit, by: 0.4, in: .device))
+                        .frame(width: 4, height: 4)
                     Group {
                         if still {
                             dot.offset(y: index == 1 ? -2 : 0)
                         } else {
                             dot.keyframeAnimator(initialValue: 0.0, repeating: true) { view, lift in
-                                view.offset(y: -4 * lift).opacity(0.72 + 0.28 * lift)
+                                view.offset(y: -4 * lift)
                             } keyframes: { _ in
                                 let delay = Double(index) * PanelsTiming.state.duration
                                 LinearKeyframe(0, duration: delay)
@@ -697,10 +776,7 @@ private struct SpeechBubble: View {
                 }
             }
         }
-        .foregroundStyle(Color(dark: 0x111318, light: Paper.card))
         .frame(width: 36, height: 32)
-        .compositingGroup()
-        .shadow(color: Color(dark: Color(hex: 0x090909).opacity(0.44), light: PanelsTheme.lift.opacity(0.24)), radius: 2, y: scheme == .light ? 1 : 2)
         .scaleEffect(layout.width / 36, anchor: .topLeading)
         .accessibilityHidden(true)
         .allowsHitTesting(false)

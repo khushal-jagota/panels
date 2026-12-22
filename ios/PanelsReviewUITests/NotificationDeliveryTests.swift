@@ -1,8 +1,6 @@
 import XCTest
 
-/// One-off review. The existing host supplies synthetic pushes and loopback APIs.
-/// A model test cannot prove the system's expanded text reply or background launch,
-/// or that Remove on a device page asks first, cancels and removes.
+/// A model test cannot prove the system's expanded text reply or background launch.
 final class NotificationDeliveryTests: XCTestCase {
     @MainActor func testDeliveryRepliesAndPreferences() async throws {
         continueAfterFailure = false
@@ -14,8 +12,6 @@ final class NotificationDeliveryTests: XCTestCase {
         app.launch()
         app.openDestination("sidebar-settings")
 
-        // Settings → Devices → a fictional Mac. Remove asks first, in its own row: Cancel puts
-        // the row back, and Remove from Regular Staff removes the device.
         let devices = app.buttons["Devices"]
         XCTAssertTrue(devices.waitForExistence(timeout: 10))
         devices.tap()
@@ -58,7 +54,6 @@ final class NotificationDeliveryTests: XCTestCase {
         _ = try await waitState(base) { $0["enabled"] as? Bool == false }
         assertValue(preference, "0")
         capture("preference-saved")
-        // A failed save shows in the switch's own row, so the row keeps its place and height.
         let rowBefore = preference.frame
         try await control(base, "/proof/fail-preference")
         tapSwitch(preference)
@@ -71,7 +66,6 @@ final class NotificationDeliveryTests: XCTestCase {
         _ = try await waitState(base) { $0["enabled"] as? Bool == true }
         assertValue(preference, "1")
 
-        // Dangerous mode reports a refused change the same way.
         app.backButton.tap()
         app.buttons["Staff"].tap()
         let dangerous = app.switches["settings-dangerous-mode"]
@@ -87,7 +81,6 @@ final class NotificationDeliveryTests: XCTestCase {
         XCTAssertEqual(dangerous.frame, dangerousRowBefore, "A failed save moved or resized the switch row")
         XCTAssertTrue(app.buttons["settings-dangerous-mode.retry"].exists)
 
-        // Foreground banner retains the stage sentence from the shared push copy.
         try await control(base, "/push/approval")
         let banner = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
@@ -106,8 +99,8 @@ final class NotificationDeliveryTests: XCTestCase {
         _ = try await waitState(base) { ($0["accepted"] as? [[String: Any]])?.count == 2 }
         XCTAssertNotEqual(app.state, .runningForeground, "A terminated launch must handle the reply in the background")
 
-        // The stub can accept the second reply before the app records its response.
-        // Keep that process alive until the stub drops the third reply's response.
+        // The stub can accept the second reply before the app records its response, so keep the
+        // app alive until the third reply's response is dropped.
         try await control(base, "/proof/drop-reply-response")
         try await reply(base, name: "reply-recovery", text: "Recover the notification receipt", springboard: springboard)
         let beforeRelaunch = try await waitState(base) { $0["dropped_reply_id"] is String }
@@ -143,6 +136,27 @@ final class NotificationDeliveryTests: XCTestCase {
                                "Recover the notification receipt", "Recover the notification receipt"])
         capture("recovered-replies")
         print("Notification reply attempts: \(attempts.count), unique operations: \(identities.count)")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+        try await reply(base, name: "reply-refused", text: "Keep this failed reply", springboard: springboard)
+        let failureBanner = springboard.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'NotificationShortLookView' AND label CONTAINS 'Reply not delivered'")).firstMatch
+        XCTAssertTrue(failureBanner.waitForExistence(timeout: 10))
+        XCTAssertTrue(failureBanner.label.contains("Chief of Staff"))
+        XCTAssertFalse(failureBanner.label.contains("Keep this failed reply"))
+        capture("refused-reply-banner")
+        failureBanner.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        let message = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Keep this failed reply'")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        let reason = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Not delivered'")).firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 5))
+        let retry = app.buttons["conversation.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertEqual(retry.label, "Try again")
+        XCTAssertTrue(retry.isEnabled)
+        capture("refused-reply-conversation")
     }
 
     @MainActor private func reply(_ base: String, name: String, text: String, springboard: XCUIApplication) async throws {
@@ -194,8 +208,8 @@ final class NotificationDeliveryTests: XCTestCase {
     }
 
     @MainActor private func tapSwitch(_ element: XCUIElement) {
-        // SwiftUI exposes the full label row as the switch frame. Its center is
-        // outside the native control, so use the trailing control shown on screen.
+        // SwiftUI exposes a switch's whole label row as its frame, whose centre lies outside the
+        // native control.
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
     }
 

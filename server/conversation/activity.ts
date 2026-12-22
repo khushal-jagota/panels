@@ -27,3 +27,10 @@ export function conversation_activity(facts: ConversationActivityFacts): Convers
 export function activity_holds_work(activity: ConversationActivity): boolean {
   return activity !== 'idle' && activity !== 'failed';
 }
+
+/** The publication lists open questions in event order. When one closes, the next takes its place. */
+export function shown_question<T extends { kind: 'permission' | 'user_input' }>(
+  openQuestions: readonly T[],
+): T | null {
+  return openQuestions.at(-1) ?? null;
+}

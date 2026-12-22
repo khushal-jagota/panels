@@ -12,10 +12,11 @@ export function executorAnswerAvailable(
   return !!pending && ("ask_id" in pending ? pending.ask_id : pending.request_id) === askId;
 }
 
-export function executorAnswerSentence(fate: "saved" | "applied" | "unconfirmed" | undefined, name = "the machine"): string | null {
-  if (fate === "saved") return `Answer saved at home; delivery to ${name} is pending.`;
+export function executorAnswerSentence(fate: "saved" | "applied" | "unconfirmed" | undefined, name = "the machine", declined = false): string | null {
+  const given = declined ? "Decline" : "Answer";
+  if (fate === "saved") return `${given} saved at home; delivery to ${name} is pending.`;
   if (fate === "applied") return null;
-  if (fate === "unconfirmed") return `Answer saved at home; the original request on ${name} is gone. Application is unconfirmed.`;
+  if (fate === "unconfirmed") return `${given} saved at home; the original request on ${name} is gone. Application is unconfirmed.`;
   return null;
 }
 

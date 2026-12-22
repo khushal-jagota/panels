@@ -2,6 +2,7 @@ import {
   api,
   decide,
   bindConversation,
+  captureSuccess,
   expect,
   openReviewPass,
   proposeAsWorker,
@@ -74,6 +75,39 @@ test('test_review_answers_a_question_and_a_permission_ask', async ({ signalServe
     await words.fill('Recorded replay');
     await sendAnswer.click();
     await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
+    // A question that can be declined asks first when the answer has words. Cancel and a refusal keep
+    // them. An empty answer declines with one press.
+    await post(server, '/api/test/signals/review-ask-question/backend-news', {
+      events: [{ kind: 'UserInputRequested', values: { request: { request_id: 'form-1', can_decline: true, questions: [{
+        question_id: 'place', header: 'Place', question: 'Where does it go first?', options: [],
+        multi_select: false, allow_other: true, text_only: true,
+      }] } } }],
+    });
+    const declines: string[] = [];
+    page.on('request', (sent) => { if (sent.method() === 'POST' && sent.url().endsWith('/user-input-declines')) declines.push(sent.url()); });
+    const decline = shown.locator('[data-review-ask-decline]');
+    const confirm = page.locator('[data-decline-confirm]');
+    await words.fill('After the review.');
+    await decline.click();
+    await expect(confirm.getByRole('heading', { name: 'Decline this question?' })).toBeVisible();
+    await captureSuccess(page, 'review-decline-asks-first.png');
+    await confirm.locator('[data-decline-cancel]').click();
+    await expect(confirm).toBeHidden();
+    await expect(words).toHaveValue('After the review.');
+    expect(declines).toHaveLength(0);
+    await page.route('**/user-input-declines', (route) => route.fulfill({ json: { fate: 'refused' } }), { times: 1 });
+    await decline.click();
+    await confirm.locator('[data-decline-confirmed]').click();
+    // The dialog holds the page until it has left.
+    await expect(confirm).toBeHidden();
+    await expect(shown.locator('[data-review-ask-note]')).toContainText('The backend did not take that decline.');
+    await expect(words).toHaveValue('After the review.');
+    expect(declines).toHaveLength(1);
+    await words.fill('');
+    await decline.click();
+    await expect(shown.locator('[data-review-ask="question"]')).toHaveCount(0);
+    expect(declines).toHaveLength(2);
+    // Answering the question does not decide the proposal: the card stays for it.
     await expect(shown.locator('[data-accept]')).toBeVisible();
     const note = shown.locator('[data-review-revision-input]');
     const decisions = '**/decision-operations/*';

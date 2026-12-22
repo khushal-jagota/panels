@@ -1,15 +1,6 @@
 import Foundation
 
 extension APIClient {
-    func ticketWorkerType(_ workerType: String?) async throws -> TicketWorkerType {
-        guard let workerType else { throw APIError(status: 0, message: "This ticket has no saved workflow.") }
-        let response: TicketWorkerTypes = try await get("/api/worker-types/\(workerType)/manifest")
-        guard let manifest = response.workerTypes.first(where: { $0.workerType == workerType }) else {
-            throw APIError(status: 0, message: "This Worker type is unavailable.")
-        }
-        return manifest
-    }
-
     func setTicketBacklogged(_ ticket: TicketDetail, backlogged: Bool) async throws {
         struct Body: Encodable { let expected_record_sha256: String }
         _ = try await ticketWrite("/api/tickets/\(ticket.id)/\(backlogged ? "backlog" : "resume")",
@@ -35,15 +26,8 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: change)
     }
 
-    func requestTicketRecap(_ id: String) async throws -> TicketRecapDelivery {
-        struct Body: Encodable { let target: Principal }
-        let data = try await ticketWrite("/api/recap-requests", method: "POST",
-                                         body: Body(target: Principal(kind: "ticket", id: id)))
-        return try Self.decoder().decode(TicketRecapDelivery.self, from: data)
-    }
-
     func setTicketWorkerConfiguration(_ id: String, backend: String, model: String?, effort: String?) async throws {
-        // Explicit null resets a previous override to the backend default.
+        // An explicit null resets a previous override to the backend default.
         var body: [String: String?] = ["employee_backend": backend]
         body["employee_launch_model"] = .some(model)
         body["employee_launch_reasoning_effort"] = .some(effort)
@@ -58,7 +42,7 @@ extension APIClient {
     func removeBlocker(_ blockerID: String, from ticketID: String) async throws {
         var request = try self.request(try url("/api/collections/blockers/\(ticketID)/\(blockerID)"))
         request.httpMethod = "DELETE"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
     }
@@ -68,16 +52,16 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(ticketID)", method: "PATCH", body: ["starting_branch": branch])
     }
 
-    /// Returns the sentence that the web shows. The check asks the Worker's machine, so it can be slow.
+    /// The check asks the Worker's machine, so it can be slow.
     func recheckWorkerCleanup(_ ticketID: String) async throws -> String {
         struct Cleanup: Decodable { let complete: Bool; let reason: String }
         let data = try await ticketWrite("/api/tickets/\(ticketID)/recheck-worker-cleanup", method: "POST",
-                                         body: [String: String](), timeout: 60)
+                                         body: [String: String](), timeout: RequestLimits.ticketMaintenance)
         let cleanup = try Self.decoder().decode(Cleanup.self, from: data)
         return "Worker cleanup \(cleanup.complete ? "complete" : "not proven"). \(cleanup.reason)"
     }
 
-    private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body, timeout: TimeInterval = 25) async throws -> Data {
+    private func ticketWrite<Body: Encodable>(_ path: String, method: String, body: Body, timeout: TimeInterval = RequestLimits.standard) async throws -> Data {
         var request = try self.request(try url(path))
         request.httpMethod = method
         request.httpBody = try JSONEncoder().encode(body)
@@ -135,7 +119,7 @@ extension APIClient {
         do {
             var request = try request(url("/api/tickets/\(id)", query: query))
             request.httpMethod = "DELETE"
-            request.timeoutInterval = 60
+            request.timeoutInterval = RequestLimits.ticketMaintenance
             let data = try await deletionResponse(request)
             let receipt = try Self.decoder().decode(Receipt.self, from: data)
             if receipt.ok && receipt.ticketId == id { return .deleted }
@@ -148,7 +132,8 @@ extension APIClient {
         } catch let error as APIError where error.isUpdateRequired {
             return .refused(error.message)
         } catch {
-            // A lost response can hide a committed deletion. Only read from here.
+            // A lost delete response may hide a committed deletion, so this path only reads and
+            // never retries the delete.
         }
         return await previewDeletion(id, reason: .check)
     }

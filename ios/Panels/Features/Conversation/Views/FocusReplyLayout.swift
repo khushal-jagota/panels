@@ -5,8 +5,8 @@ extension EnvironmentValues {
     @Entry var focusDocuments: [String: PanelsMarkdownMemo.Styled] = [:]
 }
 
-/// Keep the current transcript's measurements across lazy row removal. Do not
-/// replace the displayed rows with a half-measured version of the next frame.
+/// Keep measurements across lazy row removal, and do not replace displayed rows with a
+/// half-measured version of the next frame.
 struct FocusReplyLayouts {
     struct Request: Hashable {
         let sources: Set<String>
@@ -21,7 +21,6 @@ struct FocusReplyLayouts {
     }
 
     private var request: Request?
-    /// What the current text was measured for.
     var measuredFor: Request? { request }
     private(set) var documents: [String: PanelsMarkdownMemo.Styled] = [:]
     var previous = ConversationThreadLayout(rows: [], lens: .focus)
@@ -68,7 +67,7 @@ struct FocusReplyLayouts {
         for source in sources {
             if Task.isCancelled { break }
             var document = PanelsMarkdownMemo().document(source: source, baseURL: request.baseURL,
-                                                        codeSize: 12.5 * request.scale, focus: .agent)
+                                                        codeSize: PanelsMarkdownTextSize.conversation.code * request.scale, focus: .agent)
             document.measure(width: request.textWidth, scale: request.scale)
             result[source] = document
         }
@@ -80,20 +79,22 @@ private extension PanelsMarkdownMemo.Styled {
     mutating func measure(width: CGFloat, scale: CGFloat) {
         var display: [ArtifactMarkdownBlock] = []
         var index = 0
-        let font = UIFont.systemFont(ofSize: PanelsMarkdownTextSize.conversation.paragraph * scale)
+        let size = PanelsMarkdownTextSize.conversation
+        let font = UIFont.systemFont(ofSize: size.paragraph * scale)
+        let lineSpacing = PanelsTheme.Focus.lineSpacing * scale
         let color = UIColor(FocusMarkdown.agent.ink)
         while index < blocks.count {
             let block = blocks[index]
             display.append(block)
             index += 1
             if block.kind == .code && block.chart == nil {
-                let mono = UIFont.monospacedSystemFont(ofSize: 12.5 * scale, weight: .regular)
+                let mono = UIFont.monospacedSystemFont(ofSize: size.code * scale, weight: .regular)
                 measured[block.id] = PreparedSelectableText(line: AttributedString(block.text), font: mono, color: color)
                 continue
             }
             if let rows = tables[block.id] {
                 measuredTables[block.id] = rows.enumerated().map { row, cells in
-                    let face = UIFont.systemFont(ofSize: 13 * scale, weight: row == 0 ? .semibold : .regular)
+                    let face = UIFont.systemFont(ofSize: PanelsTheme.Item.tableSize * scale, weight: row == 0 ? .semibold : .regular)
                     return cells.map { PreparedSelectableText(line: $0, font: face, color: color) }
                 }
                 continue
@@ -101,10 +102,10 @@ private extension PanelsMarkdownMemo.Styled {
             guard let first = inline[block.id] else { continue }
             var face = font
             if case .heading(let level) = block.kind {
-                face = .systemFont(ofSize: font.pointSize + scale, weight: level == 2 || level == 3 ? .semibold : .bold)
+                face = .systemFont(ofSize: size.heading * scale, weight: level == 2 || level == 3 ? .semibold : .bold)
             }
             let text = NSMutableAttributedString(attributedString: PanelsSelectableText.nativeText(
-                first, font: face, color: color, lineSpacing: 2 * scale))
+                first, font: face, color: color, lineSpacing: lineSpacing))
             // Bound the amount of text a new native view must draw. Keep
             // headings separate for the VoiceOver rotor and preserve list marks.
             while block.kind == .paragraph || block.kind == .list,
@@ -112,12 +113,12 @@ private extension PanelsMarkdownMemo.Styled {
                 let next = blocks[index]
                 guard next.kind == .paragraph || next.kind == .list, let part = inline[next.id] else { break }
                 let paragraph = NSMutableParagraphStyle()
-                paragraph.lineSpacing = 2 * scale
-                paragraph.paragraphSpacing = 8
+                paragraph.lineSpacing = lineSpacing
+                paragraph.paragraphSpacing = PanelsTheme.Focus.paragraphGap
                 text.append(NSAttributedString(string: "\n", attributes: [.font: font]))
                 text.addAttribute(.paragraphStyle, value: paragraph, range: (text.string as NSString).paragraphRange(
                     for: NSRange(location: text.length - 1, length: 1)))
-                text.append(PanelsSelectableText.nativeText(part, font: font, color: color, lineSpacing: 2 * scale))
+                text.append(PanelsSelectableText.nativeText(part, font: font, color: color, lineSpacing: lineSpacing))
                 index += 1
             }
             let inset = block.kind == .quote ? 2 + PanelsTheme.Space.md : 0
@@ -127,8 +128,6 @@ private extension PanelsMarkdownMemo.Styled {
     }
 }
 
-/// Keep the measured space even when the native view is out of range. The screen comes from
-/// the thread list that hosts the row, or else from the enclosing SwiftUI scroll view.
 struct FocusSlice<Content: View>: View {
     var selected = false
     var margin: CGFloat = 1
@@ -154,8 +153,8 @@ struct FocusTextSlice: View {
     @State private var selected = false
 
     var body: some View {
-        // Bring the native text in half a screen before the adjacent picture
-        // so text layout and preview work do not land in the same update.
+        // Bring native text in half a screen before the adjacent picture, so text layout and
+        // preview work do not land in the same update.
         FocusSlice(selected: selected, margin: 1.5) {
             PanelsSelectableText(prepared: layout) { selected = $0 }
                 .environment(\.markdownLinkInk, FocusMarkdown.agent.ink)

@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// The parts that every settings page shares: a card's row, its heading and its background.
-
-/// One row of a settings card: an optional lead, a title with a line under it, and what the
-/// row ends with. At the largest text sizes the ending moves under the title.
 struct SettingsRow<Lead: View, Ending: View>: View {
     let title: String
     var detail: String?
@@ -50,7 +46,6 @@ extension SettingsRow where Lead == EmptyView {
     }
 }
 
-/// A row's icon. All icons take one width, so the titles of a card line up.
 struct SettingsRowIcon: View {
     let symbol: String
     var color = PanelsTheme.faint
@@ -60,7 +55,6 @@ struct SettingsRowIcon: View {
     }
 }
 
-/// The system's own mark of a row that opens something, for a row that is a button.
 struct SettingsChevron: View {
     var body: some View {
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(PanelsTheme.faint).accessibilityHidden(true)
@@ -93,7 +87,6 @@ struct SettingsMoreMark: View {
     }
 }
 
-/// A row that opens a page. A long press copies the row's words.
 struct SettingsLink<Label: View>: View {
     let route: AppRoute
     let copies: String
@@ -103,14 +96,12 @@ struct SettingsLink<Label: View>: View {
     }
 }
 
-/// The model and the reasoning level that a launch uses. A part with no value shows nothing.
 struct SettingsModelValue: View {
     let words: SettingsModelWords
     var backend: String?
     @Environment(AppStore.self) private var store
     var body: some View {
         HStack(spacing: PanelsTheme.Space.sm) {
-            // The mark says the agent's name. With no model set, the words already say it.
             if let backend { ConversationBackendMark(backend: backend).accessibilityHidden(words.model == store.backendLabel(backend)) }
             (Text(words.model).foregroundStyle(PanelsTheme.muted)
                 + Text(words.effort.map { " " + $0 } ?? "").foregroundStyle(PanelsTheme.faint))
@@ -127,9 +118,8 @@ struct SettingsHeading: View {
     }
 }
 
-/// A switch's grey description, or its failed save in the same space. The description stays
-/// laid out underneath, so the row keeps its height and no row below it moves. A long reason
-/// is cut to that space; VoiceOver and Copy carry it whole.
+/// The description stays laid out underneath the failure, so the row keeps its height and no row
+/// below it moves.
 private struct SettingsSwitchDetail: View {
     let description: String
     let failure: String?
@@ -149,7 +139,6 @@ private struct SettingsSwitchDetail: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityLabel(ServerActionFailure.unsaved(failure, mark: ". "))
                         // Borderless, so a tap on the rest of the row does not retry.
-                        // The save clears the failure as it starts, so the description returns at once.
                         Button("Try again") { Task { await retry() } }
                             .buttonStyle(.borderless).foregroundStyle(PanelsTheme.Item.action).fixedSize()
                             .accessibilityIdentifier(retryIdentifier)
@@ -159,7 +148,6 @@ private struct SettingsSwitchDetail: View {
     }
 }
 
-/// A switch that saves on the server. It shows the confirmed value until a save is accepted.
 struct SettingsSwitchRow: View {
     let title: String
     let description: String

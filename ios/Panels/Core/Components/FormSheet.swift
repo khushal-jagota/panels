@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// One server action run inside a sheet. The sheet waits on it and shows its failure inline.
 @MainActor @Observable final class SheetAction {
     private(set) var busy = false
     private(set) var error: String?
     @ObservationIgnored private let confirmed = ConfirmedAction()
     var unconfirmed: Bool { confirmed.unconfirmed }
-    /// What the sheet says when the home's answer never came.
     private let lostAnswer: String
     init(lostAnswer: String = ServerActionFailure.notConfirmed) { self.lostAnswer = lostAnswer }
 
@@ -22,7 +20,6 @@ import SwiftUI
         Task { if await finish({ _ = try await self.confirmed.run(recorded: recorded, send: work) }) { onSuccess() } }
     }
 
-    /// Returns true when the work finished. The caller then dismisses the sheet.
     func run(_ work: () async throws -> Void) async -> Bool {
         guard begin() else { return false }
         return await finish(work)
@@ -41,24 +38,19 @@ import SwiftUI
     }
 }
 
-/// A page that a sheet pushes over its form.
 struct SheetPage {
     let shown: Binding<Bool>
-    /// The page runs a server action, so the sheet must stay.
     let busy: Bool
     let content: () -> AnyView
 }
 
-/// The standard sheet: a grouped inset Form with Cancel, a title and an optional confirm button.
 struct SheetForm<Content: View>: View {
     let title: String
     var confirmTitle: String? = nil
     var canConfirm = true
     var cancelTitle = "Cancel"
     var hasUnsavedChanges = false
-    /// False when the content shows the reason itself, beside its own button.
     var showsError = true
-    /// The sheet opens at full height, where nothing shines through.
     var isFullHeight = false
     @State private var confirmDiscard = false
     let action: SheetAction
@@ -107,17 +99,27 @@ struct SheetForm<Content: View>: View {
     }
 }
 
-/// A Form row that picks one value: an accent checkmark marks the chosen row.
 struct CheckRow: View {
     let label: String
     let selected: Bool
     var busy = false
+    var face: ReviewerAvatar? = nil
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
             HStack {
-                Text(InlineMarkdown.label(label))
+                if let face, !typeSize.isAccessibilitySize {
+                    HStack(spacing: 0) {
+                        ReviewerFaceView(avatar: face, size: StageHeaderFit.sheetFaceSize)
+                            .padding(.trailing, PanelsTheme.Space.sm)
+                            .padding(.vertical, -2)
+                        Text(InlineMarkdown.label(label))
+                    }
+                } else {
+                    Text(InlineMarkdown.label(label))
+                }
                 Spacer()
                 if busy { ProgressView() }
                 else if selected { Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent) }

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Settings → Devices: the home, which is not removable, then each app that reached it.
-/// A device's page can remove it. The removed app erases itself when it next reaches the home.
 struct DevicesView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
@@ -70,7 +68,6 @@ struct DevicesView: View {
     }
 }
 
-/// One device: when it was added and last used, and Remove, which asks to confirm.
 struct DeviceDetailView: View {
     let device: DeviceEntry
     let removed: (DeviceEntry) -> Void

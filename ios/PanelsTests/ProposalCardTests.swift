@@ -5,7 +5,7 @@ import XCTest
 
 /// Risk: a card shows a part in the wrong place or loses one, a value of an agent becomes HTML in
 /// a design, or a link in HTML opens the home. The web proves the same rules in
-/// `web/tests/proposal-card.test.ts`, with the same cases. HTML can also run on after its card is gone.
+/// `web/tests/proposal-card.test.ts`, with the same cases.
 final class ProposalCardTests: XCTestCase {
     private func card(_ design: String, edited: String = "null") throws -> ProposalCard {
         let source = """
@@ -57,7 +57,6 @@ final class ProposalCardTests: XCTestCase {
 
     func testOpensOnlyTheLinksThatItMay() {
         let home = URL(string: "https://panels.test")!, file = "/files/tickets/t_1/artifacts/a.html", site = "https://example.com/a"
-        // Each address as it is written, and as the web engine reads it from the home.
         let refused = [
             "/files/tickets/t_2/artifacts/a.html": "https://panels.test/files/tickets/t_2/artifacts/a.html",
             "//panels.test/": "https://panels.test/", "javascript:alert(1)": "javascript:alert(1)",
@@ -78,10 +77,8 @@ final class ProposalCardTests: XCTestCase {
         XCTAssertNil(open(file, whole, []))
         XCTAssertEqual(open(file, whole, named), whole)
         XCTAssertNil(open(file, whole, named, inPart: true))
-        // A file opens at the home itself, on whatever port the card wrote.
         let odd = "https://panels.test.:8443\(file)?v=1#x"
         XCTAssertEqual(open(odd, odd, [odd]), whole + "?v=1#x")
-        // The web view loads the first page, and other sites only inside a frame.
         func loads(_ address: String, main: Bool) -> Bool { SealedPage.mayLoad(URL(string: address), inMainFrame: main, home: home) }
         XCTAssertEqual(["about:blank", site, whole].map { loads($0, main: true) }, [true, false, false])
         XCTAssertEqual(["about:srcdoc", "about:srcdoc#two", site, whole, "https://panels.test.:1/", "http://example.com", "file:///etc/hosts"].map { loads($0, main: false) },

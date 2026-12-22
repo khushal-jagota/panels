@@ -1,8 +1,6 @@
 import XCTest
 import Vision
 
-/// Reuses the conversation stub and UI host: native lazy layout, keyboard insets,
-/// and animation landing cannot be proved by the host-only scroll policy tests.
 final class ConversationLatestTests: XCTestCase {
     @MainActor func testLatestAgainstStreamingStub() async throws {
         continueAfterFailure = false
@@ -31,9 +29,8 @@ final class ConversationLatestTests: XCTestCase {
         step.tap()
         let output = app.readableTexts.matching(NSPredicate(format: "label CONTAINS 'output line 1' OR value CONTAINS 'output line 1'")).firstMatch
         XCTAssertTrue(output.waitForExistence(timeout: 3), "The step did not open")
-        try await Task.sleep(for: .seconds(1)) // The opening animation lands.
+        try await Task.sleep(for: .seconds(1))
         if !baseline { XCTAssertEqual(step.frame.minY, place, accuracy: 2, "The opened step moved") }
-        // The row leaves the screen and its cell shows another row. It comes back as the reader left it.
         for _ in 0..<4 { thread.swipeDown(velocity: .fast) }
         XCTAssertFalse(step.exists && step.isHittable, "The opened step did not leave the screen")
         latest.tap()
@@ -46,8 +43,6 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(step.waitForNonExistence(timeout: 5))
         try await Task.sleep(for: .seconds(1))
 
-        // A link leaves the thread. Back must find the newest line, and a reader scrolled
-        // back must keep their place. The Full lens grows the thread above the newest line.
         try await proof(base, "start/link-back")
         try await proof(base, "link")
         let proposal = app.descendants(matching: .any).matching(identifier: "conversation-proposal").firstMatch
@@ -98,10 +93,9 @@ final class ConversationLatestTests: XCTestCase {
         try await Task.sleep(for: .seconds(1))
         try await proof(base, "stop")
         try await proof(base, "start/latest-distance")
-        // Touch-down should not offer a jump when the newest message is in sight.
         thread.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.7)).press(forDuration: 0.8)
         let start = thread.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.4))
-        // XCTest's .slow can coast past the 120-point threshold even on this short path.
+        // XCTest's slow swipe can coast past the 120-point threshold even on a short path.
         start.press(
             forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 24)),
             withVelocity: XCUIGestureVelocity(rawValue: 40), thenHoldForDuration: 0.2
@@ -122,7 +116,6 @@ final class ConversationLatestTests: XCTestCase {
         let anchor = try XCTUnwrap(app.readableTexts.matching(NSPredicate(format: "label BEGINSWITH 'Review ' OR value BEGINSWITH 'Review '")).allElementsBoundByIndex.first(where: { $0.isHittable }))
         let before = anchor.frame.minY
         try await proof(base, "stream")
-        // Hold through several streamed chunks: a later chunk must not move the reader either.
         try await Task.sleep(for: .seconds(3))
         XCTAssertEqual(anchor.frame.minY, before, accuracy: 3, "Streaming moved the reader")
         if !baseline { XCTAssertEqual(latest.value as? String, "New output") }
@@ -152,11 +145,10 @@ final class ConversationLatestTests: XCTestCase {
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "latest-keyboard-landing"; capture.lifetime = .keepAlways; add(capture)
 
-        // The offline banner arrives with the keyboard up: the draft, the keyboard and Latest stay usable.
         ConnectionHook.networkOff.post()
         let banner = app.otherElements["connection-banner.offline"]
         XCTAssertTrue(banner.waitForExistence(timeout: 8))
-        try await Task.sleep(for: .seconds(1)) // The banner's entrance lands.
+        try await Task.sleep(for: .seconds(1))
         XCTAssertTrue(app.keyboards.firstMatch.exists, "The banner dismissed the keyboard")
         XCTAssertEqual(input.value as? String, "Keep my draft")
         XCTAssertTrue(input.isHittable, "The banner pushed the composer away")
@@ -182,8 +174,8 @@ final class ConversationLatestTests: XCTestCase {
         try await proof(base, "stop")
     }
 
-    /// Keep the last complete sample inside the deadline. Vision can take longer
-    /// than the entire wait, so it must only see the saved image and geometry.
+    /// Vision can take longer than the entire wait, so it must only see the saved image and
+    /// geometry.
     @MainActor private func assertLastLineVisible(
         _ app: XCUIApplication, above composer: XCUIElement, phase: String,
         text: String = "End of streamed reply."

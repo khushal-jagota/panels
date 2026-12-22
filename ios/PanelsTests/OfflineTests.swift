@@ -3,6 +3,7 @@ import SwiftData
 import Observation
 import os
 import XCTest
+import UserNotifications
 @testable import Panels
 
 @MainActor final class OfflineTests: XCTestCase {
@@ -20,14 +21,14 @@ import XCTest
         XCTAssertEqual(entry.look, portrait)
     }
 
-    func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() throws {
+    func testCacheEvictionCannotEvictDraftOrOutboxAndServerPartitionsSurviveReopen() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("test.store")
         let store = LocalStore(url: url)
         try store.put(server: "a", kind: "draft", id: "text", data: Data("Keep my words".utf8))
         try store.outgoing.enqueue(pending("send"), server: "a")
-        for index in 0..<100 { try store.put(server: "a", kind: "cache", id: String(index), data: Data([1])) }
+        for index in 0..<100 { try await store.cacheResponse(server: "a", id: String(index), data: Data([1])) }
         let reopened = LocalStore(url: url)
         XCTAssertEqual(reopened.draft(server: "a", id: "text"), "Keep my words")
         XCTAssertNil(reopened.draft(server: "b", id: "text"))
@@ -42,17 +43,17 @@ import XCTest
         try FileManager.default.createDirectory(at: videos, withIntermediateDirectories: true)
         let store = LocalStore(url: directory.appendingPathComponent("phone.store"))
         func piece(_ name: String) -> ConversationSend.Piece {
-            .init(piece: "attachment_upload", localVideo: SavedVideo(id: name, fileName: name,
-                filePath: "videos/" + name, byteCount: 1))
+            .init(piece: name.hasSuffix(".jpg") ? "image" : name.hasSuffix(".pdf") ? "file" : "attachment_upload",
+                savedFile: SavedFile(id: name, fileName: name, filePath: "videos/" + name, byteCount: 1))
         }
-        for name in ["draft.mov", "outbox.mov", "orphan.mov"] {
+        for name in ["draft.mov", "draft.jpg", "outbox.mov", "outbox.pdf", "orphan.mov"] {
             try Data([1]).write(to: videos.appendingPathComponent(name))
         }
-        try store.put(server: "a", kind: "attachments", id: "note", data: JSONEncoder().encode([piece("draft.mov")]))
+        try store.put(server: "a", kind: "attachments", id: "note", data: JSONEncoder().encode([piece("draft.mov"), piece("draft.jpg")]))
         let work = PendingWork(id: "video", created: .now, kind: .message, owner: .ticket("ticket"),
-            message: ConversationSend(conversationId: nil, content: [piece("outbox.mov")], senderMessageId: "video", sentAtUnixMilliseconds: 1))
+            message: ConversationSend(conversationId: nil, content: [piece("outbox.mov"), piece("outbox.pdf")], senderMessageId: "video", sentAtUnixMilliseconds: 1))
         try store.outgoing.enqueue(work, server: "b")
-        let allFiles: Set<String> = ["draft.mov", "outbox.mov", "orphan.mov"]
+        let allFiles: Set<String> = ["draft.mov", "draft.jpg", "outbox.mov", "outbox.pdf", "orphan.mov"]
         try store.put(server: "a", kind: "attachments", id: "malformed", data: Data("broken".utf8))
         try await store.sweepUnownedVideoFiles(in: directory)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), allFiles,
@@ -67,8 +68,20 @@ import XCTest
 
         try replaceOutgoingPayload(originalPayload, storeURL: storeURL, server: "b", id: "video")
         try await store.sweepUnownedVideoFiles(in: directory)
-        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), ["draft.mov", "outbox.mov"])
+        let owned: Set<String> = ["draft.mov", "draft.jpg", "outbox.mov", "outbox.pdf"]
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), owned)
 
+        // Risk: a phone that is low on space loses a file that a page still shows, or keeps a
+        // sent file that no page needs.
+        try store.outgoing.settle(server: "b", id: "video", state: .sent)
+        try await store.sweepUnownedVideoFiles(in: directory, phoneIsLowOnSpace: true)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), owned,
+                       "The chat still shows the sent message from this phone")
+        try store.put(server: "b", kind: OutgoingStore.settledMessagesKind, id: "conversation", data: JSONEncoder().encode(["video": 1.0]))
+        try await store.sweepUnownedVideoFiles(in: directory)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), owned, "With space, sent files keep their day")
+        try await store.sweepUnownedVideoFiles(in: directory, phoneIsLowOnSpace: true)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: videos.path)), ["draft.mov", "draft.jpg"])
     }
 
     func testBackgroundCacheRefreshesIdenticalPayloadAndReadsLatestAcrossContexts() async throws {
@@ -271,10 +284,9 @@ import XCTest
         XCTAssertNil(try store.record(server: "b", kind: "cache", id: "too-large"))
         XCTAssertEqual(store.draft(server: "a", id: "draft"), "Keep")
     }
-    /// Remove on another device. Only HTTP 410 with `device_removed`, answered by the home itself,
-    /// counts; after a redirect another server answered, as for the browser and the Mac app.
-    /// The app hears it through an injected announcement, so this test never erases a simulator
-    /// app that hosts it.
+    /// Only HTTP 410 with `device_removed`, answered by the home itself, counts as Remove; after
+    /// a redirect another server answered, as for the browser and the Mac app. The test injects
+    /// the announcement, so it never erases a simulator app that hosts it.
     func testOnlyTheHomesRemovedAnswerStopsRequestsAndTellsTheApp() async throws {
         let heard = OSAllocatedUnfairLock(initialState: [URL]())
         let real = DeviceRemoval.announce
@@ -299,8 +311,8 @@ import XCTest
         XCTAssertFalse(DeviceRemoval.isRemoved(from: home.baseURL))
 
         DeviceRefusalStub.redirected.withLock { $0 = false }
-        // The home removed this iPhone and then accepted it again under a new ID. Requests from
-        // before that still carry the old ID, and their late answers never erase.
+        // The home can remove this iPhone and then accept it again under a new ID. Requests from
+        // before that still carry the old ID, and their late answers must never erase.
         let before = try home.request(home.url("/api/managers"))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data([1]).write(to: file)
@@ -308,7 +320,6 @@ import XCTest
         try NativeClientIdentity.adopt(UUID().uuidString)
         _ = try await home.data(for: before)
         _ = try await home.upload(for: before, fromFile: file)
-        // An erase left no ID. The comparison makes none.
         try NativeClientIdentity.forget()
         _ = try await home.data(for: before)
         XCTAssertNil(NativeClientIdentity.current())
@@ -318,8 +329,9 @@ import XCTest
         let removed = try await home.data(for: home.request(home.url("/api/managers")))
         XCTAssertThrowsError(try APIClient.validate(removed.1, data: removed.0)) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
         XCTAssertEqual(heard.withLock { $0 }, [home.baseURL])
-        // Nothing more leaves for that home: a later request would carry a new id and add the phone again.
-        // It tells the app again, in case no screen heard the first refusal.
+        // After removal nothing more leaves for that home: a later request would carry a new id
+        // and add the phone again. It tells the app again, in case no screen heard the first
+        // refusal.
         XCTAssertThrowsError(try home.request(home.url("/api/devices"))) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
         XCTAssertEqual(heard.withLock { $0 }.count, 2)
         // The erase forgets the ID, and still nothing leaves, also when a caller made a new ID meanwhile.
@@ -328,7 +340,6 @@ import XCTest
         _ = try NativeClientIdentity.deviceID()
         XCTAssertThrowsError(try home.request(home.url("/api/devices")))
 
-        // The app erases only for its saved home, not for a home it left.
         XCTAssertTrue(DeviceRemoval.concernsSavedHome(home.baseURL, saved: home.baseURL))
         XCTAssertFalse(DeviceRemoval.concernsSavedHome(home.baseURL, saved: URL(string: "https://other.invalid")!))
         XCTAssertFalse(DeviceRemoval.concernsSavedHome(home.baseURL, saved: nil))
@@ -343,8 +354,8 @@ import XCTest
         XCTAssertFalse(DeviceRemoval.answered(by: saved, response: nil))
     }
 
-    /// One phone keeps one id. Only the app creates it, from the id it kept before or anew;
-    /// a keychain that cannot be read fails the request and never makes a new id.
+    /// One phone keeps one id. Only the app creates it, and a keychain that cannot be read fails
+    /// the request and never makes a new id.
     func testDeviceIDMovesToTheKeychainOnceAndAFailedReadMakesNoNewID() throws {
         struct Locked: Error {}
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "device-id-\(UUID().uuidString)"))
@@ -357,7 +368,6 @@ import XCTest
         XCTAssertNil(defaults.string(forKey: key))
         XCTAssertEqual(try NativeClientIdentity.resolve(keychain: keychain, defaults: defaults, inExtension: false), "app-earlier-id")
 
-        // The share extension takes the app's id and drops its own earlier one.
         let extensionDefaults = try XCTUnwrap(UserDefaults(suiteName: "device-id-extension-\(UUID().uuidString)"))
         extensionDefaults.set("extension-earlier-id", forKey: key)
         XCTAssertEqual(try NativeClientIdentity.resolve(keychain: keychain, defaults: extensionDefaults, inExtension: true), "app-earlier-id")
@@ -409,11 +419,10 @@ import XCTest
         XCTAssertTrue(again, "A second full run is safe")
         XCTAssertEqual(order.withLock { $0 }.count, 9)
 
-        // The store's own erase leaves no saved record, unsent message or file, and stays usable.
         let store = LocalStore(url: directory.appendingPathComponent("test.store"))
         store.saveDraft("Fictional unsent words", server: "a", id: "text")
         try store.outgoing.enqueue(pending("unsent"), server: "a")
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([1]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([1]))
         let video = directory.appendingPathComponent("videos/clip.mov")
         try FileManager.default.createDirectory(at: video.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data([1]).write(to: video)
@@ -511,7 +520,6 @@ import XCTest
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        // The marker's folder is a file, so the marker cannot be saved. Every step still runs.
         let blocked = directory.appendingPathComponent("blocked")
         try Data().write(to: blocked)
         let ran = OSAllocatedUnfairLock(initialState: 0)
@@ -522,12 +530,10 @@ import XCTest
         XCTAssertFalse(erased, "An unsaved marker is a failed erase")
         XCTAssertEqual(ran.withLock { $0 }, 1)
 
-        // The keychain keeps the id: forgetting it fails.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "device-forget-\(UUID().uuidString)"))
         let stuck = NativeClientIdentity.Keychain(read: { Data("kept".utf8) }, store: { _ in }, remove: { throw Refused() })
         XCTAssertThrowsError(try NativeClientIdentity.forget(keychain: stuck, defaults: defaults))
 
-        // A recording that cannot be deleted fails the store's erase.
         let store = LocalStore(url: directory.appendingPathComponent("test.store"))
         let recordings = directory.appendingPathComponent("recordings")
         try FileManager.default.createDirectory(at: recordings, withIntermediateDirectories: true)
@@ -559,15 +565,15 @@ import XCTest
         XCTAssertEqual(store.draft(server: "b", id: "text"), "A new start")
         XCTAssertNoThrow(try store.outgoing.enqueue(pending("new"), server: "b"))
     }
-    func testCachedReadsAndPlainDraftsDoNotInvalidateOutgoingWorkButEnqueueAndRemovalDo() throws {
+    func testCachedReadsAndPlainDraftsDoNotInvalidateOutgoingWorkButEnqueueAndRemovalDo() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = LocalStore(url: directory.appendingPathComponent("test.store"))
         let outbox = Outbox(store: store)
         let changes = OSAllocatedUnfairLock(initialState: 0)
         withObservationTracking { _ = outbox.entries("a") } onChange: { changes.withLock { $0 += 1 } }
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([1]))
-        try store.put(server: "a", kind: "cache", id: "read", data: Data([2]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([1]))
+        try await store.cacheResponse(server: "a", id: "read", data: Data([2]))
         try store.remove(server: "a", kind: "cache", id: "read")
         XCTAssertEqual(changes.withLock { $0 }, 0)
         try store.outgoing.enqueue(pending("stable", conversation: "c"), server: "a")
@@ -650,13 +656,11 @@ import XCTest
         XCTAssertEqual(reopened.draft(server: "a", id: "draft"), "")
         XCTAssertEqual(try reopened.record(server: "a", kind: "attachments", id: "draft")?.payload, Data("[]".utf8))
         XCTAssertEqual(try reopened.outgoing.work(server: "a", id: "stable")?.message?.sentAtUnixMilliseconds, 123)
-        // A captured composer version never clears newer words or attachments.
         store.saveDraft("Captured", server: "a", id: "draft")
         let older = try outgoing.captureDraft(server: "a", id: "draft")
         store.saveDraft("Newer words", server: "a", id: "draft")
         try outgoing.enqueue(pending("next", conversation: "c"), server: "a", capturedDraft: older)
         XCTAssertEqual(store.draft(server: "a", id: "draft"), "Newer words")
-        // A duplicate identity changes nothing.
         XCTAssertThrowsError(try outgoing.enqueue(work, server: "a", capturedDraft: try outgoing.captureDraft(server: "a", id: "draft")))
         XCTAssertEqual(LocalStore(url: url).draft(server: "a", id: "draft"), "Newer words")
     }
@@ -688,8 +692,6 @@ import XCTest
         for row in rows { XCTAssertEqual(try reopened.work(server: "a", id: row.id)?.id, row.id) }
     }
 
-    /// A Review message to Chief has no conversation ID; the Chief screen's has one. They
-    /// still go out in the order they were saved.
     func testOwnersMessagesShareOneLaneWhateverTheirDestination() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -725,7 +727,7 @@ import XCTest
         let server = LocalStore.server(api.baseURL)
         defer { try? LocalStore.shared.remove(server: server, kind: "outbox", ids: Outbox.shared.entries(server).map(\.id)) }
         func message(_ id: String, _ state: PendingWork.State, note: String? = nil) -> PendingWork {
-            PendingWork(id: id, created: .now, kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · backend could not start" : ""), owner: .chief,
+            PendingWork(id: id, created: .now, kind: .message, state: state, note: note ?? (state == .failed ? "Not delivered · the backend did not start" : ""), owner: .chief,
                 message: ConversationSend(conversationId: "c", content: [.init(text: id)], senderMessageId: id, sentAtUnixMilliseconds: 1))
         }
         try Outbox.shared.save(message("waiting", .waiting), server: server)
@@ -737,7 +739,7 @@ import XCTest
         XCTAssertEqual(model.rows.map(\.id), ["waiting", "refused", "unconfirmed"])
         XCTAssertNil(model.rows[0].note, "A waiting message looks sent")
         XCTAssertNil(model.rows[0].retryID)
-        XCTAssertEqual(model.rows[1].note, "Not delivered · backend could not start")
+        XCTAssertEqual(model.rows[1].note, "Not delivered · the backend did not start")
         XCTAssertEqual(model.rows[1].retryID, "refused")
         XCTAssertEqual(model.rows[2].note, "Delivery unconfirmed", "An unconfirmed message does not look delivered")
         XCTAssertNil(model.rows[2].retryID, "An unconfirmed message is never resent")
@@ -749,7 +751,6 @@ import XCTest
     }
 }
 
-/// Each kind lands once across a lost connection, a lost response and a relaunch.
 @MainActor final class OutboxRecoveryTests: XCTestCase {
     private var directory: URL!
     private var store: LocalStore!
@@ -770,6 +771,20 @@ import XCTest
         OfflineProtocol.state.reset(ticket: try Data(contentsOf: url))
     }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
+    func testUnknownTicketShowsActionsUntilTheStageArrives() throws {
+        let ticket = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket)
+        let unknown = TicketActionState(ticket: nil, manifest: nil, liveTerminal: nil)
+        XCTAssertTrue(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: nil).disabled(.change))
+        XCTAssertTrue(unknown.showsChanges)
+        XCTAssertTrue(unknown.disabled(.change))
+        XCTAssertTrue(unknown.disabled(.maintenance))
+        XCTAssertFalse(unknown.disabled(.copyLink))
+        XCTAssertFalse(TicketActionState(ticket: nil, manifest: nil, liveTerminal: true).showsChanges)
+        XCTAssertEqual(unknown.reason(.offline, server: "Home"), "You’re offline.")
+        XCTAssertFalse(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: false).disabled(.change))
+        XCTAssertFalse(TicketActionState(ticket: ticket, manifest: nil, liveTerminal: true).showsChanges)
+    }
+
     // Risk: a custom workflow can go directly from final approval to Done.
     func testFinalApprovalWithoutConsequencesShowsDone() throws {
         let manifest = TicketWorkerType(workerType: nil, label: "Custom", stages: [
@@ -788,11 +803,10 @@ import XCTest
         let completed = try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: payload))
         let presentation = TicketPresentation(ticket: completed, manifest: manifest)
         XCTAssertNil(presentation.currentField)
-        XCTAssertTrue(presentation.terminal)
+        XCTAssertFalse(TicketActionState(ticket: completed, manifest: manifest, liveTerminal: false).showsChanges)
         XCTAssertTrue(presentation.isComplete("wireframe"))
     }
 
-    /// A relaunch: a new store and outbox over the same file, with no foreground memory.
     private func relaunch() -> Outbox { store = LocalStore(url: storeURL); return Outbox(store: store) }
     private func message(_ id: String, conversation: String? = "conversation", at: TimeInterval = 1) -> PendingWork {
         PendingWork(id: id, created: Date(timeIntervalSinceNow: at - 60), kind: .message, owner: .ticket("ticket"),
@@ -830,6 +844,234 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"], "The server keeps one of each")
         XCTAssertEqual(outbox.entries(server).map(\.state), [.sent, .sent])
     }
+    func testProxyRestartBeforeSendUsesNoAttemptAndDeliversOnce() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        let address = URL(string: "https://offline-test-renamed.invalid")!
+        let proof = HomeLocation(address: address, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: address, location: proof))
+        HomesStub.answer { _ in .location(502, "Bad Gateway", nil) }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        _ = await app.checkSavedHome()
+        XCTAssertEqual(app.baseURL, address)
+        let key = LocalStore.server(address)
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        try store.outgoing.enqueue(message("restart"), server: key)
+        await outbox.drain(api: app.client)
+        XCTAssertEqual(outbox.work(key, id: "restart")?.state, .waiting)
+        XCTAssertEqual(try store.outgoing.summary(server: key, id: "restart")?.unsettledAttempts, 0)
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.url?.path == "/api/server-link" })
+        clock += 60
+        let recovered = APIClient(baseURL: address, session: api.session)
+        await outbox.drain(api: recovered)
+        await outbox.drain(api: recovered)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["restart"])
+        XCTAssertEqual(outbox.work(key, id: "restart")?.state, .sent)
+    }
+
+    func testConnectLinkBeforeMoveQuestionKeepsTheUpgradeDraftAndWaitingMessage() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        HomesStub.reset()
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        UserDefaults.standard.set(server, forKey: "panels.baseURL")
+        store.saveDraft("still editing", server: server, id: "chief")
+        try store.outgoing.enqueue(message("link"), server: server)
+        let next = URL(string: "https://offline-test-renamed.invalid")!
+        let active = #"{"server_id":"fern","move_number":2,"state":"active"}"#
+        HomesStub.answer { request in
+            if request.url?.host == "offline-test.invalid" {
+                return .location(503, #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"#, nil)
+            }
+            if request.url?.path == "/api/server-link" { return .json(active) }
+            return .location(200, "{}", Data(active.utf8).base64EncodedString())
+        }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        let result = await app.changeHome(to: next)
+        XCTAssertEqual(result, .changed)
+        XCTAssertEqual(app.baseURL, next)
+        let oldChecks = HomesStub.requests.filter { $0.url?.host == "offline-test.invalid" }
+        XCTAssertEqual(oldChecks.map { $0.url?.path }, ["/api/server-link"])
+        let key = LocalStore.server(app.baseURL)
+        XCTAssertEqual(store.draft(server: key, id: "chief"), "still editing")
+        XCTAssertEqual(try store.outgoing.work(server: key, id: "link")?.state, .waiting)
+    }
+
+    func testConnectAfterUpgradeCarriesTheOldDraftAndWaitingSendOnlyAfterProof() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        UserDefaults.standard.set(server, forKey: "panels.baseURL")
+        store.saveDraft("still here", server: server, id: "chief")
+        try store.outgoing.enqueue(message("legacy"), server: server)
+        HomesStub.answer { _ in .location(503, #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"#, nil) }
+        let app = try XCTUnwrap(AppStore.openSavedHome(session: HomesStub.session()))
+        let pending = await app.checkSavedHome()
+        let question = try XCTUnwrap(pending)
+        XCTAssertEqual(app.baseURL, api.baseURL)
+        HomesStub.answer { _ in .json(#"{"server_id":"other","move_number":2,"state":"active"}"#) }
+        let rejected = await app.changeHome(to: question.destination, move: question)
+        XCTAssertEqual(rejected, .kept(.unreachable))
+        XCTAssertNil(SettingsServerAddress.selection()?.location)
+        HomesStub.answer { _ in .json(#"{"server_id":"fern","move_number":2,"state":"active"}"#) }
+        let accepted = await app.changeHome(to: question.destination, move: question)
+        XCTAssertEqual(accepted, .changed)
+        let key = LocalStore.server(question.destination)
+        XCTAssertEqual(store.draft(server: key, id: "chief"), "still here")
+        XCTAssertEqual(try store.outgoing.work(server: key, id: "legacy")?.state, .waiting)
+        let another = HomeLocation(address: URL(string: "https://another.invalid")!, id: "other", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: another.address, location: another))
+        XCTAssertEqual(LocalStore.server(question.destination), server, "Background photo preparation keeps its original key")
+    }
+
+    func testMoveAfterALostWriteReplyKeepsTheActionUnconfirmed() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
+        let app = AppStore(baseURL: proof.address, session: api.session)
+        OfflineProtocol.state.moveOnDrop = true
+        OfflineProtocol.state.loseResponse = true
+        let body = try XCTUnwrap(message("accepted").message)
+        do {
+            _ = try await app.client.sendConversation(.ticket("ticket"), message: body)
+            XCTFail("The reply was lost")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+            XCTAssertTrue(ServerActionFailure.mayBeDone(error))
+        }
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["accepted"])
+        XCTAssertEqual(app.baseURL.host, "offline-test-renamed.invalid")
+    }
+
+    func testMoveAfterAcceptanceRetriesTheSameMessageOnlyAtTheNewHome() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
+        let app = AppStore(baseURL: proof.address, session: api.session)
+        let old = app.client
+        OfflineProtocol.state.moveOnDrop = true
+        OfflineProtocol.state.loseResponse = true
+        try store.outgoing.enqueue(message("crossing"), server: server)
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        await outbox.drain(api: old)
+        XCTAssertEqual(app.baseURL.host, "offline-test-renamed.invalid")
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["crossing"])
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: "crossing")?.unsettledAttempts, 0)
+        clock += 60
+        await outbox.drain(api: old)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["crossing"])
+        await outbox.drain(api: app.client)
+        let bodies = OfflineProtocol.state.messageBodies
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertEqual(try json(XCTUnwrap(bodies.first?.1)), try json(XCTUnwrap(bodies.last?.1)))
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["crossing"])
+        XCTAssertEqual(outbox.work(server, id: "crossing")?.state, .sent)
+    }
+
+    func testMoveDuringUploadKeepsReservationAndUsesNoAttempt() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let proof = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        try SettingsServerAddress.select(SavedHome(address: proof.address, location: proof))
+        let app = AppStore(baseURL: proof.address, session: api.session)
+        let clip = SavedFile(id: "clip", fileName: "clip.mov", filePath: UUID().uuidString + ".mov", byteCount: 19)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data("video fixture bytes".utf8).write(to: clip.fileURL(in: LocalStore.directory))
+        defer { try? FileManager.default.removeItem(at: clip.fileURL(in: LocalStore.directory)) }
+        let work = PendingWork(id: "moving", created: .now, kind: .message, owner: .ticket("ticket"),
+            message: ConversationSend(conversationId: "conversation", content: [.init(piece: "local_video", savedFile: clip)],
+                senderMessageId: "moving", sentAtUnixMilliseconds: 1))
+        try store.outgoing.enqueue(work, server: server)
+        OfflineProtocol.state.moveOnDrop = true
+        OfflineProtocol.state.interruptUpload = true
+        let outbox = Outbox(store: store)
+        await outbox.drain(api: app.client)
+        XCTAssertEqual(app.baseURL.host, "offline-test-renamed.invalid")
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: work.id)?.unsettledAttempts, 0)
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+        await relaunch().drain(api: app.client)
+        XCTAssertEqual(OfflineProtocol.state.uploadTransfers, ["upload-1", "upload-1"])
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["moving"])
+    }
+
+    func testScanAfterRenameSendsTheWaitingMessageOnce() async throws {
+        let old = api.baseURL
+        let renamed = URL(string: "https://offline-test-renamed.invalid")!
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer {
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            HomesStub.reset()
+        }
+        let proof = HomeLocation(address: old, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: old, location: proof))
+        try store.outgoing.enqueue(message("rename"), server: server)
+        let header = Data(#"{"server_id":"fern","move_number":2,"state":"active"}"#.utf8).base64EncodedString()
+        HomesStub.answer { _ in .location(200, "{}", header) }
+        let app = AppStore(baseURL: old, session: HomesStub.session())
+        let model = ConversationModel(outbox: Outbox(store: store))
+        model.restore(owner: .ticket("ticket"), api: app.client)
+        model.draft = "keep typing"
+        let revision = model.composerRevision
+        let change = await app.changeHome(to: renamed)
+        model.restore(owner: .ticket("ticket"), api: app.client)
+        XCTAssertEqual(model.draft, "keep typing")
+        XCTAssertEqual(model.composerRevision, revision, "The open editor must not reload its draft")
+        XCTAssertEqual(change, .changed)
+        XCTAssertEqual(SettingsServerAddress.selection()?.location?.address, renamed)
+        let outbox = relaunch()
+        let client = APIClient(baseURL: renamed, session: api.session)
+        await outbox.drain(api: client)
+        await outbox.drain(api: client)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["rename"])
+        XCTAssertEqual(OfflineProtocol.state.writes, ["rename"])
+    }
+
+    func testOfflineUpgradeKeepsDraftFileMessageAndSkipThroughRenameAndAddressReuse() async throws {
+        let suite = "homes-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let old = api.baseURL
+        let renamed = URL(string: "https://new-name.invalid")!
+        defaults.set(old.absoluteString, forKey: "panels.baseURL")
+        store.saveDraft("draft", server: server, id: "chief")
+        let file = Data("fictional document".utf8)
+        try store.put(server: server, kind: "attachments", id: "chief", data: file)
+        try store.put(server: server, kind: ReviewSkipStore.scopeKind, id: "scope", data: Data("skip".utf8))
+        try store.outgoing.enqueue(message("unsent"), server: server)
+        let outbox = relaunch()
+        func checkWork(_ url: URL) throws {
+            let key = LocalStore.server(url, in: defaults)
+            XCTAssertEqual(store.draft(server: key, id: "chief"), "draft")
+            XCTAssertEqual(try store.record(server: key, kind: "attachments", id: "chief")?.payload, file)
+            XCTAssertNotNil(try store.record(server: key, kind: ReviewSkipStore.scopeKind, id: "scope"))
+            XCTAssertEqual(outbox.entries(key).map(\.id), ["unsent"])
+        }
+        try checkWork(XCTUnwrap(SettingsServerAddress.saved(in: defaults)))
+        for address in [old, renamed] {
+            let proof = HomeLocation(address: address, id: "original", number: 0)
+            try SettingsServerAddress.select(SavedHome(address: address, location: proof), in: defaults)
+            try checkWork(address)
+        }
+        let other = HomeLocation(address: old, id: "other", number: 0)
+        try SettingsServerAddress.select(SavedHome(address: old, location: other), in: defaults)
+        let isolated = LocalStore.server(old, in: defaults)
+        XCTAssertNil(store.draft(server: isolated, id: "chief"))
+        XCTAssertTrue(outbox.entries(isolated).isEmpty)
+        XCTAssertNotNil(try store.outgoing.work(server: server, id: "unsent"))
+    }
+
     /// Risk: the User types the saved server in another spelling, and the unsent message stays
     /// behind with the old one or goes out a second time.
     func testATypedSpellingOfTheSavedServerKeepsTheUnsentMessageAndSendsItOnce() async throws {
@@ -851,18 +1093,26 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.writes, ["unsent"])
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["unsent"])
     }
-    /// File-backed uploads are not covered by the embedded-photo cases: a lost PUT
-    /// needs a new reservation, while a lost send reply must retain its ready token.
+    /// A lost PUT needs a new reservation, while a lost send reply must retain its ready token.
     func testVideoRestartsInterruptedUploadAndResendsFrozenReferenceOnceAfterRelaunch() async throws {
-        let relativePath = UUID().uuidString + "-clip.mov"
+        for (piece, name) in [("attachment_upload", "clip.mov"), ("image", "photo.jpg"), ("file", "note.pdf")] {
+            OfflineProtocol.state.reset(ticket: OfflineProtocol.state.ticket)
+            store = LocalStore(url: directory.appendingPathComponent(name + ".store"))
+            try await restartInterruptedUpload(piece, name)
+        }
+    }
+    private func restartInterruptedUpload(_ piece: String, _ name: String) async throws {
+        let relativePath = UUID().uuidString + "-" + name
         try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
         let file = LocalStore.directory.appendingPathComponent(relativePath)
         defer { try? FileManager.default.removeItem(at: file) }
         try Data("video fixture bytes".utf8).write(to: file)
-        let video = SavedVideo(id: "clip", fileName: "clip.mov", filePath: relativePath, byteCount: 19)
+        let saved = SavedFile(id: "clip", fileName: name, filePath: relativePath, byteCount: 19)
+        let size: Int? = piece == "image" ? 40 : nil
         let original = PendingWork(id: "with-video", created: .now, kind: .message, owner: .ticket("ticket"),
-            message: ConversationSend(conversationId: "conversation", content: [.init(piece: "local_video", localVideo: video)],
+            message: ConversationSend(conversationId: "conversation", content: [.init(piece: piece, savedFile: saved, width: size, height: size)],
                 senderMessageId: "with-video", sentAtUnixMilliseconds: 1))
+        func relaunch() -> Outbox { store = LocalStore(url: directory.appendingPathComponent(name + ".store")); return Outbox(store: store) }
         try store.outgoing.enqueue(original, server: server)
         var outbox = Outbox(store: store)
         OfflineProtocol.state.offline = true
@@ -885,10 +1135,9 @@ import XCTest
         XCTAssertEqual(outbox.work(server, id: original.id)?.state, .waiting)
         let firstBody = try XCTUnwrap(OfflineProtocol.state.messageBodies.first?.1)
         let content = try XCTUnwrap(try json(firstBody)["content"] as? [[String: Any]])
-        XCTAssertEqual(content.first?["piece"] as? String, "attachment_upload")
-        XCTAssertEqual(content.first?["upload_id"] as? String, "upload-2")
-        XCTAssertNil(content.first?["local_video"])
-        XCTAssertNil(content.first?["data"])
+        var expected: [String: Any] = ["piece": "attachment_upload", "upload_id": "upload-2"]
+        if piece == "image" { expected["width"] = 40; expected["height"] = 40 }
+        XCTAssertEqual(content as NSArray, [expected] as NSArray, name)
 
         outbox = relaunch()
         await outbox.drain(api: api)
@@ -903,16 +1152,15 @@ import XCTest
         let relativePath = UUID().uuidString + "-" + name
         let file = LocalStore.directory.appendingPathComponent(relativePath)
         if writeBytes { try Data("video fixture bytes".utf8).write(to: file) }
-        let video = SavedVideo(id: id + "-clip", fileName: name, filePath: relativePath, byteCount: 19)
+        let video = SavedFile(id: id + "-clip", fileName: name, filePath: relativePath, byteCount: 19)
         let work = PendingWork(id: id, created: Date(timeIntervalSinceNow: -60), kind: .message, owner: .ticket("ticket"),
-            message: ConversationSend(conversationId: "conversation", content: [.init(text: "Watch this"), .init(piece: "local_video", localVideo: video)],
+            message: ConversationSend(conversationId: "conversation", content: [.init(text: "Watch this"), .init(piece: "local_video", savedFile: video)],
                 senderMessageId: id, sentAtUnixMilliseconds: 1))
         return (work, file)
     }
 
-    /// An upload that keeps dropping while the phone is online must not hold its
-    /// conversation's line for good: it fails after the bound and the text behind it goes.
-    /// No network and a dropped plain-text send do not count.
+    /// An upload that keeps dropping while the phone is online must not hold its conversation's
+    /// line for good.
     func testUploadThatKeepsDroppingFailsAfterTheBoundAndTheTextBehindItGoes() async throws {
         let (video, file) = try savedVideoMessage("dropping-video", file: "dropping.mov")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -924,7 +1172,7 @@ import XCTest
         for _ in 1..<Outbox.unsettledAttemptBound {
             await outbox.drain(api: api); clock += 60
             OfflineProtocol.state.offline = true
-            await outbox.drain(api: api); clock += 60 // No network does not count.
+            await outbox.drain(api: api); clock += 60
             OfflineProtocol.state.offline = false
         }
         XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting], "The text waits while the upload still has tries")
@@ -947,8 +1195,6 @@ import XCTest
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["behind", video.id])
     }
 
-    /// A message whose saved video file is gone can never upload: it fails at the first
-    /// attempt, without reserving an upload, and the text behind it goes.
     func testMissingVideoBytesFailAtOnceAndTheTextBehindItGoes() async throws {
         let (video, _) = try savedVideoMessage("gone-video", file: "gone.mov", writeBytes: false)
         let outbox = Outbox(store: store)
@@ -957,22 +1203,162 @@ import XCTest
         await outbox.drain(api: api)
         let failed = try XCTUnwrap(outbox.work(server, id: video.id))
         XCTAssertEqual(failed.state, .failed)
-        XCTAssertEqual(failed.note, Outbox.missingVideoNote)
+        XCTAssertEqual(failed.note, Outbox.missingFileNote)
         XCTAssertEqual(OfflineProtocol.state.uploadReservations, 0)
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent)
     }
 
-    /// A request lost before admission must not strand its local file behind an
-    /// expired ready token. Accepted tokens remain pinned and are never replaced.
+    /// Risk: a message goes out without the file that failed, or Try Again uploads each file again.
+    func testAFileThatFailsHoldsItsMessageAndTheOtherFileUploadsOnce() async throws {
+        var files: [URL] = []
+        defer { for file in files { try? FileManager.default.removeItem(at: file) } }
+        var pieces: [ConversationSend.Piece] = []
+        for name in ["good.txt", "bad.txt"] {
+            let piece = try FileAttachments.piece(Data(name.utf8), type: .plainText, fileName: name, in: LocalStore.directory)
+            files.append(try XCTUnwrap(piece.savedFile).fileURL); pieces.append(piece)
+        }
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        var work = message("two-files")
+        work.message?.content = pieces
+        try store.outgoing.enqueue(work, server: server)
+        OfflineProtocol.state.droppedFile = "bad.txt"
+        for _ in 0..<Outbox.unsettledAttemptBound { await outbox.drain(api: api); clock += 60 }
+        XCTAssertEqual(outbox.work(server, id: work.id)?.note, Outbox.droppedUploadNote)
+        XCTAssertTrue(OfflineProtocol.state.messageBodies.isEmpty)
+        OfflineProtocol.state.droppedFile = nil
+        let retried = await outbox.retry(work.id, api: api)
+        XCTAssertEqual(retried, work.id)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: work.id)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.reservedFiles.filter { $0 == "good.txt 8" }.count, 1)
+        let content = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))["content"] as? [[String: Any]]
+        XCTAssertEqual(content?.map { $0["upload_id"] as? String }, ["upload-1", "upload-\(OfflineProtocol.state.uploadReservations)"])
+    }
+
+    /// Risk: a home without space, or an old home, holds the line for five tries, or gives no reason.
+    func testAFileThatTheHomeCannotTakeFailsAtOnceWithTheReason() async throws {
+        let (first, file) = try savedVideoMessage("full", file: "large.pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let outbox = Outbox(store: store)
+        try store.outgoing.enqueue(first, server: server)
+        try store.outgoing.enqueue(message("behind", at: 2), server: server)
+        OfflineProtocol.state.refusedFile = ("large.pdf", 507, "The disk is full. Free some disk space, then try again.")
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "full")?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: "full")?.note, "Not sent · The disk is full. Free some disk space, then try again.")
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "behind")?.state, .sent)
+
+        OfflineProtocol.state.homeLevel = 1
+        let old = APIClient(baseURL: api.baseURL, session: api.session)
+        let (second, other) = try savedVideoMessage("old-home", file: "small.pdf")
+        defer { try? FileManager.default.removeItem(at: other) }
+        try store.outgoing.enqueue(second, server: server)
+        await outbox.drain(api: old)
+        XCTAssertEqual(outbox.work(server, id: "old-home")?.note, "Not sent · " + HomeNeed.message)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 0)
+        let model = ConversationModel(outbox: outbox)
+        model.restore(owner: .ticket("ticket"), api: old)
+        let attached = await model.attach(Data("Map".utf8), type: .plainText, fileName: "map.txt")
+        XCTAssertFalse(attached)
+        XCTAssertEqual(model.composerError, HomeNeed.message)
+
+        OfflineProtocol.state.homeLevel = 2
+        let nextID = await outbox.retry("old-home", api: old)
+        await outbox.drain(api: old)
+        XCTAssertEqual(outbox.work(server, id: try XCTUnwrap(nextID))?.state, .sent)
+    }
+
+    // MARK: Saves of older builds
+
+    private var oldNote: ConversationSend.Piece { .init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "note.txt") }
+
+    /// Risk: a message that an older build saved with its files inside stays behind after the
+    /// update. Or a message that the home can hold already goes out with other content, and
+    /// the home refuses it.
+    func testFilesInsideAnOldSaveMoveToDiskUnlessTheHomeCanHoldThem() async throws {
+        var untried = message("untried"), tried = message("tried", at: 2)
+        untried.message?.content += [tinyPhoto, oldNote, oldNote]
+        tried.message?.content += [oldNote]
+        var answer = question
+        answer.questions[0].attachments = [oldNote]
+        for work in [untried, tried] { try store.outgoing.enqueue(work, server: server) }
+        try store.outgoing.enqueue(PendingWork(id: "answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: answer), server: server)
+        try store.outgoing.beginAttempt(server: server, id: "tried")
+        try store.put(server: server, kind: "attachments", id: "note", data: JSONEncoder().encode([tinyPhoto, oldNote]))
+        let questions = ["1", "2"].map { LocalStore.questionDraftPrefix + $0 }
+        for id in questions { try store.put(server: server, kind: "attachments", id: id, data: JSONEncoder().encode([oldNote])) }
+        let before = try XCTUnwrap(store.record(server: server, kind: "outbox", id: "tried")?.payload)
+        let draftDate = try store.record(server: server, kind: "attachments", id: "note")?.updated
+
+        let outbox = relaunch()
+        XCTAssertEqual(try store.record(server: server, kind: "outbox", id: "tried")?.payload, before)
+        XCTAssertEqual(try store.record(server: server, kind: "attachments", id: "note")?.updated, draftDate)
+        let draft = try JSONDecoder().decode([ConversationSend.Piece].self,
+            from: XCTUnwrap(store.record(server: server, kind: "attachments", id: "note")?.payload))
+        let sent = try XCTUnwrap(outbox.work(server, id: "untried")?.message?.content)
+        let answered = try XCTUnwrap(outbox.work(server, id: "answer")?.askAnswer?.questions[0].attachments)
+        let asked = try questions.flatMap {
+            try JSONDecoder().decode([ConversationSend.Piece].self, from: XCTUnwrap(store.record(server: server, kind: "attachments", id: $0)?.payload))
+        }
+        XCTAssertEqual(asked.map(\.savedBytes), [Data("abc".utf8), Data("abc".utf8)])
+        XCTAssertEqual(Set(asked.compactMap { $0.savedFile?.id }).count, 2, "One answer sends the files of both questions")
+        defer { for file in (draft + sent + answered + asked).compactMap(\.savedFile) { try? FileManager.default.removeItem(at: file.fileURL) } }
+        XCTAssertEqual(sent.map(\.fileName), [nil, "photo.png", "note.txt", "note.txt"])
+        XCTAssertTrue((draft + sent + answered).allSatisfy { $0.data == nil })
+        XCTAssertEqual(sent.map(\.savedBytes), [nil, Data(base64Encoded: tinyPhoto.data!), Data("abc".utf8), Data("abc".utf8)])
+        XCTAssertEqual(Set(sent.compactMap { $0.savedFile?.id }).count, 3, "Two equal files stay two uploads")
+        XCTAssertEqual(draft.map(\.savedBytes), [Data(base64Encoded: tinyPhoto.data!), Data("abc".utf8)])
+        XCTAssertEqual(answered.map(\.savedBytes), [Data("abc".utf8)])
+
+        await outbox.drain(api: api)
+        XCTAssertEqual(["untried", "tried", "answer"].map { outbox.work(server, id: $0)?.state }, [.sent, .sent, .sent])
+        let bodies = try OfflineProtocol.state.messageBodies.map { try json($0.1)["content"] as? [[String: Any]] }
+        XCTAssertEqual(bodies.first??.dropFirst().map { $0["piece"] as? String }, ["attachment_upload", "attachment_upload", "attachment_upload"])
+        XCTAssertEqual(bodies.last??.last as NSDictionary?, ["piece": "file", "data": "YWJj", "media_type": "text/plain", "file_name": "note.txt"])
+    }
+
+    /// Risk: the app stops while it moves an old file, or the disk is full, and the file is lost.
+    func testAStopWhileOldFilesMoveLeavesTheOldSave() throws {
+        try store.put(server: server, kind: "attachments", id: "note", data: JSONEncoder().encode([oldNote]))
+        var work = message("untried")
+        work.message?.content += [oldNote]
+        try store.outgoing.enqueue(work, server: server)
+        let payloads = { (store: LocalStore) in
+            [try store.record(server: self.server, kind: "attachments", id: "note")?.payload,
+             try store.record(server: self.server, kind: "outbox", id: "untried")?.payload]
+        }
+        let before = try payloads(store)
+
+        store = LocalStore(url: storeURL, beforeSave: { throw CocoaError(.fileWriteUnknown) })
+        XCTAssertEqual(try payloads(store), before)
+
+        let root = directory.appendingPathComponent("full")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data().write(to: FileAttachments.folder(in: root))
+        let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
+                                           configurations: [ModelConfiguration(url: storeURL)])
+        OutgoingStore.moveInlineFiles(in: container, root: root)
+        XCTAssertEqual(try payloads(LocalStore(url: storeURL, beforeSave: { throw CocoaError(.fileWriteUnknown) })), before)
+
+        store = LocalStore(url: storeURL)
+        let moved = try XCTUnwrap(store.outgoing.work(server: server, id: "untried")?.message?.content.last)
+        defer { try? FileManager.default.removeItem(at: moved.savedFile!.fileURL) }
+        XCTAssertEqual(moved.savedBytes, Data("abc".utf8))
+    }
+
+    /// A request lost before admission must not strand its local file behind an expired ready
+    /// token. Accepted tokens remain pinned and are never replaced.
     func testExpiredUnadmittedVideoReferencesRefreshWithoutChangingMessageOrDecisionIdentity() async throws {
         let relativePath = UUID().uuidString + "-expiry.mov"
         try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
         let file = LocalStore.directory.appendingPathComponent(relativePath)
         defer { try? FileManager.default.removeItem(at: file) }
         try Data("expiry video".utf8).write(to: file)
-        let video = SavedVideo(id: "expiry-clip", fileName: "expiry.mov", filePath: relativePath, byteCount: 12)
-        let piece = ConversationSend.Piece(piece: "local_video", localVideo: video)
+        let video = SavedFile(id: "expiry-clip", fileName: "expiry.mov", filePath: relativePath, byteCount: 12)
+        let piece = ConversationSend.Piece(piece: "local_video", savedFile: video)
         let message = PendingWork(id: "expiry-message", created: .now, kind: .message, owner: .ticket("ticket"),
             message: ConversationSend(conversationId: "conversation", content: [piece],
                 senderMessageId: "expiry-message", sentAtUnixMilliseconds: 1))
@@ -981,6 +1367,7 @@ import XCTest
         OfflineProtocol.state.loseMessageBeforeCommit = true
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: message.id)?.state, .waiting)
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
         OfflineProtocol.state.expireReadyUploads()
         outbox = relaunch()
         await outbox.drain(api: api)
@@ -1016,7 +1403,6 @@ import XCTest
         await outbox.drain(api: api)
         outbox = relaunch()
         await outbox.drain(api: api)
-        // The follow-up loses its response too: its resend names the conversation again.
         outbox = relaunch()
         await outbox.drain(api: api)
         let sent = OfflineProtocol.state.messageBodies
@@ -1040,7 +1426,7 @@ import XCTest
         OfflineProtocol.state.refuseMessageIDs = ["refused"]
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "refused")?.state, .failed)
-        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · backend could not start")
+        XCTAssertEqual(outbox.work(server, id: "refused")?.note, "Not delivered · the backend did not start")
         XCTAssertEqual(store.draft(server: server, id: draftID), "  refused  ")
         store.saveDraft("edited after refusal", server: server, id: draftID)
         XCTAssertEqual(store.draft(server: server, id: draftID), "edited after refusal")
@@ -1068,7 +1454,6 @@ import XCTest
     }
     // MARK: The message box
 
-    /// A chat's message box over this test's saved outbox, as every screen has it.
     private func chat(_ conversation: String? = "conversation",
                       imageWorkStarted: @escaping @Sendable () -> Void = {}) -> (model: ConversationModel, outbox: Outbox) {
         let outbox = Outbox(store: store)
@@ -1080,16 +1465,14 @@ import XCTest
     private func configuration(_ json: String) throws -> ConversationConfiguration {
         try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(json.utf8))
     }
-    /// Waits until the outbox has nothing left to send.
-    private func settle(_ model: ConversationModel) async throws {
+    private func settle(_ model: ConversationModel? = nil) async throws {
         for _ in 0..<500 {
             if try store.outgoing.runnable(server: server).isEmpty { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertTrue(try store.outgoing.runnable(server: server).isEmpty, "Every saved message has an answer")
-        model.syncOutbox()
+        model?.syncOutbox()
     }
-    /// Sends what the box holds, waits for the server's answer, and gives the bubble's ID.
     private func send(_ words: String, from model: ConversationModel) async throws -> String {
         model.draft = words
         let sent = await model.send(to: .ticket("ticket"))
@@ -1117,9 +1500,9 @@ import XCTest
         XCTAssertTrue(model.outgoing.isEmpty)
     }
 
-    /// F8 of "Find iPhone regressions and faults". Risk: the User's own send leaves them where they
-    /// were reading, so the message lands out of sight. Each send that draws a message is a move
-    /// to the end, as on the web, including one whose delivery is not yet known.
+    /// Risk: the User's own send leaves them where they were reading, so the message lands out of
+    /// sight. Each send that draws a message is a move to the end, as on the web, including one
+    /// whose delivery is not yet known.
     func testEachOwnSendThatDrawsAMessageIsAMoveToTheEnd() async throws {
         let (model, _) = chat()
         model.draft = " \n "
@@ -1150,7 +1533,6 @@ import XCTest
         XCTAssertNotEqual(next, original)
         XCTAssertEqual(model.rows.map(\.id), [original], "The bubble keeps its place")
         XCTAssertEqual(OfflineProtocol.state.writes, [original, next])
-        // Another agent replied before the resend landed, and the refused row is still in the history.
         OfflineProtocol.state.viewItems = [row("e1", 1, kind: "prompt_refused", sender: original),
             row("e2", 2, kind: "agent_message", text: "A new reply"), row("e3", 3, sender: next)]
         await model.refresh(using: api, transcript: true)
@@ -1159,7 +1541,7 @@ import XCTest
         XCTAssertEqual(model.latestMessage?.text, "Hello")
     }
 
-    func testRetryKeepsAttachmentBytesWithoutDuplicatingFilenameInText() async throws {
+    func testRetryUploadsTheFileAgainWithoutDuplicatingFilenameInText() async throws {
         let (model, _) = chat()
         model.attachments = [.init(piece: "file", data: "YQ==", mediaType: "text/plain", fileName: "note.txt")]
         OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
@@ -1172,7 +1554,8 @@ import XCTest
         let content = try XCTUnwrap(body["content"] as? [[String: Any]])
         XCTAssertEqual(content.count, 2)
         XCTAssertEqual(content.first?["text"] as? String, "Read this")
-        XCTAssertEqual(content.last?["data"] as? String, "YQ==")
+        XCTAssertEqual(content.last as NSDictionary?, ["piece": "attachment_upload", "upload_id": "upload-2"])
+        XCTAssertEqual(OfflineProtocol.state.reservedFiles, ["note.txt 1", "note.txt 1"])
         XCTAssertTrue(model.attachments.isEmpty)
     }
 
@@ -1253,14 +1636,13 @@ import XCTest
         XCTAssertEqual(model.effectiveDeliveryMode, "steer")
     }
 
-    // The composer's model follows the conversation. Only a real change is named in a send,
-    // because the server holds a message that names a model until a new turn.
+    // Only a real model change is named in a send, because the server holds a message that names
+    // a model until a new turn.
     func testSendCarriesOnlyARealModelChange() async throws {
         func runs(_ model: String) throws -> ConversationConfiguration {
             try configuration(#"{"backend_key":"claude","model":"MODEL","reasoning_effort":"medium"}"#.replacingOccurrences(of: "MODEL", with: model))
         }
         let (model, outbox) = chat()
-        /// The saved message, and the bytes that the server got for it.
         func sent(_ words: String, from model: ConversationModel) async throws -> (ConversationSend, NSDictionary) {
             let id = try await send(words, from: model)
             return (try XCTUnwrap(outbox.work(server, id: id)?.message), try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1)))
@@ -1306,8 +1688,15 @@ import XCTest
         let message = try XCTUnwrap(outbox.work(server, id: id)?.message)
         XCTAssertNil(message.model)
         XCTAssertEqual(message.reasoningEffort, "high")
-        model.choose(ModelChoice(backend: "claude", model: "other", effort: "high"), on: card)
-        XCTAssertEqual(model.selectedModel, "other", "A real choice is still named")
+        // The other model only offers low. The next request must clear high, not pick low.
+        var picks = ModelChoice(backend: "claude", model: "alias", effort: "high")
+        picks.model = "other"
+        picks.dropMissingEffort(in: [card])
+        model.choose(picks, on: card)
+        _ = try await send("Change model", from: model)
+        let body = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
+        XCTAssertEqual(body["model"] as? String, "other", "A real choice is still named")
+        XCTAssertTrue(body["reasoning_effort"] is NSNull)
     }
 
     func testPhotoPreparationRunsOffMainActorAndAcceptedPhotosAreNotPreparedAgain() async throws {
@@ -1362,8 +1751,8 @@ import XCTest
             else {
                 let started = expectation(description: "Another file is in preparation")
                 pick = Task {
-                    await model.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
-                        started.fulfill(); _ = release.wait(timeout: .now() + 5); return Data("Late".utf8)
+                    await model.attachFile(URL(fileURLWithPath: "/late.txt"), type: .plainText, fileSize: { _ in 4 }, copy: { _, copy in
+                        started.fulfill(); _ = release.wait(timeout: .now() + 5); try Data("Late".utf8).write(to: copy)
                     })
                 }
                 await fulfillment(of: [started], timeout: 5)
@@ -1375,6 +1764,7 @@ import XCTest
             XCTAssertFalse(accepted)
             XCTAssertEqual(model.draft, change == "draft" ? "New words" : "Original")
             if change == "draft" { XCTAssertEqual(model.attachments, original) }
+            XCTAssertEqual(model.composerError, change == "draft" ? ConversationModel.changedBeforeSend : nil)
             XCTAssertFalse(model.preparingPhoto)
             XCTAssertTrue(try store.outgoing.allSummaries(server: server).isEmpty, "Nothing was saved to send")
         }
@@ -1386,13 +1776,18 @@ import XCTest
         model.applyConfiguration(try configuration(#"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"held","sender_message_id":"queued","text":"Queued"}]}"#))
         let prompt = try XCTUnwrap(model.heldPrompts.first)
         var succeeded = 0
-        func change() async { await model.changeQueue(prompt, discard: false, owner: .ticket("ticket"), using: api) { succeeded += 1 } }
+        func change() async { await model.changeQueue(prompt, .sendNow, owner: .ticket("ticket"), using: api) { succeeded += 1 } }
 
         await change()
         XCTAssertEqual(succeeded, 0)
         XCTAssertNotNil(model.composerError, "A change that did not reach the server says so")
 
-        OfflineProtocol.state.heldChange = #"{"promoted":true,"fate":"injected"}"#
+        OfflineProtocol.state.heldChange = #"{"promoted":false}"#
+        await change()
+        XCTAssertEqual(succeeded, 0, "The server took the line in the same moment")
+        XCTAssertNil(model.composerError)
+
+        OfflineProtocol.state.heldChange = #"{"promoted":true,"fate":"started"}"#
         OfflineProtocol.state.configuration = "{}"
         await change()
         XCTAssertEqual(succeeded, 1)
@@ -1409,7 +1804,6 @@ import XCTest
         func read(_ queue: String, latest: Int, revision: Int) throws {
             model.applyConfiguration(try configuration(#"{"backend_key":"codex","latest_sequence":\#(latest),\#(queue)}"#), revision: revision)
         }
-        /// Where the message is, and with which name.
         func shown() -> [String] {
             model.waitingPrompts.map { "tray: \($0.queueSender ?? "User")" } + model.rows.map { "thread: \($0.own ? "User" : $0.senderLabel ?? "")" }
         }
@@ -1431,10 +1825,9 @@ import XCTest
         model.lens = .focus
         XCTAssertEqual(shown(), [], "The tray follows the lens, as on the web")
         model.lens = .team
-        // The agent takes it. While the agent starts, an older home names it in neither list.
+        // While the agent starts, an older home names the message in neither list.
         try read(#""held_prompts":[]"#, latest: 1, revision: 5)
         XCTAssertEqual(shown(), ["thread: Release notes"])
-        // The server has accepted it and has no row yet.
         try read(#""held_prompts":[],"pending_messages":[{\#(words)}]"#, latest: 1, revision: 5)
         XCTAssertEqual(shown(), ["thread: Release notes"])
         _ = try await send("From this phone", from: model)
@@ -1444,7 +1837,6 @@ import XCTest
         model.lens = .team
         model.beginTail()
         _ = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(opening.utf8))), using: api)
-        // This read knows of the row before the thread has it.
         try read(#""held_prompts":[]"#, latest: 2, revision: 6)
         XCTAssertEqual(shown(), ["thread: Release notes", "thread: User"], "The message stays until the thread has its row")
         var arrived = row("e2", 2, sender: "desk")
@@ -1457,8 +1849,7 @@ import XCTest
     }
 
     /// Risk: the phone keeps a message that no read names, and it never leaves. The server counts
-    /// one queue change when the agent takes the message and one more for its outcome. A message
-    /// that the User removed here is gone at once, before the next count.
+    /// one queue change when the agent takes the message and one more for its outcome.
     func testAMessageThatNoReadNamesLeavesWithItsOutcomeOrItsRemoval() throws {
         for removedHere in [false, true] {
             let (model, _) = chat()
@@ -1526,7 +1917,7 @@ import XCTest
         await model.attach(Data("First".utf8), type: .plainText, fileName: "first.txt")
         XCTAssertNotNil(model.composerError)
         store.acceptWrites()
-        let added = await model.attachFile(URL(fileURLWithPath: "/second.txt"), type: .plainText, fileSize: { _ in 6 }, read: { _ in Data("Second".utf8) })
+        let added = await model.attachFile(URL(fileURLWithPath: "/second.txt"), type: .plainText, fileSize: { _ in 6 }, copy: { try Data("Second".utf8).write(to: $1) })
         XCTAssertTrue(added)
         XCTAssertEqual(model.attachments.map(\.fileName), ["first.txt", "second.txt"])
     }
@@ -1537,8 +1928,8 @@ import XCTest
         model.draft = "Without the file"
         let started = expectation(description: "The file is in preparation"), release = DispatchSemaphore(value: 0)
         let pick = Task {
-            await model.attachFile(URL(fileURLWithPath: "/slow.txt"), type: .plainText, fileSize: { _ in 4 }, read: { _ in
-                started.fulfill(); _ = release.wait(timeout: .now() + 5); return Data("Slow".utf8)
+            await model.attachFile(URL(fileURLWithPath: "/slow.txt"), type: .plainText, fileSize: { _ in 4 }, copy: { _, copy in
+                started.fulfill(); _ = release.wait(timeout: .now() + 5); try Data("Slow".utf8).write(to: copy)
             })
         }
         await fulfillment(of: [started], timeout: 5)
@@ -1563,9 +1954,8 @@ import XCTest
         XCTAssertEqual(model.composerError, "Not delivered · no longer current")
     }
 
-    /// The phone once showed only its own sent messages, a day old: they waited in the outbox
-    /// for late refusals and drew whenever their rows were not on screen. A message whose row
-    /// reached the screen once never draws again by itself, even with no saved copy of the chat.
+    /// A message whose row reached the screen once must never draw again by itself, even with no
+    /// saved copy of the chat.
     func testSentMessageThatReachedTheTranscriptNeverDrawsAgainByItself() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [OfflineProtocol.self]
@@ -1582,7 +1972,6 @@ import XCTest
         let model = ConversationModel()
         model.conversationID = "conversation"
         model.restore(owner: .ticket("ticket"), api: api)
-        // A message queued on another device has no outbox record here.
         let held = #"{"backend_key":"codex","held_prompts":[{"held_prompt_id":"desk","sender_message_id":"desk","text":"desk"}]}"#
         model.applyConfiguration(try APIClient.decoder().decode(ConversationConfiguration.self, from: Data(held.utf8)))
         func prompt(_ id: String, _ sequence: Int) -> [String: Any] {
@@ -1592,7 +1981,6 @@ import XCTest
         OfflineProtocol.state.viewItems = [prompt("seen", 3), prompt("desk", 4)]
         await model.refresh(using: api, transcript: true)
         XCTAssertEqual(model.rows.map(\.id), ["seen", "desk", "unseen"], "The server's rows, then the message it has not shown yet")
-        // A busy turn moves the window past both rows. Neither comes back as a bubble.
         OfflineProtocol.state.viewItems = [["kind": "row", "key": "e9", "source_sequence": 9, "order": ["sequence": 9, "slot": 0],
             "body": ["kind": "inline", "value": ["kind": "agent_message", "content": [["piece": "text", "text": "Later reply"]]]]]]
         await model.refresh(using: api, transcript: true)
@@ -1606,9 +1994,8 @@ import XCTest
         XCTAssertTrue(reopened.transcriptLoading, "The chat says that its messages are loading")
     }
 
-    /// A message sent from another screen can enter this chat's outbox after its row arrived.
-    /// It settles when the outbox loads, so it never draws again by itself after a reopen.
-    /// The settled list keeps it however many other messages settled that day.
+    /// A message sent from another screen can enter this chat's outbox after its row arrived. It
+    /// settles when the outbox loads, so it never draws again by itself.
     func testSentMessageSettlesWhenTheOutboxLoadsAfterItsRow() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [OfflineProtocol.self]
@@ -1640,10 +2027,9 @@ import XCTest
         XCTAssertEqual(reopened.rows.map(\.id), [], "The message does not come back as a local bubble")
     }
 
-    /// "iPhone sent message feels weird": the delivery receipt can come before the message's
-    /// row. The bubble stays until the row arrives, and the row replaces it in one update.
-    /// The row keeps the sent photo from this phone, so it does not turn into a spinner (R1 of
-    /// "Find iPhone regressions and faults").
+    /// The delivery receipt can come before the message's row. The bubble stays until the row
+    /// arrives, and the row replaces it in one update and keeps the sent photo from this phone,
+    /// so it does not turn into a spinner.
     func testSentMessageStaysUntilItsServerRowReplacesIt() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [OfflineProtocol.self]
@@ -1678,9 +2064,8 @@ import XCTest
         XCTAssertTrue(model.outgoing.isEmpty)
     }
 
-    /// Manager review of #2062, item 3. Risk: more rows than one page holds come after a sent
-    /// message before this phone reads them. Its row never arrives, and the bubble that waits
-    /// for it stays at the end for good.
+    /// Risk: more rows than one page holds come after a sent message before this phone reads
+    /// them. Its row never arrives, and the bubble that waits for it stays at the end for good.
     func testSentMessageLeavesWhenTheNewestPageHasPassedItsRow() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [OfflineProtocol.self]
@@ -1705,7 +2090,7 @@ import XCTest
         }
         func refresh() async throws {
             await model.refresh(using: api, transcript: true)
-            try await Task.sleep(for: .milliseconds(200))      // the receipt read that follows
+            try await Task.sleep(for: .milliseconds(200))
         }
         OfflineProtocol.state.viewItems = [reply(2), reply(9)]
         try await send("sent")
@@ -1727,9 +2112,6 @@ import XCTest
         XCTAssertTrue(model.outgoing.isEmpty, "The bubble leaves with the receipt")
     }
 
-    /// Home answers at acceptance, so a refusal usually arrives later, in the transcript. The
-    /// message fails again with that refusal; Try Again sends it once under a new ID that names
-    /// the refused row, which then folds away.
     func testLateRefusalAfterAcceptanceTriesAgainOnceAndFoldsTheRefusedRow() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [OfflineProtocol.self]
@@ -1750,9 +2132,11 @@ import XCTest
         await model.refresh(using: api, transcript: true)
         XCTAssertEqual(Outbox.shared.work(shared, id: "late")?.state, .failed, "The later refusal reopens it")
         XCTAssertEqual(model.rows.map(\.id), ["late"])
-        XCTAssertEqual(model.rows.first?.note, "Not delivered · backend could not start")
+        XCTAssertEqual(model.rows.first?.note, "Not delivered · the backend did not start")
         XCTAssertEqual(model.rows.first?.retryID, "late")
 
+        OfflineProtocol.state.viewReceipts = ["late": "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = ["late": 7]
         await model.retry("late")
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.writes.count, 2, "Try Again sends it once")
@@ -1761,15 +2145,12 @@ import XCTest
         let resend = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
         XCTAssertEqual(resend["reconciles_sequence"] as? Int, 7, "The resend names the refused row")
         XCTAssertEqual(Outbox.shared.work(shared, id: resendID)?.state, .sent)
-        // Home folds the refused row once the resend is recorded.
         OfflineProtocol.state.viewItems = [row(resendID, kind: "prompt", sequence: 9)]
         await model.refresh(using: api, transcript: true)
         XCTAssertEqual(model.rows.map(\.id), ["late"], "One bubble, in the refused message's place")
         XCTAssertNil(model.rows.first?.note)
         XCTAssertNil(model.rows.first?.retryID)
 
-        // Another device sends a refused message again: its row folds away live, and the
-        // phone's failed copy leaves rather than offering a second resend.
         try LocalStore.shared.outgoing.enqueue(message("elsewhere", at: 2), server: shared)
         await Outbox.shared.drain(api: api)
         let status: [String: Any] = ["authority": "current", "turn_running": true, "rest": ["plan_progress": [:]]]
@@ -1786,21 +2167,209 @@ import XCTest
         XCTAssertFalse(model.rows.contains { $0.id == "elsewhere" })
         XCTAssertEqual(OfflineProtocol.state.writes.count, 3, "Nothing sends it a second time")
 
-        // A first message's start can be refused after acceptance, which retires the conversation
-        // it was accepted into. Its Try Again joins or starts the current conversation instead.
+        // A first message's start can be refused after acceptance, which retires its
+        // conversation, so Try Again must join or start the current one.
         OfflineProtocol.state.createdConversation = "C1"
         try LocalStore.shared.outgoing.enqueue(message("first", conversation: nil, at: 3), server: shared)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(Outbox.shared.work(shared, id: "first")?.message?.conversationId, "C1", "Acceptance names the new conversation")
-        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · backend could not start"), true)
+        XCTAssertEqual(try LocalStore.shared.outgoing.reopenRefused(server: shared, id: "first", note: "Not delivered · the backend did not start"), true)
+        OfflineProtocol.state.viewReceipts = ["first": "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = ["first": 4]
         let retried = await Outbox.shared.retry("first", api: api)
         await Outbox.shared.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.writes.count, 5)
         XCTAssertEqual(OfflineProtocol.state.writes.last, try XCTUnwrap(retried))
         let restart = try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))
         XCTAssertNil(restart["conversation_id"], "The retry does not target the retired conversation")
+        XCTAssertNil(restart["reconciles_sequence"], "A row of the retired conversation is not named in the current one")
         XCTAssertEqual(restart["backend_key"] as? String, "codex", "It keeps the settings it was composed with")
     }
+    /// Risk: after a restart, or offline, the phone does not know where the refused row is. The
+    /// resend then names no row, and the server keeps the refused message beside its new copy.
+    func testResendAfterARestartNamesTheRefusedRowAndKeepsItsFirstChoice() async throws {
+        var (model, outbox) = chat()
+        model.deliveryMode = "queue"
+        OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        let refused = try await send("Later", from: model)
+        XCTAssertFalse(OfflineProtocol.state.requests.contains { $0.contains("/owner-sends/") }, "A first send asks nothing before it goes")
+        OfflineProtocol.state.messageAnswer = nil
+        store = LocalStore(url: storeURL)
+        (model, outbox) = chat()
+        model.deliveryMode = "steer"
+        OfflineProtocol.state.offline = true
+        await model.retry(refused)
+        for _ in 0..<500 where !OfflineProtocol.state.requests.contains(where: { $0.hasSuffix("/view/receipts") }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let resend = try XCTUnwrap(model.outgoing.first?.id)
+        XCTAssertNotEqual(resend, refused)
+        XCTAssertEqual(outbox.work(server, id: resend)?.state, .waiting)
+
+        OfflineProtocol.state.viewReceipts = [refused: "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = [refused: 7]
+        OfflineProtocol.state.loseResponseIDs = [resend]
+        OfflineProtocol.state.offline = false
+        await relaunch().drain(api: api)
+        OfflineProtocol.state.viewReceiptSequences = [refused: 8]
+        await relaunch().drain(api: api)
+        let bodies = OfflineProtocol.state.messageBodies.filter { $0.0 == resend }.map(\.1)
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertEqual(try json(bodies[0]), try json(bodies[1]), "The server refuses the same ID with other content")
+        XCTAssertEqual(try json(bodies[0])["reconciles_sequence"] as? Int, 7)
+        XCTAssertEqual(try json(bodies[0])["mode"] as? String, "queue", "The box uses Steer now, and the message keeps Queue")
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, [resend])
+    }
+
+    /// Risk: a message saved without a conversation, for example from Review to The Boss, is refused
+    /// later. Its resend asks nothing, so the refused message stays beside its new copy.
+    func testResendOfAFirstMessageNamesTheRefusedRow() async throws {
+        let current = try XCTUnwrap(APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket).conversationId)
+        OfflineProtocol.state.createdConversation = current
+        let outbox = Outbox(store: store)
+        try store.outgoing.enqueue(message("first", conversation: nil), server: server)
+        await outbox.drain(api: api)
+        XCTAssertTrue(try store.outgoing.reopenRefused(server: server, id: "first", note: "Not delivered"))
+        OfflineProtocol.state.viewReceipts = ["first": "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = ["first": 4]
+        let resend = await outbox.retry("first", api: api)
+        await outbox.drain(api: api)
+        let sent = try XCTUnwrap(OfflineProtocol.state.messageBodies.last)
+        XCTAssertEqual(sent.0, resend)
+        let body = try json(sent.1)
+        XCTAssertNil(body["conversation_id"])
+        XCTAssertEqual(body["reconciles_sequence"] as? Int, 4)
+    }
+
+    /// Risk: a restart of the home answers the question with a 502, and the phone forgets the
+    /// place for good. Or the question gets no answer, and the message waits for ever.
+    func testAResendWaitsForTheHomeButNotForAQuestionThatTimesOutTwice() async throws {
+        func refusedResend(_ id: String) async throws -> String {
+            try store.outgoing.enqueue(message(id), server: server)
+            OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+            let outbox = Outbox(store: store)
+            await outbox.drain(api: api)
+            OfflineProtocol.state.messageAnswer = nil
+            OfflineProtocol.state.viewReceipts = [id: "prompt_refused"]
+            OfflineProtocol.state.viewReceiptSequences = [id: 7]
+            let next = await outbox.retry(id, api: api)
+            await outbox.drain(api: api)
+            return try XCTUnwrap(next)
+        }
+        func body(_ id: String) throws -> NSDictionary? {
+            try OfflineProtocol.state.messageBodies.last { $0.0 == id }.map { try json($0.1) }
+        }
+        OfflineProtocol.state.refusalQuestionStatus = 502
+        let restarted = try await refusedResend("restarted")
+        XCTAssertNil(try body(restarted))
+        XCTAssertEqual(try store.outgoing.work(server: server, id: restarted)?.state, .waiting)
+        OfflineProtocol.state.refusalQuestionStatus = 200
+        await relaunch().drain(api: api)
+        XCTAssertEqual(try body(restarted)?["reconciles_sequence"] as? Int, 7)
+
+        OfflineProtocol.state.refusalQuestionError = .timedOut
+        let silent = try await refusedResend("silent")
+        XCTAssertNil(try body(silent), "One timeout: the message waits")
+        let offline = relaunch()
+        offline.networkAvailable = false
+        await offline.drain(api: api)
+        XCTAssertNil(try body(silent), "A timeout without a connection does not count")
+        await relaunch().drain(api: api)
+        let sent = try XCTUnwrap(body(silent), "The second timeout, also after a restart of the app")
+        XCTAssertNil(sent["reconciles_sequence"])
+        XCTAssertEqual(try store.outgoing.work(server: server, id: silent)?.state, .sent)
+    }
+
+    /// Risk: the new fields stop an update from opening the store, and the waiting messages are lost.
+    func testMessagesWaitingInTheStoreOfAnOlderBuildStillGoOut() async throws {
+        let url = directory.appendingPathComponent("older.store")
+        func save() throws {
+            let container = try ModelContainer(for: Schema([LocalRecord.self, OlderBuild.OutgoingMetadata.self]),
+                configurations: [ModelConfiguration(url: url)])
+            let context = ModelContext(container)
+            var resend = message("resend", at: 2)
+            resend.priorMessageIDs = ["refused"]
+            for (index, work) in [message("plain"), resend].enumerated() {
+                let key = LocalStore.key(server, "outbox", work.id)
+                context.insert(LocalRecord(key: key, server: server, kind: "outbox", payload: try JSONEncoder().encode(work), updated: work.created))
+                context.insert(OlderBuild.OutgoingMetadata(key: key, server: server, work: work, sequence: Int64(index + 1)))
+            }
+            try context.save()
+        }
+        try save()
+        OfflineProtocol.state.viewReceipts = ["refused": "prompt_refused"]
+        OfflineProtocol.state.viewReceiptSequences = ["refused": 7]
+        let outbox = Outbox(store: LocalStore(url: url))
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting])
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["plain", "resend"])
+        let bodies = try OfflineProtocol.state.messageBodies.map { try json($0.1) }
+        XCTAssertNil(bodies.first?["reconciles_sequence"])
+        XCTAssertEqual(bodies.last?["reconciles_sequence"] as? Int, 7)
+    }
+
+    /// Risk: a conversation that lost its saved session refuses each copy, and the phone still
+    /// offers Try again or another model, or forgets the reason at a restart.
+    func testMissingSavedSessionStopsResendsAlsoAfterARestart() async throws {
+        let sentence = "original session ID is missing"
+        func refusal(_ sender: String, missing: Bool) -> [String: Any] {
+            var row = self.row("e7", 7, kind: "prompt_refused", sender: sender)
+            var value: [String: Any] = ["kind": "prompt_refused", "reason": "backend_did_not_start", "refusal_detail": sentence,
+                "content": [["piece": "text", "text": "Hello"]]]
+            if missing { value["saved_session_missing"] = true }
+            row["body"] = ["kind": "inline", "value": value]
+            return row
+        }
+        var (model, outbox) = chat()
+        let id = try await send("Hello", from: model)
+        OfflineProtocol.state.viewItems = [refusal(id, missing: false)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.first?.retryID, id, "Without the flag nothing changes")
+        XCTAssertEqual(model.rows.first?.savedSessionMissing, false)
+        OfflineProtocol.state.viewItems = [refusal(id, missing: true)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertNil(model.rows.first?.retryID)
+        XCTAssertEqual(model.rows.first?.savedSessionMissing, true)
+        XCTAssertEqual(model.rows.first?.note, "Not delivered · " + sentence)
+        XCTAssertFalse(ConversationItemPresentation.offersAnotherModel(reason: "backend_did_not_start", note: "", savedSessionMissing: true))
+        store = LocalStore(url: storeURL)
+        (model, outbox) = chat()
+        XCTAssertEqual(model.outgoing.first?.savedSessionMissing, true, "Saved with the message")
+        XCTAssertNil(model.rows.first?.retryID)
+
+        // A receipt does not say why. The full outcome stops the copy before it goes out.
+        OfflineProtocol.state.viewItems = []
+        model.removeFailed(id)
+        let other = try await send("Again", from: model)
+        OfflineProtocol.state.viewReceipts = [other: "prompt_refused"]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.first { $0.id == other }?.retryID, other)
+        OfflineProtocol.state.ownerOutcomes = [other: ["outcome": "refused", "refusal_reason": "backend_did_not_start", "reason": sentence, "saved_session_missing": true]]
+        let writes = OfflineProtocol.state.writes
+        await model.retry(other)
+        try await settle(model)
+        XCTAssertEqual(OfflineProtocol.state.writes, writes, "Nothing went out")
+        let stopped = try XCTUnwrap(model.outgoing.last)
+        XCTAssertTrue(stopped.savedSessionMissing)
+        XCTAssertFalse(stopped.retryable)
+        XCTAssertTrue(stopped.editable, "Edit still saves the words")
+        XCTAssertEqual(stopped.note, "Not delivered · " + sentence)
+        XCTAssertEqual(outbox.work(server, id: stopped.id)?.state, .failed)
+
+        // The row can come after a receipt that saved no reason.
+        let late = try await send("Once more", from: model)
+        OfflineProtocol.state.viewReceipts = [late: "prompt_refused"]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(outbox.work(server, id: late)?.note, "Not delivered")
+        OfflineProtocol.state.viewItems = [refusal(late, missing: true)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(relaunch().work(server, id: late)?.note, "Not delivered · " + sentence)
+
+        let turn = ConversationItemPresentation.turnFailure("rate limit", savedSessionMissing: true)
+        XCTAssertEqual(turn.reason, "The saved session is missing. Start a new conversation to go on.")
+        XCTAssertFalse(turn.offersAnotherModel)
+    }
+
     func testPhoto422RestoresDraftAndRetryClearsOnlyThatDraft() async throws {
         store.saveDraft("  Original words  ", server: server, id: "photo-draft")
         try store.put(server: server, kind: "attachments", id: "photo-draft", data: JSONEncoder().encode([tinyPhoto]))
@@ -1809,13 +2378,15 @@ import XCTest
         try store.outgoing.enqueue(original, server: server, capturedDraft: store.outgoing.captureDraft(server: server, id: "photo-draft"))
         XCTAssertEqual(store.draft(server: server, id: "photo-draft"), "")
         OfflineProtocol.state.messageStatus = 422
-        let outbox = Outbox(store: store)
-        await outbox.drain(api: api)
-        let reopened = LocalStore(url: storeURL)
-        XCTAssertEqual(try reopened.outgoing.work(server: server, id: "photo")?.state, .failed)
-        XCTAssertEqual(reopened.draft(server: server, id: "photo-draft"), "  Original words  ")
-        let restored = try XCTUnwrap(reopened.record(server: server, kind: "attachments", id: "photo-draft")?.payload)
-        XCTAssertEqual(try JSONDecoder().decode([ConversationSend.Piece].self, from: restored), [tinyPhoto])
+        await Outbox(store: store).drain(api: api)
+        let outbox = relaunch()
+        let refused = try XCTUnwrap(outbox.work(server, id: "photo"))
+        XCTAssertEqual(refused.state, .failed)
+        XCTAssertEqual(store.draft(server: server, id: "photo-draft"), "  Original words  ")
+        let restored = try JSONDecoder().decode([ConversationSend.Piece].self,
+            from: XCTUnwrap(store.record(server: server, kind: "attachments", id: "photo-draft")?.payload))
+        XCTAssertEqual(restored, refused.message?.content.filter { $0.piece != "text" })
+        XCTAssertEqual(restored.map(\.savedBytes), [Data(base64Encoded: tinyPhoto.data!)])
         OfflineProtocol.state.messageStatus = 200
         let retried = await outbox.retry("photo", api: api)
         let nextID = try XCTUnwrap(retried)
@@ -1824,6 +2395,7 @@ import XCTest
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: nextID)?.state, .sent)
         XCTAssertEqual(OfflineProtocol.state.writes, ["photo", nextID])
+        XCTAssertEqual(OfflineProtocol.state.uploadReservations, 1)
     }
     /// A message can wait offline while its Manager is archived. The server refuses it, and the
     /// words stay in the composer until the person sends them again after Restore.
@@ -1851,6 +2423,168 @@ import XCTest
         XCTAssertEqual(store.draft(server: server, id: draftID), "")
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, [nextID])
     }
+    private var notificationReply: NotificationReply {
+        .init(serverURL: api.baseURL, conversationID: "conversation", messageID: "source", owner: .manager("garden"), name: "Garden")
+    }
+
+    func testRefusedReplyAlertsOnceAndRetryClearsIt() async throws {
+        let outbox = Outbox(store: store)
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var notices = [UNNotificationRequest](), removed = [String]()
+        let selected = api.baseURL
+        let controller = NotificationController(registrationEnabled: false, replyOutbox: outbox,
+            defaults: UserDefaults(suiteName: suite)!, notificationAuthorization: { .denied },
+            selectedServer: { selected }, removeLocalNotifications: { removed += $0 },
+            postLocalNotification: { notices.append($0) })
+        await controller.refresh(using: api)
+        OfflineProtocol.state.messageAnswer = ["fate": "refused", "refusal_reason": "backend_did_not_start"]
+        await controller.receivedReply(notificationReply, text: "Private reply", notificationID: "push")
+        let id = try XCTUnwrap(outbox.entries(server).first?.id)
+        let notice = try XCTUnwrap(notices.first)
+        XCTAssertEqual(notice.identifier, "reply-failed-" + id)
+        XCTAssertEqual(notice.content.title, "Reply not delivered")
+        XCTAssertEqual(notice.content.body, "Garden")
+        XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.destination, .orchestrator("garden"))
+        XCTAssertEqual(NotificationRouting.parse(notice.content.userInfo)?.conversationID, "conversation")
+        XCTAssertEqual(Set(notice.content.userInfo.keys), ["route", "server_url", "failed_reply_conversation"])
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(notices.count, 1)
+        let retry = await outbox.retry(id, api: api)
+        let next = try XCTUnwrap(retry)
+        try await settle()
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(removed, [notice.identifier])
+        XCTAssertEqual(notices.map(\.identifier), [notice.identifier, "reply-failed-" + next])
+        OfflineProtocol.state.messageAnswer = nil
+        let sent = await outbox.retry(next, api: api)
+        let last = try XCTUnwrap(sent)
+        try await settle()
+        XCTAssertEqual(outbox.work(server, id: last)?.state, .sent)
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(removed, notices.map(\.identifier))
+    }
+
+    func testPendingReplyRefusedWithinBackgroundWindow() async throws {
+        let outbox = Outbox(store: store)
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var notices = [String]()
+        let selected = api.baseURL
+        let controller = NotificationController(registrationEnabled: false, replyOutbox: outbox,
+            defaults: UserDefaults(suiteName: suite)!, notificationAuthorization: { .denied },
+            selectedServer: { selected }, postLocalNotification: { notices.append($0.content.title) })
+        await controller.refresh(using: api)
+        OfflineProtocol.state.pendingReads = 1
+        OfflineProtocol.state.replyOutcome = "refused"
+        try store.outgoing.enqueue(message("ordinary"), server: server)
+        await controller.receivedReply(notificationReply, text: "Private reply", notificationID: "push")
+        let id = try XCTUnwrap(outbox.entries(server).first { $0.id != "ordinary" }?.id)
+        XCTAssertEqual(OfflineProtocol.state.replyReads, [id, id])
+        XCTAssertEqual(OfflineProtocol.state.writes.sorted(), [id, "ordinary"].sorted())
+        XCTAssertEqual(notices, ["Reply not delivered"])
+    }
+
+    func testOnlyDiscardWithReasonOffersRetryAndAlerts() async throws {
+        let outbox = Outbox(store: store)
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var alerts = [String]()
+        let controller = NotificationController(replyOutbox: outbox, defaults: UserDefaults(suiteName: suite)!,
+            postLocalNotification: { alerts.append($0.identifier) })
+        OfflineProtocol.state.replyOutcome = "discarded"
+        let withdrawn = try outbox.enqueueNotificationReply(notificationReply, text: "Withdraw", notificationID: "a", api: api)
+        await outbox.drain(api: api)
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(outbox.work(server, id: withdrawn)?.state, .sent)
+        XCTAssertNil(outbox.retryDelay(server: server))
+        XCTAssertTrue(alerts.isEmpty)
+        let retry = await outbox.retry(withdrawn, api: api)
+        XCTAssertNil(retry)
+
+        OfflineProtocol.state.discardReason = "The request expired"
+        let refused = try outbox.enqueueNotificationReply(notificationReply, text: "Expired", notificationID: "b", api: api)
+        await outbox.drain(api: api)
+        await controller.syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(outbox.work(server, id: refused)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: refused)?.note, "Not delivered · The request expired")
+        XCTAssertEqual(alerts, ["reply-failed-" + refused])
+    }
+
+    func testSlowReplyReadLeavesTheSameRecipientFreeToSend() async throws {
+        let outbox = Outbox(store: store)
+        let gate = DispatchSemaphore(value: 0)
+        OfflineProtocol.state.replyGate = gate
+        OfflineProtocol.state.replyStatus = 404
+        let id = try outbox.enqueueNotificationReply(notificationReply, text: "Reply", notificationID: "push", api: api)
+        let drain = Task { await outbox.drain(api: api) }
+        for _ in 0..<500 where OfflineProtocol.state.replyReads.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(OfflineProtocol.state.replyReads, [id])
+        var next = message("ordinary")
+        next.owner = notificationReply.owner
+        try store.outgoing.enqueue(next, server: server)
+        await outbox.drain(api: api)
+        for _ in 0..<500 where !OfflineProtocol.state.writes.contains(next.id) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(OfflineProtocol.state.writes, [id, next.id])
+        gate.signal()
+        await drain.value
+        XCTAssertNil(outbox.retryDelay(server: server), "An older home has no result endpoint")
+        XCTAssertEqual(OfflineProtocol.state.replyReads, [id])
+    }
+
+    func testLateReplyRefusalSurvivesRelaunchWithoutRepeating() async throws {
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        var notices = [UNNotificationRequest]()
+        func controller(_ outbox: Outbox) -> NotificationController {
+            NotificationController(replyOutbox: outbox, defaults: UserDefaults(suiteName: suite)!,
+                                   postLocalNotification: { notices.append($0) })
+        }
+        var outbox = Outbox(store: store)
+        let id = try outbox.enqueueNotificationReply(notificationReply, text: "Private reply", notificationID: "push", api: api)
+        OfflineProtocol.state.replyOutcome = "pending"
+        await outbox.drain(api: api)
+        XCTAssertNotNil(outbox.retryDelay(server: server))
+        await controller(outbox).syncReplyAlerts(for: api.baseURL)
+        XCTAssertTrue(notices.isEmpty)
+        outbox = relaunch()
+        OfflineProtocol.state.replyOutcome = "refused"
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: id)?.note, "Not delivered · the selected model is unavailable")
+        XCTAssertNil(outbox.retryDelay(server: server))
+        await controller(outbox).syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(notices.count, 1)
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        await controller(outbox).syncReplyAlerts(for: api.baseURL)
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(OfflineProtocol.state.writes, [id])
+    }
+
+    func testWaitingStoppedAndVisibleRepliesStayQuiet() async throws {
+        let outbox = Outbox(store: store)
+        let suite = UUID().uuidString
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let controller = NotificationController(replyOutbox: outbox, defaults: UserDefaults(suiteName: suite)!,
+            postLocalNotification: { _ in XCTFail("No alert expected") })
+        let id = try outbox.enqueueNotificationReply(notificationReply, text: "Private reply", notificationID: "push", api: api)
+        OfflineProtocol.state.offline = true
+        await outbox.drain(api: api)
+        await controller.syncReplyAlerts(for: api.baseURL)
+        try store.outgoing.beginAttempt(server: server, id: id)
+        _ = try store.outgoing.countUnsettledAttempt(server: server, id: id, bound: 1, note: "Timeout")
+        await controller.syncReplyAlerts(for: api.baseURL)
+        let notice = NotificationController.replyAlert(.unconfirmed, id: id, server: api.baseURL, reply: notificationReply)
+        XCTAssertEqual(notice.content.title, "Reply may not have arrived")
+        XCTAssertEqual(notice.content.body, "Garden")
+        try store.outgoing.requeue(server: server, id: id)
+        try store.outgoing.settle(server: server, id: id, state: .failed, note: "Refused")
+        controller.visibleConversationID = "conversation"
+        await controller.syncReplyAlerts(for: api.baseURL)
+        controller.visibleConversationID = nil
+        await controller.syncReplyAlerts(for: api.baseURL)
+    }
+
     func testNotificationReplySurvivesOfflineRelaunchAndLostResponseWithOneIdentity() async throws {
         var outbox = Outbox(store: store)
         let reply = NotificationReply(serverURL: api.baseURL, conversationID: "conversation", messageID: "conversation:7", owner: .ticket("ticket"))
@@ -1873,25 +2607,133 @@ import XCTest
 
     func testNotificationReplySendsWhenTheOfflineFlagWentStale() async throws {
         let outbox = Outbox(store: store)
-        outbox.networkAvailable = false // The app went to the background offline; no loop watches the path now.
+        outbox.networkAvailable = false
         let reply = NotificationReply(serverURL: api.baseURL, conversationID: "conversation", messageID: "conversation:7", owner: .ticket("ticket"))
         let id = try outbox.enqueueNotificationReply(reply, text: "Reply from notification", notificationID: "push-7", api: api)
         await outbox.drain(api: api)
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, [id])
         XCTAssertEqual(outbox.work(server, id: id)?.state, .sent)
+        XCTAssertNil(outbox.retryDelay(server: server), "A delivered reply needs no further read")
+    }
+
+    /// Risk: while the server does not answer, each wake of the outbox reads the saved photos
+    /// again and writes to storage.
+    func testUnreachableServerBackoffSkipsPayloadAndSavesUntilRetryDeadline() async throws {
+        var clock = Date.now
+        var decodes = 0
+        let local = LocalStore(url: directory.appendingPathComponent("backoff.store"), onPayloadDecode: { decodes += 1 })
+        let outbox = Outbox(store: local, now: { clock })
+        let photo = ConversationSend.Piece(piece: "image", data: Data(repeating: 7, count: 512 * 1024).base64EncodedString(), mediaType: "image/jpeg", fileName: "photo.jpg")
+        for id in ["outage-a", "outage-b"] {
+            try local.outgoing.enqueue(PendingWork(id: id, created: clock, kind: .message, owner: .ticket(id),
+                message: ConversationSend(conversationId: id, content: [.init(text: id), photo], senderMessageId: id, sentAtUnixMilliseconds: 1)), server: server)
+        }
+        OfflineProtocol.state.offline = true
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.retryDelay(server: server), Outbox.initialRetryDelay)
+        let read = decodes, revision = local.outgoingRevision(server), requests = OfflineProtocol.state.requests.count
+        for _ in 0..<4 { clock += 1; await outbox.drain(api: api) }
+        XCTAssertEqual(decodes, read)
+        XCTAssertEqual(local.outgoingRevision(server), revision)
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests)
+        XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting])
+        OfflineProtocol.state.offline = false
+        clock += 1
+        await outbox.drain(api: api)
+        XCTAssertEqual(OfflineProtocol.state.deliveredMessages.sorted(), ["outage-a", "outage-b"])
+    }
+
+    /// Risk: the outbox keeps its own clock while the connection is lost, or stays quiet when it
+    /// returns. An item that the server answered must keep its own wait, and nothing goes twice.
+    func testUnreachedWorkFollowsTheConnectionAndAnsweredWorkKeepsItsWait() async throws {
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        let connection = ServerConnection(server: api.baseURL, now: { 0 })
+        let client = APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection)
+        connection.serverAnswered = { [server] in outbox.serverAnswered(server) }
+        connection.begin()
+        func save(_ id: String) throws {
+            try store.outgoing.enqueue(PendingWork(id: id, created: clock, kind: .message, owner: .ticket(id),
+                message: ConversationSend(conversationId: id, content: [.init(text: id)], senderMessageId: id, sentAtUnixMilliseconds: 1)), server: server)
+        }
+        func wait(until done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(done())
+        }
+        // The loop's own timer sleeps in real time, and a 20 second wait is too long to help this
+        // test pass.
+        try save("busy")
+        OfflineProtocol.state.messageStatus = 503
+        for pause in [5.0, 10, 0] { await outbox.drain(api: client); clock += pause }
+        XCTAssertEqual(OfflineProtocol.state.writes, ["busy", "busy", "busy"])
+
+        let first = await connection.nextTry(server: client.baseURL)
+        connection.lost(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(first))
+        OfflineProtocol.state.offline = true
+        try save("new")
+        let loop = Task { await outbox.run(api: client) }
+        defer { loop.cancel() }
+        func everyItemTried() -> Bool { (outbox.retryDelay(server: server, connectionLost: true) ?? 0) > 2 }
+        try await wait(until: everyItemTried)
+        let requests = OfflineProtocol.state.requests.count
+        clock += 6
+        await outbox.drain(api: client)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests, "Its own time passed, and it asks nothing")
+        OfflineProtocol.state.offline = false
+        OfflineProtocol.state.messageStatus = 502
+        try save("late")
+        await outbox.drain(api: client)
+        try await wait(until: everyItemTried)
+        XCTAssertEqual(OfflineProtocol.state.requests.count, requests + 1)
+
+        OfflineProtocol.state.messageStatus = 200
+        connection.tryNow()
+        let second = await connection.nextTry(server: client.baseURL)
+        connection.connected(second)
+        try await wait { ["new", "late"].allSatisfy { outbox.work(server, id: $0)?.state == .sent } }
+        XCTAssertEqual(OfflineProtocol.state.writes.sorted(), ["busy", "busy", "busy", "late", "late", "new"], "The answered item keeps its own wait")
+        clock += 14
+        await outbox.drain(api: client)
+        try await wait { outbox.work(server, id: "busy")?.state == .sent }
+        XCTAssertEqual(OfflineProtocol.state.writes.sorted(), ["busy", "busy", "busy", "busy", "late", "late", "new"], "Each goes once more")
+
+        connection.lost(URLError(.networkConnectionLost), attempt: second)
+        OfflineProtocol.state.offline = true
+        try save("held")
+        await outbox.drain(api: client)
+        try await wait(until: everyItemTried)
+        let held = OfflineProtocol.state.requests.count
+        clock += 27
+        await outbox.drain(api: client)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(OfflineProtocol.state.requests.count, held)
+        OfflineProtocol.state.offline = false
+        clock += 4
+        await outbox.drain(api: client)
+        try await wait { outbox.work(server, id: "held")?.state == .sent }
     }
 
     func testServerErrorsFailAMessageAfterTheBoundAndItsLaneMovesOn() async throws {
         var clock = Date.now
         let outbox = Outbox(store: store, now: { clock })
-        try store.outgoing.enqueue(message("first"), server: server)
+        var queued = message("first")
+        queued.message?.mode = "queue"
+        try store.outgoing.enqueue(queued, server: server)
         try store.outgoing.enqueue(message("second", at: 2), server: server)
         OfflineProtocol.state.messageStatus = 503
+        OfflineProtocol.state.writesPaused = true
+        await outbox.drain(api: api); clock += 60
+        XCTAssertEqual(try store.outgoing.summary(server: server, id: "first")?.unsettledAttempts, 0)
+        OfflineProtocol.state.writesPaused = false
         for _ in 1..<Outbox.unsettledAttemptBound {
             await outbox.drain(api: api); clock += 60
             OfflineProtocol.state.offline = true
-            await outbox.drain(api: api); clock += 60 // No network does not count.
+            await outbox.drain(api: api); clock += 60
             OfflineProtocol.state.offline = false
+            OfflineProtocol.state.messageStatus = 502
+            await outbox.drain(api: api); clock += 60
+            OfflineProtocol.state.messageStatus = 503
         }
         XCTAssertEqual(outbox.entries(server).map(\.state), [.waiting, .waiting], "The second waits behind the first")
         await outbox.drain(api: api); clock += 60
@@ -1905,7 +2747,8 @@ import XCTest
         XCTAssertEqual(retried, "first", "The server may hold it already, so Try Again keeps its identity")
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: "first")?.state, .sent)
-        XCTAssertEqual(OfflineProtocol.state.writes, Array(repeating: "first", count: Outbox.unsettledAttemptBound) + ["second", "second", "first"])
+        XCTAssertEqual(OfflineProtocol.state.writes, Array(repeating: "first", count: 2 * Outbox.unsettledAttemptBound - 1) + ["second", "second", "first"])
+        XCTAssertEqual(try json(XCTUnwrap(OfflineProtocol.state.messageBodies.last?.1))["mode"] as? String, "queue", "and its first choice")
         XCTAssertEqual(OfflineProtocol.state.deliveredMessages, ["first", "second"])
     }
 
@@ -1929,6 +2772,34 @@ import XCTest
         XCTAssertTrue(OfflineProtocol.state.decisionBodies.isEmpty)
     }
 
+    func testApprovalFromAnOldSheetWakesTheMovedHomesSender() async throws {
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        defer { UserDefaults.standard.set(previous, forKey: "panels.baseURL") }
+        let old = HomeLocation(address: api.baseURL, id: "fern", number: 1)
+        let next = HomeLocation(address: URL(string: "https://offline-test-renamed.invalid")!, id: "fern", number: 2)
+        try SettingsServerAddress.select(SavedHome(address: old.address, location: old))
+        let sheet = try XCTUnwrap(api)
+        try SettingsServerAddress.select(SavedHome(address: next.address, location: next))
+        let current = APIClient(baseURL: next.address, session: sheet.session)
+        let outbox = Outbox(store: store)
+        // Let the current sender finish its first pass. Its five-second timer must not wake it.
+        try store.outgoing.enqueue(message("busy"), server: server)
+        OfflineProtocol.state.messageStatus = 503
+        let loop = Task { await outbox.run(api: current) }
+        defer { loop.cancel() }
+        for _ in 0..<200 where (outbox.retryDelay(server: server) ?? 0) <= 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertGreaterThan(outbox.retryDelay(server: server) ?? 0, 2)
+        let approval = try decision("open-sheet")
+        try outbox.enqueue(approval, api: sheet)
+        for _ in 0..<200 where outbox.work(server, id: approval.id)?.state != .sent {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(outbox.work(server, id: approval.id)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.decisionBodies.map { $0.0 }, [approval.id])
+    }
+
     func testDecisionLostAfterCommitRelaunchesFromItsReceiptWithoutAnotherSubmit() async throws {
         var outbox = Outbox(store: store)
         var original = try decision("committed", guidance: "  Exact approval note 🪶  ")
@@ -1940,7 +2811,7 @@ import XCTest
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: original.id)?.state, .waiting, "A lost response is not shown")
         XCTAssertEqual(store.draft(server: server, id: "approval-guidance"), "  Exact approval note 🪶  ", "A lost response cannot clear the draft")
-        OfflineProtocol.state.bumpProposalID() // The receipt is read before any current proposal.
+        OfflineProtocol.state.bumpProposalID()
         outbox = relaunch()
         await outbox.drain(api: api)
         XCTAssertEqual(outbox.work(server, id: original.id)?.state, .sent)
@@ -1984,9 +2855,8 @@ import XCTest
         XCTAssertFalse(late)
         XCTAssertEqual(outbox.work(server, id: "gone")?.state, .waiting)
     }
-    /// Risk: a decision's pictures and files are lost before the decision is sent, are sent
-    /// in bytes that differ between attempts, or make a decision land twice when its reply
-    /// is lost. They are saved first inside the frozen body, resent unchanged, and land once.
+    /// Risk: a decision's pictures and files are lost before sending, sent in bytes that differ
+    /// between attempts, or land twice when a reply is lost.
     func testDecisionWithAttachmentIsFrozenFirstResentUnchangedAndLandsOnceAcrossLostReplies() async throws {
         var outbox = Outbox(store: store)
         var original = try decision("with-photo", guidance: "See the picture")
@@ -2003,7 +2873,6 @@ import XCTest
         let posted = try XCTUnwrap(try json(body)["attachments"] as? [[String: String]])
         XCTAssertEqual(posted, [["piece": "image", "data": tinyPhoto.data!, "media_type": "image/png", "file_name": "photo.png"]])
         await outbox.drain(api: api)
-        // The next attempt commits, and its reply is lost too.
         OfflineProtocol.state.loseDecisionAfterCommit = true
         outbox = relaunch()
         await outbox.drain(api: api)
@@ -2020,16 +2889,15 @@ import XCTest
                        "The applied receipt clears the note's pictures with its words")
         XCTAssertEqual(store.draft(server: server, id: "photo-guidance"), "")
     }
-    /// A local video decision must save before upload and freeze only its final
-    /// wire references. Receipt recovery must not clear a newer note attachment.
+    /// Receipt recovery must not clear a newer note attachment.
     func testVideoDecisionFreezesAfterUploadAndKeepsOneOperationAcrossLostReplies() async throws {
         let relativePath = UUID().uuidString + "-decision.mov"
         try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
         let file = LocalStore.directory.appendingPathComponent(relativePath)
         defer { try? FileManager.default.removeItem(at: file) }
         try Data("decision video".utf8).write(to: file)
-        let video = SavedVideo(id: "decision-clip", fileName: "decision.mov", filePath: relativePath, byteCount: 14)
-        let piece = ConversationSend.Piece(piece: "local_video", localVideo: video)
+        let video = SavedFile(id: "decision-clip", fileName: "decision.mov", filePath: relativePath, byteCount: 14)
+        let piece = ConversationSend.Piece(piece: "local_video", savedFile: video)
         var original = try decision("video-decision", guidance: "Exact video note")
         original.draftID = "video-guidance"
         original.decisionConversationID = try APIClient.decoder().decode(TicketDetail.self, from: OfflineProtocol.state.ticket).conversationId
@@ -2125,6 +2993,7 @@ import XCTest
 
         let outbox = relaunch()
         let summaries = try store.outgoing.summaries(server: server, conversationID: question.conversationID)
+        XCTAssertNil(outbox.work(server, id: work.id)?.notificationName)
         XCTAssertEqual(summaries.map(\.askID), ["request-1"], "The card sees the old answer")
         XCTAssertThrowsError(try outbox.enqueueAskAnswer(question, owner: .chief, api: api))
         let next = AskAnswer(conversationID: question.conversationID, request: .userInput(requestID: "request-2"),
@@ -2157,6 +3026,26 @@ import XCTest
         }
     }
 
+    /// Risk: a file in an answer that drops again and again holds the line of its agent for good.
+    func testAnAnswerWhoseFileKeepsDroppingFailsAfterTheBound() async throws {
+        let (message, file) = try savedVideoMessage("answer", file: "sample.pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var answer = question
+        answer.questions[0].attachments = [try XCTUnwrap(message.message?.content.last)]
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        let operation = "answer"
+        try store.outgoing.enqueue(PendingWork(id: operation, created: .now, kind: .askAnswer, owner: .ticket("ticket"), askAnswer: answer), server: server)
+        OfflineProtocol.state.dropEveryUpload = true
+        for _ in 0..<Outbox.unsettledAttemptBound {
+            XCTAssertEqual(outbox.work(server, id: operation)?.state, .waiting)
+            await outbox.drain(api: api); clock += 60
+        }
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: operation)?.note, Outbox.droppedUploadNote)
+        XCTAssertTrue(OfflineProtocol.state.answers.isEmpty)
+    }
+
     func testExpiredGrantsAndFilesNeverBecomeChatMessages() async throws {
         let outbox = Outbox(store: store)
         OfflineProtocol.state.answerFate = "refused"
@@ -2164,13 +3053,77 @@ import XCTest
             questions: [.init(id: "a", prompt: "Export?", answers: ["once"], labels: ["Allow once"])])
         var withFile = question
         withFile.questions[0].attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
-        for answer in [permission, withFile] {
+        for answer in [permission, withFile, decline()] {
             let operation = try outbox.enqueueAskAnswer(answer, owner: .chief, api: api)
             await outbox.drain(api: api)
             XCTAssertEqual(outbox.work(server, id: operation)?.state, .failed)
             XCTAssertNil(outbox.work(server, id: Outbox.lateAnswerMessageID(operationID: operation)))
         }
         XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+
+    private func decline(draftID: String? = nil) -> AskAnswer {
+        AskAnswer(conversationID: "conversation", request: .decline(requestID: "request-1"),
+                  questions: [.init(id: "colourChoice", prompt: "Which colour?", answers: [], labels: [], draftID: draftID)])
+    }
+    /// Risk: a decline goes out twice, is lost offline, or carries the answer it replaces.
+    func testDeclineWaitsOfflineGoesOutOnceAndThenClearsTheAnswer() async throws {
+        store.saveDraft("A long answer", server: server, id: "answer:colour")
+        var outbox = Outbox(store: store)
+        let withWords = AskAnswer(conversationID: "conversation", request: .decline(requestID: "request-1"), questions: question.questions)
+        XCTAssertThrowsError(try outbox.enqueueAskAnswer(withWords, owner: .ticket("ticket"), api: api))
+        OfflineProtocol.state.offline = true
+        let operation = try outbox.enqueueAskAnswer(decline(draftID: "answer:colour"), owner: .ticket("ticket"), api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .waiting)
+        XCTAssertEqual(store.draft(server: server, id: "answer:colour"), "A long answer")
+
+        outbox = relaunch()
+        OfflineProtocol.state.offline = false
+        OfflineProtocol.state.loseResponse = true
+        await outbox.drain(api: api)
+        outbox = relaunch()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: operation)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.answers, [operation], "Its receipt settles the lost reply")
+        XCTAssertEqual(OfflineProtocol.state.answerBodies.first as? [String: String], ["request_id": "request-1", "operation_id": operation])
+        XCTAssertTrue(OfflineProtocol.state.requests.contains("POST /api/conversation/conversations/conversation/user-input-declines"))
+        XCTAssertEqual(store.draft(server: server, id: "answer:colour"), "")
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+    }
+    /// Risk: a refused decline deletes the answer or blocks it.
+    func testRefusedDeclineKeepsTheAnswerWhichCanStillGoOut() async throws {
+        let outbox = Outbox(store: store)
+        store.saveDraft("Blue", server: server, id: "answer:colour")
+        OfflineProtocol.state.answerFate = "refused"
+        OfflineProtocol.state.pendingUserInput = "request-1"
+        let declined = try outbox.enqueueAskAnswer(decline(draftID: "answer:colour"), owner: .ticket("ticket"), api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: declined)?.state, .failed)
+        XCTAssertEqual(outbox.work(server, id: declined)?.note, "Not sent · The staff member did not take the decline. The question still waits.")
+        XCTAssertEqual(store.draft(server: server, id: "answer:colour"), "Blue")
+        OfflineProtocol.state.answerFate = "applied"
+        let answered = try outbox.enqueueAskAnswer(question, owner: .ticket("ticket"), api: api)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: answered)?.state, .sent)
+        XCTAssertEqual(OfflineProtocol.state.answers, [declined, answered])
+    }
+    /// Risk: an older build cannot read a saved decline and holds or loses the work behind it.
+    func testAnUnknownSavedAskKindFailsAloneAndLaterWorkGoesOut() async throws {
+        let work = PendingWork(id: "decline", created: .now, kind: .askAnswer, owner: .ticket("ticket"), askAnswer: decline())
+        try store.outgoing.enqueue(work, server: server)
+        try store.outgoing.enqueue(message("behind"), server: server)
+        let payload = String(decoding: try JSONEncoder().encode(work), as: UTF8.self)
+        let unknown = payload.replacingOccurrences(of: #""decline":{"#, with: #""laterKind":{"#)
+        XCTAssertNotEqual(unknown, payload)
+        try replaceOutgoingPayload(Data(unknown.utf8), storeURL: storeURL, server: server, id: work.id)
+        let outbox = relaunch()
+        await outbox.drain(api: api)
+        let row = try XCTUnwrap(store.outgoing.summary(server: server, id: work.id))
+        XCTAssertTrue(row.refused)
+        XCTAssertEqual(row.note, "This saved item could not be read.")
+        XCTAssertTrue(OfflineProtocol.state.answers.isEmpty)
+        XCTAssertEqual(OfflineProtocol.state.writes, ["behind"])
     }
 
     func testRefusedAskKeepsItsDraftAndAnExplicitRetryCanBecomeALateMessage() async throws {
@@ -2269,12 +3222,11 @@ import XCTest
         try outbox.save(PendingWork(id: "audio", created: .now, kind: .voice, audioFile: file, draftID: "guidance"), server: server)
         await outbox.drain(api: api)
         await relaunch().drain(api: api)
-        XCTAssertEqual(store.draft(server: server, id: "guidance"), "Typed\n\nRecorded words")
+        XCTAssertEqual(store.draft(server: server, id: "guidance"), "Typed Recorded words")
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         XCTAssertEqual(OfflineProtocol.state.writes, ["voice"])
     }
 
-    /// The note says "saved" while a recording waits and "transcribing" only while its request runs.
     func testRecordingIsInFlightOnlyWhileItsTranscriptionRequestRuns() async throws {
         let file = "test-\(UUID()).m4a"
         let url = LocalStore.directory.appendingPathComponent(file)
@@ -2302,6 +3254,313 @@ import XCTest
         XCTAssertFalse(DecisionGuidance.voicePending(store: store, server: server, draftID: "guidance"))
         XCTAssertEqual(online.work(server, id: "audio")?.state, .sent)
     }
+
+    /// Risk: repeated phone timeouts with no other sign of the server must never exhaust
+    /// retries and give up on an offline voice recording.
+    func testOfflineVoiceNoteNeverStopsAfterRepeatedTimeouts() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let connection = ServerConnection(server: api.baseURL)
+        connection.begin()
+        let trackedAPI = APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection)
+        let outbox = Outbox(store: store)
+        try outbox.save(PendingWork(id: "offline-voice", created: .now, kind: .voice, audioFile: file, draftID: "chat-draft"), server: server)
+        OfflineProtocol.state.voiceTimeout = true
+        for _ in 0..<(Outbox.unsettledAttemptBound + 2) {
+            await relaunch().drain(api: trackedAPI)
+        }
+        let summary = try XCTUnwrap(try store.outgoing.summary(server: server, id: "offline-voice"))
+        XCTAssertEqual(summary.state, PendingWork.State.waiting.rawValue)
+        XCTAssertEqual(summary.unsettledAttempts, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// Risk: a voice timeout while the server answers other requests used to loop forever.
+    func testVoiceNoteStopsAfterFiveTimeoutsWhenServerAnswersOtherRequestsAndRetryWorks() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let connection = ServerConnection(server: api.baseURL)
+        connection.begin()
+        let trackedAPI = APIClient(baseURL: api.baseURL, session: api.session, serverConnection: connection)
+        store.saveDraft("For Rosa:", server: server, id: "chat-draft")
+        let outbox = Outbox(store: store)
+        try outbox.save(PendingWork(id: "timeout-voice", created: .now, kind: .voice, audioFile: file, draftID: "chat-draft"), server: server)
+        let baseURL = trackedAPI.baseURL
+        OfflineProtocol.state.voiceTimeout = true
+        OfflineProtocol.state.onVoiceAttempt = {
+            let group = DispatchGroup()
+            group.enter()
+            Task { @MainActor in
+                let other = connection.attempt(server: baseURL)
+                connection.answered(other)
+                group.leave()
+            }
+            _ = group.wait(timeout: .now() + 5)
+        }
+        for attempt in 1..<Outbox.unsettledAttemptBound {
+            await relaunch().drain(api: trackedAPI)
+            let summary = try XCTUnwrap(try store.outgoing.summary(server: server, id: "timeout-voice"))
+            XCTAssertEqual(summary.state, PendingWork.State.waiting.rawValue, "Attempt \(attempt) still waits")
+            XCTAssertEqual(summary.unsettledAttempts, attempt)
+        }
+        await relaunch().drain(api: trackedAPI)
+        let failed = try XCTUnwrap(try store.outgoing.summary(server: server, id: "timeout-voice"))
+        XCTAssertEqual(failed.state, PendingWork.State.failed.rawValue)
+        XCTAssertEqual(failed.unsettledAttempts, Outbox.unsettledAttemptBound)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "Failed voice note keeps its recording for Retry")
+
+        OfflineProtocol.state.voiceTimeout = false
+        OfflineProtocol.state.onVoiceAttempt = nil
+        let recovered = relaunch()
+        _ = await recovered.retry("timeout-voice", api: trackedAPI)
+        await recovered.drain(api: trackedAPI)
+        XCTAssertEqual(recovered.work(server, id: "timeout-voice")?.state, .sent)
+        XCTAssertEqual(store.draft(server: server, id: "chat-draft"), "For Rosa: Recorded words")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// Risk: an open chat box writes its full text on each key press. Spoken words arriving
+    /// in the outbox must update the saved draft and the open box in one step, preserving order.
+    func testTypingBeforeAndAfterVoiceArrivalKeepsAllTextInOrder() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outbox = Outbox(store: store)
+        let model = ConversationModel(outbox: outbox)
+        model.restore(owner: .chief, api: api)
+        let draftID = try XCTUnwrap(model.voiceDraftID)
+        model.draft = "For Rosa:"
+        try outbox.save(PendingWork(id: "chat-voice", created: .now, kind: .voice, audioFile: file, draftID: draftID), server: server)
+        await outbox.drain(api: api)
+        XCTAssertEqual(model.draft, "For Rosa: Recorded words")
+        model.draft += " today"
+        XCTAssertEqual(model.draft, "For Rosa: Recorded words today")
+        XCTAssertEqual(store.draft(server: server, id: draftID), "For Rosa: Recorded words today")
+    }
+
+    /// Risk: sending while a recording waits or failed would drop the spoken words.
+    func testSendDoesNothingWhileDraftHasPendingVoice() async throws {
+        let outbox = Outbox(store: store)
+        let model = ConversationModel(outbox: outbox)
+        model.restore(owner: .chief, api: api)
+        let draftID = try XCTUnwrap(model.voiceDraftID)
+        model.draft = "Typed draft"
+        try outbox.save(PendingWork(id: "pending-voice", created: .now, kind: .voice, state: .waiting, audioFile: "v.m4a", draftID: draftID), server: server)
+        XCTAssertTrue(model.hasPendingVoice)
+        let sentWaiting = await model.send(to: .chief)
+        XCTAssertFalse(sentWaiting)
+        XCTAssertEqual(model.draft, "Typed draft")
+
+        try store.outgoing.settle(server: server, id: "pending-voice", state: .failed, note: "Did not become words")
+        XCTAssertTrue(model.hasPendingVoice)
+        let sentFailed = await model.send(to: .chief)
+        XCTAssertFalse(sentFailed)
+
+        try store.remove(server: server, kind: "outbox", id: "pending-voice")
+        XCTAssertFalse(model.hasPendingVoice)
+        let sentAfterCancel = await model.send(to: .chief)
+        XCTAssertTrue(sentAfterCancel)
+        XCTAssertEqual(model.draft, "")
+    }
+
+    /// Risk: when the home is down (proxy 502/503/504 with `homeDidNotAnswer`), five tries
+    /// would stop in about a minute instead of keeping "Becomes words when it's back".
+    func testVoiceNoteWaitsWhenHomeDoesNotAnswerMoreThanFiveTimes() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outbox = Outbox(store: store)
+        try outbox.save(PendingWork(id: "home-down-voice", created: .now, kind: .voice, audioFile: file, draftID: "chat-draft"), server: server)
+        OfflineProtocol.state.voiceStatus = 502
+        for _ in 0..<(Outbox.unsettledAttemptBound + 2) {
+            await relaunch().drain(api: api)
+        }
+        let summary = try XCTUnwrap(try store.outgoing.summary(server: server, id: "home-down-voice"))
+        XCTAssertEqual(summary.state, PendingWork.State.waiting.rawValue)
+        XCTAssertEqual(summary.unsettledAttempts, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// Risk: answering one question by voice and starting a recording on the next question
+    /// before the first transcript arrives must keep both drafts and pending states isolated.
+    func testQuestionAnsweredByVoiceAndNextQuestionRecordedBeforeFirstArrives() async throws {
+        let file1 = "test-\(UUID()).m4a", file2 = "test-\(UUID()).m4a"
+        let url1 = LocalStore.directory.appendingPathComponent(file1)
+        let url2 = LocalStore.directory.appendingPathComponent(file2)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url1)
+        try Data([4, 5, 6]).write(to: url2)
+        defer { try? FileManager.default.removeItem(at: url1); try? FileManager.default.removeItem(at: url2) }
+        let outbox = Outbox(store: store)
+        let first = ConversationModel(outbox: outbox)
+        let second = ConversationModel(outbox: outbox)
+        first.restore(owner: .chief, api: api, draftID: "answer:q1", savedWork: [], recoverConversationID: false)
+        second.restore(owner: .chief, api: api, draftID: "answer:q2", savedWork: [], recoverConversationID: false)
+        try outbox.save(PendingWork(id: "q1-voice", created: .now, kind: .voice, state: .waiting, audioFile: file1, draftID: "answer:q1"), server: server)
+        let gate = DispatchSemaphore(value: 0)
+        OfflineProtocol.state.voiceGate = gate
+        let drainFirst = Task { await outbox.drain(api: api) }
+        for _ in 0..<500 where !outbox.transcriptionsInFlight.contains("q1-voice") { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(outbox.transcriptionsInFlight.contains("q1-voice"))
+
+        try outbox.save(PendingWork(id: "q2-voice", created: .now, kind: .voice, state: .recording, audioFile: file2, draftID: "answer:q2"), server: server)
+        XCTAssertTrue(first.hasPendingVoice)
+        XCTAssertTrue(second.hasPendingVoice)
+
+        gate.signal()
+        await drainFirst.value
+        XCTAssertEqual(first.draft, "Recorded words")
+        XCTAssertFalse(first.hasPendingVoice)
+        XCTAssertTrue(second.hasPendingVoice)
+        XCTAssertEqual(outbox.work(server, id: "q2-voice")?.state, .recording)
+
+        OfflineProtocol.state.voiceGate = nil
+        var q2Waiting = try XCTUnwrap(outbox.work(server, id: "q2-voice"))
+        q2Waiting.state = .waiting
+        try outbox.save(q2Waiting, server: server)
+        await outbox.drain(api: api)
+        XCTAssertEqual(second.draft, "Recorded words")
+        XCTAssertFalse(second.hasPendingVoice)
+    }
+
+#if os(iOS)
+    /// Risk: a second box opened on the same draft must not treat a live recording as
+    /// interrupted and send an unfinished file.
+    func testSecondBoxOnSameDraftDoesNotSendLiveRecording() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outbox = Outbox(store: store)
+        var live = PendingWork(id: "live-voice", created: .now, kind: .voice, audioFile: file, draftID: "shared-draft")
+        live.state = .recording
+        try outbox.save(live, server: server)
+        let first = VoiceRecorder(outbox: outbox)
+        let second = VoiceRecorder(outbox: outbox)
+        first.simulateRecording(work: live, api: api)
+        second.restore(api: api, draftID: "shared-draft", savedWork: outbox.entries(server, draftID: "shared-draft"))
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "live-voice")?.state, .recording)
+        XCTAssertTrue(OfflineProtocol.state.writes.isEmpty)
+        first.preserve()
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "live-voice")?.state, .sent)
+        XCTAssertEqual(store.draft(server: server, id: "shared-draft"), "Recorded words")
+    }
+
+    /// Risk: cancelling a slow transcription and starting a new recording must not let the
+    /// old drain (whether it succeeds or fails) clear or fail the new recording.
+    func testCancelDuringSlowTranscriptionAndNewRecordingIsNotWipedByOldResult() async throws {
+        func makeAudio(_ id: String) throws -> (PendingWork, URL) {
+            let file = "test-\(id)-\(UUID()).m4a"
+            let url = LocalStore.directory.appendingPathComponent(file)
+            try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+            try Data([1, 2, 3]).write(to: url)
+            let work = PendingWork(id: id, created: .now, kind: .voice, state: .recording, audioFile: file, draftID: "race-draft")
+            return (work, url)
+        }
+        let (first, url1) = try makeAudio("first")
+        let (second, url2) = try makeAudio("second")
+        let (third, url3) = try makeAudio("third")
+        defer {
+            try? FileManager.default.removeItem(at: url1)
+            try? FileManager.default.removeItem(at: url2)
+            try? FileManager.default.removeItem(at: url3)
+        }
+        let outbox = Outbox(store: store)
+        let recorder = VoiceRecorder(outbox: outbox)
+        defer { recorder.cancel() }
+
+        try outbox.save(first, server: server)
+        recorder.simulateRecording(work: first, api: api)
+        let gate1 = DispatchSemaphore(value: 0)
+        OfflineProtocol.state.voiceGate = gate1
+        let stop1 = Task { await recorder.stop(api: api) }
+        for _ in 0..<500 where !outbox.transcriptionsInFlight.contains("first") { try await Task.sleep(for: .milliseconds(10)) }
+        recorder.cancel()
+        try outbox.save(second, server: server)
+        recorder.simulateRecording(work: second, api: api)
+        gate1.signal()
+        _ = await stop1.value
+        XCTAssertEqual(recorder.phase, .recording)
+        XCTAssertEqual(outbox.work(server, id: "second")?.state, .recording)
+
+        let gate2 = DispatchSemaphore(value: 0)
+        OfflineProtocol.state.voiceGate = gate2
+        OfflineProtocol.state.voiceStatus = 400
+        let stop2 = Task { await recorder.stop(api: api) }
+        for _ in 0..<500 where !outbox.transcriptionsInFlight.contains("second") { try await Task.sleep(for: .milliseconds(10)) }
+        recorder.cancel()
+        try outbox.save(third, server: server)
+        recorder.simulateRecording(work: third, api: api)
+        gate2.signal()
+        _ = await stop2.value
+        XCTAssertEqual(recorder.phase, .recording)
+        XCTAssertNil(recorder.error)
+        XCTAssertEqual(outbox.work(server, id: "third")?.state, .recording)
+    }
+
+    /// Risk: when the last composer showing a recorder leaves mid-recording, the audio must
+    /// be preserved and transcribed into the draft.
+    func testComposerLeavingDuringRecordingPreservesAndTranscribesIntoDraft() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outbox = Outbox(store: store)
+        let recorder = VoiceRecorder(outbox: outbox)
+        let composerID = UUID()
+        recorder.shown(by: composerID)
+        let live = PendingWork(id: "leaving-voice", created: .now, kind: .voice, state: .recording, audioFile: file, draftID: "leaving-draft")
+        try outbox.save(live, server: server)
+        recorder.simulateRecording(work: live, api: api)
+        recorder.hidden(by: composerID)
+        await outbox.drain(api: api)
+        XCTAssertEqual(outbox.work(server, id: "leaving-voice")?.state, .sent)
+        XCTAssertEqual(store.draft(server: server, id: "leaving-draft"), "Recorded words")
+    }
+
+    /// Risk: a silent recording that waited offline must still show "No speech heard. Try again."
+    /// when it finishes later, and must not leak that error onto another draft.
+    func testEmptyTranscriptAfterOfflineWaitShowsNoSpeechSentence() async throws {
+        let file = "test-\(UUID()).m4a"
+        let url = LocalStore.directory.appendingPathComponent(file)
+        try FileManager.default.createDirectory(at: LocalStore.directory, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var clock = Date.now
+        let outbox = Outbox(store: store, now: { clock })
+        let recorder = VoiceRecorder(outbox: outbox)
+        try outbox.save(PendingWork(id: "silent-voice", created: .now, kind: .voice, state: .waiting, audioFile: file, draftID: "silent-draft"), server: server)
+        OfflineProtocol.state.offline = true
+        await outbox.drain(api: api)
+        recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
+        XCTAssertEqual(recorder.phase, .saved)
+
+        clock += 6
+        OfflineProtocol.state.offline = false
+        OfflineProtocol.state.voiceTranscript = ""
+        await outbox.drain(api: api)
+        recorder.restore(api: api, draftID: "silent-draft", savedWork: outbox.entries(server, draftID: "silent-draft"))
+        XCTAssertEqual(recorder.phase, .idle)
+        XCTAssertEqual(recorder.error, "No speech heard. Try again.")
+
+        recorder.restore(api: api, draftID: "other-draft", savedWork: [])
+        XCTAssertNil(recorder.error)
+    }
+#endif
 }
 
 private final class OfflineState: @unchecked Sendable {
@@ -2310,6 +3569,8 @@ private final class OfflineState: @unchecked Sendable {
     private struct Values {
         var offline = false
         var responseError: URLError.Code = .networkConnectionLost
+        var writesPaused = false
+        var moveOnDrop = false
         var loseResponse = false
         var loseAnswerBeforeSave = false
         var ticket = Data()
@@ -2318,22 +3579,22 @@ private final class OfflineState: @unchecked Sendable {
         var deliveredMessages: [String] = []
         var refuseMessageIDs: Set<String> = []
         var loseResponseIDs: Set<String> = []
-        /// An answer other than acceptance for these sender message IDs.
         var messageFates: [String: String] = [:]
-        /// An answer other than acceptance for every message.
+        var replyOutcome = "delivered"
+        var pendingReads = 0
+        var discardReason: String?
+        var replyGate: DispatchSemaphore?
+        var replyStatus = 200
         var messageAnswer: [String: String]?
-        /// The conversation view's rows.
         var viewItems: [[String: Any]] = []
-        /// The conversation view's status. Nil gives the usual one.
         var viewStatus: [String: Any]?
-        /// The answer to a queue change. Nil loses the connection.
         var heldChange: String?
-        /// What the read of a conversation answers. Nil answers with the Ticket.
         var configuration: String?
-        /// Delivery receipts by sender message ID.
         var viewReceipts: [String: String] = [:]
-        /// The source sequence of a receipt's row.
+        var ownerOutcomes: [String: [String: Any]] = [:]
         var viewReceiptSequences: [String: Int] = [:]
+        var refusalQuestionStatus = 200
+        var refusalQuestionError: URLError.Code?
         var createdConversation: String?
         var requests: [String] = []
         var reads: [(String, Int)] = []
@@ -2349,13 +3610,20 @@ private final class OfflineState: @unchecked Sendable {
         var messageStatus = 200
         var loseDecisionBeforeCommit = false
         var loseDecisionAfterCommit = false
-        /// Holds a transcription request open until the test signals it.
         var voiceGate: DispatchSemaphore?
+        var voiceTimeout = false
+        var voiceStatus = 200
+        var voiceTranscript = "Recorded words"
+        var onVoiceAttempt: (@Sendable () -> Void)?
         var uploadStatuses: [String: [String: Any]] = [:]
+        var homeLevel = 2
         var uploadReservations = 0
+        var reservedFiles: [String] = []
+        var refusedFile: (name: String, status: Int, message: String)?
+        var reservationStatus = 200
+        var droppedFile: String?
         var uploadTransfers: [String] = []
         var interruptUpload = false
-        /// Every transfer of file bytes drops partway.
         var dropEveryUpload = false
         var loseMessageBeforeCommit = false
     }
@@ -2363,11 +3631,21 @@ private final class OfflineState: @unchecked Sendable {
     private func store<T>(_ key: WritableKeyPath<Values, T>, _ new: T) { lock.withLock { values[keyPath: key] = new } }
     var offline: Bool { get { value(\.offline) } set { store(\.offline, newValue) } }
     var responseError: URLError.Code { get { value(\.responseError) } set { store(\.responseError, newValue) } }
+    var writesPaused: Bool { get { value(\.writesPaused) } set { store(\.writesPaused, newValue) } }
+    var moveOnDrop: Bool { get { value(\.moveOnDrop) } set { store(\.moveOnDrop, newValue) } }
     var loseResponse: Bool { get { value(\.loseResponse) } set { store(\.loseResponse, newValue) } }
     var loseAnswerBeforeSave: Bool { get { value(\.loseAnswerBeforeSave) } set { store(\.loseAnswerBeforeSave, newValue) } }
     var refuseMessageIDs: Set<String> { get { value(\.refuseMessageIDs) } set { store(\.refuseMessageIDs, newValue) } }
     var loseResponseIDs: Set<String> { get { value(\.loseResponseIDs) } set { store(\.loseResponseIDs, newValue) } }
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
+    var pendingReads: Int { get { value(\.pendingReads) } set { store(\.pendingReads, newValue) } }
+    var discardReason: String? { get { value(\.discardReason) } set { store(\.discardReason, newValue) } }
+    var replyGate: DispatchSemaphore? { get { value(\.replyGate) } set { store(\.replyGate, newValue) } }
+    var replyStatus: Int { get { value(\.replyStatus) } set { store(\.replyStatus, newValue) } }
+    var replyReads: [String] {
+        requests.filter { $0.hasPrefix("GET /api/conversation/owner-sends/") }.map { String($0.split(separator: "/").last!) }
+    }
+    var replyOutcome: String { get { value(\.replyOutcome) } set { store(\.replyOutcome, newValue) } }
     var messageAnswer: [String: String]? { get { value(\.messageAnswer) } set { store(\.messageAnswer, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
     var viewStatus: [String: Any]? { get { value(\.viewStatus) } set { store(\.viewStatus, newValue) } }
@@ -2375,6 +3653,9 @@ private final class OfflineState: @unchecked Sendable {
     var configuration: String? { get { value(\.configuration) } set { store(\.configuration, newValue) } }
     var viewReceipts: [String: String] { get { value(\.viewReceipts) } set { store(\.viewReceipts, newValue) } }
     var viewReceiptSequences: [String: Int] { get { value(\.viewReceiptSequences) } set { store(\.viewReceiptSequences, newValue) } }
+    var refusalQuestionStatus: Int { get { value(\.refusalQuestionStatus) } set { store(\.refusalQuestionStatus, newValue) } }
+    var refusalQuestionError: URLError.Code? { get { value(\.refusalQuestionError) } set { store(\.refusalQuestionError, newValue) } }
+    var ownerOutcomes: [String: [String: Any]] { get { value(\.ownerOutcomes) } set { store(\.ownerOutcomes, newValue) } }
     var createdConversation: String? { get { value(\.createdConversation) } set { store(\.createdConversation, newValue) } }
     var answerFate: String { get { value(\.answerFate) } set { store(\.answerFate, newValue) } }
     var answerReceipts: [String: String] { get { value(\.answerReceipts) } set { store(\.answerReceipts, newValue) } }
@@ -2384,9 +3665,17 @@ private final class OfflineState: @unchecked Sendable {
     var loseDecisionBeforeCommit: Bool { get { value(\.loseDecisionBeforeCommit) } set { store(\.loseDecisionBeforeCommit, newValue) } }
     var loseDecisionAfterCommit: Bool { get { value(\.loseDecisionAfterCommit) } set { store(\.loseDecisionAfterCommit, newValue) } }
     var voiceGate: DispatchSemaphore? { get { value(\.voiceGate) } set { store(\.voiceGate, newValue) } }
+    var voiceTimeout: Bool { get { value(\.voiceTimeout) } set { store(\.voiceTimeout, newValue) } }
+    var voiceStatus: Int { get { value(\.voiceStatus) } set { store(\.voiceStatus, newValue) } }
+    var voiceTranscript: String { get { value(\.voiceTranscript) } set { store(\.voiceTranscript, newValue) } }
+    var onVoiceAttempt: (@Sendable () -> Void)? { get { value(\.onVoiceAttempt) } set { store(\.onVoiceAttempt, newValue) } }
     var interruptUpload: Bool { get { value(\.interruptUpload) } set { store(\.interruptUpload, newValue) } }
     var dropEveryUpload: Bool { get { value(\.dropEveryUpload) } set { store(\.dropEveryUpload, newValue) } }
     var loseMessageBeforeCommit: Bool { get { value(\.loseMessageBeforeCommit) } set { store(\.loseMessageBeforeCommit, newValue) } }
+    var homeLevel: Int { get { value(\.homeLevel) } set { store(\.homeLevel, newValue) } }
+    var refusedFile: (name: String, status: Int, message: String)? { get { value(\.refusedFile) } set { store(\.refusedFile, newValue) } }
+    var droppedFile: String? { get { value(\.droppedFile) } set { store(\.droppedFile, newValue) } }
+    var reservedFiles: [String] { value(\.reservedFiles) }
     var uploadReservations: Int { value(\.uploadReservations) }
     var uploadTransfers: [String] { value(\.uploadTransfers) }
     var ticket: Data { value(\.ticket) }
@@ -2423,10 +3712,16 @@ private final class OfflineState: @unchecked Sendable {
             values.ticket = try! JSONSerialization.data(withJSONObject: value)
         }
     }
+    private static func isAskAnswer(_ path: String) -> Bool { path.hasSuffix("-answers") || path.hasSuffix("/user-input-declines") }
     func status(_ request: URLRequest) -> Int {
         lock.withLock {
             let path = request.url!.path
-            return path.hasSuffix("/send") ? values.messageStatus : path.hasSuffix("-answers") ? values.answerStatus : 200
+            if path.hasSuffix("/attachment-uploads") { return values.reservationStatus }
+            let refusalQuestion = path.hasSuffix("/view/receipts") || path.contains("/owner-sends/")
+            if refusalQuestion, values.refusalQuestionStatus != 200 { return values.refusalQuestionStatus }
+            if path.contains("/owner-sends/") { return values.replyStatus }
+            if path.hasSuffix("voice-transcriptions") { return values.voiceStatus }
+            return path.hasSuffix("/send") ? values.messageStatus : Self.isAskAnswer(path) ? values.answerStatus : 200
         }
     }
     private func requestBody(_ request: URLRequest) -> Data {
@@ -2438,7 +3733,6 @@ private final class OfflineState: @unchecked Sendable {
         }
         return data
     }
-    /// Commits first, then may lose the response, like a dropped connection after the server acted.
     private func respond(_ data: Data) throws -> Data {
         if values.loseResponse { values.loseResponse = false; throw URLError(values.responseError) }
         return data
@@ -2448,9 +3742,16 @@ private final class OfflineState: @unchecked Sendable {
             let path = request.url!.path
             values.requests.append("\(request.httpMethod ?? "GET") \(path)")
             if values.offline { throw URLError(.notConnectedToInternet) }
-            if path.contains("/video-uploads") {
+            if path == "/api/meta" { return Data(#"{"ios_home_compatibility_level":\#(values.homeLevel)}"#.utf8) }
+            if path.contains("/attachment-uploads") {
                 if request.httpMethod == "POST" {
                     let body = try JSONSerialization.jsonObject(with: requestBody(request)) as! [String: Any]
+                    values.reservationStatus = 200
+                    if let refused = values.refusedFile, refused.name == body["filename"] as? String {
+                        values.reservationStatus = refused.status
+                        return try JSONSerialization.data(withJSONObject: ["error": ["code": "refused", "message": refused.message]])
+                    }
+                    values.reservedFiles.append("\(body["filename"]!) \(body["byte_count"]!)")
                     values.uploadReservations += 1
                     let id = "upload-\(values.uploadReservations)"
                     let status: [String: Any] = ["upload_id": id, "destination": body["destination"]!,
@@ -2464,9 +3765,10 @@ private final class OfflineState: @unchecked Sendable {
                 var status = values.uploadStatuses[id]!
                 if request.httpMethod == "PUT" {
                     values.uploadTransfers.append(id)
-                    status["state"] = "transferring"; values.uploadStatuses[id] = status
+                    // A move copies the reservation before this PUT reaches the home.
+                    if !values.moveOnDrop { status["state"] = "transferring"; values.uploadStatuses[id] = status }
                     if values.interruptUpload { values.interruptUpload = false; throw URLError(.networkConnectionLost) }
-                    if values.dropEveryUpload { throw URLError(.networkConnectionLost) }
+                    if values.dropEveryUpload || values.droppedFile == status["filename"] as? String { throw URLError(.networkConnectionLost) }
                     status["state"] = "ready"; status["media_type"] = "video/quicktime"
                     status["received_bytes"] = status["byte_count"]
                 } else if request.httpMethod == "DELETE" { status["state"] = "cancelled" }
@@ -2504,6 +3806,19 @@ private final class OfflineState: @unchecked Sendable {
                 let receipt: Any = values.answerReceipts[operationID].map { ["operation_id": operationID, "fate": $0] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["receipt": receipt])
             }
+            if let error = values.refusalQuestionError, path.hasSuffix("/view/receipts") || path.contains("/owner-sends/") { throw URLError(error) }
+            if path.contains("/owner-sends/") {
+                if let outcome = values.ownerOutcomes[request.url!.lastPathComponent] {
+                    return try JSONSerialization.data(withJSONObject: ["outcome": outcome])
+                }
+                if values.pendingReads > 0 {
+                    values.pendingReads -= 1
+                    return Data(#"{"outcome":{"outcome":"pending"}}"#.utf8)
+                }
+                var outcome = ["outcome": values.replyOutcome, "refusal_reason": "model_resolution_failed"]
+                outcome["reason"] = values.discardReason
+                return try JSONSerialization.data(withJSONObject: ["outcome": outcome])
+            }
             if path.hasSuffix("/view/receipts") {
                 return try JSONSerialization.data(withJSONObject: ["receipts": values.viewReceipts.map { id, fate in
                     var receipt: [String: Any] = ["sender_message_id": id, "fate": fate]
@@ -2531,7 +3846,7 @@ private final class OfflineState: @unchecked Sendable {
                 values.reads.append((String(path.split(separator: "/")[3]), through))
                 return try respond(JSONSerialization.data(withJSONObject: ["owner_read_through_sequence": through]))
             }
-            if path.hasSuffix("-answers") {
+            if Self.isAskAnswer(path) {
                 let operationID = body["operation_id"] as! String
                 values.answers.append(operationID); values.answerBodies.append(body)
                 if values.answerStatus != 200 { return Data(#"{"error":{"message":"the conversation is not the Ticket's active conversation"}}"#.utf8) }
@@ -2540,8 +3855,11 @@ private final class OfflineState: @unchecked Sendable {
                 return try respond(JSONSerialization.data(withJSONObject: ["fate": values.answerFate]))
             }
             if path.hasSuffix("voice-transcriptions") {
+                if values.voiceTimeout { throw URLError(.timedOut) }
+                if values.voiceStatus == 502 { return Data() }
+                if values.voiceStatus >= 400 { return Data(#"{"error":{"message":"Voice transcription rejected."}}"#.utf8) }
                 values.writes.append("voice")
-                return try respond(Data(#"{"transcript":"Recorded words"}"#.utf8))
+                return try respond(JSONSerialization.data(withJSONObject: ["transcript": values.voiceTranscript]))
             }
             let id = body["sender_message_id"] as! String
             values.writes.append(id); values.messageBodies.append((id, data))
@@ -2553,11 +3871,9 @@ private final class OfflineState: @unchecked Sendable {
             }
             if values.loseMessageBeforeCommit { values.loseMessageBeforeCommit = false; throw URLError(.networkConnectionLost) }
             admitUploads(body, key: "content")
-            // The server drops a repeat by its sender message ID.
             if !values.deliveredMessages.contains(id) { values.deliveredMessages.append(id) }
             let conversation = body["conversation_id"] as? String ?? values.createdConversation ?? "conversation"
             if values.loseResponseIDs.remove(id) != nil { throw URLError(.networkConnectionLost) }
-            // A current home answers at acceptance.
             return try respond(JSONSerialization.data(withJSONObject: ["conversation_id": conversation,
                 "fate": values.messageFates[id] ?? "accepted", "message_id": id]))
         }
@@ -2568,17 +3884,90 @@ private final class OfflineProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host?.lowercased().hasPrefix("offline-test") == true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        if request.url?.path.hasSuffix("voice-transcriptions") == true { _ = Self.state.voiceGate?.wait(timeout: .now() + 10) }
+        if request.url?.path.hasSuffix("voice-transcriptions") == true {
+            Self.state.onVoiceAttempt?()
+            _ = Self.state.voiceGate?.wait(timeout: .now() + 10)
+        }
+        if Self.state.writesPaused, request.url?.path.hasSuffix("/send") == true {
+            let fields = ["X-Panels-Write-Admitted": "false", "Content-Type": "application/json"]
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: fields)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"update_in_progress","message":"Paused"}}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        let source = Self.state.moveOnDrop && request.url?.host == "offline-test.invalid"
+        let active = source ? #"{"server_id":"fern","move_number":1,"state":"active"}"# : #"{"server_id":"fern","move_number":2,"state":"active"}"#
+        if request.url?.path == "/api/server-link" {
+            let moved = source && (!Self.state.uploadTransfers.isEmpty || !Self.state.deliveredMessages.isEmpty)
+            let body = moved ? #"{"server_id":"fern","move_number":1,"state":"moved","server_url":"https://offline-test-renamed.invalid"}"# : active
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: moved ? 503 : 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         do {
             let data = try Self.state.response(request)
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: Self.state.status(request), httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
+            let location = source || request.url?.host == "offline-test-renamed.invalid" ? Data(active.utf8).base64EncodedString() : nil
+            if request.url?.path.contains("/owner-sends/") == true, let gate = Self.state.replyGate {
+                DispatchQueue.global().async {
+                    _ = gate.wait(timeout: .now() + 10)
+                    self.finish(data, location: location)
+                }
+            } else { finish(data, location: location) }
         } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    private func finish(_ data: Data, location: String?) {
+        // The home writes JSON and its identity. A 502 comes from Tailscale, in place of a home that restarts.
+        let status = Self.state.status(request)
+        var fields = ["Content-Type": "application/json"]
+        if let location { fields["x-panels-server-location"] = location }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+            headerFields: status == 502 ? nil : fields)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
 }
 
-/// Corrupt a durable fixture without giving production storage a way to edit frozen work.
+enum OlderBuild {
+    @Model final class OutgoingMetadata {
+        #Index<OutgoingMetadata>([\.server, \.expiresAt], [\.audioFile], [\.server, \.state], [\.server, \.kind], [\.server, \.conversationID], [\.server, \.lane, \.sequence], [\.server, \.ownerKey], [\.server, \.draftID])
+        @Attribute(.unique) var key: String
+        var server: String
+        var identity: String
+        var ownerKey: String?
+        var conversationID: String?
+        var ownerReadThroughSequence: Int?
+        var ticketID: String?
+        var draftID: String?
+        var audioFile: String?
+        var expiresAt: Date?
+        var lane: String
+        var kind: String
+        var state: String
+        var note: String = ""
+        var omitCreationSettings: Bool = false
+        var omitModel: Bool = false
+        var omitEffort: Bool = false
+        var created: Date
+        var completed: Date?
+        var sequence: Int64
+        var attempted: Bool = false
+        var unsettledAttempts: Int = 0
+        var proposalField: String?
+        @Attribute(originalName: "proposalRevision") var proposalID: Int?
+        var proposalCreatedAt: Double?
+        var videoDelivery: Data? = nil
+        var askID: String?
+
+        init(key: String, server: String, work: PendingWork, sequence: Int64) {
+            let current = Panels.OutgoingMetadata(key: key, server: server, work: work, sequence: sequence)
+            self.key = key; self.server = server; self.sequence = sequence
+            identity = current.identity; ownerKey = current.ownerKey; conversationID = current.conversationID
+            lane = current.lane; kind = current.kind; state = current.state; created = current.created
+        }
+    }
+}
+
 @MainActor @discardableResult
 func replaceOutgoingPayload(_ payload: Data, storeURL: URL, server: String, id: String) throws -> Data {
     let container = try ModelContainer(for: Schema([LocalRecord.self, OutgoingMetadata.self]),
@@ -2592,7 +3981,6 @@ func replaceOutgoingPayload(_ payload: Data, storeURL: URL, server: String, id: 
     return original
 }
 
-/// Answers every request with HTTP 410 and the code under test, from the home or a redirected address.
 private final class DeviceRefusalStub: URLProtocol, @unchecked Sendable {
     static let code = OSAllocatedUnfairLock(initialState: "")
     static let redirected = OSAllocatedUnfairLock(initialState: false)

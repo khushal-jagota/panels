@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Start a new move from the visible value. A repeated target keeps its clock.
 struct PageMotionValue {
     private let timing: PanelsTiming
     private(set) var target: Double
@@ -33,13 +32,10 @@ struct PageMotionValue {
 }
 
 extension View {
-    /// Motion's `useInView({ once: true, amount })`: fires once the given share of this
-    /// view lies inside the visible part of its scroll view.
     func pageInView(amount: Double, _ action: @escaping () -> Void) -> some View {
         onGeometryChange(for: Bool.self) { proxy in
             let frame = proxy.frame(in: .local)
             guard frame.height > 0, var visible = proxy.bounds(of: .scrollView) else { return true }
-            // A folding disclosure clips what it holds, as `overflow: hidden` does for the web's observer.
             if let disclosure = proxy.bounds(of: .named(PageDisclosureSpace.name)) { visible = visible.intersection(disclosure) }
             return frame.intersection(visible).height / frame.height >= amount - 0.0001
         } action: { shown in if shown { action() } }
@@ -48,7 +44,6 @@ extension View {
 
 enum PageDisclosureSpace { static let name = "page-disclosure" }
 
-/// Lays its content out at a share of its natural height, top-aligned.
 struct PageHeightReveal: Layout, Animatable {
     var fraction: Double
     var animatableData: Double { get { fraction } set { fraction = newValue } }
@@ -62,11 +57,8 @@ struct PageHeightReveal: Layout, Animatable {
     }
 }
 
-/// A supporting chart's folding body, as the web's `.support-reveal`: it stays in place
-/// while it opens and closes, its height moves on the move timing inside a clip, and
-/// it fades in as it opens and out as it closes. It leaves only once it is closed. A body
-/// removed at once would leave its layout at once and draw over its neighbours until
-/// its exit ended. `gap` is the space above the body, folded with it.
+/// The folding body stays until closed, because one removed at once would draw over its
+/// neighbours until its exit ended.
 struct PageFold<Content: View>: View {
     let open: Bool
     var gap: CGFloat = 20

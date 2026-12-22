@@ -1,19 +1,14 @@
 import SwiftUI
 
-/// A Sidebar destination. Each one owns a page path in the shell.
 enum AppDestination: Hashable {
     case review, chief, manager(String), settings
 }
 
-/// Pushes a route onto the current destination's page path, so the page
-/// survives a move to another destination and back.
 struct OpenRouteAction {
     let open: (AppRoute) -> Void
     func callAsFunction(_ route: AppRoute) { open(route) }
 }
 
-/// Removes every artifact viewer at the top of the page path in one step, back to the
-/// page they were opened from.
 struct CloseArtifactsAction {
     let close: () -> Void
     func callAsFunction() { close() }
@@ -41,8 +36,6 @@ struct ProseLinkNavigation: ViewModifier {
     }
 }
 
-/// A NavigationStack whose pushes all go through one page path. A page and the full
-/// conversation pushed from it share one conversation model through this stack's shelf.
 struct RouteStack<Root: View>: View {
     @Binding var path: [AppRoute]
     @ViewBuilder let root: () -> Root

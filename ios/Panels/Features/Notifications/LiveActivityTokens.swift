@@ -1,6 +1,5 @@
 import Foundation
 
-/// An inventory is useful before ActivityKit provides any update token.
 struct LiveActivityTokens: Equatable, Sendable, Encodable {
     struct Activity: Equatable, Sendable, Encodable {
         let id: String
@@ -19,7 +18,6 @@ struct LiveActivityTokens: Equatable, Sendable, Encodable {
     var activities: [Activity] = []
     var selectedActivityID: String?
     var updateToken: String?
-    /// Local observation watermark, encoded by the versioned report envelope.
     var observedGeneration: Int = 0
 
     enum CodingKeys: String, CodingKey {

@@ -1,8 +1,6 @@
 import Foundation
 
-/// The conversation items' icon set: the design's 16-point symbols, drawn from the same
-/// paths as the web (web/src/components/conversation/items/ItemIcon.svelte), so the two
-/// apps draw the same marks. Tool kinds without a design symbol keep their 24-point glyph.
+/// Drawn from the same paths as web/src/components/conversation/items/ItemIcon.svelte.
 enum ConversationItemIconName: String, CaseIterable, Sendable {
     case read, search, exec, edit, agent, ticket, background, shield, shieldX, question, key, command
     case info, panels, message, model, compact, check, sendBack, clock, stop, copy, dots, eye, chevron
@@ -14,25 +12,20 @@ enum ConversationItemMark: Equatable, Sendable {
     case glyph(ConversationToolKind)
 }
 
-/// One conversation item, as one sentence: icon · label · preview, and how it ended.
-/// The words are the web's (web/src/components/conversation/ConversationTranscript.svelte
-/// and items/), so both apps say the same thing about the same record.
+/// The words are the web's (web/src/components/conversation/ConversationTranscript.svelte and
+/// items/).
 struct ConversationItemLine: Equatable {
     enum Status: Equatable { case done, running, waiting }
     var mark: ConversationItemMark
     var status: Status = .done
     var label: String
     var preview: String? = nil
-    /// The preview is the exact thing acted on (a command, a path), set in mono.
     var previewLiteral = false
     var displayLabel: String { InlineMarkdown.label(label) }
     var displayPreview: String? { previewLiteral ? preview : preview.map(InlineMarkdown.label) }
-    /// How it ended, after the preview ("2 matches", "Failed"), in system ink.
     var ended: String? = nil
 }
 
-/// A line that says what happened to the turn or the thread rather than what anyone said:
-/// a mark, then the words, in system ink.
 struct ConversationStatusLine: Equatable {
     enum Mark: Equatable { case ring, dot, failure, waiting, icon(ConversationItemIconName) }
     var mark: Mark?
@@ -40,16 +33,13 @@ struct ConversationStatusLine: Equatable {
 }
 
 enum ConversationItemPresentation {
-    /// An elapsed time as the web says it: "45s", "2m", "2m 5s", "1h 3m".
     static func duration(_ seconds: Int) -> String {
         if seconds >= 3600 { return "\(seconds / 3600)h \((seconds % 3600) / 60)m" }
         if seconds >= 60 { return seconds % 60 == 0 ? "\(seconds / 60)m" : "\(seconds / 60)m \(seconds % 60)s" }
         return "\(seconds)s"
     }
-    /// How the line names the other agent of a message between agents: a Ticket or a Manager
-    /// by its title once read, the Chief as "The Boss", otherwise the name in the label Panels wrote.
     static func agentName(_ principal: ConversationBody.Principal?, senderLabel: String?, title: String?) -> String {
-        if principal?.kind == "chief" { return "The Boss" }
+        if principal?.kind == "chief" { return RoleName.boss }
         if let title = title?.trimmingCharacters(in: .whitespaces), !title.isEmpty { return title }
         let fromLabel = nameFromSenderLabel(senderLabel ?? "")
         if !fromLabel.isEmpty { return fromLabel }
@@ -70,7 +60,6 @@ enum ConversationItemPresentation {
         return String(trimmed[range])
     }
 
-    /// A message as one plain line: Markdown marks and line breaks dropped.
     static func oneLine(_ text: String) -> String {
         InlineMarkdown.label(text).replacingOccurrences(of: #"`([^`]*)`"#, with: "$1", options: .regularExpression)
             .replacingOccurrences(of: #"(\*\*|__)(.+?)\1"#, with: "$2", options: .regularExpression)
@@ -78,14 +67,11 @@ enum ConversationItemPresentation {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    /// How a background task ended, when that is not the ordinary end.
     static func taskEnding(_ status: String?) -> String? {
         if status == "timed_out" { return "Timed out" }
         return status == "failed" ? "Failed" : status == "killed" || status == "stopped" ? "Stopped" : nil
     }
 
-    /// A background task or a Codex subagent: one row from start to end. `gone` is a task with
-    /// no ending that the conversation no longer runs: it stops turning.
     static func backgroundTask(_ body: ConversationBody, gone: Bool) -> ConversationItemLine {
         let subagent = body.kind == "background_task_started" && body.launchesSubagent == true
         let status = body.kind == "background_task_ended" ? (body.taskStatus ?? "completed") : body.taskStatus
@@ -94,13 +80,11 @@ enum ConversationItemPresentation {
             preview: body.taskDescription, ended: taskEnding(status))
     }
 
-    /// A message this agent sent another staff member. A send Panels could not deliver ends "Failed".
     static func messageSent(_ body: ConversationBody, name: String) -> ConversationItemLine {
         ConversationItemLine(mark: .icon(.message), label: "Message sent", preview: "to \(name)",
             ended: body.deliveryFailure?.isEmpty == false ? "Failed" : nil)
     }
 
-    /// A message from another staff member. One that did not reach this agent says what became of it.
     static func messageReceived(_ body: ConversationBody, name: String) -> ConversationItemLine {
         let outcome: String? = switch body.kind {
         case "prompt_refused": "Not delivered"
@@ -111,7 +95,6 @@ enum ConversationItemPresentation {
             preview: "from \(name)", ended: outcome)
     }
 
-    /// Why a sent agent message was not delivered, in plain words, for its card.
     static func sentFailureSentence(_ failure: String?) -> String? {
         guard let said = failure?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return nil }
         let isCode = said.range(of: #"^[a-z]+(?:_[a-z]+)+$"#, options: .regularExpression) != nil
@@ -127,7 +110,6 @@ enum ConversationItemPresentation {
         return "Not delivered. \(sentence)\(sentence.last.map { ".!?".contains($0) } == true ? "" : ".")"
     }
 
-    /// The technical detail remains available through Copy error.
     static func stepFailure(_ body: ConversationBody) -> String {
         let reason = switch body.reason {
         case "backend_did_not_start": "The Worker did not start"
@@ -137,27 +119,18 @@ enum ConversationItemPresentation {
         return undeliveredLine("Not delivered · " + reason).words
     }
 
-    /// A decision on a Ticket proposal: "Sent back Wireframe · by User".
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
-        let name = switch decision.decidedBy.kind {
-        case "owner": "User"
-        case "chief": "The Boss"
-        case "manager": "Manager"
-        case "ticket": "Worker"
-        default: "Staff"
-        }
+        let name = RoleName.title(decision.decidedBy.kind, fallback: "Staff")
         let approved = decision.decision == "approve"
         return ConversationItemLine(mark: .icon(approved ? .check : .sendBack),
             label: (approved ? "Approved " : "Sent back ") + decision.fieldLabel, preview: "by \(name)")
     }
 
-    /// A proposal this agent filed or decided: "Approved What Changes" and the Ticket's title.
     static func proposal(_ body: ConversationBody) -> ConversationItemLine {
         let mark: ConversationItemIconName = body.kind == "proposal_filed" ? .ticket : body.decision == "approve" ? .check : .sendBack
         return ConversationItemLine(mark: .icon(mark), label: body.text, preview: body.ticketTitle)
     }
 
-    /// Failed steps keep all decisions, or their brief when it is the only context.
     static func workerStep(_ opener: ConversationBody.WorkerStep, lens: ConversationLens, failed: Bool = false)
         -> (decisions: [ConversationBody.StepDecision], brief: String?) {
         let brief = opener.brief.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -168,7 +141,6 @@ enum ConversationItemPresentation {
         return (opener.decisions, brief.isEmpty && opener.briefAttachments.isEmpty ? nil : brief)
     }
 
-    /// The Worker brief after an opener's decisions, folded behind one line.
     static func workerBrief(_ brief: String) -> ConversationItemLine {
         ConversationItemLine(mark: .icon(.panels), label: "Worker brief", preview: oneLine(brief))
     }
@@ -193,22 +165,20 @@ enum ConversationItemPresentation {
         ConversationItemLine(mark: .icon(.ticket), label: deleted ? "Ticket deleted" : "Ticket created", preview: title)
     }
 
-    /// A permission ask or a question: waiting, one row in the accent; settled, its record.
     static func ask(_ body: ConversationBody, current: Bool, activityUnknown: Bool, machine: String?) -> ConversationItemLine {
         let open = body.state == "live" && body.answerFate == nil
-        // Only the request the server's status names waits; an older live row is a plain request.
         let waiting = open && current
         let permission = body.kind == "permission_ask"
         let questions = body.questions ?? []
         let preview = permission ? body.title : questions.isEmpty ? nil : questions.count == 1 ? questions[0].question : "\(questions.count) questions"
         let label: String
-        if waiting { label = permission ? "Needs User permission" : "Needs User answer" }
+        if waiting { label = permission ? UserAttentionLabel.permission : UserAttentionLabel.answer }
         else if open { label = permission ? "Permission request" : "Question" }
         else if permission {
             let answered = permissionAnswerLabel(body.answeredOptionLabel)
             label = body.state == "dead" ? "Permission expired" : body.answeredByDangerousMode == true ? "\(answered) by Dangerous mode" : answered
         }
-        else { label = body.state == "dead" ? "Question expired" : body.state == "failed" ? "Question failed" : "Question answered" }
+        else { label = body.state == "dead" ? "Question expired" : body.state == "failed" ? "Question failed" : body.state == "declined" ? "Question declined" : "Question answered" }
         let ended: String? = if waiting { activityUnknown ? "Availability on \(machine ?? "the machine") unknown" : nil }
             else if body.answerFate == "saved" { "Not delivered yet" }
             else if body.answerFate == "unconfirmed" { "Not confirmed" }
@@ -217,7 +187,6 @@ enum ConversationItemPresentation {
                                     label: label, preview: preview, ended: ended)
     }
 
-    /// What an answered permission ask says it was, from the chosen option's words.
     static func permissionAnswerLabel(_ answered: String?) -> String {
         guard let answered else { return "Permission answered" }
         switch answered.trimmingCharacters(in: .whitespaces).lowercased() {
@@ -229,7 +198,6 @@ enum ConversationItemPresentation {
         }
     }
 
-    /// The permission command stays in its own disclosure.
     static func askRecord(_ body: ConversationBody, machine: String?) -> String? {
         let machine = machine ?? "the machine"
         var lines: [String] = []
@@ -239,13 +207,12 @@ enum ConversationItemPresentation {
             if body.state == "failed" { lines.append(body.failureDetail ?? "The answer could not be delivered.") }
         }
         if body.state == "dead", body.deadReason == "no_ending_recorded" { lines.append("Expired — its turn stopped without an ending.") }
-        if body.answerFate == "saved" { lines.append("Answer saved at home; delivery to \(machine) is pending.") }
-        if body.answerFate == "unconfirmed" { lines.append("Answer was saved; application on \(machine) is unconfirmed.") }
+        let given = body.state == "declined" ? "Decline" : "Answer"
+        if body.answerFate == "saved" { lines.append("\(given) saved at home; delivery to \(machine) is pending.") }
+        if body.answerFate == "unconfirmed" { lines.append("\(given) was saved; application on \(machine) is unconfirmed.") }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
-    /// The thread's own lines: a model change, a compaction, an agent-started turn, how a
-    /// turn ended.
     static func statusLine(_ body: ConversationBody, turnDuration: Double?, backend: TicketBackend? = nil) -> ConversationStatusLine? {
         switch body.kind {
         case "model_changed":
@@ -267,14 +234,17 @@ enum ConversationItemPresentation {
         }
     }
 
-    /// A failed turn: "This turn failed · <reason>", from the backend's own words.
     struct TurnFailure: Equatable {
         var reason: String
         var detail: String?
         var offersAnotherModel: Bool
     }
-    static func turnFailure(_ errorSummary: String?, focus: Bool = false) -> TurnFailure {
+    static let savedSessionMissing = "The saved session is missing. Start a new conversation to go on."
+    static func turnFailure(_ errorSummary: String?, focus: Bool = false, savedSessionMissing: Bool = false) -> TurnFailure {
         let said = errorSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if savedSessionMissing {
+            return TurnFailure(reason: Self.savedSessionMissing, detail: said?.isEmpty == false ? said : nil, offersAnotherModel: false)
+        }
         let causes: [(String, String, Bool)] = [
             (#"(?i)rate[ _-]?limit|usage limit|quota|too many requests|\b429\b"#, "The model's rate limit was reached", true),
             (#"(?i)unauthori[sz]ed|authenticat|\b401\b|\bapi key\b|not signed in|sign[ -]?in"#, "The provider would not accept the sign-in", false),
@@ -298,7 +268,6 @@ enum ConversationItemPresentation {
         return said[range].trimmingCharacters(in: .whitespaces)
     }
 
-    /// The turn's head: running, waiting on the person, unknown, or how long it worked.
     static func turnHead(settled: Bool, durationSeconds: Double?, activityUnknown: Bool, waitingFor: String?) -> ConversationStatusLine {
         if settled {
             let seconds = Int(durationSeconds ?? 0)
@@ -315,17 +284,18 @@ enum ConversationItemPresentation {
 
     static let discardedNote = "discarded without being delivered"
 
-    /// An own message's note, said under its bubble. A message that did not go out reads
-    /// "Not delivered · <reason>"; its reason is said after the dot with a capital, as on the web.
     static func undeliveredLine(_ note: String) -> (failed: Bool, words: String) {
         guard let range = note.range(of: #"^Not (?:delivered|sent)(?:\s*·\s*)?"#, options: .regularExpression) else { return (false, note) }
         let reason = note[range.upperBound...].trimmingCharacters(in: .whitespaces)
         let head = note.hasPrefix("Not sent") ? "Not sent" : "Not delivered"
         return (true, reason.isEmpty ? head : "\(head) · " + reason.prefix(1).uppercased() + reason.dropFirst())
     }
-    static func offersAnotherModel(reason: String?, note: String) -> Bool {
+    static func offersAnotherModel(reason: String?, note: String, savedSessionMissing: Bool) -> Bool {
+        if savedSessionMissing { return false }
         if let reason { return reason == "model_resolution_failed" || reason == "backend_did_not_start" }
         let lowered = note.lowercased()
-        return ["model_resolution_failed", "backend_did_not_start"].contains { lowered.contains(ConversationDelivery.refusalText($0).lowercased()) }
+        // Messages that failed before the app took the web's words keep the old words.
+        let words = ["model_resolution_failed", "backend_did_not_start"].map { ConversationDelivery.refusalText($0) }
+        return (words + ["backend could not start", "model is unavailable"]).contains { lowered.contains($0) }
     }
 }

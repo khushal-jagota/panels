@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings › Notifications: this iPhone, then a card of switches for each kind of sender.
 struct NotificationSettingsView: View {
     @Environment(AppStore.self) private var store
     @State private var editor = NotificationPreferenceEditor()
@@ -16,7 +15,6 @@ struct NotificationSettingsView: View {
                     } header: { SettingsHeading(subject.label) }.listRowBackground(PanelsTheme.raised)
                 }
             } else {
-                // A first read that fails says why in the spinner's place.
                 ReadPlaceholder(label: "Reading notifications…", error: resource.error) { await resource.refreshNow() }
             }
         }

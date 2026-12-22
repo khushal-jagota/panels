@@ -27,7 +27,7 @@ struct ReviewProposalCard: View {
     private var actionable: Bool { notice == nil && decision.ready }
     /// The connection banner explains a loss, and the card reads again when the server returns.
     private var failureNote: String? {
-        guard store.connection == "Following changes" else { return nil }
+        guard store.followsChanges else { return nil }
         return decision.failureNote(contact: store.client.serverConnection?.contact)
     }
     private var stamp: String? { store.ticketStamp(item.ticketId) }
@@ -42,7 +42,9 @@ struct ReviewProposalCard: View {
                                olderHome: notice == nil ? decision.olderHome : nil)
                 if let proposal = decision.proposal, let ticket = decision.ticket {
                     VStack(alignment: .leading, spacing: 12) {
-                        StageHeader(label: decision.fieldLabel(item.field)) { EmptyView() } reviewer: { reviewer(ticket) }
+                        StageHeader(label: decision.fieldLabel(item.field), reviewerTitle: notice?.reviewer) { EmptyView() } reviewer: { showsFace in
+                            reviewer(ticket, showsFace: showsFace)
+                        }
                             // The words line up with the proposal. The key reaches into the corner of the card.
                             .padding(.horizontal, -12).padding(.top, -10)
                         ProposalContent(proposal: proposal, lead: true, bleed: 14)
@@ -58,7 +60,7 @@ struct ReviewProposalCard: View {
                 } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
-                if let error = decision.error, refusal?.shown(on: decision.ticket) == nil, decision.proposal == nil || decision.changed {
+                if notice == nil, let error = decision.error, refusal?.shown(on: decision.ticket) == nil, decision.proposal == nil || decision.changed {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     Button(decision.changed ? "Reload proposal" : "Try again") {
                         Task { await store.refresh(); await load(.now, discardDraft: decision.changed) }
@@ -88,8 +90,10 @@ struct ReviewProposalCard: View {
         }
     }
 
-    private func reviewer(_ ticket: TicketDetail) -> some View {
-        ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, name: notice?.reviewer ?? ticket.reviewerRole) {
+    private func reviewer(_ ticket: TicketDetail, showsFace: Bool) -> some View {
+        let person = notice?.principal ?? ticket.currentReviewer
+        return ReviewerKey(ticket: ticket, stage: ticket.stage, open: sheet == .reviewer, showsFace: showsFace, person: person,
+                           name: notice?.reviewer ?? ticket.reviewerRole(person)) {
             guard ticket.reviewerOff == nil else { decision.reviewerPressed = true; return }
             decision.choosingReviewer = true
             sheet = .reviewer
@@ -148,7 +152,7 @@ struct ReviewProposalDock: View {
                           savedKey: savedWork.key, savedVoice: savedVoice,
                           refreshSaved: { savedWork.refresh(LocalStore.server(api.baseURL)) },
                           reloadDraft: { decision.refreshVoiceDraft() }) { voice in
-            DecisionNoteActions(note: $decision.revisionDraft, showsSendBack: decision.proposal?.field != "brief",
+            DecisionNoteActions(note: $decision.revisionDraft, showsSendBack: decision.proposal?.allowsSendBack == true,
                                 canReturn: decision.canReturn || decision.proposal == nil, ready: ready, approvalOff: decision.approvalOff != nil, ends: decision.finalApproval,
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
@@ -179,10 +183,10 @@ struct ReviewProposalDock: View {
                 guard notice == nil else { return }
                 // The card is busy while the change saves, so a swiped-away sheet cannot
                 // open Approve on a proposal that is about to move.
-                busyAction = "reviewer"
+                busyAction = "reviewer"; decision.movingReviewer = true
                 let current: TicketDetail?
                 do { current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: holder, note: note) }
-                catch { busyAction = nil; throw error }
+                catch { busyAction = nil; decision.movingReviewer = false; throw error }
                 reviewerSaved(current, ticketID: ticket.id, holder: holder)
             },
             reviewerFound: { reviewerSaved($0, ticketID: $0.id, holder: $1) })
@@ -198,6 +202,7 @@ struct ReviewProposalDock: View {
         // Leaving clears the busy state.
         if holder.kind != "owner" { onHold(); if exit.saved(sheetOpen: sheet != nil) { leave() } }
         else { busyAction = nil }
+        decision.movingReviewer = false
         // The change is saved, so the sheet closes now. The refresh can take a
         // slow connection's full timeout, and it finishes in the background.
         Task {
@@ -226,7 +231,7 @@ struct ReviewProposalDock: View {
     private func openApproval() {
         guard ready, busyAction == nil, let captured = decision.captureApproval(api: api) else { return }
         // A read-ahead or a change that arrived under a sheet can leave an older plan here.
-        let current = store.connection == "Following changes"
+        let current = store.followsChanges
             && decision.planIsCurrent(store.resources)
         if captured.manifest.approvesInOneTap(captured.ticket, isCurrent: current) {
             Haptics.prepare(.success)

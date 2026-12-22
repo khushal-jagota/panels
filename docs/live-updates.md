@@ -104,7 +104,8 @@ The cache limits inactive responses. When a phone screen opens, it checks saved 
 - `web/src/lib/mutate.ts`: the browser's write door.
 - `web/src/lib/liveSocket.ts`: the browser's one socket and its connection status. `web/src/lib/changeStream.ts` and `web/src/lib/resourceVersions/`: the change signal and the revision check.
 - `web/src/lib/clientIdentity.ts` and `web/src/lib/requestLimit/`: the browser's fetch boundary and its time limits.
-- `ios/Panels/Core/Networking/LiveSocket.swift`: the phone's one socket, the same rules in Swift. A stream ends with an error on a drop, and its owner (`ResourceOwner`, `AppStore`, the conversation tail) reopens it.
+- `ios/Panels/Core/Networking/LiveSocket.swift`: the phone's one socket, the same rules in Swift. A stream ends with an error on a drop, and its reader (`ResourceOwner`, `AppStore`, the conversation tail) asks again at once. The socket holds the request until it is ready.
+- `ios/Panels/Core/Networking/ServerConnection.swift`: the one owner of the phone's connection. It decides when the socket tries again, and when an outage shows.
 - `ios/Panels/Core/Networking/ResourceOwner.swift`: the phone's ordinary resources, active demand, and revision admission.
 - `web/src/lib/conversation/view/`: the conversation tail reader.
 

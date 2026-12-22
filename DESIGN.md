@@ -19,8 +19,8 @@ stands on the page. A well goes back down. Each lower level is also a little war
 them. Every card wears one thin edge, `--page-card-lift`, which is `none` in dark. A card inside a card has
 no edge of its own.
 
-On paper the colour steps turn round: deep is the palest, and light is darker than the fill. Each step has
-one lightness for every colour, so no Manager is louder than another. The fill is shared by both themes.
+On paper the colour steps turn round: deep is the palest, and light is darker than the fill. Each step
+except the fill has one lightness for every colour, so no Manager is louder than another. The fill is shared by both themes.
 Pages take a step through `colourStep`, which reads the light step first. The Felt 2 avatars always use
 the dark steps and fixed ink, so a character looks the same on either ground.
 
@@ -143,7 +143,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
 
 - **Deep colours, never dusty.** Every character colour is a token in `tokens.css`, deep and
   intense, with the richness of the gutter blue and crimson.
-- **Colour steps.** Every colour has five steps of one depth, darkest first: **deep** (the gutter),
+- **Colour steps.** Every colour has five steps, darkest first. Each step has one depth, but Bubblegum, Lime and Lavender are brighter: **deep** (the gutter),
   **rest** (a small mark at rest), **lit** (a mark pointed at, open or unread),
   **fill** (the swatch; a sidebar mark that needs you) and **light** (the felt highlights; that
   sidebar mark on a row or header pointed at or open). Each step has a token, `--colour-<name>-<step>`.
@@ -154,9 +154,9 @@ character lives in the frame (the seams, the dark ground between the panels) and
   below.
 - **Each Manager owns a colour.** Its avatar, page, Tickets and Review cards share that colour.
   The same rule applies to the Chief, even on a Ticket with a Project. Review takes the Chief’s colour on its base and final pages.
-  In dark mode, the gutter and Review count use lower chroma for Pink, Viridian, Cobalt, Magenta, Azure and Purple. StageSeams handles each change, including the preview in the avatar editor.
-- **The editor starts with Colour.** The 12 Manager colours appear in two rows above Character and Eyes.
-  The Chief also has steel and gold. Steel is its default. A pointer or keyboard focus previews a swatch throughout the frame.
+  In dark mode, the gutter and Review count use lower chroma for Pink, Viridian, Cobalt and Purple. StageSeams handles each change, including the preview in the avatar editor.
+- **The editor starts with Colour.** The Chief and every Manager choose from the same 14 colours, in two rows of seven above Character and Eyes.
+  Steel is the Chief's default. The check mark is dark on Bubblegum, Lime and Lavender. A pointer or keyboard focus previews a swatch throughout the frame.
   Done saves the avatar and colour together. Cancel, Escape or an outside press restores both.
   Shuffle keeps the colour. Reset restores all defaults.
 - **Charts use the shared series palette.** For a split by project, each stack segment, line or grouped bar takes the next series colour.
@@ -173,7 +173,7 @@ character lives in the frame (the seams, the dark ground between the panels) and
   It is background. It takes the Manager's color only when the card is pointed at, focused or selected.
   A letter beside the portrait is an unread message. Three quiet dots are the Manager's own work. The letter takes priority.
   At rest, one figure in the whole sidebar nods every six seconds, together with the dots. Nothing moves with reduced motion.
-  The iPhone cards have no crew. They keep a speech bubble with two lines for a message or three dots for work.
+  The iPhone cards show the same crew in full color by default, in dark and light, and keep the speech bubble with two lines for a message or three dots for work.
   The iPhone keeps the scene colors at all times.
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
 - **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat

@@ -5,7 +5,6 @@ private typealias Palette = PanelsTheme.Web
 private extension PanelsTheme.Web {
     static let tile = Color(dark: 0x222222, light: Paper.well)
     static let iconFill = Color(dark: 0x262626, light: Paper.control)
-    // Over a dark scrim on a photo in both appearances.
     static let ringTrack = Color(hex: 0x4a4a4a)
     static let ringHead = Color(hex: 0xd9d9d9)
     static let scrimError = Color(hex: 0xf0c9c6)
@@ -189,7 +188,7 @@ struct ShareSheetView: View {
 
     private var destinations: some View {
         VStack(spacing: 0) {
-            destination("The Boss", .chief)
+            destination(RoleName.boss, .chief)
             ForEach(model.managers) { manager in
                 Palette.border.frame(height: 1)
                 destination(InlineMarkdown.label(manager.title), .manager(manager))
@@ -282,7 +281,6 @@ struct ShareSheetView: View {
     }
 }
 
-/// The app's ring: a light head turning on a dark track.
 private struct ShareRing: View {
     let track: Color
     let head: Color

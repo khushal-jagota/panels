@@ -3,18 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# These files need a simulator. The group check runs them with the Panels scheme.
 simulator_files='
 AvatarArtworkTests.swift            proves that the built app contains the artwork
 ConversationThreadListTests.swift   needs a real window
 KeepAwakeTests.swift                uses the iPhone recorder and sleep setting
+ReviewerFaceTests.swift             uses the iPhone portrait painter
 RingSpinnerTests.swift              needs a real window
 SidebarMotionTests.swift            uses the iPhone frame clock and views
 '
 
 # Some host files also hold iPhone-only tests, such as the two saved note tests in TicketTests.
 # The host scripts skip these without a word, so the group check must run them too.
-# "check-test-files.sh --simulator" prints the files above and each of these tests.
 if [ "${1:-}" = --simulator ]; then
   echo "$simulator_files"
   awk '

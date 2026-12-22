@@ -15,7 +15,6 @@ struct PanelsTiming {
         UIViewPropertyAnimator(duration: duration, curve: .easeOut)
     }
 
-    /// Frames drawn by the sidebar and charts follow the same curve as native animations.
     func progress(at elapsed: TimeInterval) -> Double {
         if elapsed <= 0 { return 0 }
         if elapsed >= duration { return 1 }

@@ -13,9 +13,7 @@ enum ConversationRetention {
         let removedNewest: Bool
     }
 
-    /// A live window needs a measured row to choose a trim edge. Return nil
-    /// if the reader cannot be located, leaving the live window intact.
-    /// Only a fresh opening has no prior position and starts at the newest end.
+    /// Return nil if the reader cannot be located, leaving the live window intact.
     static func retain(_ items: [ConversationItem], bodies: [String: ConversationBody], visible: Set<String>, openingAtLatest: Bool = false, oversizedKey: String? = nil, bodyBytes: ((String, ConversationBody) -> Int)? = nil) -> Result? {
         let encoder = JSONEncoder()
         func count(_ key: String, _ body: ConversationBody) -> Int { bodyBytes?(key, body) ?? ((try? encoder.encode(body).count) ?? 0) }
@@ -25,11 +23,8 @@ enum ConversationRetention {
             (item.key, item.body?.value.map { count("inline:" + item.key, $0) } ?? 0)
         }, uniquingKeysWith: { _, last in last })
         var bytes = sizes.values.reduce(0, +)
-        // Visible expansions keep their space before offscreen rows.
-        // Nonvisible expansions use only the remaining budget.
         for key in expanded.keys.sorted(by: { visible.contains($0) && !visible.contains($1) }) {
             let size = expanded[key].map { count("expanded:" + key, $0) } ?? 0
-            // One visible deferred expansion has its own bounded allowance.
             if size > inlineByteLimit, size <= oversizedBodyLimit, key == oversizedKey,
                visible.contains(key), items.contains(where: { $0.key == key && $0.body?.reference != nil }) { continue }
             if size > inlineByteLimit || (!visible.contains(key) && bytes + size > inlineByteLimit) { expanded[key] = nil }
@@ -59,13 +54,10 @@ struct ConversationDisplaySnapshot: Codable, Sendable {
     let schema: Int
     let conversationID: String
     let lens: String
-    /// Nil when only the dock read this conversation: no rows were loaded.
     let page: ConversationPage?
     let status: ConversationStatus
 }
 
-/// The server cursor names a history scope. Keep the same scope identity here,
-/// and discard only reusable display when an inactive scope leaves the budget.
 struct ConversationHistoryScopes {
     private struct Entry { var keys: Set<String>; var use: Int }
     private var entries: [ConversationCursor.Scope: Entry] = [:]
@@ -82,7 +74,6 @@ struct ConversationHistoryScopes {
             let victim = entries.filter { key, entry in key != active && entry.keys.isDisjoint(with: visibleKeys) }
                 .min { $0.value.use < $1.value.use }?.key
             guard let victim else {
-                // All existing scopes are visible. Do not admit another scope.
                 removed.formUnion(entries.removeValue(forKey: scope)?.keys ?? [])
                 break
             }

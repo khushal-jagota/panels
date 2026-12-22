@@ -2,13 +2,9 @@ import XCTest
 import QuartzCore
 @testable import Panels
 
-/// The Sidebar's release rule and its travel limits. These numbers decide where
-/// every drag lands, and a small edit to them changes the feel without breaking a screen walk.
 final class SidebarMotionTests: XCTestCase {
     private let width: CGFloat = 342
 
-    // A one-line name needs the fade only when it reaches the illustration. A taller name
-    // needs it even when narrow. A stacked name sits below the illustration.
     func testSidebarFadeFollowsTheLocalLabelAtBothThresholds() {
         func fade(width: CGFloat, height: CGFloat, stacked: Bool = false) -> CGRect? {
             StoryPrint(character: "wizard", colours: [], day: nil, scale: 3,
@@ -20,6 +16,30 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(fade(width: 124, height: 24), CGRect(x: 116, y: 36, width: 124, height: 24))
         XCTAssertEqual(fade(width: 90, height: 24.5), CGRect(x: 116, y: 35.75, width: 90, height: 24.5))
         XCTAssertNil(fade(width: 200, height: 48, stacked: true))
+    }
+
+    @MainActor func testAStoredPictureIsReadyAfterANewStartUntilTheDrawingCodeChanges() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = try XCTUnwrap(CGContext(data: nil, width: 2, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let image = try XCTUnwrap(context.makeImage())
+        let place = ScenePlace(card: "m_one/two", light: false)
+        await SceneFiles(folder: folder, stamp: "1").write(ScenePicture(print: "wizard", image: image), for: place)
+
+        let started = ScenePictures(files: SceneFiles(folder: folder, stamp: "1"))
+        await started.load()
+        let stored = try XCTUnwrap(started.picture(place))
+        XCTAssertEqual(stored.print, "wizard")
+        XCTAssertEqual(stored.image?.dataProvider?.data as Data?, image.dataProvider?.data as Data?)
+
+        let updated = ScenePictures(files: SceneFiles(folder: folder, stamp: "2"))
+        await updated.load()
+        XCTAssertNil(updated.picture(place))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 
     func testFlickGoesTheWayTheFingerMovedAndASlowReleaseGoesToTheNearerSide() {
@@ -39,8 +59,6 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(SidebarMotion.position(width + 400, width: width), width)
     }
 
-    /// A second finger's tap on a card (a choice) or the button ends the first finger's drag:
-    /// its later moves and release do nothing, and a rotation still fits an open Sidebar.
     @MainActor func testButtonAndChoiceEndADragUnderWay() {
         let sidebar = SidebarPresentation()
         sidebar.beginDrag()
@@ -58,8 +76,6 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(sidebar.offset, 400, "A rotation after the button skipped the fit")
     }
 
-    /// Work on the main thread can delay a motion's first frame. The motion then plays from
-    /// its start, and does not skip to where the clock says it should be.
     @MainActor func testAMotionStartsItsClockOnItsFirstDrawnFrame() {
         let sidebar = SidebarPresentation()
         defer { sidebar.reset() }
@@ -71,7 +87,6 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(sidebar.offset, width)
 
         sidebar.hide(reduceMotion: false)
-        // The first frame arrives after an entire slide could have played.
         let late = opened + 2
         sidebar.step(late, frame: frame)
         XCTAssertEqual(sidebar.offset, width * (1 - PanelsTiming.move.progress(at: frame)), accuracy: 0.01,
@@ -105,7 +120,6 @@ final class SidebarMotionTests: XCTestCase {
 
     // MARK: Card close
 
-    /// Frames the test draws by hand, in order.
     @MainActor private final class Frames {
         var waiting: [() -> Void] = []
         func schedule(_ action: @escaping () -> Void) { waiting.append(action) }
@@ -119,8 +133,6 @@ final class SidebarMotionTests: XCTestCase {
 
     @MainActor private final class Recorder { var events: [String] = [] }
 
-    /// The usual order: the switch on the next frame, a frame drawn with the new page, then
-    /// the slide's end releases the page's heavy parts.
     @MainActor func testCardCloseSwitchesOnItsFrameAndEndsAfterTheSlide() {
         let log = Recorder(), frames = Frames(), close = steps(log, frames)
         close.frameArrived()
@@ -133,8 +145,6 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(log.events, ["switch", "end"], "A step ran twice")
     }
 
-    /// A busy main thread can hold the switch's frame past the slide's end. The switch then
-    /// runs at the slide's end, and the heavy parts wait for a frame drawn with the new page.
     @MainActor func testHeavyPartsFollowTheSwitchWhenTheSlideEndsFirst() {
         let log = Recorder(), frames = Frames(), close = steps(log, frames)
         close.slideEnded()
@@ -145,8 +155,6 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(log.events, ["switch", "end"], "The late frame switched again")
     }
 
-    /// The app leaves the foreground mid-close: the waiting switch runs at once, the close
-    /// ends at once, and frames that come on return change nothing.
     @MainActor func testBackgroundMidCloseSwitchesAndEndsAtOnce() {
         let log = Recorder(), frames = Frames(), close = steps(log, frames)
         close.cutShort()
@@ -156,8 +164,6 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertTrue(close.ended)
     }
 
-    /// A server change or a notification's page in the frame before the switch: the switch
-    /// does not run, and the close still ends with its slide.
     @MainActor func testALaterDestinationDropsTheSwitch() {
         let log = Recorder(), frames = Frames(), close = steps(log, frames)
         close.dropSwitch()

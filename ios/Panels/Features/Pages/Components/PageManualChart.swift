@@ -96,7 +96,7 @@ struct PageManualChart: View {
             if editor.cumulative {
                 PageManualGauge(block: block, editor: editor, current: current, target: target, preview: preview)
                 HStack(spacing: 12) {
-                    Text(completion).textSelection(.enabled).font(.system(size: 11)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
+                    Text(completion).textSelection(.enabled).font(.system(size: PanelsTheme.TypeScale.smallestSize)).foregroundStyle(PageManualBars.textToneColor(block, current, target))
                     Spacer(minLength: 0)
                     increments
                 }.frame(minHeight: 40)

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Lossless JSON for the recursive page/chart union in pageKit/contracts.ts. Keeping
-/// the original keys also preserves authored fields during a single-field edit.
+/// A typed model would drop authored fields on a single-field edit, so pages keep their original
+/// keys.
 indirect enum PageJSON: Codable, Hashable, Sendable {
     case object([String: PageJSON]), array([PageJSON]), string(String), number(Double), bool(Bool), null
     init(from decoder: Decoder) throws {
@@ -40,7 +40,6 @@ indirect enum PageJSON: Codable, Hashable, Sendable {
     func setting(_ key: String, _ value: PageJSON) -> PageJSON { var copy = self; copy[key] = value; return copy }
 }
 
-/// `PageDocument.headline`: the one chart or checklist block whose rule gives the holder its status.
 struct PageHeadline: Equatable, Sendable {
     let blockId: String
     var deadline: String? = nil
@@ -48,22 +47,6 @@ struct PageHeadline: Equatable, Sendable {
         guard let id = page?["headline"]["block_id"].string, !id.isEmpty else { return nil }
         blockId = id; deadline = page?["headline"]["deadline"].string
     }
-}
-/// One holder's headline from `GET /api/headlines`, with the status the server computed from its block.
-struct HolderHeadline: Decodable, Sendable {
-    let holderKind: PageHolder.Kind
-    let holderId: String?
-    let block: PageJSON
-    let deadline: String?
-    let status: String
-    let completed: Bool
-    let pageRevision: Int
-    var holder: PageHolder? { PageHolder(kind: holderKind, id: holderId) }
-}
-struct HeadlinesResponse: Decodable, Sendable {
-    let headlines: [HolderHeadline]
-    let statusDate: String
-    let nextRefreshAt: Double
 }
 struct PageReadings: Decodable, Sendable {
     let pageId: String
@@ -75,9 +58,7 @@ struct PageReadings: Decodable, Sendable {
     let sources: [PageJSON]
     let charts: [String: PageJSON]
     var tables: [String: PageJSON]? = nil
-    /// A read in parts sends each data set's raw results once, beside the charts.
     var datasetResults: [PageJSON]? = nil
-    /// How many parts a holder page's charts read has, and the charts this part holds.
     var parts: Int? = nil
     var chartIds: [String]? = nil
 }
@@ -98,7 +79,7 @@ struct PageManualResult: Decodable, Sendable {
     let replayed: Bool
 }
 
-/// Exact retained request body; an uncertain retry reuses the request ID and date.
+/// An uncertain retry reuses the exact request body, request ID and date.
 struct PageManualCommand: Codable, Equatable, Sendable {
     let requestId: String
     var date: String
@@ -110,7 +91,6 @@ struct PageManualCommand: Codable, Equatable, Sendable {
     var expectedWriteRevision: Int? = nil
 }
 
-/// A page holder: Chief or a particular Manager.
 struct PageHolder: Hashable, Sendable {
     enum Kind: String, Codable, Sendable { case chief, manager }
     let kind: Kind

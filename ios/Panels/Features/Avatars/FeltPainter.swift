@@ -10,15 +10,12 @@ import Foundation
 final class FeltPainter: @unchecked Sendable {
     static let shared = FeltPainter()
 
-    /// Where a painted avatar sits. It decides the detail: the eyes tiles show a close crop,
-    /// and the editor tiles and title draw the spiral at its middle detail.
     enum Role: Sendable { case mini, settled, still, head, hero, choice, eyes }
 
-    /// The colour step a sidebar avatar's felt shadows take: rest, or lit while its name is lit.
     enum MarkStep: Int, Sendable { case rest = 1, lit = 2 }
 
-    /// The painted form of an avatar: catalog indices, the colour index (0–12 are colour-1 to
-    /// colour-13, 13 is gold and 14 is steel) and, in the sidebar, its mark step.
+    enum UserTheme: String, Sendable { case dark, light }
+
     struct Look: Hashable, Sendable {
         let character: Int, eyes: Int, colour: Int
         var markStep: MarkStep? = nil
@@ -30,15 +27,11 @@ final class FeltPainter: @unchecked Sendable {
                       eyes: AvatarCatalog.eyes.firstIndex(of: avatar.eyes) ?? 0, colour: Self.colourIndex(colour), markStep: markStep)
         }
         init(_ look: AvatarLook, markStep: MarkStep? = nil) { self.init(look.avatar, colour: look.colour, markStep: markStep) }
-        /// The colour index of a colour family, such as "colour-3" or "colour-gold".
         static func colourIndex(_ family: String?) -> Int { family.flatMap { AvatarCatalog.colours.firstIndex(of: $0) } ?? 0 }
-        /// The key of a painting: every field that changes its pixels.
         var key: String { "\(character).\(eyes).\(colour).\(markStep?.rawValue ?? 0)" }
     }
     static let gold = 13
 
-    /// The pixel size of a bitmap for a displayed size: the full cutout above 80 points, else
-    /// 2–3× the device, as the web's canvasPixels.
     static func pixels(_ points: CGFloat, scale: CGFloat) -> Int {
         points > 80 ? edge : Int((points * min(3, max(2, scale))).rounded(.up))
     }
@@ -64,12 +57,10 @@ final class FeltPainter: @unchecked Sendable {
 
     init(bundle: Bundle = .main) { self.bundle = bundle }
 
-    /// One artwork file's four planes, inflated once and kept.
     func artwork(_ name: String) throws -> [UInt8] {
         if let cached = lock.withLock({ planes[name] }) { return cached }
         guard let url = bundle.url(forResource: name, withExtension: "felt", subdirectory: "felt"),
               let packed = try? Data(contentsOf: url), packed.count > 6 else { throw ArtworkError.missing(name) }
-        // A zlib stream: a two-byte header, raw deflate, then a four-byte checksum.
         let deflated = packed.subdata(in: 2..<(packed.count - 4)) as NSData
         guard let inflated = try? deflated.decompressed(using: .zlib) as Data, inflated.count == 4 * Self.area else {
             throw ArtworkError.incomplete(name)
@@ -82,12 +73,8 @@ final class FeltPainter: @unchecked Sendable {
     // MARK: Colour
 
     private static let stepNames = ["deep", "rest", "lit", "fill", "light"]
-    // The accent each colour takes, by colour index.
-    private static let accents = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, gold]
-    /// Each colour's five steps (deep, rest, lit, fill, light) as sRGB bytes, as the web samples
-    /// them from assets/tokens.css through an sRGB canvas: clipped to sRGB, then rounded.
+    private static let accents = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, gold, 2, 3, 7]
     private static let shades: [[[Double]]] = AvatarPalette.avatarColours.map { $0.css.map(sRGBBytes) }
-    // --felt-ink, --felt-ivory and the cream of the eyes.
     private static let ink = CGColor(srgbRed: 9 / 255, green: 9 / 255, blue: 9 / 255, alpha: 1)
     private static let ivory = CGColor(srgbRed: 236 / 255, green: 236 / 255, blue: 236 / 255, alpha: 1)
     private static let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
@@ -97,7 +84,6 @@ final class FeltPainter: @unchecked Sendable {
         return CGColor(srgbRed: c[0] / 255, green: c[1] / 255, blue: c[2] / 255, alpha: 1)
     }
 
-    /// A CSS colour (`#rrggbb` or `oklch(L C H)`) as sRGB bytes, clipped as a canvas clips it.
     static func sRGBBytes(_ css: String) -> [Double] {
         if css.hasPrefix("#"), let hex = UInt32(css.dropFirst(), radix: 16) {
             return [Double((hex >> 16) & 255), Double((hex >> 8) & 255), Double(hex & 255)]
@@ -117,13 +103,9 @@ final class FeltPainter: @unchecked Sendable {
         }
     }
 
-    /// A Uint8ClampedArray store: round half to even, then clamp.
     private static func clamped(_ value: Double) -> UInt8 {
         UInt8(min(255, max(0, value.rounded(.toNearestOrEven))))
     }
-    /// The dye table: 256 entries for the green key in the owner's colour, then 256 for the
-    /// red key in its accent. A sidebar mark takes its step in the felt shadows, with the same
-    /// highlights.
     private static func dye(_ colour: Int, mini: Bool, markStep: MarkStep?) -> [UInt8] {
         let isGold = colour == gold
         let fill = shades[colour][3], light = shades[colour][4]
@@ -150,7 +132,6 @@ final class FeltPainter: @unchecked Sendable {
         CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     }
-    /// Unpremultiplied RGBA bytes as an image, as putImageData stores them.
     private static func image(rgba: [UInt8]) -> CGImage {
         var premultiplied = rgba
         for j in stride(from: 0, to: premultiplied.count, by: 4) {
@@ -180,8 +161,6 @@ final class FeltPainter: @unchecked Sendable {
         return image
     }
 
-    /// The dyed cutout of one character in one colour, cached like the web's: the full cutout
-    /// above 80 points, else 84 or 144 pixels.
     private func layer(character: Int, colour: Int, markStep: MarkStep?, mini: Bool, full: Bool) throws -> CGImage {
         let kind = Self.kinds[character]
         let key = ((kind * AvatarCatalog.colours.count + colour) * 3 + (markStep?.rawValue ?? 0)) * 4 + (mini ? 1 : 0) + (full ? 2 : 0)
@@ -210,8 +189,6 @@ final class FeltPainter: @unchecked Sendable {
 
     // MARK: Painting
 
-    /// One look at one displayed size, painted at rest. Painted images are kept, so a screen
-    /// that shows it again draws at once.
     func image(_ look: Look, points: CGFloat, scale: CGFloat, role: Role) throws -> CGImage {
         let size = Self.pixels(points, scale: scale)
         let key = "\(look.key).\(size).\(points <= 28).\(points > 80).\(role)"
@@ -223,12 +200,147 @@ final class FeltPainter: @unchecked Sendable {
         }
         return image
     }
-    /// A painted image already kept, without painting.
     func cached(_ look: Look, points: CGFloat, scale: CGFloat, role: Role) -> CGImage? {
         let size = Self.pixels(points, scale: scale)
         return cachedImage("\(look.key).\(size).\(points <= 28).\(points > 80).\(role)")
     }
+
+    func crewCutout(_ look: Look, pixels: Int) throws -> CGImage {
+        try paint(look, points: CGFloat(pixels) / 3.0, size: pixels, role: .mini)
+    }
     private func cachedImage(_ key: String) -> CGImage? { lock.withLock { painted[key] } }
+
+    // MARK: User
+
+    private struct UserPalette: Sendable {
+        let face: [CGColor], ear: [CGColor], eye: CGColor, edge: CGColor
+        let neck: [CGColor], knit: [CGColor], collar: [CGColor]
+    }
+    private static let userInk = hexColor("#16130f")
+    private static let userShadow = CGColor(srgbRed: 0x16 / 255, green: 0x0e / 255, blue: 0x08 / 255, alpha: 0xb0 / 255)
+    private static let userDark = UserPalette(
+        face: ["#fff4d8", "#f7e9c9", "#efe0bf", "#d3be96", "#b59c76"].map(hexColor),
+        ear: ["#f3e0bb", "#d4bf96", "#998466"].map(hexColor),
+        eye: hexColor("#fff7dd"), edge: hexColor("#786447"),
+        neck: ["#8c785b", "#e6d3ac"].map(hexColor),
+        knit: ["#eee0c2", "#d5c29d", "#b39f7e", "#968464", "#71634e"].map(hexColor),
+        collar: ["#68583e", "#988262", "#deccab", "#a79576"].map(hexColor)
+    )
+    private static let userLight = UserPalette(
+        face: ["#f3f1ec", "#e3e1da", "#cfcdc6", "#b0ada5", "#89867f"].map(hexColor),
+        ear: ["#dedcd4", "#b0ada5", "#837e76"].map(hexColor),
+        eye: hexColor("#fffcf4"), edge: hexColor("#625f59"),
+        neck: ["#77746d", "#d5d2cb"].map(hexColor),
+        knit: ["#dbd9d2", "#bdbab1", "#97948b", "#79766f", "#585652"].map(hexColor),
+        collar: ["#55534e", "#807c74", "#c6c2b9", "#9b978f"].map(hexColor)
+    )
+
+    /// The small User drawing (20–28 pt), ported from web/src/lib/avatars/user.ts. Its eyes and
+    /// mouth align to whole pixels for `points`, and it has no felt fibers.
+    func userImage(points: CGFloat, scale: CGFloat, theme: UserTheme) -> CGImage {
+        let size = Self.pixels(points, scale: scale)
+        let key = "user.\(theme.rawValue).\(points).\(size)"
+        if let cached = cachedImage(key) { return cached }
+        let tile = paintUserTile(points: points, theme: theme)
+        let image = size == Self.edge ? tile : Self.scaled(tile, to: size)
+        lock.withLock {
+            painted[key] = image; paintedOrder.append(key)
+            if paintedOrder.count > 400 { painted[paintedOrder.removeFirst()] = nil }
+        }
+        return image
+    }
+
+    func cachedUser(points: CGFloat, scale: CGFloat, theme: UserTheme) -> CGImage? {
+        let size = Self.pixels(points, scale: scale)
+        return cachedImage("user.\(theme.rawValue).\(points).\(size)")
+    }
+
+    private func paintUserTile(points: CGFloat, theme: UserTheme) -> CGImage {
+        let wool = theme == .dark ? Self.userDark : Self.userLight
+        let p = Self.context(Self.edge)
+        let unit = CGFloat(Self.edge) / 100
+        p.translateBy(x: 0, y: CGFloat(Self.edge)); p.scaleBy(x: 1, y: -1)
+        p.scaleBy(x: unit, y: unit)
+        p.setLineJoin(.round); p.setLineCap(.round)
+
+        let jumper = SVGPath.path("M10 95Q10 75 29 73L39 71H61L71 73Q90 75 90 95Z")
+        Self.fillRadial(p, jumper, center: CGPoint(x: 30, y: 75), radius: 60, stops: wool.knit)
+        Self.stroke(p, jumper, wool.edge, width: 2)
+        Self.fillLinear(p, SVGPath.path("M31 73C31 66 69 66 69 73C67 86 33 86 31 73"), top: 69, bottom: 83, stops: wool.collar, shadow: 1)
+        Self.fillLinear(p, SVGPath.path("M40 50H60V74Q50 81 40 74Z"), top: 66, bottom: 78, stops: wool.neck)
+
+        for x in [17.0, 83.0] {
+            Self.fillLinear(p, Self.ellipse(x, 44, 5.6, 6.7), top: 38, bottom: 51, stops: wool.ear)
+        }
+        let head = Self.userHeadPath(x: 16, y: 7, width: 68, height: 65, topRadius: 25, bottomRadius: 20)
+        Self.fillRadial(p, head, center: CGPoint(x: 44, y: 34), radius: 48, stops: wool.face, shadow: 0.7)
+        p.saveGState()
+        p.addPath(head); p.clip()
+        p.setShadow(offset: .zero, blur: 3, color: wool.edge)
+        Self.stroke(p, head, wool.edge, width: 7)
+        p.restoreGState()
+
+        // The eyes and mouth stand in the middle of a pixel.
+        let pixel = 100.0 / Double(max(1, points))
+        func align(_ at: Double) -> Double { (floor(at / pixel) + 0.5) * pixel }
+        let eyeLine = align(40), gap = align(13)
+        for side in [-1.0, 1.0] {
+            let x = 50 + side * gap
+            Self.fill(p, Self.ellipse(x, eyeLine, 7.8, 7.8), wool.eye)
+            Self.fill(p, Self.ellipse(x, eyeLine, 4.7, 4.7), Self.userInk)
+        }
+        let width = 6 * pixel
+        p.setLineCap(.butt)
+        Self.stroke(p, SVGPath.path("M\(50 - width / 2) \(align(56))h\(width)"), Self.userInk, width: pixel * 1.12)
+        return p.makeImage()!
+    }
+
+    private static func hexColor(_ css: String) -> CGColor {
+        let bytes = sRGBBytes(css)
+        return CGColor(srgbRed: bytes[0] / 255, green: bytes[1] / 255, blue: bytes[2] / 255, alpha: 1)
+    }
+
+    private static func gradient(_ stops: [CGColor]) -> CGGradient {
+        let locations: [CGFloat] = stops.indices.map { CGFloat($0) / CGFloat(max(1, stops.count - 1)) }
+        return CGGradient(colorsSpace: space, colors: stops as CFArray, locations: locations)!
+    }
+
+    private static func fillRadial(_ p: CGContext, _ path: CGPath, center: CGPoint, radius: CGFloat, stops: [CGColor], shadow: CGFloat = 0) {
+        p.saveGState()
+        if shadow > 0 {
+            p.setShadow(offset: CGSize(width: 0, height: -shadow * 2.7), blur: shadow * 4.3, color: userShadow)
+            p.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        p.addPath(path); p.clip()
+        p.drawRadialGradient(gradient(stops), startCenter: center, startRadius: 0, endCenter: center, endRadius: radius,
+                             options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        if shadow > 0 { p.endTransparencyLayer() }
+        p.restoreGState()
+    }
+
+    private static func fillLinear(_ p: CGContext, _ path: CGPath, top: CGFloat, bottom: CGFloat, stops: [CGColor], shadow: CGFloat = 0) {
+        p.saveGState()
+        if shadow > 0 {
+            p.setShadow(offset: CGSize(width: 0, height: -shadow * 2.7), blur: shadow * 4.3, color: userShadow)
+            p.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        p.addPath(path); p.clip()
+        p.drawLinearGradient(gradient(stops), start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom),
+                             options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        if shadow > 0 { p.endTransparencyLayer() }
+        p.restoreGState()
+    }
+
+    private static func userHeadPath(x: CGFloat, y: CGFloat, width w: CGFloat, height h: CGFloat, topRadius tr: CGFloat, bottomRadius br: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: x + tr, y: y))
+        path.addArc(tangent1End: CGPoint(x: x + w, y: y), tangent2End: CGPoint(x: x + w, y: y + tr), radius: tr)
+        path.addArc(tangent1End: CGPoint(x: x + w, y: y + h), tangent2End: CGPoint(x: x + w - br, y: y + h), radius: br)
+        path.addArc(tangent1End: CGPoint(x: x, y: y + h), tangent2End: CGPoint(x: x, y: y + h - br), radius: br)
+        path.addArc(tangent1End: CGPoint(x: x, y: y), tangent2End: CGPoint(x: x + tr, y: y), radius: tr)
+        path.closeSubpath()
+        return path
+    }
 
     private func paint(_ look: Look, points: CGFloat, size: Int, role: Role) throws -> CGImage {
         let tiny = points <= 28
@@ -236,7 +348,6 @@ final class FeltPainter: @unchecked Sendable {
         let upper = try layer(character: look.character, colour: look.colour, markStep: look.markStep, mini: tiny, full: points > 80)
         let orbitMoon = kind == Self.orbit ? try moonImage() : nil
         let p = Self.context(size)
-        // The canvas's frame: y runs down from the top left.
         p.translateBy(x: 0, y: CGFloat(size)); p.scaleBy(x: 1, y: -1)
         p.interpolationQuality = .high
         p.setLineJoin(.round); p.setLineCap(.round)
@@ -270,7 +381,6 @@ final class FeltPainter: @unchecked Sendable {
             p.scaleBy(x: base, y: base)
         }
         Self.draw(p, upper, in: CGRect(x: -50, y: -50, width: 100, height: 100))
-        // At rest the moon sits at the front of its orbit.
         if let moon {
             p.saveGState(); p.translateBy(x: 40.5 - 31.3, y: -32 + 32.5)
             Self.draw(p, moon, in: CGRect(x: -50, y: -50, width: 100, height: 100))
@@ -290,12 +400,10 @@ final class FeltPainter: @unchecked Sendable {
         drawEyes(p, role: role, kind: kind, eyes: look.eyes, tiny: tiny, colour: look.colour, spacing: space / 5.12)
     }
 
-    // Half width, half height.
     private static let eyeSizes: [(Double, Double)] = [
         (8.36, 4.05), (6.91, 6.85), (8.95, 5.84), (7.82, 5.4), (3.47, 5.62),
         (7.62, 5.59), (8.57, 5.2), (7.67, 4.41), (6.88, 6.45), (7.24, 7.24), (7.48, 6.51), (7.57, 6.58),
     ]
-    // Dark lines on a solid iris, at three details. A wider track reads better small.
     private static func spiralTrack(_ tier: Int) -> CGPath {
         let turns = [1.05, 1.5, 2.28][tier], curve = CGMutablePath()
         for n in 0...96 {
@@ -344,7 +452,6 @@ final class FeltPainter: @unchecked Sendable {
         for s in [-1.0, 1.0] {
             p.saveGState()
             let fringe = kind == 8 && s == 1
-            // Each opening widens along its own seam. The hair, centre guard and rolled brim stay in front.
             if !object {
                 let outline = kind == 3 ? "M3.3 -6.68L25.26 -6.34V5.52L3.3 7.11Z"
                     : fringe ? "M2.19 -7.52L10.19 -7.51L20.45 -1.11Q17.85 7.42 2.19 7.81Z"
@@ -369,7 +476,6 @@ final class FeltPainter: @unchecked Sendable {
         }
     }
 
-    /// One eye at rest, centred on the origin.
     private func drawEye(_ p: CGContext, role: Role, eyes: Int, side s: Double, size: (Double, Double), tiny: Bool) {
         let (w, h) = size, ink = Self.ink, cream = Self.cream
         switch eyes {
@@ -378,13 +484,11 @@ final class FeltPainter: @unchecked Sendable {
             Self.fill(p, lid, cream); p.addPath(lid); p.clip()
             Self.fill(p, Self.ellipse(-3.2, -1.4, 3.14, 3.51), ink)
         case 1:
-            // Wide and startled. The whites carry the expression.
             let white = Self.ellipse(0, 0, w, h)
             Self.fill(p, white, cream); p.addPath(white); p.clip()
             let r = tiny ? 2.79 : 2.28
             Self.fill(p, Self.ellipse(0, -0.33, r, r), ink)
         case 3:
-            // Raised inner corners with a drooping outer edge.
             p.scaleBy(x: s, y: 1)
             let lid = SVGPath.path("M-7.03 -5.27Q-.56 -1.68 7.79 -.69C7.19 6.97 -7.87 8.32 -7.03 -5.27Z")
             Self.fill(p, lid, cream); p.addPath(lid); p.clip()
@@ -398,7 +502,6 @@ final class FeltPainter: @unchecked Sendable {
         case 4:
             Self.fill(p, Self.roundRect(-w, -h, w * 2, h * 2, w), cream)
         case 5:
-            // Skeptic. One raised lid and a low, level second eye.
             if s < 0 {
                 p.translateBy(x: 0, y: -0.8)
                 let white = Self.ellipse(0, 0, 5.59, 5.59)
@@ -430,7 +533,6 @@ final class FeltPainter: @unchecked Sendable {
             Self.fill(p, Self.ellipse(0, 0, pen * 0.82, pen * 0.82), ink)
             Self.stroke(p, Self.spiralTrack(tier), ink, width: pen)
         case 10:
-            // Crosses keep their own stroke.
             p.rotate(by: s * 0.095)
             p.rotate(by: -s * 0.12)
             p.setLineCap(.butt)
@@ -438,7 +540,6 @@ final class FeltPainter: @unchecked Sendable {
         default:
             p.translateBy(x: 0, y: 0.14)
             p.rotate(by: 0.12 * s)
-            // The heart keeps its notch on small stamps.
             let size = tiny ? 0.9 : 0.85
             p.scaleBy(x: size, y: size)
             Self.fill(p, SVGPath.path("M0 -3.15C2.63 -7.88 8.44 -5.95 7.24 -1.32C6.45 1.65 2.45 4.65 0 6.37C-2.45 4.65 -6.45 1.65 -7.24 -1.32C-8.44 -5.95 -2.63 -7.88 0 -3.15Z"), cream)
@@ -447,7 +548,6 @@ final class FeltPainter: @unchecked Sendable {
 
     // MARK: Pen
 
-    /// Draws an image the right way up in the canvas frame.
     private static func draw(_ p: CGContext, _ image: CGImage, in rect: CGRect) {
         p.saveGState()
         p.translateBy(x: rect.minX, y: rect.maxY); p.scaleBy(x: 1, y: -1)

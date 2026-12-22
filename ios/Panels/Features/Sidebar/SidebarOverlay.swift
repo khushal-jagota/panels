@@ -3,26 +3,16 @@ import Observation
 import QuartzCore
 import UIKit
 
-/// Where the Sidebar is and how it moves. One offset, from 0 (hidden) to the panel width
-/// (open), places the panel, the dim and the shadow. A finger sets it directly. A release,
-/// the button, a tap on the dim and a choice animate it here frame by frame, so the offset
-/// is always where the panel is on screen and a finger can catch it mid-slide. Each motion
-/// starts its clock on its first drawn frame, so a frame that comes late plays the whole
-/// motion instead of skipping to its end. A choice that opens another page closes with
-/// `SidebarCardClose` instead, because that close must keep moving while the page builds.
+/// Motion clocks start on the first drawn frame so late frames skip nothing; page-opening choices
+/// close with SidebarCardClose, which keeps moving while the page builds.
 @MainActor @Observable final class SidebarPresentation {
-    /// The panel's distance out from hidden, in points.
     private(set) var offset: CGFloat = 0
-    /// The Sidebar layer's opacity. Below 1 only while Reduce Motion fades it.
     private(set) var opacity: Double = 1
-    /// True while the Sidebar is on screen at all: resting open, under a finger, or sliding.
     private(set) var shown = false
-    /// Where the Sidebar rests or is going. A finger does not change it until release.
     private(set) var open = false
 
     @ObservationIgnored private var motion: Motion?
     @ObservationIgnored private var dragStart: CGFloat = 0
-    /// True between a drag's start and its release. A reset ends it, and the rest of that drag does nothing.
     @ObservationIgnored private var dragging = false
     @ObservationIgnored private lazy var ticker = FrameTicker { [weak self] now, frame in self?.step(now, frame: frame) }
 
@@ -35,12 +25,10 @@ import UIKit
         var timing: PanelsTiming { kind == .slide ? .move : .state }
     }
 
-    /// How far out the panel is, from 0 to 1, for the dim and the shadow.
     func progress(width: CGFloat) -> CGFloat { width > 0 ? min(1, offset / width) : 0 }
 
     // MARK: Finger
 
-    /// A finger takes the panel where it is, even mid-slide.
     func beginDrag() {
         stop()
         dragStart = offset
@@ -54,7 +42,6 @@ import UIKit
         offset = SidebarMotion.position(dragStart + translation, width: width)
     }
 
-    /// Returns true when the release leaves the Sidebar open.
     @discardableResult func endDrag(velocity: CGFloat, width: CGFloat, reduceMotion: Bool) -> Bool {
         guard dragging else { return false }
         dragging = false
@@ -99,7 +86,6 @@ import UIKit
         }
     }
 
-    /// Hidden at once, with no motion: a server change or a notification's page.
     func reset() {
         stop()
         dragging = false
@@ -107,7 +93,6 @@ import UIKit
         settleClosed()
     }
 
-    /// A new panel width, after a rotation: an open Sidebar rests fully open at it.
     func fit(width: CGFloat) {
         guard open, !dragging else { return }
         stop()
@@ -117,7 +102,6 @@ import UIKit
 
     // MARK: Frames
 
-    /// A fade from hidden starts clear; a fade that reverses starts where it is.
     private var shownOpacity: Double { motion == nil && offset == 0 ? 0 : opacity }
 
     private func start(_ kind: Motion.Kind, to target: Double) {
@@ -133,10 +117,8 @@ import UIKit
         ticker.stop()
     }
 
-    /// `now` is the time the frame will show, and `frame` is one frame's length.
     func step(_ now: CFTimeInterval, frame: CFTimeInterval) {
         guard var motion else { return ticker.stop() }
-        // The first drawn frame shows one frame of progress.
         let start = motion.start ?? now - frame
         if motion.start == nil {
             motion.start = start
@@ -164,11 +146,9 @@ import UIKit
     }
 }
 
-/// Calls back once per screen frame while started.
 @MainActor private final class FrameTicker: NSObject {
     private var link: CADisplayLink?
     private var requestedAt: CFTimeInterval = 0
-    /// The time the frame will show, and one frame's length.
     private let tick: @MainActor (CFTimeInterval, CFTimeInterval) -> Void
 
     init(tick: @escaping @MainActor (CFTimeInterval, CFTimeInterval) -> Void) { self.tick = tick }
@@ -177,7 +157,6 @@ import UIKit
         guard link == nil else { return }
         requestedAt = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
-        // ProMotion screens settle at their full rate, as the finger moves.
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -189,23 +168,16 @@ import UIKit
     }
 
     @objc private func frame(_ link: CADisplayLink) {
-        // As in NextFrame, ignore callbacks from before the panel mounted.
-        // A late callback must not start the slide clock in the past.
+        // Ignore display link callbacks from before the panel mounted; a late one would start the
+        // slide clock in the past.
         guard link.timestamp > requestedAt else { return }
         tick(max(CACurrentMediaTime(), link.targetTimestamp), link.targetTimestamp - link.timestamp)
     }
 }
 
-/// The close after a choice that opens another page. Building that page holds the main
-/// thread for a moment, and a close that the main thread draws stops while it waits. So this
-/// close takes a picture of the panel, hands its slide to Core Animation at once, and switches
-/// the page on a later frame. The slide then runs on its own while the page builds, and the
-/// page shows under the panel as it closes.
-///
-/// The close always ends. The slide's end, the app leaving the foreground and a timeout each
-/// end it, and whichever comes first removes the picture and the shade.
+/// The close always ends: at the slide's end, when the app leaves the foreground, or at a
+/// timeout.
 @MainActor final class SidebarCardClose {
-    /// The page switch and the close's end, apart from the views.
     private(set) var steps: SidebarCardCloseSteps!
     private var views: [UIView] = []
     private var animators: [UIViewPropertyAnimator] = []
@@ -213,16 +185,10 @@ import UIKit
 
     private init() {}
 
-    /// Starts the close. It returns nil when it cannot take the picture, and the caller then
-    /// closes the Sidebar the usual way. `switchPage` runs on the first frame after this turn's
-    /// changes are committed on which `ready` is true, at most `readyFrames` frames later, unless
-    /// `dropSwitch()` comes first. `end` runs once, when the slide is over and a frame after the
-    /// switch is drawn.
     static func start(panelOffset: CGFloat, dim: CGFloat, ready: @escaping () -> Bool = { true },
                       switchPage: @escaping () -> Void, end: @escaping () -> Void) -> SidebarCardClose? {
         guard panelOffset > 0,
               let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
-        // The panel's colour reaches past the leading safe area to the screen edge.
         let visible = window.safeAreaInsets.left + panelOffset
         let frame = CGRect(x: 0, y: 0, width: visible, height: window.bounds.height)
         guard let panel = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
@@ -232,7 +198,8 @@ import UIKit
             end()
         })
         panel.frame = frame
-        // The same shadow as the live panel. A SwiftUI shadow radius is twice a layer's.
+        // This layer's shadow matches the live SwiftUI panel, whose shadow radius is twice a
+        // layer's.
         let traits = window.rootViewController?.traitCollection ?? window.traitCollection
         panel.layer.shadowColor = UIColor(PanelsTheme.Web.sidebarShadow).resolvedColor(with: traits).cgColor
         panel.layer.shadowOpacity = Float(dim)
@@ -243,20 +210,18 @@ import UIKit
         close.views.append(panel)
         let slide = PanelsTiming.move.animator()
         slide.addAnimations { panel.frame.origin.x = -visible }
-        // An interrupted slide also reports here, with a position other than the end.
+        // A UIKit animator's completion also runs when its slide is interrupted, at a position
+        // other than the end.
         slide.addCompletion { _ in
             close.removeViews()
             close.steps.slideEnded()
         }
         slide.startAnimation()
         close.animators.append(slide)
-        // Commit the slide now, so it moves even if the rest of this turn runs long. The
-        // picture covers the live panel exactly, so this commit changes nothing on screen.
+        // Commit the slide now, so it moves even if the rest of this turn runs long.
         CATransaction.flush()
-        // The shade takes over from the live dim, which leaves with the live Sidebar in this
-        // turn's own commit. Committed with the slide, it would darken the page twice.
-        // Its colour fades, not its alpha: a view takes touches by its final values, and
-        // a shade that stays opaque to touches keeps a quick second tap off the page below.
+        // The shade is not committed with the slide, or the page darkens twice. Its colour fades,
+        // not its alpha, so it keeps blocking a second tap.
         let shade = UIView(frame: window.bounds)
         let scrim = UIColor(PanelsTheme.Web.sidebarShade).resolvedColor(with: traits)
         shade.backgroundColor = scrim.withAlphaComponent(scrim.cgColor.alpha * dim)
@@ -267,8 +232,8 @@ import UIKit
         fade.addAnimations { shade.backgroundColor = scrim.withAlphaComponent(0) }
         fade.startAnimation()
         close.animators.append(fade)
-        // A display link pauses in the background, and an animation can stop there without
-        // its completion. Leaving the foreground cuts the close short at once.
+        // A display link pauses in the background and an animation may never call its completion,
+        // so leaving the foreground cuts the close short.
         for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification] {
             close.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { close.cutShort() }
@@ -279,23 +244,19 @@ import UIKit
         return close
     }
 
-    /// The page switch waits for `ready`, a few frames at most.
     private func arrive(ready: @escaping () -> Bool, frames: Int) {
         NextFrame.run { [self] in
             if ready() || frames == 0 { steps.frameArrived() } else { arrive(ready: ready, frames: frames - 1) }
         }
     }
 
-    /// A later choice, a notification's page or a server change replaced this close's page.
     func dropSwitch() { steps.dropSwitch() }
 
-    /// The background or the timeout: remove the views and end the close now.
     private func cutShort() {
         removeViews()
         steps.cutShort()
     }
 
-    /// Only the first call does anything.
     private func removeViews() {
         for animator in animators where animator.state == .active { animator.stopAnimation(true) }
         animators = []
@@ -308,16 +269,12 @@ import UIKit
         observers = []
     }
 
-    /// How many frames the page switch waits, at most, for its page's reads to start.
     static let readyFrames = 6
-    /// How long past its length a close waits for its own end before it is cut short.
     static let timeoutMargin: TimeInterval = 0.5
 }
 
-/// The order of a card close's steps. The page switch runs at most once, and never after a
-/// later destination dropped it. The page's heavy parts wait for the slide's end and for a
-/// frame drawn after the switch, so they never mount in the same frame as the switch. The
-/// close ends exactly once.
+/// The page's heavy parts wait for the slide's end and a frame drawn after the switch, so they
+/// never mount in the switch's frame.
 @MainActor final class SidebarCardCloseSteps {
     private var switchPage: (() -> Void)?
     private var end: (() -> Void)?
@@ -334,10 +291,8 @@ import UIKit
 
     var ended: Bool { end == nil }
 
-    /// The first frame after the tap's turn.
     func frameArrived() { runSwitch() }
 
-    /// Another destination came first. The switch does not run.
     func dropSwitch() {
         guard switchPage != nil else { return }
         switchPage = nil
@@ -345,8 +300,6 @@ import UIKit
         release()
     }
 
-    /// The slide reached its end, or an interruption stopped it. If the main thread was busy
-    /// and the switch still waits, it runs now, and the end waits for a frame drawn with it.
     func slideEnded() {
         slideOver = true
         runSwitch()
@@ -382,7 +335,6 @@ import UIKit
     }
 }
 
-/// Runs an action once, on the first screen frame that starts after the call.
 @MainActor final class NextFrame: NSObject {
     private let action: () -> Void
     private let called = CACurrentMediaTime()
@@ -394,8 +346,8 @@ import UIKit
     }
 
     @objc private func fire(_ link: CADisplayLink) {
-        // A new link can fire at once for a frame that started before the call, before this
-        // turn's changes are committed. That frame is skipped.
+        // A new CADisplayLink can fire at once for a frame begun before the call, so that frame
+        // must be skipped.
         guard link.timestamp > called else { return }
         link.invalidate()
         action()
@@ -403,13 +355,9 @@ import UIKit
 }
 
 extension EnvironmentValues {
-    /// True while the Sidebar closes over the page that a choice opened.
     @Entry var sidebarPageArriving = false
 }
 
-/// A heavy part of a page that the Sidebar opens, such as its Tickets, its sections or its
-/// chat dock. It mounts when the Sidebar's close ends, so the page's frame alone builds
-/// under the closing panel. Once mounted, it stays.
 struct AfterSidebarClose<Content: View>: View {
     @Environment(\.sidebarPageArriving) private var arriving
     @State private var mounted = false
@@ -422,8 +370,7 @@ struct AfterSidebarClose<Content: View>: View {
     }
 }
 
-/// The dim and the sliding panel. It alone reads the offset, so a moving finger redraws
-/// the Sidebar, not the shell.
+/// Only this view reads the offset, so a moving finger redraws the Sidebar, not the shell.
 struct SidebarOverlay: View {
     let presentation: SidebarPresentation
     let width: CGFloat
@@ -443,15 +390,14 @@ struct SidebarOverlay: View {
                 .onTapGesture { close() }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Close sidebar")
-            SidebarView(width: width, current: current, reviewBadge: reviewBadge, select: select, openSettings: openSettings)
+            SidebarView(width: width, current: current, reviewBadge: reviewBadge,
+                        opening: presentation.offset < width, select: select, openSettings: openSettings)
                 .frame(width: width)
                 .background(PanelsTheme.Web.ground.ignoresSafeArea())
                 .shadow(color: PanelsTheme.Web.sidebarShadow.opacity(shown), radius: 21, x: 18)
                 .offset(x: presentation.offset - width)
         }
         .opacity(presentation.opacity)
-        // The dim and the panel form one modal container, so VoiceOver keeps the dim's
-        // "Close sidebar" button and leaves the page beneath.
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityIdentifier("sidebar-layer")
@@ -460,13 +406,11 @@ struct SidebarOverlay: View {
     }
 }
 
-/// The drag over the whole Sidebar layer, the panel and the dim. It claims only a drag
-/// that starts mostly sideways, so the card lists keep vertical drags. Its claim cancels
-/// the touch for the view under the finger, so a card under a drag does not open.
+/// The drag claims only mostly sideways moves, so the lists keep vertical drags. Its claim
+/// cancels the touch, so a card under it does not open.
 private struct SidebarPan: UIGestureRecognizerRepresentable {
     let began: () -> Void
     let changed: (CGFloat) -> Void
-    /// The release speed, in points per second.
     let ended: (CGFloat) -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
@@ -496,7 +440,6 @@ private struct SidebarPan: UIGestureRecognizerRepresentable {
             return abs(velocity.x) > abs(velocity.y)
         }
 
-        /// A scroll view under the finger waits until this drag has declined.
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
             other.view is UIScrollView
         }

@@ -242,7 +242,6 @@ private actor SentUpdate {
     func send() { done = true }
 }
 
-/// Refuses an edit of another text than the stored one, as the home does.
 private final class SkillStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var stored = ""
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "skill.invalid" }

@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// An ask card: a worker's question, answered with Send answer, or a permission ask,
-/// answered with one of its own options. The answer is saved in the outbox and the card
-/// leaves at once. A key request shows the form Chat shows, which saves and declines
-/// straight to the server. An ask answered elsewhere leaves when the queue drops it.
+/// A key request saves and declines straight to the server.
 struct ReviewAskCard: View {
     let item: ReviewItem
     let isActive: Bool
@@ -67,7 +64,7 @@ struct ReviewAskCard: View {
     }
 }
 
-/// Send answer, from either screen. The decision itself also runs in the host tests, which have no haptics.
+/// The decision itself also runs in the host tests, which have no haptics.
 extension ReviewAskDecision {
     func submitAnswer(api: APIClient, current: @escaping () -> Bool, resolved: @escaping () -> Void) {
         Task {
@@ -78,14 +75,17 @@ extension ReviewAskDecision {
     }
 }
 
-/// The same offered choices and question editors appear in Review and in the chat.
 struct AgentAskForm: View {
     @Bindable var decision: ReviewAskDecision
     var refusal: String? = nil
     var review = false
     var textLimit: CGFloat = 180
+    var recording = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var textHeight: CGFloat = 48
+    @State private var recordingQuestions: Set<String> = []
+    @State private var declining: ReviewAskState.UserInput?
+    @ScaledMetric(relativeTo: .body) private var codeSize = PanelsTheme.Item.codeSize
     let current: () -> Bool
     let reload: () async -> Void
     let resolved: () -> Void
@@ -96,7 +96,7 @@ struct AgentAskForm: View {
         switch decision.owner {
         case .ticket: "the Worker"
         case .manager: "the Manager"
-        default: "The Boss"
+        default: RoleName.boss
         }
     }
 
@@ -105,14 +105,14 @@ struct AgentAskForm: View {
             if decision.state?.waiting == true {
                 if review {
                     HStack(spacing: 6) {
-                        Text(decision.permission == nil ? "Needs User answer" : "Needs User permission")
+                        Text(decision.permission == nil ? UserAttentionLabel.answer : UserAttentionLabel.permission)
                             .fontWeight(.semibold).foregroundStyle(PanelsTheme.Web.secondary)
                         Text("· From \(from)").foregroundStyle(PanelsTheme.Web.tertiary)
-                    }.panelsScaledFont(size: 13, weight: .medium)
+                    }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
                 }
 
                 if decision.deliveryUncertain {
-                    Text("Delivery is uncertain. Retry checks the receipt before sending the same answer.")
+                    Text("Delivery is uncertain. Retry checks the receipt before sending the same \(decision.savedDecline ? "decline" : "answer").")
                     Button(decision.retryTitle) {
                         guard current() else { return }
                         Task { await decision.retry(api: store.client) }
@@ -124,6 +124,7 @@ struct AgentAskForm: View {
                 } else if let input = decision.userInput {
                     if review {
                         ForEach(input.questions, id: \.questionId) { question in questionView(question) }
+                        if decision.canDecline { declineButton(input) }
                     } else if input.questions.indices.contains(decision.chatQuestionIndex) {
                         if input.questions.count > 1 {
                             Picker("Question", selection: $decision.chatQuestionIndex) {
@@ -135,12 +136,17 @@ struct AgentAskForm: View {
                         }
                         let question = input.questions[decision.chatQuestionIndex]
                         requestText { questionView(question) }.id(question.questionId)
-                        // A listed choice can complete the answer without a draft in the box.
-                        if !question.takesWords {
-                            Button("Send answer", action: sendAnswer)
-                                .buttonStyle(ReviewButtonStyle(primary: true))
-                                .disabled(!decision.complete)
-                                .accessibilityIdentifier("chat.ask.send")
+                        filesNote(question)
+                        if decision.canDecline || !question.takesWords {
+                            ReviewButtonRow {
+                                if decision.canDecline { declineButton(input) }
+                                if !question.takesWords {
+                                    Button("Send answer", action: sendAnswer)
+                                        .buttonStyle(ReviewButtonStyle(primary: true))
+                                        .disabled(!decision.complete)
+                                        .accessibilityIdentifier("chat.ask.send")
+                                }
+                            }
                         }
                     }
                 }
@@ -152,7 +158,7 @@ struct AgentAskForm: View {
                 } else { ProgressView("Loading request") }
             }
             if let note = decision.feedback ?? (decision.deliveryUncertain ? nil : refusal) {
-                InlineProse(note).textSelection(.enabled).panelsScaledFont(size: 13)
+                InlineProse(note).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
                     .foregroundStyle(decision.saved ? PanelsTheme.Web.secondary : PanelsTheme.Web.error)
                 if !decision.loaded {
                     Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
@@ -168,6 +174,41 @@ struct AgentAskForm: View {
         .padding(.bottom, review ? 0 : 6)
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
             decision.refreshOperation()
+        }
+        .onChange(of: decision.userInput) { _, _ in declining = nil }
+        .onChange(of: decision.available) { _, available in if !available { declining = nil } }
+    }
+
+    private func declineButton(_ input: ReviewAskState.UserInput) -> some View {
+        Button("Decline") {
+            guard decision.declineLosesAnswer else { decline(input); return }
+            Haptics.play(.tap)
+            declining = input
+        }
+        .buttonStyle(ReviewButtonStyle())
+        .disabled(!decision.declineReady || recording || !recordingQuestions.isEmpty)
+        .accessibilityIdentifier(review ? "review.ask.decline" : "chat.ask.decline")
+        .alert("Decline this question?", isPresented: Binding(get: { declining == input }, set: { if !$0 { declining = nil } })) {
+            Button("Decline", role: .destructive) { decline(input) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The staff member goes on without your answer. What you entered is deleted.")
+        }
+    }
+
+    private func decline(_ input: ReviewAskState.UserInput) {
+        guard current() else { return }
+        let shown = decision.error
+        if decision.decline(input, api: store.client) { resolved() }
+        else { Haptics.playError(shown: shown, now: decision.error) }
+    }
+
+    @ViewBuilder private func filesNote(_ question: ReviewAskState.Question) -> some View {
+        if decision.filesRefused(for: question) {
+            Text("This question takes words only. Remove the attached files to answer it.")
+                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("ask.files.refused")
         }
     }
 
@@ -197,10 +238,10 @@ struct AgentAskForm: View {
 
     @ViewBuilder private func permissionView(_ permission: ReviewAskState.Permission) -> some View {
         requestText {
-            InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+            InlineProse(permission.title).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                 .fixedSize(horizontal: false, vertical: true)
             if let detail = permission.detail, !detail.isEmpty {
-                Text(detail).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled)
+                Text(detail).font(.system(size: codeSize, design: .monospaced)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: 8))
@@ -237,9 +278,9 @@ struct AgentAskForm: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 if let header = question.header, !header.isEmpty {
-                    InlineProse(header).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+                    InlineProse(header).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                 }
-                InlineProse(question.question).textSelection(.enabled).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
+                InlineProse(question.question).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(PanelsTheme.Web.strong)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)
             }
@@ -252,9 +293,9 @@ struct AgentAskForm: View {
                                 .foregroundStyle(chosen ? PanelsTheme.accent : PanelsTheme.Web.tertiary)
                                 .padding(.top, 1)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(InlineMarkdown.label(option.label)).panelsScaledFont(size: 13.5, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
+                                Text(InlineMarkdown.label(option.label)).font(ConversationTypography.body.weight(.semibold)).foregroundStyle(PanelsTheme.Web.strong)
                                 if let description = option.description, !description.isEmpty {
-                                    Text(InlineMarkdown.label(description)).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.secondary)
+                                    Text(InlineMarkdown.label(description)).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
                                 }
                             }
                             Spacer(minLength: 0)
@@ -275,12 +316,18 @@ struct AgentAskForm: View {
             if review, let editor = decision.editors[question.questionId], let owner = decision.owner {
                 ConversationComposer(model: editor, owner: owner, reviewReply: true,
                                      placeholder: question.options.isEmpty ? "Type your answer…" : "Or answer in your own words…",
-                                     sendReply: sendAnswer, replySendDisabled: !decision.complete, answeringQuestion: true)
+                                     sendReply: sendAnswer, replySendDisabled: !decision.complete,
+                                     onCaptureChanged: { capturing in
+                                         if capturing { recordingQuestions.insert(question.questionId) }
+                                         else { recordingQuestions.remove(question.questionId) }
+                                     }, answeringQuestion: true)
+                    .onDisappear { recordingQuestions.remove(question.questionId) }
                     .onChange(of: editor.draft) { _, _ in decision.wordsChanged(in: question) }
                     .onChange(of: editor.attachments) { _, _ in decision.wordsChanged(in: question) }
+                filesNote(question)
             } else if review {
                 Text(question.multiSelect ? "Choose one or more listed answers." : "Choose one listed answer.")
-                    .panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.secondary)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.secondary)
             }
         }
     }

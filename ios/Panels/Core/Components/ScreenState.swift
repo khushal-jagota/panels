@@ -1,16 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct ScreenPlaceholder: View {
-    let title: String
-    let symbol: String
-    var body: some View {
-        ContentUnavailableView(title, systemImage: symbol, description: Text("This screen is being prepared."))
-            .panelsScreen().navigationTitle(title)
-    }
-}
-
-/// A section-level read note. A read that could not reach the server passes no message.
 struct LoadErrorView: View {
     let message: String
     let retry: () async -> Void
@@ -24,9 +14,6 @@ struct LoadErrorView: View {
     }
 }
 
-/// A read error that takes the place of one row: the reason cut to `lines`, then Try again.
-/// It fits the row it replaces, so the rows below it stay where they were. VoiceOver and Copy
-/// carry the whole reason.
 struct RowLoadError: View {
     let message: String
     var lines = 1
@@ -42,9 +29,6 @@ struct RowLoadError: View {
     }
 }
 
-/// A first read's place: the spinner while it reads, then its error in the same space if it
-/// fails. The spinner stays laid out underneath, so nothing below it moves. The spinner and its
-/// label are two lines tall, so the reason may use two lines.
 struct ReadPlaceholder: View {
     let label: String
     let error: String?
@@ -58,7 +42,7 @@ struct ReadPlaceholder: View {
     }
 }
 
-private struct ScreenRetryButton: View {
+struct ScreenRetryButton: View {
     let retry: () async -> Void
     @State private var retrying = false
     var body: some View {
@@ -71,8 +55,7 @@ private struct ScreenRetryButton: View {
     }
 }
 
-/// A read that answers within a second shows nothing while it loads. A slower one shows
-/// the loading ring, and no placeholder that the content would then replace.
+/// A read that answers within a second shows nothing.
 struct ScreenLoadingView: View {
     let title: String
     @State private var visible = false
@@ -93,8 +76,8 @@ private struct ScreenLoadState: ViewModifier {
     let error: String?
     let retry: () async -> Void
 
-    /// A failed refresh keeps the content on screen with no note; the next stream event
-    /// or pull replaces it. Only a first load the server refused shows its error.
+    /// A failed refresh keeps the content on screen with no note; only a refused first load shows
+    /// its error.
     func body(content: Content) -> some View {
         content
             .overlay {
@@ -120,16 +103,11 @@ extension View {
 }
 
 extension View {
-    /// Reloads a screen's detail when its own records change in the navigation view.
-    /// The first load stays the screen's own task: a stamp that first appears never
-    /// reloads, and a reload never cancels that first load. A record that leaves the
-    /// view reloads once, because leaving a window is itself a change to the record,
-    /// and reloads again if it returns changed from the last stamp seen.
+    /// A stamp that first appears never reloads, and a reload never cancels that first load.
     func reload(onChangeOf stamp: String?, _ reload: @escaping () async -> Void) -> some View {
         modifier(RecordReload(stamp: stamp, reload: reload))
     }
 
-    /// While on screen, a detail screen names the record it shows and any windows it reads.
     func navigationDemand(_ name: String, selected: ViewOwner? = nil, windows: [ViewWindowRequest] = []) -> some View {
         modifier(NavigationDemand(name: name, selected: selected, windows: windows))
     }
@@ -188,30 +166,27 @@ struct ConversationSignalMark: View {
 
 extension ConversationStatus {
     var waitingWords: String {
-        if pendingUserInput != nil { return "Needs User answer" }
-        if pendingPermission != nil { return "Needs User permission" }
+        if pendingUserInput != nil { return UserAttentionLabel.answer }
+        if pendingPermission != nil { return UserAttentionLabel.permission }
         return ConversationActivity.waitingForYou.busyWords
     }
 }
 
 extension ConversationActivity {
-    /// The words for an agent that holds work.
     var busyWords: String {
         switch self {
         case .starting: "Starting"
-        case .waitingForYou: "Needs User input"
+        case .waitingForYou: UserAttentionLabel.input
         default: "Working"
         }
     }
 }
 
 extension ConversationSignal {
-    /// A row's mark, said as its state: an unread message first, then held work.
     var spokenState: String { messageForOwner ? "Unread message" : working ? activity.busyWords : "" }
 }
 
 extension View {
-    /// A row is one stop; its visual marks are announced as state, not separate controls.
     func conversationAccessibility(label: String, signal: ConversationSignal?) -> some View {
         accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
@@ -219,7 +194,6 @@ extension View {
     }
 }
 
-/// Segments cannot wrap their titles; a menu keeps every choice readable at larger sizes.
 private struct AccessibleSegmentedPicker: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
 

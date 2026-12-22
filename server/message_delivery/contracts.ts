@@ -14,6 +14,8 @@ export interface OwnerSendOutcome {
   readonly outcome: 'pending' | 'delivered' | 'refused' | 'discarded' | 'uncertain';
   readonly refusal_reason: string | null;
   readonly reason: string | null;
+  /** Present when only a new conversation can continue. A retry cannot succeed. */
+  readonly saved_session_missing?: true;
 }
 /**
  * Why home refused an owner message before it took custody. Each comes with its sentence in

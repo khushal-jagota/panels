@@ -1,9 +1,6 @@
 import UIKit
 
-/// Stops the screen from auto-locking while any voice recording runs.
-/// Each recorder holds and releases by its own identity, so two recorders
-/// never undo each other. The screen locks normally once no recorder holds,
-/// or while the app is not in the foreground.
+/// Each recorder holds by its own identity, so two recorders never undo each other.
 @MainActor final class KeepAwake {
     static let shared = KeepAwake()
 
@@ -34,12 +31,9 @@ import UIKit
     }
 }
 
-/// The keyboard's own dictation key is the system's, so no recorder of ours runs.
-/// This holds the screen while the keyboard is in dictation, and lets go when the
-/// keyboard changes mode or goes away.
+/// The keyboard's own dictation also holds the screen, because no recorder of ours runs then.
 @MainActor final class DictationAwake {
     private let awake: KeepAwake
-    /// Lives as long as the app, so the observers are never removed.
     private var observers: [NSObjectProtocol] = []
 
     init(awake: KeepAwake = .shared, center: NotificationCenter = .default) {

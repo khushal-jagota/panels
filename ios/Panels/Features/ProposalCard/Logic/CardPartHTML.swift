@@ -1,12 +1,10 @@
 import Foundation
 
-/// A part in its standard look as HTML, for an author's design. It has the elements and names that
-/// `card.css` draws, as `web/src/components/proposalCard/StillPart.svelte` makes them.
+/// It has the elements and names that `card.css` draws, as
+/// `web/src/components/proposalCard/StillPart.svelte` makes them.
 struct CardPartHTML {
-    /// After an edit of the text, the HTML parts are from before it.
     let edited: Bool
     let picture: (String) -> String
-    /// The whole sealed page of an HTML part.
     let page: (String) -> String
     static let editedNote = "This part is from before the edit."
 
@@ -77,7 +75,7 @@ struct CardPartHTML {
     }
 }
 
-/// Markdown as HTML, from the app's own Markdown reader. Text never becomes a tag.
+/// Text never becomes a tag.
 enum CardMarkdownHTML {
     static func blocks(_ source: String) -> String {
         var html = "", list: String?
@@ -98,8 +96,12 @@ enum CardMarkdownHTML {
             close()
             switch block.kind {
             case .heading(let level): html += "<h\(level)>\(inline(block.text))</h\(level)>"
-            case .quote: html += "<blockquote><p>\(inline(block.text))</p></blockquote>"
-            case .code: html += "<pre><code>\(escapedHTML(block.text))</code></pre>"
+            case .quote:
+                let parts = block.quoteParts.map { part in
+                    part.isCode ? code(part.text) : part.text.components(separatedBy: "\n\n").map { "<p>\(inline($0))</p>" }.joined()
+                }
+                html += "<blockquote>\(parts.joined())</blockquote>"
+            case .code: html += code(block.text)
             case .rule: html += "<hr>"
             case .paragraph, .list:
                 guard let rows = block.tableRows else { html += "<p>\(inline(block.text))</p>"; continue }
@@ -111,6 +113,8 @@ enum CardMarkdownHTML {
         return html
     }
 
+    private static func code(_ text: String) -> String { "<pre><code>\(escapedHTML(text))</code></pre>" }
+
     static func inline(_ source: String) -> String {
         InlineMarkdown.render(source, baseURL: nil).runsHTML
     }
@@ -118,7 +122,7 @@ enum CardMarkdownHTML {
     /// The address of each link, spelled as `inline` spells it.
     static func links(_ source: String) -> [String] {
         ArtifactMarkdownBlock.parse(source).filter { $0.kind != .code }.flatMap { block in
-            InlineMarkdown.render(block.text, baseURL: nil).runs.compactMap { $0.link?.relativeString }
+            block.inlineText(baseURL: nil).runs.compactMap { $0.link?.relativeString }
         }
     }
 }

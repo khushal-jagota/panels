@@ -1,7 +1,6 @@
 import SwiftUI
 import Observation
 
-/// Both pieces of the Ticket decision share the exact proposal and saved note.
 @MainActor @Observable final class TicketDecisionState {
     var guidance = "" {
         didSet {
@@ -10,22 +9,19 @@ import Observation
         }
     }
     var sheet: DecisionSheet?
+    var noteFocused = false
     var busyAction: String?
     var error: String?
     var savedDecision: OutgoingStore.Summary?
-    /// Why the last decision here came back, until the next one is saved.
     var returned: ReturnedDecision? { savedDecision.flatMap { $0.refused ? ReturnedDecision($0) : nil } }
     var snapshot: Snapshot?
-    /// The note's pictures and files, kept beside its words under the same draft
-    /// identity as Review's note for this proposal.
     let noteAttachments = ConversationModel()
     private var server: String?
     private var identity: String?
-    /// The note's draft, the same one Review's note for this proposal uses.
     var noteDraftID: String? { identity.map { $0 + ":guidance" } }
     private var restoring = false
-    /// True while the note's pictures and files are prepared for a decision, so an
-    /// unrelated outbox change does not unlock the note meanwhile.
+    /// Stays true while the note's pictures and files are prepared for a decision, so an
+    /// unrelated outbox change does not unlock the note.
     private var preparing = false
 
     struct Snapshot {
@@ -59,7 +55,6 @@ import Observation
         refresh(presentation: presentation, proposal: proposal)
     }
 
-    /// Reads the note again as the page shows, since Review edits the same draft.
     func reloadNote() {
         guard let server, let identity else { return }
         let saved = LocalStore.shared.draft(server: server, id: identity + ":guidance") ?? ""
@@ -80,10 +75,8 @@ import Observation
         if !pending && !preparing { busyAction = nil }
     }
 
-    /// The outbox change brings the note and its buttons back.
     func undo() async {
         guard let server, let savedDecision, savedDecision.canUndo else { return }
-        // A failed save shows above the page.
         _ = try? await Outbox.shared.undoDecision(savedDecision.id, server: server)
     }
 
@@ -106,8 +99,8 @@ import Observation
             nextHolder: snapshot.presentation.finalApproval ? nil : holder,
             expectedStageReviewers: snapshot.presentation.ticket.stageReviewers)
         let attachments = try await preparedAttachments(snapshot)
-        // The draft identity goes with pictures and files even without words, so an
-        // applied receipt can clear them from the note.
+        // The draft identity is set whenever there are attachments, even without words, so a
+        // receipt can clear them.
         var work = PendingWork(id: UUID().uuidString, created: .now, kind: .approval,
             ticketID: snapshot.presentation.ticket.id, proposal: snapshot.proposal, approval: approval,
             guidance: snapshot.guidance?.text, draftID: snapshot.guidance?.draftID ?? (attachments.isEmpty ? nil : snapshot.identity + ":guidance"),
@@ -132,7 +125,7 @@ import Observation
     }
 
     func sendBack(_ snapshot: Snapshot) async throws {
-        guard snapshot.proposal.field != "brief", snapshot.presentation.ticket.canSendBack else { return }
+        guard snapshot.proposal.allowsSendBack, snapshot.presentation.ticket.canSendBack else { return }
         try beginDecision(snapshot, action: "back")
         defer { if matches(snapshot) { preparing = false } }
         let attachments = try await preparedAttachments(snapshot)
@@ -158,12 +151,10 @@ import Observation
         error = nil
     }
 
-    /// The note and its actions stay locked while the files prepare and the decision saves.
     private func preparedAttachments(_ snapshot: Snapshot) async throws -> [ConversationSend.Piece] {
         let pieces: [ConversationSend.Piece]
         do { pieces = try await noteAttachments.preparedContent().filter { $0.piece != "text" } }
         catch {
-            // Another proposal loaded meanwhile: its card keeps its own state.
             guard matches(snapshot) else { throw Self.changed }
             busyAction = nil
             let message = error is CancellationError ? "A photo is still being prepared." : error.localizedDescription
@@ -206,7 +197,6 @@ struct TicketDecisionHost: ViewModifier {
         content
             .onChange(of: LocalStore.server(store.baseURL) + identity, initial: true) { _, _ in
                 if let proposal { decision.load(presentation: presentation, proposal: proposal, api: store.client) }
-                // Its proposal is gone, so nothing on this page waits for that decision any more.
                 else { decision.sheet = nil; decision.savedDecision = nil }
             }
             .onAppear { decision.reloadNote() }
@@ -228,13 +218,37 @@ struct TicketDecisionHost: ViewModifier {
     }
 }
 
+/// The system scrolls a focused field clear of the keyboard only, so the page scrolls the note
+/// and its buttons clear of the docked message box too.
+struct TicketNoteInSight: ViewModifier {
+    static let target = "ticket-decision"
+    let decision: TicketDecisionState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Room: Equatable { var covered: CGFloat; var content: CGFloat }
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .onScrollGeometryChange(for: Room.self) { Room(covered: $0.contentInsets.bottom, content: $0.contentSize.height) } action: { old, new in
+                    if new.covered > old.covered || new.content > old.content { show(proxy) }
+                }
+                .onChange(of: decision.noteFocused) { _, _ in if ConversationKeyboard.shared.up { show(proxy) } }
+        }
+    }
+
+    private func show(_ proxy: ScrollViewProxy) {
+        guard decision.noteFocused else { return }
+        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { proxy.scrollTo(Self.target) }
+    }
+}
+
 struct TicketDecisionDock: View {
     let presentation: TicketPresentation
     let proposal: TicketProposal
     @Bindable var decision: TicketDecisionState
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
-    /// Moves on once, when the first moments after a decision are over.
     @State private var now = Date.now
     private var nextStage: String? { presentation.manifest.advance?[presentation.ticket.stage] }
 
@@ -247,7 +261,7 @@ struct TicketDecisionDock: View {
     private var approvesInOneTap: Bool {
         let read = store.resources.handle(TicketResources.detail(presentation.ticket.id))
         return ReviewWorkerManifest(workflow: presentation.manifest).approvesInOneTap(presentation.ticket,
-            isCurrent: !read.isStale && store.connection == "Following changes"
+            isCurrent: !read.isStale && store.followsChanges
                 && read.value?.detail.stageReviewers == presentation.ticket.stageReviewers)
     }
 
@@ -280,16 +294,16 @@ struct TicketDecisionDock: View {
                           savedKey: LocalStore.shared.outgoingRevision(server),
                           savedVoice: { decision.noteDraftID.map { Outbox.shared.entries(server, draftID: $0) } ?? [] },
                           refreshSaved: {}, reloadDraft: { decision.reloadNote() }) { (voice: DecisionVoiceParts) -> DecisionNoteActions in
-            DecisionNoteActions(note: $decision.guidance, showsSendBack: proposal.field != "brief",
+            DecisionNoteActions(note: $decision.guidance, showsSendBack: proposal.allowsSendBack,
                 canReturn: presentation.ticket.canSendBack, ready: ready, approvalOff: approvalOff != nil, ends: presentation.finalApproval,
                 busyAction: decision.busyAction, error: decision.error ?? voice.error,
                 noteEnabled: !decision.pending && decision.matches(presentation: presentation, proposal: proposal, api: store.client) && voice.noteEnabled, accessory: voice.accessory,
                 attachments: decision.noteAttachments, isCommandStage: presentation.ticket.isCommandStage,
                 focusRequest: voice.focusRequest, blurRequest: voice.blurRequest,
+                onFocus: { decision.noteFocused = $0 },
                 onApprove: {
                     let snapshot = decision.capture(presentation: presentation, proposal: proposal, api: store.client)
                     if approvesInOneTap {
-                        // The decision shows its own failure on the card.
                         Haptics.prepare(.success)
                         let shown = decision.error
                         Task {
@@ -316,7 +330,6 @@ struct TicketDecisionDock: View {
     }
 }
 
-/// Only a link from this proposal can mount its controls under a file.
 struct TicketArtifactDecision: View {
     let ticketID: String
     let source: TicketProposal

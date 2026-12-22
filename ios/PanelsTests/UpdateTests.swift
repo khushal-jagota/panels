@@ -3,8 +3,6 @@ import os
 import XCTest
 @testable import Panels
 
-/// These cases cover native projection and owner-write boundaries. Existing resource
-/// and outbox suites do not exercise update routes or retained machine targets.
 @MainActor final class UpdateTests: XCTestCase {
     private func status(_ changes: [String: Any] = [:]) throws -> PanelsUpdateStatus {
         var value: [String: Any] = [
@@ -33,8 +31,6 @@ import XCTest
         XCTFail("The controlled update request did not reach its transport boundary")
     }
 
-    /// The server owns the card's words (`server/environments/updates/logic/card.test.ts`).
-    /// The iPhone must decode them, and still read a server older than the card.
     func testCardFromTheServerDrivesTheWordsAndAnOlderServerKeepsTheButtons() throws {
         let card: [String: Any] = [
             "title": "Machine update needs attention", "tone": "wrong", "detail": "Couldn’t confirm the latest version.",
@@ -120,11 +116,15 @@ import XCTest
         let resources = ResourceOwner(api: api)
         let handle = resources.handle(UpdateResources.status)
         await handle.refresh()
+        let firstRead = handle.entry.lastSuccessfulReadStartedAt
         var intervals: [TimeInterval] = []
         await UpdateStatusRefresh.follow(current: { handle.value }, refresh: { await handle.refresh() }, wait: { interval in
             intervals.append(interval)
             if intervals.count == 4 { throw CancellationError() }
-            if intervals.count == 3 { UpdateProtocol.state.withLock { $0.readData = activeData } }
+            if intervals.count == 3 {
+                XCTAssertGreaterThan(handle.entry.lastSuccessfulReadStartedAt, firstRead, "Identical replies must reach the Update cover")
+                UpdateProtocol.state.withLock { $0.readData = activeData }
+            }
         })
         XCTAssertEqual(intervals, [30, 30, 30, 3])
         XCTAssertEqual(handle.value?.state, "updating")
@@ -240,7 +240,6 @@ import XCTest
     func testAHomeBelowOneActionsLevelTurnsOnlyThatActionOff() async throws {
         let app = api, home = app.homeCompatibility
         XCTAssertNil(HomeNeed.level(2).reason(homeLevel: home.level), "Not known yet")
-        // The last connection left a read behind, which this one joins and which then fails.
         let started = AsyncStream<Void>.makeStream(), lost = AsyncStream<Void>.makeStream()
         let left = Task { try await home.readLevel(fresh: true) { started.continuation.finish(); for await _ in lost.stream {}; throw URLError(.timedOut) } }
         for await _ in started.stream {}
@@ -253,7 +252,6 @@ import XCTest
         XCTAssertEqual(HomeNeed.level(2).reason(homeLevel: home.level), "Update Regular Staff on your home first")
         XCTAssertFalse(home.requiresUpdate)
         let message = ConversationSend(conversationId: nil, content: [.init(text: "Hello")], senderMessageId: "older-home", sentAtUnixMilliseconds: 0)
-        // The fixture has no delivery to answer with. The request is the proof.
         _ = try? await app.sendConversation(.chief, message: message)
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.last?.httpMethod }, "POST", "Chat still goes out")
         try await home.readLevel(fresh: true) { Data(#"{"ios_home_compatibility_level":2}"#.utf8) }
@@ -265,9 +263,13 @@ import XCTest
         let actions = UpdateActionsState()
         UpdateProtocol.state.withLock { $0.hold = true; $0.failure = true; $0.networkFailure = true }
         var refreshes = 0
-        let first = Task { await actions.perform(.install, status: snapshot, api: api) { refreshes += 1 } }
+        let pressedAt = Date(timeIntervalSince1970: 100)
+        let deadline = pressedAt.addingTimeInterval(15)
+        let first = Task { await actions.perform(.install, status: snapshot, api: api, pressedAt: pressedAt) { refreshes += 1 } }
         try await awaitRequests(1)
         XCTAssertTrue(actions.inFlight)
+        actions.observe(snapshot, readStartedAt: deadline)
+        XCTAssertNotNil(actions.cover(snapshot, connected: true, now: deadline), "The press still has no answer")
         await actions.perform(.install, status: snapshot, api: api) { refreshes += 1 }
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.count }, 1)
         UpdateProtocol.release()
@@ -277,12 +279,27 @@ import XCTest
         XCTAssertEqual(refreshes, 1)
         XCTAssertEqual(UpdateProtocol.state.withLock { $0.requests.count }, 1, "Refresh and return to the route cannot replay an update")
 
-        XCTAssertTrue(actions.starting(snapshot), "An uncertain response keeps the update visible until status answers")
+        actions.observe(snapshot, readStartedAt: pressedAt.addingTimeInterval(-1))
+        XCTAssertTrue(actions.busy(snapshot), "A read started before the press cannot settle it")
+        actions.observe(snapshot, readStartedAt: deadline.addingTimeInterval(-1))
+        XCTAssertNotNil(actions.cover(snapshot, connected: false, now: deadline))
+        XCTAssertNotNil(actions.cover(snapshot, connected: true, now: deadline), "Reconnecting alone cannot settle a lost reply")
+        XCTAssertTrue(actions.busy(snapshot))
+        var reads = 0
+        await actions.refreshAtDeadline(wait: { requested in
+            XCTAssertEqual(requested, deadline)
+        }) {
+            reads += 1
+            actions.observe(snapshot, readStartedAt: deadline)
+        }
+        XCTAssertEqual(reads, 1)
+        XCTAssertNil(actions.cover(snapshot, connected: true, now: deadline))
+        XCTAssertFalse(actions.busy(snapshot))
         actions.reset()
         UpdateProtocol.state.withLock { $0.hold = true; $0.networkFailure = false }
         let oldServer = Task { await actions.perform(.retryServer, status: snapshot, api: api) { refreshes += 1 } }
         try await awaitRequests(2)
-        actions.reset() // AppStore calls this before it configures another server.
+        actions.reset()
         UpdateProtocol.release()
         await oldServer.value
         XCTAssertNil(actions.error)

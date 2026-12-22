@@ -52,18 +52,14 @@ struct WorkMoveEverythingLine: View {
     }
 }
 
-/// Moves all work to one machine, and shows a move that runs. The server runs the move, so the
-/// sheet can close at any time.
 struct WorkMoveEverythingSheet: View {
     let machine: MachineCatalog.Machine
     @Environment(AppStore.self) private var store
     @State private var action = SheetAction()
     @State private var accepted: WorkMoveOperation?
-    /// The move that ran while this sheet was open. Its end shows here.
     @State private var followed: String?
 
     private var lookup: WorkMoveEverythingLookup { .init(store: store, machineID: machine.machineId, accepted: accepted) }
-    /// A move that ended well before this sheet saw it needs no answer.
     private var shown: WorkMoveEverything? {
         guard let move = lookup.move else { return nil }
         return move.active || move.attention > 0 || move.operation.operationId == followed ? move : nil

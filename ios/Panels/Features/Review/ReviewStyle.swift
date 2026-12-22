@@ -128,21 +128,42 @@ struct StageHeader<Mark: View, Key: View>: View {
     let label: String
     var current = true
     var row: Row? = nil
+    /// A moved proposal's Reviewer title, if wider than the standard role words.
+    var reviewerTitle: String? = nil
     @ViewBuilder let mark: Mark
-    @ViewBuilder let reviewer: Key
+    @ViewBuilder let reviewer: (_ showsFace: Bool) -> Key
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                                             : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            if let row {
-                Button(action: row.toggle) { name.contentShape(Rectangle()) }
-                    .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(row.id)")
-                    .accessibilityValue(row.expanded ? "Expanded" : "Collapsed")
-            } else { name }
-            reviewer
+        if size.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                titleControl
+                reviewer(false)
+            }
+        } else {
+            let needed = StageHeaderFit.requiredWidth(label: label, hasMark: row != nil,
+                                                      reviewerTitle: reviewerTitle, dynamicTypeSize: size)
+            ViewThatFits(in: .horizontal) {
+                headerRow(showsFace: true)
+                    .frame(minWidth: needed)
+                headerRow(showsFace: false)
+            }
         }
+    }
+
+    private func headerRow(showsFace: Bool) -> some View {
+        HStack(spacing: 8) {
+            titleControl
+            reviewer(showsFace)
+        }
+    }
+
+    @ViewBuilder private var titleControl: some View {
+        if let row {
+            Button(action: row.toggle) { name.contentShape(Rectangle()) }
+                .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(row.id)")
+                .accessibilityValue(row.expanded ? "Expanded" : "Collapsed")
+        } else { name }
     }
 
     private var name: some View {
@@ -161,28 +182,41 @@ struct ReviewerKey: View {
     let ticket: TicketDetail
     let stage: String
     var open = false
+    var showsFace = true
+    let person: Principal?
     let name: String
     let show: () -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var held = false
+
+    private var avatar: ReviewerAvatar { .forReviewer(person) }
+    private var showFace: Bool { showsFace && !typeSize.isAccessibilitySize && avatar != .none }
+    static func spokenLabel(for name: String) -> String { "Reviewer \(InlineMarkdown.label(name))" }
 
     var body: some View {
         let server = LocalStore.server(store.baseURL)
         let proposal = stage == ticket.stage ? ticket.pendingProposal : nil
         let draft = proposal.map { DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: $0) } ?? ""
         let reviewer = InlineMarkdown.label(name)
+        let spoken = Self.spokenLabel(for: name)
         Button(action: show) {
-            HStack(spacing: 4) {
+            HStack(spacing: showFace ? 0 : 4) {
                 Text("Reviewer").opacity(0.75)
+                if showFace {
+                    ReviewerFaceView(avatar: avatar, size: StageHeaderFit.buttonFaceSize, showDashForNone: false)
+                        .padding(.leading, 8)
+                        .padding(.trailing, 4)
+                }
                 Text(reviewer).fontWeight(.medium)
             }
-            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .padding(.horizontal, 12).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(StageKeyStyle(reviewer: true, open: open))
-        .systemCopyText("Reviewer \(reviewer)")
-        .accessibilityLabel("Reviewer \(reviewer)")
+        .systemCopyText(spoken)
+        .accessibilityLabel(spoken)
         .accessibilityIdentifier("decision.reviewer")
         // A handoff changes the draft identity. Wait for any voice note or decision on this proposal.
         .disabled(held)
@@ -216,7 +250,7 @@ struct CommandRunLine: View {
                 Text(LocalizedStringKey(words))
                 if run.checkoutChanged { Text("Checkout changed during the run") }
             }
-            .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
             .accessibilityIdentifier("proposal.commandRun")
         }
     }
@@ -244,6 +278,7 @@ struct DecisionNoteActions: View {
     var isCommandStage = false
     var focusRequest = 0
     var blurRequest = 0
+    var onFocus: (Bool) -> Void = { _ in }
     let onApprove: () -> Void
     let onSendBack: () -> Void
     @Environment(\.screenTextEntry) private var textEntry
@@ -312,10 +347,10 @@ struct DecisionNoteActions: View {
             }
             if showsSendBack && !canReturn {
                 Text("No Worker conversation exists for this revision.").textSelection(.enabled)
-                    .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let error {
-                Text(error).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
+                Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("review.decisionError")
             }
         }
@@ -324,6 +359,7 @@ struct DecisionNoteActions: View {
         .onChange(of: attachments?.composerError) { _, reason in if reason != nil { Haptics.play(.error) } }
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
+        .onChange(of: focused) { _, focused in onFocus(focused) }
         .onChange(of: focusRequest) { _, _ in textEntry?.requestFocus(inputID) }
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }

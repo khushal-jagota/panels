@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// A proposal in parts, as a card. It needs only the card and a way to read what the card names.
 /// `web/src/components/proposalCard` draws the same data.
 struct ProposalCardView: View {
     let card: ProposalCard
     let home: URL
     let files: CardFiles
-    /// The space at each side of the card. A row that scrolls sideways runs through it.
     var bleed: CGFloat = 0
     @State private var width: CGFloat = 0
     /// HTML that runs keeps its values, so a changed card is a new card.
@@ -25,11 +23,9 @@ struct ProposalCardView: View {
     }
 }
 
-/// What every part of one card knows about the card.
 struct CardPlace {
     let home: URL
     let files: CardFiles
-    /// After an edit of the text, the HTML parts are from before it.
     let isEdited: Bool
     let bleed: CGFloat
     let width: CGFloat
@@ -51,7 +47,6 @@ private struct StandardCard: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 switch row {
                 case .part(let part):
-                    // The text that says why stands close to the choice.
                     let follows = if index > 0, case .part(let before) = rows[index - 1] { part.lead && before.part.kind == .choice } else { false }
                     CardPartView(drawn: part).padding(.top, follows ? -16 : 0)
                 case .facts(let facts): FactRow { ForEach(facts, id: \.part.id) { CardPartView(drawn: $0, isSmall: true) } }
@@ -113,7 +108,6 @@ private struct CardFold: View {
     }
 }
 
-/// Facts stand beside each other and wrap.
 struct FactRow: Layout {
     var across: CGFloat = 30
     var down: CGFloat = 14

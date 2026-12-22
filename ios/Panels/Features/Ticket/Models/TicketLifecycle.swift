@@ -1,6 +1,5 @@
 import Foundation
 
-/// A ticket stores its own workflow; preset manifests only supply older fixtures.
 struct TicketWorkerTypes: Codable, Sendable {
     let workerTypes: [TicketWorkerType]
 }
@@ -23,11 +22,6 @@ struct TicketWorkerType: Codable, Sendable {
     let fields: [Field]
     var ceilingRange: [String]? = nil
     var advance: [String: String]? = nil
-}
-
-struct TicketRecapDelivery: Codable, Sendable {
-    let fate: String
-    let refusalReason: String?
 }
 
 struct TicketDeletionPreview: Decodable, Sendable {

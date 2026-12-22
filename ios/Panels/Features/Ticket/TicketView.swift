@@ -57,7 +57,6 @@ struct TicketView: View {
                         LoadErrorView(message: error ?? "The Ticket workflow is unavailable.") { await load() }
                     }
                 } else if let row = store.presentation?.ticketsById[ticketID] {
-                    // The row that opened the page already names it; the rest arrives together.
                     VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                         mastheadHead(managerId: row.managerId, managerTitle: row.managerTitle, title: row.title, locale: row.locale, machineId: row.machineId)
                     }
@@ -66,6 +65,7 @@ struct TicketView: View {
                 .padding(.horizontal, AgentPageLayout.gutter).padding(.bottom, PanelsTheme.Space.lg)
                 .frame(maxWidth: .infinity)
         }
+        .modifier(TicketNoteInSight(decision: decision))
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { ticketMenu } }
         .scrollContentBackground(.hidden).textCase(nil)
@@ -90,7 +90,7 @@ struct TicketView: View {
             }
         }) {
             if let detail {
-                TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, client: store.client,
+                TicketActionsSheet(ticketID: detail.id, ticket: detail, manifest: manifest, client: store.client,
                     onDeleted: { deleted = true; actionsOpen = false },
                     refresh: { await load(); await store.refresh() })
             }
@@ -148,20 +148,18 @@ struct TicketView: View {
         }
     }
 
-    /// The masthead's first lines, which the opening row already knows.
     @ViewBuilder private func mastheadHead(managerId: String?, managerTitle: String?, title: String, locale: String?, machineId: String?) -> some View {
-        // The owner's 20-point avatar leads its name, which opens its page, as on the web.
         HStack(spacing: 8) {
             Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
                 HStack(spacing: 6) {
                     FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
-                    Text(InlineMarkdown.label(managerTitle ?? "The Boss")).lineLimit(1)
+                    Text(InlineMarkdown.label(managerTitle ?? RoleName.boss)).lineLimit(1)
                 }
             }
             .buttonStyle(.plain)
-            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .foregroundStyle(PanelsTheme.Web.tertiary)
-            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
+            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? RoleName.boss))")
             .accessibilityIdentifier("ticket-owner")
             if let label = manifest?.label {
                 Text("· " + InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)
@@ -255,7 +253,6 @@ struct WorkerRestartButton: View {
     let label: String
     /// The card's own, which outlives the button.
     var cardAction: ConfirmedAction? = nil
-    /// Set for the Rerun of a command, whose failure the card shows itself.
     var rerunFailure: Binding<String?>? = nil
     private var rerun: Bool { rerunFailure != nil }
     @Environment(AppStore.self) private var store

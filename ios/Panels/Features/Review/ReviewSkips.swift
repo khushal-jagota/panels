@@ -1,16 +1,9 @@
 import Foundation
 
-/// Unsent offline Review skips on this phone.
-///
-/// The server evaluates all accepted skips directly on `GET /api/review/queue` and stamps every
-/// card's `skip_mark`. The phone only persists skips that have not reached `POST /api/review-skips`
-/// yet so they survive offline work and relaunches and retry automatically.
 struct ReviewSkipList: Equatable, Sendable {
     struct Entry: Codable, Equatable, Sendable {
         var marks: ReviewSkipWireMarks
-        /// When the entry was last skipped, in seconds since 1970.
         var at: Double
-        /// True when every card of the entry is now skipped.
         var whole: Bool
 
         func merged(_ other: Entry) -> Entry {
@@ -19,7 +12,6 @@ struct ReviewSkipList: Equatable, Sendable {
         }
     }
 
-    /// The most skips one write sends.
     static let limit = 500
 
     private(set) var entries: [RecordKey: Entry] = [:]
@@ -27,7 +19,6 @@ struct ReviewSkipList: Equatable, Sendable {
     var isEmpty: Bool { entries.isEmpty }
     var keys: [RecordKey] { entries.keys.sorted { ($0.kind, $0.id) < ($1.kind, $1.id) } }
 
-    /// True while an unsent local skip covers this card's server-stamped mark.
     func isSkipped(_ item: ReviewItem) -> Bool { entries[item.historyKey]?.marks.covers(item) ?? false }
 
     /// Records the card's server-stamped skip mark to send to `POST /api/review-skips`.
@@ -46,7 +37,6 @@ struct ReviewSkipList: Equatable, Sendable {
         return next
     }
 
-    /// Keeps the newest `limit` unsent skips.
     func limited(to limit: Int = Self.limit) -> ReviewSkipList {
         guard entries.count > limit else { return self }
         let ranked = entries.sorted { $0.value.at > $1.value.at }
@@ -54,8 +44,6 @@ struct ReviewSkipList: Equatable, Sendable {
     }
 }
 
-/// Wire encoding for `POST /api/review-skips` and local pending storage (`{"entries": [...]}`),
-/// with timestamps in milliseconds. Plain `JSONDecoder`/`JSONEncoder` keeps conversation ID keys intact.
 extension ReviewSkipList: Codable {
     private struct WireEntry: Codable {
         let kind: String
@@ -90,19 +78,14 @@ extension ReviewSkipList: Codable {
     }
 }
 
-/// Our server cannot read one skip of a batch. `index` counts in the order that the app sent.
 struct ReviewSkipRefusal: Error, Equatable {
     let index: Int
 }
 
-/// Persists and flushes unsent Review skips for the server that answers at one address.
-/// Accepted skips live on the server and arrive pre-evaluated on `GET /api/review/queue`.
 @MainActor final class ReviewSkipStore {
-    /// The server that a list of unsent skips belongs to.
     enum Name: Hashable, Sendable {
-        /// The server's lasting name.
         case scope(String)
-        /// What a home without `scope` sends. It is new at each start of the server.
+        /// A home without `scope` sends this. It is new at each start of the server.
         case installation(String)
 
         var kind: String {
@@ -116,7 +99,6 @@ struct ReviewSkipRefusal: Error, Equatable {
         }
     }
 
-    /// Unsent skips nobody has touched for this long belong to a server that is gone.
     static let abandonedAfter: TimeInterval = 30 * 24 * 60 * 60
     nonisolated static let installationKind = "review_skips_pending"
     /// Its own kind, so a take-over never mistakes another home's lasting name for an old name.
@@ -130,10 +112,8 @@ struct ReviewSkipRefusal: Error, Equatable {
     private let send: Send
     private var name: Name
     private var pending: [Name: ReviewSkipList] = [:]
-    /// Old names whose skips the open list holds, until their own records are gone.
     private var takenOver: Set<Name> = []
     private var sending = false
-    /// `open` ran while the last batch was out.
     private var reopened = false
 
     init(_ name: Name, load: @escaping (Name) throws -> Data?, save: @escaping (Name, Data?) -> Bool,
@@ -146,8 +126,18 @@ struct ReviewSkipRefusal: Error, Equatable {
     }
 
     static func shared(_ app: AppStore, _ name: Name) -> ReviewSkipStore {
-        let client = app.client
-        return local(name, server: LocalStore.server(app.baseURL), send: { try await client.sendReviewSkips($0) })
+        let server = LocalStore.server(app.baseURL)
+        // A previous send can still write this address's pending list when it returns.
+        if let store = app.reviewSkipStores[server] {
+            store.open(name)
+            return store
+        }
+        let store = local(name, server: server) { [weak app] list in
+            guard let app, LocalStore.server(app.baseURL) == server else { throw CancellationError() }
+            try await app.client.sendReviewSkips(list)
+        }
+        app.reviewSkipStores[server] = store
+        return store
     }
 
     static func local(_ name: Name, server: String, in store: LocalStore = .shared, send: @escaping Send) -> ReviewSkipStore {
@@ -173,7 +163,6 @@ struct ReviewSkipRefusal: Error, Equatable {
         }, send: send)
     }
 
-    /// Unsent skips waiting to reach the open server.
     var pendingList: ReviewSkipList { pending[name] ?? ReviewSkipList() }
 
     /// Names the server that answers now. A batch that is out finishes first, and the skips of this name follow it.
@@ -192,7 +181,6 @@ struct ReviewSkipRefusal: Error, Equatable {
         }
     }
 
-    /// Records a skipped card locally until `POST /api/review-skips` accepts it.
     func enqueue(_ item: ReviewItem, at: Double, whole: Bool, messagesThrough: Int? = nil) {
         if pending[name] == nil { open(name) }
         keep(pendingList.skipping(item, at: at, whole: whole, messagesThrough: messagesThrough).limited(), for: name)
@@ -244,7 +232,6 @@ struct ReviewSkipRefusal: Error, Equatable {
         try load(name).flatMap { try? JSONDecoder().decode(ReviewSkipList.self, from: $0) } ?? ReviewSkipList()
     }
 
-    /// Moves the skips that wait under old names of this address to the lasting name.
     private func takeOverInstallations() throws {
         var list = pendingList
         let held = pending.keys.filter { $0.kind == Self.installationKind }
@@ -276,19 +263,17 @@ extension ReviewResponse {
 }
 
 extension APIClient {
-    /// Sends unsent skips to `POST /api/review-skips`.
     func sendReviewSkips(_ list: ReviewSkipList) async throws {
         var request = try self.request(try url("/api/review-skips"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.httpBody = try JSONEncoder().encode(list)
         let (data, response) = try await self.data(for: request)
         if let refusal = Self.reviewSkipRefusal(status: (response as? HTTPURLResponse)?.statusCode, data: data) { throw refusal }
         try Self.validate(response, data: data)
     }
 
-    /// The one skip that our server names in a refusal. Nil for every other answer.
     static func reviewSkipRefusal(status: Int?, data: Data) -> ReviewSkipRefusal? {
         struct Body: Decodable {
             struct Failure: Decodable {

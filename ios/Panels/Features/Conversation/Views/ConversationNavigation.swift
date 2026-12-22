@@ -67,20 +67,20 @@ enum ConversationLayout {
 @MainActor @Observable final class ConversationModelShelf {
     private final class Entry {
         weak var model: ConversationModel?
-        weak var speech: ConversationSpeech?
-        init(_ model: ConversationModel, _ speech: ConversationSpeech) { self.model = model; self.speech = speech }
+        weak var speech: VoiceRecorder?
+        init(_ model: ConversationModel, _ speech: VoiceRecorder) { self.model = model; self.speech = speech }
     }
     @ObservationIgnored private var entries: [ConversationOwner: Entry] = [:]
     private(set) var openPages: Set<ConversationOwner> = []
     func setPageOpen(_ open: Bool, for owner: ConversationOwner) {
         if open { openPages.insert(owner) } else { openPages.remove(owner) }
     }
-    func register(_ model: ConversationModel, speech: ConversationSpeech, for owner: ConversationOwner) {
+    func register(_ model: ConversationModel, speech: VoiceRecorder, for owner: ConversationOwner) {
         entries = entries.filter { $0.value.model != nil }
         entries[owner] = Entry(model, speech)
     }
     func model(for owner: ConversationOwner) -> ConversationModel? { entries[owner]?.model }
-    func speech(for owner: ConversationOwner) -> ConversationSpeech? { entries[owner]?.speech }
+    func speech(for owner: ConversationOwner) -> VoiceRecorder? { entries[owner]?.speech }
 }
 
 extension EnvironmentValues {
@@ -106,7 +106,7 @@ struct ConversationNavigation: ViewModifier {
     /// inset and Back returns to where the owner left it.
     @State private var surfaceHeight: CGFloat = 0
     @State private var model = ConversationModel()
-    @State private var speech = ConversationSpeech()
+    @State private var speech = VoiceRecorder()
 
     @ViewBuilder func body(content: Content) -> some View {
         if let textEntry { navigation(content: content, textEntry: textEntry) }
@@ -134,8 +134,8 @@ struct ConversationNavigation: ViewModifier {
             }
             .onAppear { pageVisible = true; conversationModels?.register(model, speech: speech, for: owner) }
             .onDisappear { pageVisible = false }
-            .onChange(of: store.baseURL) { _, _ in
-                speech.cancel(); model = ConversationModel(); conversationModels?.register(model, speech: speech, for: owner)
+            .onChange(of: LocalStore.server(store.baseURL)) { _, _ in
+                speech.preserve(); model = ConversationModel(); speech = VoiceRecorder(); conversationModels?.register(model, speech: speech, for: owner)
             }
     }
 
@@ -161,15 +161,15 @@ struct ConversationScreen: View {
     /// from the page docks its own composer, which registers a second model for the owner and
     /// is gone once the artifact closes; the page stays on the model it opened with.
     @State private var sharedModel: ConversationModel?
-    @State private var ownSpeech = ConversationSpeech()
+    @State private var ownSpeech = VoiceRecorder()
     /// The docked recorder this page first shared, kept like the model, so a recording
     /// started on the page keeps going here.
-    @State private var sharedSpeech: ConversationSpeech?
+    @State private var sharedSpeech: VoiceRecorder?
     @Environment(AppStore.self) private var store
     @Environment(\.conversationModels) private var conversationModels
     private var model: ConversationModel { linked ? ownModel : sharedModel ?? conversationModels?.model(for: owner) ?? ownModel }
     private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
-    private var speech: ConversationSpeech { linked ? ownSpeech : sharedSpeech ?? conversationModels?.speech(for: owner) ?? ownSpeech }
+    private var speech: VoiceRecorder { linked ? ownSpeech : sharedSpeech ?? conversationModels?.speech(for: owner) ?? ownSpeech }
 
     var body: some View {
         ScreenTextEntryScope { textEntry in
@@ -216,7 +216,7 @@ struct ConversationScreen: View {
             if sharedSpeech == nil { sharedSpeech = speech }
         }
         .onDisappear { if !linked { conversationModels?.setPageOpen(false, for: owner) } }
-        .onChange(of: store.baseURL) { _, _ in speech.cancel(); ownModel = ConversationModel(); sharedModel = nil; sharedSpeech = nil }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve(); ownModel = ConversationModel(); ownSpeech = VoiceRecorder(); sharedModel = nil; sharedSpeech = nil }
     }
 
     private func reset(_ id: String) {
@@ -308,12 +308,15 @@ private struct ConversationSurface: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: ConversationModel
-    let speech: ConversationSpeech
+    let speech: VoiceRecorder
     var refreshError: String?
     var retry: (() async -> Void)?
     var checksCurrentConversation = false
     var passesKeyboard = true
-    @State private var currentConversationConfirmed = false
+    /// The conversation that the home named as the owner's current one. It stays through a new
+    /// check of the same conversation, so the composer does not leave and come back.
+    @State private var confirmedConversation: String?
+    private var conversationKey: String { "\(LocalStore.server(store.baseURL))|\(conversationID ?? "")" }
     private var currentReference: String?? {
         if let current = store.currentConversationID(owner) { return .some(current) }
         return conversationID.map { .some($0) }
@@ -330,7 +333,7 @@ private struct ConversationSurface: View {
     private var readOnly: Bool {
         guard checksCurrentConversation else { return false }
         if let current = store.currentConversationID(owner) { return current != conversationID }
-        return !currentConversationConfirmed
+        return confirmedConversation != conversationKey
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardUp = ConversationKeyboard.shared.up
@@ -353,8 +356,7 @@ private struct ConversationSurface: View {
     }
 
     var body: some View {
-        let unreachable = store.serverUnreachable
-        return Group {
+        Group {
             if isPage {
                 GeometryReader { viewport in conversation(height: viewport.size.height) }
             } else {
@@ -365,7 +367,7 @@ private struct ConversationSurface: View {
             activityWaitEnded = false
             do { try await Task.sleep(for: .seconds(2)); activityWaitEnded = true } catch {}
         }
-        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(unreachable)|\(currentReferenceKey)") {
+        .task(id: "\(store.baseURL)|\(conversationID ?? "new")|\(scenePhase == .active)|\(active)|\(store.connectionSession)|\(currentReferenceKey)") {
             guard active, scenePhase == .active else { return }
             if checksCurrentConversation { model.selectConversation(conversationID) }
             else if let current = currentReference { model.selectConversation(current) }
@@ -389,13 +391,14 @@ private struct ConversationSurface: View {
             }
             if checksCurrentConversation, store.currentConversationID(owner) == nil {
                 let generation = model.readerGeneration
-                currentConversationConfirmed = false
+                let key = conversationKey
                 do {
                     let current = try await store.client.currentConversation(owner)
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
-                    currentConversationConfirmed = current == conversationID
+                    confirmedConversation = current == conversationID ? key : nil
                 } catch {
                     guard !Task.isCancelled, generation == model.readerGeneration else { return }
+                    confirmedConversation = nil
                     model.reportReadFailure(error, transcript: false)
                 }
             }
@@ -403,9 +406,14 @@ private struct ConversationSurface: View {
             // has not started yet has only its owner's start values to read.
             if model.conversationID == nil { await readConfiguration() }
         }
-        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(unreachable)|\(model.scopeRevision)") {
+        .task(id: "tail|\(store.baseURL)|\(model.conversationID ?? "")|\(model.lens)|\(scenePhase == .active)|\(active)|\(model.scopeRevision)") {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
-            var misses = 0
+            var waits = ConversationTailWaits()
+            // The next try can be some seconds away, so a chat that opens now with nothing saved
+            // says at once that it did not load.
+            if let failure = store.serverConnection.lastFailure, case .unreachable = ServerConnectionFailure(failure) {
+                model.reportReadFailure(failure)
+            }
             while !Task.isCancelled {
                 let after = model.tailAfterSequence(transcript: isPage)
                 let generation = model.beginTail(resuming: after != nil)
@@ -439,13 +447,10 @@ private struct ConversationSurface: View {
                     failed = true
                 }
                 if Task.isCancelled { return }
-                // A gap or an ended healthy stream reopens promptly for a fresh snapshot, and a
-                // failed connection, or a frame that could not be read, after 2 s. A stream the server ends cleanly before its
-                // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
-                // not cost it a request every 2 s.
-                misses = applied || failed ? 0 : misses + 1
-                if misses > 1 { model.forgetLastKnownStatus() }
-                let wait: Duration = failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
+                let wait = waits.next(applied: applied, failed: failed)
+                if waits.statusUnknown { model.forgetLastKnownStatus() }
+                // The connection is gone: ask again at once. Its owner says when that goes out.
+                guard store.serverConnection.isConnected else { continue }
                 do { try await Task.sleep(for: wait) } catch { return }
             }
         }
@@ -454,7 +459,7 @@ private struct ConversationSurface: View {
         }
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in model.syncOutbox() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDisplay(force: true) } }
-        .onChange(of: store.baseURL) { _, _ in speech.cancel() }
+        .onChange(of: LocalStore.server(store.baseURL)) { _, _ in speech.preserve() }
     }
 
     private func readConfiguration() async {
@@ -475,7 +480,7 @@ private struct ConversationSurface: View {
                         PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                         PanelsSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }
-                }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
+                }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { machineLinesHeight = $0 }
             }
@@ -505,7 +510,7 @@ private struct ConversationSurface: View {
         .onChange(of: archivedAt != nil) { _, archived in
             guard archived else { return }
             // The words so far go into the draft, which comes back after Restore.
-            speech.finish()
+            speech.preserve()
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         // Both composers sit a fixed distance from the bottom of the screen, inside the home
@@ -597,7 +602,7 @@ private struct ConversationControls: View {
     let owner: ConversationOwner
     let isPage: Bool
     let open: () -> Void
-    let speech: ConversationSpeech
+    let speech: VoiceRecorder
     let refreshError: String?
     let retry: (() async -> Void)?
     let passesKeyboard: Bool
@@ -635,6 +640,7 @@ private struct ConversationControls: View {
         if let request, let decision, let id = model.conversationID {
             if isPage {
                 AgentAskForm(decision: decision, textLimit: questionHeight,
+                             recording: speech.phase == .recording || speech.transcribing || speech.starting,
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
                              resolved: { Haptics.play(.success) },
@@ -656,16 +662,23 @@ private struct ConversationControls: View {
     private var questionHeight: CGFloat {
         let actions: CGFloat = decision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : max(46, permissionButtonsHeight) + 4
         let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
-        let send: CGFloat = question?.takesWords == false ? 50 : 0
+        let buttons: CGFloat = question?.takesWords == false || declines ? 50 : 0
+        let filesNote: CGFloat = question.map { decision?.filesRefused(for: $0) == true } == true ? 40 : 0
         guard composerHeight > 0 else { return 48 }
-        let space = viewportHeight - composerHeight - 46 - actions - picker - send
+        let space = viewportHeight - composerHeight - 46 - actions - picker - buttons - filesNote
         return max(48, min(keyboardUp ? 220 : 280, space))
+    }
+
+    private var declines: Bool { question != nil && decision?.canDecline == true }
+    private var card: Bool {
+        let showsWaitSubtitle = speech.phase == .saved && store.serverConnection.banner?.voiceWaitSubtitle != nil
+        return request != nil || ConversationLayout.usesCard(answer ?? model, speech, showsWaitSubtitle: showsWaitSubtitle)
     }
 
     private var editorLines: CGFloat {
         guard isPage, keyboardUp, request != nil else { return 5 }
         let rows = CGFloat(min(2, model.waitingPrompts.count))
-        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28)
+        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28) - (declines ? 50 : 0)
         return max(1, min(5, 1 + floor((space - 230) / 38)))
     }
 
@@ -710,12 +723,13 @@ private struct ConversationControls: View {
             requestForm
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
-                    ConversationQueueTray(model: model, keyboardUp: keyboardUp,
-                                          card: request != nil || ConversationLayout.usesCard(answer ?? model, speech),
+                    ConversationQueueTray(model: model, keyboardUp: keyboardUp, card: card,
                                           changingID: changingQueue, change: changeQueue)
                         .transition(.queueFold)
                 }
-                composer
+                // The messages end at the box's top edge, so they move with the box.
+                ComposerRoom(card: card, sends: model.ownSends, progress: card ? 1 : 0) { composer }
+                    .animation(reduceMotion || !isPage ? nil : PanelsTiming.move.animation, value: card)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
             .onGeometryChange(for: CGFloat.self) { [requestScrolls] in
@@ -738,13 +752,48 @@ private struct ConversationControls: View {
         }
     }
 
-    private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {
-        guard model.conversationID != nil, changingQueue == nil, discard || model.queueSteer == .enabled else { return }
+    private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, _ change: ConversationQueueChange) {
+        guard model.conversationID != nil, model.offersQueueChange(change, changing: changingQueue != nil) else { return }
         changingQueue = held.heldPromptId
         Task {
             defer { changingQueue = nil }
-            await model.changeQueue(held, discard: discard, owner: owner, using: store.client) { Haptics.play(.success) }
+            await model.changeQueue(held, change, owner: owner, using: store.client) { Haptics.play(.success) }
         }
+    }
+}
+
+/// The room of the message box, which grows and shrinks as the box draws itself. SwiftUI moves only
+/// what it draws: without this, the box takes its new room in one step and the messages above it jump.
+private struct ComposerRoom: Layout {
+    let card: Bool
+    /// The User's own sends. A box that closes with a send gives its room back at once: the thread
+    /// then makes one move of it with the arrival of the new row.
+    let sends: Int
+    /// 0 at rest, 1 in the card.
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    /// The box's last height in each of its two states, and the sends when the card was last open.
+    struct Heights { var rest: CGFloat?; var card: CGFloat?; var sends = 0 }
+    func makeCache(subviews: Subviews) -> Heights { Heights() }
+    /// The heights stay when the box draws again.
+    func updateCache(_ cache: inout Heights, subviews: Subviews) {}
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Heights) -> CGSize {
+        guard let box = subviews.first else { return .zero }
+        var size = box.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        if card { (cache.card, cache.sends) = (size.height, sends) } else { cache.rest = size.height }
+        if !card && sends != cache.sends { return size }
+        if let rest = cache.rest, let open = cache.card { size.height = rest + (open - rest) * progress }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Heights) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 
@@ -777,7 +826,7 @@ private struct ConversationLatestButton: View {
         scroll.returnToLatest(animated: animated)
     }
     /// Loaded once, before the first drag crosses the Latest threshold.
-    private static let arrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0) }
+    private static let arrow = UIImage(systemName: "arrow.down").map { Image(uiImage: $0).renderingMode(.template) }
 
     var body: some View {
         ZStack {
@@ -948,7 +997,7 @@ struct ConversationThread: View {
                     .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
             case .earlier(let loading):
                 Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
-                    .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                    .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                     .disabled(loading).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
             case .loading(let failed):
                 ConversationStatusLineView(line: .init(mark: .icon(.info), words: failed ? "Messages did not load. The app tries again." : "Loading messages"))
@@ -1172,7 +1221,7 @@ struct ConversationSmokeView: View {
         RouteStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text("The Boss").font(PanelsTheme.TypeScale.detailTitle)
+                    Text(RoleName.boss).font(PanelsTheme.TypeScale.detailTitle)
                     Text("Keep the whole operation in view.").foregroundStyle(PanelsTheme.faint)
                     ForEach(0..<12) { Text("Worker \($0 + 1)").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading); Divider() }
                     NavigationLink("Worker details") {
@@ -1181,7 +1230,7 @@ struct ConversationSmokeView: View {
                     }
                 }.padding(.horizontal, 20)
             }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)
-                .screenLoadState("The Boss", hasContent: true, error: refreshError, retry: refresh)
+                .screenLoadState(RoleName.boss, hasContent: true, error: refreshError, retry: refresh)
                 .task {
                     while !Task.isCancelled {
                         await refresh()
@@ -1254,10 +1303,11 @@ extension ConversationThread {
     /// A failed step restarts the Worker. Only personal messages use the local outbox.
     @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
         let step = row.body?.workerStep != nil
+        let next = row.savedSessionMissing ? "\n" + ConversationItemPresentation.savedSessionMissing : ""
         let line: (failed: Bool, words: String) = if step, let body = row.body {
-            (true, ConversationItemPresentation.stepFailure(body))
+            (true, ConversationItemPresentation.stepFailure(body) + next)
         } else {
-            ConversationItemPresentation.undeliveredLine(note)
+            ConversationItemPresentation.undeliveredLine(note + next)
         }
         HStack(spacing: 8) {
             if !step { Spacer(minLength: 0) }
@@ -1271,7 +1321,7 @@ extension ConversationThread {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(InlineMarkdown.label(line.words))
             if line.failed, !readOnly {
-                if step, case .ticket(let id) = owner {
+                if step, !row.savedSessionMissing, case .ticket(let id) = owner {
                     WorkerRestartButton(ticketID: id, label: "Try again")
                         .foregroundStyle(PanelsTheme.Item.action)
                 } else if let id = row.retryID {
@@ -1281,7 +1331,8 @@ extension ConversationThread {
                     if let id = row.editableID {
                         Button("Edit") { model.editFailed(id) }.accessibilityIdentifier("conversation.edit-failed")
                     }
-                    if !step, ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note) {
+                    if !step, ConversationItemPresentation.offersAnotherModel(reason: row.body?.kind == "prompt_refused" ? row.body?.reason : nil, note: note,
+                        savedSessionMissing: row.savedSessionMissing) {
                         Button("Choose another model") { choosingModel = true }
                     }
                     Button("Copy error") { UIPasteboard.general.string = row.body?.refusalDetail ?? note }
@@ -1296,7 +1347,7 @@ extension ConversationThread {
                 .accessibilityIdentifier("conversation.message-menu")
             }
         }
-        .panelsScaledFont(size: model.lens == .focus ? 12 : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .panelsScaledFont(size: PanelsTheme.Item.metaSize, relativeTo: .footnote)
         .padding(.top, model.lens == .focus ? 6 : 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")

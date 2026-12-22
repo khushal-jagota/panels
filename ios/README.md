@@ -40,10 +40,8 @@ the native navigation bar: the Sidebar button on a root page, the system back bu
 and edge swipe on a pushed page. Page menus are bar items. The shared `AppRoute`
 describes every pushed page, and every destination has a separate source file.
 
-The existing full ticket API supplies ticket detail. On 2026-10-22, the lighter
-`/api/tickets/{id}/workspace` endpoint returned HTTP 500 for the sampled tickets;
-`/api/tickets?detail=full&id=…` succeeded. This adapter deliberately uses that
-working endpoint rather than inventing a new backend route. Its saved `workflow`
+Ticket detail reads `/api/tickets/{id}/workspace`. Some sheets and the checks before a command read
+`/api/tickets?detail=full&id=…`. The Ticket's saved `workflow`
 supplies Ticket and Review controls, stage names and approval gates. The nullable
 `worker_type` identifies the creation preset and never supplies those controls.
 
@@ -70,14 +68,31 @@ a gap, a reset or an ended subscription all start a
 fresh subscription, whose first frame is a fresh snapshot. A brief inactive moment, such as
 Control Center or a notification pull-down, keeps the socket. The socket closes when no
 stream is left to follow, as in the background. Every frame, a heartbeat too, is contact
-with the server. A socket with no frame for 35 seconds is replaced; the server's heartbeat
+with the server. A socket with no frame for 37.5 seconds is replaced; the server's heartbeat
 every 15 seconds keeps a good one open. A skipped sequence number or any close except
-"update needed" is a drop: every open stream ends with an error and its owner reopens it
-from its own cursor, and the server replays nothing. The change signal reopens with the
-navigation subscription and has no retry clock of its own. "Update needed" sets the
-same update latch as a refused request. A subscription that was current
-reconnects after one second, as the web does; failures retry after 1, 2, 4 and
-then 8 seconds. Short interruptions stay quiet. A sustained loss of server contact shows the native full-screen cover described in [Saved data and interrupted connections](Offline.md). Then saved work drains, as before.
+"update needed" is a drop: every open stream ends with an error, and the server replays
+nothing. "Update needed" sets the same update latch as a refused request.
+
+One owner, `ServerConnection`, decides when the socket opens again. Its state is connecting,
+connected or lost. After a loss it waits 1, 2, 4 and then 8 seconds. The navigation view, the
+change signal and each open conversation ask again at once from their own cursors, and
+`LiveSocket` holds these requests until the next socket is ready. So all of them return on the
+same try, and none has its own clock for a lost connection. A return to the app or of the
+network starts the waits again with a try at once, and replaces a socket that still looks
+open. A pull, or a refresh after a save, starts one try at once. A pull ends when that try fails.
+The [outbox](Offline.md#the-outbox) follows the same tries for work that did not reach the server.
+
+"Connected" says only that the socket is open. Each screen keeps its own mark for fresh data:
+`AppStore.viewState` for the navigation view, and `isStale` for each ordinary response.
+
+Some waits answer the server and not the connection, so they stay with their reader. A
+navigation subscription that the server ends reopens after one second, as on the web, and
+one that it refuses after 1, 2, 4 and then 8 seconds. A conversation that the server ends
+before its first frame waits 2, 4, 8 and then 30 seconds.
+
+Short interruptions stay quiet. A sustained loss shows what
+[Saved data and interrupted connections](Offline.md) describes. When the connection
+returns, saved work drains.
 
 Ordinary responses have one shared owner per server and exact resource key. Mounted
 screens acquire handles for their documents. A payload-free change signal probes
@@ -101,13 +116,12 @@ Change signals and reconnects respect that delay. The last release cancels the t
 A read starts as soon as its key is demanded. Reads do not wait in a queue, so a page that opens never waits behind the
 reads of a page that was left.
 
-Headlines, holder pages and their readings use this owner. Local edits and
+Holder pages and their readings use this owner. Local edits and
 manual commands remain separate from accepted responses. The app session owns unfinished
 holder page edits across route changes until Save or explicit discard. Unsaved
 conflict drafts do not survive app termination.
 Charts keep previous accepted readings, marked stale, while a newer projection loads.
-The headlines list retains its shared revision. Readings also
-retain shared measure and calendar dependencies, including datasets and formulas.
+Readings retain shared measure and calendar dependencies, including datasets and formulas.
 Ticket, Chief, Manager, settings, and deployment details use domain registrations.
 Unversioned reads use their scoped navigation stamps where available. Volatile
 unversioned reads retain a bounded signal fallback. Failed automatic reads back off;
@@ -132,7 +146,7 @@ Collapsed conversations request status without transcript content; their preview
 follows those compact facts while preserving the latest unsent local message.
 
 The view code lives in `Core/Navigation`. The wire subset is hand-written Codable,
-pinned to projection 7 and wire 3, and ignores fields the server adds. Ticket,
+pinned to projection 8 and wire 3, and ignores fields the server adds. Ticket,
 orchestrator and Review facts are derived from view records the way desktop's
 `presentation.ts` derives them, then mapped into the existing native models.
 Frame application (snapshot, checkpoint, patch, reset; a gap needs a fresh
@@ -205,8 +219,9 @@ regular for navigation and VPS, medium for configuration and Usage.
 keeps its semibold heading; other utility pages use medium. This retains native
 navigation geometry and restores the destination's style on back navigation.
 The Sidebar, proposals, Ticket and all Markdown use web base sizes with Dynamic Type
-scaling. Other font roles remain native. Markdown text is 14 points, headings 15 points
-with bold h1/h4–h6 and semibold h2/h3, and code 12.5 points.
+scaling. Other font roles remain native. Markdown in a proposal, a Ticket field or
+a message is 15 points, headings 16 points with bold h1/h4–h6 and semibold h2/h3, and code
+13 points.
 
 ## Proposal decisions
 
@@ -216,6 +231,7 @@ Both screens accept a file alone for Send back. They use the same draft and prot
 Files from a proposal keep its decision controls.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
+Reviewer buttons and Reviewer choices in sheets show a face beside User, Manager and The Boss when the line has room, and hide faces at accessibility text sizes. "None" stays text on the button and uses a short dash in lists.
 Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
 A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
@@ -310,7 +326,7 @@ Use the same lane name across scripts so they share its lock.
 The release publisher uses Blue Door Labs team `FB99BBDJBA` and bundle ID
 `com.khushaljagota.panels`. Version 0.1 started at build 1. Release builds for
 physical iOS use automatic signing and the Push Notifications capability, with
-`aps-environment=production`. Push registration remains disabled. The app declares all four interface
+`aps-environment=production`. The app registers for push when notifications are on. The app declares all four interface
 orientations for its existing iPhone and iPad device families.
 
 The share extension needs its own App ID, `com.khushaljagota.panels.Share`, in the same
@@ -398,8 +414,8 @@ After a tap, wait for its result with `waitForExistence` or
 Bind each row by its own stable identifier. Do not bind a changing list through
 `firstMatch` or a row position.
 
-`PanelsTests/Fixtures` contains response samples from read-only GETs on
-2026-10-22. Host tests cover wire contracts and model behavior without a browser
+`PanelsTests/Fixtures` contains response samples from read-only GETs. The samples have
+different dates, and Git shows the date of each. Host tests cover wire contracts and model behavior without a browser
 or backend host. Simulator results do not prove physical-device haptics, frame
 rate, delivery through APNs, or every navigation route.
 
@@ -462,7 +478,7 @@ last, in red, in its own group. The shell owns `RowActions`, which runs the acti
 A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
 as on the web. Failures, the cleanup answer and the Delete question name their row and show one
 after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
-A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
+A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to three lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
@@ -648,7 +664,10 @@ The Chief comes first, then active Managers in their saved order. Each card show
 the holder’s Felt 2 portrait and full name. The portrait character selects the same scene as on desktop.
 Each theme keeps the scene colors at rest and through a press or selection.
 The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
-`SidebarScene` runs the generator off the main thread and caches the print by character, size, appearance and title bounds. At large text sizes the name
+`SidebarScene` runs the generator off the main thread. `ScenePictures` keeps the last picture of each card and appearance,
+in memory for the first frame and as a file in the cache folder for the next start. A change of the shapes or the grain drops
+the files. A change of the Swift drawing code needs a higher `StoryPainter.drawing`. The character never shows before
+its picture. At large text sizes the name
 can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
@@ -711,8 +730,9 @@ new window. Outside web pages open in Safari. Email, phone and app links open di
 A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
-PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
-supported files use Quick Look. Text wraps and previews at most 256 KB.
+PDF uses continuous PDFKit scrolling. AVKit plays supported media. Quick Look opens other supported documents, animated GIFs and multipage TIFFs. Other files offer Share.
+Ticket HTML and SVG open as pages. Chat shows their source and offers audio for download.
+Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.
 After 30 seconds with no answer the message comes too, while the read goes on, so a late file
@@ -724,7 +744,7 @@ pictures and videos in Markdown, and the full-screen attachment viewer use it. A
 is there once its text is in. The small chat previews, Review message pictures and list
 thumbnails keep their own fixed forms.
 Sharing sends the downloaded file through the system share sheet. Temporary files
-are removed when their preview and share sheet release them. Files too large for the Markdown or original sandboxed HTML preview remain available to Quick Look or sharing. Copy link
+are removed when their preview and share sheet release them. Large Markdown files can open in Quick Look. Large HTML files offer Share. Copy link
 copies the web preview address. Artifact pushes and zooms are silent; Copy link
 uses success feedback and reload errors use error feedback. The shared shell
 retains ownership of global navigation feedback and deployment chrome. The route's
@@ -758,8 +778,8 @@ One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposal
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
 size: the artifact page reads at the system body size. Manager and Chief page prose reads
 at 15 points in the recap's tone, with its headings one point larger, so it sits under
-the page's head as it does on the web. Review cards, Ticket fields and conversation rows
-keep the compact size. Code and tables scroll
+the page's head as it does on the web. Proposals and Ticket fields read at 15 points too.
+Messages, in the conversation and on a Review message card, read at 15 points. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
 bubble. The artifact page uses a lazy stack. Focus prepares blocks for long replies
 off the main thread. It groups adjacent paragraphs and reserves space for native text
@@ -798,8 +818,7 @@ bubbles, the thread and input; it does not repeat the latest-message line. The p
 available for sending without opening the chat. At rest the line remains visible
 while typing and recording,
 with the server's activity for the conversation: Working for an elapsed time, Waiting for you
-while a running turn asks you something, Starting, or Idle, followed by the latest message
-when one exists. “You:” identifies outgoing previews. Continuing background work keeps the
+while a running turn asks you something, Starting, or Idle. It shows no message text. Continuing background work keeps the
 working state. The phone keeps no rule of its own for this; against an older server that
 sends no activity, the status decoder reads it from the turn, its asks and background tasks.
 Unknown connection or machine activity replaces that claim with an explicit unknown state.
@@ -835,19 +854,21 @@ The plus menu accepts several files or library items at once. Each successful it
 Command or a slash at the start of the draft opens a filtered list above the queue.
 The list uses the current conversation’s commands. A message
 uses the default delivery mode: steer, or queue when the conversation's backend cannot join
-a running turn. Stop interrupts the running turn and stays beside Send when a draft exists.
+a running turn. Stop interrupts the running turn. It is the one main button, and becomes Send at the first letter.
 A long press copies a whole message. New conversation asks for confirmation. A reset discards queued messages and keeps the unsent draft and its files. The separate
 microphone remains available while working or editing a draft.
 
 A message appears at once with no delivery label, and the outbox sends it again
 with the same ID until the server answers. The local message and its server row
 share one visual identity and position. Only a refusal shows: a "Not delivered"
-line with its reason under the message, Try again, and a "…" menu with Edit, Choose
+line with its reason under the message, Try again (not when the conversation lost its
+saved session: then a line says to start a new conversation), and a "…" menu with Edit, Choose
 another model when the model was the reason, Copy error and Dismiss. Suppressed
 delivery says why the message was not delivered. Only the full conversation shows
 the queue tray above the composer. The server’s machine wait reason appears above its rows. It shows three lines, or two with the keyboard up.
 Scroll for older messages, tap a line to read it, or use its X to remove it.
-An open line and its context menu offer Steer on supported backends during a turn.
+An open line and its context menu offer Steer on supported backends during a turn, and Send now at any time.
+The menu can also copy the words of a queued message.
 Receipts settle delivery even when
 the corresponding row falls outside the loaded window. An uncertain receipt
 adds no caption to a message or Worker step and leaves Focus and Latest alone.
@@ -907,9 +928,13 @@ a card, with a copy button. A run of tool calls says what it did in one sentence
 asks, safety checks, commands, model changes and messages between agents are their own
 items. A live request appears above the queue and composer. The words and icons are ported from the web's code, so both apps say the same thing.
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
-items. Short 28-point separators are two points thick between adjacent agent messages. Conversation prose, code,
-composer text and dock text use 15-point text with Dynamic Type. Markdown headings
-use 20 points, status uses 15 points, and attribution stays compact at 13 points. Review card styles are unchanged.
+items. Short 28-point separators are two points thick between adjacent agent messages. What people and
+agents write is 15 points: messages, the composer, the queue and the words of a question or
+permission. The app's own words and controls, such as the dock line, Latest and the model
+name, are 15 too. Headings in a message are 16. Code, Focus tables, status lines, notes,
+tool lines, tool output and times are 13. All follow Dynamic Type. `TypeScale` and
+`Item` in `Theme.swift` name the steps. Focus measures a reply before it draws it, and both
+read the same values.
 
 Message pieces remain typed and ordered. Owner attachments precede their text;
 agent pieces keep their original order. Stored images use inline thumbnails and
@@ -968,12 +993,13 @@ size, the box stays 240 points high. A link keeps the size it first had. Rows
 share one request per preview and reuse the decoded picture from memory when they
 return. In Focus a tile far from the screen keeps its box and loads nothing until
 it comes near. A tile that did not load reads again on the next connection.
-Speech starts on an explicit tap after permission. Words are held until recording
-ends, then appear as an editable draft. A page and its own full conversation share one
-recorder, so a recording keeps going when you open that conversation or go Back.
-Leaving every composer that shows the recorder, or the app leaving the screen, ends
-the recording and keeps the words heard so far in the draft. Only Cancel discards
-them. Nothing sends automatically. Reduce Motion removes the composer shape animation. Navigation transitions follow
+Voice recording starts on an explicit tap after microphone permission. The recording is
+saved on the phone and transcribed by the server; words join the draft with one space.
+A page and its own full conversation share one recorder, so a recording keeps going when
+you open that conversation or go Back. Leaving every composer that shows the recorder,
+switching homes, or the app leaving the screen preserves the recording so the outbox
+transcribes it into that draft. Only Cancel discards it. Nothing sends automatically.
+Reduce Motion removes the composer shape animation. Navigation transitions follow
 the system accessibility setting.
 
 `ios/scripts/test-offline.sh` runs the Foundation host checks.
@@ -1203,10 +1229,10 @@ model pickers read the Ticket-scoped catalogue, including the server's last offl
 copy; Chief and Manager model pickers continue to read the VPS catalogue.
 
 Sends, approval, send-back, queue changes, stopping and read acknowledgments keep
-the same Ticket and conversation identities on either machine. Permission and input
-requests still direct the reader to the web to answer. The transcript distinguishes
-an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
-Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
+the same Ticket and conversation identities on either machine. The app answers permission
+and input requests. The transcript distinguishes
+an answer saved on VPS, applied on Mac, and application left unconfirmed. The app
+can move a Ticket to another machine. Creating Tickets has no native flow yet. Machine installation and executor administration remain on the web.
 Settings › Updates offers server updates and a single retry for failed machines.
 
 At the reset time, the sidebar and Limits show “reset” with an empty bar until the provider supplies a new percentage.
@@ -1215,7 +1241,7 @@ Source failures, unpriced records and stale prices stay visible.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
 
-Push registration remains disabled. Inline attachment parity
+Inline attachment parity
 remains separate work. The compatibility checks use Foundation host tests, in-memory
 HTTP stubs, backend checks and one unsigned generic iOS compile. They do not prove
 physical-device behavior or a live Mac/VPS round trip from the iPhone.
@@ -1231,7 +1257,7 @@ one build for multiple fixture cases without another simulator or build host.
 ## Chief and Manager pages
 
 Each Chief or Manager page can use one chart or checklist block as its headline.
-The server computes its status, and `/api/headlines` lists one per holder.
+The server computes its status.
 Chief and Manager pages show their authored page with working checklists and manual
 charts. Manual charts offer their configured increments, such as Add 100 words.
 Chief and Manager pages put their labeled, paged Tickets list immediately after the
@@ -1338,31 +1364,37 @@ them into the decision body. An approval with pictures but no words still carrie
 the note's draft identity. An applied receipt clears them unless they changed since;
 a refusal keeps them with the note.
 
-## Video attachments
+## Photo, video and file attachments
 
 The plus button opens a menu with Photos, Camera, and Files in conversations and
 Review and Ticket notes. Photos opens the system picker for both photos and videos.
 Camera can capture either on supported devices. Files opens the system file browser.
 The conversation composer also offers Command below a divider. The pickers belong to the
 composer, not to the plus button, so a question that arrives does not close them. The phone copies the source into its
-persistent store before the picker releases it. Drafts and outgoing work keep file
-references instead of base64 video bytes.
+persistent store before the picker releases it. Drafts and outgoing work keep a
+reference to the file, never its bytes. A photo is prepared first, within 3 MiB for the photos
+of one message. The phone cleans a file name that the home refuses.
+
+A file has up to 250 MiB (`FileAttachments.maximumBytes`). The phone refuses a larger one before
+it copies it.
 
 Clips up to 250 MiB keep their original encoding. Larger clips use the system video
 export at 1080p with HEVC, or H.264 when HEVC export is unavailable. The attachment
 shows preparation progress. A failed export or an output above 250 MiB leaves an
 error on the attachment and retains the draft. Remove or replace it before Send.
 
-The outbox streams the saved file through the same upload service as the web.
+The outbox streams each saved file through the same upload service as the web. That needs
+home level 2. Below it, the attachment menu says to update the home, and text still goes out.
 A relaunch retains local files and upload checkpoints. Interrupted transfers start
 again with a fresh reservation. Once a message or decision submits, retries retain
 its identity and final upload references. Decision notes save their captured intent
 before upload, then freeze the request before submission. An applied receipt clears
-only the captured note. Finished-work expiry releases unowned local files.
+only the captured note. Finished-work expiry releases unowned local files. If the
+phone has less than 1 GiB free, a sent file that no page shows leaves at the next launch.
 
-Host coverage reuses the offline transport fixture for interrupted transfer and lost
-reply recovery. `VideoPreparationTests` covers original preservation, compression,
-and an output that still exceeds the limit. The one-off `VideoAttachmentTests` walk
+Host coverage reuses the offline transport fixture for interrupted transfer, lost
+reply recovery and the saves of older builds. `VideoPreparationTests` covers the size limit, file
+names, original preservation, compression, and an output that still exceeds the limit. The one-off `VideoAttachmentTests` walk
 uses the existing conversation fixture and `PanelsReview` scheme. It picks a photo
 and a short video from the owned Simulator library and verifies offline Send, relaunch,
 and one delivery with both attachments after reconnect. Physical camera capture
@@ -1402,16 +1434,15 @@ targets list the access group `$(AppIdentifierPrefix)com.khushaljagota.panels` a
 it in `PanelsKeychainGroup` in their Info.plist. Open the updated app once before the
 first share.
 
-Code in `ios/MessageSending/` builds into both targets: the message and video contracts,
-the requests that send a message and upload a video (`MessageTransport`), photo
-preparation, video preparation and the file piece. So a share is prepared and sent as the
-composer's message is: photos within the 3 MiB photo budget, videos streamed from a file
-through a video upload, other files as file pieces, and a link, with any text that comes
-with it, in the message text. File pieces travel base64-encoded inside the message, which
-the server limits to 20 MiB, so one share carries at most 12 MB of files.
+Code in `ios/MessageSending/` builds into both targets: the message and upload contracts,
+the requests that send a message and upload a file (`MessageTransport`), photo
+preparation, video preparation and the upload of saved files (`FileAttachments`). So a share is
+prepared and sent as the composer's message is: photos within the 3 MiB photo budget, each
+photo, video and file streamed from disk through an upload, and a link, with any text that
+comes with it, in the message text.
 
 The extension counts compressed photo bytes before it builds the message. It maps
-small files when possible and encodes only the final photos as base64. For a resize
+small files when possible and writes only the final photos to disk. For a resize
 or rotation it draws strips of the source into one image to limit peak memory.
 It uses the same size limit and JPEG quality choices as the composer. An item that
 cannot be prepared shows a warning and stays out; the rest still send.
@@ -1426,7 +1457,8 @@ The extension keeps its own client identity and update latch, so the server list
 second iPhone client.
 
 `PanelsShareTests/ShareRetryTests` runs in the offline host package (`test-offline.sh`)
-and covers the Try Again rule. The one-off `ShareTargetTests` walk in `PanelsReview`
+and covers the Try Again rule. `ShareMemoryTests` in the same file proves that memory does not
+grow with the size of a file. The one-off `ShareTargetTests` walk in `PanelsReview`
 shares a photo from Photos to a Manager, a video to the Chief and a link from Safari to
 the Chief against a test server. It needs `PANELS_SHARE_SERVER_URL`, a photo and a
 video in the Simulator library, and an ad hoc signed build (`CODE_SIGNING_ALLOWED=YES

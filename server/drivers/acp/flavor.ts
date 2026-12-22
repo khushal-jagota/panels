@@ -1,7 +1,30 @@
 /** What one ACP agent tells the shared ACP backend child. A Panels-sized subset of T3's flavor. */
-import type { SessionNotification } from '@agentclientprotocol/sdk/unstable';
+import type {
+  CreateElicitationRequest,
+  ElicitationContentValue,
+  SessionNotification,
+} from '@agentclientprotocol/sdk/unstable';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
+import type { UserInputAnswer, UserInputQuestion } from '../../conversation/events.ts';
 import type { BackendCapabilities } from '../core/capabilities.ts';
+
+/** One decoded interactive form: the questions a person answers, and the way back to the wire. */
+export interface DecodedElicitationForm {
+  readonly questions: readonly UserInputQuestion[];
+  /**
+   * Map the person's ordered answers to the wire `content`, or null when an answer does not fit
+   * this form: an ambiguous combination, an unknown option, or an attachment the wire cannot carry.
+   * A null is refused, not guessed, so the question stays open and correctable.
+   */
+  encode(answers: readonly UserInputAnswer[]): Record<string, ElicitationContentValue> | null;
+}
+/** One agent's interactive-form vocabulary. The shared ACP layer owns transport and lifecycle. */
+export interface AcpElicitation {
+  /** Advertise `elicitation.form` at initialize, so this agent raises interactive questions. */
+  readonly advertise_form: boolean;
+  /** Decode a form request into Panels questions, or null when the shape is unsupported. */
+  decode(request: CreateElicitationRequest): DecodedElicitationForm | null;
+}
 
 export { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 /** The agent's command and its own environment values. The base adds the shared rest. */
@@ -28,6 +51,12 @@ export interface AcpFlavor {
   /** Older ACP agents expose models separately from config options. Fixed: no change in a session. */
   session_models?(response: unknown, session_id: string): { current: string; fixed?: boolean };
   readonly use_agent_defaults?: boolean;
+  /**
+   * True when the agent ignores file links (`resource_link` blocks). The base then refuses a
+   * prompt that carries a file attachment, before it sends any part or changes the model, so the
+   * file is never dropped in silence. Leave it unset for an agent that reads file links.
+   */
+  readonly ignores_file_links?: boolean;
   /** An ordinary ACP load alone says nothing about work in another process. */
   turn_ends_with_process?(agent: { name: string; version: string }): boolean;
   /** A candidate async tool. It becomes background work only if it outlives its prompt. */
@@ -54,6 +83,12 @@ export interface AcpFlavor {
   readonly agent_turn_quiet_end_ms?: number;
   /** Corrects a turn that the agent ended `end_turn` from a source outside the ACP stream. */
   watch_prompt_outcome?(session_id: string): AcpPromptOutcomeWatch;
+  /**
+   * How this agent raises interactive questions over ACP elicitation. Unset means the agent is
+   * never offered `elicitation.form`, and any form it sends anyway is cancelled. The vendor form
+   * schema lives here, in the agent's own driver, not in the shared ACP layer.
+   */
+  readonly elicitation?: AcpElicitation;
 }
 
 /**

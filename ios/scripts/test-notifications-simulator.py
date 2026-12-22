@@ -21,7 +21,6 @@ INSTALLATION_ID = "fixture-" + str(int(time.time() * 1000))
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = os.environ.get("PANELS_PUSH_BUNDLE", "app.panels.ios.pios-notify")
-# The owned lane, by name. Another task names its own booted lane here.
 LANE = os.environ.get("PANELS_PUSH_LANE", "PanelsLaneB")
 PORT = 18763
 
@@ -80,7 +79,6 @@ def main():
         fail_preference=False,
         dropped_reply_id=None,
         hide_receipts=False,
-        # Fictional apps on the Devices list. The phone under test is added as This iPhone.
         devices=[
             dict(kind="desktop", device_id="fern-mac", name="Fern's Mac", added_at=1779706800,
                  last_used_at=1783162800, this_device=False),
@@ -117,7 +115,6 @@ def main():
         )
 
     def view_snapshot(request):
-        # Reuses the minimal navigation contract from the existing offline fixture host.
         content = dict(
             records=[],
             windows=[
@@ -192,6 +189,7 @@ def main():
                     "reply-background",
                     "reply-terminated",
                     "reply-recovery",
+                    "reply-refused",
                 }:
                     self.respond({}, 404)
                     return
@@ -214,6 +212,8 @@ def main():
                         recipient_id="chief",
                     ),
                 )
+                if name == "reply-refused":
+                    payload["reply"]["conversation_id"] = "c_replacement"
                 if name == "approval":
                     payload["aps"]["alert"] = dict(
                         title="Notification improvements",
@@ -247,13 +247,15 @@ def main():
                     self.respond(state)
                 return
             if path == "/api/live":
-                live_socket_stub.serve(
-                    self,
-                    lambda subscription: [
-                        ("snapshot", json.dumps(view_snapshot(json.loads(subscription["params"]["view"]))))
-                    ],
-                    changes=False,
-                )
+                def frames(subscription):
+                    if subscription["kind"] == "navigation":
+                        snapshot = view_snapshot(json.loads(subscription["params"]["view"]))
+                    else:
+                        snapshot = dict(page=dict(items=[], older=None), coverage=dict(through_sequence=0),
+                                        status=dict(authority="current", turn_running=False, rest=dict(plan_progress={})))
+                    return [("snapshot", json.dumps(snapshot))]
+
+                live_socket_stub.serve(self, frames, changes=False)
                 return
             with lock:
                 if path == "/api/notifications/settings":
@@ -269,7 +271,6 @@ def main():
                 elif path == "/api/workers/chief-of-staff/settings":
                     value = chief
                 elif path == "/api/chief/conversation":
-                    # Deliberately newer than the reply destination.
                     value = dict(conversation_id="c_replacement")
                 elif path == "/api/updates":
                     value = dict(state="up_to_date", app_sha="running", allowed_actions=[], machines=[], available_machines=[],
@@ -288,6 +289,8 @@ def main():
                             dict(key=key, revision=None) for key in json.loads(query["keys"][0])
                         ],
                     )
+                elif path.startswith("/api/conversation/owner-sends/"):
+                    value = dict(outcome=dict(outcome="delivered"))
                 elif path.endswith("/view/receipts"):
                     state["receipts"].append(
                         dict(
@@ -352,7 +355,6 @@ def main():
         def do_PUT(self):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or "{}")
             if self.path == "/api/dangerous-mode":
-                # Every change is refused, so the review sees its failure in the row.
                 self.respond(dict(error=dict(message="Local Dangerous mode save refused")), 503)
                 return
             if self.path != "/api/notifications/preferences/tickets/awaiting_reply":
@@ -380,6 +382,11 @@ def main():
             with lock:
                 entry = dict(path=self.path, body=body)
                 state["attempts"].append(entry)
+                if body["content"] == [dict(piece="text", text="Keep this failed reply")]:
+                    record()
+                    self.respond(dict(conversation_id=body["conversation_id"], fate="refused",
+                                      refusal_reason="model_resolution_failed"))
+                    return
                 if not any(
                     old["body"]["sender_message_id"] == body["sender_message_id"]
                     for old in state["accepted"]

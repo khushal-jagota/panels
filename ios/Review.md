@@ -31,7 +31,10 @@ no longer holds:
   its skip ends with the app;
 - a proposal that moved to another reviewer while on screen. It stays as a notice
   that says who reviews it now, its actions are off, and Skip or the swipe moves on.
-  A move the owner makes from the card's own Reviewer sheet takes the card away.
+  A move gives the proposal a new number, so the phone knows it by Ticket, field and filing time.
+  A move the owner makes from the card's own Reviewer sheet takes the card away;
+- a proposal that the queue dropped while the live view still shows it with the owner. The card
+  waits for that view, which says if it moved, was decided, or is blocked or in the backlog.
 
 A card handled here stays hidden until its saved work or the server queue hides it, so it
 never shows again before then; a refusal brings it back. A saved mark read or reply hides a
@@ -174,6 +177,7 @@ longer than that waits for the connection, as does a card whose ask is larger th
 ### Proposal card
 
 The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
+The Reviewer button and Reviewer sheets show a face beside User, Manager and The Boss when the line fits, and omit faces at accessibility text sizes.
 The Reviewer opens a sheet that moves this review: a choice between User and The Boss or the Manager,
 and an optional note for them. The keyboard stays closed until a press on the note. Save sends the move
 and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
@@ -249,13 +253,29 @@ the phone read. A saved revision command without a receipt fails after Update. T
 phone keeps its note and requires a new review.
 
 The microphone records AAC locally after permission, then calls the existing
-conversation voice-transcription endpoint. Words append to the note. The recording
-is saved on disk first, and the outbox transcribes it, including after reconnect or
-relaunch. Meanwhile the note reads `saved`; it reads `transcribing`, with a spinner,
-only while the request is in flight. A failed transcription keeps the audio and
-offers Retry. Explicit discard removes it.
+conversation voice-transcription endpoint. Words join the note with one space. The
+recording is saved on disk first, and the outbox transcribes it, including after
+reconnect or relaunch. Meanwhile the note reads `saved`; it reads `transcribing`,
+with a spinner, only while the request is in flight. A failed transcription keeps
+the audio and offers Retry. Explicit discard removes it.
 
 ### Message card
+
+Review gets the server read mark and the messages after it from
+`GET /api/conversation/conversations/{id}/unread-messages`. The card keeps the text
+already on screen if another device advances the mark. It adds only newer messages.
+A newly opened card uses the new answer. Mark read waits for the refresh, but the
+last message on screen at the tap limits what it marks.
+
+After Mark read through a message, the card stays hidden until the queue read mark
+reaches that message. Any messages still in the queue then appear, even if the first
+remaining message has the same time as the old one. A refusal brings the card back.
+
+A server error keeps the saved text and shows the reason. Without saved text, Mark
+read stays off and Skip moves on without covering unseen messages. If the connection
+drops, the banner reports it. Only then can a card without saved text use the saved
+queue limit for Mark read and Skip. An old event answer can supply the text after an update.
+The phone never asks the server for that old answer.
 
 A message card shows its `Message` header, then the complete unread run as markdown,
 attached images and files, and linked photos and videos inline. The dock holds the
@@ -295,6 +315,8 @@ shows what the agent wants to do and offers only its own choices. A question can
 take one choice or several. Each question that accepts other answers has a composer
 for words and files. In a single-choice question, typing replaces the selection.
 Send answer submits all questions together.
+If the server marks the question with `can_decline`, Decline refuses it and the agent goes on.
+It asks first when the answer has words, a choice or a file.
 
 The outbox saves the answer before the Review card leaves. The matching request
 stays hidden while the answer waits, even after a relaunch. A refusal brings the

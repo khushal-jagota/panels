@@ -4,7 +4,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Match conversation intake without changing files or already-recorded outgoing intents.
 enum ConversationImagePreparation {
     static let maximumImageBytes = 3 * 1024 * 1024
     private static let maximumWorkingDimension = 4096
@@ -21,33 +20,30 @@ enum ConversationImagePreparation {
             }
         }
     }
-    /// The observer lets the host test pin the executor boundary around actual image work.
-    nonisolated static func prepare(_ pieces: [ConversationSend.Piece], alreadyPrepared: [ConversationSend.Piece] = [],
+    /// A photo that changes gets a new file, because another draft can still name the old one.
+    nonisolated static func prepare(_ pieces: [ConversationSend.Piece], alreadyPrepared: [ConversationSend.Piece] = [], in root: URL,
                                     imageWorkStarted: @escaping @Sendable () -> Void = {}) async throws -> [ConversationSend.Piece] {
         try await Task.detached(priority: .userInitiated) {
-            try prepareImages(pieces, alreadyPrepared: alreadyPrepared, imageWorkStarted: imageWorkStarted)
+            try prepareImages(FileAttachments.moveInlineBytes(pieces, in: root), alreadyPrepared: alreadyPrepared, in: root, imageWorkStarted: imageWorkStarted)
         }.value
     }
     /// ImageIO can downsample a Files URL without loading its original bytes into Data.
-    nonisolated static func prepareFile(_ url: URL,
+    nonisolated static func prepareFile(_ url: URL, in root: URL,
         imageWorkStarted: @escaping @Sendable () -> Void = {}) async throws -> ConversationSend.Piece {
         try await Task.detached(priority: .userInitiated) {
             imageWorkStarted()
-            return try readPhoto(url, options: [], render: thumbnail).piece
+            return try readPhoto(url, options: [], render: thumbnail).piece(in: root)
         }.value
     }
 
-    /// Keep compressed bytes until the total is known. Only the final
-    /// message needs base64 strings, which cost a third more than the photo files.
     struct Photo: Sendable {
         let data: Data
         let mediaType: String
         let fileName: String
 
-        var piece: ConversationSend.Piece {
-            let piece = ConversationSend.Piece(piece: "image", data: data.base64EncodedString(),
-                                               mediaType: mediaType, fileName: fileName)
-            return sized(piece, data: data)
+        func piece(in root: URL) throws -> ConversationSend.Piece {
+            let saved = try FileAttachments.save(data, fileName: fileName, in: FileAttachments.folder(in: root))
+            return sized(.init(piece: "image", mediaType: mediaType, fileName: saved.fileName, savedFile: saved), data: data)
         }
     }
 
@@ -73,20 +69,20 @@ enum ConversationImagePreparation {
         }.value
     }
 
-    static func prepareSharedPhotos(_ photos: [Photo]) async throws -> [ConversationSend.Piece] {
+    static func prepareSharedPhotos(_ photos: [Photo], in root: URL) async throws -> [ConversationSend.Piece] {
         try await Task.detached(priority: .userInitiated) {
             let limit = try budget(for: photos.map { $0.data.count })
             return try photos.map { photo in
                 try autoreleasepool {
                     guard photo.data.count > limit else {
-                        var piece = photo.piece
+                        var piece = try photo.piece(in: root)
                         if photos.count > 1 { piece.fileName = normalizedName(photo.fileName, mediaType: photo.mediaType) }
                         return piece
                     }
                     let options = [kCGImageSourceShouldCache: false] as CFDictionary
                     guard let source = CGImageSourceCreateWithData(photo.data as CFData, options) else { throw Failure.unreadable }
-                    return jpegPiece(.init(piece: "image", fileName: photo.fileName),
-                                     data: try jpeg(source, budget: limit, render: shareImage))
+                    return try jpegPiece(.init(piece: "image", fileName: photo.fileName),
+                                         data: try jpeg(source, budget: limit, render: shareImage), in: root)
                 }
             }
         }.value
@@ -100,22 +96,19 @@ enum ConversationImagePreparation {
     }
 
     private nonisolated static func prepareImages(_ pieces: [ConversationSend.Piece], alreadyPrepared: [ConversationSend.Piece],
-                                                  imageWorkStarted: @Sendable () -> Void) throws -> [ConversationSend.Piece] {
+                                                  in root: URL, imageWorkStarted: @Sendable () -> Void) throws -> [ConversationSend.Piece] {
         let indices = pieces.indices.filter { pieces[$0].piece == "image" }
         guard !indices.isEmpty else { return pieces }
         var result = pieces
         var sources: [Int: CGImageSource] = [:]
         var bytes: [Int: Data] = [:]
         var sizes: [Int: Int] = [:]
+        var converted: [Int: Data] = [:]
         for index in indices {
-            guard let encoded = pieces[index].data else { throw Failure.unreadable }
-            if alreadyPrepared.contains(pieces[index]) {
-                sizes[index] = encoded.utf8.count / 4 * 3 - (encoded.hasSuffix("==") ? 2 : encoded.hasSuffix("=") ? 1 : 0)
-                continue
-            }
-            guard let data = Data(base64Encoded: encoded) else { throw Failure.unreadable }
-            bytes[index] = data
-            sizes[index] = data.count
+            guard let saved = pieces[index].savedFile else { throw Failure.unreadable }
+            sizes[index] = Int(saved.byteCount)
+            if alreadyPrepared.contains(pieces[index]) { continue }
+            let data = try read(saved, in: root)
             imageWorkStarted()
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   CGImageSourceGetCount(source) > 0,
@@ -127,34 +120,40 @@ enum ConversationImagePreparation {
                 result[index].fileName = normalizedName(pieces[index].fileName ?? "Photo", mediaType: mediaType)
                 result[index] = sized(result[index], data: data)
             } else {
-                let converted = try jpeg(source, budget: maximumImageBytes)
-                bytes[index] = converted
-                sizes[index] = converted.count
-                result[index] = jpegPiece(pieces[index], data: converted)
+                let data = try jpeg(source, budget: maximumImageBytes)
+                converted[index] = data
+                sizes[index] = data.count
             }
         }
         let limit = try budget(for: sizes.values)
         for index in indices where sizes[index]! > limit {
             imageWorkStarted()
-            guard let original = bytes[index] ?? pieces[index].data.flatMap({ Data(base64Encoded: $0) }),
-                  let source = sources[index] ?? CGImageSourceCreateWithData(original as CFData, nil) else { throw Failure.unreadable }
-            result[index] = jpegPiece(pieces[index], data: try jpeg(source, budget: limit))
+            let original = try converted[index] ?? bytes[index] ?? read(pieces[index].savedFile!, in: root)
+            guard let source = sources[index] ?? CGImageSourceCreateWithData(original as CFData, nil) else { throw Failure.unreadable }
+            converted[index] = try jpeg(source, budget: limit)
         }
+        // Files are written last, so a photo that does not fit leaves none behind.
+        for (index, data) in converted { result[index] = try jpegPiece(pieces[index], data: data, in: root) }
         return result
+    }
+    private static func read(_ saved: SavedFile, in root: URL) throws -> Data {
+        do { return try Data(contentsOf: saved.fileURL(in: root), options: .mappedIfSafe) }
+        catch { throw Failure.unreadable }
     }
     private static func normalizedName(_ name: String, mediaType: String) -> String {
         let fileExtension = ["image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"][mediaType]!
         return (name as NSString).deletingPathExtension + "." + fileExtension
     }
 
-    private static func jpegPiece(_ piece: ConversationSend.Piece, data: Data) -> ConversationSend.Piece {
+    private static func jpegPiece(_ piece: ConversationSend.Piece, data: Data, in root: URL) throws -> ConversationSend.Piece {
         var result = piece
-        result.data = data.base64EncodedString()
+        let saved = try FileAttachments.save(data, fileName: ((piece.fileName ?? "Photo") as NSString).deletingPathExtension + ".jpg",
+                                             in: FileAttachments.folder(in: root))
+        result.savedFile = saved
         result.mediaType = "image/jpeg"
-        result.fileName = ((piece.fileName ?? "Photo") as NSString).deletingPathExtension + ".jpg"
+        result.fileName = saved.fileName
         return sized(result, data: data)
     }
-    /// The size the photo shows at: its pixels, turned by its orientation.
     private static func sized(_ piece: ConversationSend.Piece, data: Data) -> ConversationSend.Piece {
         var result = piece
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -193,7 +192,6 @@ enum ConversationImagePreparation {
         let scale = CGFloat(side) / max(bounds.width, bounds.height)
         let width = max(1, Int((bounds.width * scale).rounded()))
         let height = max(1, Int((bounds.height * scale).rounded()))
-        // Let the JPEG encoder composite transparency exactly as it does for ImageIO thumbnails.
         let alpha: CGImageAlphaInfo = switch raw.alphaInfo {
         case .none, .noneSkipFirst, .noneSkipLast: .noneSkipFirst
         default: .premultipliedFirst
@@ -209,7 +207,6 @@ enum ConversationImagePreparation {
         context.setShouldAntialias(false)
         context.scaleBy(x: CGFloat(width) / bounds.width, y: CGFloat(height) / bounds.height)
         context.concatenate(transform)
-        // Cover three output pixels on either side, plus two source rows for rounding.
         let overlap = Int(ceil(3 / scale)) + 2
         let rows = 256
         for start in stride(from: 0, to: raw.height, by: rows) {
