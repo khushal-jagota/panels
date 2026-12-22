@@ -7,6 +7,8 @@ struct BackendSignInRequests: Sendable {
     var cancel: @Sendable (_ machineID: String, _ session: String) async throws -> BackendSignIn?
     var answer: @Sendable (_ machineID: String, _ session: String, _ text: String) async throws -> BackendSignIn?
     var signOut: @Sendable (_ machineID: String) async throws -> Void
+    /// Asks the machine itself. The home keeps the old login after a sign-out that got no answer.
+    var login: @Sendable (_ machineID: String) async throws -> BackendCard.Login?
     var pause: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
     static func live(_ client: APIClient, backend key: String) -> Self {
@@ -14,7 +16,8 @@ struct BackendSignInRequests: Sendable {
               read: { try await client.backendSignIn(key, machineID: $0) },
               cancel: { try await client.cancelBackendSignIn(key, machineID: $0, session: $1) },
               answer: { try await client.answerBackendSignIn(key, machineID: $0, session: $1, text: $2) },
-              signOut: { try await client.signOutBackend(key, machineID: $0) })
+              signOut: { try await client.signOutBackend(key, machineID: $0) },
+              login: { try await client.backendCards(machineID: $0, refresh: true).first { $0.backendKey == key }?.login })
     }
 }
 
@@ -59,10 +62,12 @@ struct BackendSignInRequests: Sendable {
         if action != .signIn {
             steps[index].status = .signingOut
             do { try await requests.signOut(machine) } catch {
-                let reason = ServerActionFailure.message(error)
-                let lost = [ServerActionFailure.notDone, ServerActionFailure.notConfirmed].contains(reason)
-                steps[index].status = .failed; steps[index].detail = lost ? reason : "Not signed out. " + reason
-                return await reload(machine)
+                if !(await goesOn(after: error, on: machine)) {
+                    let reason = ServerActionFailure.message(error)
+                    let lost = [ServerActionFailure.notDone, ServerActionFailure.notConfirmed].contains(reason)
+                    steps[index].status = .failed; steps[index].detail = lost ? reason : "Not signed out. " + reason
+                    return await reload(machine)
+                }
             }
             if action == .signOut { steps[index].status = .done; steps[index].detail = "Signed out." }
             if action == .signOut || left { return await reload(machine) }
@@ -73,6 +78,20 @@ struct BackendSignInRequests: Sendable {
         signIn = nil; error = nil; busy = false; current = nil
         if let result, !left { steps[index].status = result.done ? .done : .failed; steps[index].detail = result.detail }
         await reload(machine)
+    }
+
+    /// A sign-out that got no answer can still happen, so the login on the machine decides.
+    private func goesOn(after error: any Error, on machine: String) async -> Bool {
+        guard ServerActionFailure.mayBeDone(error) else { return false }
+        var login: BackendCard.Login?
+        for wait in [0, 5, 10] where !left {
+            if wait > 0 { await requests.pause(.seconds(wait)) }
+            login = (try? await requests.login(machine)) ?? login
+            if login == .out { return true }
+        }
+        // A new sign-in replaces a login that nobody can read. One that still stands stays.
+        if case .in = login { return false }
+        return action == .switchAccount
     }
 
     private func signIn(on machine: String) async -> (done: Bool, detail: String)? {
@@ -123,17 +142,51 @@ struct BackendSignInRequests: Sendable {
         Task { try? await inTurn(machine) { await self.cancelUnseen(machine, signIn.sessionId) } }
     }
 
-
     /// The home answers a start with the sign-in that already runs there, and another device can
     /// show that one. So this reads first, and a late answer cancels only a sign-in that is new.
     private func start(on machine: String) async throws -> BackendSignIn {
         try await inTurn(machine) { [self] in
             var before: String?, known = true
             do { before = try await requests.read(machine)?.sessionId } catch { known = false }
+            if let lost = Self.lostStarts[turnKey(machine)], lost.until > .now { before = lost.before; known = true }
             if left { throw CancellationError() }
-            let answer = try await requests.start(machine)
+            let sent = Date.now, answer: BackendSignIn
+            do { answer = try await requests.start(machine) } catch {
+                if known, ServerActionFailure.mayBeDone(error) { cancelLostStart(machine, .init(before: before, until: min(Date.now + 70, sent + 130))) }
+                throw error
+            }
+            Self.lostStarts[turnKey(machine)] = nil
             if left, known, before != answer.sessionId, answer.isPending { await cancelUnseen(machine, answer.sessionId) }
             return answer
+        }
+    }
+
+    private struct LostStart {
+        let id = UUID()
+        /// The sign-in that was there before the start. Another device can show that one.
+        let before: String?
+        /// A locked phone holds the waits. A sign-in that is found after this time can be from another device.
+        let until: Date
+    }
+    private static var lostStarts: [String: LostStart] = [:]
+
+    /// A start that got no answer can still open a sign-in, which nothing shows. The next start
+    /// that answers ends the search, because its sheet shows that sign-in.
+    private func cancelLostStart(_ machine: String, _ lost: LostStart) {
+        let key = turnKey(machine)
+        Self.lostStarts[key] = lost
+        Task {
+            for wait in [2, 10, 20, 30] {
+                await requests.pause(.seconds(wait))
+                let done = try? await inTurn(machine) { [self] in
+                    guard Self.lostStarts[key]?.id == lost.id, lost.until > .now else { return true }
+                    guard let found = try? await requests.read(machine), found.sessionId != lost.before else { return false }
+                    if found.isPending { await cancelUnseen(machine, found.sessionId) }
+                    return true
+                }
+                if done == true { break }
+            }
+            if Self.lostStarts[key]?.id == lost.id { Self.lostStarts[key] = nil }
         }
     }
 
@@ -147,11 +200,13 @@ struct BackendSignInRequests: Sendable {
         }
     }
 
+    private func turnKey(_ machine: String) -> String { machine + "|" + backend }
+
     /// One start or late cancel at a time for a backend on a machine, across sheets. The late
     /// cancel of an old sheet cannot end the sign-in of a new one.
     private static var turns: [String: Task<Void, Never>] = [:]
     private func inTurn<Value: Sendable>(_ machine: String, _ work: @escaping @MainActor () async throws -> Value) async throws -> Value {
-        let key = machine + "|" + backend, before = Self.turns[key]
+        let key = turnKey(machine), before = Self.turns[key]
         let turn = Task { @MainActor in await before?.value; return try await work() }
         Self.turns[key] = Task { _ = try? await turn.value }
         return try await turn.value

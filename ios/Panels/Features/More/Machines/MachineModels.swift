@@ -16,6 +16,8 @@ struct ServerMove: Codable, Sendable, Equatable {
     /// `preparing`, `copying`, `paused`, `committing`, `moved` or `failed`.
     let phase: String
     let failure: String?
+    /// What the person must still do after the move.
+    var note: String? = nil
 
     var active: Bool { ["preparing", "copying", "paused", "committing"].contains(phase) }
     var text: String {
@@ -24,7 +26,7 @@ struct ServerMove: Codable, Sendable, Equatable {
         case "copying": "Copying the server's state"
         case "paused": "Paused: checking the new server"
         case "committing": "Switching"
-        case "moved": "Moved to \(serverUrl)"
+        case "moved": "Moved to \(serverUrl)" + (note.map { ". " + $0 } ?? "")
         case "failed": "The move failed: \(failure ?? "no reason was given.")"
         default: phase
         }

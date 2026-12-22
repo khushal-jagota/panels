@@ -168,6 +168,9 @@ extension APIClient {
         let (data, response) = try await self.data(for: request)
         do { try Self.validate(response, data: data) }
         catch let error as APIError {
+            if error.homeDidNotAnswer { throw error }
+            // The home stopped waiting for the machine, which can still run the request.
+            if error.status == 504, method != "GET" { throw UnconfirmedAction() }
             guard let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let detail = answer["detail"] as? String else { throw error }
             throw APIError(status: error.status, message: detail)
         }

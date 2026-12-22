@@ -59,16 +59,26 @@ struct WorkMoveEverythingSheet: View {
     @Environment(AppStore.self) private var store
     @State private var action = SheetAction()
     @State private var accepted: WorkMoveOperation?
+    /// The move that ran while this sheet was open. Its end shows here.
+    @State private var followed: String?
 
     private var lookup: WorkMoveEverythingLookup { .init(store: store, machineID: machine.machineId, accepted: accepted) }
+    /// A move that ended well before this sheet saw it needs no answer.
+    private var shown: WorkMoveEverything? {
+        guard let move = lookup.move else { return nil }
+        return move.active || move.attention > 0 || move.operation.operationId == followed ? move : nil
+    }
 
     var body: some View {
-        let move = lookup.move
+        let move = shown
         SheetForm(title: move?.title(destination: machine.name) ?? "Move everything", confirmTitle: move == nil ? "Move" : nil,
                   canConfirm: lookup.resource.value != nil, cancelTitle: move == nil ? "Cancel" : "Close", action: action, confirm: start) {
             if let move { items(move) } else { idle }
         }
         .presentationDetents([.medium, .large])
+        .onChange(of: move?.active == true ? move?.operation.operationId : nil, initial: true) { _, running in
+            if let running { followed = running }
+        }
         .onDisappear { if let move = lookup.move, !move.active { WorkMoveMemory.shared.forget(move.operation.operationId) } }
     }
 
@@ -135,7 +145,7 @@ struct WorkMoveEverythingSheet: View {
         action.start({
             let operation = try await store.client.moveEverything(to: machine.machineId)
             WorkMoveMemory.shared.watch(operation, currentMachineID: nil)
-            accepted = operation
+            followed = operation.operationId; accepted = operation
         }, onSuccess: { Task { await resource.refreshNow() } })
     }
 }

@@ -89,6 +89,42 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(other.log.filter { $0.hasPrefix("cancel") }, [])
     }
 
+    // Risk: the home answers 504 while the machine still signs out. Then the sheet says "Not signed
+    // out", and a change of account leaves the machine with no login.
+    @MainActor func testAChangeOfAccountGoesOnAfterASignOutThatGotNoAnswer() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SlowMachineStub.self]
+        let client = APIClient(baseURL: URL(string: "https://slow.invalid")!, session: URLSession(configuration: config))
+        var requests = BackendSignInRequests.live(client, backend: "codex")
+        requests.pause = { _ in await Task.yield() }
+        let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
+        let machines = ["out", "in"].map { BackendMachine(machineID: $0, name: $0, available: true, card: card) }
+        let run = BackendSignInRun(backend: "codex", action: .switchAccount, machines: machines, requests: requests) { _ in }
+        await run.run()
+        XCTAssertEqual(run.steps.map(\.detail), ["Signed in as ben@work.example.", ServerActionFailure.notConfirmed])
+    }
+
+    // Risk: the app loses the answer of an update that the machine put in its queue. Then Update shows again.
+    @MainActor func testAnUpdateThatLostItsAnswerFollowsTheQueueOfTheNewCard() async throws {
+        let queued = BackendUpdate(outcome: "queued", updateId: "u1", workers: 2, detail: "Waits for 2 Workers")
+        let sent = SentUpdate()
+        let model = BackendsModel(machineID: "home")
+        let requests = BackendCardRequests(
+            cards: { _, _ in
+                var card = BackendCard(backendKey: "codex", installed: true, version: "1", identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
+                if await sent.done { card.pendingUpdate = queued }
+                return [card]
+            },
+            update: { _, _ in await sent.send(); throw URLError(.networkConnectionLost) },
+            queued: { _, _, _, _ in queued },
+            pause: { _ in try? await Task.sleep(for: .seconds(60)) })
+        await model.open(requests, others: [])
+        model.update("codex")
+        try await until { model.results["codex"] == queued }
+        XCTAssertTrue(model.updating.contains("codex"))
+        model.close()
+    }
+
     @MainActor private func until(_ done: () -> Bool) async throws {
         for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(done())
@@ -113,8 +149,34 @@ final class SettingsPagesTests: XCTestCase {
             cancel: { id, session in await MainActor.run { self.log.append("cancel \(id) \(session)"); return nil } },
             answer: { _, _, _ in nil },
             signOut: { id in try await MainActor.run { self.log.append("out " + id); if self.refusesSignOut.contains(id) { throw APIError(status: 409, message: "Busy.") } } },
+            login: { _ in nil },
             pause: { _ in await Task.yield() })
         return BackendSignInRun(backend: "codex", action: action, machines: ids.map { .init(machineID: $0, name: $0, available: true, card: card) },
                                 requests: requests) { self.log.append("reload " + $0) }
     }
+}
+
+private actor SentUpdate {
+    private(set) var done = false
+    func send() { done = true }
+}
+
+private final class SlowMachineStub: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "slow.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let signedOut = request.url!.query?.contains("machine_id=out") == true
+        var status = 200, body = #"{"sign_in":null}"#
+        switch (request.httpMethod, request.url!.path) {
+        case ("DELETE", "/api/conversation/backends/codex/sign-in"): status = 504; body = #"{"detail":"The selected machine did not answer."}"#
+        case ("POST", "/api/conversation/backends/codex/sign-in"): body = #"{"sign_in":{"session_id":"s1","state":"confirmed","account_label":"ben@work.example"}}"#
+        case ("GET", "/api/conversation/backends"):
+            body = #"{"backends":[{"backend_key":"codex","installed":true,"available_models":[],"diagnoses":[],"identity":{"status":"\#(signedOut ? "unauthenticated" : "authenticated")"}}]}"#
+        default: break
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

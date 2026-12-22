@@ -22,121 +22,6 @@ struct BackendsView: View {
     }
 }
 
-@MainActor @Observable private final class BackendsModel {
-    let machineID: String
-    private(set) var cards: [String: [BackendCard]] = [:]
-    private(set) var refreshing = false
-    private(set) var checkError: String?
-    private(set) var updating: Set<String> = []
-    private(set) var results: [String: BackendUpdate] = [:]
-    private(set) var queueErrors: [String: String] = [:]
-    @ObservationIgnored private var queues: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var client: APIClient?
-    @ObservationIgnored private var readAgain = false
-
-    init(machineID: String) { self.machineID = machineID }
-
-    var own: [BackendCard]? { cards[machineID] }
-
-    func open(_ client: APIClient, others: [String]) async {
-        self.client = client
-        async let own: Void = refresh()
-        await withTaskGroup(of: Void.self) { group in
-            for id in others where id != machineID && cards[id] == nil { group.addTask { await self.reload(id) } }
-        }
-        await own
-    }
-
-    /// The cards show first. The newest versions follow, because that read is slower.
-    func refresh() async {
-        guard let client else { return }
-        // A login or an update that ends during a read makes that read old.
-        guard !refreshing else { readAgain = true; return }
-        refreshing = true
-        defer { refreshing = false }
-        repeat {
-            readAgain = false
-            do {
-                cards[machineID] = try await client.backendCards(machineID: machineID, refresh: false)
-                cards[machineID] = try await client.backendCards(machineID: machineID, refresh: true)
-                checkError = nil
-            } catch { if !Task.isCancelled { checkError = ServerReadFailure.note(error) } }
-        } while readAgain && !Task.isCancelled
-        for card in own ?? [] {
-            if let pending = card.pendingUpdate, pending.outcome == "queued", !updating.contains(card.backendKey) { follow(card.backendKey, pending) }
-        }
-    }
-
-    func reload(_ id: String) async {
-        if id == machineID { return await refresh() }
-        guard let client else { return }
-        if let read = try? await client.backendCards(machineID: id, refresh: false) { cards[id] = read }
-    }
-
-    func update(_ key: String) {
-        guard let client, updating.insert(key).inserted else { return }
-        results[key] = nil
-        Task {
-            do {
-                let result = try await client.updateBackend(key, machineID: machineID)
-                if result.outcome == "queued" { follow(key, result) } else { await finish(key, result) }
-            } catch {
-                // The app can go to the background while the machine updates. Then nobody knows the end.
-                let lost = ServerActionFailure.mayBeDone(error)
-                await finish(key, .init(outcome: lost ? "unknown" : "failed", detail: lost ? "Not confirmed. The version above is the newest reading." : ServerActionFailure.message(error)))
-            }
-        }
-    }
-
-    func cancelUpdate(_ key: String) {
-        queues[key]?.cancel()
-        queues[key] = Task { await checkQueue(key, cancel: true) }
-    }
-
-    private func follow(_ key: String, _ result: BackendUpdate) {
-        results[key] = result
-        updating.insert(key)
-        queues[key]?.cancel()
-        queues[key] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { await self?.checkQueue(key, cancel: false) }
-        }
-    }
-
-    private func checkQueue(_ key: String, cancel: Bool) async {
-        guard let client, let current = results[key], current.outcome == "queued", let id = current.updateId else { return }
-        do {
-            let result = try await client.queuedBackendUpdate(key, machineID: machineID, updateID: id, cancel: cancel)
-            guard results[key] == current else { return }
-            queueErrors[key] = nil
-            if result.outcome == "queued" { follow(key, result) } else { await finish(key, result) }
-        } catch {
-            guard results[key] == current, !Task.isCancelled else { return }
-            if !cancel, let refusal = error as? APIError, refusal.status == 409 {
-                return await finish(key, .init(outcome: "failed", detail: refusal.message))
-            }
-            queueErrors[key] = cancel ? "Could not confirm cancellation. Checking again…" : "Could not read the queue. Checking again…"
-            follow(key, current)
-        }
-    }
-
-    private func finish(_ key: String, _ result: BackendUpdate) async {
-        queues[key] = nil
-        queueErrors[key] = nil
-        results[key] = result
-        // A failed command can still change the installation.
-        if result.outcome != "cancelled" { await refresh() }
-        updating.remove(key)
-        Haptics.play(result.outcome == "failed" ? .error : .success)
-    }
-
-    /// The page went away. When it comes back, the cards name each update that still waits.
-    func close() {
-        for (key, task) in queues { task.cancel(); updating.remove(key) }
-        queues = [:]
-    }
-}
-
 private struct BackendMachineList: View {
     let machine: MachineCatalog.Machine
     @Binding var selected: String
@@ -175,7 +60,10 @@ private struct BackendMachineList: View {
                     .disabled(model.refreshing || !model.updating.isEmpty).accessibilityIdentifier("backends.check")
             }
         }
-        .task(id: store.connectionSession) { await model.open(store.client, others: store.machines.map(\.machineId)) }
+        .task(id: store.connectionSession) {
+            model.ended = { if $0.outcome != "unknown" { Haptics.play($0.outcome == "failed" ? .error : .success) } }
+            await model.open(.live(store.client), others: store.machines.map(\.machineId))
+        }
         .panelsRefreshable { await model.refresh() }
         .onDisappear { model.close() }
         .sheet(item: $sheet) { request in
@@ -216,7 +104,7 @@ private struct BackendMachineList: View {
         let status = BackendWords.status(card, checksForUpdates: backend.checksForUpdates, refreshing: model.refreshing, checkFailed: model.checkError != nil)
         let logins = BackendWords.logins(store.machines.map { machine in
             (machine.name, machine.available != false, model.cards[machine.machineId]?.first { $0.backendKey == key })
-        }, installedSomewhere: card?.installed != false || !actions.notSignedOut.isEmpty)
+        })
         return SettingsActionRow {
             ConversationBackendMark(backend: key).accessibilityHidden(true)
         } words: {
