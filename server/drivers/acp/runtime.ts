@@ -1,4 +1,4 @@
-import type { AcpFlavor, AcpLaunch } from './flavor.ts';
+import type { AcpFlavor } from './flavor.ts';
 import { acp_command, create_catalog, type AcpCatalog } from './catalog.ts';
 import {
   backend_io_is_test,
@@ -10,47 +10,38 @@ import { create_acp_child_factory } from './child.ts';
 import type { DriverCreateInput, DriverInstance } from '../core/driver.ts';
 import type { DriverHost } from '../core/host.ts';
 import type { ExecutorDriver, ExecutorDriverHost } from '../core/executor.ts';
-
-type AcpLaunchHost = Pick<
-  ExecutorDriverHost,
-  'executable' | 'panels_server_url' | 'environment' | 'child_processes' | 'worker_supervision'
->;
-
-/**
- * Build one launch's argv and environment overrides. Called at launch time (not at instance
- * construction), so a driver whose `configuration` throws to refuse an unsafe setup fails only the
- * launching conversation. The throw surfaces in AcpBackendChild.start, before any process is
- * spawned, wrapped as BackendSpawnFailed.
- */
-export function acp_launch(
-  source: AcpCatalog,
-  configuration: (environment: DriverHost['environment']) => (readonly [string, string])[],
-  host: AcpLaunchHost,
-  root?: string,
-): AcpLaunch {
-  const overrides = configuration(host.environment);
-  overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
-  if (root) overrides.push(worker_process_root_environment(root));
-  return {
-    argv: acp_command(source, host.executable),
-    environment_overrides: overrides,
-    inherited_environment: host.environment,
-  };
-}
-
 export function acp_runtime(
   source: AcpCatalog,
   flavor: Omit<AcpFlavor, 'launch'>,
   configuration: (environment: DriverHost['environment']) => (readonly [string, string])[],
 ) {
-  function child_factory(host: AcpLaunchHost, root?: string) {
+  function child_factory(
+    host: Pick<
+      ExecutorDriverHost,
+      'executable' | 'panels_server_url' | 'environment' | 'child_processes' | 'worker_supervision'
+    >,
+    root?: string,
+  ) {
     // Compute the child environment at launch, not at instance construction, so a driver that
     // refuses an unsafe configuration (by throwing) fails only the conversation that launches it.
     // A throw here would otherwise make this backend's registry entry unavailable, which the
     // conversation core rejects for every backend at once (drivers/core/registry.ts build_entry;
-    // conversation/system.ts live-entry invariant).
+    // conversation/system.ts live-entry invariant). The throw surfaces in AcpBackendChild.start,
+    // before any process is spawned, wrapped as BackendSpawnFailed.
     return create_acp_child_factory(
-      { ...flavor, launch: () => acp_launch(source, configuration, host, root) },
+      {
+        ...flavor,
+        launch: () => {
+          const overrides = configuration(host.environment);
+          overrides.push(['PLAN_SERVER_URL', host.panels_server_url]);
+          if (root) overrides.push(worker_process_root_environment(root));
+          return {
+            argv: acp_command(source, host.executable),
+            environment_overrides: overrides,
+            inherited_environment: host.environment,
+          };
+        },
+      },
       host,
     );
   }

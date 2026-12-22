@@ -47,16 +47,18 @@ export class OpencodeIsolationRefused extends Error {}
  * from a broken link by `path_entry`.
  */
 function verify_private_storage(home: string): void {
-  for (const [, subroot] of XDG_PRIVATE_SUBROOTS) {
+  for (const [variable, subroot] of XDG_PRIVATE_SUBROOTS) {
     for (const path of [join(home, subroot), join(home, subroot, 'opencode')]) {
       const entry = path_entry(path);
+      // Messages name the XDG variable only, never a raw filesystem path, so a refusal shown in
+      // discovery or written to a log cannot leak an account path.
       if (entry === 'symlink')
         throw new OpencodeIsolationRefused(
-          `isolated OpenCode storage path is a link that could redirect or collapse it: ${path}`,
+          `OpenCode isolation is misconfigured: ${variable} storage is a link that could redirect or collapse it`,
         );
       if (entry === 'other')
         throw new OpencodeIsolationRefused(
-          `isolated OpenCode storage path is not a directory or could not be resolved: ${path}`,
+          `OpenCode isolation is misconfigured: ${variable} storage is not a private directory`,
         );
     }
   }
@@ -71,8 +73,9 @@ export function configuration(
     OPENCODE_ISOLATED_DIRECTORY_NAME,
   );
   if (isolation.kind === 'error')
+    // `reason` is a fixed phrase with no filesystem path, safe to show in discovery and logs.
     throw new OpencodeIsolationRefused(
-      `refusing to launch OpenCode rather than risk the shared account: ${isolation.reason}`,
+      `OpenCode isolation is misconfigured, refusing to use the shared account: ${isolation.reason}`,
     );
   if (isolation.kind === 'isolated') {
     const home = isolation.home;
