@@ -67,6 +67,17 @@ struct ReviewAskCard: View {
     }
 }
 
+/// Send answer, from either screen. The decision itself also runs in the host tests, which have no haptics.
+extension ReviewAskDecision {
+    func submitAnswer(api: APIClient, current: @escaping () -> Bool, resolved: @escaping () -> Void) {
+        Task {
+            let shown = error
+            if await sendAnswer(api: api, current: current) { resolved() }
+            else { Haptics.playError(shown: shown, now: error) }
+        }
+    }
+}
+
 /// The same offered choices and question editors appear in Review and in the chat.
 struct AgentAskForm: View {
     @Bindable var decision: ReviewAskDecision

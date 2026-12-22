@@ -229,14 +229,6 @@ extension APIClient {
         return !values.isEmpty || editor?.attachments.isEmpty == false
     }
 
-    func submitAnswer(api: APIClient, current: @escaping () -> Bool, resolved: @escaping () -> Void) {
-        Task {
-            let shown = error
-            if await sendAnswer(api: api, current: current) { resolved() }
-            else { Haptics.playError(shown: shown, now: error) }
-        }
-    }
-
     func sendAnswer(api: APIClient, current: () -> Bool = { true }) async -> Bool {
         guard !dropStaleWindowAsk(now: .now), available, complete, let input = userInput,
               let id = conversationID, current() else { return false }
