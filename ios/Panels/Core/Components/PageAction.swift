@@ -252,6 +252,6 @@ private struct LoadedSheet<Value: Sendable, Form: View>: View {
 
     private func load() async {
         do { value = try await read(); error = nil }
-        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        catch { if !Task.isCancelled { self.error = ServerReadFailure.note(error) ?? "This did not load." } }
     }
 }
