@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PermissionAnswerWriteFailed, UserInputAnswerWriteFailed } from '../backends/contracts.ts';
 import type { BackendChild, TurnToken } from '../backends/contracts.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
-import { AnswerFate } from '../contracts.ts';
+import { AnswerFate, UserInputAction } from '../contracts.ts';
 import {
   DangerousModeReleasedEventPayload,
   PermissionAskedEventPayload,
@@ -56,10 +56,14 @@ const user_input_content = (request_id: string, answers: readonly UserInputAnswe
       ])
       .sort((a, b) => (a[0]! < b[0]! ? -1 : 1)),
   ]);
+const user_input_decline_content = (request_id: string): string =>
+  JSON.stringify(['user_input_decline', request_id]);
 const row_content = (row: AnswerRow): string =>
   row.kind === 'permission_answered'
     ? permission_content(row.ask_id, row.option_id)
-    : user_input_content(row.request_id, row.answers);
+    : row.user_input_action === UserInputAction.decline
+      ? user_input_decline_content(row.request_id)
+      : user_input_content(row.request_id, row.answers);
 /**
  * With an operation ID, an answer happens once. A repeat returns the saved row's fate, and a repeat
  * that arrives while the first is still being written waits for it. A refusal saves no row, so a
@@ -421,6 +425,55 @@ function user_input_selector(
           fate,
           answer_id,
           operation_id,
+        }),
+    };
+  };
+}
+export function decline_user_input(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+  request_id: string,
+  operation_id: string | null = null,
+): Promise<AnswerFate> {
+  return answer_once(host, state, operation_id, user_input_decline_content(request_id), () =>
+    answer_request(host, state, user_input_decline_selector(request_id, operation_id)),
+  );
+}
+function user_input_decline_selector(request_id: string, operation_id: string | null) {
+  return (running: RunningTurn, child: BackendChild): PendingAnswer | null => {
+    const questions = running.pending_user_input_questions.get(request_id);
+    if (!questions) return null;
+    // Only a live question that opted in may be declined. A forged decline on a request that
+    // did not opt in is refused here, which leaves the question answerable.
+    if (!running.pending_user_input_can_decline.has(request_id)) return null;
+    const provider_id = running.user_input_provider_ids.get(request_id)!;
+    const remaining = new Map(running.pending_user_input_questions);
+    remaining.delete(request_id);
+    return {
+      request_id,
+      provider_id,
+      request_operation: O.user_input,
+      answer_operation: O.user_input_answer,
+      take: field_mutation(running, 'pending_user_input_questions', remaining),
+      restore: (current) =>
+        field_mutation(
+          current,
+          'pending_user_input_questions',
+          new Map([...current.pending_user_input_questions, [request_id, questions]]),
+        ),
+      write: (answer_id, turn_token) =>
+        child.decline_user_input(provider_id, { answer_id, turn_token }),
+      write_failed: (error) => error instanceof UserInputAnswerWriteFailed,
+      // A decline settles the question with the same answered event, tagged `decline` and
+      // carrying no selections. The tag, not the empty list, is what marks the refusal.
+      row: (fate, answer_id) =>
+        new UserInputAnsweredEventPayload({
+          request_id,
+          answers: [],
+          fate,
+          answer_id,
+          operation_id,
+          user_input_action: UserInputAction.decline,
         }),
     };
   };

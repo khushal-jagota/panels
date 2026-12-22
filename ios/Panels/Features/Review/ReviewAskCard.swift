@@ -48,6 +48,16 @@ struct ReviewAskCard: View {
                         }
                         .buttonStyle(ReviewButtonStyle(primary: true)).disabled(finished || !decision.available || !decision.complete)
                         .accessibilityIdentifier("review.ask.send")
+                        if decision.userInput?.canDecline == true {
+                            Button("Decline") {
+                                Haptics.play(.tap)
+                                let shown = decision.error
+                                if decision.declineUserInput(api: store.client) { finish() }
+                                else { Haptics.playError(shown: shown, now: decision.error) }
+                            }
+                            .buttonStyle(ReviewButtonStyle()).disabled(finished || !decision.available)
+                            .accessibilityIdentifier("review.ask.decline")
+                        }
                     }
                 }
             }
@@ -116,6 +126,12 @@ struct AgentAskForm: View {
                             .buttonStyle(ReviewButtonStyle(primary: true))
                             .disabled(!decision.complete)
                             .accessibilityIdentifier("chat.ask.send")
+                        if input.canDecline == true {
+                            Button("Decline", action: declineAnswer)
+                                .buttonStyle(ReviewButtonStyle())
+                                .disabled(!decision.available)
+                                .accessibilityIdentifier("chat.ask.decline")
+                        }
                     }
                 }
             } else if decision.error == nil {
@@ -236,6 +252,13 @@ struct AgentAskForm: View {
             if await decision.sendAnswer(api: store.client, current: current) { resolved() }
             else { Haptics.playError(shown: shown, now: decision.error) }
         }
+    }
+
+    private func declineAnswer() {
+        guard current() else { return }
+        let shown = decision.error
+        if decision.declineUserInput(api: store.client) { resolved() }
+        else { Haptics.playError(shown: shown, now: decision.error) }
     }
 }
 

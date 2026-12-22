@@ -172,6 +172,8 @@ async function run(request: ScriptedRequest): Promise<unknown> {
       return behavior?.result ?? 'applied';
     case 'answer_permission_ask':
       return behavior?.result ?? 'applied';
+    case 'decline_user_input':
+      return behavior?.result ?? 'applied';
     case 'cancel_running_turn':
     case 'stop':
     case 'detach':

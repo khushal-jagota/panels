@@ -34,6 +34,11 @@ export const WorkspacePathPolicy = {
 export type WorkspacePathPolicy = (typeof WorkspacePathPolicy)[keyof typeof WorkspacePathPolicy];
 export const AnswerFate = { applied: 'applied', saved: 'saved', refused: 'refused' } as const;
 export type AnswerFate = (typeof AnswerFate)[keyof typeof AnswerFate];
+/** Which kind of settlement a user-input answer envelope carries. An ordinary answer is
+ * `answer` (the default when the tag is absent, so older rows read as answers). A `decline`
+ * is the explicit refusal of the whole request; it is never inferred from empty content. */
+export const UserInputAction = { answer: 'answer', decline: 'decline' } as const;
+export type UserInputAction = (typeof UserInputAction)[keyof typeof UserInputAction];
 export const PromptDeliveryMode = { queue: 'queue', send_now: 'send_now', steer: 'steer' } as const;
 export type PromptDeliveryMode = (typeof PromptDeliveryMode)[keyof typeof PromptDeliveryMode];
 export const HeldPromptPromotionMode = { send_now: 'send_now', steer: 'steer' } as const;

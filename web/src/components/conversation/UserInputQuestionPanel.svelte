@@ -35,6 +35,8 @@
     framed = true,
     replyStrip,
     onStop,
+    canDecline = false,
+    onDecline,
     commitReady = $bindable(false),
     ownAnswer = null,
     ownAttachments = [],
@@ -57,6 +59,11 @@
     replyStrip?: Snippet;
     /** Ends the turn that waits on these questions, from the header's "Stop turn". */
     onStop?: () => void;
+    /** Whether the backend can take a decline of the whole request. When true, a Decline button
+     *  shows beside the answers. Declining is not stopping: the turn runs on. */
+    canDecline?: boolean;
+    /** Declines the whole request. Returns whether the decline went through. */
+    onDecline?: () => Promise<boolean> | boolean | void;
     /** v10 (4): no confirm pill. A row is the action; only a question where several answers
      *  may be chosen waits for the composer's send (commit()), and commitReady says it can. */
     commitReady?: boolean;
@@ -218,6 +225,14 @@
   /** Goes on with the answers chosen so far (a several-answer question): the composer's send. */
   export function commit(): void { captureCurrent(); void continueOrSubmit(); }
 
+  let declining = $state(false);
+  /** Declines the whole request. Not a Stop: the turn runs on and the backend hears the decline. */
+  async function decline(): Promise<void> {
+    if (!onDecline || busy || submitting || declining || !answerAvailable) return;
+    declining = true;
+    try { await onDecline(); } finally { declining = false; }
+  }
+
   function writeOther(value: string): void {
     if (question === undefined || busy || submitting || readingAttachments || !answerAvailable) return;
     draft = {
@@ -286,6 +301,12 @@
   {/if}
 {/snippet}
 
+{#snippet declineAction()}
+  <button type="button" class="decline" data-user-input-decline
+    disabled={busy || submitting || declining || !answerAvailable}
+    onclick={() => void decline()}>Decline</button>
+{/snippet}
+
 {#if question}
   <AskShell
     kind="question"
@@ -298,6 +319,7 @@
     {replyStrip}
     {onStop}
     stopDisabled={busy}
+    footerStart={canDecline && onDecline ? declineAction : undefined}
     data-user-input-panel
     data-user-input-request-id={request.requestId}
     aria-label="Questions"
@@ -369,4 +391,21 @@
   /* The field: a canvas well inside the raised ask, with a pen where the key would be. */
   .other { margin-block-start: var(--cv-s2); }
   .note { margin: var(--cv-s3) 0 0; color: var(--cv-danger); font: var(--cv-weight-body) var(--cv-type-meta)/var(--cv-leading-meta) var(--cv-font); }
+  /* Decline: a quiet secondary pill in the footer, distinct from the answer rows and from Stop. */
+  .decline {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--cv-r-pill);
+    background: var(--cv-control);
+    color: var(--cv-ink);
+    font: var(--cv-weight-label) var(--cv-type-control)/var(--cv-leading-control) var(--cv-font);
+    cursor: pointer;
+    transition: background-color var(--cv-dur-fast) var(--cv-ease-out);
+  }
+  .decline:hover:not(:disabled) { background: var(--cv-control-hover); }
+  .decline:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 1px; }
+  .decline:disabled { cursor: default; color: var(--cv-disabled-ink); }
 </style>

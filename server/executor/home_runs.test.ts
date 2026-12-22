@@ -1176,6 +1176,45 @@ test('attachment answers refuse old or unknown executor identity before any nati
     });
     // A current peer passes capability admission and reaches the ordinary core attachment guard.
     await expect(runs.save_answer(command)).rejects.toThrow('require attached conversations');
+    // A tagged decline is gated by the distinct decline capability, rechecked at dispatch against
+    // the current identity. A v28 peer that does not advertise it refuses the decline (the question
+    // stays answerable); only a peer that advertises it reaches the ordinary core guard. A v27 peer
+    // never advertises the capability, so it is refused the same way.
+    const decline: WireValue<'ChildCommand'> = {
+      ...answer,
+      operation: 'answer_user_input',
+      arguments: {
+        kind: 'answer_user_input',
+        request_id: 'q',
+        answers: [],
+        user_input_action: 'decline',
+        answer: {
+          answer_id: answer.command_id,
+          ask: { child: answer.child, turn: answer.turn!, ask_id: 'q', kind: 'user_input' },
+          option_id: null,
+          user_input_action: 'decline',
+          user_input_answers: [],
+          accepted_at_vps_ms: 1,
+        },
+      },
+    };
+    identity.mockReturnValue({
+      protocol_version: 28,
+      spool_format_version: 5,
+      application_revision: 'current',
+      executor_incarnation: answer.child.executor_incarnation,
+      connection_generation: 0,
+    });
+    await expect(runs.save_answer(decline)).rejects.toThrow('Update the executor');
+    identity.mockReturnValue({
+      protocol_version: 28,
+      spool_format_version: 5,
+      application_revision: 'current',
+      executor_incarnation: answer.child.executor_incarnation,
+      connection_generation: 0,
+      supports_user_input_decline: true,
+    });
+    await expect(runs.save_answer(decline)).rejects.toThrow('require attached conversations');
   } finally {
     const options = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([runs.stop(options), presence.stop(options), mailbox.stop(options)]);

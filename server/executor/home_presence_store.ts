@@ -185,7 +185,10 @@ export function same_identity(
     left.executor_incarnation === right.executor_incarnation &&
     left.protocol_version === right.protocol_version &&
     left.spool_format_version === right.spool_format_version &&
-    left.connection_generation === right.connection_generation
+    left.connection_generation === right.connection_generation &&
+    // A change in the decline capability invalidates cached presence, so a reconnected or
+    // replaced executor that gains or loses it is re-evaluated before a decline is dispatched.
+    (left.supports_user_input_decline ?? false) === (right.supports_user_input_decline ?? false)
   );
 }
 /** Version refusal precedes the current-incarnation fence. True means this commit announces a change. */

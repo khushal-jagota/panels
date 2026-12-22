@@ -40,12 +40,22 @@ function command_admission(command: ChildCommand): boolean {
           ask.ask_id === args.ask_id &&
           answer.option_id === args.option_id &&
           answer.user_input_answers == null;
-      else if (args.kind === 'answer_user_input')
-        matching_answer =
+      else if (args.kind === 'answer_user_input') {
+        // The command envelope and its durable answer must agree on the action. A decline
+        // carries no selections in either container: the tag alone marks it, and an empty
+        // list is never admitted as an ordinary answer under the decline tag.
+        const command_action = args.user_input_action ?? 'answer';
+        const answer_action = answer.user_input_action ?? 'answer';
+        const base =
           ask.kind === 'user_input' &&
           ask.ask_id === args.request_id &&
-          isDeepStrictEqual(answer.user_input_answers, args.answers) &&
-          answer.option_id === null;
+          answer.option_id === null &&
+          command_action === answer_action;
+        matching_answer =
+          command_action === 'decline'
+            ? base && args.answers.length === 0 && (answer.user_input_answers ?? []).length === 0
+            : base && isDeepStrictEqual(answer.user_input_answers, args.answers);
+      }
       if (!matching_command || !matching_answer)
         throw new ExecutorValidationError('Durable answer conflicts with its command.');
     }

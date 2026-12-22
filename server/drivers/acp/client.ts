@@ -9,6 +9,8 @@ import type {
   SessionNotification,
   RequestPermissionRequest,
   RequestPermissionResponse,
+  CreateElicitationRequest,
+  CreateElicitationResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import type * as Rpc from '../../node_modules/@agentclientprotocol/sdk/dist/core/jsonrpc.js';
 import type * as Validators from '../../node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js';
@@ -55,6 +57,11 @@ export interface AcpHandlers {
     params: RequestPermissionRequest,
     id: JsonRpcId,
   ): Promise<{ answer: Promise<RequestPermissionResponse> }>;
+  /** An interactive question. Admission completes after it reaches the core; the answer stays parked. */
+  request_input?(
+    params: CreateElicitationRequest,
+    id: JsonRpcId,
+  ): Promise<{ answer: Promise<CreateElicitationResponse> }>;
   log?(error: unknown): void;
 }
 export interface AcpRequest<T> {
@@ -198,6 +205,17 @@ export class AcpClient {
           ) {
             const params = validators.zRequestPermissionRequest.parse(message.params);
             const parked = await this.handlers.request_permission(params, message.responder.id);
+            const interrupted = new Deferred<never>();
+            this.active_answers.add(interrupted);
+            void Promise.race([parked.answer, interrupted.promise])
+              .then((answer) => message.responder.respond(answer))
+              .catch((error) => {
+                if (!this.stopped) this.log(error);
+              })
+              .finally(() => this.active_answers.delete(interrupted));
+          } else if (message.method === 'elicitation/create' && this.handlers.request_input) {
+            const params = validators.zCreateElicitationRequest.parse(message.params);
+            const parked = await this.handlers.request_input(params, message.responder.id);
             const interrupted = new Deferred<never>();
             this.active_answers.add(interrupted);
             void Promise.race([parked.answer, interrupted.promise])

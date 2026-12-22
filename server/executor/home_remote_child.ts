@@ -463,6 +463,9 @@ export class MachineRemoteChild implements BackendChild {
             kind: 'answer_user_input',
             request_id: answer.ask.ask_id,
             answers: answer.user_input_answers || [],
+            ...(answer.user_input_action === 'decline'
+              ? { user_input_action: answer.user_input_action }
+              : {}),
             answer,
           };
     const command: WireTypes['ChildCommand'] = {
@@ -519,6 +522,32 @@ export class MachineRemoteChild implements BackendChild {
           ? { attachments: answer.attachments.map((piece) => ({ ...piece })) }
           : {}),
       })),
+    });
+  }
+  /**
+   * A decline rides the same answer command, tagged `decline` and carrying no selections. The
+   * delivering executor must advertise it can perform a decline; `save_answer` rechecks that
+   * capability against the current incarnation at dispatch and refuses otherwise, which leaves
+   * the question answerable. The distinct command kind is never used: an empty answer is never
+   * dispatched as a real answer.
+   */
+  async decline_user_input(
+    request_id: string,
+    options: { answer_id?: string | null; turn_token?: TurnToken | null } = {},
+  ): Promise<AnswerFate> {
+    if (options.answer_id == null || options.turn_token == null) return AnswerFate.refused;
+    return this.save_answer({
+      answer_id: options.answer_id,
+      ask: {
+        child: this.reference,
+        turn: options.turn_token,
+        ask_id: request_id,
+        kind: 'user_input',
+      },
+      option_id: null,
+      accepted_at_vps_ms: now_ms(),
+      user_input_action: 'decline',
+      user_input_answers: [],
     });
   }
   settled(): Promise<void> {

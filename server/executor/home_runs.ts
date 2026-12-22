@@ -513,6 +513,15 @@ export class MachineRuns {
         throw new UserInputAnswerWriteFailed(
           'Update the executor to attach files to a question answer.',
         );
+      // A decline only reaches an executor that advertises it can perform one. The check runs
+      // at dispatch against the current incarnation, so a reconnect, downgrade or replacement
+      // that drops the capability refuses the decline and leaves the question answerable.
+      if (
+        args.kind === 'answer_user_input' &&
+        args.user_input_action === 'decline' &&
+        this.presence.current_identity()?.supports_user_input_decline !== true
+      )
+        throw new UserInputAnswerWriteFailed('Update the executor to decline a question.');
       const conversations = this.require_conversations();
       let inserted = false;
       if (command.turn !== null)

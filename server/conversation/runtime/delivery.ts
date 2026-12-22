@@ -777,6 +777,7 @@ export function new_running_turn(
     permission_provider_ids: new Map(),
     user_input_provider_ids: new Map(),
     pending_user_input_questions: new Map(),
+    pending_user_input_can_decline: new Set(),
     ended: false,
     callbacks_revoked: false,
     ending_is_the_cores: false,

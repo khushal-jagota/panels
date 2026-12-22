@@ -133,6 +133,7 @@
     onStop,
     onAnswer,
     onSubmitUserInput,
+    onDeclineUserInput,
     onCancelTurn,
     onDiscardHeldPrompt,
     onPromoteHeldPrompt,
@@ -166,6 +167,7 @@
     } | null;
     userInput?: {
       requestId: string;
+      canDecline?: boolean;
       questions: readonly UserInputQuestion[];
     } | null;
     askNote?: string | null;
@@ -214,6 +216,7 @@
     onStop?: () => void;
     onAnswer?: (optionId: string) => void;
     onSubmitUserInput?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
+    onDeclineUserInput?: () => Promise<boolean> | boolean | void;
     onCancelTurn?: () => void;
     onDiscardHeldPrompt?: (heldPromptId: string, operationId?: string) => Promise<boolean | void> | void;
     onPromoteHeldPrompt?: (
@@ -1167,6 +1170,8 @@
             onWriteOwnAnswer={() => inputElement?.focus()}
             request={userInput}
             onStop={undefined}
+            canDecline={userInput.canDecline === true}
+            onDecline={onDeclineUserInput ? () => onDeclineUserInput() : undefined}
             busy={inputDisabled || questionUploadBusy}
             uploadDestination={uploadDestination ?? { kind: "conversation", id: conversationId ?? "", expected_conversation_id: conversationId }}
             answerAvailable={userInputAvailable}

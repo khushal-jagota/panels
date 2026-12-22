@@ -5,6 +5,7 @@ import type { AcpCatalog } from '../acp/catalog.ts';
 import { acp_runtime } from '../acp/runtime.ts';
 import { home_path } from '../core/paths.ts';
 import { oh_my_pi_driver } from './driver.ts';
+import { oh_my_pi_elicitation } from './elicitation.ts';
 
 function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, string])[] {
   // Both CLIs read PI_CODING_AGENT_DIR. Only the omp child gets this value.
@@ -42,6 +43,6 @@ const catalog: AcpCatalog = {
 
 export const { executor, create_instance } = acp_runtime(
   catalog,
-  { label: oh_my_pi_driver.client.label },
+  { label: oh_my_pi_driver.client.label, elicitation: oh_my_pi_elicitation },
   configuration,
 );

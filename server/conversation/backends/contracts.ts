@@ -149,9 +149,17 @@ export class BackendPermissionAsk {
 export class BackendUserInputRequest {
   readonly request_id: string;
   readonly questions: readonly UserInputQuestion[];
-  constructor(values: { request_id: string; questions: readonly UserInputQuestion[] }) {
+  /** Whether a person may decline the whole request. Only a backend that can send a distinct
+   * decline sets this; an older reader that does not know the field simply shows no decline. */
+  readonly can_decline: boolean;
+  constructor(values: {
+    request_id: string;
+    questions: readonly UserInputQuestion[];
+    can_decline?: boolean;
+  }) {
     this.request_id = values.request_id;
     this.questions = values.questions;
+    this.can_decline = values.can_decline ?? false;
   }
 }
 export class RetainedBackendRun {
@@ -526,6 +534,11 @@ export interface BackendChild {
   answer_user_input(
     request_id: string,
     answers: readonly UserInputAnswer[],
+    options?: { answer_id?: string | null; turn_token?: TurnToken | null },
+  ): Promise<AnswerFate>;
+  /** Decline a question without ending the turn. A backend that cannot decline refuses this. */
+  decline_user_input(
+    request_id: string,
     options?: { answer_id?: string | null; turn_token?: TurnToken | null },
   ): Promise<AnswerFate>;
   stop(options?: StopOptions, cancellation?: ExecutorCancellation): Promise<void>;

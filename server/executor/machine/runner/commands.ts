@@ -9,6 +9,7 @@ import {
   PromptWriteRefused,
 } from '../../../conversation/backends/contracts.ts';
 import type { TurnToken as NativeTurn } from '../../../conversation/backends/contracts.ts';
+import { AnswerFate } from '../../../conversation/contracts.ts';
 import { UserInputAnswer } from '../../../conversation/events.ts';
 import { recorded_failure_detail } from '../../../conversation/logic/backend_events.ts';
 import { as_object, ExecutorValidationError } from '../../protocol.ts';
@@ -157,26 +158,35 @@ async function invoke(
         command,
         dependencies.asks.take(child.reference, args.ask_id),
       );
-    case 'answer_user_input':
+    case 'answer_user_input': {
       check_answer(dependencies, child, args.answer);
       invoking();
-      await child.native.answer_user_input(
-        args.request_id,
-        args.answers.map(
-          (answer) =>
-            new UserInputAnswer({
-              ...answer,
-              attachments: native_content(
-                answer.attachments ?? [],
-              ) as UserInputAnswer['attachments'],
-            }),
-        ),
-      );
+      // A tagged decline performs the native decline, never a dispatch of the empty answer
+      // container as a real answer. Both paths return their application fate.
+      const fate =
+        args.user_input_action === 'decline'
+          ? await child.native.decline_user_input(args.request_id)
+          : await child.native.answer_user_input(
+              args.request_id,
+              args.answers.map(
+                (answer) =>
+                  new UserInputAnswer({
+                    ...answer,
+                    attachments: native_content(
+                      answer.attachments ?? [],
+                    ) as UserInputAnswer['attachments'],
+                  }),
+              ),
+            );
+      // A refusal leaves the ask in place so the question stays answerable, and reports no
+      // application: an unapplied answer or decline is never reported as successful.
+      if (fate === AnswerFate.refused) return {};
       return answer_application(
         dependencies,
         command,
         dependencies.asks.take(child.reference, args.request_id),
       );
+    }
     default:
       throw new ExecutorValidationError('unsupported child command');
   }

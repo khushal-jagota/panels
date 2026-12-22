@@ -4,6 +4,7 @@ import type { CredentialRequestRowBody } from '../../web/src/lib/conversation/vi
 import type { MessageContent, MessageImage, MessageFile } from './message_content.ts';
 import {
   AnswerFate,
+  UserInputAction,
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
   DeploymentRecoveryReference,
@@ -572,9 +573,16 @@ export class UserInputRequestedEventPayload {
   readonly kind = ConversationEventKind.user_input_requested;
   readonly request_id: string;
   readonly questions: readonly UserInputQuestion[];
-  constructor(values: { request_id: string; questions: readonly UserInputQuestion[] }) {
+  /** Whether a person may decline the whole request. An older reader without this shows no decline. */
+  readonly can_decline: boolean;
+  constructor(values: {
+    request_id: string;
+    questions: readonly UserInputQuestion[];
+    can_decline?: boolean;
+  }) {
     this.request_id = values.request_id;
     this.questions = values.questions;
+    this.can_decline = values.can_decline ?? false;
   }
 }
 
@@ -586,18 +594,24 @@ export class UserInputAnsweredEventPayload {
   readonly answer_id: string | null;
   /** The caller's own name for this answer. A repeat with the same name gets this row back. */
   readonly operation_id: string | null;
+  /** `answer` is an ordinary reply; `decline` is the explicit refusal of the whole request,
+   * which carries no selections. A row without the tag is an answer, so older rows read
+   * correctly. Decline is never inferred from an empty `answers`. */
+  readonly user_input_action: UserInputAction;
   constructor(values: {
     request_id: string;
     answers: readonly UserInputAnswer[];
     fate?: AnswerFate;
     answer_id?: string | null;
     operation_id?: string | null;
+    user_input_action?: UserInputAction;
   }) {
     this.request_id = values.request_id;
     this.answers = values.answers;
     this.fate = values.fate === undefined ? AnswerFate.applied : values.fate;
     this.answer_id = values.answer_id === undefined ? null : values.answer_id;
     this.operation_id = values.operation_id ?? null;
+    this.user_input_action = values.user_input_action ?? UserInputAction.answer;
   }
 }
 

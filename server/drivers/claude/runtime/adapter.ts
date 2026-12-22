@@ -633,6 +633,10 @@ export class ClaudeAgentSdkBackendChild implements B.BackendChild {
       answer_file_references(answers, this.message_files, this.resolved_start.conversation_id),
     );
   }
+  /** Claude's questions carry no decline, so a decline is refused. */
+  async decline_user_input(request_id: string): Promise<AnswerFate> {
+    throw new B.UserInputAnswerWriteFailed(request_id);
+  }
   async withdraw_delivery(): Promise<boolean> {
     return true;
   }

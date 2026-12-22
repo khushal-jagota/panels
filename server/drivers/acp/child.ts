@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk/unstable';
 import type {
   ContentBlock,
+  CreateElicitationResponse,
   LoadSessionResponse,
   InitializeResponse,
   NewSessionResponse,
@@ -51,6 +52,7 @@ import {
   text_message_content,
 } from '../../conversation/message_content.ts';
 import type { MessageContent } from '../../conversation/message_content.ts';
+import type { UserInputAnswer } from '../../conversation/events.ts';
 import type { ConversationMessageFiles } from '../../conversation/message_files.ts';
 import type { LocalChildIdentity } from '../../conversation/local_child_contracts.ts';
 import type { OwnedChildProcesses, StopOptions } from '../../lifecycle/contracts.ts';
@@ -66,7 +68,7 @@ import {
 } from './configuration.ts';
 import { acp_child_environment } from './environment.ts';
 import { AcpEvents, is_empty_text_chunk } from './events.ts';
-import type { AcpTurn } from './events.ts';
+import type { AcpTurn, ParkedElicitation } from './events.ts';
 import type { AcpFlavor, AcpLaunch } from './flavor.ts';
 import { AcpMessages } from './messages.ts';
 import {
@@ -193,6 +195,27 @@ export class AcpBackendChild implements BackendChild {
           await this.admit_agent_activity('permission');
           return this.events.request_permission(params, id);
         },
+        request_input: async (params, id) => {
+          // A question is admitted only when it is verified, the flavor advertised forms, and a
+          // live, not-stopping turn already owns it. An unverified session, a flavor that never
+          // advertised forms, or the absence of a live turn is cancelled exactly once before any
+          // admission: such a request must never open a phantom turn or strand a question, and it
+          // is never a permission. A supported but undecodable form passes here and is reported
+          // as a failed question within its turn.
+          const session_id = (params as { sessionId?: string }).sessionId ?? null;
+          const turn = this.events.turn;
+          if (
+            this.quarantined ||
+            this.stopped ||
+            session_id === null ||
+            !this.is_bound_session(session_id) ||
+            !this.flavor.elicitation?.advertise_form ||
+            turn === null ||
+            turn.stopping
+          )
+            return { answer: Promise.resolve({ action: 'cancel' as const }) };
+          return this.events.request_input(params, id);
+        },
         log: (error) => this.log(error),
       });
       this.client = client;
@@ -210,6 +233,11 @@ export class AcpBackendChild implements BackendChild {
         initialized = await client.request('initialize', {
           protocolVersion: PROTOCOL_VERSION,
           clientInfo: { name: 'panels', title: 'Panels', version: '2.0.0' },
+          // Advertise interactive forms only for an agent whose flavor supports them. The model
+          // probe never advertises, so discovery stays off.
+          ...(this.flavor.elicitation?.advertise_form
+            ? { clientCapabilities: { elicitation: { form: {} } } }
+            : {}),
         });
       } catch (error) {
         throw new BackendSpawnFailed(this.start_failure_text(error), { cause: error });
@@ -667,9 +695,54 @@ export class AcpBackendChild implements BackendChild {
     this.events.answered(turn, ask_id, option_id);
     return AnswerFate.applied;
   }
-  /** No ACP agent of this base raises a structured question, so there is none to answer. */
-  async answer_user_input(request_id: string): Promise<AnswerFate> {
-    throw new UserInputAnswerWriteFailed(request_id);
+  async answer_user_input(
+    request_id: string,
+    answers: readonly UserInputAnswer[],
+  ): Promise<AnswerFate> {
+    return this.resolve_user_input(request_id, (parked) => {
+      // A null means the answer does not fit the form. Refuse it, so the question stays open and
+      // correctable; never guess, and never send a partial answer.
+      const content = parked.form.encode(answers);
+      return content === null ? null : { action: 'accept', content };
+    });
+  }
+  /** Decline the whole question. The turn continues. Distinct from Stop, which cancels. */
+  async decline_user_input(request_id: string): Promise<AnswerFate> {
+    return this.resolve_user_input(request_id, () => ({ action: 'decline' }));
+  }
+  private async resolve_user_input(
+    request_id: string,
+    reply: (parked: ParkedElicitation) => CreateElicitationResponse | null,
+  ): Promise<AnswerFate> {
+    const turn = this.events.turn;
+    const parked = turn?.parked_user_inputs.get(request_id);
+    // A turn that Stop is settling grants nothing more: its questions are already cancelled.
+    if (!turn || !parked || parked.answer.settled || turn.stopping)
+      throw new UserInputAnswerWriteFailed(request_id);
+    const response = reply(parked);
+    if (response === null) return AnswerFate.refused;
+    let client: AcpClient;
+    try {
+      const bound = this.bound();
+      bound.config.require_wire();
+      client = bound.client;
+    } catch (error) {
+      if (!(error instanceof PromptWriteFailed) && !(error instanceof PromptWriteRefused))
+        throw error;
+      throw new UserInputAnswerWriteFailed(`${request_id}: ${error.message}`, { cause: error });
+    }
+    const reached_wire = client.response_written(parked.request_id);
+    parked.answer.resolve(response);
+    try {
+      await reached_wire;
+    } catch (error) {
+      turn.parked_user_inputs.delete(request_id);
+      throw new UserInputAnswerWriteFailed(`${request_id}: ${acp_error_text(error)}`, {
+        cause: error,
+      });
+    }
+    this.events.settled_user_input(turn, request_id);
+    return AnswerFate.applied;
   }
   async withdraw_delivery(): Promise<boolean> {
     return true;

@@ -355,6 +355,10 @@ const bindings: MachineHostBindings = {
               calls.user_answers.push([id, answers]);
               return 'applied';
             },
+            async decline_user_input(id) {
+              calls.user_answers.push([id, []]);
+              return 'applied';
+            },
           } as BackendChild;
         };
       },

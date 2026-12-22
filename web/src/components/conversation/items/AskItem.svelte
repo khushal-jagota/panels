@@ -67,6 +67,7 @@
     }
     if (row.state === "dead") return "Question expired";
     if (row.state === "failed") return "Question failed";
+    if (row.state === "declined") return "Question declined";
     return "Question answered";
   });
 

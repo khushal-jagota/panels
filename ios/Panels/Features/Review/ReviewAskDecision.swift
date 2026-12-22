@@ -254,6 +254,14 @@ extension APIClient {
         return enqueue(AskAnswer(conversationID: id, request: .permission(askID: ask.askId, optionID: option.optionId), questions: [question]), api: api)
     }
 
+    /// Decline the whole question. Offered only when the live question opts in. It carries no
+    /// answers and rides the same outbox, so it inherits offline retry and receipt reconciliation.
+    func declineUserInput(api: APIClient, now: Date = .now) -> Bool {
+        guard !dropStaleWindowAsk(now: now), available, let input = userInput, input.canDecline == true,
+              let id = conversationID else { return false }
+        return enqueue(AskAnswer(conversationID: id, request: .decline(requestID: input.requestId), questions: []), api: api)
+    }
+
     private func enqueue(_ answer: AskAnswer, api: APIClient) -> Bool {
         guard let owner, server == LocalStore.server(api.baseURL) else { return false }
         refreshOperation()

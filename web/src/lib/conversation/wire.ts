@@ -179,6 +179,9 @@ export type RecordedUserInputAnswers = Record<string, { answers: string[]; attac
 
 export type PendingUserInput = {
   request_id: string;
+  /** Whether this backend lets the person decline the whole request, distinct from stopping the
+   *  turn. An older server omits it, so a client that does not see it shows no decline. */
+  can_decline?: boolean;
   questions: UserInputQuestion[];
 };
 
@@ -813,6 +816,22 @@ export async function answerUserInput(
   return request<{ fate: AnswerFate }>(
     `/conversations/${encodeURIComponent(conversationId)}/user-input-answers`,
     postJson({ request_id: requestId, answers, operation_id: operationId })
+  );
+}
+
+/** Decline the whole interactive question, distinct from stopping the turn. The turn continues;
+ *  the backend hears a decline and decides what to do next. Only offered when the request says the
+ *  backend can take one. */
+export async function declineUserInput(
+  conversationId: string,
+  requestId: string
+): Promise<{ fate: AnswerFate }> {
+  const identity = JSON.stringify([conversationId, requestId, "decline"]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+  const operationId = `decline-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  return request<{ fate: AnswerFate }>(
+    `/conversations/${encodeURIComponent(conversationId)}/user-input-declines`,
+    postJson({ request_id: requestId, operation_id: operationId })
   );
 }
 

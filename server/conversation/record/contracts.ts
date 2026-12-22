@@ -147,6 +147,9 @@ export interface RunningTurn {
   permission_provider_ids: Map<string, string>;
   user_input_provider_ids: Map<string, string>;
   pending_user_input_questions: Map<string, readonly UserInputQuestion[]>;
+  /** The live questions that opted in to a decline. A decline is admitted only for a request
+   * in this set, so a forged decline on a request that did not opt in is refused in core. */
+  pending_user_input_can_decline: Set<string>;
   automatic_notice: boolean;
   memory_notice_only: boolean;
   ended: boolean;

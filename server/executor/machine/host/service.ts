@@ -357,6 +357,7 @@ export class MachineHostService {
       configuration.identity ?? {
         protocol_version: PROTOCOL_VERSION,
         supports_work_moves: true,
+        supports_user_input_decline: true,
         application_revision: configuration.revision,
         ...(configuration.build_id === undefined ? {} : { build_id: configuration.build_id }),
         spool_format_version: SPOOL_FORMAT_VERSION,

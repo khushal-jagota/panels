@@ -62,6 +62,7 @@
   import {
     answerPermissionAsk,
     answerUserInput,
+    declineUserInput,
     advanceOwnerRead,
     discardHeldPrompt,
     interruptConversation,
@@ -270,7 +271,7 @@
     if(askStatus?.pending_user_input===null)return null;
     const row=liveUserInputFrom(visibleRows);if(row!==null)return row;
     const pending=view?.pending_user_input;
-    return pending&&pending.request_id===askStatus?.pending_user_input?.request_id ? {requestId:pending.request_id,questions:pending.questions}:null;
+    return pending&&pending.request_id===askStatus?.pending_user_input?.request_id ? {requestId:pending.request_id,canDecline:pending.can_decline===true,questions:pending.questions}:null;
   });
   // An ask that is over can come again under the same id, so its answer is forgotten.
   $effect(() => { if (ask === null) answeredPermissionAsk = null; });
@@ -912,6 +913,36 @@
     }
   }
 
+  /** Decline the whole question. Distinct from stopping the turn: the turn runs on and the
+   *  backend hears a decline. Offered only when the request says the backend can take one. */
+  async function submitUserInputDecline(): Promise<boolean> {
+    const requestId = userInput?.requestId;
+    if (readOnly || busy || !userInputAvailable || requestId === undefined || openedId === null) return false;
+    if (answeredUserInput === requestId) return false;
+    askNoteKey = `user_input:${requestId}`;
+    askNote = null;
+    askNoteSaved = false;
+    busy = true;
+    try {
+      const pressedIn = openedId;
+      await reachPanels(NOT_DONE_UNREACHABLE);
+      if (openedId !== pressedIn || userInput?.requestId !== requestId) return false;
+      const { fate } = await declineUserInput(pressedIn, requestId);
+      askNoteSaved = fate === "saved";
+      askNote = fate !== "refused"
+        ? null
+        : "The backend did not take that decline. Try again or stop the turn.";
+      if (fate !== "refused") answeredUserInput = requestId;
+      void refreshView();
+      return fate !== "refused";
+    } catch (error) {
+      askNote = sentenceFor(error);
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
   /** New is the caller's to define, because what it means depends on what owns the
    *  conversation. All this does is let go of the one on screen once they have. */
   async function newConversation(): Promise<void> {
@@ -1072,6 +1103,7 @@
   onStop={() => void stop()}
   onAnswer={(optionId) => void answer(optionId)}
   onSubmitUserInput={submitUserInput}
+  onDeclineUserInput={submitUserInputDecline}
   onCancelTurn={() => void stop()}
   onDiscardHeldPrompt={discard}
   onPromoteHeldPrompt={(heldPromptId, mode) => promote(heldPromptId, mode)}

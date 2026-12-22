@@ -628,7 +628,13 @@ import os
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
             var refusalReason = "The staff member did not take the answer. The question still waits."
-            do { fate = try await api.answerAsk(submission, operationID: work.id) }
+            do {
+                if case .decline(let requestID) = submission.request {
+                    fate = try await api.declineUserInput(conversationID: answer.conversationID, requestID: requestID, operationID: work.id)
+                } else {
+                    fate = try await api.answerAsk(submission, operationID: work.id)
+                }
+            }
             catch let error as APIError where Self.isRefusal(error) {
                 fate = "refused"
                 refusalReason = error.message
@@ -676,7 +682,7 @@ import os
         guard status.authority == "current" else { return true }
         switch answer.request {
         case .permission: return status.pendingPermission != nil
-        case .userInput: return status.pendingUserInput != nil
+        case .userInput, .decline: return status.pendingUserInput != nil
         }
     }
 

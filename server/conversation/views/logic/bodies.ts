@@ -368,7 +368,11 @@ export function row_body(
     }
     case 'user_input_requested':
     case 'user_input_failed': {
-      const answer = settlement?.kind === 'user_input_answered' ? settlement : null;
+      // A decline settles with the same answered event, tagged `decline`. The tag, not an
+      // empty answer list, tells the two apart.
+      const settled = settlement?.kind === 'user_input_answered' ? settlement : null;
+      const answer = settled !== null && settled.user_input_action !== 'decline' ? settled : null;
+      const declined = settled !== null && settled.user_input_action === 'decline' ? settled : null;
       const failure =
         settlement?.kind === 'user_input_failed'
           ? settlement
@@ -378,6 +382,7 @@ export function row_body(
       const body = {
         kind: 'user_input',
         request_id: source.request_id,
+        can_decline: source.kind === 'user_input_requested' ? source.can_decline : false,
         questions:
           source.kind === 'user_input_requested'
             ? source.questions.map((question) => ({
@@ -388,12 +393,14 @@ export function row_body(
         state:
           answer !== null
             ? 'answered'
-            : failure !== null
-              ? 'failed'
-              : dead_reason !== null
-                ? 'dead'
-                : 'live',
-        dead_reason: answer !== null || failure !== null ? null : dead_reason,
+            : declined !== null
+              ? 'declined'
+              : failure !== null
+                ? 'failed'
+                : dead_reason !== null
+                  ? 'dead'
+                  : 'live',
+        dead_reason: answer !== null || declined !== null || failure !== null ? null : dead_reason,
         answers:
           answer === null
             ? null
@@ -410,9 +417,10 @@ export function row_body(
               })),
         failure_detail: failure?.detail ?? null,
       } as UserInputRowBody;
-      if (answer?.answer_id) {
+      // A decline keeps a distinct applied/saved/unconfirmed fate, like an ordinary answer.
+      if (settled?.answer_id) {
         body.answer_fate =
-          answer.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
+          settled.fate === 'saved' ? (dead_reason !== null ? 'unconfirmed' : 'saved') : 'applied';
       }
       return body;
     }

@@ -117,6 +117,7 @@
     onStop,
     onAnswer,
     onSubmitUserInput,
+    onDeclineUserInput,
     onCancelTurn,
     onDiscardHeldPrompt,
     onPromoteHeldPrompt,
@@ -161,6 +162,7 @@
     } | null;
     userInput?: {
       requestId: string;
+      canDecline?: boolean;
       questions: readonly UserInputQuestion[];
     } | null;
     askNote?: string | null;
@@ -230,6 +232,7 @@
     onStop?: () => void;
     onAnswer?: (optionId: string) => void;
     onSubmitUserInput?: (answers: UserInputAnswers) => Promise<boolean> | boolean | void;
+    onDeclineUserInput?: () => Promise<boolean> | boolean | void;
     onCancelTurn?: () => void;
     /** Throw away one message that is still waiting for the agent, by its own id. */
     /** ``forEdit``: Edit took the message back to the composer (no "Discarded" row). */
@@ -784,6 +787,7 @@
       {onAnswer}
       {userInput}
       {onSubmitUserInput}
+      {onDeclineUserInput}
       {onCancelTurn}
       {onDiscardHeldPrompt}
       {onPromoteHeldPrompt}
