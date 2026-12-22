@@ -84,7 +84,7 @@ final class LiveSocketTests: XCTestCase {
     /// Risk: a quiet but good connection is replaced, or a dead one looks alive. One missed
     /// signal keeps the socket, and silence ends it.
     func testOneMissedSignalKeepsTheSocketAndSilenceEndsIt() async throws {
-        XCTAssertEqual(LiveSocket.silence, .seconds(15) * 2.5, "Two signals of 15 seconds can go missing")
+        XCTAssertEqual(LiveSocket.silence, Duration.seconds(15) * 2.5, "Two signals of 15 seconds can go missing")
         let transport = FakeLiveTransport()
         // A signal each 1.6 seconds here, with room for two missed ones, as with the real numbers.
         let socket = LiveSocket(api: APIClient(baseURL: URL(string: "https://silence.invalid")!), transport: transport, silence: .seconds(4))

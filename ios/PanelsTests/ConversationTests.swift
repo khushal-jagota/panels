@@ -930,7 +930,7 @@ import UniformTypeIdentifiers
     /// again every two seconds for as long as the page is open.
     func testAChatThatTheServerEndsAtOnceWaitsLongerEachTime() {
         var waits = ConversationTailWaits()
-        XCTAssertEqual((0..<5).map { _ in waits.next(applied: false, failed: false) }, [2, 4, 8, 30, 30].map { .seconds($0) })
+        XCTAssertEqual((0..<5).map { _ in waits.next(applied: false, failed: false) }, [2, 4, 8, 30, 30].map { Duration.seconds($0) })
         XCTAssertTrue(waits.statusUnknown)
         XCTAssertEqual(waits.next(applied: true, failed: false), .milliseconds(250))
         XCTAssertFalse(waits.statusUnknown)
