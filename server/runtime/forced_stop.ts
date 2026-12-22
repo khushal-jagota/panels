@@ -12,7 +12,8 @@ import { FORCED_STOP_WAIT_SECONDS } from './configuration.ts';
  *
  * `save` runs in one step. It takes the rights of every agent in the same write, so a process
  * that is left can do nothing in Panels, and the home repeats its stop until it is gone. It
- * returns the conversations that this closes. If it throws, all of them stay open.
+ * returns the conversations that this closes. If it throws, all of them stay open. One that an
+ * agent got after the first stops is stopped here.
  */
 export async function with_agents_stopped<T>(
   conversations: ConversationSystem,
@@ -46,8 +47,11 @@ export async function with_agents_stopped<T>(
   try {
     await observe_promise(stop_all(), FORCED_STOP_WAIT_SECONDS * 1000);
     const { value, conversation_ids } = save();
-    for (const id of conversation_ids)
-      if (id !== null) conversations.close_after_stop(id, { for_good });
+    for (const id of conversation_ids) {
+      if (id === null) continue;
+      conversations.close_after_stop(id, { for_good });
+      if (!agents.some((agent) => agent.conversation_id === id)) void stop(id);
+    }
     return value;
   } finally {
     release();

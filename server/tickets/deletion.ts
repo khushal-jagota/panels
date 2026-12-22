@@ -12,7 +12,14 @@ import { apply } from './core/apply.ts';
 import { read_deletion_subject } from './data/index.ts';
 import { deletion_blocks } from './data/blocks.ts';
 
-function inspect(sql: ReadSql, id: string, principal: Principal, expected: string | null) {
+function inspect(
+  sql: ReadSql,
+  id: string,
+  principal: Principal,
+  expected: string | null,
+  /** Set when a different Worker since the question must not hold the delete back. */
+  asked_about?: { conversation_id: string | null },
+) {
   requireAbove(sql, principal, { kind: 'ticket', id });
   const ticket = read_deletion_subject(sql, id);
   require_sources_handed_off(sql, id);
@@ -26,7 +33,7 @@ function inspect(sql: ReadSql, id: string, principal: Principal, expected: strin
         ticket.title,
         ticket.manager_id,
         ticket.machine_id,
-        ticket.conversation_id,
+        (asked_about ?? ticket).conversation_id,
         blocks,
       ]),
     )
@@ -94,6 +101,8 @@ export function delete_ticket(
     const running = () =>
       new PlannerError('already_running', 'Ticket activity is still running', { ticket_id: id });
     if (!force && (await turn_running(target, conversation_id))) throw running();
+    // The stop ends this work too, so the check in the write comes too late to spare it.
+    if (!force && database.read((sql) => busy_workspace_tickets(sql).has(id))) throw running();
     if (!conversations) throw new PlannerError('retry_later', 'Worker status is unavailable.');
     return with_agents_stopped(
       conversations,
@@ -104,7 +113,9 @@ export function delete_ticket(
       },
       () =>
         database.write((tx) => {
-          const current = inspect(tx, id, principal, confirmation).ticket;
+          // A restart that ends during a forced stop changes the conversation. The delete goes on.
+          const asked_about = force ? { conversation_id } : undefined;
+          const current = inspect(tx, id, principal, confirmation, asked_about).ticket;
           if (!force && busy_workspace_tickets(tx).has(id)) throw running();
           return {
             value: apply(tx, 'delete', id, { principal, now: now(), even_while_running: force }),

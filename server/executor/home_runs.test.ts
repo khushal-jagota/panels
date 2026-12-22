@@ -28,6 +28,7 @@ import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { COMMAND_POLL_HOLD_SECONDS } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
+import { MailboxStallSource } from './data/mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
@@ -1251,34 +1252,52 @@ test('restart-worker completes for a running Mac Ticket through the real admitte
       expect(stops()).toEqual(before);
     };
     await lease_adds_no_stop();
-    await mailbox.record_results(identity, {
-      outcomes: [
-        {
-          command_id: held_stops[1]!.command_id,
-          child_outcome: {
-            command_id: held_stops[1]!.command_id,
-            child,
-            disposition: 'uncertain',
-            result: { reason: 'The process did not end.' },
-          } as WireValue<'CommandOutcome'>,
-          model_list: null,
-        },
-      ],
-    });
+    const fails = (command_id: string) =>
+      mailbox.record_results(identity, {
+        outcomes: [
+          {
+            command_id,
+            child_outcome: {
+              command_id,
+              child,
+              disposition: 'uncertain',
+              result: { reason: 'The process did not end.' },
+            } as WireValue<'CommandOutcome'>,
+            model_list: null,
+          },
+        ],
+      });
+    const a_minute_later = () =>
+      f.database.write((tx) =>
+        tx.run(
+          'UPDATE executor_commands SET finished_at_ms=finished_at_ms-60000 WHERE child_id=?',
+          [child.child_id],
+        ),
+      );
+    const unproven = () =>
+      f.database
+        .read((sql) => new MailboxStallSource().tracked_waits(sql, Date.now()))
+        .filter((wait) => wait.kind === 'machine_stop_unproven')
+        .map((wait) => wait.wait_key);
+    const first_stop = held_stops[1]!.command_id;
+    await fails(first_stop);
     await lease_adds_no_stop();
-    f.database.write((tx) =>
-      tx.run(
-        'UPDATE executor_commands SET finished_at_ms=finished_at_ms-60000 WHERE command_id=?',
-        [held_stops[1]!.command_id],
-      ),
-    );
+    a_minute_later();
     await lease();
     await vi.waitFor(() => expect(held_stops).toHaveLength(3));
     expect(held_stops[2]!.child).toEqual(child);
 
+    // The User gets one alarm for this agent, not one for each repeat.
+    await fails(held_stops[2]!.command_id);
+    expect(unproven()).toEqual([first_stop]);
+    a_minute_later();
+    await lease();
+    await vi.waitFor(() => expect(held_stops).toHaveLength(4));
+
     // The proof of its stop still counts, also now. Then nothing is left to stop.
     expect(gone).not.toHaveBeenCalled();
-    await prove_stop(held_stops[2]!);
+    await prove_stop(held_stops[3]!);
+    expect(unproven()).toEqual([]);
     await vi.waitFor(() => expect(assignment()!.closed_at_ms).not.toBeNull());
     expect(gone).toHaveBeenCalled();
     await lease_adds_no_stop();

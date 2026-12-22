@@ -140,6 +140,7 @@ export function delete_manager(
     });
     const agreed = agents.flatMap((agent) => (agent.kind === 'ticket' ? [agent.id] : []));
     let quarantined: QuarantinedFiles | null = null;
+    let saved = false;
 
     /** All of the agreed Tickets go with the Manager, or nothing goes. */
     function remove(tx: TransactionSql) {
@@ -168,18 +169,20 @@ export function delete_manager(
       quarantined = quarantine_manager_files(db_path, id);
       return { value: { ...deleted, moved_ticket_ids, deleted_ticket_ids }, conversation_ids };
     }
-    let outcome;
     try {
-      outcome = await with_agents_stopped(
+      return await with_agents_stopped(
         system,
         { agents, origin: { reason: 'manager_deleted', principal }, for_good: true },
-        () => database.write(remove),
+        () => {
+          const outcome = database.write(remove);
+          saved = true;
+          return outcome;
+        },
       );
-    } catch (error) {
-      restore_quarantined_files(quarantined);
-      throw error;
+    } finally {
+      // The save decides, also when a later step fails.
+      if (saved) purge_quarantined_files(quarantined);
+      else restore_quarantined_files(quarantined);
     }
-    purge_quarantined_files(quarantined);
-    return outcome;
   });
 }

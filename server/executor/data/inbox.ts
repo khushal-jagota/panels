@@ -21,6 +21,8 @@ import {
   require_current_incarnation_in_transaction,
   require_incarnation_owner,
 } from '../home_presence_store.ts';
+import { now_ms } from '../clock.ts';
+import { is_revoked } from './agent_revocation.ts';
 import { acting_child_owner, current_agent_owner } from './child_custody.ts';
 import {
   read_agent_message,
@@ -296,6 +298,22 @@ export class InboxStore {
     }
     if (read_agent_message(sql, envelope.submission_id) !== null) {
       const child = decode_value(reference, 'ChildReference');
+      // Its first receipt was lost, and a delete took its rights since. An error is sent again and
+      // again, and the proof of its stop waits behind it. A refusal lets the queue go on.
+      if (is_revoked(sql, child))
+        return {
+          sender_id: envelope.sender_id,
+          submission_id: envelope.submission_id,
+          disposition: 'refused',
+          result: {
+            error: {
+              code: 'agent_forbidden',
+              message: 'child has no VPS assignment',
+              detail: {},
+            },
+          },
+          accepted_at_vps_ms: now_ms(),
+        };
       const source = current_agent_owner(sql, child) as Principal;
       return replay_agent_message(sql, envelope, this.machine_id, source)!.receipt;
     }

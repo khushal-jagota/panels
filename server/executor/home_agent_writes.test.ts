@@ -624,6 +624,18 @@ test('recipient custody releases the sender before a native receipt and survives
       ).toBe('delivered'),
     );
     expect((await child.inspect()).delivered_text).toEqual(['Role\n\ncorrection']);
+
+    // The machine did not get that receipt, and a delete took the rights of the agent. The same
+    // message again is refused, so the items behind it go on.
+    w.database.write((tx) =>
+      tx.run('UPDATE executor_child_assignments SET revoked_at_ms=1 WHERE child_id=?', [
+        w.child.child_id,
+      ]),
+    );
+    expect(await accept(first)).toMatchObject({
+      stop: null,
+      receipts: [{ submission_id: first.submission_id, disposition: 'refused' }],
+    });
   } finally {
     timeout.mockRestore();
     sender.mockRestore();

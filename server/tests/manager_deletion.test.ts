@@ -480,3 +480,89 @@ test('a Manager delete that stops in the middle removes nothing, and the work go
   start();
   expect(readdirSync(quarantine)).toEqual(['saved']);
 }, 20_000);
+
+// Distinct risk: a delete without force ends the work that must hold it back, or a forced one is
+// refused. The other delete tests force each stop, and in them no Worker gets another conversation.
+test('a Ticket with running work stays without force, and a forced delete goes through', async () => {
+  const { f, db, garden, orchard, folder, quarantine, say, remove } = home();
+  const start = async (title: string) => {
+    const { id } = create(db, { title });
+    return { id, conversation_id: (await say(worker(id))).conversation_id! };
+  };
+  const agent = (conversation_id: string) => f.core.conversations.get(conversation_id)!;
+  const end_turn = async (conversation_id: string) => {
+    const state = agent(conversation_id);
+    const ended = new TurnEnded({ ending: 'completed' });
+    await f.core.take_local_backend_event(state, state.running_turn!.token, ended);
+  };
+  const remove_ticket = (id: string, force: boolean) =>
+    delete_ticket({ database: db, conversations: f.core, principal: OWNER, id }, force, null, time);
+
+  // No turn runs, but a background task or a step does. The refusal leaves both as they are.
+  const [builds, steps, other] = [
+    await start('Builds'),
+    await start('Steps'),
+    await start('Other'),
+  ];
+  const state = agent(builds.conversation_id);
+  scripted_instance_controls(
+    f.core.options.backend_registry,
+    state.record.backend_key,
+  ).capabilities.turns.wakesOnBackgroundCompletion = false;
+  const task = new BackgroundTaskStarted({ task_id: 'build', task_description: 'Build' });
+  await f.core.take_local_backend_event(state, state.running_turn!.token, task);
+  await end_turn(builds.conversation_id);
+  await end_turn(steps.conversation_id);
+  db.write((tx) =>
+    tx.run("UPDATE ticket_step_attempts SET state='active' WHERE ticket_id=?", [steps.id]),
+  );
+  const stops = vi.spyOn(f.core, 'force_stop');
+  for (const { id, conversation_id } of [builds, steps]) {
+    await expect(remove_ticket(id, false)).rejects.toMatchObject({ code: 'already_running' });
+    expect(agent(conversation_id).child).not.toBeNull();
+  }
+  expect(stops).not.toHaveBeenCalled();
+  expect(db.read((sql) => sql.all('SELECT task_id FROM conversation_background_tasks'))).toEqual([
+    { task_id: 'build' },
+  ]);
+
+  // A restart ends during the stop, so the Ticket has no conversation at the save.
+  const stop = f.core.force_stop.bind(f.core);
+  let restart_ends = () => {};
+  vi.spyOn(f.core, 'kill_for_restart').mockImplementationOnce(async (_id, _ticket, finish) => {
+    await new Promise<void>((resolve) => (restart_ends = resolve));
+    await finish(null);
+  });
+  const restart = restart_worker(f.core, db, OWNER, builds.id, { now: time });
+  await vi.waitFor(() => expect(f.core.kill_for_restart).toHaveBeenCalled());
+  stops.mockImplementationOnce(async (id, origin) => {
+    restart_ends();
+    await restart;
+    expect(read(db, builds.id).conversation_id).toBeNull();
+    return stop(id, origin);
+  });
+  await remove_ticket(builds.id, true);
+
+  // Another conversation is linked at the save. Its agent stops too.
+  stops.mockImplementationOnce(async (id, origin) => {
+    db.write((tx) => {
+      tx.run('UPDATE tickets SET conversation_id=NULL WHERE id=?', [other.id]);
+      tx.run('UPDATE tickets SET conversation_id=? WHERE id=?', [other.conversation_id, steps.id]);
+    });
+    return stop(id, origin);
+  });
+  expect(await f.core.is_running(other.conversation_id)).toBe(true);
+  await remove_ticket(steps.id, true);
+  await vi.waitFor(() => expect(agent(other.conversation_id).child).toBeNull());
+  expect(ids(db, 'tickets')).toEqual([other.id]);
+
+  // A step after the save fails. The Manager is gone, so its folder does not come back.
+  await say({ kind: 'manager', id: garden });
+  vi.spyOn(f.core, 'close_after_stop').mockImplementationOnce(() => {
+    throw new Error('synthetic close failure');
+  });
+  await expect(remove()).rejects.toThrow('synthetic close failure');
+  expect(ids(db, 'managers')).toEqual([orchard]);
+  expect(existsSync(folder)).toBe(false);
+  expect(readdirSync(quarantine).filter((name) => name.startsWith(garden))).toEqual([]);
+}, 20_000);
