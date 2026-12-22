@@ -1,4 +1,3 @@
-/** POST routes that read JSON bodies without command or write admission. */
 const BODY_READ_PATHS = new Set([
   '/api/measures/read',
   '/api/datasets/read',

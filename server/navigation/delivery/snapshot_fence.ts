@@ -1,4 +1,3 @@
-/** Keep a snapshot's permit live through framework hooks and transport admission. */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { CurrentAuthority } from '../../../web/src/lib/navigation/contracts.ts';
 import type { NavigationAuthority } from '../contracts.ts';
@@ -7,7 +6,6 @@ interface Fence {
   authority: NavigationAuthority;
   token: CurrentAuthority;
   invalid: boolean;
-  /** Why the fence became invalid, for the 503 log line. */
   cause?: unknown;
 }
 export class SnapshotFences {

@@ -1,4 +1,3 @@
-/** Snapshot optional notification copy while the source write owns the transaction. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import { workflow_from_row } from '../worker_types/store.ts';
 import { ConversationEventKind, MessageToOwnerEventPayload } from '../conversation/events.ts';
