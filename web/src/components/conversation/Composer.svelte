@@ -295,7 +295,10 @@
    *  counts on the two keeping time: `data-moving` lays everything out from the edge it belongs
    *  to, and only the way left between two layouts is a transform. Growing words hang from the
    *  top edge, over a controls' row that stands on the bottom one. When something arrives above
-   *  the words (a file, an ask) or an ask leaves, everything stands on the bottom edge. */
+   *  the words (a file, an ask) or an ask leaves, everything stands on the bottom edge.
+   *  A box held at an earlier height can have room to spare under its controls. Its edges stay
+   *  where they are, so everything in it moves in the layout it rests in: one line on the
+   *  middle of the box, two rows from its top edge. */
   let movingShape = "";
   let morphFrom: DOMRect | null = null;
   let moversFrom = new Map<Element, DOMRect>();
@@ -334,8 +337,10 @@
       // The box and everything in it move on the move timing, from where each one is now,
       // so a change halfway turns around.
       frame.style.overflow = "clip";
-      frame.dataset.moving = standing ? "bottom" : "top";
+      delete frame.dataset.moving;
       for (const element of [frame, ...movers(frame)]) hold(element);
+      const heldTall = held !== null && frame.getBoundingClientRect().height <= held.box + 0.5;
+      if (!heldTall) frame.dataset.moving = standing ? "bottom" : "top";
       // Read where everything lands before the box goes back to its old height.
       const to = frame.getBoundingClientRect();
       const landing = movers(frame).map((element) => ({ element, after: element.getBoundingClientRect() }));
@@ -345,9 +350,10 @@
         if (before === undefined) continue;
         // An empty field has no words to carry: its placeholder comes where it belongs.
         const carried = element !== input || displayedText !== "";
-        const edge = element === input && !compact && !standing ? "top" : "bottom";
+        const line = (rect: DOMRect) => heldTall && compact ? (rect.top + rect.bottom) / 2
+          : heldTall || (element === input && !compact && !standing) ? rect.top : rect.bottom;
         const x = carried ? before.left - after.left : 0;
-        const y = carried ? before.top - from[edge] - (after.top - to[edge]) : 0;
+        const y = carried ? before.top - line(from) - (after.top - line(to)) : 0;
         if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5 || isMoving(element)) plays.push(move(element, { x: 0, y: 0 }, "move", { from: { x, y } }).finished);
       }
       const shape = askKey + String(compact) + String(asking);
@@ -841,8 +847,8 @@
   .chat-box[data-moving="top"].has-ask:not(.is-compact) > :is(.chat-ta, .chat-voice-line) { margin-block-end: calc(var(--cv-s2) + 32px); }
   .chat-box[data-moving="top"].has-ask:not(.is-compact) > .chat-foot { inset: auto var(--cv-s2) var(--cv-s2); }
   .chat-box[data-moving="top"]:not(.is-compact) > .chat-foot > :global(:is(.chat-add, .chat-submit, .chat-voice-x, .chat-voice-go, [data-conversation-model-picker])) { background: var(--cv-surface); box-shadow: 0 0 0 var(--cv-s1) var(--cv-surface); }
-  .chat-box[data-moving].is-compact:not(.has-ask, [data-composer-held]) { align-items: flex-end; }
-  .chat-box[data-moving].is-compact:not(.has-ask, [data-composer-held]) > .chat-ta { margin-block: var(--cv-s1); }
+  .chat-box[data-moving].is-compact:not(.has-ask) { align-items: flex-end; }
+  .chat-box[data-moving].is-compact:not(.has-ask) > .chat-ta { margin-block: var(--cv-s1); }
   .chat-box[data-moving="top"].is-compact.has-ask { align-content: space-between; }
   /* The catalog opens over the box, and the box clips while it moves. */
   .chat-box[data-moving] :global(.chat-menu) { visibility: hidden; }
