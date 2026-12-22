@@ -31,11 +31,18 @@ recessed composer).
 - `--surface-recessed` is for wells, editors, code, and persistent selections.
 - `--surface-ink` is the cool near-black conversation band and human-input panel;
   it also supplies dark foreground ink on bright fills.
-- `--interaction-hover` is a translucent image over the element's own surface.
-  It highlights the local foreground without assuming what lies beneath it.
-- A row that opens and closes content below it carries `disclosure-row`. One rule in
-  `assets/app.css` lights it only under the pointer. Keyboard focus keeps its outline.
-  At rest it looks the same open or closed: nothing lights a row because it is open.
+- **The key** is the one desktop hover. A thing that gets a fill under the pointer rises 1px like a
+  key, on its own box and with its own corner, with a soft shadow. A press pushes it in. A selected
+  thing, or one with its menu open, is held down: flat, quieter, and still. The gray is one small
+  step on the surface below, so it looks the same on a page, in a card and in the sidebar. The last
+  section of `assets/app.css` lists what rises, and the `--key-*` tokens hold the values. A component
+  does not paint its own desktop hover. Toggles, switches, tables, links in text and images keep
+  their own. If only the words of a thing change, it does not rise.
+- `--interaction-hover` is a translucent image over the element's own surface. The phone layout
+  and the keyboard's mark in a list use it.
+- A row that opens and closes content below it carries `disclosure-row`, and it is a key, open or
+  closed. Keyboard focus keeps its outline. At rest it looks the same open or closed: nothing
+  lights a row because it is open.
   The stage that holds a proposal splits its header into two keys, the stage and
   "Approver User", 8px apart like the Manager cards. The stage key is a disclosure row. The
   approver key lights cobalt, from the bright set, and stays cobalt while its list is open.
@@ -168,8 +175,8 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch rests gray, takes color on hover and pulses on each change. The conversation switch does the same. Links in text are rose at rest and show a cobalt block with
   white words on hover.
-- **Controls under the pointer.** A few controls keep their look at rest and take a deep fill with
-  white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
+- **Controls under the pointer.** A few controls keep their look at rest. On hover they rise like
+  the other keys and take a deep fill with white ink: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
   button violet, and Approve and Send it back cobalt. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops every animation.
 

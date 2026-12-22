@@ -218,11 +218,11 @@
   .stage-place:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .stage-place:is([aria-expanded="true"]) { background:var(--wash-selected); color:var(--tone-strong); }
   /* A deep tile on hover, one colour per place, the glyph in its partner colour (DESIGN.md,
-     "Character in the frame"). After the rules above, so it shows on the page you are on too. */
-  .stage-review:hover { color:var(--place-tile-review-ink); }
-  .stage-review:hover::before { background-color:var(--place-tile-review); }
-  .stage-review:hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
-  .stage-review:hover .stage-review-icon { color:var(--place-tile-review-glyph); }
+     "Character in the frame"). On the Review page the card is held down instead, so it stays as it is. */
+  .stage-review:not([aria-current]):hover { color:var(--place-tile-review-ink); }
+  .stage-review:not([aria-current]):hover::before { background-color:var(--place-tile-review); }
+  .stage-review:not([aria-current]):hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
+  .stage-review:not([aria-current]):hover .stage-review-icon { color:var(--place-tile-review-glyph); }
   .stage-place[data-stage-place="settled"]:hover { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
   .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
   .stage-place[data-stage-place="settings"]:hover { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
