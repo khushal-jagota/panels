@@ -39,7 +39,7 @@ final class ConversationOperationTests: XCTestCase {
         let attachment = composer.descendants(matching: .any).matching(identifier: "conversation-attachment").firstMatch
         XCTAssertTrue(attachment.waitForExistence(timeout: 5))
         capture(app, "chat-draft-keyboard-open")
-        let thread = app.scrollViews["conversation-thread"]
+        let thread = app.collectionViews["conversation-thread"]
         XCTAssertTrue(thread.waitForExistence(timeout: 5))
         // The gutter is inert. Message prose stays selectable and is not a dismissal target.
         thread.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()

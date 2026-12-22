@@ -12,7 +12,7 @@
   --focus-padding: 10px 14px;
   --focus-item-gap: var(--cv-gap-block);
 
-  .chat-thread-content { margin-block-start: auto; overflow: clip; overflow-clip-margin: 4px; }
+  .chat-thread-content { margin-block-start: auto; overflow: clip; overflow-clip-margin: 12px; }
   [data-rhythm="same"] { margin-block-start: 3px; }
   [data-rhythm="item"] { margin-block-start: var(--focus-item-gap); }
   .chat-u, .chat-a { max-width: var(--focus-width-limit); min-width: 0; }
@@ -36,6 +36,7 @@
     inset: 0;
     z-index: -1;
     background: var(--cv-bubble);
+    box-shadow: var(--page-card-lift);
     border-radius: inherit;
     transform-origin: bottom left;
   }

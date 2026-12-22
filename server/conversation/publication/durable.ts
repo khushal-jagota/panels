@@ -1,6 +1,7 @@
 /** Canonical durable attention, read in the caller's source transaction. */
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { SignalDurableFacts } from '../contracts.ts';
+import { model_notice_is_held } from '../record/data/model_notice.ts';
 
 interface DurableRow {
   conversation_id: string;
@@ -9,6 +10,7 @@ interface DurableRow {
   latest_turn_ending: string | null;
   has_live_background_task: number;
   turn_starting: number;
+  continues_on_newer_model: number;
 }
 
 /**
@@ -16,7 +18,7 @@ interface DurableRow {
  * only when the conversation has an owner message to compare it with.
  */
 const durable_facts_sql = (conversations: string) =>
-  'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,f.turn_starting,' +
+  'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,f.turn_starting,f.continues_on_newer_model,' +
   'CASE WHEN f.latest_owner_message IS NULL THEN NULL ELSE (SELECT o.owner_read_through_sequence ' +
   'FROM conversations o WHERE o.conversation_id=f.conversation_id) END AS owner_read_through_sequence ' +
   'FROM (SELECT c.conversation_id,' +
@@ -34,7 +36,8 @@ const durable_facts_sql = (conversations: string) =>
   'EXISTS(SELECT 1 FROM conversation_background_tasks b ' +
   'WHERE b.conversation_id=c.conversation_id) AS has_live_background_task,' +
   'EXISTS(SELECT 1 FROM conversation_lifecycle_facts l WHERE l.conversation_id=c.conversation_id ' +
-  "AND l.kind='turn' AND l.status='intent') AS turn_starting " +
+  "AND l.kind='turn' AND l.status='intent') AS turn_starting," +
+  `${model_notice_is_held('c.conversation_id')} AS continues_on_newer_model ` +
   `FROM conversations c${conversations}) f ORDER BY f.conversation_id`;
 
 function durable_facts(
@@ -46,7 +49,7 @@ function durable_facts(
       message_for_owner:
         row.latest_owner_message !== null &&
         row.latest_owner_message > row.owner_read_through_sequence!,
-      last_turn_failed: row.latest_turn_ending === 'failed',
+      last_turn_failed: row.latest_turn_ending === 'failed' && !row.continues_on_newer_model,
       has_live_background_task: !!row.has_live_background_task,
       turn_starting: !!row.turn_starting,
     },

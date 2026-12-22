@@ -190,3 +190,25 @@ extension APIClient: CredentialRequestServing {
         catch { throw CredentialRequestFailure(message: "The result could not be read. Check the conversation before another attempt.", stale: false) }
     }
 }
+
+struct ConversationCommand: Decodable, Sendable {
+    let kind: String
+    let displayText: String
+    let insertionText: String
+    let description: String
+}
+
+extension APIClient {
+    func commands(_ id: String) async throws -> [ConversationCommand] {
+        struct Catalog: Decodable { let composerCatalog: [ConversationCommand] }
+        let result: Catalog = try await get("/api/conversation/conversations/\(id)/composer-catalog")
+        return result.composerCatalog.filter { $0.kind == "command" }
+            .sorted { $0.displayText.localizedStandardCompare($1.displayText) == .orderedAscending }
+    }
+
+    func resetConversation(_ owner: ConversationOwner) async throws -> String? {
+        struct Result: Decodable { let conversationId: String? }
+        let data = try await reviewWrite(owner.path + "/reset", body: [String: String]())
+        return try Self.decoder().decode(Result.self, from: data).conversationId
+    }
+}

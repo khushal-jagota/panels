@@ -55,7 +55,7 @@
   .settings-row { position:relative; display:flex; align-items:center; gap:var(--space-4); min-height:52px; padding:var(--space-3) 0; color:inherit; text-decoration:none; }
   .settings-row--link { cursor:pointer; }
   .settings-row--link::before { content:""; position:absolute; inset:2px calc(-1 * var(--page-row-outset)); border-radius:var(--radius-md); background:transparent; transition:background var(--motion-fast) var(--motion-ease); pointer-events:none; }
-  .settings-row--link:hover::before { background:var(--wash-context); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .settings-row--link:hover::before { background:var(--wash-context); } }
   .settings-row--link:focus-visible { outline:0; }
   .settings-row--link:focus-visible::before { outline:var(--focus-width) solid var(--focus-ring); }
   .settings-row-label { flex:1; min-width:0; }

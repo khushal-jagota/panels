@@ -237,7 +237,7 @@ final class OfflineOperationTests: XCTestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
     @MainActor private func transcriptMessage(_ app: XCUIApplication, _ text: String) -> XCUIElement {
-        app.scrollViews["conversation-thread"].readableTexts.matching(
+        app.collectionViews["conversation-thread"].readableTexts.matching(
             NSPredicate(format: "label == %@ OR value == %@", text, text)
         ).firstMatch
     }

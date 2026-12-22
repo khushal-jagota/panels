@@ -211,6 +211,22 @@ import XCTest
         XCTAssertFalse(DeviceRemoval.isRemoved(from: home.baseURL))
 
         DeviceRefusalStub.redirected.withLock { $0 = false }
+        // The home removed this iPhone and then accepted it again under a new ID. Requests from
+        // before that still carry the old ID, and their late answers never erase.
+        let before = try home.request(home.url("/api/managers"))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([1]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try NativeClientIdentity.adopt(UUID().uuidString)
+        _ = try await home.data(for: before)
+        _ = try await home.upload(for: before, fromFile: file)
+        // An erase left no ID. The comparison makes none.
+        try NativeClientIdentity.forget()
+        _ = try await home.data(for: before)
+        XCTAssertNil(NativeClientIdentity.current())
+        XCTAssertTrue(heard.withLock { $0 }.isEmpty, "A refusal of an ID that this iPhone no longer has is not a removal")
+        XCTAssertFalse(DeviceRemoval.isRemoved(from: home.baseURL))
+
         let removed = try await home.data(for: home.request(home.url("/api/managers")))
         XCTAssertThrowsError(try APIClient.validate(removed.1, data: removed.0)) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
         XCTAssertEqual(heard.withLock { $0 }, [home.baseURL])
@@ -218,6 +234,11 @@ import XCTest
         // It tells the app again, in case no screen heard the first refusal.
         XCTAssertThrowsError(try home.request(home.url("/api/devices"))) { XCTAssertEqual(($0 as? APIError)?.status, 410) }
         XCTAssertEqual(heard.withLock { $0 }.count, 2)
+        // The erase forgets the ID, and still nothing leaves, also when a caller made a new ID meanwhile.
+        try NativeClientIdentity.forget()
+        XCTAssertThrowsError(try home.request(home.url("/api/devices")))
+        _ = try NativeClientIdentity.deviceID()
+        XCTAssertThrowsError(try home.request(home.url("/api/devices")))
 
         // The app erases only for its saved home, not for a home it left.
         XCTAssertTrue(DeviceRemoval.concernsSavedHome(home.baseURL, saved: home.baseURL))
@@ -344,7 +365,11 @@ import XCTest
         XCTAssertEqual(saved, home)
 
         XCTAssertFalse(entry.refused(by: URL(string: "https://other-home.example.ts.net")!), "Another home's refusal never erases")
-        DeviceRemoval.refused(by: home)
+        // The home accepts this iPhone under a new ID before the app hears the refusal of the old one.
+        DeviceRemoval.refused(by: home, deviceID: try NativeClientIdentity.deviceID())
+        try NativeClientIdentity.adopt(UUID().uuidString)
+        XCTAssertFalse(entry.refused(by: home))
+        DeviceRemoval.refused(by: home, deviceID: try NativeClientIdentity.deviceID())
         XCTAssertTrue(entry.refused(by: home))
         XCTAssertNil(entry.home)
         XCTAssertEqual(keepsWrites.first, false, "New saves stop before the open screens leave")
@@ -1006,6 +1031,93 @@ import XCTest
         XCTAssertEqual(reopened.rows.map(\.id), [], "The message does not come back as a local bubble")
     }
 
+    /// "iPhone sent message feels weird": the delivery receipt can come before the message's
+    /// row. The bubble stays until the row arrives, and the row replaces it in one update.
+    /// The row keeps the sent photo from this phone, so it does not turn into a spinner (R1 of
+    /// "Find iPhone regressions and faults").
+    func testSentMessageStaysUntilItsServerRowReplacesIt() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        await model.refresh(using: api, transcript: true)
+        let sent = PendingWork(id: "sent", created: Date(timeIntervalSinceNow: -59), kind: .message, owner: .ticket("ticket"),
+            message: ConversationSend(conversationId: "conversation", content: [.init(text: "sent"), tinyPhoto], senderMessageId: "sent", sentAtUnixMilliseconds: 1000))
+        try LocalStore.shared.outgoing.enqueue(sent, server: shared)
+        await Outbox.shared.drain(api: api)
+        model.syncOutbox()
+        XCTAssertEqual(model.rows.map(\.id), ["sent"])
+        OfflineProtocol.state.viewReceipts = ["sent": "prompt"]
+        OfflineProtocol.state.viewReceiptSequences = ["sent": 3]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), ["sent"], "The receipt came first: the bubble stays")
+        model.syncOutbox()
+        XCTAssertEqual(model.rows.map(\.id), ["sent"], "An outbox update keeps it too")
+        OfflineProtocol.state.viewItems = [["kind": "row", "key": "e3", "sender_message_id": "sent", "source_sequence": 3, "order": ["sequence": 3, "slot": 0],
+            "body": ["kind": "inline", "value": ["kind": "prompt", "content": [["piece": "text", "text": "sent"]]]]]]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertEqual(model.rows.map(\.id), ["sent"])
+        XCTAssertNotNil(model.rows.first?.item, "The server's row replaced the bubble")
+        XCTAssertEqual(model.rows.first?.attachments.map(\.fileName), ["photo.png"], "The row draws the photo from this phone")
+        XCTAssertTrue(model.outgoing.isEmpty)
+    }
+
+    /// Manager review of #2062, item 3. Risk: more rows than one page holds come after a sent
+    /// message before this phone reads them. Its row never arrives, and the bubble that waits
+    /// for it stays at the end for good.
+    func testSentMessageLeavesWhenTheNewestPageHasPassedItsRow() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OfflineProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://offline-test-\(UUID().uuidString.lowercased()).invalid")!, session: URLSession(configuration: configuration))
+        let shared = LocalStore.server(api.baseURL)
+        defer {
+            try? LocalStore.shared.remove(server: shared, kind: "outbox", ids: Outbox.shared.entries(shared).map(\.id))
+            try? LocalStore.shared.remove(server: shared, kind: "settled-messages", id: "conversation")
+        }
+        func reply(_ sequence: Int) -> [String: Any] {
+            ["kind": "row", "key": "e\(sequence)", "source_sequence": sequence, "order": ["sequence": sequence, "slot": 0],
+             "body": ["kind": "inline", "value": ["kind": "agent_message", "text": "Reply \(sequence)"]]]
+        }
+        let model = ConversationModel()
+        model.conversationID = "conversation"
+        model.restore(owner: .ticket("ticket"), api: api)
+        func send(_ id: String) async throws {
+            try LocalStore.shared.outgoing.enqueue(message(id), server: shared)
+            await Outbox.shared.drain(api: api)
+            model.syncOutbox()
+            XCTAssertTrue(model.outgoing.contains { $0.id == id })
+        }
+        func refresh() async throws {
+            await model.refresh(using: api, transcript: true)
+            try await Task.sleep(for: .milliseconds(200))      // the receipt read that follows
+        }
+        OfflineProtocol.state.viewItems = [reply(2), reply(9)]
+        try await send("sent")
+        OfflineProtocol.state.viewReceipts = ["sent": "prompt"]
+        OfflineProtocol.state.viewReceiptSequences = ["sent": 3]
+        try await refresh()
+        XCTAssertEqual(model.outgoing.map(\.id), ["sent"], "The page starts before its row: the bubble waits, though a later row is here")
+        OfflineProtocol.state.viewItems = [reply(9)]
+        await model.refresh(using: api, transcript: true)
+        XCTAssertTrue(model.outgoing.isEmpty, "The page starts after its row: the bubble leaves")
+        model.syncOutbox()
+        XCTAssertTrue(model.outgoing.isEmpty, "and an outbox update does not bring it back")
+
+        // The page can pass the row before the receipt arrives.
+        try await send("late")
+        OfflineProtocol.state.viewReceipts = ["late": "prompt"]
+        OfflineProtocol.state.viewReceiptSequences = ["late": 8]
+        try await refresh()
+        XCTAssertTrue(model.outgoing.isEmpty, "The bubble leaves with the receipt")
+    }
+
     /// Home answers at acceptance, so a refusal usually arrives later, in the transcript. The
     /// message fails again with that refusal; Try Again sends it once under a new ID that names
     /// the refused row, which then folds away.
@@ -1553,6 +1665,10 @@ private final class OfflineState: @unchecked Sendable {
         var messageFates: [String: String] = [:]
         /// The conversation view's rows.
         var viewItems: [[String: Any]] = []
+        /// Delivery receipts by sender message ID.
+        var viewReceipts: [String: String] = [:]
+        /// The source sequence of a receipt's row.
+        var viewReceiptSequences: [String: Int] = [:]
         var createdConversation: String?
         var requests: [String] = []
         var reads: [(String, Int)] = []
@@ -1588,6 +1704,8 @@ private final class OfflineState: @unchecked Sendable {
     var loseResponseIDs: Set<String> { get { value(\.loseResponseIDs) } set { store(\.loseResponseIDs, newValue) } }
     var messageFates: [String: String] { get { value(\.messageFates) } set { store(\.messageFates, newValue) } }
     var viewItems: [[String: Any]] { get { value(\.viewItems) } set { store(\.viewItems, newValue) } }
+    var viewReceipts: [String: String] { get { value(\.viewReceipts) } set { store(\.viewReceipts, newValue) } }
+    var viewReceiptSequences: [String: Int] { get { value(\.viewReceiptSequences) } set { store(\.viewReceiptSequences, newValue) } }
     var createdConversation: String? { get { value(\.createdConversation) } set { store(\.createdConversation, newValue) } }
     var answerFate: String { get { value(\.answerFate) } set { store(\.answerFate, newValue) } }
     var answerReceipts: [String: String] { get { value(\.answerReceipts) } set { store(\.answerReceipts, newValue) } }
@@ -1717,7 +1835,13 @@ private final class OfflineState: @unchecked Sendable {
                 let receipt: Any = values.answerReceipts[operationID].map { ["operation_id": operationID, "fate": $0] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["receipt": receipt])
             }
-            if path.hasSuffix("/view/receipts") { return Data(#"{"receipts":[]}"#.utf8) }
+            if path.hasSuffix("/view/receipts") {
+                return try JSONSerialization.data(withJSONObject: ["receipts": values.viewReceipts.map { id, fate in
+                    var receipt: [String: Any] = ["sender_message_id": id, "fate": fate]
+                    receipt["source_sequence"] = values.viewReceiptSequences[id]
+                    return receipt
+                }])
+            }
             if path.hasSuffix("/view") {
                 let input: Any = values.pendingUserInput.map { ["kind": "user_input", "request_id": $0, "row_key": "input", "source_sequence": 2] } ?? NSNull()
                 return try JSONSerialization.data(withJSONObject: ["page": ["items": values.viewItems, "older": NSNull()],

@@ -26,7 +26,6 @@ import {
 import { HttpError } from '../../core/http/errors.ts';
 import type { AttachmentUploadService } from '../../conversation/attachment_uploads/service.ts';
 import { check_expected_reviews } from '../logic/rules/review_plan.ts';
-import { approval_keeps_holder } from '../logic/rules/review.ts';
 import { has_revision_attachments, validate_revision_guidance } from '../logic/admission.ts';
 
 const business_refusals = new Set([
@@ -187,14 +186,6 @@ function transition(
   if (command.decision === 'approve') {
     const next_holder = holder(command.next_holder);
     check_expected_reviews(ticket.stage_reviewers, command.expected_stage_reviewers);
-    if (
-      command.next_ceiling != null &&
-      next_holder === null &&
-      !approval_keeps_holder(ticket.stage, ticket.workflow)
-    )
-      throw new PlannerError('scope_missing', 'approval requires next_holder', {
-        missing: ['next_holder'],
-      });
     result = data.accept_proposal(tx, ticket.id, command.field, {
       principal: actor,
       now,

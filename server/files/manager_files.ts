@@ -2,7 +2,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ownerRoot } from './managed_files.ts';
-import { foldDirectory } from './logic/listing.ts';
+import { fold_directory } from './walks.ts';
 import { symlink } from './logic/paths.ts';
 import { ARTIFACTS_DIRECTORY } from './logic/ticket_folder.ts';
 export async function list_files(
@@ -27,6 +27,6 @@ export async function list_files(
 export async function list_artifact_entries(db: string, manager: string) {
   const root = ownerRoot(db, 'manager', manager, false);
   return root
-    ? await foldDirectory(join(root, ARTIFACTS_DIRECTORY), ARTIFACTS_DIRECTORY + '/')
+    ? await fold_directory(join(root, ARTIFACTS_DIRECTORY), ARTIFACTS_DIRECTORY + '/')
     : [];
 }

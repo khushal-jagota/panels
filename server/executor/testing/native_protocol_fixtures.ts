@@ -453,6 +453,7 @@ export function native_wire_fixtures(): WireTypes {
       ending: 'failed',
       error_summary: 'fixture summary',
       standard_error_tail: 'fixture stderr',
+      model_not_found: true,
     },
     VendorSessionCursorRebound: { vendor_session_cursor: 'cursor' },
     ComposerCatalogReported: {

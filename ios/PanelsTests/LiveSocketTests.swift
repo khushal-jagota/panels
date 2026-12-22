@@ -91,6 +91,7 @@ final class LiveSocketTests: XCTestCase {
             ("update needed", { $0.close(code: 4001) }),
             ("restarting", { $0.close(code: 4002) }),
             ("device removed", { $0.close(code: 4004) }),
+            ("old ID removed", { try? NativeClientIdentity.adopt(UUID().uuidString); $0.close(code: 4004) }),
             ("network", { $0.fail(URLError(.networkConnectionLost)) }),
         ] as [(String, (FakeLiveConnection) -> Void)] {
             let server = URL(string: "https://drop-\(UUID().uuidString.lowercased()).invalid")!
@@ -113,6 +114,9 @@ final class LiveSocketTests: XCTestCase {
             case "gap": XCTAssertEqual(errors.first as? LiveSocketError, .sequenceGap)
             case "restarting": XCTAssertEqual(errors.first as? LiveSocketError, .closed(code: 4002))
             case "device removed": XCTAssertEqual((errors.first as? APIError)?.status, 410, "The app hears it and erases itself")
+            case "old ID removed":
+                XCTAssertEqual(errors.first as? LiveSocketError, .closed(code: 4004), "The home accepts the new ID, so this is a drop")
+                XCTAssertFalse(DeviceRemoval.isRemoved(from: server))
             default: XCTAssertEqual((errors.first as? URLError)?.code, .networkConnectionLost)
             }
             let again = await socket.changes()

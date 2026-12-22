@@ -84,6 +84,10 @@ extension APIClient {
         conversationID = id
         server = LocalStore.server(api.baseURL)
         error = nil
+        if let saved = api.savedReviewAsk(id), let match = saved.value.matching(request) {
+            accept(match, knownAt: saved.saved, api: api)
+            return
+        }
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }
@@ -207,18 +211,22 @@ extension APIClient {
         return question.multiSelect ? chosen + [own] : [own]
     }
 
+    var chatQuestionIndex = 0
+
     var complete: Bool {
         guard let questions = userInput?.questions, !questions.isEmpty else { return false }
-        return questions.allSatisfy { question in
-            let editor = editors[question.questionId]
-            let values = answers(for: question)
-            guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
-                  question.multiSelect || values.count <= 1 else { return false }
-            if !question.allowOther {
-                return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
-            }
-            return !values.isEmpty || editor?.attachments.isEmpty == false
+        return questions.allSatisfy { isAnswered($0) }
+    }
+
+    func isAnswered(_ question: ReviewAskState.Question) -> Bool {
+        let editor = editors[question.questionId]
+        let values = answers(for: question)
+        guard editor?.preparingPhoto != true, editor?.failedAttachment == nil,
+              question.multiSelect || values.count <= 1 else { return false }
+        if !question.allowOther {
+            return !values.isEmpty && values.allSatisfy { value in question.options.contains { $0.label == value } }
         }
+        return !values.isEmpty || editor?.attachments.isEmpty == false
     }
 
     func sendAnswer(api: APIClient, current: () -> Bool = { true }) async -> Bool {
