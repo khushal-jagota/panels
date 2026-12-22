@@ -355,8 +355,6 @@ async function presence_control(action: Action): Promise<unknown> {
       return p.accept_lease(action.args[0] as WireTypes['LeaseRequest']);
     case 'contact':
       return p.record_contact();
-    case 'refuse':
-      return p.refuse_old_websocket();
     case 'fence':
       return p.require_current(action.args[0] as Parameters<typeof p.require_current>[0]);
     case 'activity':

@@ -20,6 +20,8 @@ export type UpdatePresentationInput = {
   now: number;
 };
 
+const RELEASE_REFUSED = "The newest release cannot be trusted.";
+
 export type UpdateSuccess = UpdatePresentationInput["success"];
 export const updateWords = (status: UpdateStatus | undefined) => status?.card?.experience?.copy ?? update_copy;
 
@@ -115,10 +117,13 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
       const failure = updateWords(status).failed;
       const retry = machine ? machine.can_retry : status?.card?.action?.does === "retry";
       return { ...problem, picture: "cant-reach", title: machine?.title ?? failure.card, running: "Updating…",
+        // The server adds its reason to the detail of the failed update when it also refuses the newest release.
+        line: !machine && !retry && status?.detail !== status?.attempt?.detail ? RELEASE_REFUSED : undefined,
         action: retry ? failure.retry : undefined, statusAction: retry ? machine ? "retry_machines" : "retry" : undefined };
     }
     case "check_unavailable":
-      return { id, kind: "notice", size: "slim", title: "Can't check for updates" };
+      return { id, kind: "notice", size: "slim", title: "Can't check for updates",
+        line: status?.detail ? RELEASE_REFUSED : undefined };
   }
 }
 

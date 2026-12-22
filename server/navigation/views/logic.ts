@@ -77,9 +77,6 @@ export type TicketPresentation = SharedTicketPresentation & {
   awaiting_answer: boolean;
 };
 export { ticketIsTerminal };
-export function ticket_need(value: Fact, attention: Fact | null): TicketNeed {
-  return ticket_presentation(value, attention).needs;
-}
 export function ticket_presentation(
   value: Fact,
   attention: Fact | null,

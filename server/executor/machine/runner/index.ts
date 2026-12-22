@@ -122,14 +122,6 @@ export class MachineRunner implements MachineRunnerContract {
       supports_agent_turns: options.supports_agent_turns,
       supports_native_timers: options.supports_native_timers,
       confirm_agent_turn: options.confirm_agent_turn,
-      live:
-        options.live === null
-          ? null
-          : {
-              send: (event) => {
-                if (!lifetime.permanently_stopped) options.live!.send(event);
-              },
-            },
     });
     const retirement = new MachineRetirement({ native_children: native, state, sources });
     const commands = new MachineCommandService({

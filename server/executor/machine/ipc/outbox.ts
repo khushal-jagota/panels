@@ -19,7 +19,6 @@ export class GatewayOutbox {
     const encoded = Buffer.from(
       JSON.stringify({
         payload: as_object(write, 'CliWrite'),
-        files: [],
         ...(write.operation === 'cli.request' ? { relayed_at_ms: Date.now() } : {}),
       }),
     );
