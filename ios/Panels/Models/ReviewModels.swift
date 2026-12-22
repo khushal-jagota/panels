@@ -534,10 +534,15 @@ struct ReviewAskState: Decodable, Equatable, Sendable {
         let options: [Option]
         let multiSelect: Bool
         let allowOther: Bool
+        var textOnly: Bool? = nil
         /// The owner may answer in words.
         var takesWords: Bool { allowOther }
     }
-    struct UserInput: Codable, Equatable, Sendable { let requestId: String; let questions: [Question] }
+    struct UserInput: Codable, Equatable, Sendable {
+        let requestId: String
+        let questions: [Question]
+        var canDecline: Bool? = nil
+    }
     let isRunning: Bool
     let pendingPermissionAsk: Permission?
     let pendingUserInput: UserInput?

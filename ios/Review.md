@@ -269,6 +269,8 @@ shows what the agent wants to do and offers only its own choices. A question can
 take one choice or several. Each question that accepts other answers has a composer
 for words and files. In a single-choice question, typing replaces the selection.
 Send answer submits all questions together.
+If the server marks the question with `can_decline`, Decline refuses it and the agent goes on.
+It asks first when the answer has words, a choice or a file.
 
 The outbox saves the answer before the Review card leaves. The matching request
 stays hidden while the answer waits, even after a relaunch. A refusal brings the

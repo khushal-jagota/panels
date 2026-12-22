@@ -171,9 +171,10 @@ import os
     func enqueueAskAnswer(_ answer: AskAnswer, owner: ConversationOwner, api: APIClient, draftID: String? = nil,
                           reviewAskWaitingSince: Double? = nil) throws -> String {
         // The question and the chosen labels are what a late answer says.
-        guard !answer.questions.isEmpty, answer.questions.allSatisfy({ !$0.labels.isEmpty || $0.attachments?.isEmpty == false }) else {
-            throw OutgoingStore.StoreError.invalidTransition
-        }
+        let complete = answer.isDecline
+            ? answer.questions.allSatisfy { $0.answers.isEmpty && $0.labels.isEmpty && $0.attachments == nil }
+            : !answer.questions.isEmpty && answer.questions.allSatisfy { !$0.labels.isEmpty || $0.attachments?.isEmpty == false }
+        guard complete else { throw OutgoingStore.StoreError.invalidTransition }
         let server = LocalStore.server(api.baseURL)
         var answer = answer
         for index in answer.questions.indices {
@@ -725,7 +726,7 @@ import os
             }
             try await store.writeOutgoing(server: server) { try $0.beginAttempt(server: server, id: work.id) }
             let fate: String
-            var refusalReason = "The staff member did not take the answer. The question still waits."
+            var refusalReason = "The staff member did not take the \(answer.isDecline ? "decline" : "answer"). The question still waits."
             do { fate = try await api.answerAsk(submission, operationID: work.id) }
             catch let error as APIError where Self.isRefusal(error) {
                 fate = "refused"
@@ -751,7 +752,7 @@ import os
                 await settleFailure(.refused("Not sent · " + refusalReason), id: work.id, server: server)
                 return
             }
-            // Never turn a grant or an attached file into a separate prompt.
+            // Never turn a grant, a decline or an attached file into a separate prompt.
             guard case .userInput = answer.request, !answer.hasAttachments else {
                 await settleFailure(.refused("Not sent · This request is no longer open."), id: work.id, server: server)
                 return
@@ -774,7 +775,7 @@ import os
         guard status.authority == "current" else { return true }
         switch answer.request {
         case .permission: return status.pendingPermission != nil
-        case .userInput: return status.pendingUserInput != nil
+        case .userInput, .decline: return status.pendingUserInput != nil
         }
     }
 

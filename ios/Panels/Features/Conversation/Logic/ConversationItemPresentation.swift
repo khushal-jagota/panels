@@ -208,7 +208,7 @@ enum ConversationItemPresentation {
             let answered = permissionAnswerLabel(body.answeredOptionLabel)
             label = body.state == "dead" ? "Permission expired" : body.answeredByDangerousMode == true ? "\(answered) by Dangerous mode" : answered
         }
-        else { label = body.state == "dead" ? "Question expired" : body.state == "failed" ? "Question failed" : "Question answered" }
+        else { label = body.state == "dead" ? "Question expired" : body.state == "failed" ? "Question failed" : body.state == "declined" ? "Question declined" : "Question answered" }
         let ended: String? = if waiting { activityUnknown ? "Availability on \(machine ?? "the machine") unknown" : nil }
             else if body.answerFate == "saved" { "Not delivered yet" }
             else if body.answerFate == "unconfirmed" { "Not confirmed" }
@@ -239,8 +239,9 @@ enum ConversationItemPresentation {
             if body.state == "failed" { lines.append(body.failureDetail ?? "The answer could not be delivered.") }
         }
         if body.state == "dead", body.deadReason == "no_ending_recorded" { lines.append("Expired — its turn stopped without an ending.") }
-        if body.answerFate == "saved" { lines.append("Answer saved at home; delivery to \(machine) is pending.") }
-        if body.answerFate == "unconfirmed" { lines.append("Answer was saved; application on \(machine) is unconfirmed.") }
+        let given = body.state == "declined" ? "Decline" : "Answer"
+        if body.answerFate == "saved" { lines.append("\(given) saved at home; delivery to \(machine) is pending.") }
+        if body.answerFate == "unconfirmed" { lines.append("\(given) was saved; application on \(machine) is unconfirmed.") }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 

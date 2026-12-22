@@ -578,6 +578,58 @@ import XCTest
         XCTAssertEqual(ReviewMessageProtocol.state.bodies.count, 1)
     }
 
+    /// Risk: Decline shows where the staff member cannot take it, or one tap deletes an answer.
+    /// A file on a words-only question must not go out.
+    func testDeclineNeedsItsMarkAndKnowsWhatItDeletes() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        ReviewMessageProtocol.state.offline = true
+        defer { clean(api) }
+        let colour = ReviewAskState.Question(questionId: "colour", header: nil, question: "Colour?",
+            options: [.init(label: "Blue", description: nil)], multiSelect: true, allowOther: true, textOnly: true)
+        func load(canDecline: Bool?) async -> ReviewAskDecision {
+            var ask = ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")
+            ask.pendingAsk = .init(isRunning: true, pendingPermissionAsk: nil,
+                                   pendingUserInput: .init(requestId: "palette", questions: [colour], canDecline: canDecline))
+            let decision = ReviewAskDecision()
+            await decision.load(item: ask, api: api, viewFreshAt: .now)
+            return decision
+        }
+        let unmarked = await load(canDecline: nil)
+        XCTAssertFalse(unmarked.canDecline)
+        XCTAssertFalse(unmarked.decline(try XCTUnwrap(unmarked.userInput), api: api))
+
+        let decision = await load(canDecline: true)
+        let input = try XCTUnwrap(decision.userInput)
+        let editor = try XCTUnwrap(decision.editors["colour"])
+        XCTAssertTrue(decision.declineReady)
+        editor.draft = "  "
+        XCTAssertFalse(decision.declineLosesAnswer)
+        decision.toggle("Blue", in: colour)
+        XCTAssertTrue(decision.declineLosesAnswer)
+        decision.toggle("Blue", in: colour)
+        XCTAssertFalse(decision.declineLosesAnswer)
+        editor.attachments = [.init(piece: "file", data: "YWJj", mediaType: "text/plain", fileName: "sample.txt")]
+        XCTAssertTrue(decision.declineLosesAnswer)
+        editor.draft = "Ochre"
+        XCTAssertFalse(decision.complete, "The question takes words only")
+        editor.attachments = []
+        XCTAssertTrue(decision.complete)
+        XCTAssertTrue(decision.declineLosesAnswer)
+
+        XCTAssertFalse(decision.decline(.init(requestId: "earlier", questions: [colour], canDecline: true), api: api))
+        XCTAssertTrue(decision.decline(input, api: api))
+        XCTAssertEqual(decision.feedback, "Decline saved on this iPhone. Waiting for delivery.")
+        XCTAssertFalse(decision.decline(input, api: api))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ReviewMessageProtocol.state.bodies.isEmpty, ContinuousClock.now < deadline {
+            await Outbox.shared.drain(api: api)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(ReviewMessageProtocol.state.bodies.count, 1)
+        XCTAssertEqual(ReviewMessageProtocol.state.bodies.first.map { Set($0.keys) }, ["request_id", "operation_id"])
+    }
+
     /// Risk: offline, a card whose detail this run never read shows a spinner forever, so
     /// Mark read and an ask answer cannot be saved. The phone's saved copy of the last read
     /// stands in; the actions are saved and land when the server answers.

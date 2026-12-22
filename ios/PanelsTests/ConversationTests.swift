@@ -307,6 +307,16 @@ import UniformTypeIdentifiers
         XCTAssertEqual(try labels(json.replacingOccurrences(of: "true", with: "false")), neutral)
     }
 
+    func testADeclinedQuestionSaysDeclineNotAnswer() throws {
+        for (fate, words) in [("applied", nil), ("saved", "Decline saved at home; delivery to Mac 1 is pending."),
+                              ("unconfirmed", "Decline was saved; application on Mac 1 is unconfirmed.")] as [(String, String?)] {
+            let json = #"{"kind":"user_input","request_id":"q1","state":"declined","answers":null,"answer_fate":"\#(fate)"}"#
+            let body = try APIClient.decoder().decode(ConversationBody.self, from: Data(json.utf8))
+            XCTAssertEqual(ConversationItemPresentation.ask(body, current: false, activityUnknown: false, machine: "Mac 1").label, "Question declined")
+            XCTAssertEqual(ConversationItemPresentation.askRecord(body, machine: "Mac 1"), words)
+        }
+    }
+
     func testRemoteAnswerEvidenceDoesNotClaimApplicationWhilePending() throws {
         let expectedEvidence = [
             ("saved", "Delivery to the worker machine is pending."),

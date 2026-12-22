@@ -74,16 +74,19 @@ struct AskAnswer: Codable, Sendable, Equatable {
     enum Request: Codable, Sendable, Equatable {
         case permission(askID: String, optionID: String)
         case userInput(requestID: String)
+        /// Its questions only name the drafts to clear.
+        case decline(requestID: String)
 
         var id: String {
             switch self {
-            case .permission(let id, _), .userInput(let id): id
+            case .permission(let id, _), .userInput(let id), .decline(let id): id
             }
         }
     }
     let conversationID: String
     let request: Request
     var questions: [Question]
+    var isDecline: Bool { if case .decline = request { true } else { false } }
     var hasAttachments: Bool { questions.contains { $0.attachments?.isEmpty == false } }
 
     /// The ordinary message that carries an answer the ask no longer waits for.
