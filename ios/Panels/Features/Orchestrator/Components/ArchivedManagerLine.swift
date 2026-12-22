@@ -12,7 +12,7 @@ struct ArchivedManagerLine: View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
             HStack(spacing: PanelsTheme.Space.md) {
                 Text("Archived \(ManagerRetirementWords.archivedDay(archivedAt)). Restore it to send a message.")
-                    .panelsScaledFont(size: 15).foregroundStyle(PanelsTheme.muted)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.standardSize).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 RestoreManagerButton(restoring: restoring) { restore() }
             }
@@ -43,7 +43,7 @@ struct RestoreManagerButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text("Restore").panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.strong)
+            Text("Restore").panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .medium).foregroundStyle(PanelsTheme.strong)
                 .opacity(restoring ? 0 : 1)
                 .overlay { if restoring { RingSpinner(size: .small) } }
                 .padding(.horizontal, PanelsTheme.Space.md).frame(minHeight: 36)

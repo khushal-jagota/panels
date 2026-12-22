@@ -52,16 +52,16 @@ struct ReviewProposalCard: View {
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                 } else if let failureNote {
-                    Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
-                    Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
+                    Text(failureNote).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error)
+                    Button("Try again") { Task { await load() } }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
                 } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
                 if let error = decision.error, refusal?.shown(on: decision.ticket) == nil, decision.proposal == nil || decision.changed {
-                    Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
+                    Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error)
                     Button(decision.changed ? "Reload proposal" : "Try again") {
                         Task { await store.refresh(); await decision.load(item: item, api: store.client, discardDraft: decision.changed, stamp: { stamp }) }
-                    }.disabled(decision.busy).panelsScaledFont(size: 13)
+                    }.disabled(decision.busy).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
                 }
             }
             .opacity(busyAction != nil ? 0.4 : 1)

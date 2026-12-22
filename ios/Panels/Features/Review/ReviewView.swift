@@ -193,7 +193,7 @@ struct ReviewView: View {
         return ("Open conversation", .conversation(owner: owner, id: id), "review.openConversation")
     }
     @ViewBuilder private func barButton(_ title: String, action: @escaping () -> Void) -> some View {
-        let button = Button(action: action) { Text(title).panelsScaledFont(size: 13.5, weight: .medium).lineLimit(1) }
+        let button = Button(action: action) { Text(title).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .medium).lineLimit(1) }
             .foregroundStyle(PanelsTheme.Web.text)
         if #available(iOS 26.0, *) { button.buttonStyle(.glass).buttonBorderShape(.capsule) }
         else { button.buttonStyle(.bordered).buttonBorderShape(.capsule) }
@@ -389,7 +389,7 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
         return nil
     }
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 23
-    @ScaledMetric private var recapSize: CGFloat = 14
+    @ScaledMetric private var recapSize = PanelsTheme.TypeScale.standardSize
 
     var body: some View {
         GeometryReader { geometry in

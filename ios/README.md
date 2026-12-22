@@ -203,9 +203,12 @@ regular for navigation and VPS, medium for configuration and Usage.
 keeps its semibold heading; other utility pages use medium. This retains native
 navigation geometry and restores the destination's style on back navigation.
 The Sidebar, proposals, Ticket and all Markdown use web base sizes with Dynamic Type
-scaling. Other font roles remain native. Markdown text is 14 points, headings 15 points
-with bold h1/h4–h6 and semibold h2/h3, and code 12.5 points. Messages have their own
-sizes, described below.
+scaling. Other font roles remain native. `TypeScale` in `Theme.swift` holds one scale:
+17 points to read a chat and for headings, 15 for proposals, Ticket and Manager page text
+and the app's own words, 14 for what stands beside chat text and for code, and 13 for the
+smallest labels. Titles are larger. Labels on chart axes are smaller. Proposal
+and page headings are 17 points, with bold h1/h4–h6 and semibold h2/h3. The guidance
+editor in Settings uses 15.
 
 ## Proposal decisions
 
@@ -753,8 +756,8 @@ catalogs and viewers keep their existing presentation.
 One renderer, `PanelsMarkdown`, shows Markdown on the artifact page, in proposals,
 messages, Ticket fields, page prose and conversation rows. The caller picks the text
 size: the artifact page reads at the system body size. Manager and Chief page prose reads
-at 15 points in the recap's tone, with its headings one point larger, so it sits under
-the page's head as it does on the web. Proposals and Ticket fields keep the compact size.
+at 15 points in the recap's tone, with its headings at 17, so it sits under
+the page's head as it does on the web. Proposals and Ticket fields read at 15 points.
 Messages, in the conversation and on a Review message card, read at 17 points. Code and tables scroll
 sideways inside the page, and text hugs its width, so a short own message keeps a short
 bubble. The artifact page uses a lazy stack. Focus prepares blocks for long replies
@@ -901,7 +904,7 @@ items. A live request appears above the queue and composer. The words and icons 
 Spacing follows the web: 32 points between turns, 16 between blocks, none between work
 items. Short 28-point separators are two points thick between adjacent agent messages. What people and
 agents write is 17 points: messages, the composer, the queue and the words of a question or
-permission. Headings in a message are 20, code 14 and Focus tables 14.5. The app's own words
+permission. Headings in a message are 20, code 14 and Focus tables 15. The app's own words
 and controls, such as the dock line, Latest and the model name, are 15. Status lines and notes
 are 14, and tool lines, tool output and times are 13. All follow Dynamic Type. `TypeScale` and
 `Item` in `Theme.swift` name the steps. Focus measures a reply before it draws it, and both
@@ -1025,7 +1028,7 @@ No live write was sent. No tests were added for these presentation changes.
 
 ## Accessibility polish
 
-The Sidebar keeps its default font sizes but scales them with Dynamic Type. Worker,
+The Sidebar scales its text with Dynamic Type. Worker,
 settled and artifact rows wrap titles at accessibility sizes; worker group counts
 stack below their labels. Artifact file types move below the name. Deployment
 status can wrap, and Ticket has a full title in the scrollable content. Recaps

@@ -87,11 +87,10 @@ struct MoreSelectableText: View {
         let size: CGFloat
         let relativeTo: Font.TextStyle
         switch style {
-        case .footnote: size = 13; relativeTo = .footnote
-        case .caption2: size = 11; relativeTo = .caption2
+        case .footnote: size = PanelsTheme.TypeScale.smallestSize; relativeTo = .footnote
         case .title3: size = 20; relativeTo = .title3
         case .largeTitle: size = 34; relativeTo = .largeTitle
-        default: size = 17; relativeTo = .body
+        default: size = PanelsTheme.TypeScale.readingSize; relativeTo = .body
         }
         _pointSize = ScaledMetric(wrappedValue: size, relativeTo: relativeTo)
     }

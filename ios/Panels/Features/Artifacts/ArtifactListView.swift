@@ -53,7 +53,7 @@ struct ArtifactListView: View {
     @ViewBuilder private func fileSection(_ files: [ArtifactEntry], title: String) -> some View {
         if !files.isEmpty {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                Text(title).textSelection(.enabled).font(.caption2).foregroundStyle(PanelsTheme.faint)
+                Text(title).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                 ForEach(files.filter { search.isEmpty || $0.label.localizedCaseInsensitiveContains(search) }) { entry in
                 ArtifactFileRow(owner: owner, entry: entry, open: { openRoute(.artifact($0, dock: .conversation(owner.conversationOwner))) })
             } }
@@ -105,7 +105,7 @@ private struct ArtifactFolderSection: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-            Text(folder.label.prefix(1).uppercased() + folder.label.dropFirst()).textSelection(.enabled).font(.caption2).foregroundStyle(PanelsTheme.faint)
+            Text(folder.label.prefix(1).uppercased() + folder.label.dropFirst()).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
             ForEach(visible) { entry in
                 if let directory = entry.directory {
                     DisclosureGroup {

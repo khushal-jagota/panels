@@ -29,7 +29,7 @@ private struct PageBlock: View {
         case "grid": PageBlocks(blocks: block["blocks"].array, session: session)
         case "section":
             VStack(alignment: .leading, spacing: 20) {
-                text(block["title"].text).panelsScaledFont(size: 16, weight: .semibold).foregroundStyle(PanelsTheme.muted)
+                text(block["title"].text).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .semibold).foregroundStyle(PanelsTheme.muted)
                 if let summary = block["summary"].string { text(summary).font(.footnote).foregroundStyle(PanelsTheme.PageKit.faint) }
                 if block["views"].array.isEmpty { PageBlocks(blocks: block["blocks"].array, session: session) } else { views }
             }
@@ -37,15 +37,15 @@ private struct PageBlock: View {
         case "table": PageTable(block: block, reading: session.readings?.tables?[block.id])
         case "callout":
             VStack(alignment: .leading, spacing: 12) {
-                if let title = block["title"].string { text(title).panelsScaledFont(size: 15, weight: .medium) }
-                text(block["text"].text).panelsScaledFont(size: 15).foregroundStyle(PanelsTheme.muted)
+                if let title = block["title"].string { text(title).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .medium) }
+                text(block["text"].text).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize).foregroundStyle(PanelsTheme.muted)
             }.modifier(PagePanel()).overlay(alignment: .leading) { Capsule().fill(PanelsTheme.PageKit.tone(block["tone"].text)).frame(width: 2).padding(.vertical, 24) }
         case "metrics":
             VStack(spacing: 16) {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top) {
-                            text(item["label"].text).panelsScaledFont(size: 15)
+                            text(item["label"].text).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize)
                             if let change = item["change"].string { text(change).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)).padding(6).background(PanelsTheme.PageKit.raised, in: Capsule()) }
                         }
                         text(item["value"].text).panelsScaledFont(size: 24, relativeTo: .title, weight: .medium)
@@ -65,19 +65,19 @@ private struct PageBlock: View {
         case "status":
             HStack(spacing: 8) {
                 Circle().fill(PanelsTheme.PageKit.tone(block["tone"].text)).frame(width: 6, height: 6)
-                text(block["label"].text).panelsScaledFont(size: 15, weight: .medium)
+                text(block["label"].text).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .medium)
             }.foregroundStyle(PanelsTheme.PageKit.tone(block["tone"].text))
         case "rows":
             VStack(spacing: 0) {
                 ForEach(Array(block["items"].array.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .top, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
-                            text(item["title"].text).panelsScaledFont(size: 15, weight: .medium).foregroundStyle(PanelsTheme.muted)
-                            if let detail = item["detail"].string { text(detail).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.PageKit.faint) }
+                            text(item["title"].text).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .medium).foregroundStyle(PanelsTheme.muted)
+                            if let detail = item["detail"].string { text(detail).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.PageKit.faint) }
                         }
                         VStack(alignment: .trailing, spacing: 6) {
-                            if let status = item["status"].string { text(status).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)) }
-                            if let meta = item["meta"].string { text(meta).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.PageKit.faint) }
+                            if let status = item["status"].string { text(status).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.PageKit.tone(item["tone"].text)) }
+                            if let meta = item["meta"].string { text(meta).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.PageKit.faint) }
                         }.frame(maxWidth: 120)
                     }.padding(.vertical, 16)
                     if index < block["items"].array.count - 1 { Divider() }
@@ -98,7 +98,7 @@ private struct PageBlock: View {
                     ForEach(views, id: \.id) { view in
                         VStack(spacing: 4) {
                             Button(InlineMarkdown.label(view["label"].text)) { if current?.id != view.id { selectedView = view.id; Haptics.play(.selection) } }
-                                .panelsScaledFont(size: 13, weight: .medium).foregroundStyle(current?.id == view.id ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
+                                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium).foregroundStyle(current?.id == view.id ? PanelsTheme.strong : PanelsTheme.PageKit.faint)
                                 .accessibilityAddTraits(current?.id == view.id ? .isSelected : [])
                             Rectangle().fill(current?.id == view.id ? PanelsTheme.muted : .clear).frame(height: 1)
                         }
@@ -131,7 +131,7 @@ private struct PageTable: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let caption = block["caption"].string {
-                PageReadText(value: caption).panelsScaledFont(size: 17, weight: .medium)
+                PageReadText(value: caption).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .medium)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {

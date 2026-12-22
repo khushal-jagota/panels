@@ -66,7 +66,7 @@ struct SidebarCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 19
-    @ScaledMetric(relativeTo: .footnote) private var lineSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .footnote) private var lineSize = PanelsTheme.TypeScale.smallestSize
     @State private var entered = false
     private var large: Bool { card.size == .large }
     private var slim: Bool { card.size == .slim }
@@ -132,7 +132,7 @@ struct SidebarCardView: View {
     private var image: UIImage? { card.pictureFile.flatMap(UIImage.init(contentsOfFile:)) }
 
     private var title: some View {
-        let size = titleSize * (slim ? 15 : large ? 21 : 19) / 19
+        let size = titleSize * (slim ? PanelsTheme.TypeScale.standardSize : large ? 21 : 19) / 19
         // The name stays on one line until the text is too large for it.
         let name = typeSize.isAccessibilitySize ? card.title
             : card.title.replacingOccurrences(of: "Regular Staff", with: "Regular\u{00a0}Staff")
@@ -144,7 +144,7 @@ struct SidebarCardView: View {
 
     @ViewBuilder private var line: some View {
         if let line = card.line {
-            Text(line).font(.system(size: lineSize - (slim ? 1 : 0)))
+            Text(line).font(.system(size: lineSize))
                 .lineLimit(typeSize.isAccessibilitySize ? 5 : 3).minimumScaleFactor(0.8)
                 .foregroundStyle(slim ? PanelsTheme.Web.secondary : night ? Look.nightSoftInk : Look.daySoftInk)
         }
@@ -179,7 +179,7 @@ struct SidebarCardView: View {
                 }
             }
         }
-        .font(.system(size: lineSize - (slim ? 0.5 : 0), weight: slim ? .semibold : .medium))
+        .font(.system(size: lineSize, weight: slim ? .semibold : .medium))
         .foregroundStyle(slim ? PanelsTheme.Web.secondary : ink)
         .minimumScaleFactor(0.75)
     }

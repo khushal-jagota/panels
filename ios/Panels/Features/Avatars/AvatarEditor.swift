@@ -78,7 +78,7 @@ struct AvatarEditorSheet: View {
             }
             // The error stays in view above the buttons, however far the choices scroll.
             if let error = action.error {
-                Text(error).textSelection(.enabled).font(.system(size: PanelsTheme.Web.smallSize))
+                Text(error).textSelection(.enabled).font(.system(size: PanelsTheme.TypeScale.smallestSize))
                     .foregroundStyle(PanelsTheme.Web.errorText)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(PanelsTheme.Web.errorSurface, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
@@ -94,7 +94,7 @@ struct AvatarEditorSheet: View {
                 .buttonStyle(.borderedProminent).tint(PanelsTheme.Web.strong).foregroundStyle(PanelsTheme.Web.surface)
                 .accessibilityIdentifier("avatar-editor-done")
             }
-            .font(.system(size: PanelsTheme.Web.bodySize, weight: .semibold))
+            .font(.system(size: PanelsTheme.TypeScale.standardSize, weight: .semibold))
             .disabled(action.busy)
             .padding(.horizontal, 16).padding(.bottom, 12).padding(.top, 4)
         }
@@ -137,7 +137,7 @@ struct AvatarEditorSheet: View {
                 Spacer()
                 Text(AvatarCatalog.colourLabel(chosen)).foregroundStyle(PanelsTheme.Web.text)
             }
-            .font(.system(size: PanelsTheme.Web.smallSize, weight: .medium))
+            .font(.system(size: PanelsTheme.TypeScale.smallestSize, weight: .medium))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
                 ForEach(AvatarCatalog.managerColours, id: \.self) { colour in
                     let selected = colour == chosen
@@ -166,7 +166,7 @@ struct AvatarEditorSheet: View {
                 Spacer()
                 Text(AvatarCatalog.label(chosen)).foregroundStyle(PanelsTheme.Web.text)
             }
-            .font(.system(size: PanelsTheme.Web.smallSize, weight: .medium))
+            .font(.system(size: PanelsTheme.TypeScale.smallestSize, weight: .medium))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
                 ForEach(keys, id: \.self) { key in
                     let selected = key == chosen

@@ -30,18 +30,26 @@ struct ArtifactMarkdownView: View {
 /// The app's one Markdown display: artifacts, proposals, messages, Ticket fields, page prose and
 /// conversation rows. Code and tables scroll sideways without widening the page; text hugs its
 /// own width, so a short message keeps a short bubble.
-/// The size a caller reads Markdown at. Long documents read at the body size; Review cards,
-/// Ticket fields keep the compact size. Messages read at 17 points.
-/// Manager and Chief page text reads at 15 points in the recap's tone, so it sits under the
-/// page's head as it does on the web, and its headings take the same tone.
-/// A message has its own heading, code and table sizes. Every other size sets its headings one
-/// point over its paragraphs, its code 1.5 points under them and its tables at their size.
+/// The size a caller reads Markdown at. Long documents and messages read at 17 points. Proposals,
+/// Ticket fields and page text read at 15. Page text takes the recap's tone, headings too, so it
+/// sits under the page's head as it does on the web.
 enum PanelsMarkdownTextSize {
     case compact, reading, conversation, page
-    /// The paragraph size before Dynamic Type: `.reading` is the system body size.
-    var paragraph: CGFloat { switch self { case .compact: 14; case .reading: 17; case .conversation: PanelsTheme.TypeScale.readingSize; case .page: 15 } }
-    var heading: CGFloat { self == .conversation ? PanelsTheme.Item.headingSize : paragraph + 1 }
-    var code: CGFloat { self == .conversation ? PanelsTheme.Item.codeSize : paragraph - 1.5 }
+    /// The paragraph size before Dynamic Type.
+    var paragraph: CGFloat {
+        switch self {
+        case .reading, .conversation: PanelsTheme.TypeScale.readingSize
+        case .compact, .page: PanelsTheme.TypeScale.standardSize
+        }
+    }
+    var heading: CGFloat {
+        switch self {
+        case .conversation: PanelsTheme.Item.headingSize
+        case .reading: 18
+        case .compact, .page: PanelsTheme.TypeScale.readingSize
+        }
+    }
+    var code: CGFloat { PanelsTheme.Item.codeSize }
     var paragraphColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.text }
     var headingColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.strong }
 }
@@ -80,7 +88,6 @@ struct PanelsMarkdown: View {
     private var size: CGFloat { textSize.paragraph }
     private var codeSize: CGFloat { textSize.code * scale }
     @ScaledMetric(relativeTo: .body) private var bodyLineSpacing: CGFloat = 5
-    @ScaledMetric(relativeTo: .body) private var firstParagraphLineSpacing: CGFloat = 4
 
     var body: some View {
         let prepared = focus == .agent ? focusDocuments[source] : nil
@@ -202,8 +209,8 @@ struct PanelsMarkdown: View {
                                     focus: focus, measured: document.measuredTables[block.id])
             } else {
                 let lead = emphasizesFirstParagraph && block.id == 0 && block.kind == .paragraph
-                text(document.inline[block.id], pointSize: (lead ? size + 1 : size) * scale, weight: lead ? .medium : .regular,
-                     color: lead ? PanelsTheme.Web.strong : textSize.paragraphColor, lineSpacing: lead ? firstParagraphLineSpacing : bodyLineSpacing)
+                text(document.inline[block.id], pointSize: size * scale, weight: lead ? .medium : .regular,
+                     color: lead ? PanelsTheme.Web.strong : textSize.paragraphColor, lineSpacing: bodyLineSpacing)
             }
         }
     }
@@ -373,7 +380,7 @@ private struct ArtifactChartView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
-            Text(InlineMarkdown.label(chart.title)).textSelection(.enabled).panelsScaledFont(size: 15, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
+            Text(InlineMarkdown.label(chart.title)).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .semibold).foregroundStyle(PanelsTheme.Web.strong)
                 .accessibilityAddTraits(.isHeader)
             plot.frame(height: PanelsTheme.PageKit.plotHeight)
             if chart.series.count > 1 { legend }

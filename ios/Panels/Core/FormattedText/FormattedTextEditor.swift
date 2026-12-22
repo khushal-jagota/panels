@@ -357,14 +357,14 @@ final class FormattedTextView: UITextView {
     static func font(_ marks: FormattedMarks, _ block: FormattedBlock?) -> UIFont {
         let weight: UIFont.Weight = marks.bold || block?.kind == .heading ? .medium : .regular
         let font = marks.code || block?.kind == .code || block?.kind == .fixed
-            ? UIFont.monospacedSystemFont(ofSize: scaled(14.5), weight: weight) : .systemFont(ofSize: scaled(16), weight: weight)
+            ? UIFont.monospacedSystemFont(ofSize: scaled(PanelsMarkdownTextSize.compact.code), weight: weight) : .systemFont(ofSize: scaled(PanelsTheme.TypeScale.standardSize), weight: weight)
         guard marks.italic, let slanted = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic)) else { return font }
         return UIFont(descriptor: slanted, size: font.pointSize)
     }
 
     static func attributes(_ marks: FormattedMarks, _ block: FormattedBlock?, isTight: Bool = false) -> [NSAttributedString.Key: Any] {
         let font = font(marks, block), space = NSMutableParagraphStyle()
-        space.lineSpacing = max(0, scaled(24) - UIFont.systemFont(ofSize: scaled(16)).lineHeight)
+        space.lineSpacing = max(0, scaled(22.5) - UIFont.systemFont(ofSize: scaled(PanelsTheme.TypeScale.standardSize)).lineHeight)
         space.paragraphSpacing = scaled(isTight ? 5 : 10)
         let steps = (block?.depth ?? 0) + (block?.isRow == true || block?.kind == .quote ? 1 : 0)
         space.headIndent = scaled(19) * CGFloat(steps)

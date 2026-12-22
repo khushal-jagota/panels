@@ -41,7 +41,7 @@ struct ArtifactFileRow: View {
                         .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 6))
                 } else { Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(PanelsTheme.faint).frame(width: 36) }
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
-                    Text(InlineMarkdown.label(entry.label)).panelsScaledFont(size: 16).foregroundStyle(PanelsTheme.text)
+                    Text(InlineMarkdown.label(entry.label)).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize).foregroundStyle(PanelsTheme.text)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
                     if typeSize.isAccessibilitySize {
                         Text((entry.path as NSString).pathExtension.lowercased()).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)

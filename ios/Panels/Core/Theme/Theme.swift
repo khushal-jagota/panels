@@ -90,10 +90,10 @@ extension PanelsTheme {
         static let captionSize = TypeScale.smallestSize
         static let metaSize = TypeScale.secondarySize
         static let outputSize = TypeScale.smallestSize
-        /// A message's headings, code and tables, beside its reading size.
+        /// A message's headings, code and Focus tables, beside its reading size.
         static let headingSize: CGFloat = 20
-        static let codeSize: CGFloat = 14
-        static let tableSize: CGFloat = 14.5
+        static let codeSize = TypeScale.secondarySize
+        static let tableSize = TypeScale.standardSize
         static let rowHeight: CGFloat = 32
         static let nestedRowHeight: CGFloat = 28
         static let slot: CGFloat = 16
@@ -105,8 +105,10 @@ extension PanelsTheme {
     enum Space { static let xs: CGFloat = 4; static let sm: CGFloat = 8; static let md: CGFloat = 12; static let lg: CGFloat = 16; static let xl: CGFloat = 24; static let xxl: CGFloat = 32; static let hero: CGFloat = 48 }
     enum Radius { static let sm: CGFloat = 4; static let md: CGFloat = 8; static let lg: CGFloat = 12 }
     enum TypeScale {
-        /// 17 to read, 14 for what stands beside it, 13 for the smallest labels (`small`).
+        /// 17 to read a chat and for headings, 15 for page text and the app's own words,
+        /// 14 for what stands beside chat text, 13 for the smallest labels (`small`).
         static let readingSize: CGFloat = 17
+        static let standardSize: CGFloat = 15
         static let secondarySize: CGFloat = 14
         static let smallestSize: CGFloat = 13
         static let caption = Font.caption2
@@ -311,7 +313,7 @@ private struct PanelsNavigationTypography: UIViewControllerRepresentable {
 
 extension View {
     func panelsProjectLabel() -> some View {
-        panelsScaledFont(size: 13, weight: .medium)
+        panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium)
     }
 
     func panelsSectionHeading(_ role: PanelsTheme.TypeScale.SectionRole) -> some View {
@@ -401,9 +403,6 @@ extension PanelsTheme.Web {
     static let success = PanelsTheme.success
     static let attention = PanelsTheme.PageKit.attention
     static let pageTitleSize: CGFloat = 26
-    static let bodySize: CGFloat = 14
-    static let rowSize: CGFloat = 13.5
-    static let smallSize: CGFloat = 12.5
     static let cardRadius: CGFloat = 12
     static let cardPadding: CGFloat = 20
     static func statusTone(_ status: String) -> Color {

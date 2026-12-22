@@ -3,7 +3,7 @@ import UIKit
 
 struct TicketRecapText: View {
     let text: String
-    @ScaledMetric private var size = PanelsTheme.Web.bodySize
+    @ScaledMetric private var size = PanelsTheme.TypeScale.standardSize
     var body: some View {
         TicketReadOnlyText(text: text, collapsedLines: 3, font: .systemFont(ofSize: size),
             color: UIColor(PanelsTheme.Web.text), lineSpacing: 5)

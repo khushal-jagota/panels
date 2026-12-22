@@ -125,7 +125,7 @@ struct PageChart: View {
         }
     }
     @ViewBuilder private var title: some View {
-        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
+        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? PanelsTheme.TypeScale.standardSize : PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var comparison: some View {

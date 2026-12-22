@@ -130,7 +130,7 @@ struct PageManualChart: View {
         return PageChartPresentation.number(current - target, decimals: 20, trim: true) + " beyond target"
     }
     @ViewBuilder private var title: some View {
-        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? 14 : 17, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
+        let label = Text(InlineMarkdown.label(block["title"].string ?? "Reading")).panelsScaledFont(size: supporting ? PanelsTheme.TypeScale.standardSize : PanelsTheme.TypeScale.readingSize, weight: .medium).foregroundStyle(supporting ? PanelsTheme.PageKit.faint : PanelsTheme.strong)
         if supporting { label } else { label.textSelection(.enabled) }
     }
     @ViewBuilder private var increments: some View {
@@ -155,7 +155,7 @@ private struct PageAddButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 15)).monospacedDigit()
+        configuration.label.font(.system(size: PanelsTheme.TypeScale.standardSize)).monospacedDigit()
             .foregroundStyle(primary ? PanelsTheme.ink : PanelsTheme.text)
             .padding(8).frame(minWidth: 40, minHeight: 40)
             .background(primary ? PanelsTheme.strong : PanelsTheme.surface, in: RoundedRectangle(cornerRadius: 12))

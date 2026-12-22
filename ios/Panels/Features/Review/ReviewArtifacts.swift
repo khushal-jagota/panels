@@ -83,7 +83,7 @@ struct ReviewArtifactDock: ViewModifier {
                     if let notice { ReviewInlineNote(tone: .info, title: "Reviewer changed", text: "\(notice.reviewer) reviews this now.") }
                     DecisionReason(returned: returned, ends: decision.finalApproval, olderHome: olderHome)
                     if returned == nil, decision.changed, let error = decision.error {
-                        Text(error).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }

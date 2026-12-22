@@ -15,7 +15,7 @@ struct SavedDecisionView: View {
         VStack(spacing: 10) {
             if !words.isEmpty {
                 ScrollView {
-                    Text(words).textSelection(.enabled).panelsScaledFont(size: 15).foregroundStyle(PanelsTheme.Web.secondary)
+                    Text(words).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize).foregroundStyle(PanelsTheme.Web.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -35,7 +35,7 @@ struct SavedDecisionView: View {
                         Image(systemName: approval ? "checkmark" : "arrow.uturn.backward")
                         Text(status.title)
                     }
-                    .panelsScaledFont(size: 14.5, weight: .semibold)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .semibold)
                     .frame(maxWidth: .infinity, minHeight: ReviewStyle.actionHeight)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel([status.title, status.detail].compactMap { $0 }.joined(separator: ". "))

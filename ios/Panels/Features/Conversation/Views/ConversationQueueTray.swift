@@ -129,7 +129,7 @@ struct ConversationQueueTray: View {
                 }
                 if open, steer != .hidden {
                     Button("Steer") { change(prompt, false) }
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: PanelsTheme.TypeScale.standardSize, weight: .medium))
                         .foregroundStyle(steer == .enabled ? PanelsTheme.text : PanelsTheme.faint)
                         .padding(.horizontal, 14).frame(height: 30)
                         .background(PanelsTheme.Item.control, in: Capsule())

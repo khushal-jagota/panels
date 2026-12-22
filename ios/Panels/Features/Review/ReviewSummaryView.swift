@@ -59,7 +59,7 @@ struct ReviewSummaryView: View {
                             .accessibilityIdentifier("review.summary.working")
                     }
                 }
-                .panelsScaledFont(size: 13.5).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
+                .panelsScaledFont(size: PanelsTheme.TypeScale.standardSize).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
             .panelsRefreshable { await store.pull() }
@@ -82,7 +82,7 @@ extension ReviewSummaryView {
 struct ReviewQuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .panelsScaledFont(size: 15.5, weight: .semibold)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .semibold)
             .tracking(-0.2)
             .foregroundStyle(PanelsTheme.strong)
             .padding(.horizontal, 22)

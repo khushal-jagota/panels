@@ -178,7 +178,7 @@ struct SidebarView: View {
             : (onReview ? PanelsTheme.Web.secondary : PanelsTheme.Web.tertiary)
         let icon = Image(systemName: "tray").font(.system(size: 17))
             .foregroundStyle(reviewColor)
-        let count = Text(String(reviewBadge)).panelsScaledFont(size: 17, weight: .semibold).monospacedDigit()
+        let count = Text(String(reviewBadge)).panelsScaledFont(size: PanelsTheme.TypeScale.readingSize, weight: .semibold).monospacedDigit()
             .foregroundStyle(reviewColor)
         let words = Text(reviewBadge > 0 ? "to review" : "All clear")
             .foregroundStyle(onReview ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
@@ -197,7 +197,7 @@ struct SidebarView: View {
                     Spacer(minLength: 0)
                 }
             }
-            .panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .medium).lineLimit(1)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .medium).lineLimit(1)
             .padding(.leading, 14).padding(.trailing, 13)
             .frame(maxWidth: .infinity, minHeight: SidebarBottomMetrics.row)
             .contentShape(Rectangle())
@@ -242,7 +242,7 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             ForEach(store.workspaceSettled) { settledRow($0) }
             if store.workspaceSettled.isEmpty, store.counts?.settled == 0 {
-                Text("Nothing is settled.").panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                Text("Nothing is settled.").panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                     .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             }
         }
@@ -266,9 +266,9 @@ struct SidebarView: View {
                 }
             // A phone has no hover, so Reopen stays in sight on every row.
             Button("Reopen") { run(.reopen, on: target, title: title) }
-                .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                 .disabled(!actions.can(.reopen, target.id)).accessibilityLabel("Reopen \(title)")
-        }.panelsScaledFont(size: PanelsTheme.Web.rowSize)
+        }.panelsScaledFont(size: PanelsTheme.TypeScale.standardSize)
             .padding(.horizontal, PanelsTheme.Web.Rail.textInset)
             .frame(minHeight: 44)
     }
@@ -279,7 +279,7 @@ struct SidebarView: View {
             Spacer()
             trailing()
         }
-        .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
+        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
         .padding(.horizontal, PanelsTheme.Web.Rail.textInset).frame(minHeight: 30)
     }
 }
@@ -347,7 +347,7 @@ private struct SidebarUsageCard: View {
                 .accessibilityLabel("Refresh usage")
                 .accessibilityIdentifier("sidebar-usage-refresh")
             }
-            .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
             .padding(.leading, PanelsTheme.Web.Rail.textInset).frame(height: 36)
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 30)) { clock in
@@ -384,7 +384,7 @@ private struct SidebarUsageCard: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+        Text(text).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
     }
 
@@ -419,27 +419,27 @@ private struct SidebarUsageAccount: View {
                 // The desktop shows the driver's own icon, drawn in the driver's colour (Claude
                 // orange, Codex monochrome); the bundled marks are single-colour, so they take it.
                 ConversationBackendMark(backend: account.backendKey).foregroundStyle(color)
-                Text(backend).panelsScaledFont(size: PanelsTheme.Web.rowSize, weight: .semibold)
+                Text(backend).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .semibold)
                     .foregroundStyle(PanelsTheme.Web.strong).lineLimit(1).layoutPriority(1)
                 if let label = account.accountLabel {
-                    Text(label).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    Text(label).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                         .lineLimit(1).truncationMode(.tail)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             if !account.checking, let failure = UsagePresentation.failureNote(account, now: now) {
-                Text(failure).panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.error)
+                Text(failure).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if account.observedAt == nil || account.windows.isEmpty {
                 Text(account.checking ? "Reading…" : "No figures yet.")
-                    .panelsScaledFont(size: PanelsTheme.Web.smallSize).foregroundStyle(PanelsTheme.Web.tertiary)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
                     .frame(minHeight: 24)
             } else {
                 ForEach(UsagePresentation.windowGroups(account.windows), id: \.modelScope) { group in
                     if let scope = group.modelScope {
                         Text(scope.uppercased())
-                            .panelsScaledFont(size: 11, weight: .medium).tracking(0.66)
+                            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .medium).tracking(0.66)
                             .foregroundStyle(PanelsTheme.Web.tertiary)
                             .padding(.top, PanelsTheme.Space.sm).padding(.bottom, 2)
                             .accessibilityAddTraits(.isHeader)
@@ -483,7 +483,7 @@ private struct SidebarUsageAccount: View {
                 HStack(spacing: 10) { name; bar; time.frame(minWidth: 62, alignment: .trailing) }
             }
         }
-        .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+        .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
         .frame(minHeight: 24)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.label)

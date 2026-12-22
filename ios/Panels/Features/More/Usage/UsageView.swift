@@ -139,7 +139,7 @@ struct UsageView: View {
                         }
                     }.chartXAxis(.hidden).chartYAxis { AxisMarks(position: .leading) }
                         .frame(height: 140).accessibilityLabel("Recorded \(metric.lowercased()) by period")
-                    MoreSelectableText("\(summary.periods.first?.label ?? "") – \(summary.periods.last?.label ?? "") · \(summary.timezone)", style: .caption2, color: PanelsTheme.faint)
+                    MoreSelectableText("\(summary.periods.first?.label ?? "") – \(summary.periods.last?.label ?? "") · \(summary.timezone)", style: .footnote, color: PanelsTheme.faint)
                 }
             }.listRowBackground(PanelsTheme.raised)
             if let totals = selectedMetrics {
@@ -167,7 +167,7 @@ struct UsageView: View {
                         }
                     }
                     if let observed = summary.observedAt, let date = UsagePresentation.date(observed) {
-                        MoreSelectableText("Last read \(date.formatted(date: .abbreviated, time: .shortened))", style: .caption2, color: PanelsTheme.faint)
+                        MoreSelectableText("Last read \(date.formatted(date: .abbreviated, time: .shortened))", style: .footnote, color: PanelsTheme.faint)
                     }
                 } header: { MoreSelectableText("Sources", style: .footnote, weight: .medium, color: PanelsTheme.quietLabel) }.listRowBackground(PanelsTheme.raised)
             }

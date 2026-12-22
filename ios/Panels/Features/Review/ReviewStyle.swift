@@ -14,7 +14,7 @@ struct ReviewButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .panelsScaledFont(size: 14.5, weight: .semibold)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: .semibold)
             .lineLimit(1).minimumScaleFactor(0.8)
             .padding(.horizontal, PanelsTheme.Space.md)
             .frame(maxWidth: .infinity, minHeight: ReviewStyle.actionHeight)
@@ -97,8 +97,8 @@ struct ReviewInlineNote: View {
     var text: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).textSelection(.enabled).panelsScaledFont(size: 13, weight: .semibold)
-            if let text { InlineProse(text).textSelection(.enabled).panelsScaledFont(size: 13).fixedSize(horizontal: false, vertical: true) }
+            Text(title).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .semibold)
+            if let text { InlineProse(text).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).fixedSize(horizontal: false, vertical: true) }
         }
         .foregroundStyle(tone == .refused ? PanelsTheme.Web.errorText : PanelsTheme.accentText)
         .padding(.horizontal, 13).padding(.vertical, 11)
@@ -148,7 +148,7 @@ struct StageHeader<Mark: View, Key: View>: View {
     private var name: some View {
         HStack(spacing: 10) {
             mark
-            Text(InlineMarkdown.label(label)).panelsScaledFont(size: PanelsTheme.Web.bodySize, weight: current ? .semibold : .regular)
+            Text(InlineMarkdown.label(label)).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize, weight: current ? .semibold : .regular)
             Spacer(minLength: 0)
         }
         .foregroundStyle(current ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
@@ -296,7 +296,7 @@ struct DecisionNoteActions: View {
     private var noteField: some View {
         let prompt = requestedNote && empty ? "Add a note to send back" : "Add a note for the Worker…"
         return TextField(prompt, text: $note, prompt: .panelsPrompt(prompt), axis: .vertical)
-            .lineLimit(1...5).panelsScaledFont(size: 15)
+            .lineLimit(1...5).panelsScaledFont(size: PanelsTheme.TypeScale.standardSize)
             .foregroundStyle(PanelsTheme.Web.strong)
             .frame(minHeight: 32).padding(.vertical, 5)
             .disabled(!noteEnabled || busyAction != nil)

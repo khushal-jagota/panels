@@ -41,8 +41,8 @@ struct ReviewReturnedCard: View {
                     ReviewInlineNote(tone: .info, title: returned.title(ends: ends), text: reason(returned))
                 }
                 if let failureNote {
-                    Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
-                    Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
+                    Text(failureNote).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error)
+                    Button("Try again") { Task { await load() } }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
                 }
                 if deleted {
                     Text(composer.draft).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).systemCopyText(composer.draft)

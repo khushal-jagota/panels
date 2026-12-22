@@ -170,7 +170,7 @@ struct WorkerTypeStageForm: View {
 
     private func commandPart(_ command: PageJSON) -> some View {
         WorkerTypePartFrame(title: "Command") {
-            Text(command["text"].text).font(.callout.monospaced()).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
+            Text(command["text"].text).font(.subheadline.monospaced()).foregroundStyle(PanelsTheme.muted).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.lg)
                 .background(PanelsTheme.well, in: .rect(cornerRadius: PanelsTheme.wellRadius))
         }
@@ -222,7 +222,7 @@ struct WorkerTypeQuestions: View {
                         .focused($focus, equals: .next).submitLabel(.next).accessibilityIdentifier("worker-type-add-question")
                 }.modifier(QuestionSpace()).onTapGesture { focus = .next }
             }
-            .panelsScaledFont(size: 16).foregroundStyle(PanelsTheme.text).tint(PanelsTheme.accent)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.standardSize).foregroundStyle(PanelsTheme.text).tint(PanelsTheme.accent)
             .background(PanelsTheme.raised, in: .rect(cornerRadius: PanelsTheme.wellRadius))
             WorkerTypeTextProblem(editor: editor, part: part).padding(.horizontal, PanelsTheme.Space.lg)
         }
