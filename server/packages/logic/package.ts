@@ -48,7 +48,7 @@ const fail = (message: string, detail: Record<string, unknown> = {}): never => {
 };
 const unknown_part = (part: string, place: string): never =>
   fail(
-    `This Panels does not know the part "${part}" in ${place}. Nothing was dropped or changed. Update Panels, then try again.`,
+    `This Panels cannot use the part "${part}" of a package, in ${place}. Nothing was dropped or changed. A newer Panels can know it.`,
     { part },
   );
 function parts(raw: unknown, keys: readonly string[], place: string): Record<string, unknown> {
