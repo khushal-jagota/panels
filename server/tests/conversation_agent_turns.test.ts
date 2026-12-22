@@ -315,7 +315,6 @@ test('an accepted native agent turn survives startup reconciliation with its rec
     );
     const open = retained_open_runs([factory]);
     expect(open.get('core')!.turn_number).toBe(2);
-    await f.store.prepare_reconciliation(open);
     f.database.write((tx) => f.store.reconcile_in_transaction(tx, open));
     const facts = f.store.lifecycle_facts('core');
     expect(facts.find((fact) => fact.kind === 'turn' && fact.turn_number === 2)!.status).toBe(

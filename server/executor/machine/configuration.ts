@@ -72,7 +72,6 @@ export const LIVE_READ_TIMEOUT_SECONDS = 25;
 export const MAX_LIVE_EVENTS_PER_BATCH = 64;
 export const LIVE_EVENT_TIMEOUT_SECONDS = 5;
 export const AGENT_CHILD_NICE = 10;
-export const ORPHAN_AGENT_TERMINATION_GRACE_SECONDS = 10;
 
 export interface MachineHttpConnectorSettings {
   readonly limit: number;

@@ -161,7 +161,6 @@ export interface DeliveryServices {
   readonly options: ConversationCoreOptions;
   readonly shutting_down: boolean;
   make_sink(state: import('./state.ts').ConversationState): BackendEventSink;
-  ensure_local_custody(state: import('./state.ts').ConversationState): Promise<void>;
   persist<T>(
     state: import('./state.ts').ConversationState,
     work: () => T,

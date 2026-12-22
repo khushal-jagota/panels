@@ -92,32 +92,12 @@ function owned(host: DeliveryServices, state: ConversationState, reservation: Re
     throw new DeliveryCancelled();
   }
 }
-/**
- * A process that the server started before the switch to machine code can still hold the
- * conversation's vendor session. A Ticket's cleanup recheck guards a Worker. Any other
- * conversation starts no child until that process record is proven retired.
- */
-function waits_for_recorded_source(state: ConversationState): boolean {
-  return !state.local_child_retirement_proven && !state.local_preparation_cancelled;
-}
-/** Before a new turn opens, retire an idle recorded process, as a kill does. */
-async function retire_recorded_source(
-  host: SqliteProcessConversationSystem,
-  state: ConversationState,
-): Promise<void> {
-  if (state.child !== null) return;
-  await host.ensure_local_custody(state);
-  if (state.child_is_quarantined || !waits_for_recorded_source(state)) return;
-  if (await host.options.store.retire_idle_recorded_source(state.record.conversation_id))
-    state.local_child_retirement_proven = true;
-}
 async function ensure_child(
   host: DeliveryServices,
   state: ConversationState,
   reservation: ReservedTurn,
   message: Message,
 ): Promise<BackendChild> {
-  await host.ensure_local_custody(state);
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
       'The backend stopped after an earlier failure and was not replaced yet.',
@@ -131,10 +111,6 @@ async function ensure_child(
       throw new SessionLoadFailed('The previous backend process is still present.');
     return state.child;
   }
-  if (waits_for_recorded_source(state))
-    throw new BackendSpawnFailed(
-      'An agent process that the server started earlier is not proven ended. Select Stop to end it, then send your message again.',
-    );
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
   const previous = state.record.resolved_start();
@@ -801,7 +777,6 @@ export async function reserve_turn(
   automatic_compaction = false,
   sender_message_ids: readonly (string | null)[] = [],
 ): Promise<ReservedTurn> {
-  await retire_recorded_source(host, state);
   const requests = host.start_admission.requests_for(sender_message_ids);
   let number: number;
   try {

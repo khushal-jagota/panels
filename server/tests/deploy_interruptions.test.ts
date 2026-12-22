@@ -462,7 +462,6 @@ test('startup closes a deleted Ticket’s retained interruption once and preserv
       recovery_state: 'awaiting_action',
     });
     expect(f.database.read(select_recoveries).has('core')).toBe(false);
-    await restarted.store.prepare_reconciliation(new Map());
     f.database.write((tx) => restarted.store.reconcile_in_transaction(tx, new Map()));
     const closed = interruption();
     expect(closed).toMatchObject({ owner_kind: 'unknown', recovery_state: 'closed' });

@@ -14,8 +14,6 @@ import type { ConversationStoreOptions, OpenRunTurn } from './contracts.ts';
 
 export function createConversationRuntime() {
   let runtime: ConversationViewRuntime | undefined;
-  let sealed = false;
-  let prepared: { database: Database; store: ConversationStore } | undefined;
   const getRuntime = (): ConversationViewRuntime => {
     if (runtime === undefined) {
       throw new Error('Conversation record runtime is not initialized');
@@ -25,18 +23,6 @@ export function createConversationRuntime() {
   return {
     getRuntime,
     routes: createConversationViewRoutes(getRuntime),
-    async prepare(
-      database: Database,
-      options: ConversationStoreOptions,
-      open_runs: ReadonlyMap<string, OpenRunTurn>,
-    ): Promise<void> {
-      if (runtime !== undefined || prepared !== undefined)
-        throw new Error('Conversation record runtime is already prepared');
-      const store = new ConversationStore(database, options);
-      prepared = { database, store };
-      await store.prepare_reconciliation(open_runs);
-      if (sealed) throw new Error('Conversation record runtime is shut down');
-    },
     initialize(
       database: Database,
       config: Config,
@@ -47,9 +33,7 @@ export function createConversationRuntime() {
         throw new Error('Conversation record runtime is already initialized');
       }
       // startServer owns the canonical conversation lock before any area initializes.
-      if (prepared !== undefined && prepared.database !== database)
-        throw new Error('Prepared conversation record uses another database');
-      const store = prepared?.store ?? new ConversationStore(database, options);
+      const store = new ConversationStore(database, options);
       database.write((tx) => store.reconcile_in_transaction(tx, open_runs), {
         changeSignal: 'silent',
       });
@@ -77,16 +61,13 @@ export function createConversationRuntime() {
       getRuntime().runtime_facts = facts;
     },
     seal(): void {
-      sealed = true;
       runtime?.live_tail.close_all_subscriptions();
     },
     async close(): Promise<void> {
-      sealed = true;
       runtime?.live_tail.close_all_subscriptions();
-      await (runtime?.store ?? prepared?.store)?.finish_writes();
+      await runtime?.store.finish_writes();
       runtime?.live_tail.close();
       runtime = undefined;
-      prepared = undefined;
     },
   };
 }

@@ -429,57 +429,6 @@ test('an absent machine holds every mode in order through a restart and delivers
   }
 });
 
-// Gap: a message held for workspace cleanup has no conversation queue entry, so held-prompt
-// restore cannot settle it. Restart must give it one terminal refusal, not a delivery.
-test('restart refuses a message held for interrupted workspace cleanup exactly once', async () => {
-  const f = setup();
-  await f.start();
-  const recipient = { kind: 'ticket', id: 't_cleanup' } as const;
-  f.database.write((tx) => {
-    tx.run("INSERT INTO recipient_lifecycles VALUES('ticket','t_cleanup',1,1)");
-    tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES('fresh-core:held','ticket','t_cleanup','fresh-core',?,?,'awaiting_lifecycle','legacy-attempt')",
-      [
-        JSON.stringify({ lifecycle_generation: 1, retired_conversation_id: 'core' }),
-        JSON.stringify({
-          requested_mode: 'queue',
-          text: 'held correction',
-          sender_label: 'Chief',
-          sender: { kind: 'chief', id: 'chief' },
-          recipient,
-          sender_message_id: 'held',
-          recovery_references: [],
-        }),
-      ],
-    );
-  });
-  await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  const restarted = setup({ restart_of: f.database });
-  const refusals = () =>
-    restarted.store
-      .read_events_after('core', 0)
-      .filter((row) => row.kind === 'prompt_delivery_refused');
-  try {
-    resume_recipient_deliveries(restarted.core);
-    await vi.waitFor(() => expect(refusals()).toHaveLength(1));
-    expect(refusals()[0].payload).toMatchObject({ sender_message_id: 'held' });
-    resume_recipient_deliveries(restarted.core);
-    expect(
-      restarted.database.read((sql) =>
-        sql.get<{ state: string }>(
-          "SELECT state FROM recipient_deliveries WHERE submission_id='fresh-core:held'",
-        ),
-      ),
-    ).toEqual({ state: 'refused' });
-    expect(refusals()).toHaveLength(1);
-    expect(
-      restarted.store.read_events_after('core', 0).filter((row) => row.kind === 'prompt'),
-    ).toEqual([]);
-  } finally {
-    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  }
-});
-
 // A replacement after local admission must never receive the old recipient's input.
 test.each(['conversation', 'generation'] as const)(
   'a replaced recipient %s is refused before its prompt reaches a backend',

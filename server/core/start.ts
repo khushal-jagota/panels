@@ -257,14 +257,6 @@ export async function startServer(options: ServerOptions = {}): Promise<StartedS
       // Producer cleanup can publish additional native control children. Take this
       // snapshot only AFTER every producer begins, then make a FRESH native join.
       const producer_actual = shutdown.shutdown_settled;
-      stages.own('Worker supervision', async () => {
-        await producer_actual.catch(() => {});
-        // The coordinator observes the shared deadline. This stage owns actual cleanup.
-        void services.worker_supervision
-          .close(stop)
-          .catch((error: unknown) => console.error('Worker supervision close failed', error));
-        await services.worker_supervision.shutdown_settled;
-      });
       stages.own('native processes and worker units', async () => {
         await producer_actual.catch(() => {}); // Individual stages retain their failures.
         await child_processes.settled();

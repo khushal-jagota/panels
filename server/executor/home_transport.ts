@@ -422,15 +422,6 @@ export class HomeExecutor {
             [workspace.machine_id, this.machine_id],
           );
           if (proof === undefined) return { authorized: false };
-          // An adopted workspace can still hold a process that the server started before the
-          // switch. Its record must be retired before the folder goes.
-          if (
-            tx.get(
-              "SELECT 1 FROM ticket_workspace_conversations w JOIN conversation_child_custody c USING(conversation_id) WHERE w.ticket_id=? AND w.machine_id=? AND c.state!='retired' LIMIT 1",
-              [state.ticket_id, workspace.machine_id],
-            ) !== undefined
-          )
-            return { authorized: false };
           return { authorized: can_clean_workspace(tx, state) };
         }),
       LIVE_READ_SERVER_LIMIT_SECONDS,

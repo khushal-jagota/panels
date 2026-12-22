@@ -72,9 +72,6 @@ import type {
 } from './start.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import { ServiceResources } from './service_resources.ts';
-import { create_worker_supervision_runtime } from '../worker_supervision/composition.ts';
-import { LocalChildCustody } from '../conversation/child_custody.ts';
-import type { WorkerSupervisionRuntime } from '../worker_supervision/runtime.ts';
 
 interface ServerLifetime {
   media_lifetime: AbortController;
@@ -87,7 +84,6 @@ interface ServerLifetime {
 
 /** Service constructors reserve custody before any factory or asynchronous continuation. */
 export class ServerServices {
-  readonly worker_supervision: WorkerSupervisionRuntime;
   readonly resources = new ServiceResources();
   readonly environments = this.resources.service<EnvironmentRuntime>(
     'environment services',
@@ -165,26 +161,6 @@ export class ServerServices {
     this.write_admission =
       options.conversationSystem?.write_admission ??
       new WriteAdmission(join(dirname(config.db_path), 'update-barrier.json'));
-    // Historical direct children only. Remove after every home starts this release once.
-    this.worker_supervision = create_worker_supervision_runtime({
-      one_shot_children: lifetime.one_shot_children,
-      // An unopened database throws here, and supervision then prunes nothing.
-      record_paths_in_use: () => {
-        if (!this.database)
-          throw new Error(
-            'The database is not open, so the supervision records in use are unknown',
-          );
-        return new Set(
-          this.database
-            .read((sql) =>
-              sql.all<{ supervision_record: string }>(
-                "SELECT supervision_record FROM conversation_child_custody WHERE state != 'retired' AND supervision_record IS NOT NULL",
-              ),
-            )
-            .map((row) => row.supervision_record),
-        );
-      },
-    });
   }
 
   requireOwnership = (): void => {
@@ -263,18 +239,6 @@ export class ServerServices {
       write_admission: this.write_admission,
     };
     const open_runs = options.readOpenRuns?.(before_record) ?? new Map();
-    await areas.prepareRecord(
-      database,
-      config,
-      clock,
-      new LocalChildCustody({
-        runtime: this.worker_supervision,
-        child_processes,
-        one_shot_children,
-      }),
-      open_runs,
-    );
-    this.assert_startup_open();
     areas.initialize(
       database,
       config,

@@ -11,7 +11,6 @@ import type {
   BackendChildFactory,
   BackendEventValue,
 } from '../../../conversation/backends/contracts.ts';
-import { LocalChildCustody } from '../../../conversation/child_custody.ts';
 import {
   ConversationAccess,
   ConversationStartRequest,
@@ -70,13 +69,7 @@ test(
     database.write((tx) =>
       tx.run('INSERT INTO conversation_runtime_epoch VALUES (1,?)', ['replay-runtime']),
     );
-    const store = new ConversationStore(database, {
-      local_child_custody: new LocalChildCustody({
-        runtime: owned.worker_supervision,
-        child_processes: owned.child_processes,
-        one_shot_children: owned.one_shot_children,
-      }),
-    });
+    const store = new ConversationStore(database);
     const reported: BackendEventValue[] = [];
     const codex = driver_factory('codex', prepared.executable, prepared.folders, owned);
     // The core's own sink, with each report also kept here.

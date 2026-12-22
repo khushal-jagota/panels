@@ -153,13 +153,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     );
     remote.restore_retained_run(this, state);
     restore_cancellation(this, state);
-    if (this.options.store.blocked_local_conversations.has(conversation_id))
-      state.child_is_quarantined = true;
     this.conversations.set(conversation_id, state);
     return state;
-  }
-  ensure_local_custody(state: ConversationState): Promise<void> {
-    return child_lifecycle.ensure_local_custody(this, state);
   }
   runtime_turn(conversation_id: string): RunningTurn | null {
     return queries.runtime_turn(this, conversation_id);
@@ -564,7 +559,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   ): Promise<void> {
     const state = this.conversation_state(conversation_id);
     if (state) {
-      await this.ensure_local_custody(state);
       this.deferred_start_conversations.delete(conversation_id);
       await own_settlement(state, controls.kill(this, state, origin));
     }
@@ -575,7 +569,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   ): Promise<boolean> {
     const state = this.conversation_state(conversation_id);
     if (!state) return false;
-    await this.ensure_local_custody(state);
     const recovering = await state.lock.run(
       () =>
         state.child_is_quarantined ||
@@ -598,7 +591,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
       await finish(null);
       return;
     }
-    await this.ensure_local_custody(state);
     this.deferred_start_conversations.delete(conversation_id);
     await own_settlement(state, controls.kill(this, state, origin, { ticket_id, finish }));
   }
@@ -613,9 +605,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   confirm_killed_source(
     state: ConversationState,
     restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
-    origin?: CancellationOrigin,
   ): Promise<void> {
-    return child_lifecycle.confirm_killed_source(this, state, restart, origin);
+    return child_lifecycle.confirm_killed_source(this, state, restart);
   }
   async promote_held_prompt(
     conversation_id: string,

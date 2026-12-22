@@ -106,12 +106,7 @@ export async function has_pending_user_input(
 export function workspace_activity(
   host: SqliteProcessConversationSystem,
 ): 'idle' | 'busy' | 'unknown' {
-  if (
-    host.shutting_down ||
-    host.write_admission.sealed ||
-    host.options.store.blocked_local_conversations.size
-  )
-    return 'unknown';
+  if (host.shutting_down || host.write_admission.sealed) return 'unknown';
   if (host.write_admission.active) return 'busy';
   for (const state of host.conversations.values())
     if (state_holds_work_in_flight(state)) return 'busy';

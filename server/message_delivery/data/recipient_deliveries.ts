@@ -153,7 +153,6 @@ function admit_recipient_delivery_in_transaction(
 }
 /**
  * Accepted messages the conversation has not placed yet: no held prompt and no prompt row.
- * Legacy messages that awaited workspace cleanup stay visible until startup settles them.
  * Read from the journal alone, so no conversation lock is taken.
  */
 export function accepted_unplaced_messages(
@@ -163,8 +162,8 @@ export function accepted_unplaced_messages(
 ): Record<string, unknown>[] {
   return sql
     .all<{ payload: string }>(
-      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','dispatching','awaiting_lifecycle') AND (conversation_id=? OR (state='awaiting_lifecycle' AND json_extract(generation,'$.retired_conversation_id')=?)) ORDER BY delivery_order",
-      [conversation_id, conversation_id],
+      "SELECT payload FROM recipient_deliveries WHERE state IN ('pending','dispatching') AND conversation_id=? ORDER BY delivery_order",
+      [conversation_id],
     )
     .flatMap(({ payload }) => {
       const stored = JSON.parse(payload) as Record<string, unknown>;

@@ -110,9 +110,6 @@ export class ConversationState {
   recovered_failed_child = false;
   /** The session-load refusal already recorded and logged since a child last started. */
   last_session_load_refusal_detail: string | null = null;
-  local_child_retirement_proven = false;
-  local_preparation_cancelled = false;
-  custody_ready: Promise<void> | null = null;
   delivery_uncertain = false;
   has_delivered_prompt = false;
   being_killed = false;

@@ -316,7 +316,7 @@ export async function kill(
       });
       background_settled = true;
     }
-    await host.confirm_killed_source(state, restart, origin);
+    await host.confirm_killed_source(state, restart);
     succeeded = true;
   } finally {
     try {
@@ -330,12 +330,7 @@ export async function kill(
       throw error;
     } finally {
       state.being_killed = false;
-      if (
-        !succeeded &&
-        !state.restart_retired &&
-        !state.dispatch_blocked &&
-        !host.options.store.blocked_local_conversations.has(state.record.conversation_id)
-      )
+      if (!succeeded && !state.restart_retired && !state.dispatch_blocked)
         host.schedule_drain(state);
     }
   }
