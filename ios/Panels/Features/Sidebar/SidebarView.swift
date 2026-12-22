@@ -76,7 +76,7 @@ struct SidebarView: View {
             }
             .padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.top, PanelsTheme.Web.Rail.gap)
         }
-        .background(PanelsTheme.Web.surface)
+        .background(PanelsTheme.Web.ground)
         .foregroundStyle(PanelsTheme.Web.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
         .resourceDemand(avatars)
@@ -546,9 +546,10 @@ private struct SidebarPortraitStyle: ButtonStyle {
     @Environment(\.displayScale) private var scale
     @Environment(\.layoutDirection) private var direction
     private var colours: ColourSteps {
-        let palette = scheme == .light ? PanelsTheme.PageKit.paperColours : PanelsTheme.PageKit.avatarColours
-        return palette[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
+        PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
+    /// What a picture card shows by day, at rest too: a phone has no pointer to bring the color.
+    private var day: SceneByDay? { scheme == .light ? SceneByDay(fill: colours.css[3]) : nil }
 
     func makeBody(configuration: Configuration) -> some View {
         let lineHeight = titleSize * Rail.titleLine / Rail.titleSize
@@ -603,12 +604,12 @@ private struct SidebarPortraitStyle: ButtonStyle {
         }
         .backgroundPreferenceValue(SidebarTitleSize.self) { label in
             GeometryReader { card in
-                let print = StoryPrint(character: look?.avatar.character, colours: colours.css, light: scheme == .light,
+                let print = StoryPrint(character: look?.avatar.character, colours: colours.css, day: day,
                                        scale: scale, card: card.size, stacked: stacked, label: label,
                                        leading: leading, lineHeight: lineHeight, direction: direction)
                 SidebarScene(print: print)
                     .overlay(alignment: .topLeading) {
-                        speech(label).fade(colours.lit).opacity(visible ? 1 : 0)
+                        speech(label).fade(day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)).opacity(visible ? 1 : 0)
                             .animation(still ? nil : PanelsTiming.state.animation, value: visible)
                             .allowsHitTesting(false)
                     }
@@ -618,7 +619,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
             GeometryReader { _ in
                 let layout = speech(label)
                 if visible {
-                    SpeechBubble(layout: layout, colour: colours.light, message: message)
+                    SpeechBubble(layout: layout, colour: scheme == .light ? colours.fill : colours.light, message: message)
                         .transition(still ? .identity : .opacity.animation(PanelsTiming.state.animation)
                             .combined(with: .scale(scale: 0.84, anchor: UnitPoint(x: 0.12, y: 0.94))
                                 .animation(PanelsTiming.move.animation)))
@@ -652,7 +653,7 @@ private struct SidebarSpeech {
 
     // Restore the card dye only under the bubble. Keep the portrait above this layer.
     func fade(_ colour: Color) -> some View {
-        PanelsTheme.Web.rail.overlay(colour.opacity(0.64))
+        PanelsTheme.Web.rail.overlay(colour)
             .frame(width: 80, height: 56)
             .mask(RadialGradient(colors: [.black, .clear], center: .center, startRadius: 24, endRadius: 40)
                 .frame(width: 80, height: 80).scaleEffect(x: 1, y: 0.7))
@@ -672,7 +673,8 @@ private struct SpeechBubble: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Self.balloon.fill(PanelsTheme.Web.strong.mix(with: colour, by: scheme == .light ? 0.64 : 0.35))
+            // By day the bubble is the Manager's own color.
+            Self.balloon.fill(scheme == .light ? colour : PanelsTheme.Web.strong.mix(with: colour, by: 0.35))
             if message {
                 Self.lines.stroke(style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
             } else {
@@ -697,10 +699,10 @@ private struct SpeechBubble: View {
                 }
             }
         }
-        .foregroundStyle(Color(dark: 0x111318, light: 0xfefaf5))
+        .foregroundStyle(Color(dark: 0x111318, light: Paper.card))
         .frame(width: 36, height: 32)
         .compositingGroup()
-        .shadow(color: Color(hex: 0x090909).opacity(0.44), radius: 2, y: 2)
+        .shadow(color: Color(dark: Color(hex: 0x090909).opacity(0.44), light: PanelsTheme.lift.opacity(0.24)), radius: 2, y: scheme == .light ? 1 : 2)
         .scaleEffect(layout.width / 36, anchor: .topLeading)
         .accessibilityHidden(true)
         .allowsHitTesting(false)

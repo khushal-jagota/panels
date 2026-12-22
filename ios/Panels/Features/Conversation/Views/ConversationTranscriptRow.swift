@@ -574,6 +574,7 @@ struct ConversationTranscriptRow: View {
         .opacity(row.presentation == .narration ? 0.75 : 1)
         .padding(row.own ? 12 : 0)
         .background(row.own ? PanelsTheme.bubble : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { if row.own { RoundedRectangle(cornerRadius: 12).strokeBorder(PanelsTheme.cardEdge).allowsHitTesting(false) } }
     }
 
     private func markdown(_ source: String) -> some View {

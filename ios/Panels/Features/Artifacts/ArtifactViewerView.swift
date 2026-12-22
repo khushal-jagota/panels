@@ -188,7 +188,7 @@ struct ArtifactViewerView: View {
         else {
             ContentUnavailableView {
                 Label(document.localURL.lastPathComponent, systemImage: "doc")
-            } description: { Text("Share this file to open it in another app.").textSelection(.enabled) } actions: {
+            } description: { Text("Share this file to open it in another app.").textSelection(.enabled).quietOnPaper() } actions: {
                 Button("Share file") { Task { await share() } }.buttonStyle(.bordered)
             }
         }

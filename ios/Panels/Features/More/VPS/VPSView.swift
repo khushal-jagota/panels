@@ -53,13 +53,13 @@ struct VPSView: View {
                             // In the place of "Reading history…"; a chart already shown stays with no note.
                             RowLoadError(message: historyError) { await loadHistory() }
                         } else { MoreSelectableText(history == nil ? "Reading history…" : "No samples in this window", color: PanelsTheme.muted) }
-                    } header: { MoreSelectableText("CPU History", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+                    } header: { MoreSelectableText("CPU History", style: .footnote, color: PanelsTheme.quietLabel) }.listRowBackground(PanelsTheme.raised)
                     Section {
                         ForEach(sample.services) { service in
                             workload(name: service.name, detail: "\(service.processCount) processes · \(service.state ?? "Unknown")", cpu: service.metrics["cpu_percent"]?.value, memory: service.metrics["memory_bytes"]?.value, cores: sample.coreCount)
                         }
                         if sample.services.isEmpty { MoreSelectableText("No service readings", color: PanelsTheme.muted) }
-                    } header: { MoreSelectableText("Services", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+                    } header: { MoreSelectableText("Services", style: .footnote, color: PanelsTheme.quietLabel) }.listRowBackground(PanelsTheme.raised)
                     Section {
                         // In the place of the rows; rows already shown stay with no note.
                         if processes.isEmpty, let processError { RowLoadError(message: processError) { await loadProcesses(reset: true) } }
@@ -71,7 +71,7 @@ struct VPSView: View {
                                 if loadingProcesses { RingSpinner() } else { Text("Load more processes") }
                             }.disabled(loadingProcesses)
                         }
-                    } header: { MoreSelectableText("Processes · \(totalProcesses)", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.listRowBackground(PanelsTheme.raised)
+                    } header: { MoreSelectableText("Processes · \(totalProcesses)", style: .footnote, color: PanelsTheme.quietLabel) }.listRowBackground(PanelsTheme.raised)
                 } else {
                     ContentUnavailableView {
                         Label { MoreUnavailableText(text: "No machine readings") } icon: { Image(systemName: "server.rack") }
@@ -106,7 +106,7 @@ struct VPSView: View {
             MoreSelectableValue("Network in", value: rate(sample.value("network.receive_bytes_per_second")), monospacedDigits: true)
             MoreSelectableValue("Network out", value: rate(sample.value("network.transmit_bytes_per_second")), monospacedDigits: true)
             MoreSelectableValue("Disk available", value: VPSPresentation.bytes(sample.value("filesystem.available_bytes")), monospacedDigits: true)
-        } header: { MoreSelectableText("Machine", style: .footnote, color: Color(uiColor: .secondaryLabel)) }.monospacedDigit().listRowBackground(PanelsTheme.raised)
+        } header: { MoreSelectableText("Machine", style: .footnote, color: PanelsTheme.quietLabel) }.monospacedDigit().listRowBackground(PanelsTheme.raised)
     }
     private func rate(_ value: Double?) -> String { value == nil ? "—" : VPSPresentation.bytes(value) + "/s" }
     private func workload(name: String, detail: String, cpu: Double?, memory: Double?, cores: Int) -> some View {

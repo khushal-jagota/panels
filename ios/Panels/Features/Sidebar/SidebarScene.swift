@@ -24,6 +24,26 @@ struct SidebarScene: View {
     }
 }
 
+/// The print by day, as WorkspaceRailCard draws an open card: a clear sky, and every shade the
+/// Manager's fill at a set lightness, so each picture has the same weight.
+struct SceneByDay: Equatable, Sendable {
+    let sky, depth, dusk, ink, gleam, cream: String
+    let strength = 0.8, grain = 0.10
+
+    init(fill: String) {
+        let parts = fill.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
+        func shade(_ lightness: Double, _ share: Double, limit: Double = .infinity) -> String {
+            "oklch(\(lightness) \(min(parts[1] * share, limit)) \(parts[2]))"
+        }
+        sky = shade(0.855, 0.46, limit: 0.088)
+        depth = shade(0.66, 0.62)
+        dusk = shade(0.76, 0.55)
+        ink = shade(0.68, 0.70)
+        gleam = shade(0.46, 0.90)
+        cream = shade(0.97, 0.10)
+    }
+}
+
 struct StoryPrint: Equatable, Sendable {
     let character: String
     let title: CGRect?
@@ -31,14 +51,14 @@ struct StoryPrint: Equatable, Sendable {
     let width, height: Int
     let scale: CGFloat
     let colours: [String]
-    let light: Bool
+    let day: SceneByDay?
 
-    init?(character: String?, colours: [String], light: Bool, scale: CGFloat, card: CGSize,
+    init?(character: String?, colours: [String], day: SceneByDay?, scale: CGFloat, card: CGSize,
          stacked: Bool, label: CGSize?, leading: CGFloat, lineHeight: CGFloat, direction: LayoutDirection) {
         guard let character, let label else { return nil }
         self.character = character
         self.colours = colours
-        self.light = light
+        self.day = day
         self.scale = scale
         width = Int(card.width.rounded())
         height = Int(card.height.rounded())
@@ -93,7 +113,7 @@ private actor StoryPainter {
     }
 
     func image(_ print: StoryPrint) -> CGImage? {
-        let key = "\(print.light):\(print.character):\(print.stacked):\(String(describing: print.title)):\(print.width)x\(print.height)@\(print.scale):\(print.colours)" as NSString
+        let key = "\(print.day != nil):\(print.character):\(print.stacked):\(String(describing: print.title)):\(print.width)x\(print.height)@\(print.scale):\(print.colours)" as NSString
         if let image = images.object(forKey: key) { return image }
         let scale = print.scale
         let size = CGSize(width: print.width, height: print.height)
@@ -103,10 +123,10 @@ private actor StoryPainter {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.translateBy(x: 0, y: size.height * scale)
         context.scaleBy(x: scale, y: -scale)
-        let reader = StorySVG(context: context, colours: print.colours, light: print.light)
+        let reader = StorySVG(context: context, colours: print.colours, day: print.day)
         context.setFillColor(reader.paint)
         context.fill(CGRect(origin: .zero, size: size))
-        context.setAlpha(0.9)
+        context.setAlpha(print.day?.strength ?? 0.9)
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         let parser = XMLParser(data: Data(svg.utf8))
         parser.delegate = reader
@@ -116,7 +136,7 @@ private actor StoryPainter {
 
         // The same 240-pixel tile covers 120 points, at the Richer opacity.
         context.setBlendMode(.softLight)
-        context.setAlpha(0.20)
+        context.setAlpha(print.day?.grain ?? 0.20)
         context.scaleBy(x: 1, y: -1)
         context.draw(grain, in: CGRect(x: 0, y: -120, width: 120, height: 120), byTiling: true)
         guard let image = context.makeImage() else { return nil }
@@ -131,24 +151,38 @@ private final class StorySVG: NSObject, XMLParserDelegate {
     let paint: CGColor
     let palette: [String: CGColor]
 
-    init(context: CGContext, colours: [String], light: Bool) {
+    init(context: CGContext, colours: [String], day: SceneByDay?) {
         self.context = context
-        let steps = colours.map(FeltPainter.sRGBBytes)
-        func mix(_ step: Int, _ weight: Double, _ base: String) -> CGColor {
-            let c = zip(steps[step], FeltPainter.sRGBBytes(base)).map { ($0 * weight + $1 * (1 - weight)) / 255 }
-            return CGColor(red: c[0], green: c[1], blue: c[2], alpha: 1)
+        if let day {
+            func color(_ css: String) -> CGColor {
+                let c = FeltPainter.sRGBBytes(css).map { $0 / 255 }
+                return CGColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1)
+            }
+            let dusk = color(day.dusk), gleam = color(day.gleam)
+            paint = color(day.sky)
+            palette = [
+                "var(--depth)": color(day.depth), "var(--ink)": color(day.ink), "var(--cream)": color(day.cream),
+                "var(--dusk)": dusk, "var(--shadow)": dusk, "var(--aqua)": dusk,
+                "var(--gleam)": gleam, "var(--honey)": gleam, "var(--coral)": gleam,
+            ]
+        } else {
+            let steps = colours.map(FeltPainter.sRGBBytes)
+            func mix(_ step: Int, _ weight: Double, _ base: String) -> CGColor {
+                let c = zip(steps[step], FeltPainter.sRGBBytes(base)).map { ($0 * weight + $1 * (1 - weight)) / 255 }
+                return CGColor(red: c[0], green: c[1], blue: c[2], alpha: 1)
+            }
+            let mist = mix(4, 0.76, "#a7a7a7")
+            let ink = mix(3, 0.65, "#626262")
+            paint = mix(2, 1, "#000000").copy(alpha: 0.64)!
+            palette = [
+                "var(--depth)": mix(0, 0.64, "#0e0e0e"),
+                "var(--dusk)": mix(0, 1, "#000000"),
+                "var(--cream)": mix(4, 0.3, "#dadada"),
+                "var(--shadow)": mix(0, 0, "#090909"),
+                "var(--ink)": ink, "var(--aqua)": ink,
+                "var(--gleam)": mist, "var(--honey)": mist, "var(--coral)": mist,
+            ]
         }
-        let mist = mix(4, 0.76, light ? "#61584d" : "#a7a7a7")
-        let ink = mix(3, 0.65, light ? "#a19585" : "#626262")
-        paint = mix(2, 1, "#000000").copy(alpha: 0.64)!
-        palette = [
-            "var(--depth)": mix(0, 0.64, light ? "#f1e4d4" : "#0e0e0e"),
-            "var(--dusk)": mix(0, 1, "#000000"),
-            "var(--cream)": mix(4, 0.3, light ? "#312c25" : "#dadada"),
-            "var(--shadow)": mix(0, 0, light ? "#eadcca" : "#090909"),
-            "var(--ink)": ink, "var(--aqua)": ink,
-            "var(--gleam)": mist, "var(--honey)": mist, "var(--coral)": mist,
-        ]
         super.init()
         context.setLineCap(.round)
         context.setLineJoin(.round)

@@ -70,6 +70,7 @@ struct FocusBubble<Content: View>: View {
                 .padding(.horizontal, PanelsTheme.Focus.bubbleInset).padding(.vertical, 9)
                 .background(own ? PanelsTheme.Focus.bubbleOwn : PanelsTheme.Focus.bubble, in: shape)
                 .overlay {
+                    if !own { shape.strokeBorder(PanelsTheme.cardEdge) }
                     if failed { shape.strokeBorder(PanelsTheme.Item.failure, lineWidth: 1.5) }
                 }
                 .clipShape(FocusReveal(start: start, progress: progress))
