@@ -66,16 +66,27 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   const panel = page.locator('[data-ceiling-picker-panel]:visible');
   await page.setViewportSize({ width: 1440, height: 1100 });
   const original = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
-  // The heading's reviewer gesture performs only a reroute, leaving the proposal parked.
+  // The Reviewer popover moves the review with a note, and leaves the proposal parked. Its
+  // Ctrl+Enter must save the move, never approve the proposal behind it.
   await card.locator('[data-reviewer-heading]').click();
+  await expect(panel.locator(`[data-scope-holder="${item.id}"] input`)).toBeFocused();
+  const note = panel.locator('[data-review-move-note]');
+  await note.fill('Does the card keep the proposal text?');
+  await page.route(`**/api/tickets/${ticketId}`, (route) => route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 422, json: { detail: 'The move was refused.' } })
+    : route.fallback(), { times: 1 });
+  await panel.locator('[data-review-move-save]').click();
+  await expect(panel.getByText('The move was refused.')).toBeVisible();
+  await expect(note).toHaveValue('Does the card keep the proposal text?');
   const reroutePromise = page.waitForResponse(
     (response) => response.request().method() === 'PATCH' && response.url().endsWith(`/tickets/${ticketId}`),
   );
-  await panel.locator(`[data-scope-holder="${item.id}"]`).click();
+  await note.press('ControlOrMeta+Enter');
   const reroute = await reroutePromise;
   await expectResponse(reroute.ok(), true, reroute);
   const rerouted = await api.get(server, `/api/tickets?detail=full&id=${ticketId}`);
   expect(rerouted.ceiling_holder).toEqual(manager);
+  expect(rerouted.review_note).toBe('Does the card keep the proposal text?');
   expect(rerouted.stage).toEqual(original.stage);
   expect(rerouted.ceiling).toEqual(original.ceiling);
   expect(rerouted.pending_proposal.body).toBe(BODY);

@@ -49,7 +49,7 @@ export function workspace_ticket(sql: ReadSql, ticket_id: string): WorkspaceTick
     workflow = detail.workflow as { guidance?: string; stages: Record<string, unknown>[] };
   delete workflow.guidance;
   workflow.stages = workflow.stages.map(
-    ({ instructions: _instructions, review_questions: _questions, ...s }) => s,
+    ({ instructions: _instructions, review_questions: _questions, review_note: _note, ...s }) => s,
   );
   const summary = blocker_summary(sql, ticket_id);
   return {

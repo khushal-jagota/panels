@@ -246,6 +246,7 @@ export function write_patch_ticket(
   if ('ceiling' in body) edit.ceiling = body_str(body, 'ceiling');
   if ('ceiling_holder' in body)
     edit.ceiling_holder = stated_holder(body.ceiling_holder, 'ceiling_holder');
+  if ('review_note' in body) edit.review_note = body_str(body, 'review_note').trim();
   if ('field_values' in body) {
     const raw = body.field_values;
     if (!record(raw) || !Object.keys(raw).length)
