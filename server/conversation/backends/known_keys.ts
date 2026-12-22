@@ -11,9 +11,10 @@ const KEY_FORMS = [
   /sk-(?<=(?:^|[^\w-]|\\[nrt]|\[[\d;]*[mK])sk-)(?:(?:proj|svcacct|admin)-[\w-]{40,}|[A-Za-z0-9]{32,})/g,
   /xox[a-z]-\d[A-Za-z0-9-]{20,}/g,
   /AKIA(?<=(?:^|[^A-Za-z0-9]|\\[nrt]|\[[\d;]*[mK])AKIA)[A-Z2-7]{16}(?![A-Za-z0-9])/g,
-  // MI and b3Blb start the body of every unencrypted key, so a path or a hash after a header stays.
-  // Lines can carry numbers. A shortened output can lack the end line, which counts only when near.
-  /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\\[nrt]|[\s\d|:→]){1,24}(?:MI|b3Blb)[A-Za-z0-9+/=]{55,}(?:(?:\\[nrt]|[\s\d|:→]){1,24}[A-Za-z0-9+/=]{60,})*(?:[\s\S]{0,100}?-----END (?:[A-Z]+ )*PRIVATE KEY-----)?/g,
+  // The body starts with one of these in RSA, EC, Ed25519 and OpenSSH keys, so a path or a hash
+  // after a header stays. Lines can carry numbers or diff signs. A shortened output can lack the
+  // end line, which counts only when near.
+  /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\\[nrt]|[\s\d|:→+-]){1,24}(?:M[CHI]|b3Blb)[A-Za-z0-9+/=]{55,}(?:(?:\\[nrt]|[\s\d|:→+-]){1,24}[A-Za-z0-9+/=]{60,})*(?:[\s\S]{0,100}?-----END (?:[A-Z]+ )*PRIVATE KEY-----)?/g,
 ];
 
 /** `text` without keys of a known form. */

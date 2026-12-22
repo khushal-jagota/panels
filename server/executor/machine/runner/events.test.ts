@@ -84,6 +84,8 @@ test('offline event publication preserves every delta and its order with complet
       `xoxb-${'123456789012'}-${body.slice(0, 24)}`,
       aws,
       `${pem('RSA ')}\n${pem_line}\n${pem_line}\nMIIE==\n-----END RSA PRIVATE KEY-----`,
+      `${pem('')}\n+MC4C${pem_line.slice(4)}\n+-----END PRIVATE KEY-----`,
+      `${pem('EC ')}\nMHcC${pem_line.slice(4)}\n${pem_line}\n-----END EC PRIVATE KEY-----`,
       // A file read with line numbers, and shown inside JSON text.
       `${pem('')}\\n     2\\t${pem_line}\\n     3\\t${pem_line}`,
     ];
