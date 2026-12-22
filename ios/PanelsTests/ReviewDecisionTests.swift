@@ -51,6 +51,16 @@ import UniformTypeIdentifiers
         return (decision, api, item)
     }
 
+    /// The home sends each Ticket with its workflow, and the fixture has none. With no network, a
+    /// card can be approved only when its saved Ticket holds one.
+    private func ownWorkflow(stage: String, field: String) -> [String: Any] {
+        ["worker_type": NSNull(), "label": "Own", "fields": [["id": field, "label": "Proposal"]],
+         "stages": [["id": stage, "label": "Current", "is_terminal": false], ["id": "needs_implementation", "label": "Next", "is_terminal": false],
+                    ["id": "done", "label": "Done", "is_terminal": true]],
+         "advance": [stage: "needs_implementation", "needs_implementation": "done"],
+         "ceiling_range": [stage, "needs_implementation", "done"]]
+    }
+
     private func approve(_ decision: ReviewDecision, api: APIClient, ceiling: String, holder: Principal,
                          captured: ReviewDecision.Approval? = nil) async -> Bool {
         guard let approval = captured ?? decision.captureApproval(api: api, includeNote: false) else { return false }
@@ -1311,11 +1321,7 @@ import UniformTypeIdentifiers
         let (loaded, api, item) = try await setupDecision()
         let stage = try XCTUnwrap(loaded.ticket?.stage)
         var ticket = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("ticket-full")) as? [String: Any])
-        ticket["workflow"] = ["worker_type": NSNull(), "label": "Own", "fields": [["id": item.field, "label": "Proposal"]],
-            "stages": [["id": stage, "label": "Current", "is_terminal": false], ["id": "needs_implementation", "label": "Next", "is_terminal": false],
-                       ["id": "done", "label": "Done", "is_terminal": true]],
-            "advance": [stage: "needs_implementation", "needs_implementation": "done"],
-            "ceiling_range": [stage, "needs_implementation", "done"]] as [String: Any]
+        ticket["workflow"] = ownWorkflow(stage: stage, field: item.field)
         let ids = ["first", "second", "third"]
         let bodies = try Dictionary(uniqueKeysWithValues: ids.map { id in
             ("/api/tickets/\(id)/workspace", try JSONSerialization.data(withJSONObject: ticket.merging(["id": id]) { _, new in new }))
@@ -1471,6 +1477,7 @@ import UniformTypeIdentifiers
             savedWork.refresh(server)
             session.update(review: ReviewResponse(items: [card], current: true), store: store, savedWork: savedWork, session: 1, connected: false)
         }
+        ReviewStub.state.change(["workflow": ownWorkflow(stage: try XCTUnwrap(loaded.ticket?.stage), field: item.field)])
         update(); session.startPass(.new)
         let decision = session.decisions.decision(for: card)
         await decision.load(item: card, api: api, resources: resources)
