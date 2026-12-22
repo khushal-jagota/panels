@@ -28,7 +28,10 @@ struct ReviewArtifactDock: ViewModifier {
             .modifier(DecisionForegroundFade())
             .modifier(DecisionScrollViewport(enabled: visible && item != nil))
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if visible, let session, let savedWork, let item { dock(item, session: session, savedWork: savedWork) }
+                // The inset draws two views on top of each other, which hides the notes behind the buttons.
+                if visible, let session, let savedWork, let item {
+                    VStack(spacing: 0) { dock(item, session: session, savedWork: savedWork) }
+                }
             }
             .onAppear { visible = true; presentation = session?.exits }
             .onDisappear {
