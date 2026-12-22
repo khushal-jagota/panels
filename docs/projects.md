@@ -4,7 +4,17 @@ A Project is a named catalog entry that classifies work. Tickets, Managers and m
 
 ## How work is classified
 
-Managers and standalone Tickets each store a Project. A Ticket under a Manager takes the Project of that Manager.
+Each Ticket stores its own Project, or none. A new Ticket takes the Project of its Manager and cannot name another. If the Manager has none, the Ticket can name any Project.
+
+A Ticket keeps its Project when its Worker has started, because its checkout holds that code. After the start, an edit can only choose a Project with the same repository.
+
+A Ticket that still waits follows its Manager while both have the same Project, or both have none:
+
+- When the Manager changes to another Project, the Ticket changes too.
+- When the Ticket moves to a Manager with a Project, it takes that Project. The Boss counts as a Manager without one.
+- When the Manager loses its Project, or the Ticket moves to a Manager without one or to The Boss, the Ticket keeps its Project. A scheduled Ticket keeps it too.
+
+The iPhone app cannot read a Manager with an empty Project, so the home sends it empty text (`server/ios_compatibility/manager_projects.ts`).
 
 ## What the folder and repository do
 

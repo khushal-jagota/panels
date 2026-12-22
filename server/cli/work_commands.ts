@@ -1288,8 +1288,6 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
       } else if (v.reasoning_effort != null) {
         fail_validation(inv, 'manager create needs --backend and --model with --reasoning-effort');
       }
-      if (v.project == null && v.project_id == null)
-        fail_validation(inv, 'project required: pass --project or --project-id');
       if (v.project != null) body.project = v.project;
       if (v.project_id != null) body.project_id = v.project_id;
       data = await send(inv, 'POST', '/api/managers', { json_body: body });
@@ -1390,8 +1388,7 @@ export async function run_work_command(inv: Invocation): Promise<CommandResult> 
         label: `${v.field} value`,
         clearable: true,
       });
-      if (['title', 'project', 'project-id'].includes(v.field) && value === null)
-        fail_validation(inv, `${scalar(v.field)} cannot be cleared`);
+      if (v.field === 'title' && value === null) fail_validation(inv, 'title cannot be cleared');
       const field = v.field === 'project-id' ? 'project_id' : v.field;
       data = await send(inv, 'PATCH', `/api/managers/${v.manager_id}`, {
         json_body: { [field]: value },

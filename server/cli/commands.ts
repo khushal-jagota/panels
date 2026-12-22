@@ -504,7 +504,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   ]);
   command('manager create', 'Create one Manager.', [
     option('title', '--title <TEXT>', text, { description: 'Manager title.', required: true }),
-    option('project', '--project <TEXT>', text, { description: 'Project name.' }),
+    option('project', '--project <TEXT>', text, { description: 'Project name. Default: none.' }),
     option('project_id', '--project-id <TEXT>', text, { description: 'Project id.' }),
     option('backend', '--backend <BACKEND>', text, {
       description: 'Backend for its conversation.',
@@ -681,13 +681,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
   command(
     'package add',
     'Add the Manager of a package and its types of Ticket. User and The Boss only.',
-    [
-      argument('package_id', '<PACKAGE_ID>', text),
-      option('project', '--project <TEXT>', text, {
-        description: 'Project name. Default: the oldest project.',
-      }),
-      json_output(),
-    ],
+    [argument('package_id', '<PACKAGE_ID>', text), json_output()],
   );
   command('package guide', 'Print how a Manager turns itself into a package.', [json_output()]);
   command(

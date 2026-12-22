@@ -1,7 +1,7 @@
 import type { TransactionSql } from '../core/database/contracts.ts';
 import { withdraw_schedule_wake } from '../needs/data.ts';
 import { occurrences } from './logic/timing.ts';
-import type { Timing } from './contracts.ts';
+import type { SavedTicket, Timing } from './contracts.ts';
 
 const owned = "FROM manager_schedules WHERE actor_kind='manager' AND actor_id=?";
 
@@ -51,4 +51,17 @@ export function remove_schedules(tx: TransactionSql, manager: string) {
   for (const { id } of tx.all<{ id: string }>('SELECT id ' + owned, [manager]))
     withdraw_schedule_wake(tx, id);
   tx.run('DELETE ' + owned, [manager]);
+}
+
+/** A Manager lost its project. The scheduled Tickets that got it from the Manager keep it. */
+export function keep_scheduled_project(tx: TransactionSql, manager: string, project_id: string) {
+  for (const row of tx.all<{ id: string; actor_id: string; ticket: string }>(
+    'SELECT id,actor_id,ticket FROM manager_schedules WHERE ticket IS NOT NULL',
+  )) {
+    const ticket = JSON.parse(row.ticket) as SavedTicket;
+    const holder = ticket.input.manager as { id: string } | undefined;
+    if ((holder?.id ?? row.actor_id) !== manager || ticket.input.project_id != null) continue;
+    ticket.input.project_id = project_id;
+    tx.run('UPDATE manager_schedules SET ticket=? WHERE id=?', [JSON.stringify(ticket), row.id]);
+  }
 }

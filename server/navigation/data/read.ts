@@ -7,12 +7,19 @@ import type {
 import { digest, ORDERING_GENERATION } from '../logic/json.ts';
 import { viewIdentity } from '../logic/view.ts';
 import { readContent } from '../views/read.ts';
+import { readable_manager_projects } from '../../ios_compatibility/manager_projects.ts';
+import type { ClientIdentity } from '../../client_versions/contracts.ts';
 export function snapshot(
   sql: ReadSql,
   value: ViewRequest,
   authority: CurrentAuthority,
+  client: ClientIdentity | null,
 ): CurrentViewSnapshot {
   const [coverage, content] = readContent(sql, value);
+  readable_manager_projects(
+    client,
+    content.records.flatMap((row) => (row.kind === 'manager' ? [row.value] : [])),
+  );
   return {
     event: 'snapshot',
     wire_version: 3,

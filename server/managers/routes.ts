@@ -44,6 +44,8 @@ import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
 import { current_manager_id } from './id_replacements.ts';
+import { declared_client } from '../client_versions/identity.ts';
+import { readable_manager_projects } from '../ios_compatibility/manager_projects.ts';
 import {
   named_choice,
   parse_owner_send_body,
@@ -191,11 +193,11 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       );
     const item = database.write((tx) => {
       if (configuration !== null) validate_launch_configuration(tx, configuration);
-      const resolved = resolveProject(tx, project_id, project, true)!;
+      const resolved = resolveProject(tx, project_id, project);
       const created = data.create_manager(tx, {
         title,
         goal,
-        project_id: resolved.id,
+        project_id: resolved?.id ?? null,
         clock,
       });
       return configuration === null
@@ -321,6 +323,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       return { response, rows: response.managers };
     });
     await add_work_attention(database, [], result.rows);
+    readable_manager_projects(declared_client(request.headers['x-panels-client']), result.rows);
     return result.response;
   });
   app.get<{ Params: { item_id: string } }>(
@@ -339,6 +342,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       conversation_history: manager_conversation_history(sql, id),
     }));
     await add_work_attention(database, result.tickets, [result]);
+    readable_manager_projects(declared_client(request.headers['x-panels-client']), [result]);
     return {
       ...result,
       artifacts: await list_artifact_entries(services.config.db_path, id),
@@ -509,12 +513,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     const avatar = 'avatar' in body ? parse_avatar_choice(body.avatar) : undefined;
     return database.write((tx) => {
       if ('project' in body || 'project_id' in body)
-        edits.project_id = resolveProject(
-          tx,
-          body_opt_str(body, 'project_id'),
-          body_opt_str(body, 'project'),
-          true,
-        )!.id;
+        edits.project_id =
+          resolveProject(tx, body_opt_str(body, 'project_id'), body_opt_str(body, 'project'))?.id ??
+          null;
       data.update_manager(tx, request.params.item_id, { edits, clock, avatar, colour });
       return views.manager_detail(tx, request.params.item_id);
     });

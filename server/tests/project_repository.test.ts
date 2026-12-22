@@ -14,9 +14,17 @@ import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
 import { MachineRuns } from '../executor/home_runs.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
-import { create, fixture, fixture_path, now } from './ticket_fixture.ts';
+import { TestClock } from '../core/clock.ts';
+import { create_manager, update_manager } from '../managers/data.ts';
+import { save as save_schedule, schedule } from '../schedules/data.ts';
+import { details } from '../schedules/rows.ts';
+import type { Ticket } from '../tickets/contracts.ts';
+import { read_ticket } from '../tickets/data/index.ts';
+import { create, edit, fixture, fixture_path, now, start_step } from './ticket_fixture.ts';
 
-test('Project stores repository_url and default_branch with branch-requires-url validation, and renames refresh chart labels', () => {
+const clock = new TestClock(new Date(now * 1000).toISOString());
+
+test('Project stores repository_url and default_branch with branch-requires-url validation, renames refresh chart labels, and a Ticket keeps its Project or follows its Manager', () => {
   const database = fixture();
   expect(() =>
     database.write((tx) =>
@@ -49,9 +57,91 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   const before = database.read(projectsRevision);
   database.write((tx) => updateProject(tx, created.id, { name: 'Renamed' }, now + 1));
   expect(database.read(projectsRevision)).not.toBe(before);
+
+  database.write((tx) =>
+    updateProject(
+      tx,
+      'project_other',
+      { repository_url: 'https://github.com/example/other.git' },
+      now,
+    ),
+  );
+  const holder = (title: string, project_id: string | null) =>
+    database.write((tx) => create_manager(tx, { title, project_id, clock }).id);
+  const garden = holder('Garden', 'project_vylo');
+  const open = holder('Open', null);
+  const other = holder('Other', 'project_other');
+  const set = (id: string, project_id: string | null) =>
+    database.write((tx) => update_manager(tx, id, { edits: { project_id }, clock }));
+  const project = (ticket: { id: string }) =>
+    database.read((sql) => read_ticket(sql, ticket.id).project_id);
+  const started = (ticket: Ticket) => {
+    start_step(database, ticket.id);
+    return ticket;
+  };
+  const waits = create(database, { manager_id: garden });
+  const runs = started(create(database, { manager_id: garden }));
+  const chosen = create(database, { manager_id: open, project_id: created.id });
+  const none = create(database, { manager_id: open });
+  const bare = started(create(database, { manager_id: open }));
+  const all = () => [waits, runs, chosen, none, bare].map(project);
+  expect(all()).toEqual(['project_vylo', 'project_vylo', created.id, null, null]);
+  expect(() => create(database, { manager_id: garden, project_id: created.id })).toThrow(
+    'does not match manager',
+  );
+  expect(() => edit(database, chosen, { project_id: 'missing' })).toThrow('invalid project_id');
+
+  // A Manager gets another project, then its first one.
+  set(garden, 'project_other');
+  set(open, 'project_other');
+  expect(all()).toEqual(['project_other', 'project_vylo', created.id, 'project_other', null]);
+  // A Ticket that kept its project still takes other edits.
+  expect(edit(database, runs, { title: 'Runs on' }).project_id).toBe('project_vylo');
+
+  // A scheduled Ticket got its project from the Manager, so it keeps it too.
+  database.write((tx) =>
+    save_schedule(
+      tx,
+      { kind: 'manager', id: garden },
+      'Water',
+      {
+        zone: 'UTC',
+        times: ['12:00'],
+        daily: true,
+        ticket: { title: 'Water the beds', worker_type: 'coding' },
+      },
+      now,
+      false,
+    ),
+  );
+  set(garden, null);
+  set(open, null);
+  expect(all()).toEqual(['project_other', 'project_vylo', created.id, 'project_other', null]);
+  expect(
+    database.read(
+      (sql) => details(schedule(sql, { kind: 'manager', id: garden }, 'Water')).ticket!.input,
+    ),
+  ).toMatchObject({ project_id: 'project_other' });
+
+  // A move between Managers follows the same rule.
+  set(garden, 'project_vylo');
+  const planted = create(database, { manager_id: garden });
+  edit(database, planted, { manager: { kind: 'manager', id: open } });
+  expect(project(planted)).toBe('project_vylo');
+  const moved = create(database, { manager_id: garden });
+  for (const ticket of [moved, runs, bare])
+    edit(database, ticket, { manager: { kind: 'manager', id: other } });
+  expect([moved, runs, bare].map(project)).toEqual(['project_other', 'project_vylo', null]);
+
+  // By hand, a started Ticket changes only to a project with the same repository.
+  for (const ticket of [runs, bare])
+    edit(database, ticket, { manager: { kind: 'manager', id: open } });
+  expect(() => edit(database, runs, { project_id: 'project_other' })).toThrow('same repository');
+  expect(edit(database, runs, { project_id: created.id }).project_id).toBe(created.id);
+  expect(edit(database, waits, { project_id: null }).project_id).toBe(null);
 });
 
-test('MachineRuns populates StartRun.workspace_repository from the Ticket effective Project', async () => {
+test('MachineRuns populates StartRun.workspace_repository from the own Project of a Ticket', async () => {
   const database = fixture();
   const db_path = fixture_path(database);
   configure_conversation_start(database, { db_path, workspace_root: dirname(db_path) });
@@ -67,13 +157,9 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
       now,
     ),
   );
-  const manager_id = 'si_remote_mgr';
-  database.write((tx) => {
-    tx.run(
-      "INSERT INTO managers(id,title,project_id,manager_backend,manager_model,created_at,updated_at) VALUES (?,?,?,'codex','sample-primary',?,?)",
-      [manager_id, 'Manager', project.id, now, now],
-    );
-  });
+  const manager_id = database.write(
+    (tx) => create_manager(tx, { title: 'Manager', project_id: null, clock }).id,
+  );
   expect(database.read((sql) => readProject(sql, project.id)).repository_url).toBe(
     'https://github.com/khushal-jagota/Wren.git',
   );
@@ -125,7 +211,7 @@ test('MachineRuns populates StartRun.workspace_repository from the Ticket effect
     const ticket = create(database, {
       machine_id: ORIGINAL_MAC_MACHINE_ID,
       manager_id,
-      project_id: null,
+      project_id: project.id,
       starting_branch: 'feature/shared',
     });
     const values = worker_resolve(database, ticket);

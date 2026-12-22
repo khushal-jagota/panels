@@ -11,6 +11,7 @@ import { installCompatibility } from '../core/http/compatibility.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { ownerRoot } from '../files/managed_files.ts';
 import { claim_notice_submission } from '../needs/data.ts';
+import { listProjects } from '../projects/data/index.ts';
 import {
   create_manager,
   delete_manager_rows,
@@ -225,6 +226,9 @@ test('a Manager becomes a package, and another person gets it beside their own t
     );
     const added = (await call('POST', `/packages/${id}/add`, {})).body;
     expect(added.worker_types).toEqual(['coding-2', 'research']);
+    // The fixture has two projects, and Add makes and takes none.
+    expect(added.manager).toMatchObject({ project_id: null, project_name: null });
+    expect(database.read(listProjects)).toHaveLength(2);
     expect((await call('GET', '/worker-types/coding')).body).toEqual(coding);
     expect((await call('GET', '/worker-types/coding-2')).body).toEqual({
       ...trip,
