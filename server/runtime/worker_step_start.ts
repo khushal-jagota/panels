@@ -216,7 +216,10 @@ async function _admitted_start_ready_worker_step(
       }
       const started = database.write((sql) =>
         apply(sql, 'start_step', ticket_id, {
-          readiness_check: worker_step_readiness.is_ready_for_worker_step,
+          // The stage can change between the mover's choice of this start and the lock.
+          readiness_check: (sql, current, checked) =>
+            stage_ownership_mode(current.stage, checked) !== 'command' &&
+            worker_step_readiness.is_ready_for_worker_step(sql, current, checked),
           now: options.now(),
         }),
       );

@@ -52,8 +52,8 @@ export interface WorkMoveServices {
 const COMMAND_STOP_LIMIT_MS = 30_000;
 /**
  * A command stops before the Git proof reads its checkout, as the Worker does. The step queues
- * again first, so the mover stops the run that lost its attempt. This move holds the Ticket's
- * lock, so the step starts after it: on the new machine, or here when the move fails.
+ * again first, so the mover stops the run that lost its attempt. No step starts while the move
+ * holds the Ticket. After a move that failed, a second move or a restart lets it start.
  */
 async function stop_command_run(
   database: Database,

@@ -175,6 +175,8 @@ class OutputFile {
       await this.handle.write(part, 0, part.length, this.bytes);
       this.bytes += part.length;
     });
+    // `close()` reports a write that failed. Until then nothing else awaits it.
+    this.writes.catch(() => {});
   }
   async close(): Promise<void> {
     try {
@@ -204,6 +206,7 @@ class LogTail {
       this.bytes += chunk.length;
       if (this.bytes - this.notice_bytes > 2 * COMMAND_LOG_TAIL_BYTES) await this.trim();
     });
+    this.writes.catch(() => {});
   }
   private async trim(): Promise<void> {
     const kept = Buffer.alloc(COMMAND_LOG_TAIL_BYTES);
@@ -264,10 +267,15 @@ export class MachineCommandRuns {
   begin(run: LiveRun): void {
     if (run.task !== null) return;
     if (this.sealed) run.halted ??= 'sealed';
-    const task = this.execute(run).finally(() => {
-      if (this.live.get(run.request.attempt_id) === run) this.live.delete(run.request.attempt_id);
-      this.tasks.delete(task);
-    });
+    const task = this.execute(run)
+      .catch((error: unknown) => {
+        // The journal still owes the result, so the next start of machine code sends it.
+        console.error(`Command run result was not sent attempt=${run.request.attempt_id}:`, error);
+      })
+      .finally(() => {
+        if (this.live.get(run.request.attempt_id) === run) this.live.delete(run.request.attempt_id);
+        this.tasks.delete(task);
+      });
     run.task = task;
     this.tasks.add(task);
   }
@@ -490,6 +498,7 @@ export class MachineCommandRuns {
       cleanup: string | null = null,
       // What ended the command, read when it ended. A later halt changes nothing.
       halted_by = run.halted;
+    let saved: PromiseSettledResult<void>[] = [];
     try {
       if (halted_by === null) {
         [exit_status, signal, cleanup, halted_by] = await this.supervise(
@@ -503,8 +512,11 @@ export class MachineCommandRuns {
     } finally {
       stdout.end();
       stderr.end();
-      await Promise.allSettled([output.close(), log.close()]);
+      saved = await Promise.allSettled([output.close(), log.close()]);
     }
+    // Output that is not whole must not become the proposal.
+    if (saved[0]!.status === 'rejected')
+      throw new Error(`its output could not be saved: ${message(saved[0].reason)}`);
     record.head_at_end = repository ? await this.head(worktree) : null;
     const checkout_changed =
       record.head_at_start !== null && record.head_at_start !== record.head_at_end;

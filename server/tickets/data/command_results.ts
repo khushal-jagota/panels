@@ -4,11 +4,12 @@
  * decides what happens next. A check that refuses the output turns the run into a fail. A fail
  * errors the attempt, with the run record named in its reason, and wakes nobody but the
  * supervisor. A result for an attempt that moved on, such as a run that a send back stopped,
- * changes nothing.
+ * changes nothing. It returns the Ticket when it filed the proposal.
  */
 import { PlannerError } from '../../core/contracts.ts';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type { CommandRunEnded } from '../../command_runs/contracts.ts';
+import type { Ticket } from '../contracts.ts';
 import { judge_command_run, run_record_link } from '../logic/rules/command_results.ts';
 import { stage_definition } from '../logic/rules/stages.ts';
 import { file_current_proposal, read_ticket } from './index.ts';
@@ -31,8 +32,8 @@ export function receive_command_result(
   attempt_id: number,
   result: CommandRunFacts,
   now: number,
-): void {
-  if (!step_attempts.is_running_command_attempt(tx, attempt_id)) return;
+): Ticket | null {
+  if (!step_attempts.is_running_command_attempt(tx, attempt_id)) return null;
   const ticket = read_ticket(tx, result.ticket_id);
   const command = stage_definition(ticket.workflow, ticket.stage).command!;
   const record = run_record_link(ticket.id, result.run_record);
@@ -44,9 +45,9 @@ export function receive_command_result(
     const body = judged.body;
     try {
       // The checks refuse before anything is written. The savepoint keeps that true.
-      tx.savepoint((inner) => {
+      return tx.savepoint((inner) => {
         step_attempts.command_received_send_back(inner, attempt_id);
-        file_current_proposal(inner, ticket.id, {
+        return file_current_proposal(inner, ticket.id, {
           body,
           principal: { kind: 'ticket', id: ticket.id },
           now,
@@ -58,7 +59,6 @@ export function receive_command_result(
           },
         });
       });
-      return;
     } catch (error) {
       if (!(error instanceof PlannerError)) throw error;
       judged = {
@@ -74,4 +74,5 @@ export function receive_command_result(
   else if (judged.kind === 'interrupted')
     step_attempts.command_interrupted(tx, attempt_id, reason, now);
   else step_attempts.command_failed(tx, attempt_id, reason, now);
+  return null;
 }

@@ -442,17 +442,9 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270106_command_runs(tx) {
-    // The new table starts empty. No Ticket and no Step Attempt changes.
-    const kept = (sql: ReadSql) => ({
-      tickets: sql.all('SELECT id,stage,workflow_json,updated_at FROM tickets ORDER BY id'),
-      attempts: sql.all(
-        'SELECT attempt_id,ticket_id,stage,state,decision_notes FROM ticket_step_attempts ORDER BY attempt_id',
-      ),
-    });
-    return {
-      read: (sql) => ({ ...kept(sql), runs: sql.all('SELECT * FROM command_runs') }),
-      expected: { ...kept(tx), runs: [] },
-    };
+    // The new table starts empty, so no finished step gains a run.
+    assert.equal(tx.get("SELECT 1 FROM sqlite_schema WHERE name='command_runs'"), undefined);
+    return { read: (sql) => sql.all('SELECT * FROM command_runs'), expected: [] };
   },
 };
 

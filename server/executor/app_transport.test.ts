@@ -488,19 +488,6 @@ test('machine code on the home account reaches executor routes, and only those, 
     await client.ensure_credential(join(dirname(path), 'link-credential.json'));
     expect(client.headers['X-Panels-Executor-Credential']).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect('error' in (await client.lease(lease))).toBe(false);
-    // A command run's key read crosses this same route. Its client and route agree on the path,
-    // the body and the refusal; the home's checks have their case in the Ticket behavior suite.
-    await expect(
-      client.command_run_credential({
-        attempt_id: 'a_never_sent',
-        ticket_id: 't_never_sent',
-        name: 'reviewer_api',
-        field: null,
-      }),
-    ).rejects.toMatchObject({
-      status: 403,
-      message: 'This machine did not receive that command run.',
-    });
     // This older installation declares its configured name on the link. Failure queries
     // must use the machine identity that the server authenticated, even before a failure.
     const source = (now: number) =>
@@ -529,6 +516,19 @@ test('machine code on the home account reaches executor routes, and only those, 
       'machine',
       [expect.objectContaining({ kind: 'command_failed', count: 1 })],
     );
+    // A command run's key read crosses this same route. Its client and route agree on the path,
+    // the body and the refusal; the home's checks have their case in the Ticket behavior suite.
+    await expect(
+      client.command_run_credential({
+        attempt_id: 'a_never_sent',
+        ticket_id: 't_never_sent',
+        name: 'reviewer_api',
+        field: null,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: 'This machine did not receive that command run.',
+    });
     // Reuse this authenticated local-link host to prove the Chief's route, the machine's
     // mailbox request, native registration and byte relay together.
     const preview_started = performance.now();

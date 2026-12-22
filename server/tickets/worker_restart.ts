@@ -89,7 +89,11 @@ export async function restart_worker(
     stage_ownership_mode(current.stage, { worker_type_definition: current.workflow }) === 'command'
   ) {
     const step_queued = database.write((tx) => {
-      // A model or backend chosen with the restart is for the Worker's later agent stages.
+      // As for a Worker, a restart takes the Ticket back from a move that failed.
+      const target = { kind: 'ticket' as const, id: ticket_id };
+      finish_recipient_lifecycle(tx, target, begin_recipient_lifecycle(tx, target));
+      // A new model or backend is for the later agent stages. The write refuses one while the
+      // Worker's conversation holds the old one, and then nothing restarts.
       options.write_employee_configuration?.(tx, options.now());
       apply(tx, 'worker_restarted', ticket_id, {
         killed_conversation_id: null,

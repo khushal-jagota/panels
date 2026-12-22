@@ -17,6 +17,7 @@ import type {
   CommandRunRequest,
   CommandRunStopRequest,
 } from '../command_runs/contracts.ts';
+import { recipient_lifecycle } from '../message_delivery/data/lifecycles.ts';
 import { apply } from '../tickets/core/apply.ts';
 import * as step_attempts from '../tickets/data/step_attempts.ts';
 import { stage_definition } from '../tickets/logic/rules/stages.ts';
@@ -101,10 +102,18 @@ export async function start_ready_command_step(
     )
       return false;
     return conversation_start.conversation_link_lock(`ticket:${ticket_id}`).run(async () => {
+      // A move holds the Ticket for its whole length, but not this lock.
+      if (
+        database.read((sql) => recipient_lifecycle(sql, { kind: 'ticket', id: ticket_id }).retiring)
+      )
+        return false;
       const now = options.now();
       const started = database.write((tx) =>
         apply(tx, 'start_step', ticket_id, {
-          readiness_check: worker_step_readiness.is_ready_for_worker_step,
+          // The stage can change between the mover's choice of this start and the lock.
+          readiness_check: (sql, ticket, checked) =>
+            is_command_stage(ticket) &&
+            worker_step_readiness.is_ready_for_worker_step(sql, ticket, checked),
           now,
         }),
       );

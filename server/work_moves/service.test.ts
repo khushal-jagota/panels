@@ -30,6 +30,7 @@ import { seed_machine_lease } from '../machines/fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { read_manager } from '../managers/data.ts';
 import { record_command_run, unowned_command_runs } from '../command_runs/home.ts';
+import { start_ready_command_step } from '../runtime/command_step_start.ts';
 import {
   issue_launch_token,
   authenticate_launch_token,
@@ -204,11 +205,40 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   expect(() => database.read((sql) => require_recipient_available(sql, target))).not.toThrow();
 });
 
-// Risk: a command changes the checkout while the move proves what the checkout holds.
-test('a move during a command run stops the run before the proof, and the step is due again', async () => {
+// Risk: a command changes the checkout while the move proves what the checkout holds, because the
+// run did not stop or because the step that is due again starts on the old machine.
+test('a move during a command run stops the run before the proof, and no run starts until it ends', async () => {
   const services = setup();
-  const { database, registry } = services;
-  const ticket = create(database);
+  const { database, system, registry } = services;
+  const { id } = create(database);
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET workflow_json=(SELECT json_set(workflow_json,'$.stages['||key||'].ownership_mode','command'," +
+        "'$.stages['||key||'].command',json(?)) FROM json_each(workflow_json,'$.stages') WHERE json_extract(value,'$.id')=tickets.stage) WHERE id=?",
+      [
+        JSON.stringify({
+          text: 'npm test',
+          time_limit_seconds: 60,
+          safe_to_rerun: false,
+          secret_names: [],
+        }),
+        id,
+      ],
+    ),
+  );
+  const ticket = read(database, id);
+  const send_command_run = vi.fn(async () => {});
+  const start = () =>
+    start_ready_command_step(id, {
+      connect_database: () => database,
+      conversation_system: system,
+      now: () => now,
+      command_runs: { send_command_run, stop_command_run: async () => {} },
+    });
+  registry.work_move_source.mockImplementation(async () => {
+    expect(await start()).toBe(false);
+    return { published_branch: 'ticket/published-work', published_revision: 'a'.repeat(40) };
+  });
   const attempt_id = String(ticket.step_attempt!.attempt_id);
   database.write((tx) =>
     record_command_run(
@@ -241,6 +271,8 @@ test('a move during a command run stops the run before the proof, and the step i
     machine_id: ORIGINAL_MAC_MACHINE_ID,
     step_attempt: { state: 'queued' },
   });
+  expect(send_command_run).not.toHaveBeenCalled();
+  expect(await start()).toBe(true);
 });
 
 test('Chief and Manager moves retain their own destination after reset and receive their own record', async () => {

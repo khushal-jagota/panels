@@ -238,24 +238,31 @@ test("a Worker can file a command stage's proposal, and the next stage opens onc
 test('a command that completes the Ticket stops the turn that its Worker still runs', async () => {
   const world = await open_world();
   const [brief, work, checks, , done] = workflow().stages;
-  const ticket = await world.create({
-    ceiling: 'needs_checks',
-    workflow: {
-      ...workflow(),
-      stages: [brief, work, checks, done],
-      fields: workflow().fields.filter((field) => field.id !== 'review'),
-    },
-  });
-  await world.settle();
-  expect((await world.worker(ticket).propose(ticket, 'The work.')).status).toBe(200);
-  await world.settle();
-  world.end_command(ticket);
-  await world.settle();
-  expect(await world.turn_running(ticket)).toBe(true);
-  expect((await world.owner.approve(ticket)).status).toBe(200);
-  await world.settle();
-  expect(await world.ticket(ticket)).toMatchObject({ stage: 'done' });
-  expect(await world.turn_running(ticket)).toBe(false);
+  // The person's approval finishes the first Ticket. The output finishes the second by itself.
+  for (const approved of [true, false]) {
+    const ticket = await world.create({
+      ceiling: 'needs_checks',
+      workflow: {
+        ...workflow(),
+        stages: [brief, work, checks, done],
+        fields: workflow().fields.filter((field) => field.id !== 'review'),
+      },
+    });
+    await world.settle();
+    expect((await world.worker(ticket).propose(ticket, 'The work.')).status).toBe(200);
+    await world.settle();
+    if (!approved) expect((await world.owner.edit(ticket, { ceiling: 'done' })).status).toBe(200);
+    expect(await world.turn_running(ticket)).toBe(true);
+    world.end_command(ticket);
+    await world.settle();
+    if (approved) {
+      expect(await world.turn_running(ticket)).toBe(true);
+      expect((await world.owner.approve(ticket)).status).toBe(200);
+      await world.settle();
+    }
+    expect(await world.ticket(ticket)).toMatchObject({ stage: 'done' });
+    expect(await world.turn_running(ticket)).toBe(false);
+  }
 });
 
 // Risk: a deploy command runs twice, or a run that never started stops the stage.

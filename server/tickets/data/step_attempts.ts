@@ -204,17 +204,6 @@ function is_send_back(sql: ReadSql, ticket_id: string, operation_id: string): bo
   );
 }
 
-function send_back_note(sql: ReadSql, ticket_id: string, operation_id: string): boolean {
-  return (
-    sql.get(
-      'SELECT 1 FROM api_operations WHERE operation_id=? AND ticket_id=? ' +
-        "AND json_extract(receipt_json,'$.decision')='send_back' " +
-        "AND (json_extract(command_json,'$.message') IS NOT NULL OR json_array_length(command_json,'$.attachments')>0)",
-      [operation_id, ticket_id],
-    ) !== undefined
-  );
-}
-
 /** Recovery text comes from the decision, and receipt comes from the attempt that carried it. */
 export function current_send_back(sql: ReadSql, ticket: Ticket) {
   const decision = latest_send_back(sql, ticket);
@@ -454,15 +443,11 @@ export function settle_opener(
   }
   const row = holds(tx, attempt_id, 'active');
   if (row === null || (row.turn_number !== null && row.opener_dispatch === null)) return;
+  // The conversation holds the opener behind a turn. It is still the step's to drop or send again.
+  if (outcome.kind === 'accepted') return;
   const paired = is_paired_stage(tx, row.ticket_id);
-  if (outcome.kind === 'accepted' || outcome.kind === 'delivered') {
-    if (
-      paired &&
-      (outcome.kind === 'delivered' ||
-        !notes_of(tx, attempt_id).some((note) =>
-          send_back_note(tx, row.ticket_id, note.operation_id),
-        ))
-    ) {
+  if (outcome.kind === 'delivered') {
+    if (paired) {
       set_state(tx, row, 'waiting', now);
       touch(tx, row.ticket_id, now);
     }

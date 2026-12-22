@@ -296,26 +296,32 @@ test("a Worker's message that the backend refuses tells that Worker", async () =
 // A backlog, or a proposal that the Worker files in that turn, drops the opener at once.
 test('a step opener held behind a turn drops on a backlog, and when its attempt ends', async () => {
   const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   world.stop_steering();
-  expect((await world.owner.backlog(ticket)).status).toBe(200);
-  expect((await world.owner.message({ ticket }, 'Look around.')).body).toMatchObject({
-    fate: 'started',
-  });
-  expect((await world.owner.resume(ticket)).status).toBe(200);
-  await world.settle();
-  expect(await world.held_prompts(ticket)).toBe(1);
-  expect((await world.owner.backlog(ticket)).status).toBe(200);
-  await world.settle();
-  expect(await world.held_prompts(ticket)).toBe(0);
-  expect((await world.owner.resume(ticket)).status).toBe(200);
-  await world.settle();
-  expect(await world.held_prompts(ticket)).toBe(1);
-  expect((await world.worker(ticket).propose(ticket, 'From this turn.')).status).toBe(200);
-  await world.settle();
-  expect(await world.held_prompts(ticket)).toBe(0);
-  world.take();
-  await world.end_turn(ticket);
-  await world.settle();
-  expect(world.take()).toEqual([]);
+  // The second Ticket's stage is Paired: its opener is the step's too, until it goes out.
+  for (const [worker_type, ceiling] of [
+    ['coding', 'needs_what_changes'],
+    ['exploration', 'needs_understanding'],
+  ] as const) {
+    const ticket = await world.create({ worker_type, ceiling, holder: 'owner' });
+    expect((await world.owner.backlog(ticket)).status).toBe(200);
+    expect((await world.owner.message({ ticket }, 'Look around.')).body).toMatchObject({
+      fate: 'started',
+    });
+    expect((await world.owner.resume(ticket)).status).toBe(200);
+    await world.settle();
+    expect(await world.held_prompts(ticket)).toBe(1);
+    expect((await world.owner.backlog(ticket)).status).toBe(200);
+    await world.settle();
+    expect(await world.held_prompts(ticket)).toBe(0);
+    expect((await world.owner.resume(ticket)).status).toBe(200);
+    await world.settle();
+    expect(await world.held_prompts(ticket)).toBe(1);
+    expect((await world.worker(ticket).propose(ticket, 'From this turn.')).status).toBe(200);
+    await world.settle();
+    expect(await world.held_prompts(ticket)).toBe(0);
+    world.take();
+    await world.end_turn(ticket);
+    await world.settle();
+    expect(world.take()).toEqual([]);
+  }
 });
