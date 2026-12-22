@@ -58,6 +58,8 @@ export function new_home_database(): Database {
 /** The machine process. A replaced process has a new number and remembers what the old one took. */
 export class HandMachine {
   incarnation = 1;
+  /** Its agent loads a saved session before it takes a prompt. The next home knows it. */
+  loads_sessions = false;
   taken_through = 0;
   /** Every message that reached the agent, in order, as the agent reads it. */
   readonly received: string[] = [];
@@ -107,6 +109,11 @@ export async function open_home(database: Database, machine: HandMachine, joined
     },
   });
   core = f.core;
+  for (const entry of core.options.backend_registry.list())
+    if (entry.kind === 'live')
+      Object.assign(entry.instance.capabilities.sessions, {
+        requiresVerifiedResume: machine.loads_sessions,
+      });
   const app = Fastify({ logger: false });
   await app.register(
     createConversationRoutes({ record: { store: f.store, database }, core } as never),
@@ -261,6 +268,7 @@ export async function open_home(database: Database, machine: HandMachine, joined
     work,
     take,
     prove_stop,
+    accept,
     cancellations: async (): Promise<string[]> =>
       (await get(`/conversations/${CONVERSATION}/cancellations`)).cancellations.map(
         (row: { outcome: string }) => row.outcome,

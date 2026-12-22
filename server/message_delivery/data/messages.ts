@@ -316,6 +316,8 @@ export function begin_message_attempt(
     messages.flatMap((message) => {
       const row = message_row(tx, conversation_id, message.sender_message_id);
       if (row === undefined) return [];
+      if (FINAL.includes(row.state))
+        throw new RecipientDeliveryStale('The message has its last state before dispatch');
       const { message_order } = row;
       require_message_target(tx, message_order);
       const attempt_id = randomUUID();

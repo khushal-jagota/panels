@@ -16,6 +16,8 @@ import {
   quiet,
 } from './message_machine.ts';
 import { crashed_copy } from './ticket_fixture.ts';
+import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
+import { conversation_link_lock } from '../runtime/conversation_start.ts';
 
 type Command = WireValue<'ChildCommand'>;
 const until = <T>(read: () => T | Promise<T>) =>
@@ -145,6 +147,27 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     await b.restart(how, how === 'crash' ? crashed : undefined);
     await until(() => expect(b.home.status('two')).toBe('delivered'));
     await b.home.end();
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'two']);
+  },
+  // The home reads its open messages late, while a new agent still loads the saved session.
+  async 'the agent loads, and a new message goes out'(b, how) {
+    await first_turn(b);
+    b.machine.replace();
+    b.machine.loads_sessions = true;
+    await b.restart(how);
+    await b.home.send('two');
+    const start = await b.home.take('start');
+    // The recovery waits here until the message is delivered and its turn ended.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const lock = conversation_link_lock('agent:chief_of_staff').run(() => held);
+    resume_recipient_deliveries(b.home.core);
+    await b.home.accept(start);
+    await b.settle();
+    release();
+    await lock;
+    await quiet();
     await b.settle();
     expect(b.machine.received).toEqual(['hello', 'two']);
   },
