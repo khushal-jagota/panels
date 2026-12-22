@@ -40,10 +40,8 @@ the native navigation bar: the Sidebar button on a root page, the system back bu
 and edge swipe on a pushed page. Page menus are bar items. The shared `AppRoute`
 describes every pushed page, and every destination has a separate source file.
 
-The existing full ticket API supplies ticket detail. On 2026-10-22, the lighter
-`/api/tickets/{id}/workspace` endpoint returned HTTP 500 for the sampled tickets;
-`/api/tickets?detail=full&id=…` succeeded. This adapter deliberately uses that
-working endpoint rather than inventing a new backend route. Its saved `workflow`
+Ticket detail reads `/api/tickets/{id}/workspace`. Some sheets and the checks before a command read
+`/api/tickets?detail=full&id=…`. The Ticket's saved `workflow`
 supplies Ticket and Review controls, stage names and approval gates. The nullable
 `worker_type` identifies the creation preset and never supplies those controls.
 
@@ -101,13 +99,12 @@ Change signals and reconnects respect that delay. The last release cancels the t
 A read starts as soon as its key is demanded. Reads do not wait in a queue, so a page that opens never waits behind the
 reads of a page that was left.
 
-Headlines, holder pages and their readings use this owner. Local edits and
+Holder pages and their readings use this owner. Local edits and
 manual commands remain separate from accepted responses. The app session owns unfinished
 holder page edits across route changes until Save or explicit discard. Unsaved
 conflict drafts do not survive app termination.
 Charts keep previous accepted readings, marked stale, while a newer projection loads.
-The headlines list retains its shared revision. Readings also
-retain shared measure and calendar dependencies, including datasets and formulas.
+Readings retain shared measure and calendar dependencies, including datasets and formulas.
 Ticket, Chief, Manager, settings, and deployment details use domain registrations.
 Unversioned reads use their scoped navigation stamps where available. Volatile
 unversioned reads retain a bounded signal fallback. Failed automatic reads back off;
@@ -132,7 +129,7 @@ Collapsed conversations request status without transcript content; their preview
 follows those compact facts while preserving the latest unsent local message.
 
 The view code lives in `Core/Navigation`. The wire subset is hand-written Codable,
-pinned to projection 7 and wire 3, and ignores fields the server adds. Ticket,
+pinned to projection 8 and wire 3, and ignores fields the server adds. Ticket,
 orchestrator and Review facts are derived from view records the way desktop's
 `presentation.ts` derives them, then mapped into the existing native models.
 Frame application (snapshot, checkpoint, patch, reset; a gap needs a fresh
@@ -310,7 +307,7 @@ Use the same lane name across scripts so they share its lock.
 The release publisher uses Blue Door Labs team `FB99BBDJBA` and bundle ID
 `com.khushaljagota.panels`. Version 0.1 started at build 1. Release builds for
 physical iOS use automatic signing and the Push Notifications capability, with
-`aps-environment=production`. Push registration remains disabled. The app declares all four interface
+`aps-environment=production`. The app registers for push when notifications are on. The app declares all four interface
 orientations for its existing iPhone and iPad device families.
 
 The share extension needs its own App ID, `com.khushaljagota.panels.Share`, in the same
@@ -398,8 +395,8 @@ After a tap, wait for its result with `waitForExistence` or
 Bind each row by its own stable identifier. Do not bind a changing list through
 `firstMatch` or a row position.
 
-`PanelsTests/Fixtures` contains response samples from read-only GETs on
-2026-10-22. Host tests cover wire contracts and model behavior without a browser
+`PanelsTests/Fixtures` contains response samples from read-only GETs. The samples have
+different dates, and Git shows the date of each. Host tests cover wire contracts and model behavior without a browser
 or backend host. Simulator results do not prove physical-device haptics, frame
 rate, delivery through APNs, or every navigation route.
 
@@ -798,8 +795,7 @@ bubbles, the thread and input; it does not repeat the latest-message line. The p
 available for sending without opening the chat. At rest the line remains visible
 while typing and recording,
 with the server's activity for the conversation: Working for an elapsed time, Waiting for you
-while a running turn asks you something, Starting, or Idle, followed by the latest message
-when one exists. “You:” identifies outgoing previews. Continuing background work keeps the
+while a running turn asks you something, Starting, or Idle. It shows no message text. Continuing background work keeps the
 working state. The phone keeps no rule of its own for this; against an older server that
 sends no activity, the status decoder reads it from the turn, its asks and background tasks.
 Unknown connection or machine activity replaces that claim with an explicit unknown state.
@@ -1203,8 +1199,8 @@ model pickers read the Ticket-scoped catalogue, including the server's last offl
 copy; Chief and Manager model pickers continue to read the VPS catalogue.
 
 Sends, approval, send-back, queue changes, stopping and read acknowledgments keep
-the same Ticket and conversation identities on either machine. Permission and input
-requests still direct the reader to the web to answer. The transcript distinguishes
+the same Ticket and conversation identities on either machine. The app answers permission
+and input requests. The transcript distinguishes
 an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
 Settings › Updates offers server updates and a single retry for failed machines.
@@ -1215,7 +1211,7 @@ Source failures, unpriced records and stale prices stay visible.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
 
-Push registration remains disabled. Inline attachment parity
+Inline attachment parity
 remains separate work. The compatibility checks use Foundation host tests, in-memory
 HTTP stubs, backend checks and one unsigned generic iOS compile. They do not prove
 physical-device behavior or a live Mac/VPS round trip from the iPhone.
@@ -1231,7 +1227,7 @@ one build for multiple fixture cases without another simulator or build host.
 ## Chief and Manager pages
 
 Each Chief or Manager page can use one chart or checklist block as its headline.
-The server computes its status, and `/api/headlines` lists one per holder.
+The server computes its status.
 Chief and Manager pages show their authored page with working checklists and manual
 charts. Manual charts offer their configured increments, such as Add 100 words.
 Chief and Manager pages put their labeled, paged Tickets list immediately after the
