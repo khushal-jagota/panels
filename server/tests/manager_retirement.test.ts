@@ -4,7 +4,12 @@ import { CHIEF, OWNER, type Principal } from '../core/contracts.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
-import { create_manager, read_manager, restore_manager } from '../managers/data.ts';
+import {
+  create_manager,
+  read_manager,
+  restore_manager,
+  set_manager_settled,
+} from '../managers/data.ts';
 import { archive_manager, delete_manager } from '../managers/service.ts';
 import { list_managers, list_manager_summaries } from '../managers/views.ts';
 import { send_message } from '../message_delivery/service.ts';
@@ -13,47 +18,18 @@ import {
   read_agent_conversation,
 } from '../runtime/conversation_start.ts';
 import { setup } from './conversation_core_fixture.ts';
-import { advance, create, edit, now, propose, read } from './ticket_fixture.ts';
+import { advance, create, edit, now, propose, read, worker } from './ticket_fixture.ts';
 
 const clock = new TestClock(new Date(now * 1000).toISOString());
 const time = () => now + 5;
 const manager = (db: Database, title: string) =>
   db.write((tx) => create_manager(tx, { title, project_id: 'project_vylo', clock })).id;
+const CHIEF_TARGET = { kind: 'chief' as const, id: 'chief' };
 let running: ReturnType<typeof setup> | undefined;
 afterEach(async () => {
   await running?.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   running = undefined;
 });
-
-function home(behavior?: Parameters<typeof setup>[0]) {
-  const f = setup(behavior);
-  running = f;
-  const db = f.database;
-  configure_conversation_start(db, { db_path: f.database_path, workspace_root: '/synthetic' });
-  db.write((tx) =>
-    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
-  );
-  const garden = manager(db, 'Garden');
-  const holder: Principal = { kind: 'manager', id: garden };
-  /** The Manager reviews a proposal on one open Ticket, and the User holds the other's ceiling. */
-  const held = edit(db, create(db, { title: 'Paths', manager_id: garden }), {
-    ceiling: 'needs_what_changes',
-    ceiling_holder: holder,
-  });
-  propose(db, held, 'Lay the paths.');
-  const done = advance(db, create(db, { title: 'Beds', manager_id: garden }));
-  db.write((tx) =>
-    tx.run(
-      `INSERT INTO measure_sources(id,name,project_id,account,responsible_kind,responsible_manager_id,
-       responsibility_revision,source_revision,created_at,updated_at)
-       VALUES('rain','Rain','project_vylo','gauge','manager',?,1,1,?,?)`,
-      [garden, now, now],
-    ),
-  );
-  const say = (to: Principal, text: string) =>
-    send_message(f.core, db, clock, { principal: OWNER, conversationId: null }, to, text);
-  return { ...f, db, garden, holder, held, done, say };
-}
 const source_holder = (db: Database) =>
   db.read((sql) =>
     sql.get("SELECT responsible_kind,responsible_manager_id FROM measure_sources WHERE id='rain'"),
@@ -68,50 +44,102 @@ const notices_to = (db: Database, id: string) =>
       .map((row) => row.ticket_id),
   );
 
-// Distinct risk: an archive that leaves the agent reachable, loses its conversation, or gives its
-// open reviews to the User. No other test stops a Manager and brings the same conversation back.
-test('archive stops a working Manager, hands over its open work, and restore continues its chat', async () => {
-  const f = home({ behavior: { events: [] } });
-  const { db, garden, holder, held, done } = f;
-  const started = await f.say(holder, 'Water the beds.');
-  expect(started.fate).toBeInstanceOf(PromptDeliveryStarted);
-  const conversation = started.conversation_id!;
+// Distinct risks: an agent that stays reachable or loses its chat, reviews that fall to the User,
+// Tickets left without a holder, a Worker that runs on after its Ticket is gone, and a caller
+// below the Chief. No other test stops a Manager. One home runs the whole life of two Managers.
+test('a Manager settles, archives, comes back and is deleted, and its work always has a holder', async () => {
+  const f = setup();
+  running = f;
+  const db = f.database;
+  configure_conversation_start(db, { db_path: f.database_path, workspace_root: '/synthetic' });
+  db.write((tx) =>
+    tx.run("INSERT INTO manager_launch_defaults VALUES(1,'codex','sample-primary',NULL)"),
+  );
+  const garden = manager(db, 'Garden');
+  const orchard = manager(db, 'Orchard');
+  const holder: Principal = { kind: 'manager', id: garden };
+  const to_orchard = { kind: 'manager' as const, id: orchard };
+  /** The Manager reviews a proposal on this open Ticket. */
+  const parked = (title: string) => {
+    const ticket = edit(db, create(db, { title, manager_id: garden }), {
+      ceiling: 'needs_what_changes',
+      ceiling_holder: holder,
+    });
+    propose(db, ticket, `Plan for ${title}.`);
+    return ticket.id;
+  };
+  const paths = parked('Paths');
+  const beds = advance(db, create(db, { title: 'Beds', manager_id: garden })).id;
+  db.write((tx) =>
+    tx.run(
+      `INSERT INTO measure_sources(id,name,project_id,account,responsible_kind,responsible_manager_id,
+       responsibility_revision,source_revision,created_at,updated_at)
+       VALUES('rain','Rain','project_vylo','gauge','manager',?,1,1,?,?)`,
+      [garden, now, now],
+    ),
+  );
+  const say = (to: Principal, text: string) =>
+    send_message(f.core, db, clock, { principal: OWNER, conversationId: null }, to, text);
+  const state = (id: string) => db.read((sql) => read_manager(sql, id).item);
 
+  // Only the owner and the Chief settle, archive and restore.
+  const settle = (principal: Principal, settled: boolean, id = garden) =>
+    db.write((tx) => set_manager_settled(tx, id, { settled, principal, clock }).settled);
   const archive = (principal: Principal, tickets_to: typeof CHIEF_TARGET | null) =>
     archive_manager(f.core, db, garden, { tickets_to, principal, now: time });
-  await expect(archive(holder, CHIEF_TARGET)).rejects.toMatchObject({ code: 'agent_forbidden' });
-  await expect(archive(OWNER, null)).rejects.toMatchObject({ detail: { ticket_ids: [held.id] } });
+  const restore = (principal: Principal) =>
+    db.write((tx) => restore_manager(tx, garden, { principal, now: time() }));
+  const forbidden = expect.objectContaining({ code: 'agent_forbidden' });
+  for (const principal of [CHIEF, OWNER]) {
+    expect(settle(principal, true)).toBe(true);
+    expect(settle(principal, false)).toBe(false);
+  }
+  for (const principal of [holder, to_orchard, worker(paths)]) {
+    expect(() => settle(principal, true), principal.kind).toThrow(forbidden);
+    expect(() => restore(principal), principal.kind).toThrow(forbidden);
+    await expect(archive(principal, CHIEF_TARGET)).rejects.toEqual(forbidden);
+  }
+  expect(() => settle(CHIEF, true, 'chief')).toThrow(
+    expect.objectContaining({ code: 'validation' }),
+  );
+
+  // A refusal comes before the stop, so the Manager keeps working.
+  const started = await say(holder, 'Water the beds.');
+  expect(started.fate).toBeInstanceOf(PromptDeliveryStarted);
+  const conversation = started.conversation_id!;
+  await expect(archive(OWNER, null)).rejects.toMatchObject({ detail: { ticket_ids: [paths] } });
   const damage = (reason: string | null) =>
     db.write((tx) =>
-      tx.run('UPDATE tickets SET integrity_error_reason=? WHERE id=?', [reason, held.id]),
+      tx.run('UPDATE tickets SET integrity_error_reason=? WHERE id=?', [reason, paths]),
     );
   damage('unreadable');
   await expect(archive(OWNER, CHIEF_TARGET)).rejects.toThrow('Ticket "Paths" is damaged');
   damage(null);
   expect(await f.core.is_running(conversation)).toBe(true);
 
-  expect((await archive(CHIEF, CHIEF_TARGET)).moved_ticket_ids).toEqual([held.id]);
+  // Archive stops it in the middle of a turn and hands over its open work.
+  expect((await archive(CHIEF, CHIEF_TARGET)).moved_ticket_ids).toEqual([paths]);
   expect(await f.core.is_running(conversation)).toBe(false);
-  expect(read(db, held.id)).toMatchObject({
+  expect(read(db, paths)).toMatchObject({
     manager_kind: 'chief',
     manager_id: null,
     ceiling_holder: CHIEF,
-    pending_proposal: { body: 'Lay the paths.' },
+    pending_proposal: { body: 'Plan for Paths.' },
   });
-  expect(read(db, done.id).manager_id).toBe(garden);
-  expect(source_holder(db)).toEqual({ responsible_kind: 'chief', responsible_manager_id: null });
+  expect(read(db, beds).manager_id).toBe(garden);
+  expect(source_holder(db)).toMatchObject({ responsible_kind: 'chief' });
   expect(notices_to(db, garden)).toEqual([]);
-  expect(notices_to(db, 'chief')).toContain(held.id);
-
-  // Every way to give it work refuses, and lists of Managers in use leave it out.
-  await expect(f.say(holder, 'Are you there?')).rejects.toThrow('archived');
+  expect(notices_to(db, 'chief')).toContain(paths);
+  await expect(say(holder, 'Are you there?')).rejects.toThrow('archived');
   expect(() => create(db, { manager_id: garden })).toThrow('archived');
-  expect(() => edit(db, read(db, held.id), { manager_id: garden })).toThrow('archived');
+  expect(() => edit(db, read(db, paths), { manager_id: garden })).toThrow('archived');
+  expect(() => settle(OWNER, false)).toThrow('archived');
   const page = { limit: 10, offset: 0 };
   const all = { project_id: null, search: null, settled: null };
   db.read((sql) => {
-    expect(list_managers(sql, null)).toEqual([]);
+    expect(list_managers(sql, null).map((item) => item.id)).toEqual([orchard]);
     expect(list_manager_summaries(sql, page, all).page).toMatchObject({
+      match_count: 1,
       not_shown: { archived: 1 },
     });
     expect(list_manager_summaries(sql, page, { ...all, archived: true }).managers).toMatchObject([
@@ -119,80 +147,57 @@ test('archive stops a working Manager, hands over its open work, and restore con
     ]);
   });
 
-  db.write((tx) => restore_manager(tx, garden, { principal: OWNER, now: time() }));
-  expect(db.read((sql) => read_manager(sql, garden).item)).toMatchObject({
-    settled: false,
-    archived_at: null,
-  });
-  expect(read(db, held.id).manager_id).toBeNull();
-  expect((await f.say(holder, 'Welcome back.')).conversation_id).toBe(conversation);
-});
+  // Restore brings back the same chat. The Ticket that moved stays where it went.
+  restore(OWNER);
+  expect(state(garden)).toMatchObject({ settled: false, archived_at: null });
+  expect(read(db, paths).manager_id).toBeNull();
+  expect((await say(holder, 'Welcome back.')).conversation_id).toBe(conversation);
 
-const CHIEF_TARGET = { kind: 'chief' as const, id: 'chief' };
-
-// Distinct risk: a delete that strands Tickets, or that tells the new holder to act on done work.
-test('delete moves every Ticket to the chosen Manager and removes only the old Manager', async () => {
-  const f = home();
-  const { db, garden, holder, held, done } = f;
-  const orchard = manager(db, 'Orchard');
-  await f.say(holder, 'Water the beds.');
-  const remove = (tickets: Parameters<typeof delete_manager>[4]['tickets']) =>
-    delete_manager(f.core, db, garden, f.database_path, { principal: OWNER, now: time, tickets });
-
-  await expect(remove(null)).rejects.toMatchObject({ code: 'validation' });
-  await expect(remove({ kind: 'move', to: { kind: 'manager', id: garden } })).rejects.toThrow(
-    'another Manager',
-  );
-  const to = { kind: 'manager' as const, id: orchard };
-  expect(new Set((await remove({ kind: 'move', to })).moved_ticket_ids)).toEqual(
-    new Set([held.id, done.id]),
-  );
-  expect(read(db, held.id)).toMatchObject({ manager_id: orchard, ceiling_holder: to });
-  expect(read(db, done.id)).toMatchObject({ manager_id: orchard, stage: 'done' });
-  expect(notices_to(db, orchard)).toEqual([held.id]);
-  expect(source_holder(db)).toEqual({
-    responsible_kind: 'manager',
-    responsible_manager_id: orchard,
-  });
-  expect(() => db.read((sql) => read_manager(sql, garden))).toThrow();
-});
-
-// Distinct risk: a Worker that does not stop. The Manager and the rest must stay, and a retry
-// must finish. A lost failure would orphan a running Worker.
-test('delete with its Tickets keeps the Manager when a Worker does not stop', async () => {
-  const f = home();
-  const { db, garden, holder, held, done } = f;
-  const worker = await f.say({ kind: 'ticket', id: held.id }, 'Start.');
+  // A Worker that does not stop keeps its Ticket, its Ticket's source and the Manager.
+  const seeds = parked('Seeds');
+  const seeds_worker = await say(worker(seeds), 'Start.');
   db.write((tx) =>
     tx.run(
-      "UPDATE measure_sources SET responsible_kind='ticket',responsible_manager_id=NULL,responsible_ticket_id=? WHERE id='rain'",
-      [held.id],
+      "UPDATE measure_sources SET responsible_kind='ticket',responsible_ticket_id=? WHERE id='rain'",
+      [seeds],
     ),
   );
-  const { conversation_id } = await f.say(holder, 'Water the beds.');
+  const remove = (id: string, tickets: Parameters<typeof delete_manager>[4]['tickets']) =>
+    delete_manager(f.core, db, id, f.database_path, { principal: OWNER, now: time, tickets });
   const stop = vi
     .spyOn(f.core, 'kill_for_restart')
     .mockRejectedValueOnce(new Error('the stop was not confirmed'));
-  const remove = () =>
-    delete_manager(f.core, db, garden, f.database_path, {
-      principal: OWNER,
-      now: time,
-      tickets: { kind: 'delete' },
-    });
-
-  await expect(remove()).rejects.toMatchObject({
+  await expect(remove(garden, null)).rejects.toMatchObject({ code: 'validation' });
+  await expect(remove(garden, { kind: 'delete' })).rejects.toMatchObject({
     code: 'retry_later',
-    message: expect.stringContaining('Ticket "Paths" was not deleted'),
-    detail: { ticket_id: held.id },
+    message: expect.stringContaining('Ticket "Seeds" was not deleted'),
+    detail: { ticket_id: seeds },
   });
-  expect(stop.mock.calls[0][0]).toBe(worker.conversation_id);
+  expect(stop.mock.calls[0][0]).toBe(seeds_worker.conversation_id);
+  expect(read(db, seeds).manager_id).toBe(garden);
   expect(source_holder(db)).toMatchObject({ responsible_kind: 'ticket' });
-  expect(read(db, held.id).manager_id).toBe(garden);
-  expect((await f.say(holder, 'Still here?')).conversation_id).toBe(conversation_id);
+  expect((await say(holder, 'Still here?')).conversation_id).toBe(conversation);
 
-  expect((await remove()).deleted_ticket_ids).toContain(held.id);
-  expect(db.read((sql) => sql.all('SELECT id FROM tickets'))).toEqual([]);
-  expect(() => read(db, done.id)).toThrow();
-  expect(read_agent_conversation(db, `manager_${garden}`)).toBeNull();
+  // Delete with a move: open and done Tickets go to the chosen Manager. Done work asks nothing.
+  await expect(
+    remove(garden, { kind: 'move', to: { kind: 'manager', id: garden } }),
+  ).rejects.toThrow('another Manager');
+  const kept = db.read((sql) =>
+    sql.all<{ id: string }>('SELECT id FROM tickets WHERE manager_id=? ORDER BY id', [garden]),
+  );
+  const { moved_ticket_ids } = await remove(garden, { kind: 'move', to: to_orchard });
+  expect(moved_ticket_ids.sort()).toEqual(kept.map((row) => row.id));
+  expect(kept.map((row) => row.id)).toContain(beds);
+  expect(read(db, seeds)).toMatchObject({ manager_id: orchard, ceiling_holder: to_orchard });
+  expect(read(db, beds)).toMatchObject({ manager_id: orchard, stage: 'done' });
+  expect(notices_to(db, orchard)).toEqual([seeds]);
+  expect(() => state(garden)).toThrow();
+
+  // Delete with its Tickets: Workers stop, and sources go to The Boss.
+  const { deleted_ticket_ids } = await remove(orchard, { kind: 'delete' });
+  expect(deleted_ticket_ids.sort()).toEqual(kept.map((row) => row.id));
+  expect(await f.core.is_running(seeds_worker.conversation_id!)).toBe(false);
+  expect(db.read((sql) => sql.all('SELECT id FROM tickets'))).toEqual([{ id: paths }]);
+  expect(read_agent_conversation(db, `manager_${orchard}`)).toBeNull();
   expect(source_holder(db)).toMatchObject({ responsible_kind: 'chief' });
 });
