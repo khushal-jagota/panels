@@ -55,7 +55,7 @@ enum ServerConnectionLoss: Equatable {
 
 /// What the banner above every page says. The connection owns it, so every page and sheet
 /// shows the same thing, and a home switch can clear it without a false "is back".
-enum ServerConnectionBanner: Equatable {
+enum ConnectionBannerState: Equatable {
     case offline
     /// After Continue offline on the "Tailscale is off" screen.
     case tailscaleOff
@@ -211,8 +211,8 @@ enum ConnectionTestHooks {
     /// "Tell me when it's back", for this outage. The back note or a new server clears it.
     var tellWhenBack = false
     /// The banner on screen, debounced. Notes clear themselves.
-    private(set) var banner: ServerConnectionBanner?
-    @ObservationIgnored private var pending: (goal: ServerConnectionBanner?, since: TimeInterval)?
+    private(set) var banner: ConnectionBannerState?
+    @ObservationIgnored private var pending: (goal: ConnectionBannerState?, since: TimeInterval)?
     @ObservationIgnored private var noteUntil: TimeInterval?
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
 
@@ -222,7 +222,16 @@ enum ConnectionTestHooks {
         self.tailscaleServer = TailscaleTunnel.serves(server) || ConnectionTestHooks.active
         self.now = now
         self.tunnelUp = tunnelUp
+        // Screen tests: the faked network reaches the connection in any shell, the smoke views included.
+        if ConnectionTestHooks.active {
+            hookObserver = NotificationCenter.default.addObserver(forName: ConnectionTestHooks.changed, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if let available = ConnectionTestHooks.networkAvailable { self?.networkAvailable = available }
+                }
+            }
+        }
     }
+    @ObservationIgnored private var hookObserver: (any NSObjectProtocol)?
     func begin() {
         // SwiftUI can start the new run before the old run reaches its defer.
         // Do not join that run's unconfirmed failures across a foreground boundary.
@@ -283,7 +292,7 @@ enum ConnectionTestHooks {
 
     /// The banner the current reason asks for. The Tailscale screen covers the app until
     /// Continue offline, so it has no banner before that.
-    private var bannerGoal: ServerConnectionBanner? {
+    private var bannerGoal: ConnectionBannerState? {
         switch loss {
         case .offline: .offline
         case .tailscaleOff: evidence.continuedOffline ? .tailscaleOff : nil
@@ -321,7 +330,7 @@ enum ConnectionTestHooks {
         }
     }
 
-    private func show(_ goal: ServerConnectionBanner?, after shown: ServerConnectionBanner?, at time: TimeInterval) {
+    private func show(_ goal: ConnectionBannerState?, after shown: ConnectionBannerState?, at time: TimeInterval) {
         if let goal { banner = goal; noteUntil = nil; return }
         switch shown {
         case .offline, .tailscaleOff: banner = .backOnline

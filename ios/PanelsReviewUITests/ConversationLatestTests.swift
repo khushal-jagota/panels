@@ -153,7 +153,10 @@ final class ConversationLatestTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.exists, "The banner dismissed the keyboard")
         XCTAssertEqual(input.value as? String, "Keep my draft")
         XCTAssertTrue(input.isHittable, "The banner pushed the composer away")
-        thread.swipeDown(velocity: .slow)
+        // With the banner and the keyboard, little thread shows, so drag a fixed distance in it.
+        let below = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width / 2, dy: banner.frame.maxY + 20))
+        below.press(forDuration: 0.1, thenDragTo: below.withOffset(CGVector(dx: 0, dy: 220)),
+                    withVelocity: XCUIGestureVelocity(rawValue: 300), thenHoldForDuration: 0.1)
         XCTAssertTrue(latest.waitForExistence(timeout: 3))
         XCTAssertGreaterThan(latest.frame.minY, banner.frame.maxY, "Latest hides under the banner")
         XCTAssertLessThan(latest.frame.maxY, composer.frame.minY, "Latest overlaps the composer under the banner")

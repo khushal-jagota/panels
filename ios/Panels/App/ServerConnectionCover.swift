@@ -250,7 +250,6 @@ private struct TailscaleOffView: View {
                     .accessibilityIdentifier("tailscale-off.offline")
             }
         }
-        .accessibilityIdentifier("tailscale-off")
     }
 }
 

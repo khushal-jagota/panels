@@ -70,7 +70,7 @@ final class ServerReachabilityTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(open.waitForExistence(timeout: 30))
-        XCTAssertTrue(open.isHittable)
+        XCTAssertTrue(hittable(open), "The cover's fade did not land")
         XCTAssertTrue(continueOffline.isHittable)
         XCTAssertFalse(copyLink.isHittable, "The cover must block an already presented sheet")
         capture(app, "tailscale-off-above-sheet")
@@ -160,7 +160,7 @@ final class ServerReachabilityTests: XCTestCase {
         try await state("offline")
         app.launch()
         XCTAssertTrue(open.waitForExistence(timeout: 30))
-        XCTAssertTrue(open.isHittable)
+        XCTAssertTrue(hittable(open), "The cover's fade did not land")
         if !continueOffline.isHittable { app.swipeUp() }
         XCTAssertTrue(continueOffline.isHittable)
         capture(app, "tailscale-off-large-text")
@@ -189,6 +189,12 @@ final class ServerReachabilityTests: XCTestCase {
             value = try await delivery(base)
         }
         return value
+    }
+
+    /// The cover fades in, so a control exists a moment before it takes taps.
+    @MainActor private func hittable(_ element: XCUIElement) -> Bool {
+        let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
+        return XCTWaiter().wait(for: [wait], timeout: 5) == .completed
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
