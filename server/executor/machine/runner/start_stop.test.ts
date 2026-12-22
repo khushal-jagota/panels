@@ -249,7 +249,7 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
     const ignoring = new Set<string>(),
       accepted = new Set<string>();
     let tries = 0;
-    const owner = new MachineNativeChildren({
+    const owner: MachineNativeChildren = new MachineNativeChildren({
       report_failure,
       ...native_fixture_options({
         paths: new ExecutorPaths(join(root, 'executor')),
@@ -278,6 +278,8 @@ test('a kill that could not be sent holds only its own Ticket or Manager, and a 
       event_sink: () => ({ async report() {} }),
       async report_worker_setup() {},
       kill_accepted: (child_id) => accepted.has(child_id),
+      // The runner tells the home first, and then it retires the child.
+      finish_stop: (child) => owner.retire(child),
     });
     const start = (
       child = 'child',
