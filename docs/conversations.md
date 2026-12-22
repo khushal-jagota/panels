@@ -392,6 +392,7 @@ After an update, Regular Staff can rebuild these facts in the background. Each c
 ## Code
 
 - `server/conversation/`: the contract (`contracts.ts`), the core (`system.ts`), the notebook store (`record/`), the page queries (`views/data/selection.ts`), the live tail, attachment uploads, and deploy recovery. Each backend's adapter is a driver under `server/drivers/`; `server/drivers/acp/` is the shared ACP layer for all three ACP drivers.
+- `server/conversation/reads.ts`: what an app or a command reads beside the view. It gives how a conversation runs and what waits in it, the unread messages to the User, and a page of the notebook. Each read is one function with one database read.
 - `server/message_delivery/`: Send Message. `data/messages.ts` owns the one row of each message, and `recovery.ts` says what the home does with it after a restart.
 - `server/runtime/conversation_start.ts`: starting a conversation and choosing its folder.
 - Backend permission defaults: `server/drivers/claude/runtime/configuration.ts`, `server/drivers/codex/runtime/adapter_configuration.ts`, and `server/drivers/antigravity/runtime/configuration.ts`.
