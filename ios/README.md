@@ -509,7 +509,7 @@ can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
 
-One [Poster card](../docs/sidebar-cards.md) can sit above Review. The app keeps
+One [felt card](../docs/sidebar-cards.md) can sit above Review. The app keeps
 the queue across page changes and sidebar closes. Update uses the same offer,
 confirmation and retries as Settings. The top banner alone reports connection
 loss. Connection and update covers take precedence over the entire sidebar.

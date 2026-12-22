@@ -359,22 +359,22 @@ extension PanelsTheme.Web {
 }
 
 extension PanelsTheme.Web {
-    enum Poster {
+    /// The felt room's colours, as `--sidebar-card-*` in `assets/tokens.css`. A scene carries its
+    /// own light, so they are the same in both themes.
+    enum SidebarCards {
+        static let dayWall = Color(hex: 0xd2af93)
+        static let dayInk = Color(hex: 0x221d17)
+        static let daySoftInk = Color(hex: 0x4a4036)
+        static let tick = Color(hex: 0x0b6b3a)
+        static let nightWall = Color(hex: 0x14161f)
+        static let nightSoftInk = Color(hex: 0xaeb3c4)
+        static let lightInk = Color(hex: 0xf4ece2)
         static let problem = Color(hex: 0xd8401c)
-        static let track = Color(hex: 0xf2b600)
-        static let check = Color(hex: 0xffa3c4)
-        static let base = Color(hex: 0x121212)
-        static let done = base.mix(with: Color(hex: 0x0b6b3a), by: 0.7, in: .perceptual)
+        static let problemInk = Color(hex: 0xfbf3e1)
         static let radius: CGFloat = 14
-
-        static func background(_ card: SidebarCard) -> Color {
-            if card.phase == .done { return done }
-            let color: Color = switch card.picture {
-            case "iphone": Color(hex: 0xe3186a)
-            case "computer": Color(hex: 0xff5a1f)
-            default: reviewerPressed
-            }
-            return base.mix(with: card.kind == .problem ? problem : color, by: 0.22, in: .perceptual)
-        }
+        /// The empty wall that the words keep to.
+        static let words: CGFloat = 152
+        /// The widest that a scene is drawn. A wider card shows more wall.
+        static let sceneWidth: CGFloat = 326
     }
 }

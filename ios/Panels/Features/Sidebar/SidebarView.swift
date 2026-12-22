@@ -29,6 +29,7 @@ struct SidebarView: View {
     /// How far the list runs past its bottom edge, which sets the depth of its fade.
     @State private var listBelow: CGFloat = 0
     @State private var panelHeight: CGFloat = 0
+    @State private var slotHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -71,6 +72,7 @@ struct SidebarView: View {
                 .allowsHitTesting(drawer != nil)
                 .accessibilityHidden(drawer == nil)
                 SidebarCardSlot()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { slotHeight = $0 }
                 bottomRow
             }
             .padding(.horizontal, PanelsTheme.Web.Rail.inset).padding(.top, PanelsTheme.Web.Rail.gap)
@@ -108,7 +110,8 @@ struct SidebarView: View {
     }
 
     /// A card's content stops at about half the Sidebar and scrolls past it.
-    private var cardContentLimit: CGFloat { max(160, panelHeight / 2 - 30) }
+    /// A status card that larger text made taller than its usual 204 points takes the rest from here.
+    private var cardContentLimit: CGFloat { max(160, panelHeight / 2 - 30 - max(0, slotHeight - 204)) }
 
     /// The same icon closes its card; another icon puts its card in the box at once, and the
     /// box moves to its height. The card measures itself before the box opens to it.
