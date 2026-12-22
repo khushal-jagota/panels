@@ -154,6 +154,10 @@ test('declared versions gate incompatible reads and writes and accepted device v
     expect(last_used()).toBe(first_used);
     expect(await read_page()).toBe(200);
     expect(last_used()).toBe(first_used + 60);
+    // The clock was wrong and goes back.
+    clock.set('2026-12-22T11:00:00Z');
+    expect(await read_page()).toBe(200);
+    expect(last_used()).toBe(first_used - 3600);
     config.trusted_ingress_provider = 'tailscale';
     config.trusted_ingress_allowed_login = 'owner@example.test';
     config.trusted_ingress_canonical_origin = 'https://panels.example';

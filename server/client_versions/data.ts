@@ -21,7 +21,7 @@ export function remember_client_version(
     );
     if (
       saved?.identity_json === identity_json &&
-      now - saved.last_seen_at < LAST_USED_PRECISION_SECONDS
+      Math.abs(now - saved.last_seen_at) < LAST_USED_PRECISION_SECONDS
     )
       return;
     database.write(

@@ -14,6 +14,7 @@ import { MachinePresenceService } from '../executor/home_presence.ts';
 import { SqliteCommandMailbox } from '../executor/home_mailbox.ts';
 import { MachineRuns } from '../executor/home_runs.ts';
 import { PROTOCOL_VERSION, SPOOL_FORMAT_VERSION } from '../execution_configuration.ts';
+import { HELD_POLL_EVIDENCE_MS } from '../executor/configuration.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { TestClock } from '../core/clock.ts';
 import { create_manager, update_manager } from '../managers/data.ts';
@@ -218,6 +219,7 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
   );
 
   const before_write = vi.fn();
+  let late_ms = 0;
   const mailbox = new SqliteCommandMailbox(
     {
       ...database,
@@ -226,7 +228,7 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
         return database.write(work, options);
       },
     },
-    { machine_id: ORIGINAL_MAC_MACHINE_ID },
+    { machine_id: ORIGINAL_MAC_MACHINE_ID, clock: () => Date.now() + late_ms },
   );
   const presence = new MachinePresenceService(database, mailbox, {
     changes: new ChangeSignal(),
@@ -274,6 +276,22 @@ test('MachineRuns populates StartRun.workspace_repository from the own Project o
       outcomes: [{ command_id: placed.command_id, work_move_result: { proof: null, error: 'x' } }],
     });
     expect(await mailbox.poll(identity, 0, 0)).toEqual({ commands: [] });
+    // Risk: a poll held for a machine that went away takes work that then reaches nobody.
+    const dead = mailbox.poll(identity, 0, 2);
+    late_ms = HELD_POLL_EVIDENCE_MS + 1;
+    const kept = await mailbox.put_work_move_request({ owner_kind: 'manager', owner_id: 'm_y' });
+    expect(await dead).toEqual({ commands: [] });
+    late_ms = 0;
+    expect(
+      database.read((sql) =>
+        sql.get('SELECT state FROM executor_commands WHERE command_id=?', [kept.command_id]),
+      ),
+    ).toEqual({ state: 'waiting' });
+    // The next poll of a machine that is there gets it.
+    expect(await mailbox.poll(identity, 0, 0)).toEqual({ commands: [kept] });
+    await mailbox.record_results(identity, {
+      outcomes: [{ command_id: kept.command_id, work_move_result: { proof: null, error: 'x' } }],
+    });
     const retired = mailbox.poll(identity, 0, 2, { local: true });
     await new Promise<void>((resolve) => setImmediate(resolve));
     await presence.accept_lease({

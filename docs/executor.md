@@ -129,8 +129,13 @@ Each Worker uses its own local Ticket workspace. The executor transfers prompts,
 
 Agents can send a proposal back with `panels ticket send-back TICKET_ID` and guidance
 on stdin, from `--message TEXT`, or from `--body-file PATH`. The executor
-checks Home support before it saves the submission. An older Home returns an update
-request without queued work. An older executor still refuses the command locally.
+saves the submission without a question to Home. A Home that does not know a command
+refuses it and asks for an update.
+
+A relayed command is one that Home runs through its ordinary route, such as a decision or a
+Worker restart. If it does not reach Home within 10 minutes, it does not run: the executor
+sends it as refused, and the conversation shows that. Messages, new Tickets, proposals, Ticket
+edits and blockers have no such limit.
 
 Home checks the sender's current assignment and ordinary Ticket authority, then uses
 the same send-back resolver as the direct CLI. Guidance enters the Worker's prompt

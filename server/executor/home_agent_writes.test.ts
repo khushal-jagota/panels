@@ -11,6 +11,7 @@ import { parse_numeric_json } from '../core/http/numeric_json.ts';
 import { AgentGateway } from './machine/ipc/gateway.ts';
 import { GatewayOutbox } from './machine/ipc/outbox.ts';
 import { OutboxStore } from './machine/storage/outbox.ts';
+import { stored_payload } from './machine/storage/delivery.ts';
 import { decode_json, encode_bounded } from './protocol.ts';
 import type { MachineRunningChild } from './machine/runner/contracts.ts';
 import type { GatewayOptions } from './machine/ipc/contracts.ts';
@@ -433,9 +434,11 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       throw error;
     },
   );
+  const relayed_at: (number | undefined)[] = [];
   class ConnectedOutbox extends GatewayOutbox {
     override async add(...args: Parameters<GatewayOutbox['add']>) {
       const envelope = await super.add(...args);
+      relayed_at.push(stored_payload(store.lookup(envelope.submission_id)!).relayed_at_ms);
       const receipt = await made.send(
         decode_json(encode_bounded(envelope, 'QueuedEnvelope'), 'QueuedEnvelope'),
       );
@@ -499,6 +502,8 @@ test('CLI relay preserves numeric JSON writes and schedule lists in both output 
       }),
     ).toEqual({ ok: true });
     expect(seen).toEqual([JSON.parse(source)]);
+    // The age limit of a relayed command counts from this saved time.
+    expect(relayed_at).toEqual([expect.any(Number)]);
     const list = (...flags: string[]) =>
       run_schedule_command({
         ...invocation,
