@@ -33,7 +33,6 @@ export class RequestWorker<Request, Result> {
     if (this.worker) return this.worker;
     // Node 22.18+ and 24 run this .ts file directly.
     const worker = new Worker(this.module, { execArgv: [] });
-    worker.unref();
     const ended = (error: Error) => {
       if (this.worker !== worker) return;
       this.worker = undefined;
@@ -48,6 +47,8 @@ export class RequestWorker<Request, Result> {
     });
     worker.on('error', ended);
     worker.on('exit', () => ended(new Error('The worker thread stopped.')));
+    // A listener for `message` holds the process open, so this comes after it.
+    worker.unref();
     this.worker = worker;
     return worker;
   }
