@@ -129,7 +129,7 @@ export class ConversationState {
     return this.unread_answers.size > 0 || this.#messages.awaits_steer_answer();
   }
   get dispatch_blocked(): boolean {
-    return this.child_is_quarantined || this.stop_hold !== null;
+    return this.moving || this.child_is_quarantined || this.stop_hold !== null;
   }
   recovered_failed_child = false;
   /** The session-load refusal already recorded and logged since a child last started. */
@@ -137,6 +137,10 @@ export class ConversationState {
   delivery_uncertain = false;
   has_delivered_prompt = false;
   being_killed = false;
+  /** From the stop for a move until the move ends. */
+  moving = false;
+  /** A conversation whose start is taken back gives its moved messages to the next one. */
+  keeps_moved_messages = false;
   restart_retired = false;
   /** In memory only: a save gave up, so this conversation refuses new work until a restart. */
   save_failure: unknown = null;

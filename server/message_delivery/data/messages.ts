@@ -82,6 +82,13 @@ export function message_row(
         message_id,
       ]);
 }
+/**
+ * Home saves each message of a sender before its delivery starts. Without its row here, a move took
+ * it, and a late delivery must write nothing for it.
+ */
+export function message_left(row: MessageRow | undefined, message: Message): boolean {
+  return row === undefined && message.sender !== null;
+}
 /** The message with this ID from one sender, in whichever conversation it went to. */
 export function message_from(
   sql: ReadSql,
@@ -196,7 +203,7 @@ function message_payload(message: Message): string {
   return JSON.stringify({ ...values, ...message_content_json_entries(message.content) });
 }
 /** A move, a restart or a reset changes this, and a message goes only to the target it was for. */
-function message_target(tx: ReadSql, conversation_id: string, recipient: Principal): string {
+export function message_target(tx: ReadSql, conversation_id: string, recipient: Principal): string {
   return JSON.stringify({
     lifecycle_generation: recipient_lifecycle(tx, recipient).generation,
     conversation_id,
@@ -285,6 +292,24 @@ export function return_stopped_opener(tx: TransactionSql, conversation_id: strin
     [randomUUID(), conversation_id],
   );
 }
+/**
+ * A move raises the generation of its agent before it stops it. The messages that wait stay for
+ * this conversation until the new machine is recorded.
+ */
+export function keep_waiting_messages(
+  tx: TransactionSql,
+  conversation_id: string,
+  recipient: Principal,
+): void {
+  tx.run(
+    "UPDATE messages SET target=?,queue_order=COALESCE(queue_order,message_order) WHERE conversation_id=? AND state='waiting' AND sender_kind IS NOT NULL",
+    [message_target(tx, conversation_id, recipient), conversation_id],
+  );
+}
+/** A stop that nobody proved, or that still runs, keeps the agent closed. */
+export function recipient_is_closed(sql: ReadSql, conversation_id: string): boolean {
+  return recipient_lifecycle(sql, conversation_recipient(sql, conversation_id)).retiring !== 0;
+}
 /** The delivery of these messages starts. They leave the queue but keep their place in it. */
 export function start_sending(
   tx: TransactionSql,
@@ -306,6 +331,11 @@ const NOT_DISPATCHED = `NOT EXISTS (
   SELECT 1 FROM message_commands m JOIN executor_commands c USING(command_id)
   WHERE m.message_order=messages.message_order AND m.attempt_id=messages.attempt_id
   AND c.operation IN ('write_prompt','steer') AND c.state!='withdrawn')`;
+/** An agent can have a message only after its machine took the prompt or the steer. */
+export const NOT_FETCHED = `NOT EXISTS (
+  SELECT 1 FROM message_commands m JOIN executor_commands c USING(command_id)
+  WHERE m.message_order=messages.message_order AND m.attempt_id=messages.attempt_id
+  AND c.operation IN ('write_prompt','steer') AND c.state NOT IN ('waiting','withdrawn'))`;
 const NOTE_ON_ITS_WAY = "state='sending' AND json_extract(payload,'$.dispatch_note')";
 /** Panels adds a note to a prompt as it goes out. No agent got it, and the next prompt gets a new one. */
 export function drop_note(tx: TransactionSql, conversation_id: string): void {
@@ -383,6 +413,8 @@ export function begin_message_attempt(
     messages.flatMap((message) => {
       if (message.sender_message_id === null) return [];
       const saved = () => message_row(tx, conversation_id, message.sender_message_id);
+      if (message_left(saved(), message))
+        throw new RecipientDeliveryStale('The message moved to another conversation');
       if (saved() === undefined)
         insert_message(tx, conversation_id, message, conversation_recipient(tx, conversation_id));
       const row = saved()!;
@@ -642,6 +674,27 @@ export function settle_message_without_row(
     write_outcome(tx, row.message_order, state, outcome, false);
     tell_of_outcome(tx, row, row.message_id, state, outcome);
   });
+}
+/**
+ * A reset, a restart or the end of a Ticket drops the messages that wait for a next conversation,
+ * as it drops a queue. A delete refuses them.
+ */
+export function end_messages_without_conversation(
+  tx: TransactionSql,
+  recipient: Principal,
+  end: 'discarded' | 'refused',
+): void {
+  const outcome =
+    end === 'refused'
+      ? { fate: 'refused', refusal_reason: 'recipient_unavailable' }
+      : { fate: 'suppressed' };
+  for (const row of tx.all<MessageRow>(
+    "SELECT * FROM messages WHERE recipient_kind=? AND recipient_id=? AND state='waiting' AND conversation_id IS NULL ORDER BY queue_order",
+    [recipient.kind, recipient.id],
+  )) {
+    write_outcome(tx, row.message_order, end, outcome, false);
+    tell_of_outcome(tx, row, row.message_id, end, outcome);
+  }
 }
 function write_outcome(
   tx: TransactionSql,

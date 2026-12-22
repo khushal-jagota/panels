@@ -264,7 +264,7 @@ export function resume_recipient_deliveries(host: SqliteProcessConversationSyste
   );
   const rows = database.read((sql) =>
     sql.all<OpenMessage>(
-      "SELECT * FROM messages WHERE state IN ('waiting','sending','uncertain') ORDER BY message_order",
+      "SELECT * FROM messages WHERE conversation_id IS NOT NULL AND state IN ('waiting','sending','uncertain') ORDER BY message_order",
     ),
   );
   for (const row of rows.filter(is_in_no_queue))

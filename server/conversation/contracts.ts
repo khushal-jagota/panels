@@ -51,6 +51,7 @@ export const PromptQueueReason = {
   run_change: 'run_change',
   steer_refused: 'steer_refused',
   command_needs_its_own_turn: 'command_needs_its_own_turn',
+  stop_unconfirmed: 'stop_unconfirmed',
 } as const;
 export type PromptQueueReason = (typeof PromptQueueReason)[keyof typeof PromptQueueReason];
 /**
@@ -452,6 +453,11 @@ export interface ConversationSystem {
    * this conversation. After a delete it also takes nothing more.
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
+  /**
+   * A stop for a move keeps the waiting messages and holds them. After a move, this conversation
+   * takes nothing more. After a failed one, they go out here.
+   */
+  end_move(conversation_id: string, options: { moved: boolean }): void;
   is_running(conversation_id: string): Promise<boolean>;
   /** The agent's program is there, also between turns. A message to it starts nothing. */
   agent_program_runs(conversation_id: string): Promise<boolean>;
