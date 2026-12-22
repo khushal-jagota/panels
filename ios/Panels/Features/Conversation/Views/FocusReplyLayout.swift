@@ -8,7 +8,7 @@ extension EnvironmentValues {
 /// Keep the current transcript's measurements across lazy row removal. Do not
 /// replace the displayed rows with a half-measured version of the next frame.
 struct FocusReplyLayouts {
-    struct Request: Equatable {
+    struct Request: Hashable {
         let sources: Set<String>
         let baseURL: URL
         let conversationID: String?
@@ -21,6 +21,8 @@ struct FocusReplyLayouts {
     }
 
     private var request: Request?
+    /// What the current text was measured for.
+    var measuredFor: Request? { request }
     private(set) var documents: [String: PanelsMarkdownMemo.Styled] = [:]
     var previous = ConversationThreadLayout(rows: [], lens: .focus)
 
@@ -47,12 +49,19 @@ struct FocusReplyLayouts {
         }
         let missing = next.sources.subtracting(kept.keys)
         if !missing.isEmpty {
+            _ = Self.textKitReady
             let prepared = await Self.measure(missing, for: next)
             guard !Task.isCancelled else { return nil }
             kept.merge(prepared) { _, new in new }
         }
         return Self(request: next, documents: kept, previous: layout)
     }
+
+    /// The first layout manager in the process sets up a shared TextKit class, and that setup
+    /// posts a defaults notification that SwiftUI handles under its update lock. Made on a
+    /// background thread while SwiftUI lays out text on the main thread, it deadlocks. Make
+    /// the first one here, on the main thread, before any background measurement.
+    @MainActor private static let textKitReady: Void = { _ = NSLayoutManager() }()
 
     private nonisolated static func measure(_ sources: Set<String>, for request: Request) async -> [String: PanelsMarkdownMemo.Styled] {
         var result: [String: PanelsMarkdownMemo.Styled] = [:]
@@ -118,16 +127,20 @@ private extension PanelsMarkdownMemo.Styled {
     }
 }
 
-/// Keep the measured space even when the native view is out of range.
-/// Read the actual scroll bounds on the first layout, including a jump to Latest.
-private struct FocusSlice<Content: View>: View {
+/// Keep the measured space even when the native view is out of range. The screen comes from
+/// the thread list that hosts the row, or else from the enclosing SwiftUI scroll view.
+struct FocusSlice<Content: View>: View {
     var selected = false
     var margin: CGFloat = 1
     @ViewBuilder let content: Content
+    @Environment(\.conversationRowViewport) private var row
 
     var body: some View {
         GeometryReader { proxy in
-            let nearby = proxy.bounds(of: .scrollView(axis: .vertical)).map { viewport in
+            let viewport = row.map { row in
+                row.visible?.offsetBy(dx: 0, dy: -proxy.frame(in: .named(ConversationRowViewport.space)).minY)
+            } ?? proxy.bounds(of: .scrollView(axis: .vertical))
+            let nearby = viewport.map { viewport in
                 let buffer = viewport.height * margin
                 return viewport.maxY + buffer >= 0 && viewport.minY - buffer <= proxy.size.height
             }
@@ -148,16 +161,5 @@ struct FocusTextSlice: View {
                 .environment(\.markdownLinkInk, FocusMarkdown.agent.ink)
         }
         .frame(width: layout.size.width, height: layout.size.height)
-    }
-}
-
-struct FocusMediaSlice<Content: View>: View {
-    var piece: ConversationBody.Piece?
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ConversationMediaBox(piece: piece) {
-            FocusSlice(content: content)
-        }
     }
 }

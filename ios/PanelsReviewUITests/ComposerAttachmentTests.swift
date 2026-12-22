@@ -59,7 +59,7 @@ final class ComposerAttachmentTests: XCTestCase {
         XCTAssertEqual(tiles.count, 1)
 
         app.buttons["Send message"].tap()
-        let thread = app.scrollViews["conversation-thread"]
+        let thread = app.collectionViews["conversation-thread"]
         // The saved message shows at once with its preview; there is no sending note.
         XCTAssertTrue(thread.descendants(matching: .any).matching(identifier: "conversation-attachment").firstMatch.waitForExistence(timeout: 3))
         XCTAssertEqual(tiles.count, 0)
