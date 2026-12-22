@@ -32,10 +32,7 @@
   } = $props();
   let busy = $state(false);
   const senderLabel = $derived(row?.senderLabel ?? local?.senderLabel ?? '');
-  // The record names the person as the sender when it was them: that is their bubble, under any label.
   const label = $derived(isOwnMessage(row?.sender, senderLabel, ownSenderLabel) ? null : senderLabel);
-  // Someone other than the person wrote it: Panels itself ("Panels system"), or another agent
-  // ("Message received · from <name>").
   const fromPanels = $derived(label !== null && sentByPanels(row?.sender, senderLabel));
   const content = $derived(row?.content ?? local?.content.filter(part => !part.transfer || part.stored).map(part => part.stored ?? part) ?? []);
   const actions = getContext<TranscriptSendActions | undefined>(TRANSCRIPT_SEND_ACTIONS);
@@ -62,17 +59,14 @@
     return [...localMedia.filter(media => media !== null),
       ...content.filter(piece => !(isUploadPiece(piece) && 'upload_id' in piece && local.has(piece.upload_id)))];
   });
-  /** Each stored piece's own local copy, when this browser sent it and the order agrees. */
   const backdrops = $derived(storedPieces.length > 0 && storedPieces.length === sentAttachments.length
     ? new Map(storedPieces.flatMap((at, index) => localMedia[index] ? [[at, localMedia[index]!.url] as const] : []))
     : undefined);
-  /** A picture or video says its progress on itself; only other files keep a line. */
   const drawnLocally = (index: number) => drawsLocalMedia && localMedia[index] !== null && localMedia[index] !== undefined;
   const uploadLines = $derived((upload?.files ?? []).filter((file, index) => !drawnLocally(index) || file.failed));
   const pendingNames = $derived((!row && !upload ? local?.content.flatMap(part => part.transfer && !part.stored ? [part.transfer.fileName] : []) ?? [] : []).filter((_name, index) => !drawnLocally(index)));
-  // A message turned away for a reason sending it again can get past offers Resend, on the
-  // message itself and at rest, not on hover: it is the next step its status line names.
-  // Once it has gone out again the button goes, so one press is one more message.
+  // Once a message has gone out again, its Resend button must go, or one press sends another
+  // copy.
   const resendRecorded = getContext<ResendRecordedMessage | undefined>(RESEND_RECORDED_MESSAGE);
   let resent = $state(false);
   let resendFailed = $state(false);
@@ -85,13 +79,10 @@
     row?.kind === 'prompt_refused' && resendRecorded.edit && row.content.length > 0
     || localFailed && resendRecorded.editLocal
   ));
-  // What became of the message, said under it in the thread's status voice, never inside
-  // the words the person wrote.
   const status = $derived.by((): TranscriptStatus | null => {
     if (row?.kind === 'prompt_refused' || row?.kind === 'prompt_discarded') return promptOutcomeStatus(row, offersResend);
     if (upload) return upload.failed ? {tone: "error", title: upload.note, detail: null} : null;
     if (row || !local) return null;
-    // The machine was away: not delivered, said under the bubble, the server's words behind Copy error.
     if (local.fate.kind === 'refused' && local.fate.code) return agentNotInstalledStatus(local.fate.reason, local.fate.code);
     if (local.fate.kind === 'refused') return { tone: 'error', title: local.fate.reason, detail: local.fate.machineOffline ? local.fate.detail || null : null };
     const note = sentMessageNote(local);
@@ -99,10 +90,7 @@
     return { tone: local.fate.kind === 'no_answer' ? 'warning' : 'neutral', title: note, detail: null };
   });
   const attachesFiles = $derived(content.some(piece => piece.piece === 'file' && !/^(image|video)\//.test(piece.media_type)));
-  // A message the offline machine turned away can go again once the machine is back, or be let go.
   const machineOffline = $derived(!row && local?.fate.kind === 'refused' && local.fate.machineOffline === true);
-  // A message whose answer never came can be sent again or let go. While it is on its way,
-  // there is nothing to decide.
   const heldActions = $derived(local && !row && local.fate.kind === 'no_answer' ? ['stop_drawing', 'send_again'] : []);
   const canRetryUnanswered = $derived(heldActions.includes('send_again') && !!local?.request);
   const hasQueuedActions = $derived(!!held?.heldPromptId && !!actions);
@@ -146,15 +134,11 @@
     }
   }
   async function resend(): Promise<void> { if (!local || busy) return; busy = true; try { await onSendAgain?.(local.messageId); } finally { busy = false; } }
-  // The person's message that was not delivered says so on one line under its bubble:
-  // "Not delivered · <reason>", its one primary action, and the rest in "…".
   const undelivered = $derived(label === null && status?.tone === 'error' ? status : null);
-  /** A message from another agent that did not reach this one says so on its own item. */
   const agentOutcome = $derived(label === null || fromPanels || row === null || row.kind === 'prompt' || row.kind === 'prompt_uncertain' ? null
     : row.kind === 'prompt_refused' ? "Not delivered" : "Discarded");
   let root = $state<HTMLElement | null>(null);
   const uploadFailed = $derived(!!upload?.failed && !!actions);
-  /** The one action the line offers at rest: sending the message again, however it was sent. */
   const primary = $derived.by((): { attributes: Record<`data-${string}`, string | undefined>; title: string; run: () => Promise<void> } | null => {
     if (offersResend && !resent && !edited) return { attributes: { 'data-conversation-resend-refused': row?.key }, title: resendFailed ? "It did not go out. Try again." : "Send this message again", run: resendRefused };
     if (uploadFailed) return { attributes: { 'data-conversation-upload-retry': '' }, title: "Send this message again", run: () => recoverUpload('retry') };
@@ -165,13 +149,11 @@
     if (!undelivered) return;
     await copyToClipboard(undelivered.detail ?? undelivered.title);
   }
-  /** The rest, in the "…" menu: Edit, Choose another model, Copy error, then Dismiss. */
   const menuActions = $derived.by((): MessageMenuAction[] => {
     if (!undelivered) return [];
     const list: MessageMenuAction[] = [];
     if (uploadFailed) list.push({ label: "Edit", disabled: busy, onSelect: () => recoverUpload('edit'), attributes: { 'data-conversation-upload-edit': '' } });
     else if (!upload && offersEdit) list.push({ label: "Edit", disabled: busy, onSelect: edit, attributes: { 'data-conversation-edit-unsent': '' } });
-    // Signed out: Sign in leads the line, so sending again waits here.
     if (undelivered.action === 'sign-in' && primary) list.push({ label: "Try again", disabled: busy, onSelect: () => void primary?.run(), attributes: primary.attributes });
     if (undelivered.action === 'choose-model') list.push({ label: "Choose another model", onSelect: () => openComposerModelPicker(root), attributes: { 'data-conversation-status-choose-model': '' } });
     list.push({ label: "Copy error", onSelect: copyError, attributes: { 'data-conversation-status-copy-error': '' } });
@@ -244,8 +226,6 @@
   .c2-outgoing-attachment { display: flex; flex-wrap: wrap; gap: var(--cv-s2); align-items: center; overflow-wrap: anywhere; }
   .c2-outgoing-attachment progress { max-inline-size: 8rem; }
   .c2-outgoing-attachment + .c2-outgoing-attachment { margin-block-start: var(--cv-s1); }
-  /* The message is a column of the things that make it up: the bubble (with what was
-     attached inside it) and the captions under it, on one right edge. */
   .chat-u, .chat-system {
     display: flex;
     flex-direction: column;
@@ -257,7 +237,6 @@
     font-family: var(--cv-font);
   }
   .chat-u { align-self: flex-end; align-items: flex-end; max-width: 80%; }
-  /* A message from Panels or another agent is an item: it spans the thread like every row. */
   .chat-system { align-self: stretch; align-items: stretch; }
   .attaches-files { min-inline-size: min(100%, 320px); }
   .chat-u :global(.c2-piece-image-slot), .chat-u :global(.conversation-file-card) { margin-block: 0; }

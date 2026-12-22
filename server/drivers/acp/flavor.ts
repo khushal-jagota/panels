@@ -27,20 +27,16 @@ export interface AcpElicitation {
 }
 
 export { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
-/** The agent's command and its own environment values. The base adds the shared rest. */
 export interface AcpLaunch {
   readonly argv: readonly string[];
   readonly environment_overrides: readonly (readonly [string, string])[];
-  /** Host environment before the system variable filter. Defaults to process.env. */
   readonly inherited_environment?: Readonly<NodeJS.ProcessEnv>;
 }
 /** Taken before a prompt is written. Read once the agent has answered that prompt `end_turn`. */
 export interface AcpPromptOutcomeWatch {
-  /** The failure the agent reported only outside the ACP stream, or null. */
   failure(): Promise<string | null>;
 }
 export interface AcpFlavor {
-  /** The agent's display name, used in the base's own error text. */
   readonly label: string;
   /** Check durable session state before the agent can open or change it. */
   check_resume?(
@@ -91,10 +87,6 @@ export interface AcpFlavor {
   readonly elicitation?: AcpElicitation;
 }
 
-/**
- * The text a signed-out agent's failure carries: the flavor's own words, then where the person
- * signs in again without a terminal. Null when the error is not a sign-in failure.
- */
 export function signed_out_text(flavor: AcpFlavor, error: unknown): string | null {
   const signed_out = flavor.requires_sign_in?.(error);
   return signed_out ? `${signed_out} Or sign in from Settings → Backends in Regular Staff.` : null;

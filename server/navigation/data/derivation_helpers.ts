@@ -156,7 +156,6 @@ interface WaitingAsk {
   body: PendingAsk | null;
 }
 
-/** The open turn takes priority over an older key request. Only the body has a size limit. */
 export function pendingAsk(sql: ReadSql, id: string): WaitingAsk | null {
   const ask = openTurnAsk(sql, id) ?? pendingCredentialAsk(sql, id);
   if (ask && Buffer.byteLength(JSON.stringify(ask.body)) > PENDING_ASK_MAXIMUM_BYTES)

@@ -6,26 +6,19 @@ import type { ProbeRecipe } from './status.ts';
 export interface DriverManifest {
   readonly executable: {
     readonly name: string;
-    /** An environment variable that names the executable instead of PATH. */
     readonly override_environment_name?: string;
     /** An override naming this path under PLAN_APP_ROOT is ignored: a retired bundled copy. */
     readonly ignored_override_path?: string;
   };
-  /** The provider state home. */
   readonly home?: {
     readonly environment_name: string;
-    /** Further variables that carry the same home to the provider. */
     readonly extra_environment_names?: readonly string[];
-    /** May start with '~/'. */
     readonly default_path: string;
-    /** The home's directory name in isolated provider state and release probe state. */
     readonly isolated_directory_name: string;
-    /** A relative path inside the home, one or more components. Default 'skills'. */
     readonly skills_directory?: string;
     /** The provider behaves differently when the variable names the default path than when unset. */
     readonly leave_default_unset?: boolean;
   };
-  /** Further variables the installed launcher passes to the server for this driver. */
   readonly launcher_environment_names: readonly string[];
   /** Variables with these prefixes are the driver's own and never stored per environment. */
   readonly reserved_environment_prefixes?: readonly string[];
@@ -33,7 +26,6 @@ export interface DriverManifest {
   readonly cli_floor?: {
     readonly minimum_version: string;
     readonly feature: string;
-    /** Matches one `--version` output line; group 1 is the version. */
     readonly version_pattern: RegExp;
   };
   /** Tells the agent from another program that has its name. Absent: the name is enough. */
@@ -46,7 +38,6 @@ export interface DriverManifest {
     readonly release_check?: boolean;
     /** Variables that check sets for this driver's tools. */
     readonly admission_environment?: Readonly<Record<string, string>>;
-    /** Repository paths a release must ship for this driver. */
     readonly release_files?: readonly string[];
     /** On macOS, the installed PATH also holds the directory of this executable. */
     readonly darwin_path_executable?: boolean;
@@ -60,8 +51,6 @@ export interface DriverManifest {
    * reviewer runs them in the checkout. No arguments: the driver cannot review.
    */
   readonly read_only_prompt_arguments?: readonly string[];
-  /** How the shared engine signs this agent in on a machine. Absent: the driver's own or none. */
   readonly sign_in?: SignInRecipe;
-  /** How the shared engine signs this agent out. Absent: Regular Staff cannot sign it out. */
   readonly sign_out?: SignOutRecipe;
 }

@@ -49,8 +49,7 @@ test('a notice held in a Mac mailbox stays in flight until the ledger settles it
     // Placed in a mailbox: no outcome yet.
     begin_message_attempt(f.database, 'core', [message]);
     expect(states(f.database).map((need) => need.state)).toEqual(['in_flight', 'in_flight']);
-    // The machine cannot say whether it arrived. The notices are not sent again: the derived one
-    // is kept as done, and the written one has nothing left to do.
+    // When the machine cannot say whether notices arrived, they are not sent again.
     f.store.append_events('core', [uncertain_row(message, 'queue')]);
     expect(states(f.database)).toEqual([
       { need_key: 'review_notice:t_a:1:manager:m', state: 'done', not_before: null },

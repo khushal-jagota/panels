@@ -1,4 +1,3 @@
-/** Stage flow and review routing: what a proposal, a decision and an edit lead to. */
 import { expect, test } from 'vitest';
 import { open_world } from './driver.ts';
 
@@ -9,7 +8,6 @@ test('the Chief hears an early review move before the current stage auto-approve
   expect(world.take()).toMatchObject([
     { to: `ticket:${ticket}`, how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' },
   ]);
-  // An extra review before the Chief's stage does not transfer that stage.
   const owner = { kind: 'owner', id: 'owner' };
   expect(
     (await world.owner.edit(ticket, { stage_reviewers: { needs_what_changes: owner } })).status,
@@ -19,7 +17,6 @@ test('the Chief hears an early review move before the current stage auto-approve
   ).toBe(200);
   await world.settle();
   expect(world.take()).toEqual([]);
-  // The Chief expects to review Implementation, even though the Worker is still on What Changes.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
   ).toBe(200);
@@ -76,7 +73,6 @@ test('a proposal at the ceiling parks and its holder hears of it once', async ()
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
   expect(notices[0]!.text).toContain(`Ticket \`${ticket}\` (Behavior Ticket) filed a proposal`);
   expect(notices[0]!.text).toContain('  Review questions\n  1. ' + question);
-  // An unrelated edit, such as a recap, sends no second notice.
   expect((await world.worker(ticket).edit(ticket, { recap: 'Waiting.' })).status).toBe(200);
   await world.settle();
   expect(world.take()).toEqual([]);
@@ -120,7 +116,6 @@ test('a notice whose start is refused waits, then reaches its holder once', asyn
   await world.work(parked);
   // Without its program, the Manager needs a start for the notice.
   await world.restart();
-  // A new Ticket's step starts in the same pass, and the start pacing refuses the notice.
   const starting = await world.create({
     supervisor: { manager },
     ceiling: 'needs_what_changes',
@@ -292,7 +287,6 @@ test('a holder move hands the parked proposal to the new holder', async () => {
   const own = await world.worker(ticket).show(ticket);
   expect(own).toMatchObject({ status: 200, body: { id: ticket, review_note: null } });
   expect(JSON.stringify(own.body)).not.toContain(note);
-  // The owner takes the review. The Manager hears who decides it now.
   expect(
     (await world.owner.edit(ticket, { ceiling_holder: { kind: 'owner', id: 'owner' } })).status,
   ).toBe(200);
@@ -362,7 +356,6 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
   ).toBe(200);
   expect((await world.manager(first).move(ticket, { manager: second })).status).toBe(200);
   await world.settle();
-  // The old Manager can no longer act, so the proposal returns to the owner, as attention.
   expect(await world.ticket(ticket)).toMatchObject({
     manager: { kind: 'manager', id: second },
     stage_reviewers: {
@@ -378,7 +371,6 @@ test('a Ticket move with a parked proposal returns it to the owner (#3)', async 
     raised: { awaiting_approval: 1 },
   });
   const notices = world.take();
-  // The former reviewer initiated this move and does not need a notice.
   expect(notices).toMatchObject([
     {
       to: 'manager:' + second,

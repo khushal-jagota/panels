@@ -37,17 +37,13 @@
     signal?: Partial<ConversationSignal>; conversationId?: string | null;
     recapTarget?: { kind: "ticket" | "manager" | "chief"; id: string } | null;
     onKeepOpen?: () => void; onLeave?: () => void;
-    /** The tag was pressed: the screen closes the panel before the page opens. */
     onHeadlineOpen?: () => void;
     element?: HTMLDivElement | null;
   } = $props();
   let currentWorker = $derived(worker);
-  // A Manager's or the Chief's preview leads with its 40 px avatar; a Ticket's does not.
   let avatarOwner = $derived<AvatarOwner | null>(currentWorker || !recapTarget ? null
     : recapTarget.kind === "chief" ? { kind: "chief" } : recapTarget.kind === "manager" ? { kind: "manager", id: recapTarget.id } : null);
-  // A Manager's or the Chief's headline status, at the end of its title line. A Ticket has none.
   let tag = $derived(worker ? null : headlineTag(headline));
-  // The tag opens the holder's own page at its headline block.
   function openHeadline(): void {
     if (!headline) return;
     onHeadlineOpen?.();
@@ -93,8 +89,7 @@
   let recapElement = $state<HTMLDivElement | null>(null);
   let recapLines = $state(1);
   let headlineMaxHeight = $state<number | null>(null);
-  // Measure the fixed content, never the clamped recap. This keeps the budget
-  // independent of the height that the budget itself produces.
+  // Measure the fixed content, not the clamped recap, or the budget feeds back into itself.
   $effect(() => {
     recapText; stage; title; preview.modelLabel; activity; headline; holdRecapHeight; line;
     if (!visible || !element) return;
@@ -110,7 +105,6 @@
         const style = getComputedStyle(child);
         return child.getBoundingClientRect().height + px(style.marginTop) + px(style.marginBottom);
       };
-      // Budget the recap after the other card content and its own padding.
       const fixed = [...panel.children].filter(child => child !== recapFrame);
       const request = recapBox?.querySelector(".request");
       const fixedHeight = (request ? outerHeight(request) : 0) + fixed.reduce((height, child) => height + outerHeight(child), 0);
@@ -120,7 +114,6 @@
       if(headlineBox){
         const headlineCss=getComputedStyle(headlineBox);
         const otherFixedHeight=fixedHeight-outerHeight(headlineBox);
-        // Reserve the held recap box while the pointer or focus is inside the card.
         const heldRecapHeight=holdRecapHeight?(recapBox?.getBoundingClientRect().height??0):0;
         headlineMaxHeight=Math.max(0,px(css.maxHeight)-edges(css)-otherFixedHeight-(holdRecapHeight ? px(recapCss?.marginTop ?? "0") : recapEdges)-px(headlineCss.marginTop)-px(headlineCss.marginBottom)-heldRecapHeight);
       }
@@ -137,9 +130,8 @@
   });
   let left = $state(0);
   let top = $state(0);
-  /* The panel can only take the pointer where it is clear of the rail. A narrow window
-   * clamps it back over the rows, and a panel that took the pointer there would cover
-   * the row the pointer is travelling to. Hovering the rail is the common act and wins. */
+  /* The panel may take the pointer only where clear of the rail; a narrow window clamps it over
+   * rows the pointer is travelling to. */
   let clearOfRail = $state(false);
   const screen = () => ({ width: window.innerWidth, height: window.innerHeight });
   $effect(() => {
@@ -165,8 +157,6 @@
     const currentRail = rail;
     const currentPanel = element;
     const keepPageTitlesClear = pageTicketRow;
-    /* Beside the rail the panel opens past the rail's edge, level with its row, clear of the
-     * composer. A row in a page list places it as staging did. */
     const place = () => {
       const rect = currentTarget.getBoundingClientRect();
       const width = currentPanel.offsetWidth;
@@ -177,7 +167,6 @@
       const floor = Math.min(window.innerHeight, dock && dock.height > 0 ? dock.top : window.innerHeight) - 12;
       if (currentRail !== currentTarget) {
         const railRight = currentRail.getBoundingClientRect().right;
-        // Next to its row: 8px past the rail's edge, its top level with the row's top.
         left = Math.max(12, Math.min(railRight + 8, window.innerWidth - width - 12));
         top = Math.max(12, Math.min(rect.top, floor - height));
         clearOfRail = left >= railRight;
@@ -251,10 +240,6 @@
   {#if worker && stage.current}<div class="doing" data-machine-stage-unknown={unknownMachine ? "true" : undefined}><div class="current">{linkLabels(stage.current)}</div>{#if stage.approval}<div class="approval">{linkLabels(stage.approval)}</div>{/if}</div>{/if}
 </div>
 <style>
-  /* Staging's preview, on the rail's float surface (a fill and a soft shadow, no ring): where it
-     belongs, what it is, the recap in its recessed field (up to five lines, the full text
-     kept), the ask at the right inside it as a filled secondary button, and a Ticket's stage
-     under it all. */
   .rail-hover-panel { box-sizing:border-box; font-size:var(--type-sm); line-height:normal; position:fixed; inset:auto; margin:0; color:inherit; width:min(var(--rail-preview-width),calc(100vw - 24px)); max-height:74vh; overflow:hidden; padding:var(--rail-preview-pad); border:0; border-radius:var(--radius-lg); background:var(--rail-preview-surface); box-shadow:var(--rail-preview-shadow); pointer-events:none; opacity:0; transform:translateX(-4px); transition:opacity var(--motion-base) var(--motion-ease),transform var(--motion-base) var(--motion-ease); }
   .visible { opacity:1; transform:none; }
   .interactive { pointer-events:auto; }
@@ -272,7 +257,6 @@
   .title { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); font-size:var(--type-body); font-weight:var(--weight-title); line-height:1.4; color:var(--tone-strong); overflow-wrap:anywhere; }
   .title-text { flex:1; min-width:0; }
   .staff { display:block; margin-top:2px; font-size:var(--type-small); font-weight:var(--weight-small); line-height:18px; color:var(--tone-secondary); font-variant-numeric:tabular-nums; }
-  /* The headline's status, in the rail's label voice and its status colour, on the title's baseline. */
   .title:has(.headline-tag) .title-text { align-self:baseline; }
   .headline-tag { flex:none; align-self:baseline; white-space:nowrap; padding:0; border:0; background:none; font-family:inherit; font-size:var(--rail-label-size); font-weight:var(--rail-label-weight); line-height:inherit; font-variant-numeric:tabular-nums; cursor:pointer; }
   .headline-tag[data-headline-status=bad] { color:var(--accent-error); }

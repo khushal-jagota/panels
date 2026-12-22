@@ -12,7 +12,6 @@ export async function cancellable<T>(work: Promise<T>, signal?: AbortSignal): Pr
     signal.removeEventListener('abort', stop);
   }
 }
-/** The full probe shares its caller's lifetime without changing adapter signatures. */
 export function cancellable_environment(
   environment: BackendProbeEnvironment,
   signal?: AbortSignal,

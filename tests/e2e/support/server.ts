@@ -1,4 +1,3 @@
-/** Start and stop one isolated TypeScript Panels server for one browser test. */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
@@ -10,19 +9,16 @@ import { remove_home_setup } from '../../../server/home_setup/data.ts';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 export const FAKE_NOW = '2026-07-04T12:00:00';
-/** Every explicit browser wait carries this limit. */
 export const WAIT_MS = 10_000;
 
 export type JsonObject = Record<string, any>;
 
-/** `main` is the production entry. `test_host` adds scripted backends and /api/test routes. */
 export type ServerHost = 'main' | 'test_host';
 
 export interface ServerOptions {
   host?: ServerHost;
   fakeNow?: string;
   databaseName?: string;
-  /** Real screen files for desktop verification when build output lives outside the checkout. */
   appRoot?: string;
   /** Settings of this server, such as a home that already trusts Tailscale. */
   environment?: Record<string, string>;
@@ -34,12 +30,10 @@ export interface ServerHandle {
   root: string;
   dbPath: string;
   logPath: string;
-  /** The private homes and paths the server runs with. The CLI reuses them. */
   environment: Record<string, string>;
   process: ChildProcess;
 }
 
-/** Private homes, in the same layout as the Python synthetic homes. */
 export function syntheticHomes(storage: string): Record<string, string> {
   const home = join(mkdtempSync(join(storage, 'synthetic-homes-')), 'home');
   const homes = {
@@ -52,8 +46,8 @@ export function syntheticHomes(storage: string): Record<string, string> {
 }
 
 /**
- * Runtime paths inside `root`, with no inherited PLAN_ value and no real provider opt-in.
- * The CLI also runs with this environment, so it never reaches a live server.
+ * The CLI runs with this environment, so inherited PLAN_ values would send test commands to a
+ * live server.
  */
 export function privateEnvironment(root: string): Record<string, string> {
   const inherited = Object.fromEntries(
@@ -116,7 +110,6 @@ function spawnServer(entry: string, environment: Record<string, string>, logPath
   const log = openSync(logPath, 'a');
   try {
     return spawn(process.execPath, [entry], {
-      // The assets mount and config.yaml resolve from the repository root.
       cwd: REPO_ROOT,
       env: environment,
       stdio: ['ignore', log, log, listenerDescriptor(listener)],
@@ -136,7 +129,6 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerHa
   const logPath = join(root, 'server.log');
   const environment = privateEnvironment(root);
   if (options.appRoot) environment.PLAN_APP_ROOT = options.appRoot;
-  // A fresh TypeScript install's database, built from the application schema seed.
   const created = spawnSync(
     process.execPath,
     [join(REPO_ROOT, 'server/installation/database_main.ts'), dbPath],

@@ -9,25 +9,6 @@ A Worker type is a way of paying attention. Coding, research, debugging, and des
 - **A specialist skill**, the instructions this kind of Worker reads on top of the shared Worker skill. See [Skills](skills.md).
 - **Launch defaults**: the backend, model, and reasoning a new Ticket copies as its starting setup. Shipped types use the tool’s model and effort defaults. The User can save a specific choice in Settings. A change affects future Tickets only.
 
-## The shipped types
-
-Paired stages are marked with `*`.
-
-| Type | For | Stages between Brief and Consequences |
-| --- | --- | --- |
-| Coding | Product and repository work | What Changes, Implementation |
-| Debugging | Finding a cause and defining a fix, without implementing it | Problem Understanding, Root Cause, Proposed Fix |
-| Research | A framed question and a sourced synthesis | Research Plan, Findings |
-| Exploration | An unclear question worked through with the person | Understanding\*, Research Plan, Findings, Answer\*, Proposed Follow-up |
-| Product design | Flows and interactive artifacts before a coding handoff | Wireframe, Design |
-| Initiative planning | Turning a confirmed direction into a set of Tickets | Rough Split into Parts, Question Tree, Question Answers\*, Proposed Workers |
-| Initiative review | Reviewing a delivered initiative and agreeing follow-up | Review, Feedback\*, Follow-ups |
-| New Worker type | Designing and landing another Worker type | Purpose and Boundaries\*, Stages, What Good Looks Like at Each Stage, Model and Effort\*, Drafting |
-
-The Paired stages are where the person's view is the product. Exploration does not race ahead of a shared picture, and does not declare its answer alone. Planning settles open questions with the User before Tickets are proposed. On types with no Paired stage, a person stays involved through stage reviews, for example at What Changes.
-
-A few retired types remain readable on old Tickets. They cannot be used for new work. Automatic report settlement does not grant permission for their human-owned work.
-
 ## Changing a type
 
 The database rows are the registry. A new Panels has no types, and a restart does not bring the shipped ones back. Without a type, a Ticket needs its own stages, a backend and a model. A person gets types from a [package](managers.md#packages) or makes them. A home from a release that still brought the shipped types keeps them. Test homes add those with `seed_shipped_worker_types`. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
@@ -71,14 +52,6 @@ A Manager can save a whole Worker type, not only the parts and the card of a sta
 
 A [package](managers.md#packages) carries types to another home and saves them through this same path. It carries proposal parts and built-in layouts. A package allows 20 parts per stage and 20 per items part, 20 layout entries and 20 references, and 64 characters per part ID. Labels, choices, column names, units and fold titles each fit on one plain line of up to 120 characters. Part IDs in any Worker type cannot use names from `Object.prototype`. It refuses command stages and custom HTML cards. To use the standard card, remove the HTML design in the package copy and keep the parts. Tell the User which stage changed. To copy a whole type privately, use `worker-type show --out` and `worker-type save`. The official Coding package has Coder, Debugger, Designer, Explorer, Planner and Initiative reviewer. They are separate from the shipped types and have their own names. The New Worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
-## Decisions that shape it
-
-- **The Ticket owns its stages.** A preset records where the initial workflow came from. It does not control an existing Ticket.
-- **Stage work and proposal review are separate.** A Paired stage still needs the User when its proposal passes automatically.
-- **Defaults are copied, not referenced.** A Ticket owns its launch setup from creation, so changing a type's defaults never changes running work.
-- **Creation has two routes.** Select and adapt a preset, or define stages, ownership, results, and instructions directly. Review the whole workflow before creation.
-- **Adding a type is a product decision, not a code change**: a new ladder and a specialist skill, saved as a new definition.
-
 ## Code
 
 - `server/worker_types/`: workflow definitions, preset registry, guidance assembly, and storage.
@@ -86,5 +59,3 @@ A [package](managers.md#packages) carries types to another home and saves them t
 - `web/src/components/settings/WorkerSettings.svelte`: Settings → Workers, the types and their defaults.
 - `web/src/components/settings/workerType/`: the page of one type, its path of stages and the open stage. `web/src/lib/settings/workflowSaves.svelte.ts` holds its line of saves.
 - `web/src/components/settings/workerType/proposal/`: the card of a stage as a person changes it, with the shapes and the message to The Boss. `web/src/lib/settings/proposalEdits.ts` holds the changes, and `server/proposal_editor/` the messages and the example.
-
-_Last verified: 2026-12-22._

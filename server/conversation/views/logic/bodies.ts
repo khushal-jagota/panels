@@ -1,4 +1,3 @@
-/** Resolve a bounded view row from canonical source and settlement records. */
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { readable_tool_call_detail } from '../../tool_detail.ts';
 import { launches_subagent } from '../../recognized_tool_calls.ts';
@@ -78,22 +77,18 @@ function decision_in_focus(decision: StepDecision): boolean {
     (decision.note !== null || decision.attachment_count > 0)
   );
 }
-/** A Worker step opener as each of its records keeps it: sent, refused or not confirmed. */
 type StepOpenerRecord = Pick<
   PromptEventPayload,
   'content' | 'sender' | 'sender_label' | 'step_decisions'
 >;
-/** A prompt that opens or resumes a Ticket's Worker step. */
 export function is_worker_step_opener(payload: StepOpenerRecord): boolean {
   return payload.sender === null && payload.sender_label === WORKER_STEP_SENDER_LABEL;
 }
-/** The opener's words, as one text. */
 function opener_words(payload: StepOpenerRecord): string {
   return content_pieces(payload.content)
     .flatMap((piece) => (piece.piece === 'text' ? [piece.text] : []))
     .join('');
 }
-/** The words that an opener's decisions take up at the start of its words. */
 function decisions_prefix(payload: StepOpenerRecord): string {
   return payload.step_decisions.map((decision) => decision.worker_text + '\n\n').join('');
 }
@@ -161,7 +156,6 @@ export function in_focus(payload: ConversationEventPayload, subagent = false): b
       return false;
   }
 }
-/** A message from another agent: a Ticket, a Manager or the Chief. Panels' own prompts have no sender. */
 function from_agent(payload: { sender: Principal | null }) {
   return payload.sender !== null && payload.sender.kind !== 'owner';
 }
@@ -220,7 +214,6 @@ function worker_step_opener(source: StepOpenerRecord): ViewWorkerStepOpener {
   return {
     decisions,
     brief: shown.length ? words.slice(decisions_prefix(source).length) : words,
-    // The files of words that stayed in the brief stay with it.
     brief_attachments: files,
   };
 }
@@ -250,7 +243,6 @@ export function row_body(
     case 'agent_turn_started':
       return { kind: source.kind, reason: source.reason };
     case 'background_task_started':
-      // One row for the task: it runs until its ending settles it.
       return {
         kind: source.kind,
         task_id: source.task_id,

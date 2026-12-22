@@ -21,9 +21,7 @@
   let { suppressBackgroundPreview=false, id, href, ticketHref, title, colour = null, chief = false, signal = undefined, conversationId = null, selected, selectedTicketId, groups, workingTickets = null, onSelect, onTicket, onHover, onWorkerHover, onLeave }: {
     suppressBackgroundPreview?: boolean;
     id: string;
-    /** The address of this Manager's or the Chief's page, and of each of its Tickets' pages. */
     href: string; ticketHref: (id: string) => string;
-    /** The card's colour (lib/stage/seams.ts), which its marks that need you take; null keeps the accent. */
     title: string; colour?: string | null; chief?: boolean; signal?: Partial<ConversationSignal>; conversationId?: string | null; selected: boolean;
     selectedTicketId: string | null; groups: WorkspaceTicketGroup[];
     /** The IDs of all its Tickets that work now, or null while that is not known. */
@@ -47,9 +45,7 @@
   let focused = $state(false);
   const lit = $derived(selected || pointed || focused || signal?.message_for_owner === true);
 
-  // A card that shows no rows (Managers only, Focus with nothing left, or no Tickets) is its header alone.
   let bare = $derived(focusVisibleGroups(groups, railFocus.setting).length === 0);
-  // The header's preview input. Each Ticket row's input lives in TicketGroups.
   const head = createRailPreviewInput((target, immediate) => onHover(target, immediate), () => onLeave());
   const input = () => head;
   onDestroy(() => head.dispose());
@@ -94,9 +90,6 @@
 </section>
 </div>
 <style>
-  /* Each Manager is a bubble: the old sidebar colour, 12px corners, 8px from the next. The fill
-     is drawn under the rail's selection and hover fills (which live in the list's own layer),
-     so they show on it. The card owns both layers so its motion carries the fill. */
   .manager-card-slot { min-width:0; }
   .manager-card::before { content:""; position:absolute; inset:0; z-index:-2; border-radius:var(--rail-bubble-radius); background:var(--rail-bubble-fill); pointer-events:none; }
   :global(.manager-card-slot) + .manager-card-slot { margin-top:var(--rail-block-gap); }
@@ -111,15 +104,12 @@
   .item-title :global(.rail-avatar) {width:104px; height:104px; opacity:.94;transition:opacity var(--timing-state-duration) var(--timing-ease)}
   .lit :global(.rail-avatar) {opacity:1}
   .item-name {font-size:var(--type-rail-title);font-weight:var(--weight-title);line-height:var(--rail-title-line);letter-spacing:-.014em;overflow-wrap:break-word;color:var(--rail-tone-title);transition:color var(--timing-state-duration) var(--timing-ease)}
-  /* On narrow cards, pass around the portrait before the name moves underneath it. */
   .item-name:global([data-bend]) {
     --drop:clamp(0px, (100cqh - 60px) * 74 / 68, 74px);
     transform:translate(min(calc(72px + var(--drop) * .18), calc(12px + (74px - var(--drop)) * 4)), calc(18px + var(--drop)));
   }
   .lit .item-name {color:var(--rail-tone-title-bright)}
   .signal {display:flex;justify-content:flex-end;align-items:center;width:var(--rail-mark-column);height:var(--rail-title-line)}
-  /* The illustrated header has one signal anchored to the portrait.
-     Reserve the whole title column whenever the name wraps. */
   .item-head{
    --tail-x:calc(var(--space-7)*2 - var(--space-1));
    --tail-y:var(--space-2);

@@ -1,4 +1,3 @@
-/** First installation keeps its request separate from native service effects. */
 import type { AppManifest, ReleaseExecution } from '../environments/release/contracts.ts';
 import type { ReleaseCommandResult } from '../environments/release/process.ts';
 
@@ -50,7 +49,6 @@ export interface HomeServicePlan {
   finish_cleanup?(execution: ReleaseExecution): Promise<void>;
 }
 export interface HomeInstallHost {
-  /** Canonical Node of the process that performs installation. */
   readonly node_executable: string;
   readonly system: 'linux' | 'darwin';
   readonly architecture: string;
@@ -114,9 +112,7 @@ export interface HomeMoveDependencies extends HomeInstallHost {
   readonly extract: HomeInstallDependencies['extract'];
   readonly admit: HomeInstallDependencies['admit'];
   readonly healthy: HomeInstallDependencies['healthy'];
-  /** The home's service plan without its machine code service. */
   readonly service: HomeInstallDependencies['service'];
-  /** Integrity test and schema admission, run by the installed app. */
   readonly check_database: (
     app: string,
     path: string,

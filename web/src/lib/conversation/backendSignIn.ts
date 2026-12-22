@@ -73,8 +73,6 @@ export function machineLogin(snapshot: BackendSnapshot): MachineLogin {
   return snapshot.available_models.length > 0 && snapshot.diagnoses.length === 0
     ? { state: "in", account: null } : { state: "unknown" };
 }
-/** Whether a sign-in is the remedy on this machine: the agent is signed out, or its login
- *  cannot be confirmed. */
 export function machineNeedsSignIn(snapshot: BackendSnapshot): boolean {
   const state = machineLogin(snapshot).state;
   return state === "out" || state === "unconfirmed";
@@ -83,7 +81,6 @@ export function machineNeedsSignIn(snapshot: BackendSnapshot): boolean {
 export type MachineLoginEntry = {
   name: string;
   available: boolean;
-  /** The backend's card on that machine; undefined when the machine does not run it. */
   snapshot: BackendSnapshot | undefined;
 };
 function names(list: readonly string[]): string {

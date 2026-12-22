@@ -32,26 +32,21 @@ export type StepStatus = "queued" | "installing" | "signing_out" | "signing_in" 
 export type SheetStep = SheetMachine & { status: StepStatus; detail: string | null; installFailed?: boolean };
 export type SheetState = {
   steps: SheetStep[];
-  /** The step whose sign-in the sheet shows, or null. */
   current: number | null;
   signIn: SignInPageState;
   finished: boolean;
 };
 
 export type SheetPorts = {
-  /** The sign-in requests of one machine. */
   machine(machineId: string): Pick<SignInPorts, "start" | "read" | "cancel" | "submitReturnUrl">;
   signOut(backendKey: ConversationBackendKey, machineId: string): Promise<unknown>;
   /** Installs the agent. Rejects with what to do next. Stops waiting once `left` is true. */
   install(backendKey: ConversationBackendKey, machineId: string, left: () => boolean): Promise<void>;
-  /** Re-read one machine's cards, because its login changed. */
   reloadCards(machineId: string): Promise<void>;
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
 };
 
-/** The sheet's requests, addressed to each machine. `reloadCards` re-reads a machine after its
- *  login changed, for whatever shows that machine's cards. */
 export function createSheetPorts(reloadCards: (machineId: string) => Promise<void>): SheetPorts {
   return {
     machine: id => ({
@@ -77,7 +72,6 @@ function sentenceFor(problem: unknown): string {
   return problem instanceof Error && problem.message ? problem.message : "The request did not succeed.";
 }
 
-/** Whether a sign-in page state has settled after a start: an outcome, or a refused start. */
 function settled(state: SignInPageState): boolean {
   if (state.busy || signInIsPending(state.signIn)) return false;
   return state.signIn !== null || state.error !== null;
@@ -163,7 +157,6 @@ export class BackendSignInSheet {
     return this.state;
   }
 
-  /** Runs every step in order. Resolves when the last machine has settled or the sheet left. */
   async run(): Promise<void> {
     for (let index = 0; index < this.state.steps.length; index += 1) {
       if (this.left) return;
@@ -342,7 +335,6 @@ export class BackendSignInSheet {
     await this.reload(step.machineId);
   }
 
-  /** One machine's sign-in, from start until it settles. */
   private signIn(machineId: string): Promise<Pick<SheetStep, "status" | "detail">> {
     return new Promise(resolve => {
       let started = false;
@@ -376,7 +368,6 @@ export class BackendSignInSheet {
     try {
       await this.ports.reloadCards(machineId);
     } catch {
-      // The row keeps its last reading. The step already says what happened.
     }
   }
 

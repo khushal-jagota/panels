@@ -29,7 +29,6 @@ function signIn(machineId: string, overrides: Partial<BackendSignIn> = {}): Back
 function bench(refuseSignOut: ReadonlySet<string>) {
   const calls: string[] = [];
   const timers: Array<() => void> = [];
-  /** Each machine's sign-in confirms on its first read after start. */
   const ports: SheetPorts = {
     machine: id => ({
       start: async () => {
