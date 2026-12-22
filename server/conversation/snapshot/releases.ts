@@ -93,9 +93,17 @@ export async function remove_dead_runs(root: string, name = release_name): Promi
     if (!entry.isDirectory() || !name.test(entry.name)) continue;
     // A finished copy names its source. Only `retire` removes those.
     if (await lstat(join(folder, 'source')).catch(() => null)) continue;
-    if (await run_is_alive(folder)) continue;
-    await rm(folder, { recursive: true, force: true });
-    await rm(join(root, '.' + entry.name), { force: true });
+    // One folder that cannot go must not stop the others, or the install that comes next.
+    try {
+      if (await run_is_alive(folder)) continue;
+      await rm(folder, { recursive: true, force: true });
+      await rm(join(root, '.' + entry.name), { force: true });
+    } catch (error) {
+      console.warn(
+        `Could not remove ${entry.name}, which an unfinished agent install left.`,
+        error,
+      );
+    }
   }
 }
 

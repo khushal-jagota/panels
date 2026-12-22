@@ -32,8 +32,8 @@ function output_tail_of(result: CommandOutcome): string {
 }
 /** Why the engine made no new copy, for an install and an update alike. */
 function stopped_because(backend_key: string, error: unknown): string {
-  if (error instanceof AccountInstallStopped || error instanceof BackendCliIncompatible)
-    return error.message;
+  if (error instanceof AccountInstallStopped) return error.message;
+  if (error instanceof BackendCliIncompatible) return error.without_path;
   if (disk_is_full(error)) return DISK_FULL;
   console.error(`agent install failed backend=${backend_key}`, error);
   return 'It could not finish on this machine. Try again.';

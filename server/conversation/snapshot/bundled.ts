@@ -50,6 +50,8 @@ export function managed_advisory(source: AccountInstall): BackendUpdateAdvisory 
 function source_address(source: Exclude<AccountInstall, { kind: 'npm' }>): string {
   return source.kind === 'archive' ? source.archive.replace(/\{.*/, '') : source.address;
 }
+const SCRIPT_RUN =
+  '/bin/bash "$0" "$@" >"$0.log" 2>&1 </dev/null; echo $? >"$0.code"; kill -KILL 0';
 /** Runs the vendor's script from a whole file, with the new folder as its home. */
 async function run_script(
   environment: BackendProbeEnvironment,
@@ -61,17 +63,27 @@ async function run_script(
   await download_file(source.address, script, 'sha256', SCRIPT_LIMIT_BYTES, options.signal);
   // The script's own curl keeps to HTTPS too.
   await writeFile(join(prefix, '.curlrc'), 'proto = "=https"\nproto-redir = "=https"\n');
-  return environment.run(['/bin/bash', script, ...(source.arguments ?? [])], {
-    timeout_seconds: options.timeout_seconds,
-    signal: options.signal,
-    environment_overrides: {
-      ...source.environment,
-      HOME: prefix,
-      // No shell of the person's, so no script looks for its settings file.
-      SHELL: '/bin/sh',
-      PATH: [join(prefix, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
+  // The output goes to a file, and the shell ends its whole group after the script. So a process
+  // that the script leaves cannot hold the install open, and does not stay.
+  const outcome = await environment.run(
+    ['/bin/sh', '-c', SCRIPT_RUN, script, ...(source.arguments ?? [])],
+    {
+      timeout_seconds: options.timeout_seconds,
+      signal: options.signal,
+      environment_overrides: {
+        ...source.environment,
+        HOME: prefix,
+        // No shell of the person's, so no script looks for its settings file.
+        SHELL: '/bin/sh',
+        PATH: [join(prefix, '.local/bin'), '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
+      },
     },
-  });
+  );
+  const read = (name: string) => readFile(`${script}.${name}`, 'utf8').catch(() => '');
+  const code = Number.parseInt(await read('code'), 10);
+  return Number.isNaN(code)
+    ? outcome
+    : { exit_code: code, standard_output: await read('log'), standard_error: '' };
 }
 const done: CommandOutcome = { exit_code: 0, standard_output: '', standard_error: '' };
 /** Fills the new folder, and leaves the command at `bin/<name>`. */
@@ -102,7 +114,10 @@ async function fill(
         prefix,
         '--cache',
         cache,
-        source.runs_own_script ? `--allow-scripts=${source.package}` : '--ignore-scripts',
+        // The person's settings can turn every script off. That must not stop the one named here.
+        ...(source.runs_own_script
+          ? ['--ignore-scripts=false', `--allow-scripts=${source.package}`]
+          : ['--ignore-scripts']),
         '--no-audit',
         '--no-fund',
         source.package + '@latest',

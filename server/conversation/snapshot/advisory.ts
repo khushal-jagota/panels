@@ -44,12 +44,13 @@ export async function update_advisory(
     environment.real_path(environment.user_local_npm_prefix()),
   );
   // The engine updates its own copy the way it installed it, from the package the copy came from.
-  if (managed && environment.install_bundled && account_install)
+  if (managed && environment.install_bundled && account_install) {
+    const from = installation?.registry_package;
+    const ended = account_install.kind === 'npm' ? account_install.ended_packages : undefined;
     return managed_advisory(
-      installation?.registry_package
-        ? npm_source(installation.registry_package, account_install)
-        : account_install,
+      from && !ended?.includes(from) ? npm_source(from, account_install) : account_install,
     );
+  }
   const read_only =
     installation?.npm_prefix && !environment.prefix_is_owned_and_writable(installation.npm_prefix);
   if (

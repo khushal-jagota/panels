@@ -18,6 +18,8 @@ interface AccountInstallBase {
 export interface NpmAccountInstall extends AccountInstallBase {
   readonly kind: 'npm';
   readonly package: string;
+  /** Packages that ended in favor of this one. An update moves the engine's own copy over. */
+  readonly ended_packages?: readonly string[];
   /** The package does not run until its own install script ran. No other package's script runs. */
   readonly runs_own_script?: boolean;
 }

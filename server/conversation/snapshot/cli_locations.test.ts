@@ -109,6 +109,23 @@ test('finds nvm (the newest version), fnm, volta, bun and a custom npm prefix an
     );
     expect(advisory![local_action]).toMatchObject({ source: { package: name } });
   }
+  // The older package of Pi has ended, so our own copy of it moves on.
+  const pi = built_in_driver_of('pi_coding_agent')!.manifest;
+  const pi_copy = join(custom.home, '.local/share/panels/backends/pi/release-aaaaaa');
+  environment.real_paths.set(
+    join(pi_copy, 'bin/pi'),
+    join(pi_copy, 'lib/node_modules/@mariozechner/pi-coding-agent/dist/cli.js'),
+  );
+  const moved = await update_advisory(
+    pi.status_recipe,
+    join(pi_copy, 'bin/pi'),
+    '0.73.1',
+    environment,
+    pi.account_install,
+  );
+  expect(moved![local_action]).toMatchObject({
+    source: { package: '@earendil-works/pi-coding-agent' },
+  });
   Object.assign(environment, { install_bundled: undefined });
   // Where the vendors' own installers put Kimi and Grok.
   for (const [kind, target] of [
@@ -246,9 +263,17 @@ test('a first install is the last choice, only a right program counts as found, 
     };
     run_of('release-dead00', spawnSync('true').pid);
     run_of('release-alive0', process.ppid);
+    // One that cannot be removed holds nothing up.
+    run_of('release-stuck0', spawnSync('true').pid);
+    mkdirSync(join(root, 'release-stuck0/held/in'), { recursive: true });
+    chmodSync(join(root, 'release-stuck0/held'), 0o500);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect((await first_install()).exit_code).toBe(1);
-    expect(readdirSync(root)).toEqual(['release-alive0']);
-    rmSync(join(root, 'release-alive0'), { recursive: true });
+    expect(readdirSync(root).sort()).toEqual(['release-alive0', 'release-stuck0']);
+    expect(warned).toHaveBeenCalled();
+    warned.mockRestore();
+    chmodSync(join(root, 'release-stuck0/held'), 0o700);
+    for (const name of readdirSync(root)) rmSync(join(root, name), { recursive: true });
     fails = false;
     expect((await first_install()).exit_code).toBe(0);
     // Only the engine's own npm limits install scripts to the one package that needs its script.
