@@ -414,6 +414,17 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270109_manager_packages(tx) {
+    // Existing Managers stay as they are, and none of them gets a package.
+    const before = tx.all('SELECT id,title,goal FROM managers ORDER BY id');
+    return {
+      read: (sql) => ({
+        managers: sql.all('SELECT id,title,goal FROM managers ORDER BY id'),
+        packages: sql.all('SELECT manager_id FROM manager_packages'),
+      }),
+      expected: { managers: before, packages: [] },
+    };
+  },
   ts_20270104_device_notifications(tx) {
     // Existing tokens keep every fact and name no app until that app registers again.
     const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
