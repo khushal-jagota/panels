@@ -1291,6 +1291,14 @@ private final class ReviewStubState: @unchecked Sendable {
                 let needsHolder = olderHome?.takesPlainApproval == false && decision == "approve" && command["next_holder"] == nil
                 let refused = failing || needsHolder || current["proposal_id"] as? Int != proposalID
                 let action = decision == "approve" ? "accepting" : "sending it back"
+                var problem: Any = NSNull()
+                if needsHolder {
+                    problem = ["code": "scope_missing", "message": "approval requires next_holder",
+                               "detail": ["missing": ["next_holder"]]] as [String: Any]
+                } else if refused {
+                    problem = ["code": "validation", "message": "the visible proposal changed; read it again before \(action)",
+                               "detail": [String: String]()] as [String: Any]
+                }
                 let receipt: [String: Any] = [
                     "operation_id": id, "ticket_id": currentTicket["id"]!, "decision": decision,
                     "field": command["field"]!, "proposal_id": proposalID,
@@ -1300,10 +1308,7 @@ private final class ReviewStubState: @unchecked Sendable {
                         "ceiling_holder": ["kind": "owner", "id": "owner"],
                         "ticket_status": "ready", "proposal_id": proposalID + 1,
                     ],
-                    "error": needsHolder ? ["code": "scope_missing", "message": "approval requires next_holder",
-                        "detail": ["missing": ["next_holder"]]] : refused ? ["code": "validation",
-                        "message": "the visible proposal changed; read it again before \(action)",
-                        "detail": [:]] : NSNull(),
+                    "error": problem,
                 ]
                 let data = try! JSONSerialization.data(withJSONObject: ["receipt_contract": 1, "receipt": receipt])
                 operationReceipts[id] = data
