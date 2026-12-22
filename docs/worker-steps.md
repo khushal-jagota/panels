@@ -83,6 +83,12 @@ The first turn includes the shared skills, the specialist skill and the Ticketâ€
 
 Each step opens with the current Brief. If it is too long, the Worker reads it in full through the CLI. Older Tickets without a Brief start with the workflow. After context recovery the Worker reads the Ticket and skills again. Each step tells the Worker to do the work of the stage before it proposes, and not to repeat an external action that is already complete.
 
+## When the stages change
+
+The guide goes to a Worker once, so [a change of the stages ahead](tickets.md#change-the-stages-ahead) needs its own words. The next message that starts a turn brings a short note after it, whoever sent the message. The note shows the line of stages, what is gone, and the text of the new stages. It interrupts nothing and wakes nobody.
+
+`ticket_conversations.known_stages` holds the stages that the Worker still knows, and is empty when it is up to date. The note is the difference from the stages now. So several changes make one note, and changes that cancel each other make none. A message into a running turn and an agent's own command, such as `/compact`, go without the note. The next turn brings it. A new conversation and a memory-loss note carry the current guide.
+
 ## Command stages
 
 A command stage's step is one run of its command, not a prompt. The mover starts it in place of an opener, with the same readiness checks, except that a command needs no model. It does not wait for the Worker's turn. The run goes into the machine's mailbox with a context: the Ticket and stage, the accepted fields, the attempt and its deadline, and the notes of the decisions before it. The context never holds a secret value or a sent-back file. See [Executor](executor.md#command-runs) for the run itself.
@@ -144,6 +150,7 @@ Database work runs on the server's main thread, so it delays every request until
 - `server/ready_commands/`: the ready commands, such as the external reviewer.
 - `server/needs/mover.ts`: the mover, which starts each ready step and stops turns.
 - `server/runtime/worker_memory.ts`: the memory-loss note's text and message id.
+- `server/runtime/logic/stage_change_note.ts`: the note about changed stages.
 - `server/tickets/data/step_attempts.ts`: the step owner, the only writer of Step Attempts.
 - `server/runtime/conversation_start.ts`: starting the conversation and sending.
 

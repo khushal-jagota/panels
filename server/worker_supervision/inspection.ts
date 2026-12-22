@@ -1,6 +1,6 @@
 import { stringify_python_json } from '../core/http/numeric_json.ts';
 /** Journal inspection and bounded cleanup share the same locked source evidence. */
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { LocalChildIdentity } from '../conversation/local_child_contracts.ts';
@@ -13,7 +13,13 @@ import type {
   ReconciliationResult,
   WorkerProcessRecord,
 } from './contracts.ts';
-import { INSPECTION_SECONDS, KILL_PROOF_SECONDS, STOP_SECONDS, TERM_SECONDS } from './config.ts';
+import {
+  FINISHED_RECORD_SECONDS,
+  INSPECTION_SECONDS,
+  KILL_PROOF_SECONDS,
+  STOP_SECONDS,
+  TERM_SECONDS,
+} from './config.ts';
 import {
   alive,
   leaderless_session,
@@ -454,6 +460,60 @@ async function paths(root: string): Promise<string[]> {
     throw error;
   }
 }
+interface RecordSource {
+  readonly executor_incarnation: string;
+  readonly child_id: string;
+  readonly conversation_id: string;
+}
+/**
+ * Deletes old finished records, each with its lock. `ended` names the agents whose stop or refused
+ * start the journal proves. For any other agent, the record is the only proof that it ended, and
+ * its Ticket cannot start again without it.
+ */
+export function delete_finished_records(
+  root: string,
+  options: {
+    runtime: WorkerSupervisionRuntime;
+    ended: readonly RecordSource[];
+    now_ms: number;
+  },
+): Promise<number> {
+  const { runtime, now_ms } = options;
+  const key = (incarnation?: string | null, child?: string | null, conversation?: string | null) =>
+    JSON.stringify([incarnation, child, conversation]);
+  const ended = new Set(
+    options.ended.map((source) =>
+      key(source.executor_incarnation, source.child_id, source.conversation_id),
+    ),
+  );
+  return runtime.operation(async () => {
+    let deleted = 0;
+    for (const path of await paths(root)) {
+      try {
+        const age_ms = now_ms - (await stat(path)).mtimeMs;
+        if (age_ms < FINISHED_RECORD_SECONDS * 1000) continue;
+        const record = await records.read(path);
+        const { source_incarnation, source_child_id, conversation_id } = record;
+        if (
+          record.state !== 'complete' ||
+          !ended.has(key(source_incarnation, source_child_id, conversation_id))
+        )
+          continue;
+        await records.locked(
+          path,
+          runtime.clock() + INSPECTION_SECONDS,
+          () => records.remove(path),
+          { clock: runtime.clock, wait: false },
+        );
+        runtime.record_tickets.delete(path);
+        deleted++;
+      } catch (error) {
+        console.warn('A finished process record was not deleted', path, error);
+      }
+    }
+    return deleted;
+  });
+}
 export function cleanup_uncertainties(
   root: string,
   options: {
@@ -597,6 +657,7 @@ export function reconcile(
       try {
         record = await records.read(path);
       } catch (error) {
+        if (records.is_missing(error)) continue;
         results.push({
           ticket_id: null,
           conversation_id: null,
