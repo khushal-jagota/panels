@@ -27,7 +27,7 @@ export function when(at: number, zone: string, style: 'weekday' | 'date' | 'year
 export function outcome(row: ScheduleSummary) {
   if (!row.result) return '';
   return {
-    created: 'Ticket created',
+    created: 'Worker created',
     sent: 'Note sent',
     skipped: 'Skipped. ' + row.reason,
     failed: 'Failed. ' + row.reason,

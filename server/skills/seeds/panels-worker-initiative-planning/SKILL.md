@@ -9,7 +9,7 @@ Initiative Planning starts after the direction is confirmed. It works out the sh
 
 ### The stages
 
-The sequence is **Brief → Rough Split into Parts → Question Tree → Question Answers → Proposed Tickets → Consequences → Done**.
+The sequence is **Brief → Rough Split into Parts → Question Tree → Question Answers → Proposed Workers → Consequences → Done**.
 
 - **needs\_brief** — preserve the confirmed direction and source context.
 - **needs\_rough\_split\_into\_parts** — section the initiative into its important parts.
@@ -94,7 +94,7 @@ Each outline should give only what creation and later Ticket work need:
 
 Check the package against the Rough Split into Parts. Every important part should be owned, no two Tickets should silently own the same decision, and dependencies should not conceal an unanswered cross-cutting question. Do not copy the entire planning record into every outline, specify local implementation, or create records during this stage.
 
-If outlining exposes a consequential question that should have been answered earlier, do not bury a guess inside one Ticket. Surface the gap for user decision before treating the outlines as final. A good **Proposed Tickets** field is concise enough to scan and complete enough to approve as the exact creation package.
+If outlining exposes a consequential question that should have been answered earlier, do not bury a guess inside one Ticket. Surface the gap for user decision before treating the outlines as final. A good **Proposed Workers** field is concise enough to scan and complete enough to approve as the exact creation package.
 
 ### needs\_consequences — create the approved Tickets
 
@@ -113,7 +113,7 @@ A good **Consequences** lists the created Ticket ids and destinations and states
 
 ### Initiative Planning disciplines
 
-- Keep the sequence honest: Rough Split into Parts identifies parts; Question Tree exposes shared decisions; Question Answers settles them; Proposed Tickets derives the work; Consequences creates it.
+- Keep the sequence honest: Rough Split into Parts identifies parts; Question Tree exposes shared decisions; Question Answers settles them; Proposed Workers derives the work; Consequences creates it.
 - Apply the scope test repeatedly. A large initiative does not justify absorbing local Ticket decisions.
 - Prefer one clear shared decision over copied context everywhere. The planning Ticket remains discoverable; each downstream Ticket receives only what changes its work.
 - Follow `panels-worker` for shared ownership, proposals, approval, Ticket Chat, scope, and reconciliation mechanics. This skill defines only Initiative Planning work.

@@ -6,7 +6,7 @@
   import SettingsSection from "./SettingsSection.svelte";
   import { closeEdit, hasChangedText, skillEditsOf, type SkillEdit } from "../../lib/settings/skillEdits.svelte";
   import { splitSkillFrontmatter } from "../../lib/settings/skillFrontmatter";
-  import { errorMessage } from "../../lib/ui";
+  import { saveFailureText } from "../../lib/settings/saveFailure";
   import type { ManagedSkill, ManagedSkillField } from "../../lib/types";
 
   /* An agent's skill: its name, its description, and its instructions. Description and
@@ -86,7 +86,7 @@
       <Button variant="primary" disabled={editor.saving} onclick={() => void commit()}>{editor.saving ? "Saving…" : "Save"}</Button>
       <Button variant="ghost" disabled={editor.saving} onclick={() => closeEdit(editor)}>Cancel</Button>
     </div>
-    {#if editor.error}<div class="settings-skill-error" role="alert">{errorMessage(editor.error)}</div>{/if}
+    {#if editor.error}<div class="settings-skill-error" role="alert">{saveFailureText(editor.error, "Could not save. Regular Staff did not change the skill.", "form")}</div>{/if}
   </div>
 {/snippet}
 
