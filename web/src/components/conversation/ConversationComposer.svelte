@@ -63,7 +63,7 @@
   } from "../../lib/conversation/runControls/contracts";
   import type { ConversationSendOutcome, RunSelection, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
-  import { answeredUploadIds, pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
+  import { filesNotInAnswer, pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
   import {
     createVoiceCapture,
@@ -366,8 +366,6 @@
     apart: boolean; images: PendingConversationImage[]; files: PendingConversationFile[];
   };
   let followUp: HeldFollowUp | null = null;
-  /** The request whose follow-up went back to the box because the question left without an answer. */
-  let returnedRequestId: string | null = null;
   const followUpKey = (requestId: string) => `${localStorageKey}:follow-up:${requestId}`;
   function saveFollowUp(held: HeldFollowUp): void {
     rememberDraftVideo(followUpKey(held.requestId), held.uploads);
@@ -426,11 +424,9 @@
     if (!followUp?.apart) return;
     const held = followUp;
     forgetFollowUp(held.requestId);
-    returnedRequestId = held.requestId;
     showFiles(held.uploads, held.images, held.files);
     followUp = null;
     videoChanged();
-    recordDraftChange();
   }
   /** Replace the box's files. The held follow-up keeps its previews for when it comes back. */
   function showFiles(uploads: PendingVideo[], images: PendingConversationImage[] = [], files: PendingConversationFile[] = []): void {
@@ -454,23 +450,53 @@
   }
 
   function clearQuestionDraft(requestId: string, questions: readonly UserInputQuestion[], answers: UserInputAnswers): void {
-    if (userInput !== null && userInput.requestId !== requestId) return;
     for (const question of questions) rememberDraftVideo(userInputUploadDraftKey(localStorageKey, conversationId ?? uploadDestination?.expected_conversation_id ?? "", requestId, question.question_id), []);
-    // The question left the screen first, so its follow-up is already back in the box.
-    if (userInput === null && returnedRequestId === requestId) { answeredRequestId = requestId; return; }
+    if (destroyed) {
+      // This page closed. A newer one can hold the draft, so take only sent files out of the stored copy.
+      const stored = recallDraftVideo(localStorageKey);
+      const unsent = filesNotInAnswer(answers, [], [], stored).uploads;
+      // Reading marks a ready file for a new check. Store it as ready again.
+      if (unsent.length !== stored.length) rememberDraftVideo(localStorageKey, unsent.map((file) => file.phase === "validating" ? { ...file, phase: "ready" as const } : file));
+      forgetFollowUp(requestId);
+      return;
+    }
+    if (userInput?.requestId !== requestId) { clearLateAnswer(requestId, answers); return; }
     const ours = followUpFor(requestId);
     keepFollowUpOnScreen(ours, questions);
     answeredRequestId = requestId;
     forgetFollowUp(requestId);
-    const sentUploads = answeredUploadIds(answers);
     answer = null;
-    const backUploads = ours ? ours.uploads.filter((attachment) => !(attachment.uploadId && sentUploads.has(attachment.uploadId))) : [];
+    const backUploads = filesNotInAnswer(answers, [], [], ours?.uploads ?? []).uploads;
     for (const attachment of pendingVideos) if (!backUploads.includes(attachment)) releaseLocalPreview(attachment);
     showFiles(backUploads, ours?.images, ours?.files);
     followUp = null;
     rememberDraftVideo(localStorageKey, backUploads);
     cursorAt = messageDraft.text.length;
     recordDraftChange();
+  }
+
+  /** The question left the screen before its reply came. The box holds the next draft or another
+   *  question by now, so only what the answer carried leaves it. */
+  function clearLateAnswer(requestId: string, answers: UserInputAnswers): void {
+    const left = filesNotInAnswer(answers, pendingImages, pendingFiles, pendingVideos);
+    if (userInput === null) {
+      answeredRequestId = requestId;
+      const held = followUpFor(requestId);
+      if (held && !held.apart) {
+        // A question that takes files keeps its follow-up until now. Give back what the box lacks.
+        const inBox = (file: PendingVideo) => left.uploads.some((each) => each === file || (each.uploadId !== undefined && each.uploadId === file.uploadId));
+        left.uploads.push(...filesNotInAnswer(answers, [], [], held.uploads).uploads.filter((file) => !inBox(file)));
+        forgetFollowUp(requestId);
+        followUp = null;
+      }
+    }
+    if (followUp) {
+      followUp.uploads = filesNotInAnswer(answers, [], [], followUp.uploads).uploads;
+      saveFollowUp(followUp);
+    }
+    for (const attachment of pendingVideos) if (!left.uploads.includes(attachment)) releaseLocalPreview(attachment);
+    showFiles(left.uploads, left.images, left.files);
+    videoChanged();
   }
 
   function restoreQuestionDraft(questionId: string, words: string, attached: UserInputAttachment[], preservePendingUploads = false): void {
@@ -704,22 +730,28 @@
       }
       lastSubmitted = context.messageId;
       restoredSendContext = null;
-      if (userInput) {
-        // A question can arrive during the save. Only the earlier follow-up left the box.
-        messageDraft.clearSubmitted(submitted);
-        const sent = (file: PendingVideo) => uploads.some(item => item === file || (item.fileKey && item.fileKey === file.fileKey));
-        if (followUp) {
-          followUp.uploads = followUp.uploads.filter(file => !sent(file));
-          followUp.images = followUp.images.filter(image => !attempt.draftBeforeSend.pendingImages.some(item => item.id === image.id));
-          followUp.files = followUp.files.filter(file => !attempt.draftBeforeSend.pendingFiles.some(item => item.id === file.id));
-          saveFollowUp(followUp);
-        }
-        pendingVideos = pendingVideos.filter(file => !sent(file));
-        rememberDraftVideo(key, followUp?.uploads ?? []);
-      } else if (compositionRevision === attempt.draftBeforeSend.compositionRevision && text === submitted) {
+      if (!userInput && compositionRevision === attempt.draftBeforeSend.compositionRevision && text === submitted) {
         applyComposerDraft(attempt.draftAfterSend);
         releasePendingImages(attempt.draftBeforeSend.pendingImages);
         cursorAt = 0;
+      } else {
+        // The draft changed or a question arrived during the save. Only what was sent leaves the box.
+        messageDraft.clearSubmitted(submitted);
+        const { pendingImages: sentImages, pendingFiles: sentFiles } = attempt.draftBeforeSend;
+        const unsentImages = (images: PendingConversationImage[]) => images.filter(image => !sentImages.some(item => item.id === image.id));
+        const unsentFiles = (files: PendingConversationFile[]) => files.filter(file => !sentFiles.some(item => item.id === file.id));
+        const sent = (file: PendingVideo) => uploads.some(item => item === file || (item.fileKey && item.fileKey === file.fileKey));
+        if (followUp) {
+          followUp.uploads = followUp.uploads.filter(file => !sent(file));
+          followUp.images = unsentImages(followUp.images);
+          followUp.files = unsentFiles(followUp.files);
+          saveFollowUp(followUp);
+        }
+        releasePendingImages(sentImages);
+        pendingImages = unsentImages(pendingImages);
+        pendingFiles = unsentFiles(pendingFiles);
+        pendingVideos = pendingVideos.filter(file => !sent(file));
+        rememberDraftVideo(key, userInput && followUp ? followUp.uploads : pendingVideos);
       }
       intakeError = null;
       onMessageComposed?.();
@@ -1047,7 +1079,7 @@
     });
   });
   export function takeBackUnsentMessage(content: readonly SentMessagePiece[]): boolean {
-    if (saving || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voiceState.phase !== "idle") return false;
+    if (saving || declining || text !== "" || attachmentIntakesInFlight > 0 || attachments.length > 0 || voiceState.phase !== "idle") return false;
     if (content.some(piece => piece.piece === "video_upload" || piece.piece === "attachment_upload")) return false;
     const images = restoredPendingImages(content, nextImageId);
     const files = restoredPendingFiles(content, nextFileId);
@@ -1230,6 +1262,7 @@
             onStop={undefined}
             canDecline={userInput.canDecline === true}
             onDecline={onDeclineUserInput ? declineQuestion : undefined}
+            declineReady={voiceState.phase === "idle"}
             busy={inputDisabled || questionUploadBusy}
             uploadDestination={uploadDestination ?? { kind: "conversation", id: conversationId ?? "", expected_conversation_id: conversationId }}
             answerAvailable={userInputAvailable}

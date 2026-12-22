@@ -327,6 +327,12 @@ describe("an own answer written in the composer", () => {
   });
 
   it("keeps attachment-only answers with their question and refuses files for an exact-choice question", async () => {
+    // A late reply takes only the answer's own files out of a box that holds the next draft.
+    const { filesNotInAnswer } = await import("../src/lib/conversation/userInput");
+    const upload = (id: number, uploadId?: string) => ({ id, uploadId, fileName: `${id}.png`, byteCount: 1, mediaType: "image/png", destination: { kind: "conversation" as const, id: "c", expected_conversation_id: "c" }, phase: "ready" as const, receivedBytes: 1 });
+    const next = [upload(1, "sent"), upload(2, "next"), upload(3)];
+    expect(filesNotInAnswer({ style: { answers: [], attachments: [{ piece: "attachment_upload", upload_id: "sent" }] } }, [], [], next).uploads).toEqual(next.slice(1));
+    expect(filesNotInAnswer({}, [], [], next).uploads).toEqual(next);
     const { completeUserInputAnswers, emptyUserInputDraft, toggleUserInputChoice } = await import("../src/lib/conversation/userInput");
     const file = { piece: "file" as const, data: "bm90ZXM=", file_name: "notes.txt", media_type: "text/plain" };
     const second = { ...single, question_id: "proof" };

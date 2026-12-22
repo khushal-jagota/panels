@@ -38,6 +38,7 @@
     onStop,
     canDecline = false,
     onDecline,
+    declineReady = true,
     commitReady = $bindable(false),
     ownAnswer = null,
     ownAttachments = [],
@@ -65,6 +66,8 @@
     canDecline?: boolean;
     /** Declines the whole request. Returns whether the decline went through. */
     onDecline?: () => Promise<boolean> | boolean | void;
+    /** False while a voice take is under way. Its words must land before a decline settles. */
+    declineReady?: boolean;
     /** v10 (4): no confirm pill. A row is the action; only a question where several answers
      *  may be chosen waits for the composer's send (commit()), and commitReady says it can. */
     commitReady?: boolean;
@@ -94,9 +97,10 @@
   let standaloneDrafts = $state<Record<string, { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[]; busy: boolean }>>(untrack(() => Object.fromEntries(request.questions.map((each) => [each.question_id, { images: [], files: [], uploads: [], busy: false }]))));
   let submitting = $state(false);
   let declining = $state(false);
-  /** An answer or decline is on its way: nothing here changes the draft until it is settled. */
-  let locked = $derived(busy || submitting || declining);
   let completedRequest = $state(false);
+  /** An answer or decline is on its way, or went through: nothing here changes the draft until it is
+   *  refused or another request comes. */
+  let locked = $derived(busy || submitting || declining || completedRequest);
   function releaseStandalone(): void {
     for (const entry of Object.values(standaloneDrafts)) releasePendingImages(entry.images);
     standaloneDrafts = {};
@@ -233,7 +237,7 @@
 
   /** Declines the whole request. Not a Stop: the turn runs on and the backend hears the decline. */
   async function decline(): Promise<void> {
-    if (!onDecline || locked || !answerAvailable) return;
+    if (!onDecline || locked || !declineReady || !answerAvailable) return;
     declining = true;
     const letGo = holdRequestDrafts();
     try {
@@ -252,8 +256,10 @@
     const releaseComposer = onOwnAnswerUsed;
     return (answers) => {
       finishUserInputDraft(conversationId, { requestId, questions }, answers, key);
-      if ((request != null && request.requestId !== requestId) || answerConversationId !== conversationId) return;
+      if (answerConversationId !== conversationId) return;
+      // The composer knows whether this question is still on screen, and clears only what was sent.
       releaseComposer?.(requestId, questions, answers);
+      if (request != null && request.requestId !== requestId) return;
       completedRequest = true;
       for (const each of questions) clearAttachmentDraft(`answer:${destinationId}:${requestId}:${each.question_id}`);
       releaseStandalone();
@@ -320,7 +326,7 @@
 
 {#snippet declineAction()}
   <button type="button" class="decline" data-user-input-decline
-    disabled={locked || !answerAvailable}
+    disabled={locked || !declineReady || !answerAvailable}
     onclick={() => void decline()}>Decline</button>
 {/snippet}
 

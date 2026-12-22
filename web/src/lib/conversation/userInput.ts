@@ -185,6 +185,22 @@ export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
     .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
 }
 
+/** The box's files that an answer did not carry. */
+export function filesNotInAnswer(
+  answers: UserInputAnswers,
+  images: readonly PendingConversationImage[],
+  files: readonly PendingConversationFile[],
+  uploads: readonly PendingAttachment[]
+): { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[] } {
+  const sentPieces = new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? []).map((piece) => JSON.stringify(piece))));
+  const sentUploads = answeredUploadIds(answers);
+  return {
+    images: images.filter((image) => !sentPieces.has(JSON.stringify(pendingAnswerAttachments([image], [])[0]))),
+    files: files.filter((file) => !sentPieces.has(JSON.stringify(pendingAnswerAttachments([], [file])[0]))),
+    uploads: uploads.filter((upload) => !(upload.uploadId && sentUploads.has(upload.uploadId)))
+  };
+}
+
 /** Pending file metadata uses the existing upload draft store, under its exact answer. */
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;
