@@ -33,6 +33,9 @@ const error_classes = {
   NeedsRebind: backend.NeedsRebind,
 };
 
+/** The process does not check the cursor on resume, so one fixed value is enough. */
+const SCRIPTED_SESSION_CURSOR = 'scripted-session';
+
 export class ScriptedChild implements BackendChild {
   readonly #child = spawn(
     process.execPath,
@@ -50,8 +53,12 @@ export class ScriptedChild implements BackendChild {
   #closed = false;
   last_observation: ScriptedSnapshot | null = null;
   #stderr = '';
+  readonly #sink: BackendEventSink;
+  readonly #binds_session_cursor: boolean;
 
-  constructor(sink: BackendEventSink) {
+  constructor(sink: BackendEventSink, options: { binds_session_cursor?: boolean } = {}) {
+    this.#sink = sink;
+    this.#binds_session_cursor = options.binds_session_cursor ?? false;
     this.#child.stdin.on('error', (error) => this.#fail(error));
     this.#child.stderr.setEncoding('utf8');
     this.#child.stderr.on('data', (data: string) => {
@@ -137,6 +144,12 @@ export class ScriptedChild implements BackendChild {
     options: { vendor_session_cursor: string | null },
   ): Promise<void> {
     await this.#request('start', { resolved_start, ...options });
+    // Each real driver reports its session identifier on a fresh start, before any prompt.
+    if (this.#binds_session_cursor && options.vendor_session_cursor === null)
+      await this.#sink.report(
+        null,
+        new backend.VendorSessionCursorRebound({ vendor_session_cursor: SCRIPTED_SESSION_CURSOR }),
+      );
   }
 
   async write_prompt(

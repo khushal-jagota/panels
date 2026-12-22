@@ -186,7 +186,7 @@ const bindings: MachineHostBindings = {
       factory: (resolved) => {
         if (real_child_conversations.has(resolved.conversation_id)) {
           return (values) => {
-            const child = new ScriptedChild(values.event_sink);
+            const child = new ScriptedChild(values.event_sink, { binds_session_cursor: true });
             const entry: {
               child: ScriptedChild;
               dead: boolean;

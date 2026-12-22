@@ -561,7 +561,7 @@ const assertions: Record<string, UpgradeAssertion> = {
         latest: sql.get(
           "SELECT latest_sequence AS sequence FROM conversations WHERE conversation_id='sage'",
         ),
-        notices: sql.all("SELECT need_key FROM needs WHERE recipient_id='fern'"),
+        notices: sql.all("SELECT need_key FROM needs WHERE kind='delivery_failure_notice'"),
       }),
       expected: queued
         ? {

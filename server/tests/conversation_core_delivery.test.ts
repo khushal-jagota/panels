@@ -508,7 +508,7 @@ test('a dequeued sender writes once and late events cannot end its turn', async 
 // or that two queued automatic messages share one permit when the core dequeues them.
 test('automatic capacity waits for exact agent activity and queued messages share a permit', async () => {
   let now = 0;
-  const f = setup({ core: { monotonic_now: () => now } });
+  const f = setup({ core: { monotonic_now: () => now }, binds_session_cursor: true });
   try {
     await f.start();
     const offer = async (id: string) =>
@@ -876,7 +876,7 @@ function written_prompts(child: ScriptedChild) {
 }
 
 test('a restart plan retires the child and writes once on a fresh one', async () => {
-  const f = setup();
+  const f = setup({ binds_session_cursor: true });
   try {
     await f.start();
     const first = stub_selection_plan(f, { type: 'apply_on_next_turn' });

@@ -40,6 +40,8 @@ export function setup(
     role_actor?: string;
     /** Reopen this database, as a server restart does. */
     restart_of?: Database;
+    /** Report a session cursor on a fresh start, as each built-in driver does. */
+    binds_session_cursor?: boolean;
   } = {},
 ) {
   const database = options.restart_of ?? fixture(options.database);
@@ -58,7 +60,9 @@ export function setup(
   const local_children: ScriptedChild[] = [];
   const machine = new ScriptedMachine();
   const factory = machine.factory(({ event_sink }) => {
-    const child = new ScriptedChild(event_sink);
+    const child = new ScriptedChild(event_sink, {
+      binds_session_cursor: options.binds_session_cursor,
+    });
     children.push(child);
     local_children.push(child);
     const configured = options.behavior

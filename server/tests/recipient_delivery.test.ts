@@ -1128,7 +1128,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
   const { read_chief_settings } = await import('../worker_settings/service.ts');
   const { read_conversation_run_choice } =
     await import('../conversation/record/data/run_choice.ts');
-  const f = setup();
+  const f = setup({ binds_session_cursor: true });
   configure_conversation_start(f.database, {
     db_path: f.database_path,
     workspace_root: f.database_path,
