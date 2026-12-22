@@ -131,6 +131,7 @@ test('a backend this build has no driver for is refused, not launched as another
 // or fails to wire catalog probes and shutdown through ExecutorCatalogCustody.
 test('Antigravity runs on Mac and Linux executor hosts without leaking host Google credentials', async () => {
   antigravity_flavors.length = 0;
+  let executable = '/synthetic/bin/agy';
   const host = create_machine_adapter_host({
     drivers,
     panels_server_url: 'http://127.0.0.1:9',
@@ -143,7 +144,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
       GEMINI_API_KEY: 'secret-gemini-key',
       GOOGLE_APPLICATION_CREDENTIALS: '/synthetic/adc.json',
     },
-    executable_path: (name) => (name === 'agy' ? '/synthetic/bin/agy' : null),
+    executable_path: (name) => (name === 'agy' ? executable : null),
   });
   expect(host.native_skill_home('antigravity')).toEqual({
     path: join(home, '.gemini'),
@@ -203,7 +204,7 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
     const probe = () =>
       source.status.probe({
         environment: {
-          executable_path: () => '/synthetic/bin/agy',
+          executable_path: host.executable_path,
           real_path: (p) => p,
           user_local_npm_prefix: () => '/synthetic/npm',
           prefix_is_owned_and_writable: () => false,
@@ -232,12 +233,18 @@ test('Antigravity runs on Mac and Linux executor hosts without leaking host Goog
       ],
       after_selecting: new Map(),
     });
+    // An update can replace the selected binary while the catalog stays open.
+    executable = '/synthetic/new/agy';
+    host.factory(start);
+    expect(antigravity_flavors[1]!.options.executable).toBe(executable);
+    expect(options.executable).toBe('/synthetic/bin/agy');
     const ready = await probe();
     expect(ready.identity?.status).toBe('authenticated');
     expect(ready.available_models).toMatchObject([
       { model_id: 'next', display_name: 'New choice' },
     ]);
     expect(read).toHaveBeenCalledWith('/synthetic/bin/agy', signal);
+    expect(read).toHaveBeenLastCalledWith(executable, signal);
     expect(card.identity?.status).toBe('unauthenticated');
     await source.shutdown?.();
     expect(shutdown).toHaveBeenCalledWith(stop_options);

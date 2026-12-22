@@ -53,7 +53,11 @@ Setup uses the same Svelte build at `panels://setup`, a separate origin with no 
 
 ## The connection log
 
-The native side keeps its own short log of why the connection dropped, because only it sees two things: the Chromium error that ended a screen request (for example `ERR_NETWORK_CHANGED`, which a change of the Mac's network causes under a live HTTP/2 stream), and the Mac's sleep, wake and screen lock. Chromium reports that error for the whole request, not to the forward, so the log listens to the app scheme's failed requests as well as to a failed forward. The log is a file of up to 200 events in the app's data folder. It goes to the server in one background batch at `POST /api/client-events`, with the app's identity, and a failed send waits for the next try. The menu item "Record Network Log for a Day" starts a Chromium net-log in the app's logs folder. It is capped at 100 MB and switches itself off after 24 hours, also across a restart.
+The Mac records sleep, wake, screen locks and failed connections. The native side sees Chromium errors that the page cannot see. The menu item "Record Network Log for a Day" keeps a separate local trace for up to 24 hours.
+
+The app also reports failed updates, confirmed installs cut short by quit, and workspace failures. Loss of contact alone never counts. Each report uses a fixed reason and a count. An agent can read the timeline with `panels connection records --failures --desktop "Studio Mac"`.
+
+Both queues use the same background connection. Separate batches let older servers accept connection records while failure reports wait on the Mac for an upgrade.
 
 The native side also sends the wake time to the workspace through the preload bridge. The workspace uses this signal to [reconnect its live socket](live-updates.md#the-live-socket). Older shells still use the ordinary reconnect path.
 

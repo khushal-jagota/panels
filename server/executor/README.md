@@ -73,6 +73,20 @@ The shared executor entrypoint also serves Linux. Linux default data paths use P
 
 The launch path preserves ready-marker promotion, failed-trial rollback, and handoff custody. Startup reconciles Worker cleanup before work begins. Leases carry the cached cleanup evidence under protocol 28.
 
+## Backend updates
+
+The home opts into a queue response with `allow_queue` on `update_backend`.
+Without it the machine returns the final outcome. The executor keeps one job
+per backend and returns its current count with `capabilities`. An open Settings
+page requests only that job while it waits. This request runs no CLI. A forced
+card read restores the queue display after a page change.
+
+The home sends `cancel_update` only after that machine reports the same pending
+`update_id`. An older executor ignores the optional fields and never returns a
+queue entry. The executor checks the id and refuses cancellation after the write
+starts. Executor shutdown drops a pending job. A finished job reports a change
+through the catalog relay even after the browser leaves.
+
 ## Shared wire
 
 Both TypeScript peers use `wire.schema.json` as the message contract. The same schemas generate `wire.generated.ts` and supply Ajv validation. The schema describes wire protocol 28, including supervision protocol 24 inside start commands, cleanup evidence, and workspace messages. The spool format is 5 and the command journal format is 1.

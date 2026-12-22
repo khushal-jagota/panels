@@ -1,3 +1,4 @@
+import { RecordingBackendProbeEnvironment } from '../../conversation/snapshot/recording_environment.ts';
 import { default_instance_id_for_driver } from '../core/identity.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,6 +38,29 @@ test('a saved agent selects only the local command, despite project, Ticket and 
       .status.probe({} as StatusProbeContext);
     expect(JSON.stringify(card)).not.toContain(config.executable);
     expect(JSON.stringify(card)).not.toContain(config.args[0]);
+    const update_command = ['/machine/installer', 'update', 'local-only'];
+    const version_command = ['/machine/installer', 'version'];
+    expect(() => configured_agent('one', { ...config, update_command: ['relative'] })).toThrow();
+    const status = configured_agent('one', { ...config, update_command, version_command }).catalog(
+      host,
+      {} as ExecutorCatalogCustody,
+    ).status;
+    const environment = new RecordingBackendProbeEnvironment();
+    environment.outcomes.set(JSON.stringify(version_command), {
+      exit_code: 0,
+      standard_output: '1.2.3',
+      standard_error: '',
+    });
+    const configured = await status.probe({
+      environment,
+      refresh: true,
+      discover_update_advisory: true,
+      now: new Date(),
+    });
+    expect(configured.version).toBe('1.2.3');
+    expect(configured.update_advisory?.update_command).toBeTruthy();
+    expect(JSON.stringify(configured)).not.toContain('local-only');
+    expect(environment.commands).toEqual([version_command]);
     const decoy = JSON.stringify({ executable: '/project', args: ['changed'] });
     writeFileSync(join(folder, 'installed-acp.json'), decoy);
     const start = new ResolvedConversationStart({

@@ -198,7 +198,7 @@ Files from a proposal keep its decision controls.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
 Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
-No further review clears all later reviews. A final approval takes one tap.
+A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
 
 ## Build and run headless
