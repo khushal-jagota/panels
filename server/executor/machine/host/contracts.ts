@@ -63,6 +63,8 @@ export interface MachineHostBindings {
     client: MachineHttpClient,
   ): MachineCatalog;
   updates(context: MachineHostContext): MachineHostUpdates;
+  /** The host wants its program to end. A process that hangs can hold its orderly end forever. */
+  exiting?(code: number): void;
   client?(
     server_url: string,
     executor_id: string,

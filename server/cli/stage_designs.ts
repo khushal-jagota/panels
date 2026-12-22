@@ -1,7 +1,8 @@
-/** Put the HTML file of a design into the record that names it: `"html": "@card.html"`. */
-import { readFile } from 'node:fs/promises';
+/** Between a record that names the HTML of its designs as files, `"html": "@card.html"`, and the HTML. */
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { is_record } from '../core/records.ts';
+import { json } from './http.ts';
 import type { Invocation } from './contracts.ts';
 
 const PICTURES: Readonly<Record<string, string>> = {
@@ -30,18 +31,47 @@ async function with_pictures(html: string, folder: string): Promise<string> {
 }
 
 /** Files count from the folder of the JSON file. The home names each file that it still misses. */
-export async function read_design_files(
-  inv: Invocation,
-  workflow: { readonly stages?: unknown } | undefined,
-): Promise<void> {
-  if (!is_record(workflow) || !Array.isArray(workflow.stages)) return;
+export async function read_design_files(inv: Invocation, stages: unknown): Promise<void> {
+  if (!Array.isArray(stages)) return;
   const record: string = inv.values.input_json ?? '-';
   const folder = record === '-' ? process.cwd() : dirname(resolve(record));
-  for (const { design } of workflow.stages.filter(is_record)) {
+  for (const { design } of stages.filter(is_record)) {
     if (!is_record(design) || typeof design.html !== 'string') continue;
     const name = /^@(\S.*)$/.exec(design.html.trim())?.[1];
     const file = name && resolve(folder, name);
     const html = file && (await read(file));
     if (html) design.html = await with_pictures(html.toString('utf8'), dirname(file));
   }
+}
+
+/**
+ * Write a Worker type with all that it needs: its record, and one HTML file for each design.
+ * `worker-type save` takes the record back, also in another Panels.
+ */
+export async function write_design_files(
+  record: Record<string, any>,
+  out: string,
+  read_design: (sha256: string) => Promise<string>,
+  refuse: (message: string) => never,
+): Promise<string[]> {
+  for (const id of [record.worker_type, ...record.stages.map((stage: { id: string }) => stage.id)])
+    if (/[/\\]/.test(id)) refuse(`"${id}" cannot be the name of a file. Nothing was written.`);
+  const folder = resolve(out);
+  await mkdir(folder, { recursive: true });
+  const files: string[] = [];
+  const write = async (name: string, content: string) => {
+    files.push(join(folder, name));
+    await writeFile(files.at(-1)!, content);
+  };
+  const stages = [];
+  for (const stage of record.stages) {
+    const html = stage.design?.html;
+    if (html) await write(`${stage.id}.html`, await read_design(html));
+    stages.push(html ? { ...stage, design: { html: `@${stage.id}.html` } } : stage);
+  }
+  await write(
+    `${record.worker_type}.json`,
+    json({ ...record, stages }, { indent: 2, ensure_ascii: false }) + '\n',
+  );
+  return files.reverse();
 }

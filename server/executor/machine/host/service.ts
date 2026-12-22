@@ -42,6 +42,7 @@ import { OutboxStore } from '../storage/outbox.ts';
 import { open_command_journal } from '../storage/journal.ts';
 import type { AsyncCommandJournal } from '../storage/journal_contracts.ts';
 import { MachineRunner } from '../runner/index.ts';
+import { MachineCleanupLoop } from '../runner/cleanup_loop.ts';
 import { MachineMailbox } from '../mailbox/index.ts';
 import { MachineServerLink } from '../../../server_link/machine.ts';
 import { MachineHttpClient } from '../transport/http.ts';
@@ -97,6 +98,7 @@ export class MachineHostService {
   readonly transfer: MachineFileTransport;
   readonly presence: MachinePresence;
   readonly runner: MachineRunner;
+  readonly cleanup_loop: MachineCleanupLoop;
   readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
@@ -261,6 +263,7 @@ export class MachineHostService {
         on_failure,
       },
     });
+    this.cleanup_loop = new MachineCleanupLoop(this.runner);
     if (replay_pending) this.runner.begin_planned_replay();
     this.mailbox = new MachineMailbox({
       report_failure: this.reports.report,
@@ -548,6 +551,7 @@ export class MachineHostService {
         this.sender.start();
         this.follow_file_sync();
         this.server_move.start();
+        this.cleanup_loop.start();
         // Load the skill publisher before the first launch. Each start still installs its snapshot.
         this.skills.start();
         this.lease.start();
@@ -563,6 +567,7 @@ export class MachineHostService {
   }
   request_exit(code: number): void {
     if (code !== 0 && this.exit_code === 0) this.exit_code = code;
+    this.bindings.exiting?.(this.exit_code);
     void this.stop(
       this.options ?? { deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS },
     ).catch((error: unknown) => console.error('Mac host stop failed:', failure_detail(error)));
@@ -615,6 +620,7 @@ export class MachineHostService {
         this.manager_file_sync,
         this.live,
         this.catalog,
+        this.cleanup_loop,
         this.runner,
         this.client,
       ])

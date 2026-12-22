@@ -41,6 +41,8 @@ const recovery: Record<string, string> = {
   'page edit': 'panels page schema',
   'page show': 'panels page show --manager MANAGER_ID|--chief',
   'skill edit': 'panels skill edit NAME --description TEXT < SKILL_FILE',
+  'structure preview': 'panels structure schema',
+  'structure save': 'panels structure schema',
   'worker-type save': 'panels worker-type save < RECORD_FILE',
   'worker-type skill': 'panels worker-type skill WORKER_TYPE --description TEXT < SKILL_FILE',
 };
