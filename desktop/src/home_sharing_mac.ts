@@ -23,6 +23,17 @@ export function pendingHomeSharing(): PendingHomeSharing | null {
   return readJson<PendingHomeSharing>(PENDING_FILE);
 }
 
+/**
+ * Ask the home at `address` for a join command with an empty body. The empty body never makes a
+ * machine. The owner gets a validation error for it. A caller that the home does not know as
+ * the owner gets `agent_forbidden`. Reads cannot tell the two apart: anyone may read.
+ */
+async function ownerAnswer(address: string): Promise<'owner' | 'refused' | null> {
+  const response = await request(`${address}/api/machines/join-command`, { method: 'POST', body: '{}' });
+  const body = await response.json().catch(() => null) as { error?: { code?: unknown } } | null;
+  return body?.error?.code === 'validation' ? 'owner' : body?.error?.code === 'agent_forbidden' ? 'refused' : null;
+}
+
 function request(url: string, init: RequestInit = {}): Promise<Response> {
   return net.fetch(url, {
     ...init,
@@ -62,22 +73,12 @@ export function macSharingSteps(
         return `Regular Staff did not answer: ${(error as Error).message}`;
       }
     },
-    async loopbackRefusesOwner() {
-      // An owner gets a validation error for the empty body. Once the home trusts only
-      // Tailscale, loopback is no owner and gets 403. The empty body never makes a machine.
-      const response = await request(`${home}/api/machines/join-command`, { method: 'POST', body: '{}' });
-      return response.status === 403;
-    },
+    loopbackOwner: () => ownerAnswer(home),
     async serve() {
       const result = await runTailscale(['serve', '--bg', '--https=443', home], SERVE_TIMEOUT_MS);
       return result.ok ? null : result.output || 'Tailscale gave no reason.';
     },
-    async ownerAnswersAt(origin) {
-      const response = await request(`${origin}/api/machines/home-address`);
-      if (!response.ok) return false;
-      const body = await response.json().catch(() => null) as { home_address?: unknown } | null;
-      return body?.home_address === origin;
-    },
+    ownerAnswersAt: async (origin) => await ownerAnswer(origin) === 'owner',
     switchTo,
     wait: (ms) => pause(ms),
   };

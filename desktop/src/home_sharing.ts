@@ -77,8 +77,11 @@ export interface SharingSteps {
   remember(plan: SharingPlan | null): void;
   /** Ask the home to take the settings and restart. Null on success, or the home's problem. */
   setHome(plan: SharingPlan): Promise<string | null>;
-  /** Whether the home refuses owner work on loopback, as it does once it trusts only Tailscale. */
-  loopbackRefusesOwner(): Promise<boolean>;
+  /**
+   * How the home answers owner work on loopback: as the owner before the settings, refused once
+   * it trusts only Tailscale, or null when it does not answer.
+   */
+  loopbackOwner(): Promise<'owner' | 'refused' | null>;
   /** Run `tailscale serve` for the home. Null on success, or what Tailscale printed. */
   serve(): Promise<string | null>;
   /** Whether the home answers at its Tailscale address and knows this caller as the owner. */
@@ -105,6 +108,12 @@ async function until(steps: SharingSteps, limit: number, check: () => Promise<bo
 /** Run the sequence, or continue one that stopped after the home changed. */
 export async function shareHome(steps: SharingSteps): Promise<HomeSharingResult> {
   let plan = steps.pending();
+  // A home that still knows loopback as the owner never took the settings, for example after a
+  // reinstall. Its stopped run would wait forever, so start again.
+  if (plan && await steps.loopbackOwner().catch(() => null) === 'owner') {
+    steps.remember(null);
+    plan = null;
+  }
   if (!plan) {
     const found = sharingPlan(await steps.status(), await steps.serveStatus(), steps.home);
     if ('kind' in found) return found;
@@ -117,7 +126,7 @@ export async function shareHome(steps: SharingSteps): Promise<HomeSharingResult>
       return { kind: 'problem', problem: refused };
     }
   }
-  if (!await until(steps, RESTART_WAIT_MS, () => steps.loopbackRefusesOwner()))
+  if (!await until(steps, RESTART_WAIT_MS, async () => await steps.loopbackOwner() === 'refused'))
     return { kind: 'problem', changed: true, problem: 'Regular Staff did not come back after its restart. Check that it is running, then try again.' };
   const printed = await steps.serve();
   if (printed !== null) return { kind: 'problem', changed: true, problem: `Tailscale Serve did not start: ${printed}` };

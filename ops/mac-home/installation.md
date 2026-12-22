@@ -128,15 +128,15 @@ Configure owner access before you start Serve. Until the settings take effect, t
 
    Set the allowed login to the exact Tailscale login for the owner.
 4. Restart the home. On Linux, run `systemctl --user restart com.panels.home.service` with your home service name. On Mac, use the stop and start steps below.
-5. Check that the owner-only endpoint below returns HTTP 403 on loopback. The empty request cannot create a machine.
+5. Check that the owner-only endpoint below refuses loopback with `agent_forbidden`. The empty request cannot create a machine. The owner gets a `validation` error for it instead.
 
    ```sh
-   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
+   curl --silent --show-error \
      --header 'Content-Type: application/json' --data '{}' \
      http://127.0.0.1:8767/api/machines/join-command
    ```
 
-   Use your home port if it differs. If the result differs from 403, keep the route closed and check the settings.
+   Use your home port if it differs. If the answer does not contain `agent_forbidden`, keep the route closed and check the settings.
 6. Run `tailscale serve --bg http://127.0.0.1:8767` with your home port. Check the origin with `tailscale serve status`.
 
 Open the HTTPS address on a different device signed in to the allowed login. See [authority](../../docs/authority.md) for what the login decides.

@@ -105,7 +105,7 @@ function fakeSteps(overrides = {}) {
     pending: () => pending,
     remember: (value) => { calls.push(value ? 'remember' : 'forget'); pending = value; },
     setHome: async () => { calls.push('setHome'); restarted = true; return null; },
-    loopbackRefusesOwner: async () => { calls.push('refuses?'); return restarted; },
+    loopbackOwner: async () => { calls.push('owner?'); return restarted ? 'refused' : 'owner'; },
     serve: async () => { calls.push('serve'); return null; },
     ownerAnswersAt: async (origin) => { calls.push(`answers ${origin}`); return true; },
     switchTo: async (origin) => { calls.push(`switch ${origin}`); },
@@ -118,10 +118,10 @@ function fakeSteps(overrides = {}) {
 test('Serve starts only after loopback stops being the owner, and the app moves last', async () => {
   const run = fakeSteps();
   assert.deepEqual(await shareHome(run.steps), { kind: 'shared', address: plan.origin });
-  assert.deepEqual(run.calls, ['remember', 'setHome', 'refuses?', 'serve', `answers ${plan.origin}`, `switch ${plan.origin}`, 'forget']);
+  assert.deepEqual(run.calls, ['remember', 'setHome', 'owner?', 'serve', `answers ${plan.origin}`, `switch ${plan.origin}`, 'forget']);
 
   // The home never stops trusting loopback: Serve must not start.
-  const stuck = fakeSteps({ loopbackRefusesOwner: async () => false });
+  const stuck = fakeSteps({ loopbackOwner: async () => null });
   const result = await shareHome(stuck.steps);
   assert.equal(result.kind, 'problem');
   assert.equal(result.changed, true);
@@ -134,9 +134,15 @@ test('a home that refuses keeps nothing, and a stopped run continues without ask
   assert.deepEqual(await shareHome(refused.steps), { kind: 'problem', problem: 'This home already trusts a Tailscale login.' });
   assert.equal(refused.pendingNow(), null);
 
-  const resumed = fakeSteps({ loopbackRefusesOwner: async () => true });
+  const resumed = fakeSteps({ loopbackOwner: async () => 'refused' });
   resumed.setPending(plan);
   assert.equal((await shareHome(resumed.steps)).kind, 'shared');
   assert.ok(!resumed.calls.includes('setHome'));
   assert.ok(!resumed.calls.includes('remember'));
+
+  // A stopped run for a home that never took the settings, such as a reinstalled one, starts again.
+  const reinstalled = fakeSteps();
+  reinstalled.setPending(plan);
+  assert.equal((await shareHome(reinstalled.steps)).kind, 'shared');
+  assert.deepEqual(reinstalled.calls.slice(0, 4), ['owner?', 'forget', 'remember', 'setHome']);
 });

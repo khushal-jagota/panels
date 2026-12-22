@@ -57,6 +57,8 @@ A home on this Mac gets its Tailscale address from the app. This is the case whe
 4. The app waits until loopback is no longer the owner, then runs `tailscale serve --bg --https=443` to the home.
 5. The app checks that the home answers it as the owner at the Tailscale address. Then it stores that address and keeps the last session, because it is the same home.
 
+Both owner checks ask for a join command with an empty body, which never makes a machine. The owner gets a `validation` error, and any other caller gets `agent_forbidden`. A read cannot tell them apart, because anyone may read.
+
 The order matters. Serve forwards callers to loopback, and until the settings take effect, the home treats loopback callers as the owner. After the settings, loopback is no longer the owner, so the app cannot go back. It keeps the step that it reached in `home_sharing.json` and continues from there on the next try or the next launch. When it ends, the workspace opens again on the same screen, and Add iPhone or Add a machine opens again.
 
 Setup uses the same Svelte build at `panels://setup`, a separate origin with no forwarding of `/api` or `/files`. Its entry does not start the workspace or server queries. Only this origin can change the server through the bridge. When the workspace cannot reach the server, the sidebar shows a compact warning. Its information dialog offers the saved address, retry, and a link to setup. A red dot on the sidebar button signals the warning when the sidebar is hidden. The last session stays visible. The existing change stream restores fresh data after recovery.
