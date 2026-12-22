@@ -9,7 +9,8 @@ enum DeviceRemoval {
     static let message = "This iPhone was removed from your Regular Staff."
     static let notification = Notification.Name("PanelsDeviceRemoved")
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var removedFrom = Set<String>()
+    /// Each home that refused this iPhone, with the device ID that it refused.
+    nonisolated(unsafe) private static var removedFrom: [String: String] = [:]
     nonisolated(unsafe) private static var announcer: @Sendable (URL) -> Void = { home in
         NotificationCenter.default.post(name: notification, object: home)
     }
@@ -47,12 +48,22 @@ enum DeviceRemoval {
     /// The home that the request was for refused this iPhone. Send nothing more to it: a
     /// request after the erase would carry a new id and add this iPhone again. Then tell the
     /// app, which erases only if this is its saved home.
-    static func refused(by home: URL) {
-        lock.withLock { _ = removedFrom.insert(origin(home)) }
+    ///
+    /// `deviceID` is the ID that the request carried. A late answer about an ID that this iPhone
+    /// no longer has is not a removal: the home accepted the iPhone again under a new ID. An ID
+    /// that cannot be read is no proof, so it does not count either.
+    static func refused(by home: URL, deviceID: String?) {
+        guard let deviceID, deviceID == NativeClientIdentity.current() else { return }
+        lock.withLock { removedFrom[origin(home)] = deviceID }
         announce(home)
     }
 
-    static func isRemoved(from home: URL) -> Bool { lock.withLock { removedFrom.contains(origin(home)) } }
+    /// True until the person starts again, also after the erase, when this iPhone has no ID. A new
+    /// ID ends it.
+    static func isRemoved(from home: URL) -> Bool {
+        guard let refused = lock.withLock({ removedFrom[origin(home)] }) else { return false }
+        return refused == NativeClientIdentity.current() ?? refused
+    }
 
     /// Only the saved home's refusal erases. A late answer from a home the app left does not.
     static func concernsSavedHome(_ home: URL, saved: URL?) -> Bool {
@@ -61,7 +72,7 @@ enum DeviceRemoval {
     }
 
     /// The person chose Start again and entered a home.
-    static func startAgain() { lock.withLock { removedFrom = [] } }
+    static func startAgain() { lock.withLock { removedFrom = [:] } }
 
     private static func origin(_ url: URL) -> String {
         let scheme = url.scheme?.lowercased() ?? "https"

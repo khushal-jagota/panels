@@ -160,7 +160,7 @@ struct AppShell: View {
             guard [.authorized, .provisional, .ephemeral].contains(await center.notificationSettings().authorizationStatus) else { return }
             let content = UNMutableNotificationContent()
             content.body = "\(name) is back."
-            try? await center.add(UNNotificationRequest(identifier: "connection-home-back", content: content, trigger: nil))
+            try? await center.add(UNNotificationRequest(identifier: NotificationActions.homeBack, content: content, trigger: nil))
         }
     }
 

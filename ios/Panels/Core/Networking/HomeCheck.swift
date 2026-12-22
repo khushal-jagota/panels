@@ -9,6 +9,8 @@ enum HomeCheck {
         /// Tailscale is signed in with an account that the home does not accept.
         case refused
         case unreachable
+        /// The home needs a newer app than this one.
+        case updateNeeded
     }
     enum Answer: Equatable, Sendable {
         /// `newDeviceID` is there when the home removed this iPhone before. It answers the new id
@@ -48,13 +50,15 @@ enum HomeCheck {
             request.setValue(try NativeClientIdentity.header(id: id), forHTTPHeaderField: "X-Panels-Client")
             let (data, response) = try await session.data(for: request)
             if DeviceRemoval.isRefusal(response, data: data, from: home) { return .removed }
+            // Only a home that the app opens keeps this for later. Here it is one answer about one home.
+            if NativeBuildGate.isRefusal(response, data: data), DeviceRemoval.answered(by: home, response: response.url) { return .failed(.updateNeeded) }
             let status = (response as? HTTPURLResponse)?.statusCode
             if status == 401 || status == 403 { return .failed(.refused) }
             if status == 200, DeviceRemoval.answered(by: home, response: response.url),
                (try? JSONSerialization.jsonObject(with: data)) is [String: Any] { return .answers }
             return .failed(.unreachable)
         } catch {
-            if [.notConnectedToInternet, .dataNotAllowed].contains((error as? URLError)?.code) { return .failed(.offline) }
+            if [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff].contains((error as? URLError)?.code) { return .failed(.offline) }
             return .failed(TailscaleTunnel.serves(home) && !tunnelUp() ? .tailscaleOff : .unreachable)
         }
     }
@@ -68,6 +72,7 @@ extension HomeCheck.Problem {
         case .tailscaleOff: "Tailscale is off on this iPhone. Turn it on, and sign in with the account on your Mac."
         case .refused: "\(HomeCheck.name(home)) did not accept this iPhone. Open Tailscale and sign in with the account on your Mac."
         case .unreachable: "\(HomeCheck.name(home)) does not answer. Check that Regular Staff runs there and that the address is right."
+        case .updateNeeded: NativeBuildGate.message + "."
         }
     }
 }

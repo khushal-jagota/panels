@@ -62,6 +62,9 @@ import Observation
                     return
                 case .failed(let problem):
                     if phase != .waiting(home, problem) { phase = .waiting(home, problem) }
+                    // Only another app version changes this answer. The home being tried stays on
+                    // disk, so the updated app tries it again at its first launch.
+                    if problem == .updateNeeded { return }
                 }
                 try? await Task.sleep(for: retryInterval)
             }
