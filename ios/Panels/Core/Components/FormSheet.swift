@@ -58,6 +58,8 @@ struct SheetForm<Content: View>: View {
     var hasUnsavedChanges = false
     /// False when the content shows the reason itself, beside its own button.
     var showsError = true
+    /// The sheet opens at full height, where nothing shines through.
+    var isFullHeight = false
     @State private var confirmDiscard = false
     let action: SheetAction
     var confirm: () -> Void = {}
@@ -73,6 +75,7 @@ struct SheetForm<Content: View>: View {
                 }
                 content
             }
+            .modifier(PaperSheet(isOn: isFullHeight))
             .disabled(action.busy)
             .navigationDestination(isPresented: page?.shown ?? .constant(false)) { page?.content() }
             .modifier(ServerConnectionBannerInset())
@@ -92,7 +95,9 @@ struct SheetForm<Content: View>: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if action.busy { ProgressView().accessibilityIdentifier("sheet-progress") }
                     else if let confirmTitle {
-                        Button(confirmTitle, action: confirm).disabled(!canConfirm).accessibilityIdentifier("sheet-confirm")
+                        // The app's text color would hide that the button is off.
+                        Button(confirmTitle, action: confirm).foregroundStyle(canConfirm ? PanelsTheme.text : PanelsTheme.faint)
+                            .disabled(!canConfirm).accessibilityIdentifier("sheet-confirm")
                     }
                 }
             }

@@ -22,7 +22,7 @@ struct LaunchModelSheet: View {
     }
 
     var body: some View {
-        SheetForm(title: "Model", showsError: false, action: action) {
+        SheetForm(title: "Model", showsError: false, isFullHeight: true, action: action) {
             ModelChoiceSections(catalog: catalog, read: read, picks: $picks, saveError: action.error, use: use)
         }
         .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, start: start))

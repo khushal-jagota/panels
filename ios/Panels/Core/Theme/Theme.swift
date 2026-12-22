@@ -166,6 +166,17 @@ struct PanelsScreen: ViewModifier {
 }
 extension View { func panelsScreen() -> some View { modifier(PanelsScreen()) } }
 
+/// A sheet of full height. In light, Apple's cold gray there is paper instead. Dark stays Apple's.
+struct PaperSheet: ViewModifier {
+    var isOn = true
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        let isPaper = isOn && scheme == .light
+        content.scrollContentBackground(isPaper ? .hidden : .automatic)
+            .background(isPaper ? PanelsTheme.surface : .clear)
+    }
+}
+
 /// Dark sets no style, because Apple picks its own gray for each place.
 private struct QuietOnPaper: ViewModifier {
     @Environment(\.colorScheme) private var scheme

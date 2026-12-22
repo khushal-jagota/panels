@@ -165,7 +165,7 @@ private struct StageResult: View {
         .resourceDemand(resource)
         .sheet(isPresented: $editing) {
             SheetForm(title: InlineMarkdown.label(field.label), confirmTitle: "Save", canConfirm: draft != original,
-                      hasUnsavedChanges: draft != original, action: action, confirm: {
+                      hasUnsavedChanges: draft != original, isFullHeight: true, action: action, confirm: {
                 action.start(recorded: {
                     guard try await store.client.ticketField(ticket.id, field: field.id).value == submitted else { return false }
                     // The home holds the last save. A later edit replaces that text.
