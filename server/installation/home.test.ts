@@ -44,18 +44,15 @@ import { initialize_candidate_home_database } from './database.ts';
 import { require_application_schema } from '../core/database/admission.ts';
 import { createReadAccess } from '../core/database/index.ts';
 
-/** Each time the installer forces the disk, the test sees what a power loss would leave. */
+/**
+ * Each time the installer forces the disk, the test sees what a power loss would leave. The real
+ * flush covers the whole disk of this machine, so the hosted first install runs it instead.
+ */
 const disk = vi.hoisted(() => ({ forced: (): void => {} }));
-vi.mock('../executor/machine/platform.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../executor/machine/platform.ts')>();
-  return {
-    ...actual,
-    sync_volume: (descriptor: number) => {
-      actual.sync_volume(descriptor);
-      disk.forced();
-    },
-  };
-});
+vi.mock('../executor/machine/platform.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../executor/machine/platform.ts')>()),
+  sync_volume: () => disk.forced(),
+}));
 
 // File-mode fixtures and assertions choose their own mask, independent of the runner.
 let inherited_mask: number;
