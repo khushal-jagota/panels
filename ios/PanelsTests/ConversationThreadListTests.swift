@@ -548,6 +548,10 @@ import XCTest
             XCTAssertLessThan(farthest, 1, "\(when): the thread is at the newest line from the first frame")
         }
         try await opensAtRest("On open")
+        // A correct final position can still hide a full pass over the oldest replies.
+        let layout = try XCTUnwrap(view.collectionViewLayout as? ConversationThreadListLayout)
+        XCTAssertNotNil(layout.frame(of: "m0"))
+        XCTAssertNil(layout.heights["m0"], "The first screen must not measure distant history")
         model.lens = .full
         try await settle(view, frames: 20)
         view.delegate?.scrollViewWillBeginDragging?(view)

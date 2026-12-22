@@ -284,11 +284,13 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
                 setMoving(false)
                 scroll?.update { $0 = ConversationScrollPolicy() }
                 owning {
+                    layout.openingAtLatest = !closes
                     dataSource.applySnapshotUsingReloadData(snapshot)
                     view.layoutIfNeeded()
                 }
-                layout.endUpdate()
                 scrollToLatest(animated: false)
+                layout.endUpdate()
+                if !closes { view.layoutIfNeeded() }
                 publishVisibleRows()
                 return
             }
@@ -563,6 +565,7 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     private var contentHeight: CGFloat = 0
     /// The rows' own height, without the space that rests short content on the composer.
     private var rowsHeight: CGFloat = 0
+    fileprivate var openingAtLatest = false
     private var pending: Anchor?
     private var appearing: Set<String> = []
 
@@ -608,7 +611,10 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     }
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
-        frames.indices.compactMap { frames[$0].intersects(rect) ? attributes(at: $0) : nil }
+        // A reload can ask for the old viewport before UIKit applies the new content size.
+        // Skip that pass only if it is entirely above the screen we are about to show.
+        if openingAtLatest, rect.maxY <= offset(for: .bottom) { return [] }
+        return frames.indices.compactMap { frames[$0].intersects(rect) ? attributes(at: $0) : nil }
     }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
@@ -712,6 +718,7 @@ final class ConversationThreadListLayout: UICollectionViewLayout {
     }
 
     func endUpdate() {
+        openingAtLatest = false
         pending = nil
         appearing = []
     }

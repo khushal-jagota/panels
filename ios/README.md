@@ -870,9 +870,9 @@ a visit to another app, so a key can be copied from Safari. `--review` with
 saves a pasted key, saves named fields with a key file, and declines a third request
 against the stub. Place a fake `AuthKey_TEST.p8` in the Simulator's On My iPhone folder first.
 
-Opening shows the latest line. The thread is a UIKit collection view with its own
-layout; each row is still SwiftUI. The layout measures each row and keeps the
-reader's place in the same pass. While following, the place is the newest line.
+The thread opens at the newest line. Its UIKit collection view uses estimated
+heights to start with the newest SwiftUI rows. The layout measures each row
+and keeps the reader's place in the same pass. While following, the place is the newest line.
 Otherwise it is the first message at or below the top of the screen. Earlier
 messages, loading and diagnostics rows never hold the place. Under a finger the
 held row stays where the finger put it, even past the top edge. Rows arrive and
