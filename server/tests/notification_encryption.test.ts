@@ -11,9 +11,6 @@ import { service_worker_script } from '../notifications/service_worker.ts';
 import { push_intent } from '../stalls/alarms.ts';
 import { build_web_push_request } from '../notifications/web_push.ts';
 
-// Intent comparison cannot detect a wrong subscription key, VAPID key conversion,
-// or encryption format. Decrypt the production request with independent Node crypto.
-// Request generation is offline: this proof never invokes a transport adapter.
 test('a Web Push alarm decrypts with its subscription keys and keeps its warning in the browser', async () => {
   const receiver = createECDH('prime256v1');
   const publicKey = receiver.generateKeys();
@@ -77,7 +74,6 @@ test('a Web Push alarm decrypts with its subscription keys and keeps its warning
     tag: intent.tag,
   });
 
-  // Even a correctly decrypted home link used to replace the entire warning.
   const showNotification = vi.fn();
   const handlers: Record<string, (event: unknown) => void> = {};
   runInNewContext(await service_worker_script(), {

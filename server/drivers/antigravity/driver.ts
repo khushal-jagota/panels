@@ -1,6 +1,5 @@
 import { ACP_CHILD_CAPABILITIES } from '../core/capabilities.ts';
 import { acp_selection_transition } from '../core/selection.ts';
-/** The Antigravity driver. Its runtime loads only when an instance is created. */
 import { NO_DRIVER_CONFIG } from '../core/driver.ts';
 import type { AgentDriver } from '../core/driver.ts';
 import { parse_driver_kind } from '../core/identity.ts';
@@ -11,11 +10,10 @@ export const antigravity_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('antigravity'),
   client: antigravity_client,
   manifest: antigravity_manifest,
-  // agy reads AGENTS.md (and GEMINI.md) from its workspace.
   home_instructions_file: 'AGENTS.md',
   capabilities: {
     ...ACP_CHILD_CAPABILITIES,
-    // agy 1.5.14 resumes itself after an async command completes (live ACP probe).
+    // agy 1.5.14 resumes itself after an async command completes, as a live ACP probe showed.
     turns: { ...ACP_CHILD_CAPABILITIES.turns, wakesOnBackgroundCompletion: true },
   },
   plan_selection_transition: acp_selection_transition,

@@ -1,4 +1,3 @@
-/** Verified online snapshots in the existing backup-v2 format. */
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
@@ -35,7 +34,6 @@ import {
   missing,
 } from './evidence.ts';
 
-/** Tells the owner that a copy failed SQLite's integrity check. Never throws. */
 export type IntegrityAlarm = (sourceDatabase: string) => Promise<void>;
 
 const TEMPORARY_PREFIX = '.backup-';
@@ -55,7 +53,6 @@ export async function managed_file_roots(
   };
 }
 
-/** Follow only the source root. Preserve every descendant link. */
 export async function copy_managed_tree(source: string, destination: string): Promise<void> {
   await fs.cp(await fs.realpath(source), destination, {
     recursive: true,
@@ -100,10 +97,6 @@ async function capture_managed_files(
   };
 }
 
-/**
- * While the home still serves: a provisional online copy, in a temporary
- * folder of the backup directory. The update's stopped capture publishes it.
- */
 export async function stage_database_copy(
   sourceDatabase: string,
   backupDirectory: string,
@@ -124,8 +117,8 @@ export async function stage_database_copy(
 }
 
 /**
- * One update prepares at a time, so a staged copy that is already here belongs to an earlier
- * attempt that ended without its installer. The update removes it before it measures space.
+ * One update prepares at a time, so an existing staged copy is from an ended attempt; remove it
+ * before measuring space.
  */
 export async function remove_staged_copies(backupDirectory: string): Promise<void> {
   let names: string[];
@@ -139,7 +132,6 @@ export async function remove_staged_copies(backupDirectory: string): Promise<voi
     if (name.startsWith(STAGED_PREFIX)) await remove_temporary(join(backupDirectory, name));
 }
 
-/** A staged copy is a temporary folder of the backup directory, under its own prefix. */
 export async function is_staged_copy(path: string, backupDirectory: string): Promise<boolean> {
   const resolved = await resolved_path(path);
   return (
@@ -174,8 +166,7 @@ function stopped_reader(source: string, job: 'integrity' | 'digest'): Promise<st
   });
 }
 
-/** All three readers must finish under the same checkpoint and empty-WAL guard.
- * Alert only once the read transaction closes. The alarm itself can write. */
+/** Alert only once the read transaction closes; the alarm itself can write. */
 async function catch_up_staged_image(
   source: string,
   image: string,
@@ -249,9 +240,8 @@ async function remove_temporary(temporary: string): Promise<void> {
 }
 
 /**
- * Without a staged copy: an online copy, its full integrity check and sha256, then retention.
- * With one, the source must be stopped: the staged copy catches up to it, and retention waits
- * for `verify_update_snapshot` after the home serves again.
+ * With a staged copy the source must be stopped, and retention waits for verify_update_snapshot
+ * after the home serves again.
  */
 export async function create_database_backup(
   sourceDatabase: string,
@@ -334,7 +324,6 @@ export async function create_database_backup(
   }
 }
 
-/** The update snapshot's image failed its late check. */
 export class UpdateSnapshotCheckFailure extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -342,15 +331,10 @@ export class UpdateSnapshotCheckFailure extends Error {
   }
 }
 
-/**
- * After health, compare the image with the stopped digest from the installer journal. A damaged image loses its verified mark, so
- * retention and restore no longer count it.
- */
 export async function verify_update_snapshot(
   snapshot: string,
   backupDirectory: string,
   options: {
-    /** The live database, which holds the owner's push devices. */
     readonly database: string;
     readonly expected_sha256: string;
     readonly timed?: (part: 'late_check' | 'retention', seconds: number) => void;

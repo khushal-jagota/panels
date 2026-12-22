@@ -1,4 +1,3 @@
-/** Exact-SHA source export and transactional Node application construction. */
 import {
   chmod,
   lstat,
@@ -142,8 +141,6 @@ async function install_app_dependencies(
     assert_release_execution(execution);
     if (await exists(scratch_file)) await unlink(scratch_file);
   }
-  // The server serves web/dist, so browser build tools are no longer needed. Each driver names
-  // the dependencies the supported Linux runtime does not use.
   for (const name of [
     'web/node_modules',
     ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.linux_pruned_paths ?? []),
@@ -282,7 +279,6 @@ export async function build_exported_app(
   try {
     await remove_owned_tree(workspace);
     assert_release_execution(execution);
-    // Publication is the final fallible operation. No successful-path cleanup follows it.
     await rename(payload, destination);
   } catch (error) {
     return fail_after_cleanup(error, [payload]);

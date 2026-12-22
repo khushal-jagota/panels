@@ -1,4 +1,3 @@
-/** Prefer a provider label. Only format identifiers when a tool supplies no label. */
 export function model_name(id: string, label?: string | null): string {
   const name = label?.trim();
   if (name && name !== id) return name;

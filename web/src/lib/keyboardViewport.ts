@@ -1,11 +1,8 @@
 import type { LayoutRectangle } from './conversation/layout/contracts';
 
-/** Input types that never raise the on-screen keyboard. */
 const NON_TEXT_INPUT_TYPES = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
 
-/** Frames the visual viewport must hold still before the keyboard counts as settled. */
 const SETTLED_FRAMES = 10;
-/** The longest a keyboard or rotation movement is followed, in frames. */
 const MAX_FOLLOW_FRAMES = 90;
 
 export interface ViewportReading {
@@ -15,7 +12,6 @@ export interface ViewportReading {
   visual: LayoutRectangle | null;
 }
 
-/** True when the focused element raises the on-screen keyboard or a picker. */
 function textEntryFocused(): boolean {
   const element = document.activeElement;
   if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return true;
@@ -24,12 +20,8 @@ function textEntryFocused(): boolean {
 }
 
 /**
- * The visual viewport in the coordinates of `getBoundingClientRect`. Its `offsetTop` is
- * measured from the layout viewport, and the two origins differ in iPhone Safari: there,
- * element rectangles are measured from the page's scroll position, which follows the
- * visual viewport. When Safari scrolls a focused field into view above the keyboard,
- * `offsetTop` grows while the visible area starts at a rectangle top of 0. The page
- * position of each origin is the same in every browser, so the difference is used.
+ * On iPhone Safari, the visual viewport's offsetTop and element rectangles use different origins,
+ * so their difference is used.
  */
 export function visualViewportClientRect(): LayoutRectangle | null {
   const visual = window.visualViewport;
@@ -48,11 +40,8 @@ function readViewport(): ViewportReading {
 }
 
 /**
- * The part of the layout viewport the reader can see. Only an on-screen keyboard narrows
- * it. An open conversation menu retains those bounds when it takes focus from the
- * text field. Without either, the whole layout viewport is visible, whatever size
- * iPhone Safari last reported: it can report
- * the keyboard-sized screen one last time as the keyboard closes and never again.
+ * iPhone Safari can report the keyboard-sized screen one last time as the keyboard closes and
+ * never again.
  */
 export function visibleViewportFrom(reading: ViewportReading, menuOpen = false): LayoutRectangle {
   if ((!reading.textEntryFocused && !menuOpen) || !reading.visual) return { top: 0, left: 0, width: reading.layoutWidth, height: reading.layoutHeight };
@@ -64,11 +53,8 @@ export function visibleViewport(menuOpen = false): LayoutRectangle {
 }
 
 /**
- * Call `listener` whenever the visible viewport can have changed: the keyboard opens or
- * closes, the phone rotates, or the app returns to the screen. The keyboard keeps moving
- * after the event that starts it, so the listener runs each frame until it holds still.
- * When the keyboard has closed, a page that cannot scroll is put back at its top, because
- * iPhone Safari can leave it pushed up behind the closed keyboard.
+ * iPhone Safari can leave a page that cannot scroll pushed up behind the closed keyboard, so it
+ * is put back at its top.
  */
 export function observeVisibleViewport(listener: () => void): () => void {
   let frame = 0;

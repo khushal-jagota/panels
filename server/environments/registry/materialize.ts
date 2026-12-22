@@ -109,7 +109,6 @@ async function replace_fixture(
       throw error;
     }
   } finally {
-    // Discard the staged predecessor even when replacement and rollback both fail.
     await rm(admit_path?.(temporary) ?? temporary, { recursive: true, force: true }).catch(
       (cleanup: unknown) => {
         console.warn('environment registry could not remove its staged copy', temporary, cleanup);

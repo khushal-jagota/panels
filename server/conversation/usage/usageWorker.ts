@@ -1,4 +1,3 @@
-/** All transcript records and scan-cache serialization remain in this owned worker. */
 import { parentPort, workerData } from 'node:worker_threads';
 import { UsageEngine } from './UsageEngine.ts';
 import type {

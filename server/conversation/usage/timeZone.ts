@@ -1,4 +1,3 @@
-/** Resolve installed, case-sensitive ZoneInfo keys to an ICU formatter key. */
 import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join, relative } from 'node:path';
 import { path_is_within } from '../../core/path_containment.ts';
@@ -57,9 +56,7 @@ export function timezone(key: string): string {
     try {
       const canonical = realpathSync(root);
       if (path_is_within(canonical, selected)) candidates.push(relative(canonical, selected));
-    } catch {
-      /* A missing alternative root does not invalidate the selected file. */
-    }
+    } catch {}
   }
   for (const candidate of candidates) {
     const stripped = candidate.replace(/^(?:(?:right|posix)\/)+/, '');
@@ -67,11 +64,9 @@ export function timezone(key: string): string {
     try {
       new Intl.DateTimeFormat('en', { timeZone: compatible }).format();
       return compatible;
-    } catch {
-      /* Try the canonical symlink target. */
-    }
+    } catch {}
   }
-  // Accepted zone-data deviation: retain admission of an installed key even
-  // when Node's ICU cannot name it, and bucket it in UTC instead of failing.
+  // Accepted deviation: an installed zone key that Node's ICU cannot name is still admitted and
+  // bucketed in UTC instead of failing.
   return 'UTC';
 }

@@ -1,11 +1,3 @@
-/**
- * The npm dependency cache shares one `node_modules` tree between Ticket checkouts with the same
- * npm inputs. A Worker's `npm` runs a small wrapper that Panels puts first on the Worker's PATH.
- * The wrapper changes only `npm ci`: on a cache hit it hard-links the cached tree into the
- * checkout, and on a miss it runs the real `npm ci` and then links the result into the cache.
- * Cached files are read-only, so a tool that edits one in place fails instead of changing every
- * checkout that shares it. Each checkout holds its own links, so removing an entry never breaks one.
- */
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -27,21 +19,16 @@ import { fileURLToPath } from 'node:url';
 // The wrapper runs outside the server for every `npm ci`, so it loads only Node built-ins.
 import { NPM_DEPENDENCY_RETENTION_SECONDS } from './contracts.ts';
 
-/** The cache folder beside the Project mirrors, in the machine's cache folder. */
 export const npm_dependency_cache_root = (executor_root: string) =>
   join(executor_root, 'cache', 'npm-dependencies');
 
-/** The wrapper's entry: CACHE_ROOT REAL_NPM NPM_ARGUMENTS... */
 export const NPM_WRAPPER_MAIN = fileURLToPath(
   new URL('./npm_dependency_cache_main.ts', import.meta.url),
 );
 const CI_COMMANDS = new Set(['ci', 'clean-install']);
-/** Flags that change only what npm prints, so they never split the cache. */
 const OUTPUT_ONLY =
   /^(--(no-)?(audit|fund|progress|color|update-notifier)(=.*)?|--(loglevel|logs-max)=.*|--(silent|quiet|verbose)|-[sqd])$/;
-/** Flags that stop npm from installing. The wrapper leaves them to npm. */
 const NO_INSTALL = /^(--dry-run(=true)?|--help|-h|--usage|-\?)$/;
-/** Settings that npm or common install scripts read from the environment. */
 const INSTALL_SETTINGS =
   /^(npm_config_|ELECTRON_|PUPPETEER_|PLAYWRIGHT_|SHARP_|ESBUILD_)|^(NODE_ENV|PYTHON|CC|CXX)$/i;
 const LOCKFILES = ['npm-shrinkwrap.json', 'package-lock.json'];
@@ -53,19 +40,16 @@ const LIFECYCLE_SCRIPTS = [
   'prepare',
   'postprepare',
 ];
-/** An orphaned partial entry older than this belongs to no live publication. */
 const PARTIAL_ENTRY_SECONDS = 24 * 60 * 60;
 const absent = (error: unknown) =>
   ['ENOENT', 'ENOTDIR'].includes(String((error as NodeJS.ErrnoException).code));
 const token = () => randomUUID().replaceAll('-', '');
 
 export interface NpmCiRequest {
-  /** The package folder whose `node_modules` npm replaces. */
   readonly directory: string;
   /** Every argument except the folder choice, because each can change the installed tree. */
   readonly arguments: readonly string[];
 }
-/** Read a plain `npm ci [--prefix DIR] [--flag...]`. Anything else returns null and runs unchanged. */
 export function npm_ci_request(argv: readonly string[], cwd: string): NpmCiRequest | null {
   let prefix: string | null = null,
     command: string | null = null;
@@ -81,7 +65,6 @@ export function npm_ci_request(argv: readonly string[], cwd: string): NpmCiReque
     else if (OUTPUT_ONLY.test(argument)) continue;
     else if (argument.startsWith('-')) rest.push(argument);
     else if (command === null && CI_COMMANDS.has(argument)) command = argument;
-    // A bare value can belong to a flag (`--omit dev`) or be a package name. Leave it to npm.
     else return null;
   }
   if (command === null) return null;
@@ -110,11 +93,6 @@ async function hash_folder(hash: ReturnType<typeof createHash>, root: string, fo
     else if (entry.isFile()) hash.update(`${relative(root, path)}\0`).update(await readFile(path));
   }
 }
-/**
- * The cache key: everything that shapes what `npm ci` installs. Returns null for a folder the
- * cache does not take: no lockfile, npm workspaces, or root install scripts other than
- * `patch-package`, whose whole effect is inside `node_modules`.
- */
 export async function npm_ci_key(
   request: NpmCiRequest,
   environment: Readonly<NodeJS.ProcessEnv>,
@@ -153,7 +131,6 @@ export async function npm_ci_key(
   return hash.digest('hex').slice(0, 32);
 }
 
-/** Recreate `source` at `target`: new folders, the same files by hard link, the same symlinks. */
 export async function link_tree(source: string, target: string): Promise<void> {
   await mkdir(target);
   await Promise.all(
@@ -167,7 +144,6 @@ export async function link_tree(source: string, target: string): Promise<void> {
     }),
   );
 }
-/** Make every file read-only and refuse an absolute symlink, which would name one checkout. */
 async function seal_tree(folder: string): Promise<void> {
   await Promise.all(
     (await readdir(folder, { withFileTypes: true })).map(async (entry) => {
@@ -181,7 +157,6 @@ async function seal_tree(folder: string): Promise<void> {
   );
 }
 
-/** Link a cached tree into the checkout. Returns false when there is no entry for the key. */
 export async function link_cached_tree(cache_root: string, key: string, directory: string) {
   const entry = join(cache_root, key);
   if (!(await lstat(entry).catch(() => null))?.isDirectory()) return false;
@@ -219,7 +194,6 @@ export async function publish_tree(cache_root: string, key: string, directory: s
   }
 }
 
-/** Remove entries unused for 30 days and orphaned partial entries. */
 export async function clean_npm_dependency_cache(cache_root: string, now: number) {
   let names: string[];
   try {
@@ -250,7 +224,6 @@ export async function clean_npm_dependency_cache(cache_root: string, now: number
   return removed;
 }
 
-/** The facts outside the package folder that shape the tree: Node, its native ABI, and npm. */
 export function npm_runtime(real_npm: string, environment: NodeJS.ProcessEnv): string {
   const node = execFileSync(
     'node',
@@ -261,7 +234,6 @@ export function npm_runtime(real_npm: string, environment: NodeJS.ProcessEnv): s
   return `${node} npm ${npm}`;
 }
 
-/** The wrapper's work for one `npm ci`. Returns the exit code. */
 export async function run_npm_ci(
   cache_root: string,
   real_npm: string,
@@ -271,7 +243,6 @@ export async function run_npm_ci(
 ): Promise<number> {
   const run_real = () =>
     spawnSync(real_npm, argv, { stdio: 'inherit', cwd, env: environment }).status ?? 1;
-  // A Worker that suspects a bad cache entry can install for itself.
   const request =
     environment.PANELS_NPM_DEPENDENCY_CACHE === 'off' ? null : npm_ci_request(argv, cwd);
   if (request === null) return run_real();

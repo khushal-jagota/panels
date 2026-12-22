@@ -1,10 +1,7 @@
-/** How the thread and the queue tray draw a sent message. They read the ledger and decide
- *  nothing about its fate. */
 import { messageUploads } from "./parts";
 import type { SentMessage } from "./fate";
 
 export const TRANSCRIPT_SEND_ACTIONS = Symbol("transcript-send-actions");
-/** What the thread and the tray can do with a message the server holds, or one still in this tab. */
 export type TranscriptSendActions = {
   running(): boolean;
   canSteer(): boolean;
@@ -23,9 +20,6 @@ export type UploadPresentation = {
   files: readonly { name: string; progress: number | null; note: string; failed: boolean }[];
 };
 
-/** A message still in this tab: each file's progress, and one line for the message. While it
- *  waits in the line its files are still on their way, tried again by the ledger when one drops.
- *  One that stepped out of the line, or waits for the person, offers Try Again, Edit and Remove. */
 export function uploadPresentation(message: SentMessage): UploadPresentation | null {
   const waiting = message.fate.kind === "waiting";
   const inTab = waiting || (message.fate.kind === "refused" && message.fate.local === true);

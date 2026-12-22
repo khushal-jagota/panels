@@ -1,4 +1,3 @@
-/** Size-only projection of a valid local wrapper through the shared generated wire contract. */
 import { ProtocolRefused } from '../../../execution_identity.ts';
 import type {
   ItemSubmission,
@@ -37,7 +36,6 @@ export function item_size_guard(
     },
     sender_refusal: null,
   };
-  // Serialize outside SQLite's writer. Only the allocated sequence width remains.
   const size = Buffer.byteLength(JSON.stringify(projection));
   return (sequence) => {
     if (size + String(sequence).length - 1 > MAX_ENVELOPE_BYTES)

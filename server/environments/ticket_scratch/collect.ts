@@ -23,7 +23,6 @@ export async function entry_stat(path: string, follow = false) {
     throw error;
   }
 }
-/** Abort targets only the Git child this call owns; no process discovery or shell. */
 export function git(
   directory: string,
   args: readonly string[],
@@ -104,7 +103,7 @@ export async function layout_under(
   home = homedir(),
   admit_path?: ScratchPassOptions['admit_path'],
 ): Promise<ScratchLayout> {
-  // Path.resolve does not expand '~' here. Only the database admission gate does.
+  // Path.resolve does not expand '~'; only the database admission gate does.
   const literal = (path: string) => {
     const absolute = isAbsolute(path) ? path : process.cwd() + '/' + path;
     return resolved_path(admit_path?.(absolute) ?? absolute);

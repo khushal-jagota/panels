@@ -1,4 +1,3 @@
-/** Probe-local capture and cleanup, backed by the invocation's actual native owner. */
 import { randomUUID } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
@@ -15,7 +14,6 @@ import {
   RUNTIME_PROBE_DIAGNOSTIC_BYTES,
 } from './process_configuration.ts';
 
-/** The bounded observer failed. This promise still owns actual close and capture cleanup. */
 export class RuntimeProbeUnsettled extends AppValidationError {
   readonly settled: Promise<void>;
   readonly cause: unknown;
@@ -29,7 +27,6 @@ export class RuntimeProbeUnsettled extends AppValidationError {
 const DRIVER_HOMES = BUILT_IN_MANIFESTS.flatMap(({ manifest }) =>
   manifest.home ? [manifest.home] : [],
 );
-/** Each driver home's directory inside probe state, in manifest order. */
 export const PROBE_HOME_DIRECTORIES: readonly string[] = DRIVER_HOMES.map(
   (home) => home.isolated_directory_name,
 );
@@ -191,7 +188,6 @@ async function run_owned(
         );
         if (!actually_closed) {
           deferred_cleanup = closed.then(cleanup);
-          // The caller receives this actual continuation even after its bounded observer fails.
           void deferred_cleanup.catch(() => {});
           throw new RuntimeProbeUnsettled(
             deferred_cleanup,

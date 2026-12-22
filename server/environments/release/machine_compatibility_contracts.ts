@@ -1,4 +1,3 @@
-/** A native proof binds historical runtimes to the exact candidate publication. */
 import type { PublicationSourceRun } from './publication_contracts.ts';
 export type MachinePlatform = 'linux' | 'darwin';
 export interface MachineBaseline {

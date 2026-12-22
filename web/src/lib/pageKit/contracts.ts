@@ -1,4 +1,4 @@
-// Maintained by hand. The server reads these wire types for Manager and Chief pages.
+// Maintained by hand; the server reads these wire types for Manager and Chief pages.
 
 export type FormulaExpression = ConstantExpression | ReferenceExpression | BinaryExpression | SumDailyExpression | ElapsedDaysExpression | ReferenceAtExpression | IfBeforeExpression;
 
@@ -49,13 +49,11 @@ export interface ChartPoint {
   axis?: string;
 }
 
-/** The line palette's named hues, in order (assets/tokens.css, --chart-series-*). */
 export type LinePaletteColor = "blue" | "orange" | "sky" | "red" | "teal" | "plum" | "green" | "violet" | "ochre" | "magenta";
 
 export interface ChartSeries {
   key?: string;
   color?: "blue-muted" | "blue-dark" | LinePaletteColor;
-  /** Draws the line dashed, so one hue can carry several related lines. */
   dashed?: boolean;
   name: string;
   points: Array<ChartPoint>;
@@ -147,8 +145,6 @@ export interface ChartBlock {
   series?: Array<ChartSeries>;
   ranges?: Array<ChartRange>;
   stacked?: boolean;
-  /** A line chart only: each line takes its own palette hue, and a legend under the plot
-   *  turns single lines on and off. */
   legend?: boolean;
   aggregate?: "sum";
   below_target_tone?: "attention" | "bad";
@@ -254,20 +250,17 @@ export interface SegmentedView {
 
 export interface PageHeadline {
   block_id: string;
-  /** A checklist headline only. Without one, a checklist headline has no status. */
   deadline?: string;
 }
 
 export type HeadlineStatus = "neutral" | "attention" | "bad" | "good";
 
-/** One holder's headline, its block, and the status computed from the block's rule. */
 export interface HolderHeadline {
   holder_kind: "chief" | "manager";
   holder_id: string | null;
   block: ChartBlock | ChecklistBlock;
   deadline: string | null;
   status: HeadlineStatus;
-  /** For a checklist headline, whether every item is done. */
   completed: boolean;
   page_revision: number;
 }
@@ -338,7 +331,6 @@ export interface PageDocument {
   title: string;
   summary: string;
   blocks: Array<Block>;
-  /** The one chart or checklist block whose rule gives the holder its status. */
   headline?: PageHeadline;
 }
 
@@ -442,8 +434,7 @@ export interface CategoryPointSummary {
   summary: CategoryChartSummary;
 }
 
-/** Daily, Weekly and Monthly draw one bar per day, week or month. Week, Month and All time
- * draw one bar per day and remain for older iPhone builds. */
+/** Week, Month and All time remain for older iPhone builds and draw one bar per day. */
 
 export type ChartPeriod = "daily" | "weekly" | "monthly";
 
@@ -463,18 +454,10 @@ export interface CategoryChartProjection {
   kind: "category";
   today: string;
   timezone: string;
-  /**
-   * The ranges this chart offers, in order. A date axis offers its units (a weekly dataset
-   * has no Daily). A chart without one keeps Week, Month and All time.
-   */
   range_choices: Array<CategoryChartRange["id"]>;
   ranges: Array<CategoryChartRange>;
   dataset_results: Array<DatasetResult>;
   measure_values: Array<MeasureValue>;
-  /**
-   * Present on a chart whose dataset is split by a dimension named `project` or `project_id`.
-   * Press a part to see its project name.
-   */
   split_by_project?: true;
 }
 
@@ -538,7 +521,6 @@ export interface PageReadingsResponse {
   sources: Array<SourceHealthSummary>;
   charts: Record<string, ChartProjection>;
   tables?: Record<string, TableReading>;
-  /** Present when the read named the charts it shows. Each chart's own list is then empty. */
   dataset_results?: Array<DatasetResult>;
 }
 

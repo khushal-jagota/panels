@@ -1,4 +1,3 @@
-/** Check the source in place. This never changes or removes its work. */
 import { basename, dirname, join } from 'node:path';
 import { ticket_worktree, workspace_machine_marker } from '../../files/logic/ticket_folder.ts';
 import type { ProjectRepository, WorkspaceOptions } from '../contracts.ts';

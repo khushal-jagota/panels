@@ -1,4 +1,3 @@
-/** Risks unique to JS promise cancellation, service serialization, and drained evidence. */
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CodexSignInService, type SignInClient } from './login_session.ts';

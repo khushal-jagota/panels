@@ -1,22 +1,24 @@
 # Install an extra Linux machine
 
-A Linux executor runs Workers for one home. It holds private credentials, workspaces, journals, and output, but no home database.
+A Linux executor is an extra machine that runs Workers for one home. It holds private credentials, workspaces, journals, and output, but no home database.
 
-The archive supports the same Linux x86_64 hosts as the Linux home: Debian 13 and Ubuntu 24.04 with the declared processor features. Install Node 22.18.0 or newer, Python 3.11.8 or newer, `curl`, and a systemd user manager. Sign in to Tailscale on this machine. Provider sign-ins belong to this Linux account.
+The machine must be Linux x86_64 with Debian 13 or Ubuntu 24.04. Install Node 22 (22.18.0 or newer), Python 3.11.8 or newer, `curl`, and a systemd user manager. Sign in to Tailscale on this machine. Provider sign-ins belong to this Linux account.
 
-Each release publication builds the archive in `publish-typescript-release.yml` with `server/environments/linux_executor/build_main.ts`. The publication holds `panels-linux-executor.tar.gz` and `linux-executor-publication.json`. The receipt records the exact revision, digest, size, and executor target. The archive uses the host Node. It holds no private Node.
-
-In Settings → Machines on the home, add the extra machine. From a terminal with owner authority, use:
+The home must run a released build. In Settings → Machines on the home, select **Add a machine**. Or, from a terminal with owner authority, run:
 
 ```sh
 panels machine join-command "Linux server" --home https://HOME_ADDRESS
 ```
 
-The home must run a released build. The output holds the command, the private credential, and a cleanup step. The executor reports its platform when it authenticates, so registration needs no platform choice.
+Each of the two registers a new machine and gives the join command and a private credential.
 
-On the Linux machine, run the printed command. It downloads the official public `scripts/panels_install.py` at the home's revision and runs it with `python3`. Paste the credential at the private prompt. Keep the credential out of command arguments and shell history. Then remove the temporary script as the output says.
+On the Linux machine, run the command. Paste the credential at the private prompt. Keep the credential out of command arguments and shell history. Then remove the temporary script:
 
-The join script checks the host, the archive, and the release target before it reads the credential. It installs the runtime under `${XDG_DATA_HOME:-$HOME/.local/share}/panels/executor-typescript`. The `data/` folder holds the credential and executor state. The `installation/releases/` folder holds versioned runtimes. It installs and enables `panels-executor-typescript.service`, then waits for the executor to reach the home. A failed attempt removes only its own files.
+```sh
+rm -- "$panels_join_script"
+```
+
+The join installs under `${XDG_DATA_HOME:-$HOME/.local/share}/panels/executor-typescript`. The `data/` folder holds the credential and executor state. The `installation/releases/` folder holds versioned runtimes. The join enables `panels-executor-typescript.service` and waits for the executor to reach the home.
 
 For service startup after reboot without an account login, an administrator must enable linger:
 
@@ -32,13 +34,9 @@ journalctl --user -u panels-executor-typescript.service
 systemctl --user stop panels-executor-typescript.service
 ```
 
-The executor uses shared Worker supervision for process ownership and bounded shutdown. Systemd gives the supervisor time to stop its children. Unproved cleanup retains the existing fences.
+A failed archive check blocks repeat downloads of that digest until a different release appears or the home restarts.
 
 Do not join an initialized executor again. The join refuses existing data, releases, or service state.
-
-Updates retain the data folder. The home offers the Linux executor archive for this destination. A Linux home archive or Mac executor archive cannot replace this executor.
-
-After a home restart, Linux update targets can remain unavailable for about 20 seconds. Archive checks run in the background. A failed archive check blocks repeat downloads of that digest until a different release appears or the home restarts.
 
 For credential replacement, run `panels machine replace-credential MACHINE_ID` on the home. Transfer the new credential privately as a JSON file with a `credential` field and mode `0600`. Stop this service. Read the runtime's Node and entrypoint from the `ExecStart` line of `systemctl --user cat panels-executor-typescript.service`, then install the credential into the same data folder:
 

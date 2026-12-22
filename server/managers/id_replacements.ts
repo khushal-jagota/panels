@@ -1,6 +1,5 @@
 import type { ReadSql } from '../core/database/contracts.ts';
 
-/** Compatibility lookup for retained links and machine handoffs. */
 export function current_manager_id(sql: ReadSql, id: string): string {
   return (
     sql.get<{ manager_id: string }>(

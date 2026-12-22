@@ -1,5 +1,3 @@
-/** A scripted whole-file parser. Each `.json` file holds a JSON array of usage records. Its
- * fingerprint is its size, so a rewrite of the same length reads as unchanged. */
 import { readFile } from 'node:fs/promises';
 import type { FileTranscriptParser } from '../../../drivers/core/usage.ts';
 import { listTranscriptFiles } from '../usageTranscriptReader.ts';

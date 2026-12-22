@@ -1,9 +1,4 @@
 <script lang="ts">
-  /* The recap's place, which changes size when the recap does.
-   *
-   * A hover panel can hold the largest height of one pointer visit. Empty or shorter
-   * recaps then leave space until the pointer leaves. Other callers resize normally.
-   */
   import type { Snippet } from "svelte";
 
   let { children, holdHeight = false }: { children: Snippet; holdHeight?: boolean } = $props();
@@ -16,8 +11,6 @@
     const outer = frame;
     const inner = content;
     if (!outer || !inner) return;
-    // The observer reports the content's size, so mounting reads no layout, and a move ends on
-    // the exact height rather than a rounded one.
     let contentHeight: number | undefined;
     let last = 0;
     let holding = false;
@@ -39,8 +32,8 @@
         return;
       }
       clearTimeout(settle);
-      // An auto-sized frame already follows new content before this callback.
-      // Keep its previous content height as the ordinary animation's starting point.
+      // An auto-sized frame already follows new content before this callback, so start the
+      // animation from its previous content height.
       const from = holding || outer.style.height !== "" ? rendered : last;
       // Clip, not hidden: hidden would hold the recap's own top margin inside the frame, so the
       // text would drop by that margin while the frame moves and jump back when it rests.
@@ -51,8 +44,7 @@
       last = next;
       settle = setTimeout(() => { settle = undefined; rest(); }, 260);
     };
-    // Hold changes do not replace the observer or run its cleanup. In particular,
-    // entering during a shrink must retain the visible frame, not its smaller target.
+    // Entering a hold during a shrink must retain the visible frame, not its smaller target.
     setHoldHeight = (hold) => {
       if (holding === hold) return;
       holding = hold;
@@ -61,7 +53,6 @@
     };
     const observer = new ResizeObserver((entries) => {
       const size = entries[entries.length - 1].borderBoxSize[0].blockSize;
-      // The first report is the size it mounted at, which takes no move.
       if (contentHeight === undefined) { contentHeight = last = size; if (holding) resize(); return; }
       contentHeight = size;
       resize();

@@ -1,4 +1,3 @@
-/** Distinct host boundary: catalog cancellation precedes actual shutdown and root release. */
 import { test, expect, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -312,7 +311,6 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
   try {
     service = await MachineHostService.open(configuration, bindings, options());
     expect(context.identity.protocol_version).toBe(PROTOCOL_VERSION);
-    // Update downloads use the filtered headers, so the common identity must survive it.
     const client_identity = context.client.headers['X-Panels-Client'];
     expect(JSON.parse(client_identity!)).toEqual({
       kind: 'machine',
@@ -366,8 +364,6 @@ test('probe cleanup leaves a Worker active, then quiesce cancels discovery and j
     expect(catalog_outcome).toBeNull();
     expect(catalog_cancelled).toBe(true);
     expect(probes).toBe(1);
-    // A scripted child skips the launchctl probe that proves a Mac job stopped.
-    // Exercise the same command path after normal admission closes, on either platform.
     const commands = runtime.mock.calls[0]![0].one_shot_children;
     const cleanup = service.worker_supervision.operation(() =>
       new BackendCommands(commands).run([process.execPath, '--version'], { timeout_seconds: 5 }),

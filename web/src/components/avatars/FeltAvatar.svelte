@@ -1,8 +1,4 @@
 <script lang="ts">
-  /**
-   * One owner's Felt 2 avatar at one size. It shows the editor's draft while one is open.
-   * Motion (lib/avatars/motion.ts) drives it when its row or the editor asks.
-   */
   import type { AvatarCharacter } from "../../../../server/managers/logic/avatar";
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy } from "svelte";
@@ -13,12 +9,10 @@
 
   let { owner, size, role, markStep, class: className = "", changeMode = "quiet", onMotion, onPaint }: {
     owner: AvatarOwner;
-    /** The displayed size in CSS pixels. */
     size: number;
     role: AvatarRole;
     markStep?: FeltLook["markStep"];
     class?: string;
-    /** How a new look arrives: the editor's large avatar settles a draft in; a cancel is still. */
     changeMode?: "draft" | "restore" | "quiet";
     onPaint?: (character: AvatarCharacter | undefined) => void;
     onMotion?: (motion: AvatarMotion) => void;
@@ -36,7 +30,6 @@
     const look = { ...feltLook(shown.avatar, shown.colour), markStep }, el = canvas, mode = changeMode, pixels = size;
     latest = look;
     loadFelt(look.character).then(() => {
-      // A later look may have arrived while this artwork loaded.
       if (latest !== look || !el.isConnected) return;
       if (!motion) { motion = registerAvatar(el, pixels, role, look); onMotion?.(motion); }
       else { motion.px = pixels; changeLook(motion, look, mode); }

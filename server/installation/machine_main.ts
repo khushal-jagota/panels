@@ -1,4 +1,3 @@
-/** The fixed first-machine service reads its registered identity without shell interpolation. */
 import { readFile } from 'node:fs/promises';
 import { valid_uuid } from '../execution_identity.ts';
 import { main } from '../cli/main.ts';

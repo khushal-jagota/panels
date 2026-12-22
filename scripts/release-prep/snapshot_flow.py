@@ -9,7 +9,7 @@ Usage: CANDIDATE_SHA=<full sha> python3 -I snapshot_flow.py REHEARSAL_ROOT APP P
 import json, os, subprocess, sys, time, urllib.request
 root, app, port, scripts, evidence = sys.argv[1:6]
 assert port != "8767"
-SHA = os.environ["CANDIDATE_SHA"]  # the full candidate SHA
+SHA = os.environ["CANDIDATE_SHA"]
 data, db, backups = f"{root}/data", f"{root}/data/planner.db", f"{root}/data/backups"
 node, upd = f"{app}/node/bin/node", f"{app}/server/environments/updates"
 ATTEMPT = "rehearsal-new-flow"
@@ -35,7 +35,7 @@ def ready(timeout=300):
     return None
 
 steps = {}
-wall = {}  # wall-clock epoch seconds, to line up with a page watching the restart
+wall = {}
 subprocess.run(["python3", "-I", f"{scripts}/prepare_attempt.py", data, ATTEMPT, SHA, "next-release", f"{root}/release.json"], check=True, env=env)
 steps["stage"] = timed([node, f"{upd}/snapshot_stage_main.ts", db, backups])
 staged = steps["stage"]["stdout"].strip()
@@ -56,8 +56,8 @@ wall["ready"] = time.time()
 snapshot = json.load(open(record_path)).get("backup")
 steps["late_check_and_retention"] = timed([node, f"{upd}/snapshot_verify_main.ts", snapshot, backups, db, data, ATTEMPT])
 final = json.load(open(record_path))
-# The record stays 'installing' after a rehearsal; the home would then show "Updating" and its
-# full-page update pause would block every later check. Set it aside, as a finished update would end it.
+# Set the 'installing' record aside, or the home shows "Updating" and its full-page update pause
+# blocks every later check.
 os.replace(record_path, f"{root}/attempt-after-snapshot.json")
 wall["record_set_aside"] = time.time()
 out = {"wall": wall, "steps": steps, "attempt_record": final, "backups_after": sorted(os.listdir(backups))}

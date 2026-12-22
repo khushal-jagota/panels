@@ -82,7 +82,6 @@ function normalizeFolderPath(raw: string | null): string | null {
   }
   if (!value.startsWith('/'))
     throw new PlannerError('validation', 'folder_path must be absolute or start with ~');
-  // PurePath removes redundant separators and dots but preserves '..' and leading '//'.
   const prefix = value.startsWith('//') && !value.startsWith('///') ? '//' : '/';
   return (
     prefix +

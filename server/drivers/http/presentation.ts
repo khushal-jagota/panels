@@ -1,4 +1,3 @@
-/** The driver list the apps draw from: each driver's label, icon, colour and update flag. */
 import { has_update_recipe } from '../../conversation/snapshot/logic/install.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -13,14 +12,12 @@ import { DEFAULT_BACKEND_INSTANCE_ID } from '../built_in.ts';
 export interface DriverIconFile {
   readonly bytes: Buffer;
   readonly media_type: DriverIconMediaType;
-  /** The first 12 hex digits of the bytes' SHA-256: the URL version and the ETag. */
   readonly version: string;
 }
 const MEDIA_TYPES: Readonly<Record<string, DriverIconMediaType>> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
 };
-/** Read once per process, on first use. Keyed by the icon file's URL. */
 const icon_files = new Map<string, DriverIconFile>();
 
 export function driver_icon_file(driver: CardDriver): DriverIconFile {

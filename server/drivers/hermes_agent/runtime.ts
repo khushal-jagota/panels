@@ -26,9 +26,8 @@ function session_row(path: string, id: string, immutable: boolean) {
   }
 }
 
-// Even read-only SQLite can create sidecars or update shared reader marks.
-// Immutable mode leaves Hermes untouched but ignores the WAL. When the WAL
-// contains data, let SQLite read both files together in a private directory.
+// Even read-only SQLite can create sidecars or update shared reader marks, and immutable mode
+// ignores the WAL.
 async function saved_session(path: string, id: string) {
   const wal = path + '-wal';
   const revision = () =>
@@ -60,14 +59,14 @@ export async function check_resume(id: string, environment: Readonly<NodeJS.Proc
     throw new SessionLoadFailed(
       'Regular Staff could not verify the saved Hermes session. No message was sent.',
     );
-  // An ordinary branch also has a parent. Only compression retires the original this way.
+  // An ordinary branch also has a parent; only compression retires the original this way.
   if (session.end_reason === 'compression')
     throw new SessionLoadFailed(
       'Hermes moved this conversation to a new session during compression. Regular Staff cannot safely resume it. No message was sent.',
     );
 }
 
-// Hermes 0.18 returns {} for an unknown session. Only its provenance proves a load.
+// Hermes 0.18 returns {} for an unknown session, so only its provenance proves a load.
 export function session_models(response: unknown, session_id: string) {
   const meta = is_record(response) && response._meta;
   const agent = is_record(meta) && meta.hermes;
@@ -108,7 +107,8 @@ export const { executor, create_instance } = acp_runtime(
     driver: hermes_agent_driver,
     launch_args: ['acp'],
     async environment(env, cwd) {
-      // session/new writes state.db. Share the machine's provider setup, never its session database.
+      // session/new writes state.db, so share the machine's provider setup, never its session
+      // database.
       const scratch = join(cwd, '.hermes');
       await mkdir(scratch);
       for (const file of ['config.yaml', '.env', 'auth.json']) {

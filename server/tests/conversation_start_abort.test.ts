@@ -1,6 +1,3 @@
-/** Gap: observer cancellation and new-agent cleanup have different durable effects.
- * Reuse the Ticket SQLite fixture and existing fake. No provider or network host.
- */
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -115,7 +112,7 @@ test('abort of a new Ticket send preserves its source, link, and outstanding att
   });
 });
 
-// Gap: abort of a queued lock waiter must neither bypass its holder nor stall its successor.
+// Abort of a queued lock waiter must neither bypass its holder nor stall its successor.
 test('an aborted lock waiter releases its slot and the next operation completes after the holder', async () => {
   const lock = new ConversationLinkLock();
   let release!: () => void;
@@ -140,8 +137,7 @@ test('an aborted lock waiter releases its slot and the next operation completes 
   expect(successor_entered).toBe(true);
 });
 
-// Risk: a machine path absent on the server used to trigger physical setup or local defaults.
-// Reuse the in-memory conversation and private database. No process or listener is needed.
+// Risk: a machine path that is absent on the server triggers physical setup or local defaults.
 test('machine workspace values survive resolution without server folder creation', async () => {
   const { db, system } = setup();
   const machine_path = join(dirname(fixture_path(db)), 'absent-machine-folder');

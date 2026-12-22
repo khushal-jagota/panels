@@ -2,8 +2,6 @@ import { expect, test, vi } from 'vitest';
 import { run } from './main.ts';
 import * as http from './http.ts';
 
-// Existing route comparisons prove effects, but not a missing credential's refusal
-// marker. Keep that transport distinction at the environment serialization seam.
 test('CLI authentication never substitutes role claims for a missing launch token', () => {
   expect(http.authentication_headers({})).toEqual({});
   expect(http.authentication_headers({ PLAN_ACTOR: 'chief' })).toEqual({
@@ -21,8 +19,6 @@ test('CLI authentication never substitutes role claims for a missing launch toke
   ).toEqual({ Authorization: 'Bearer private-token' });
 });
 
-// No dedicated command previously exercised arbitrary JSON values through the
-// authenticated shared transport. Reuse the CLI runner and mock its existing seam.
 test('api sends parsed stdin JSON through shared transport and rejects malformed input', async () => {
   const request = vi.spyOn(http, 'send').mockResolvedValue({ recap: 'Ready' });
   const environment = { PLAN_LAUNCH_TOKEN: 'synthetic-token' };

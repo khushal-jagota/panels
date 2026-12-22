@@ -1,8 +1,3 @@
-/**
- * The backend, model and effort that start a Worker's conversation. Tickets, Managers and
- * the Worker launch defaults store it, and web imports it. A Ticket's model can be null, which
- * means the backend's default.
- */
 export interface LaunchConfiguration<
   Backend extends string = string,
   Model extends string | null = string,

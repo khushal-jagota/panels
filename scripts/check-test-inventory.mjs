@@ -89,7 +89,7 @@ function checkVitest(name, path, limit) {
 }
 
 async function countVitestCases(suite) {
-  // Vitest list omits skipped cases. The final JSON report counts them.
+  // Vitest's list omits skipped cases, while the final JSON report counts them.
   process.chdir(join(root, suite));
   const requireSuite = createRequire(join(process.cwd(), 'package.json'));
   const { createVitest } = await import(requireSuite.resolve('vitest/node'));

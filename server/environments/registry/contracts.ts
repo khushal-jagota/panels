@@ -1,6 +1,4 @@
-/** Environment identities, manifests, and operator inputs. */
 export type EnvironmentKind = 'live' | 'staging';
-/** An invocation-bound guard returns the physical path that the caller can use. */
 export type PathAdmission = (path: string) => string;
 export type EnvironmentPortPolicy =
   | { readonly kind: 'fixed'; readonly port: number }
@@ -69,7 +67,6 @@ export interface ResolveEnvironmentRequest extends Omit<EnvironmentRequest, 'rep
   readonly prepared?: boolean;
   readonly running?: boolean;
 }
-/** Explicit adapters preserve fixture/swap failure coverage without process-wide test flags. */
 export interface MaterializationOperations {
   build_fixture(database: string, now: number): void | Promise<void>;
   rename(source: string, destination: string): Promise<void>;

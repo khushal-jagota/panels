@@ -1,4 +1,3 @@
-/** The admitted candidate owns fresh database initialization, never its caller's checkout. */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -6,7 +5,6 @@ import type { ReleaseExecution } from '../environments/release/contracts.ts';
 import { assert_release_execution, run_release_command } from '../environments/release/process.ts';
 import { HOME_SERVICE_COMMAND_TIMEOUT_SECONDS } from './configuration.ts';
 
-/** Run one database entry of the admitted app, in a private home with no caller settings. */
 async function run_candidate_database_entry(
   app: string,
   entry: string,
@@ -38,7 +36,6 @@ async function run_candidate_database_entry(
       execution,
     );
   } finally {
-    // The shared command returns only after its actual child and capture cleanup settle.
     await rm(state, { recursive: true, force: true });
   }
 }
@@ -59,7 +56,6 @@ export async function initialize_candidate_home_database(
     owner_time_zone,
   );
 }
-/** A moved database must pass its integrity test and the installed app's schema admission. */
 export async function check_moved_home_database(
   app: string,
   path: string,

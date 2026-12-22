@@ -60,7 +60,6 @@ describe("the release monitor", () => {
   });
 });
 
-// Reuse the monitor fixture to prove writes retain the page header without a preflight.
 describe("page version headers", () => {
   it("sends writes directly despite an unavailable update check and preserves server refusals", async () => {
     const { fetchJson } = await import("../src/lib/api");
@@ -94,7 +93,6 @@ describe("page version headers", () => {
   });
 });
 
-// Desktop activation owns an integrity and bridge-version boundary absent in browsers.
 it("leaves desktop reloads to the native activation gate", async () => {
   vi.stubGlobal("location", { protocol: "panels:" });
   try {

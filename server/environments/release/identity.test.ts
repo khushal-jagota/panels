@@ -45,7 +45,6 @@ async function release_fixture(root: string) {
 }
 
 // On 18 Nov 2026 an old server refused a release that deleted a file the old code listed.
-// An update checks a release against what the release says, not against this version's lists.
 test('a release that lacks this version’s files and constants still validates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-identity-'));
   try {
@@ -63,7 +62,8 @@ test('a release that lacks this version’s files and constants still validates'
   }
 });
 
-// Pinned provider installs can share an inode. Historical machine readers reject TAR Link entries.
+// Historical machine readers reject TAR Link entries, and pinned provider installs can share an
+// inode.
 test('app archives write both shared-inode paths as regular files with complete bytes', async () => {
   const parent = await mkdtemp(join(tmpdir(), 'panels-archive-links-'));
   const root = join(parent, 'app'),

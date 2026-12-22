@@ -1,4 +1,3 @@
-/** The network path to each tailnet device, from `tailscale status --json` and `debug metrics`. */
 import type { MetricsConfig } from '../configuration.ts';
 import type { Measurement, TailnetPath, TailnetPeer, TailnetRecord } from '../contracts.ts';
 import { float } from '../codec.ts';
@@ -8,7 +7,6 @@ import { evidence_error, source_error } from './errors.ts';
 
 type Metrics = Record<string, Measurement>;
 const failure_codes = ['EIO', 'TypeError', 'ETIMEDOUT', 'ENOENT', 'EACCES'];
-/** Host counters: path discovery attempts, home relay changes, and packets that used a relay. */
 const COUNTERS = {
   'tailnet.path_discovery_per_second': ['magicsock_disco_sent_callmemaybe'],
   'tailnet.home_relay_changes_per_second': ['derp_home_change'],
@@ -102,7 +100,6 @@ export class TailnetReader {
       this.config.tailnet_output_bytes,
     );
   }
-  /** Never rejects, and takes at most the query time limit. */
   async read(monotonic: number, host_metrics: Metrics, same_boot: boolean): Promise<TailnetRecord> {
     const [status, counters] = await Promise.allSettled([
       this.run(['status', '--json']),

@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** Focus, Team and Full on the sidebar's three-stop switch: Focus at the left, Full at the
-   *  right. F moves one stop right, and Focus after Full (ConversationPane). */
   import ThreeStopSwitch from "../ThreeStopSwitch.svelte";
   import { CONVERSATION_LENS_NAMES, CONVERSATION_LENSES, type ConversationLens } from "../../lib/conversation/lens";
   let { lens = $bindable("focus") }: { lens?: ConversationLens } = $props();
@@ -15,7 +13,6 @@
 </span>
 
 <style>
-  /* The conversation's header places the switch itself. */
   .cv-lens-switch { display:inline-flex; flex:none; }
   .cv-lens-switch :global(.focus-switch) { margin:0; }
 </style>
