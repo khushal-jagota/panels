@@ -22,6 +22,7 @@ import type { DriverManifest } from '../../../drivers/core/manifest.ts';
 import type { DriverSignInController } from '../../../drivers/core/sign_in.ts';
 import type { ExecutorCatalogSource } from '../../../drivers/core/executor.ts';
 import { SignInEngine, type SignInReading } from '../../../drivers/sign_in/engine.ts';
+import type { GitHubMachine } from '../../../github/machine.ts';
 import type { UsageService } from '../../../conversation/usage/UsageService.ts';
 export function create_machine_catalog(options: {
   readonly host: MachineAdapterHost;
@@ -35,6 +36,8 @@ export function create_machine_catalog(options: {
   readonly now?: () => Date;
   /** This machine's recorded usage. The catalog stops it with its sources. */
   readonly recorded_usage?: UsageService;
+  /** GitHub on this machine. The catalog stops its sign-in with its sources. */
+  readonly github?: GitHubMachine;
 }): MachineCatalog {
   const environment =
     options.environment ??
@@ -197,6 +200,7 @@ export function create_machine_catalog(options: {
           snapshots,
           updates,
           recorded_usage: options.recorded_usage,
+          github: options.github,
         },
       ),
     backend_ids: sources.map(({ instance_id }) => instance_id),
@@ -229,6 +233,7 @@ export function create_machine_catalog(options: {
         ...sources.map(({ engine }) =>
           Promise.resolve().then(() => engine?.shutdown(stop_options)),
         ),
+        Promise.resolve().then(() => options.github?.shutdown(stop_options)),
         Promise.resolve().then(() => options.recorded_usage?.stop(stop_options)),
       ];
       const cleanup = await Promise.allSettled([...shutdowns, ...probes]);

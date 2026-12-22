@@ -513,7 +513,8 @@ export class MachinePresenceService {
     return (
       record?.lease?.backend_controls === true &&
       (operation !== 'update_backend' || (record.identity?.protocol_version ?? 0) >= 27) &&
-      (operation !== 'read_usage_summary' || record.lease.recorded_usage === true)
+      (operation !== 'read_usage_summary' || record.lease.recorded_usage === true) &&
+      (!operation?.startsWith('github_') || record.lease.github === true)
     );
   }
   supports_ticket_previews(): boolean {

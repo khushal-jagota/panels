@@ -205,6 +205,8 @@ export function commandTarget(
   if (
     family === 'previews' ||
     family === 'updates' ||
+    // The names of private code, and a sign-in of the owner's own account.
+    family === 'github' ||
     (family === 'server-move' && !section) ||
     // Device data includes APNs Live Activity history, even on a GET.
     (family === 'notifications' && (section === 'desktop' || section === 'apns'))

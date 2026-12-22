@@ -56,7 +56,9 @@ export class HomeBackendControlRelay implements MachineBackendControls {
           503,
           request.operation === 'read_usage_summary'
             ? 'Update machine code before you read its recorded usage.'
-            : 'Update machine code before you update a provider CLI.',
+            : request.operation.startsWith('github_')
+              ? 'Update machine code before you connect GitHub.'
+              : 'Update machine code before you update a provider CLI.',
         ),
       );
     const signal =
@@ -100,7 +102,7 @@ export class HomeBackendControlRelay implements MachineBackendControls {
         command.command_id,
         request.operation === 'update_backend'
           ? null
-          : request.operation === 'read_usage_summary'
+          : ['read_usage_summary', 'github_repositories'].includes(request.operation)
             ? USAGE_SUMMARY_LIMIT_SECONDS
             : BACKEND_CONTROL_LIMIT_SECONDS,
         { signal },

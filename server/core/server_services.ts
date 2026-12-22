@@ -33,6 +33,7 @@ import {
 } from '../conversation/routes.ts';
 import { createConversationSearchRoutes } from '../conversation/search/routes.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
+import { create_github_routes } from '../github/routes.ts';
 import { createBackendRoutes } from '../conversation/snapshot/routes.ts';
 import { createDriverRoutes } from '../drivers/http/routes.ts';
 import type { BackendHttpRuntime } from '../conversation/snapshot/contracts.ts';
@@ -492,6 +493,12 @@ export class ServerServices {
         },
         ...(environments?.areas ?? []),
         { prefix: '/api', routes: createDriverRoutes(backendServices) },
+        {
+          prefix: '/api',
+          routes: create_github_routes({
+            machine_controls: (id) => backendServices.machine_backends?.(id) ?? null,
+          }),
+        },
         {
           prefix: '/api/conversation',
           routes: createBackendRoutes(backendServices, {

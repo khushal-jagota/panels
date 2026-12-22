@@ -44,6 +44,14 @@ export interface WorkspaceOptions {
   on_fresh_copy?: (delivered: () => void) => void;
   /** A new clone can overlap transport setup after the Ticket home is prepared. */
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
+  /**
+   * GitHub refused this copy, and `stderr` is Git's own text. 'retry' once Git got a sign-in that
+   * it did not have, a sentence for the person, or null when this is not about a sign-in.
+   */
+  explain_refused_clone?: (
+    repository_url: string,
+    stderr: string,
+  ) => Promise<'retry' | { readonly sentence: string } | null>;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
     /** A cache fill may be underway on this machine. Only the matching repository waits. */

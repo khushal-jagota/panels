@@ -57,6 +57,7 @@ import { MachinePreviews } from '../../../previews/machine.ts';
 import { work_folders_are_served } from '../server_folders.ts';
 import { production_server_move } from '../server_move/production.ts';
 import type { MachineServerMove } from '../server_move/runner.ts';
+import { GitHubMachine } from '../../../github/machine.ts';
 import type { MachineCatalog } from '../catalog/index.ts';
 import { failure_detail } from '../failure_detail.ts';
 import type {
@@ -98,6 +99,7 @@ export class MachineHostService {
   readonly mailbox: MachineMailbox;
   readonly gateway: AgentGateway;
   readonly gateway_outbox: GatewayOutbox;
+  readonly github: GitHubMachine;
   readonly catalog: MachineCatalog;
   readonly previews: MachinePreviews;
   readonly live: MachineLiveSender;
@@ -169,6 +171,12 @@ export class MachineHostService {
     this.transfer = new MachineFileTransport(this.client, this.files);
     this.live = new MachineLiveSender(this.client);
     const adapters = bindings.adapters(this);
+    this.github = new GitHubMachine({
+      environment: adapters.environment,
+      executable_path: (name) => adapters.executable_path(name),
+      child_processes: this.child_processes,
+      one_shot_children: this.one_shot_children,
+    });
     this.catalog = bindings.catalog(adapters, this, on_failure, this.client);
     let warming: { url: string; done: Promise<void> } | undefined;
     const workspace_git = {
@@ -230,6 +238,7 @@ export class MachineHostService {
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
       native: {
+        explain_refused_clone: (url, stderr) => this.github.explain_refused_clone(url, stderr),
         backend_launch_guard: this.backend_launch_guard,
         on_backend_launch: (backend: string) => this.catalog.launched(backend),
         report_failure: this.reports.report,

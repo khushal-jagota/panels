@@ -10,6 +10,7 @@ import {
   projectsRevision,
   updateProject,
 } from '../projects/data/index.ts';
+import { create_chosen_projects } from '../github/projects.ts';
 import { ConversationStartRequest } from '../conversation/contracts.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import { MachinePresenceService } from '../executor/home_presence.ts';
@@ -47,6 +48,26 @@ test('Project stores repository_url and default_branch with branch-requires-url 
   );
   expect(cleared.repository_url).toBeNull();
   expect(cleared.default_branch).toBeNull();
+
+  // Code chosen on GitHub becomes a Project once, under any form of its address.
+  const chosen = [
+    { full_name: 'Khushal-Jagota/Panels', default_branch: 'staging' },
+    { full_name: 'acorn-books/shop', default_branch: 'main' },
+    { full_name: 'mira/shop', default_branch: 'trunk' },
+  ];
+  database.write((tx) =>
+    updateProject(tx, created.id, { repository_url: 'git@github.com:khushal-jagota/panels' }, now),
+  );
+  const made = database.write((tx) => create_chosen_projects(tx, chosen, now));
+  expect(made).toMatchObject([
+    { name: 'shop', repository_url: 'https://github.com/acorn-books/shop.git' },
+    {
+      name: 'mira/shop',
+      repository_url: 'https://github.com/mira/shop.git',
+      default_branch: 'trunk',
+    },
+  ]);
+  expect(database.write((tx) => create_chosen_projects(tx, chosen, now))).toEqual([]);
 
   // The project revision must catch a rename in the same second as the previous edit.
   expect(cleared).not.toHaveProperty('colour');

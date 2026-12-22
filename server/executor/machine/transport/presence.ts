@@ -228,6 +228,7 @@ export class MachineLeaseLoop {
       driver_kinds: [...this.options.driver_kinds],
       backend_controls: true,
       recorded_usage: true,
+      github: true,
       ticket_previews: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,

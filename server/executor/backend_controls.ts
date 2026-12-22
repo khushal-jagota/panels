@@ -10,6 +10,8 @@ import {
 } from '../drivers/core/sign_in.ts';
 import { sign_in_json } from '../conversation/snapshot/presentation.ts';
 import type { RecordedUsageService, UsageSummaryInput } from '../conversation/usage/contracts.ts';
+import type { GitHubMachine } from '../github/machine.ts';
+import { GITHUB_CONTROL_KEY } from '../github/contracts.ts';
 import { UsageReadError, UsageServiceStopped } from '../conversation/usage/contracts.ts';
 export interface BackendRequestOwners {
   readonly signal?: AbortSignal;
@@ -18,11 +20,12 @@ export interface BackendRequestOwners {
   readonly snapshots?: Pick<BackendSnapshotServiceContract, 'update_backend'>;
   /** This machine's own transcript scan. Only aggregated buckets leave the machine. */
   readonly recorded_usage?: Pick<RecordedUsageService, 'readSummary'>;
+  readonly github?: GitHubMachine;
 }
 export async function run_backend_request(
   request: BackendRequest,
   source: ExecutorCatalogSource | undefined,
-  { signal, resolve_secret, snapshots, recorded_usage, updates }: BackendRequestOwners = {},
+  { signal, resolve_secret, snapshots, recorded_usage, updates, github }: BackendRequestOwners = {},
 ): Promise<JsonObject> {
   try {
     if (request.operation === 'read_usage_summary') {
@@ -83,7 +86,22 @@ export async function run_backend_request(
         JSON.stringify(await source.allowance_usage.refresh({ signal })),
       ) as JsonObject;
     }
-    const service = source?.sign_in;
+    if (request.backend_key === GITHUB_CONTROL_KEY && github === undefined)
+      throw new SignInUnavailable('This machine cannot connect GitHub.');
+    switch (request.operation) {
+      case 'github_status':
+        return { ...(await github!.status(signal)) };
+      case 'github_repositories':
+        return {
+          repositories: (await github!.repositories(signal)).map((repository) => ({
+            ...repository,
+          })),
+        };
+      case 'github_use_for_git':
+        await github!.use_for_git(signal);
+        return {};
+    }
+    const service = request.backend_key === GITHUB_CONTROL_KEY ? github?.sign_in : source?.sign_in;
     if (service === undefined)
       throw new SignInUnavailable('This backend cannot sign in from Regular Staff.');
     switch (request.operation) {

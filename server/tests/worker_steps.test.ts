@@ -38,6 +38,7 @@ import {
   PromptDeliveryUncertain,
   PromptDeliveryStarted,
 } from '../conversation/contracts.ts';
+import { read_machine } from '../machines/data.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { Mover, type MoverOptions } from '../needs/mover.ts';
 import { prepare_background_loops } from '../core/loops.ts';
@@ -340,12 +341,34 @@ test.each([
       opener_message_id: sent.sender_message_id,
       opener_dispatch: 'dispatch_started',
     });
+    // The conversation saves a refused start with the machine's own text before it answers.
+    if (_name === 'backend_did_not_start')
+      db.write((tx) =>
+        tx.run(
+          "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) SELECT ?,COALESCE(MAX(sequence),0)+1,'prompt_delivery_refused',?,? FROM conversation_events WHERE conversation_id=?",
+          [
+            _id,
+            JSON.stringify({
+              sender_message_id: sent.sender_message_id,
+              refusal_detail: 'Ticket worktree unavailable: Git is missing on this machine.',
+            }),
+            now,
+            _id,
+          ],
+        ),
+      );
     return fate();
   });
   const result = await start_ready_worker_step(ticket.id, options);
   expect(result.started).toBe(false);
   expect(read(db, ticket.id).step_attempt?.state).toBe(expected_state);
-  if (_name === 'backend_did_not_start') expect(read(db, ticket.id).conversation_id).not.toBeNull();
+  if (_name === 'backend_did_not_start') {
+    expect(read(db, ticket.id).conversation_id).not.toBeNull();
+    const { name } = db.read((sql) => read_machine(sql, ticket.machine_id));
+    expect(read(db, ticket.id).step_attempt?.error_reason).toBe(
+      `could not start (git_missing): Git is missing on ${name}.`,
+    );
+  }
 });
 // The 30 Nov Vibestack case: an opener queued behind a running turn arrived after the Worker
 // had moved on. A busy conversation now gets no opener and keeps the claim at rest.

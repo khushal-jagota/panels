@@ -102,7 +102,10 @@ export type BackendRequest = {
     | 'sign_in_cancel'
     | 'sign_in_return_url'
     | 'sign_out'
-    | 'read_usage_summary';
+    | 'read_usage_summary'
+    | 'github_status'
+    | 'github_repositories'
+    | 'github_use_for_git';
   secret_id?: string;
   session_id?: string;
   update_id?: string;
@@ -313,6 +316,7 @@ export type LeaseRequest = {
   backend_controls?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   driver_kinds?: ConversationBackendKey[];
+  github?: boolean;
   going_to_sleep?: boolean;
   identity: ExecutorIdentity;
   legacy_cleanup_notice?: string | null;
