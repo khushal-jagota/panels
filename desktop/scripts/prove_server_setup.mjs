@@ -248,6 +248,7 @@ const continues = async () => {
   const { events } = await setUp('tailscale-not-installed');
   assert.ok(events.some((event) => event.line === 'Continue a setup that did not finish.'));
   assert.ok(succeeds('test', '-e', `${HOME}/data/config.yaml`));
+  assert.ok(!events.some((event) => /^No services need to be restarted/.test(event.line)), 'needrestart did not run');
   return events.some((event) => event.line === 'Install git.');
 };
 /** As the home's account, with the PATH that its machine service really has. */
@@ -276,7 +277,11 @@ say('Without git: a failed install ends with its own result and keeps the home')
 const homeKept = () => root('stat', '-c', '%i %w', HOME);
 const homeWithoutGit = homeKept();
 root('mv', '/etc/apt/sources.list.d/ubuntu.sources', '/srv/ubuntu.sources');
+rootInput('#!/bin/sh\nexit 1\n', 'tee', '/usr/local/bin/git');
+root('chmod', '755', '/usr/local/bin/git');
 const failed = await setUp('git-not-installed');
+assert.match(failed.result.detail, /The git in \/usr\/local\/bin\/git does not run\.$/);
+root('rm', '/usr/local/bin/git');
 assert.ok(failed.events.some((event) => event.line === 'The install of git failed on try 2.'));
 root('mv', '/srv/ubuntu.sources', '/etc/apt/sources.list.d/ubuntu.sources');
 
@@ -299,11 +304,29 @@ say(`${asService('git', '--version')} from Ubuntu's own packages: ${root('dpkg-q
 asService('git', 'clone', '--quiet', 'https://github.com/octocat/Hello-World.git', 'cloned');
 assert.ok(succeeds('test', '-f', '/home/panels/cloned/README'));
 
+say('A hard stop in the middle of the unpack of git blocks apt, and the next try repairs it');
+root('sh', '-c', `DEBIAN_FRONTEND=noninteractive apt-get purge --yes --quiet git
+  apt-get install --yes --quiet git >/dev/null 2>&1 &
+  timeout 60 sh -c 'until ls /usr/lib/git-core/*.dpkg-new >/dev/null 2>&1; do :; done'
+  pkill -KILL -x 'apt-get|dpkg'; wait`);
+const blocked = spawnSync('sudo', ['apt-get', 'install', '--yes', 'git'], { encoding: 'utf8' });
+assert.match(blocked.stderr, /dpkg was interrupted, you must manually run/);
+say(`dpkg: ${root('dpkg-query', '--show', '--showformat=${Status}', 'git')}. apt: ${blocked.stderr.trim()}`);
+assert.equal(await continues(), true);
+asService('git', '--version');
+assert.equal(root('dpkg', '--audit'), '');
+
 say("A git that only root can run counts as missing, and the next try repairs it");
 root('chmod', '700', '/usr/bin/git');
 assert.throws(() => asService('git', '--version'));
 assert.equal(await continues(), true);
 asService('git', '--version');
+
+say('A git that runs stays, also if the PATH of the service cannot be read');
+rootInput('#!/bin/sh\ncase "$*" in *=Environment*) exit 1 ;; esac\nexec /usr/bin/systemctl "$@"\n', 'tee', '/usr/local/bin/systemctl');
+root('chmod', '755', '/usr/local/bin/systemctl');
+assert.equal(await continues(), false);
+root('rm', '/usr/local/bin/systemctl');
 assert.equal(homeKept(), homeWithoutGit);
 
 say('An install that ends without its script still belongs to the setup: a stop just after the home is ready');

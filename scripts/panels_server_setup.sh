@@ -501,10 +501,12 @@ sys.exit("Regular Staff setup refused: The install did not end in time.")
   fi
 
   # Ends when no package tool holds a lock. A new server updates itself for some minutes.
+  first_updates_ended=''
   wait_for_packages() {
-    if command -v cloud-init >/dev/null; then
+    if [ -z "$first_updates_ended" ] && command -v cloud-init >/dev/null; then
       timeout "$PACKAGES_SECONDS" cloud-init status --wait >/dev/null 2>&1 || true
     fi
+    first_updates_ended=1
     "$python" -c '
 import fcntl, sys, time
 deadline = time.monotonic() + int(sys.argv[1])
@@ -531,13 +533,15 @@ while any([held(path) for path in sys.argv[2:]]):
     for attempt in 1 2; do
       wait_for_packages \
         || fail "$result" "This server is still updating itself."
-      # A stop must not break a package install in the middle, so it waits for the end.
+      # A stop must not break a package install in the middle, so it waits for the end. After a
+      # power loss in the middle, apt refuses all work until dpkg finishes what it started.
       if (
         trap '' HUP INT TERM
-        APT_CONFIG="$root_work/apt.conf" DEBIAN_FRONTEND=noninteractive "$python" -c '
+        export APT_CONFIG="$root_work/apt.conf" DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+        "$python" -c '
 import subprocess, sys
 sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
-' "$PACKAGES_SECONDS" "$@"
+' "$PACKAGES_SECONDS" sh -c 'dpkg --force-confold --configure -a || true; exec "$@"' sh "$@"
       ); then break; fi
       echo "$what failed on try $attempt."
     done
@@ -545,9 +549,10 @@ sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
 
   # A Ticket with a repository needs git. The home's account and its service's PATH decide,
   # not root's. A git that is there but does not run counts as missing.
+  service_path=$(as_home systemctl --user show --property=Environment --value "$HOME_SERVICE" \
+    | tr ' ' '\n' | sed -n 's/^PATH=//p')
+  service_path=${service_path:-/usr/local/bin:/usr/bin:/bin}
   git_runs() {
-    service_path=$(as_home systemctl --user show --property=Environment --value "$HOME_SERVICE" \
-      | tr ' ' '\n' | sed -n 's/^PATH=//p')
     as_home env PATH="$service_path" git --version >/dev/null 2>&1
   }
   if ! git_runs; then
@@ -556,7 +561,10 @@ sys.exit(subprocess.call(sys.argv[2:], timeout=int(sys.argv[1])))
     # "|| exit" keeps this shell as the parent, so that the time limit never kills apt itself.
     install_packages git-not-installed "The install of git" \
       sh -c 'apt-get update --quiet; apt-get install --yes --quiet --reinstall git || exit 1'
-    git_runs || fail git-not-installed "The packages of this server did not give a git that runs."
+    if ! git_runs; then
+      broken_git=$(as_home env PATH="$service_path" sh -c 'command -v git' || true)
+      fail git-not-installed "The packages of this server did not give a git that runs.${broken_git:+ The git in $broken_git does not run.}"
+    fi
   fi
 
   report step tailscale
