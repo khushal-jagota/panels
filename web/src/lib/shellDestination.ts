@@ -23,6 +23,8 @@ export function parseShellDestination(incoming: string): ShellDestination {
   if (!segments.length) return { name: "review", params: {}, key: "review", hash: "#/review" };
   if (name === "chief" || name === "day" && segments.length === 1) return redirect({ kind: "chief" });
   if (name === "board") return redirect({ kind: "none" });
+  // The Mac app opens these after "Should agents work on this Mac too?". "Build the Panels setup" adds the pages.
+  if (name === "setup") return redirect({ kind: "none" });
   if (name === "ticket" && segments[1]) {
     let id = segments[1];
     try { id = decodeURIComponent(id); } catch {}
