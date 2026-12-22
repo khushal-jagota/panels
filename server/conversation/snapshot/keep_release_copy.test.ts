@@ -7,7 +7,8 @@ import { runtime_of_command } from '../../executor/machine/runtime/keep_previous
 import { first_machine_arguments } from '../../installation/machine.ts';
 import { LINUX_EXECUTOR_ENTRYPOINT } from '../../environments/linux_executor/configuration.ts';
 import { linux_executor_path } from '../../environments/linux_executor/logic/paths.ts';
-import { backend_executable_path } from './environment.ts';
+import { backend_executable_path, executable_override } from './environment.ts';
+import { claude_manifest } from '../../drivers/claude/manifest.ts';
 import { keep_release_agents } from './keep_release_copy.ts';
 import { RecordingBackendProbeEnvironment } from './recording_environment.ts';
 
@@ -84,7 +85,16 @@ function machine() {
 const version = (path: string | null) =>
   spawnSync(path!, ['--version'], { encoding: 'utf8' }).stdout.trim();
 
-test('the agent of a release stays in use after a release without agents, also when files are copied', async () => {
+test('an update to a release without agents keeps the agent in use, or stops, and leaves the copy of the person', async () => {
+  // The release that is replaced: of a joined machine, and of the machine of a home.
+  const target = { root: '/home/me/panels', revision: 'a'.repeat(40) };
+  expect(runtime_of_command(first_machine_arguments(target as never, {} as never).slice(4))).toBe(
+    '/home/me/panels/machine/runtime',
+  );
+  expect(runtime_of_command(['/bin/node', `/r/old/${LINUX_EXECUTOR_ENTRYPOINT}`, 'executor'])).toBe(
+    '/r/old',
+  );
+
   for (const links of [true, false]) {
     const { modules, put, home, root, keep, before, after, copies } = machine();
     disk.links = links;
@@ -107,9 +117,9 @@ test('the agent of a release stays in use after a release without agents, also w
     fs.rmSync(modules, { recursive: true });
     expect(version(after())).toBe('codex-cli 1.2.3');
   }
-});
 
-test('the copy of the person stays as it is, and a link that leads nowhere is named', async () => {
+  // The copy of the person stays as it is, and a link that leads nowhere is named.
+  disk.links = true;
   const own = machine();
   own.put(join(own.home, '.local/bin/codex'), '#!/bin/sh\necho codex-cli 9.0.0\n', 0o755);
   await own.keep();
@@ -125,9 +135,8 @@ test('the copy of the person stays as it is, and a link that leads nowhere is na
   expect(warned.mock.calls.flat().join()).toContain(link);
   expect(fs.readlinkSync(link)).toBe('/nonexistent/codex');
   expect(version(broken.after())).toBe('codex-cli 1.2.3');
-});
 
-test('an agent that cannot be kept stops the update, unless it did not start before either', async () => {
+  // An agent that cannot be kept stops the update, unless it did not start before either.
   const full = machine();
   Object.assign(disk, { links: false, free: 1024 });
   await expect(full.keep()).rejects.toThrow('The disk of this machine is full.');
@@ -142,18 +151,25 @@ test('an agent that cannot be kept stops the update, unless it did not start bef
 
   const dead = machine();
   dead.put(join(dead.modules, '@openai/codex-here/program'), 'exit 1');
-  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  warned.mockClear();
   await dead.keep();
   expect(warned.mock.calls.flat().join()).toContain('does not start, so it is not kept');
   expect(dead.copies()).toEqual([]);
-});
 
-test('the release that an update replaces is found for a joined machine and for the machine of a home', () => {
-  const home = { root: '/home/me/panels', revision: 'a'.repeat(40) };
-  expect(runtime_of_command(first_machine_arguments(home as never, {} as never).slice(4))).toBe(
-    '/home/me/panels/machine/runtime',
-  );
-  expect(runtime_of_command(['/bin/node', `/r/old/${LINUX_EXECUTOR_ENTRYPOINT}`, 'executor'])).toBe(
-    '/r/old',
-  );
-});
+  // A setting that names the program of a release, or a file that is gone, counts as no setting.
+  // The lookup then finds the kept copy. Another path to that program is the person's choice.
+  const { home: app, put } = machine();
+  const suffix = 'agent_backends/node_modules/@anthropic-ai/claude-code/bin/claude.exe';
+  put(join(app, suffix), '');
+  fs.mkdirSync(join(app, 'link'));
+  const override = (path: string) =>
+    executable_override(
+      claude_manifest.executable,
+      { PLAN_APP_ROOT: app, PLAN_CLAUDE_EXECUTABLE: path },
+      (value) => value,
+    );
+  expect(override(`${app}/${suffix}`)).toBeUndefined();
+  expect(override(`${app}/link/../${suffix}`)).toBe(`${app}/link/../${suffix}`);
+  fs.rmSync(join(app, suffix));
+  expect(override(`${app}/link/../${suffix}`)).toBeUndefined();
+}, 30_000);
