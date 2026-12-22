@@ -83,7 +83,7 @@ import SwiftUI
     var counts: ViewCounts?
     /// Workers running now, from the navigation stream's global counts. Nil unless the stream
     /// is following changes: a count saved with the checkpoint is not shown as current.
-    var runningWorkerCount: Int? { connection == "Following changes" ? counts?.runningConversations : nil }
+    var runningWorkerCount: Int? { followsChanges ? counts?.runningConversations : nil }
     /// The last admitted view; screens read window paging facts from it.
     private(set) var view: ViewSnapshot?
     func executorHealth(_ machineId: String?) -> ExecutorHealth? {
@@ -94,7 +94,7 @@ import SwiftUI
     var updateFailure: ServerReadFailure? { updateResource.failure }
     var updateConnected: Bool {
         // Update status is unversioned. A blocked phone uses that answer while the socket is closed.
-        updateFailure == nil && (connection == "Following changes" ||
+        updateFailure == nil && (followsChanges ||
             (homeCompatibility.requiresUpdate && updateStatus != nil))
     }
     var errors: [String: ServerReadFailure] = [:]
@@ -103,14 +103,21 @@ import SwiftUI
             updateResource.failure?.isServerUnreachable == true || reviewQueueResource.failure?.isServerUnreachable == true
     }
     var isLoading = false
-    /// The view stream's health: "Following changes" once the current stream delivered
-    /// its snapshot, "Reconnecting" after a failure until the next snapshot.
-    var connection = "Connecting" {
+    /// Whether the navigation view is current. This is the view's own mark: the connection can be
+    /// good while the view still waits for its snapshot (`serverConnection.state`).
+    enum ViewState: Equatable {
+        case opening
+        /// The current stream delivered its snapshot.
+        case current
+        /// The stream failed, until the next snapshot.
+        case reopening
+    }
+    private(set) var viewState = ViewState.opening {
         didSet { serverConnection.liveUpdates(arriving: followsChanges) }
     }
     /// Live updates arrive now. Without them a failed read waits for the connection and
     /// offers no Try again of its own.
-    var followsChanges: Bool { connection == "Following changes" }
+    var followsChanges: Bool { viewState == .current }
     /// Counts connection sessions after the first: each return to the foreground and each
     /// recovery from a dropped connection. Screens read their detail again at each, so a
     /// read that failed offline is retried, and never on an unrelated change.
@@ -158,6 +165,10 @@ import SwiftUI
         self.liveTransport = liveTransport
         self.live = LiveSocket(api: APIClient(baseURL: baseURL, session: session, serverConnection: connection, homeCompatibility: homeCompatibility), transport: liveTransport)
         self.baseURL = baseURL
+        connection.replaceSocket = { [weak self] in
+            guard let live = self?.live else { return }
+            Task { await live.replace() }
+        }
         restore()
     }
 
@@ -342,7 +353,7 @@ import SwiftUI
     func setNavigationDemand(_ name: String, selected owner: ViewOwner, windows: [ViewWindowRequest] = []) {
         let unchanged = demands[name] == windows && selections.last.map { $0.name == name && $0.owner == owner } == true
         guard !unchanged else { return }
-        let covered = connection == "Following changes" && recordStamps[RecordKey(kind: owner.kind, id: owner.id)] != nil
+        let covered = followsChanges && recordStamps[RecordKey(kind: owner.kind, id: owner.id)] != nil
             && windows.allSatisfy { streamRequest?.windows.contains($0) == true }
         demands[name] = windows
         selections.removeAll { $0.name == name }
@@ -372,7 +383,7 @@ import SwiftUI
     private func replaceStream(fresh: Bool = false) {
         guard running else { return }
         if fresh { freshStreamRequested = true }
-        guard activeStream != nil, connection == "Following changes" else {
+        guard activeStream != nil, followsChanges else {
             pendingStream?.task.cancel(); pendingStream = nil
             if let activeStream { activeStream.task.cancel() } else { reconnectRequested = true }
             return
@@ -537,7 +548,7 @@ import SwiftUI
         resources.start()
         // An earlier run's streams close now, so a new run never follows beside them.
         closeStreams()
-        connection = "Connecting"
+        viewState = .opening
         let updateReads = Task {
             await UpdateStatusRefresh.follow(current: { updates.value }, refresh: { await updates.refresh() })
         }
@@ -549,10 +560,12 @@ import SwiftUI
             if runGeneration == generation {
                 Task { await saveNavigationDisplay() }
                 serverConnection.pause()
-                resources.stop(); running = false; closeStreams(); connection = "Connecting"
+                resources.stop(); running = false; closeStreams(); viewState = .opening
             }
         }
-        await followView()
+        // A socket from before the app left the screen can be dead and still look open.
+        await live.replace()
+        await followView(generation)
     }
 
     fileprivate enum ViewStreamEnd { case cancelled, ended(admitted: Bool), refused(admitted: Bool), failed }
@@ -560,8 +573,7 @@ import SwiftUI
     /// Mirrors web/src/lib/navigation/views/owner.ts: one stream per scope generation.
     /// A gap, an obsolete frame, a reset or a closed stream needs a fresh snapshot, which
     /// a new stream sends first. Failures retry with backoff and show Reconnecting.
-    private func followView() async {
-        let generation = runGeneration
+    private func followView(_ generation: Int) async {
         var failures = 0
         while !Task.isCancelled, generation == runGeneration {
             reconnectRequested = false
@@ -588,7 +600,7 @@ import SwiftUI
             case .failed: failures += 1
             }
             // The stream that delivered changes is gone: the view is not following until the next snapshot.
-            if failures > 0 { connection = "Reconnecting" } else if connection == "Following changes" { connection = "Connecting" }
+            if failures > 0 { viewState = .reopening } else if followsChanges { viewState = .opening }
             if case .cancelled = end { continue }
             if activeStream != nil { continue }
             // 1, 2, 4, then 8 s: a phone in the foreground wants to be current again soon.
@@ -602,7 +614,6 @@ import SwiftUI
 
     private func consume(_ request: ViewRequest, api: APIClient, stream: Int) async -> ViewStreamEnd {
         let generation = runGeneration
-        let connectionAttempt = serverConnection.attempt(server: api.baseURL)
         defer {
             if pendingStream?.id == stream { pendingStream = nil }
             lastEndedStream = max(lastEndedStream, stream)
@@ -633,8 +644,8 @@ import SwiftUI
                     admit(next, request: request)
                     admitted = true
                     lastSnapshotStream = max(lastSnapshotStream, stream)
-                    if connection == "Reconnecting" { connectionSession += 1 }
-                    connection = "Following changes"
+                    if viewState == .reopening { connectionSession += 1 }
+                    viewState = .current
                     errors["Navigation"] = nil
                     // A stream that opened just after a drop can find the old signal not yet ended.
                     resources.followChanges()
@@ -649,10 +660,7 @@ import SwiftUI
         } catch {
             if Task.isCancelled || generation != runGeneration || api.baseURL != baseURL { return .cancelled }
             // A replacement that fails leaves the followed stream as it was.
-            if activeStream?.id == stream {
-                errors["Navigation"] = ServerReadFailure(error)
-                serverConnection.failed(error, attempt: connectionAttempt)
-            }
+            if activeStream?.id == stream { errors["Navigation"] = ServerReadFailure(error) }
             return .failed
         }
     }
@@ -703,7 +711,7 @@ import SwiftUI
         if afterWrite { resources.invalidate([chiefResource.key, reviewQueueResource.key]) }
         isLoading = view == nil && chief == nil
         defer { isLoading = false }
-        if connection != "Following changes" { reconnectRequested = true }
+        if !followsChanges { reconnectRequested = true }
         let api = client
         async let settingsRead: () = readSettings(probing: false)
         if !running { await readView(from: api) }
