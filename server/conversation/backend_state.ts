@@ -457,7 +457,15 @@ export function models_of_account(
   snapshot: BackendSnapshot,
 ): readonly BackendModel[] {
   const account = signed_in_account(snapshot);
-  if (account === null || !snapshot.available_models.length) return snapshot.available_models;
+  // Another machine's list must not bring back a choice that this machine's agent called invalid. A
+  // pending card can lack such a choice too, and it does not say so.
+  if (
+    account === null ||
+    !snapshot.available_models.length ||
+    snapshot.model_read === 'pending' ||
+    snapshot.model_read === 'model_refused'
+  )
+    return snapshot.available_models;
   const models = [...snapshot.available_models];
   const listed = new Set(models.flatMap(model_ids));
   for (const row of sql.all<{ snapshot_json: string }>(

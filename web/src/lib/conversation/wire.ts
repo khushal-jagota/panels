@@ -483,6 +483,9 @@ export type BackendSnapshot = {
   default_reasoning_effort?: string | null;
   cached_usage: BackendCachedUsage | null;
   update_advisory: BackendUpdateAdvisory | null;
+  /** What the last model read lacks. Absent: nothing, or the machine does not say. `pending`: the
+   *  names are here and their reasoning levels follow. Only the other two are a finished read. */
+  model_read?: "pending" | "levels_missing" | "model_refused";
   diagnoses: string[];
   /** When the machine last answered for this card. Null: not since Panels kept the time. */
   read_at?: string | null;

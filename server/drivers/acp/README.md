@@ -30,6 +30,12 @@ What every child of this base does, whatever its flavor:
 - `usage_update.used` is the context size; the prompt reply's usage is the turn's tokens.
 - Automatic compaction is sent as the agent's own `/compact` and is never confirmed. agy 1.5.10 reports a finished `/compact` only by that prompt's `end_turn`. It sends no text and no session info, and `used` does not drop (real probe, Antigravity driver Ticket research). An `end_turn` alone does not prove a compaction happened.
 
+## The model list
+
+`model_list.ts` reads the models that an agent gives as session options. It keeps the names from the first reply. An agent that reports the levels of the selected model only sets `check_models`, which asks for each other model for at most 2 seconds. Other agents get no extra request, and the current model takes its levels from the first reply. Only the codes -32602 and -32002 hide a model, because other codes do not say that the choice is invalid. A reply that names another model is ignored. Hermes Agent and the installed agent have their own readers.
+
+`sign_in_error.ts` holds the shared check for -32000. It leaves out an error that says that a session is gone. A driver adds its own cases to that check, or its exact text.
+
 ## Flavor hooks
 
 `flavor.ts` holds the contract. `launch(start)` may be asynchronous, so a flavor can check its agent first: Antigravity checks the agy CLI floor there, from the kept verdict, as Codex and Claude do before each launch. Anything it throws fails the start as `BackendSpawnFailed`. OpenCode maps ACP authentication failures to a terminal login instruction. Antigravity also uses these hooks:

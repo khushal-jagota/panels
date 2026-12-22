@@ -119,6 +119,7 @@ export type BackendSnapshot = {
   executable_path: string | null;
   identity: BackendIdentity | null;
   installed: boolean;
+  model_read?: 'pending' | 'levels_missing' | 'model_refused';
   models_complete?: boolean;
   reasoning_effort_options: string[];
   update_advisory: BackendUpdateAdvisory | null;
