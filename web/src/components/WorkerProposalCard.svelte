@@ -87,7 +87,8 @@
         revisionImages = restoredImages.images;
         revisionFiles = restoredPendingFiles(pieces, restoredImages.nextId).files;
         revisionUploads = openAttachmentDraft(`proposal:${ticketId}:${proposal.proposal_id}`, restoredPendingUploads(pieces, { kind: "ticket", id: ticketId, expected_conversation_id: conversationId }));
-      });
+        // Files that could not be read stay saved. A press of the decision says what is wrong.
+      }, () => undefined);
     });
   });
   let decisionRow = $state<HTMLElement | null>(null);

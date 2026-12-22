@@ -148,6 +148,17 @@ it("keeps the progress-upload transport behind the same admission and explicit-r
   observeUpdateAdmission(status(), false);
   await expect(pending).resolves.toMatchObject({ upload_id: "upload" });
   expect(sent).toEqual([file, file]);
+  // A refusal says the server's own words, in each shape that the server answers with.
+  for (const [body, words] of [
+    ['{"detail":"The disk is full."}', "The disk is full."],
+    ['{"error":{"code":"not_found","message":"No such Ticket."}}', "No such Ticket."],
+    ["Internal Server Error", "Internal Server Error"],
+    ["<html>Bad gateway</html>", "File upload failed."],
+    ['{"detail":[{"msg":"Input should be a valid dictionary"}]}', "File upload failed."]
+  ]) {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 500 })));
+    await expect(attachmentUploadAdapter.status("upload")).rejects.toThrow(words);
+  }
 });
 
 it("keeps a refused action in the handoff when renderer replacement aborts its caller", async () => {

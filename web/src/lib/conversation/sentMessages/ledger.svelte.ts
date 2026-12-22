@@ -45,7 +45,11 @@ export const NOT_SAVED_NOTE = "The file could not be saved in this browser. It w
 /** How long the ledger waits before each new try of a dropped upload. Once these are used up,
  *  the message steps out of the line. */
 export const UPLOAD_RETRY_WAITS_MILLISECONDS = [2_000, 5_000, 10_000, 20_000] as const;
-const ASK_AFTER_NO_ANSWER_MILLISECONDS = 5_000;
+export const NOT_READ_NOTE = "The messages saved in this browser could not be read. Your draft is still here. Try again.";
+/** The first wait before home is asked about a message without an answer. Each later wait
+ *  doubles, up to the longest. */
+export const ASK_FIRST_WAIT_MILLISECONDS = 5_000;
+export const ASK_LONGEST_WAIT_MILLISECONDS = 60_000;
 /** Try Again on a message whose file is gone: only Edit can bring the file back. */
 export const SELECT_THE_FILE_AGAIN_NOTE = "The file has to be selected again. Press Edit, attach the file, then send.";
 export const FILE_GONE_NOTE = "The file was not kept after the page closed. Edit the message to attach it again.";
@@ -57,7 +61,7 @@ export class SentMessageLedger {
   /** Whether what this tab saved before has been read back. */
   ready = $state(false);
   #state: SentMessageState = { messages: [], settledIds: [] };
-  #loading: Promise<void> | null = null;
+  #loading: Promise<boolean> | null = null;
   #transports: SentMessageTransport[] = [];
   #answered = new Set<Answered>();
   #fateMoved = new Set<FateMoved>();
@@ -65,6 +69,9 @@ export class SentMessageLedger {
   #posting = new Set<string>();
   #pumping = false;
   #deadline: ReturnType<typeof setTimeout> | undefined;
+  #nextAsk: ReturnType<typeof setTimeout> | undefined;
+  /** How often home was asked by the timer since every message had its answer. */
+  #asks = 0;
   /** Messages being added whose saved copy is not confirmed yet. Nothing sends them. */
   #saving = 0;
   #uploadAdapter: AttachmentUploadAdapter;
@@ -85,20 +92,27 @@ export class SentMessageLedger {
     return this.#transfers;
   }
 
-  /** Read back what this tab saved, once. Later callers wait for the same read. */
-  load(): Promise<void> {
+  /** Read back what this tab saved, once. Later callers wait for the same read. False says the
+   *  read failed: the next caller reads again, and until then nothing replaces the saved copy. */
+  load(): Promise<boolean> {
     this.#loading ??= (async () => {
-      const saved = await recallSentMessages(this.key);
+      let saved: SentMessage[];
+      try { saved = await recallSentMessages(this.key); }
+      catch { this.#loading = null; return false; }
       this.apply({ kind: "recalled", messages: saved }, false);
       this.ready = true;
+      return true;
     })();
     return this.#loading;
   }
 
   /** Bring in what the build before the ledger saved under its old keys. */
   async importLegacy(sources: Parameters<typeof importLegacySentMessages>[0]): Promise<void> {
-    await this.load();
-    const { messages, forget } = await importLegacySentMessages(sources);
+    if (!await this.load()) return;
+    let old: Awaited<ReturnType<typeof importLegacySentMessages>>;
+    // The old keys stay when they could not be read, and the next import reads them again.
+    try { old = await importLegacySentMessages(sources); } catch { return; }
+    const { messages, forget } = old;
     if (messages.length === 0) { forget(); return; }
     if (await this.apply({ kind: "recalled", messages })) forget();
   }
@@ -128,6 +142,7 @@ export class SentMessageLedger {
       if (was !== undefined && was !== message.fate.kind) for (const listener of this.#fateMoved) listener(message, was);
     }
     this.#scheduleDeadline();
+    this.#scheduleAsk();
     const saved = save ? this.save() : Promise.resolve(true);
     if (pump) void saved.then(() => this.pump());
     return saved;
@@ -140,7 +155,7 @@ export class SentMessageLedger {
   /** Save what the ledger holds. The saved copy is read first: a list that has not read it
    *  would replace it and lose the messages in it. */
   async save(): Promise<boolean> {
-    await this.load();
+    if (!await this.load()) return false;
     return saveSentMessages(this.key, () => this.#localMessages());
   }
 
@@ -153,7 +168,7 @@ export class SentMessageLedger {
     // Reserve a place before the first await. A second screen cannot overtake the file save.
     this.#saving++;
     try {
-      if (!this.ready) await this.load();
+      if (!this.ready && !await this.load()) return NOT_READ_NOTE;
       const pendingFiles = messageUploads(message).filter(file => file.file);
       if (pendingFiles.length) {
         try { await saveAttachmentFiles(pendingFiles); }
@@ -227,9 +242,8 @@ export class SentMessageLedger {
           ...(offline ? { detail: offline.detail, machineOffline: true } : {}) });
       } else {
         // No answer came back, so the message may or may not be there. Home is asked, after a
-        // moment, so a request the server is still taking is not counted as lost.
+        // moment (#scheduleAsk), so a request the server is still taking is not counted as lost.
         await this.apply({ kind: "no_answer", messageId });
-        setTimeout(() => void this.check([messageId]), ASK_AFTER_NO_ANSWER_MILLISECONDS);
       }
     }
     return this.find(messageId)?.fate ?? null;
@@ -358,7 +372,7 @@ export class SentMessageLedger {
         await this.apply({ kind: "owner_send", messageId: message.messageId, outcome });
         return true;
       } catch {
-        // Unreachable: the next connection or a retry asks again.
+        // Unreachable: the next wait, connection or retry asks again.
         return false;
       } finally {
         this.#checking.delete(message.messageId);
@@ -380,6 +394,26 @@ export class SentMessageLedger {
     // A send that ran out of time is asked about, so the line knows whether it arrived.
     this.#deadline = setTimeout(() => void this.apply({ kind: "deadline", now: Math.max(Date.now(), at) }).then(() => this.check()),
       Math.max(0, at - Date.now()));
+  }
+
+  /** Ask home again, after a wait, about messages whose arrival is unknown, until it answers.
+   *  This only asks. It never sends the message again. */
+  #scheduleAsk(): void {
+    const unknown = () => this.#state.messages.filter(message => !message.fromServer && message.request
+      && (message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)))
+      .map(message => message.messageId);
+    if (!this.owner || unknown().length === 0) {
+      clearTimeout(this.#nextAsk);
+      this.#nextAsk = undefined;
+      this.#asks = 0;
+      return;
+    }
+    if (this.#nextAsk !== undefined) return;
+    const wait = Math.min(ASK_FIRST_WAIT_MILLISECONDS * 2 ** this.#asks, ASK_LONGEST_WAIT_MILLISECONDS);
+    this.#nextAsk = setTimeout(() => {
+      this.#asks++;
+      void this.check(unknown()).finally(() => { this.#nextAsk = undefined; this.#scheduleAsk(); });
+    }, wait);
   }
 
 }

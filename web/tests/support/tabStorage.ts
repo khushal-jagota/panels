@@ -11,10 +11,16 @@ export function tabStorage(): Map<string, string> {
     const request: any = {};
     queueMicrotask(() => {
       request.result = {close() {}, transaction() {
+        const answered = (result: unknown) => {
+          const answer: any = {result};
+          queueMicrotask(() => answer.onsuccess?.());
+          return answer;
+        };
         const transaction: any = {objectStore: () => ({
-          put(value: any) {rows.set(value.key, structuredClone(value)); return {result: value.key};},
-          getAll() {return {result: [...rows.values()]};},
-          delete(key: string) {rows.delete(key); return {result: undefined};}
+          put(value: any, key = value.key) {rows.set(key, structuredClone(value)); return answered(key);},
+          get(key: string) {return answered(rows.get(key));},
+          getAll() {return answered([...rows.values()]);},
+          delete(key: string) {rows.delete(key); return answered(undefined);}
         })};
         queueMicrotask(() => transaction.oncomplete());
         return transaction;
@@ -24,4 +30,14 @@ export function tabStorage(): Map<string, string> {
     return request;
   }});
   return store;
+}
+
+/** The browser refuses to open a database until the returned function is called. */
+export function refuseDatabase(): () => void {
+  const open = vi.spyOn(indexedDB, "open").mockImplementation(() => {
+    const request: any = {error: new Error("refused")};
+    queueMicrotask(() => request.onerror());
+    return request;
+  });
+  return () => open.mockRestore();
 }

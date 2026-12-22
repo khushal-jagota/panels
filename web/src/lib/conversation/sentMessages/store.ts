@@ -28,7 +28,8 @@ export type DurableStore = {
 
 let database: Promise<IDBDatabase> | null = null;
 function openDatabase(): Promise<IDBDatabase> {
-  database ??= new Promise((resolve, reject) => {
+  if (database) return database;
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
@@ -36,7 +37,10 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("IndexedDB open failed"));
   });
-  return database;
+  database = opening;
+  // A failed open is not kept, so the next use opens the database again.
+  opening.catch(() => { if (database === opening) database = null; });
+  return opening;
 }
 function done<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -144,18 +148,25 @@ export function saveSentMessages(key: string, messages: readonly SentMessage[] |
   return next.finally(() => { if (tails.get(key) === next) tails.delete(key); });
 }
 
+/** What is saved under a key. It throws when the saved file could not be read: that is not an
+ *  empty list, and a save made from an empty list would delete the file. */
 async function readStored(sessionKey: string): Promise<unknown[]> {
   const stored = readSession(sessionKey);
   const pointer = pointerFrom(stored);
-  try {
-    const value = pointer ? await fileStore.read(pointer.store_key) : stored === null ? [] : JSON.parse(stored);
-    return Array.isArray(value) ? value : [];
-  } catch { return []; }
+  let value: unknown = [];
+  if (pointer) {
+    try { value = await fileStore.read(pointer.store_key); }
+    catch { throw new Error("The files saved in this browser could not be read. Try again."); }
+  } else if (stored !== null) {
+    try { value = JSON.parse(stored); } catch { /* Words nobody can make sense of. */ }
+  }
+  return Array.isArray(value) ? value : [];
 }
 
 /** What this tab saved under a ledger key. A request in flight when the page went away comes
  *  back as `checking`: home is asked what became of it. A send that never went takes its place
- *  in the line again, and its files start again from the bytes this tab kept. */
+ *  in the line again, and its files start again from the bytes this tab kept. Throws when the
+ *  saved list could not be read. */
 export async function recallSentMessages(key: string): Promise<SentMessage[]> {
   await tails.get(key);
   return (await readStored(LEDGER_PREFIX + key)).flatMap(entry => {
@@ -309,6 +320,7 @@ export function saveDraftPieces(key: string, pieces: readonly SentMessagePiece[]
   return next.finally(() => { if (tails.get(sessionKey) === next) tails.delete(sessionKey); });
 }
 
+/** Throws when the saved draft could not be read. */
 export async function readDraftPieces(key: string): Promise<SentMessagePiece[]> {
   await tails.get(DRAFT_PREFIX + key);
   const [first] = await readStored(DRAFT_PREFIX + key);

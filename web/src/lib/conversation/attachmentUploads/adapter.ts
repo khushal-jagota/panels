@@ -1,12 +1,18 @@
 import { clientFetch, withUpdateWritePause } from "../../clientIdentity";
 import { mutationHeaders } from "../../releaseMonitor";
 import { ATTACHMENT_COPY_LIMIT_MS } from "../../requestLimit/config";
+import { refusalSentence } from "../wire";
 import type { AttachmentUploadAdapter, AttachmentUploadStatus } from "./contracts";
 const ROOT = "/api/conversation/attachment-uploads";
 async function responseBody(response: Response): Promise<AttachmentUploadStatus> {
-  const body = await response.json();
-  if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "File upload failed.");
-  return body as AttachmentUploadStatus;
+  const raw = await response.text();
+  if (response.ok) return JSON.parse(raw) as AttachmentUploadStatus;
+  throw new Error(refusalSentence(raw) ?? plainWords(raw) ?? "File upload failed.");
+}
+/** An answer in plain text. A web page is from a proxy, and unread JSON is not a sentence. */
+function plainWords(raw: string): string | null {
+  const words = raw.trim();
+  return words === "" || /^[<{["]/.test(words) ? null : words;
 }
 export const attachmentUploadAdapter: AttachmentUploadAdapter = {
   reserve: async (destination, file, signal) => clientFetch(ROOT, {

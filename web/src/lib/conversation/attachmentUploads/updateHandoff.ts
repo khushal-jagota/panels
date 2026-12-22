@@ -10,7 +10,6 @@ const known = new Map<string, PendingAttachment>();
 const safe = new Map<string, string | true>();
 const owners = new Set<() => void>();
 let pending = Promise.resolve();
-let failure: unknown;
 let loaded = false;
 function identity(value: PendingAttachment): string {
   return value.fileKey ?? JSON.stringify([value.destination.kind, value.destination.id, value.destination.expected_conversation_id, value.id, value.fileName]);
@@ -55,14 +54,15 @@ export function forgetAttachmentFile(value: PendingAttachment): void {
   known.delete(id); restored.delete(id); safe.delete(id);
   if (typeof indexedDB !== 'undefined' && typeof sessionStorage !== 'undefined') {
     const key = session() + ':' + id;
-    pending = pending.then(async () => { await storage('readwrite', store => store.delete(key)); }).catch(error => { failure = error; });
+    pending = pending.then(async () => { await storage('readwrite', store => store.delete(key)); }).catch(() => undefined);
   }
 }
-/** Write at attachment intake and before replacement. Progress never recopies a large Blob. */
+/** Write at attachment intake and when a transfer ends. Progress never recopies a large Blob.
+ *  A failed write is tried again before a send and before an update. */
 export function checkpointAttachmentFiles(): void {
   if (typeof indexedDB === 'undefined' || typeof sessionStorage === 'undefined') return;
   try { void saveAttachmentFiles([...known.values()]); }
-  catch (error) { failure = error; }
+  catch { /* The next save tries again. */ }
 }
 
 /** A send waits for its own file writes. An earlier failure on an unrelated draft
@@ -77,13 +77,17 @@ export function saveAttachmentFiles(files: readonly PendingAttachment[]): Promis
   const result = pending.then(async () => {
     for (const value of values) await storage('readwrite', store => store.put(value));
   });
-  pending = result.catch(error => { failure = error; });
+  pending = result.catch(() => undefined);
   return result;
 }
+/** Save every known file before the screens are replaced. It fails only when a file whose bytes
+ *  are still only in this browser cannot be saved now. The server already has the others. */
 export async function prepareAttachmentUpdateHandoff(): Promise<void> {
-  checkpointAttachmentFiles();
+  if (typeof indexedDB === 'undefined' || typeof sessionStorage === 'undefined') return;
+  const files = [...known.values()];
+  await saveAttachmentFiles(files.filter(value => value.file));
+  await saveAttachmentFiles(files.filter(value => !value.file)).catch(() => undefined);
   await pending;
-  if (failure) throw failure;
 }
 export function hydrateAttachmentFile(value: PendingAttachment): PendingAttachment {
   return restored.get(identity(value)) ?? value;

@@ -70,6 +70,8 @@ export class ReviewReplyComposer {
   uploadDestination: UploadDestination = $state({ kind: 'chief', id: 'chief', expected_conversation_id: null });
   attachmentReady = $state(false);
   #attachmentWrite = Promise.resolve(true);
+  /** The saved draft could not be read yet, so nothing may replace it. */
+  #savedDraftUnread = false;
   #nextAttachmentId = 0;
   ready = $state(false);
   intakeBusy = $state(false);
@@ -296,8 +298,14 @@ export class ReviewReplyComposer {
   }
 
   #saveAttachments(): Promise<boolean> {
-    const content = this.#attachments();
+    let content = this.#attachments();
     this.#attachmentWrite = this.#attachmentWrite.then(async () => {
+      if (this.#savedDraftUnread) {
+        const kept = await readReviewDraft(this.#options.attachmentDraftId);
+        this.#savedDraftUnread = false;
+        this.#restoreAttachments([...kept, ...this.#attachments()]);
+        content = this.#attachments();
+      }
       const saved = await saveReviewDraft(this.#options.attachmentDraftId, content);
       if (!saved) this.error = new Error('The attachments could not be saved in this browser.');
       return saved;
@@ -329,7 +337,12 @@ export class ReviewReplyComposer {
         this.#restoreAttachments(attachments.value);
         this.#setUploads(restoredPendingUploads(attachments.value, this.uploadDestination, openAttachmentDraft(this.draftKey)));
       }
-      else this.error = attachments.reason;
+      else {
+        this.#savedDraftUnread = true;
+        // The uploads keep their own saved copy, so they still come back.
+        this.#setUploads(openAttachmentDraft(this.draftKey));
+        this.error = attachments.reason;
+      }
       await this.#ledger.importLegacy({ review: { payloadKey: this.#options.attemptKey, metadataKey: this.#options.attemptMetadataKey,
         legacyConversationId: this.#options.legacyConversationId, sentFrom: this.#key } });
       if (signal.aborted) return;

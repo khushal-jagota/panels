@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { attachmentByteLabel, attachmentKindLabel, attachmentDisplayName, type ComposerAttachment } from "./attachments";
+  import { attachmentKindLabel, attachmentDisplayName, type ComposerAttachment } from "./attachments";
+  import { byteSizeText } from "../../../lib/byteSize";
   import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
   let { attachments, inputDisabled, onChooseAgain, onRetry, onRemove, uploadProgress }: {
     attachments: readonly ComposerAttachment[];
@@ -32,7 +33,7 @@
         data-chat-image-name={attachment.kind === "image" ? item.fileName : undefined}
         data-chat-file-preview={attachment.kind === "file" ? "" : undefined}
         data-chat-file-name={attachment.kind === "file" ? item.fileName : undefined}
-        title={`${item.fileName || "pasted image"} · ${attachmentKindLabel(item.fileName, item.mediaType)} · ${attachmentByteLabel(item.byteCount)}`}
+        title={`${item.fileName || "pasted image"} · ${attachmentKindLabel(item.fileName, item.mediaType)} · ${byteSizeText(item.byteCount)}`}
       >
         {#if attachment.kind === "image"}
           <img src={attachment.value.previewUrl} alt="" />
@@ -71,7 +72,7 @@
           </span>
           <span class="chat-att-words">
             <span class="chat-att-name">{attachmentDisplayName(item.fileName)}</span>
-            <span class="chat-att-meta"><span class="chat-att-type">{attachmentKindLabel(item.fileName, item.mediaType)}</span><span class="chat-att-size">&nbsp;· {attachmentByteLabel(item.byteCount)}</span></span>
+            <span class="chat-att-meta"><span class="chat-att-type">{attachmentKindLabel(item.fileName, item.mediaType)}</span><span class="chat-att-size">&nbsp;· {byteSizeText(item.byteCount)}</span></span>
           </span>
         {/if}
         <button

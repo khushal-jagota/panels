@@ -12,7 +12,7 @@ import {
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
-import { tabStorage } from "./support/tabStorage";
+import { refuseDatabase, tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveDraftPieces, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
@@ -287,17 +287,26 @@ describe('the ledger', () => {
     ]);
   });
 
-  // A chat can feed the list it moves to before that list has read its saved copy.
-  it('keeps a saved message and its file when a chat feeds the list before it is read', async () => {
-    const rows = new Map<string, unknown>();
-    setSentMessageFileStoreForTest({ read: async key => rows.get(key), write: async (key, value) => { rows.set(key, value); },
-      remove: async key => { rows.delete(key); } });
+  // A chat can feed the list it moves to before that list has read its saved copy. The browser
+  // can also refuse one read. This uses the browser's own store, which opens again after that.
+  it('keeps a saved message and its file when a chat feeds the list before it is read, or a read fails', async () => {
+    vi.resetModules();
+    const store = () => import('../src/lib/conversation/sentMessages/store');
     const file = { piece: 'file' as const, data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'notes.txt' };
-    await saveSentMessages('early', [message({ kind: 'waiting' }, { content: [file] })]);
+    expect(await (await store()).saveSentMessages('early', [message({ kind: 'waiting' }, { content: [file] })])).toBe(true);
+    vi.resetModules();
+    const { NOT_READ_NOTE, SentMessageLedger } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
+    const allow = refuseDatabase();
     const ledger = new SentMessageLedger('early', null);
-    await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['drawn']), transcript: true });
+    // Nothing replaces the saved copy, and no new message is taken over it.
+    expect(await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['drawn']), transcript: true })).toBe(false);
+    expect(ledger.messages).toEqual([]);
+    expect(await ledger.add(message({ kind: 'waiting' }, { messageId: 'new' }))).toBe(NOT_READ_NOTE);
+    allow();
+    // The next use opens the store again and reads it.
+    await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['another']), transcript: true });
     expect(ledger.messages.map(entry => entry.messageId)).toEqual(['m']);
-    expect((await recallSentMessages('early')).map(entry => entry.content)).toEqual([[file]]);
+    expect((await (await store()).recallSentMessages('early')).map(entry => entry.content)).toEqual([[file]]);
   });
 
   // A save asked for while a new message is being saved must not write the list from before it.
