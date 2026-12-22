@@ -71,7 +71,7 @@
 .sp-images figcaption { margin-top: 8px; color: var(--tone-secondary, var(--quiet)); font-size: 12.5px; line-height: 17px; }
 .sp-images[data-as="single"] .sp-picture { width: fit-content; max-width: 100%; }
 .sp-images[data-as="single"] img { width: auto; max-width: 100%; max-height: 420px; object-fit: contain; }
-:is(.sp-images, .sp-items)[data-as="strip"] .sp-track { overflow-x: auto; margin-right: calc(-1 * var(--card-bleed, 0px)); scroll-snap-type: x mandatory; scrollbar-width: none; }
+:is(.sp-images, .sp-items)[data-as="strip"] > .sp-track { overflow-x: auto; margin-right: calc(-1 * var(--card-bleed, 0px)); scroll-snap-type: x mandatory; scrollbar-width: none; }
 .sp-images[data-as="strip"] .sp-track { display: flex; gap: 14px; padding: 1px calc(var(--card-bleed, 0px) + 1px) 1px 1px; }
 .sp-images[data-as="strip"] figure { flex: none; width: min-content; scroll-snap-align: start; }
 .sp-images[data-as="strip"] img { width: auto; max-width: none; height: 380px; }
@@ -96,7 +96,7 @@
 .sp-facts .sp-label, .sp-item .sp-label { margin-bottom: 2px; color: var(--sp-quiet); font-size: 12.5px; font-weight: 450; line-height: 18px; }
 .sp-item .sp-part:is([data-kind="html"], [data-kind="table"]) > .sp-label { margin-bottom: 7px; }
 .sp-items[data-as="stack"] .sp-item + .sp-item { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--sp-line); }
-.sp-items[data-as="strip"] .sp-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(232px, 1fr); gap: 22px; padding-right: var(--card-bleed, 0px); }
+.sp-items[data-as="strip"] > .sp-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(232px, 1fr); gap: 22px; padding-right: var(--card-bleed, 0px); }
 .sp-items[data-as="strip"] .sp-item { scroll-snap-align: start; }
 
 .sp-fold summary { display: flex; align-items: center; gap: 6px; width: max-content; max-width: 100%; color: var(--sp-strong); font-size: 15px; font-weight: 600; line-height: 20px; cursor: pointer; list-style: none; }
@@ -125,7 +125,7 @@
 
 /* Two or three things stand beside each other on a wide card. */
 @container sp (min-width: 481px) {
-  .sp-items[data-as="strip"]:is([data-n="1"], [data-n="2"], [data-n="3"]) .sp-track { grid-auto-columns: minmax(0, 1fr); margin-right: 0; padding-right: 0; }
+  .sp-items[data-as="strip"]:is([data-n="1"], [data-n="2"], [data-n="3"]) > .sp-track { grid-auto-columns: minmax(0, 1fr); margin-right: 0; padding-right: 0; }
 }
 @container sp (max-width: 480px) {
   .sp-card { gap: 20px; }
@@ -134,6 +134,6 @@
   .sp-images[data-as="strip"] .sp-track { gap: 10px; }
   .sp-images[data-as="strip"] :is(figure, img) { width: 228px; }
   .sp-images[data-as="strip"] img { height: auto; max-height: 444px; object-fit: cover; object-position: top; }
-  .sp-items[data-as="strip"] .sp-track { grid-auto-columns: min(290px, 88%); gap: 14px; }
+  .sp-items[data-as="strip"] > .sp-track { grid-auto-columns: min(290px, 88%); gap: 14px; }
   .sp-dots { display: flex; }
 }
