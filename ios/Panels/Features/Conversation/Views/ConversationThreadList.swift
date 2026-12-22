@@ -76,8 +76,7 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     /// A change draws every row again.
     let drawing: AnyHashable
     @ViewBuilder let cell: (Entry) -> Cell
-    // What the rows use from the page. A hosted row gets the system's own values, such as the text
-    // size, from its cell. A copy of the page's whole environment hides from VoiceOver that a button is disabled.
+    // A copy of the page's whole environment hides from VoiceOver that a button in a hosted row is disabled.
     @Environment(AppStore.self) private var store: AppStore?
     @Environment(\.openURL) private var openURL
     @Environment(\.openRoute) private var openRoute
@@ -98,6 +97,8 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         view.contentInsetAdjustmentBehavior = .always
         view.accessibilityIdentifier = "conversation-thread"
         view.delegate = coordinator
+        // A selected row redraws under the tap, and VoiceOver calls it selected.
+        view.allowsSelection = false
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped))
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)

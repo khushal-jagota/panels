@@ -77,7 +77,9 @@ struct AttachmentPickers: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-        .photosPicker(isPresented: $picking.photos, selection: $pictures, maxSelectionCount: multiple ? nil : 1, selectionBehavior: multiple ? .ordered : .default, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+        // Only the picker with a single selection closes at the first tap.
+        .photosPicker(isPresented: multiple ? $picking.photos : .constant(false), selection: $pictures, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+        .photosPicker(isPresented: multiple ? .constant(false) : $picking.photos, selection: Binding(get: { nil }, set: { pictures = $0.map { [$0] } ?? [] }), matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: pictures) { _, items in
             guard !items.isEmpty, let model = picking.draft else { return }
             pictures = []

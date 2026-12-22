@@ -341,6 +341,7 @@ private struct ConversationSurface: View {
     }
     /// How far the thread is scrolled from its top, up to the fade's depth under a machine label.
     @State private var threadScrolledFromTop: CGFloat = 0
+    @State private var machineLinesHeight: CGFloat = 0
     /// A status that has not arrived after this wait is unknown, not still on its way.
     @State private var activityWaitEnded = false
     @Environment(\.screenTextEntry) private var textEntry
@@ -479,11 +480,13 @@ private struct ConversationSurface: View {
         }
     }
 
+    private var showsMachineLines: Bool { isPage && TicketMachine.isExternal(model.machineLocale) }
+
     private func conversation(height: CGFloat) -> some View {
         VStack(spacing: 0) {
             if !isPage { PanelsTheme.border.frame(height: 1) }
             header
-            if isPage, TicketMachine.isExternal(model.machineLocale) {
+            if showsMachineLines {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth(model.presentedMachineId)) {
@@ -492,6 +495,7 @@ private struct ConversationSurface: View {
                     }
                 }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { machineLinesHeight = $0 }
             }
             if isPage {
                 // Messages fade into the page at the thread's top: under the bar, or under the
@@ -510,7 +514,7 @@ private struct ConversationSurface: View {
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
-                                     keyboardUp: keyboardUp, viewportHeight: height)
+                                     keyboardUp: keyboardUp, viewportHeight: height - (showsMachineLines ? machineLinesHeight : 0))
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
@@ -610,6 +614,7 @@ private struct ConversationControls: View {
     @State private var composerHeight: CGFloat = 0
     @State private var composerTop: CGFloat = 0
     @State private var controlsHeight: CGFloat = 0
+    @State private var permissionButtonsHeight: CGFloat = 46
     @State private var changingQueue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -638,7 +643,8 @@ private struct ConversationControls: View {
                 AgentAskForm(decision: decision, textLimit: questionHeight,
                              current: { model.conversationID == id && model.askDecision === decision },
                              reload: { await decision.loadChat(request, id: id, owner: owner, api: store.client) },
-                             resolved: { Haptics.play(.success) })
+                             resolved: { Haptics.play(.success) },
+                             optionsMeasured: { permissionButtonsHeight = $0 })
                     .task(id: "\(store.baseURL)|\(id)|\(request.kind)|\(request.requestId)|\(model.askReadRevision)") {
                         guard !decision.loaded else { decision.refreshOperation(); return }
                         await decision.loadChat(request, id: id, owner: owner, api: store.client)
@@ -650,10 +656,11 @@ private struct ConversationControls: View {
         }
     }
 
-    // The viewport excludes the navigation bar and keyboard. Reserve the measured
-    // tray and editor, the card insets and either the picker or permission buttons.
+    // The viewport excludes the navigation bar, machine lines and keyboard. Reserve the measured
+    // tray and editor, the card insets and either the picker or the measured permission buttons.
+    // At accessibility sizes the whole request scrolls, so its tall buttons leave the text its room.
     private var questionHeight: CGFloat {
-        let actions: CGFloat = decision?.permission != nil ? 50 : 0
+        let actions: CGFloat = decision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : max(46, permissionButtonsHeight) + 4
         let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
         let send: CGFloat = question?.takesWords == false ? 50 : 0
         guard composerHeight > 0 else { return 48 }
@@ -1272,6 +1279,21 @@ struct ConversationCamera: UIViewControllerRepresentable {
     }
 }
 
+/// The list builds a row outside a view's body, so only a view of its own follows the model.
+private struct ConversationRetryButton: View {
+    let model: ConversationModel
+    let owner: ConversationOwner
+    let id: String
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
+            .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
+            .disabled(model.sending || model.preparingPhoto)
+            .accessibilityIdentifier("conversation.retry")
+    }
+}
+
 extension ConversationThread {
     /// A failed step restarts the Worker. Only personal messages use the local outbox.
     @ViewBuilder func messageNote(_ row: ConversationRow, note: String) -> some View {
@@ -1297,10 +1319,7 @@ extension ConversationThread {
                     WorkerRestartButton(ticketID: id, label: "Try again")
                         .foregroundStyle(PanelsTheme.Item.action)
                 } else if let id = row.retryID {
-                    Button("Try again") { Haptics.play(.tap); Task { await model.retry(id, to: owner, using: store.client) } }
-                        .foregroundStyle(PanelsTheme.Item.action).frame(minHeight: model.lens == .focus ? 20 : 44)
-                        .disabled(model.sending || model.preparingPhoto)
-                        .accessibilityIdentifier("conversation.retry")
+                    ConversationRetryButton(model: model, owner: owner, id: id)
                 }
                 Menu {
                     if let id = row.editableID {

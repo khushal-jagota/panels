@@ -237,6 +237,8 @@ final class ReviewFinalPageTests: XCTestCase {
         // A new window loads in the same viewer, not in a sheet with only Close.
         app.webViews.links["Screenshot in a new window"].tap()
         XCTAssertTrue(imageTitle.waitForExistence(timeout: 8))
+        // The title changes before the picture draws. A menu opened between the two can lose a tap.
+        XCTAssertTrue(app.webViews.images.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Close"].exists)
         capture(app, "new-window-loads-in-viewer")
 

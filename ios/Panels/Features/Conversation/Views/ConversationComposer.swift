@@ -222,7 +222,8 @@ struct ConversationComposer: View {
                         .frame(width: 44, height: 44)
                 }
                     // A press cannot finish on a different editor or change from Send to Stop.
-                    .id(action)
+                    // VoiceOver loses its place when the microphone gets a new identity.
+                    .id(action == .stopRecording ? .record : action)
                     .disabled(primaryDisabled)
                     .accessibilityLabel(replySending ? "Preparing reply" : speech.recording ? "Stop recording" : stopsTurn ? "Stop the turn" : card || !model.attachments.isEmpty ? sendLabel : "Record voice input")
             }.padding(.horizontal, card ? 1 : 2).padding(.bottom, card ? 1 : 0)
