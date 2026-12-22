@@ -40,7 +40,7 @@ The full MIT copyright and permission notice is retained in [T3-LICENSE](T3-LICE
   `UsageEngine.ts`, which owns scans, rate caches, aggregation, and persistence.
   Settings and directory callbacks stay on the main thread. Injected clocks and
   rate fetchers use small messages. Transcript records and caches stay in the worker.
-  `routes.ts` consumes only the service and backend state.
+  `routes.ts` consumes the service, the machine controls and backend state.
 
 The public runtime interface is `RecordedUsageService`: `readSummary`,
 `refreshRates`, and `finish_operations`. The concrete constructor is
@@ -93,10 +93,12 @@ types, compressed transcripts, and speed pricing are not part of this copy.
 
 Production composition reads the transcript sources each driver names, through
 `driverTranscriptSources.ts`. Every joined machine composes the same service over
-its own homes. `GET /summary?machine_id=` relays a `read_usage_summary` machine
-control to that machine, which answers with its aggregated summary only. The
-machine advertises the operation in its lease; older machine code answers 503.
-The browser merges the machine summaries. Test composition maps each source to a synthetic directory, and uses recording
+its own homes. A `read_usage_summary` machine control asks a joined machine, which
+answers with its aggregated summary only. The machine advertises the operation in
+its lease; older machine code is refused. `recorded_windows.ts` holds each machine's
+answer for a window, and `usageMerge.ts` merges them. `POST /recorded/open` and
+`POST /recorded/refresh` ask the machines. `GET /recorded` and its resource revision
+only read what is held. `GET /summary` is the home's own summary. Test composition maps each source to a synthetic directory, and uses recording
 rate fetchers. The production
 rates transport refuses test contexts. Real provider transcripts, authentication
 files, provider CLIs, and billing endpoints do not participate in local proof.
