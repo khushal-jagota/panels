@@ -164,6 +164,9 @@ export function fadeViewer(direction: "in" | "out", update: () => void): Promise
   }, () => undefined);
   return transition.finished.then(() => undefined, () => undefined).finally(() => {
     release();
+    // It holds its end on a picture that every fade names alike: after a close, the page under
+    // the next opening would start invisible.
+    fade.animation?.cancel();
     if (runningFade !== fade) return;
     runningFade = null;
     root.removeAttribute("data-artifact-viewer-fade");
