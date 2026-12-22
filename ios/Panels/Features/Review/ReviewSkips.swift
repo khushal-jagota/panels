@@ -146,8 +146,18 @@ struct ReviewSkipRefusal: Error, Equatable {
     }
 
     static func shared(_ app: AppStore, _ name: Name) -> ReviewSkipStore {
-        let client = app.client
-        return local(name, server: LocalStore.server(app.baseURL), send: { try await client.sendReviewSkips($0) })
+        let server = LocalStore.server(app.baseURL)
+        // A previous send can still write this address's pending list when it returns.
+        if let store = app.reviewSkipStores[server] {
+            store.open(name)
+            return store
+        }
+        let store = local(name, server: server) { [weak app] list in
+            guard let app, LocalStore.server(app.baseURL) == server else { throw CancellationError() }
+            try await app.client.sendReviewSkips(list)
+        }
+        app.reviewSkipStores[server] = store
+        return store
     }
 
     static func local(_ name: Name, server: String, in store: LocalStore = .shared, send: @escaping Send) -> ReviewSkipStore {
@@ -281,7 +291,7 @@ extension APIClient {
         var request = try self.request(try url("/api/review-skips"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.httpBody = try JSONEncoder().encode(list)
         let (data, response) = try await self.data(for: request)
         if let refusal = Self.reviewSkipRefusal(status: (response as? HTTPURLResponse)?.statusCode, data: data) { throw refusal }

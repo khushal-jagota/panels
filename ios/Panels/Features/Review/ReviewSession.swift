@@ -120,6 +120,7 @@ struct ReviewQueue: Equatable, Sendable {
     /// handled card is never shown again before then. A refusal brings it back.
     enum Coverage: Equatable, Sendable {
         case card
+        case markRead(through: Int)
         case reply(through: Int)
     }
     private(set) var handled: [String: Coverage] = [:]
@@ -151,6 +152,8 @@ struct ReviewQueue: Equatable, Sendable {
     private func isHandled(_ item: ReviewItem) -> Bool {
         switch handled[item.id] {
         case .card: true
+        // The first remaining message can share the old timestamp and card ID.
+        case .markRead(let through): item.ownerReadThroughSequence < through
         case .reply(let through): item.unreadRunIsCovered(through: through)
         case nil: false
         }
@@ -191,7 +194,11 @@ struct ReviewQueue: Equatable, Sendable {
     mutating func reconcile(_ live: [ReviewItem], refusals: [ReviewRefusal], moved: (ReviewItem) -> MovedReviewer?, freshSession: Int?,
                             window: [ReviewItem]? = nil, holding: Bool = false,
                             unsettled: (ReviewItem) -> Bool = { _ in false }) {
-        let liveHandled = Set(live.filter(isHandled).map(\.id))
+        var liveHandled = Set(live.filter(isHandled).map(\.id))
+        // Saved work can hide the old run before a newer message joins it offline.
+        for item in window ?? [] where item.isMessage {
+            if case .markRead = handled[item.id], isHandled(item) { liveHandled.insert(item.id) }
+        }
         let heldAsks = Set((window ?? live).filter { $0.isAsk && $0.waitingSince != ReviewItem.unknownAskTime }.map(\.id))
         handled = handled.filter { liveHandled.contains($0.key) || heldAsks.contains($0.key) }
         if leaving == nil {
@@ -283,11 +290,11 @@ struct ReviewQueue: Equatable, Sendable {
     }
 
     /// Handled here: the card stays only while its exit runs.
-    mutating func resolve(_ item: ReviewItem, replyThrough: Int? = nil) {
+    mutating func resolve(_ item: ReviewItem, coverage: Coverage = .card) {
         guard shown?.id == item.id, leaving == nil else { return }
         leaving = item
         away = nil
-        handled[item.id] = replyThrough.map { .reply(through: $0) } ?? .card
+        handled[item.id] = coverage
     }
 
     /// The exit of `item` finished. The next reconcile shows the next card.
@@ -502,7 +509,7 @@ struct ReviewQueue: Equatable, Sendable {
         sendSkips(store: store)
     }
 
-    func resolve(_ item: ReviewItem, replyThrough: Int? = nil) { queue.resolve(item, replyThrough: replyThrough) }
+    func resolve(_ item: ReviewItem, coverage: ReviewQueue.Coverage = .card) { queue.resolve(item, coverage: coverage) }
 
     func finishExit(_ item: ReviewItem) {
         guard queue.leaving?.id == item.id else { return }

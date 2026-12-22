@@ -89,7 +89,7 @@ struct TicketView: View {
             }
         }) {
             if let detail {
-                TicketActionsSheet(ticket: detail, canChange: presentation?.terminal == false, client: store.client,
+                TicketActionsSheet(ticketID: detail.id, ticket: detail, manifest: manifest, client: store.client,
                     onDeleted: { deleted = true; actionsOpen = false },
                     refresh: { await load(); await store.refresh() })
             }
@@ -154,13 +154,13 @@ struct TicketView: View {
             Button { openRoute(managerId.map { .orchestrator($0) } ?? .chief) } label: {
                 HStack(spacing: 6) {
                     FeltAvatarView(owner: managerId.map { .manager($0) } ?? .chief, size: 20, role: .still)
-                    Text(InlineMarkdown.label(managerTitle ?? "The Boss")).lineLimit(1)
+                    Text(InlineMarkdown.label(managerTitle ?? RoleName.boss)).lineLimit(1)
                 }
             }
             .buttonStyle(.plain)
             .panelsScaledFont(size: PanelsTheme.Web.smallSize)
             .foregroundStyle(PanelsTheme.Web.tertiary)
-            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? "The Boss"))")
+            .accessibilityLabel("Open \(InlineMarkdown.label(managerTitle ?? RoleName.boss))")
             .accessibilityIdentifier("ticket-owner")
             if let label = manifest?.label {
                 Text("· " + InlineMarkdown.label(label)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.tertiary)

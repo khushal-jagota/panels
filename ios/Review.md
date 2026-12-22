@@ -234,6 +234,22 @@ the audio and offers Retry. Explicit discard removes it.
 
 ### Message card
 
+Review gets the server read mark and the messages after it from
+`GET /api/conversation/conversations/{id}/unread-messages`. The card keeps the text
+already on screen if another device advances the mark. It adds only newer messages.
+A newly opened card uses the new answer. Mark read waits for the refresh, but the
+last message on screen at the tap limits what it marks.
+
+After Mark read through a message, the card stays hidden until the queue read mark
+reaches that message. Any messages still in the queue then appear, even if the first
+remaining message has the same time as the old one. A refusal brings the card back.
+
+A server error keeps the saved text and shows the reason. Without saved text, Mark
+read stays off and Skip moves on without covering unseen messages. If the connection
+drops, the banner reports it. Only then can a card without saved text use the saved
+queue limit for Mark read and Skip. An old event answer can supply the text after an update.
+The phone never asks the server for that old answer.
+
 A message card shows its `Message` header, then the complete unread run as markdown,
 attached images and files, and linked photos and videos inline. The dock holds the
 `Reply…` composer with its inline send, then Skip and Mark read. Reply uses the same

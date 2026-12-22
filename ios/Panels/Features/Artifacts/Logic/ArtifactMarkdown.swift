@@ -256,11 +256,11 @@ struct ArtifactChart: Equatable, Sendable {
 /// All other managed links remain ordinary text until the reader follows them.
 enum ArtifactInlineMedia {
     static func isPhoto(_ target: ArtifactTarget) -> Bool {
-        target.kind == .image || ["gif", "tif", "tiff"].contains((target.path as NSString).pathExtension.lowercased())
+        target.kind.isPicture
     }
 
     static func isVideo(_ target: ArtifactTarget) -> Bool {
-        ["mp4", "mov", "m4v"].contains((target.path as NSString).pathExtension.lowercased())
+        target.kind == .video
     }
 
     static func targets(in source: String, baseURL: URL) -> [ArtifactTarget] {

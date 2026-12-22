@@ -5,7 +5,7 @@ struct TicketRecapText: View {
     let text: String
     @ScaledMetric private var size = PanelsTheme.Web.bodySize
     var body: some View {
-        TicketReadOnlyText(text: text, collapsedLines: 3, font: .systemFont(ofSize: size),
+        TicketReadOnlyText(text: text, collapsedLines: AgentRecap.collapsedLines, font: .systemFont(ofSize: size),
             color: UIColor(PanelsTheme.Web.text), lineSpacing: 5)
             .accessibilityIdentifier("ticket-recap")
     }

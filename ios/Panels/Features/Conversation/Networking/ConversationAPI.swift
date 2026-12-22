@@ -102,7 +102,7 @@ extension APIClient: ConversationServing {
             let chunk: ConversationBodyChunk = try await get("/api/conversation/conversations/\(id)/view/body", query: [.init(name: "reference", value: encoded), .init(name: "offset", value: String(offset))])
             text += chunk.text
             guard let next = chunk.nextOffset else { break }
-            guard next > offset, text.utf8.count < 2_000_000 else { throw APIError(status: 0, message: "Message is too large. Open it on the web.") }
+            guard next > offset, text.utf8.count < ConversationRetention.oversizedBodyLimit else { throw APIError(status: 0, message: "Message is too large. Open it on the web.") }
             offset = next
         } while true
         return text
@@ -173,7 +173,7 @@ extension APIClient {
         var request = try self.request(try url("/api/conversation/conversations/\(answer.conversationID)/\(path)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
@@ -199,7 +199,7 @@ extension APIClient: CredentialRequestServing {
         let id = requestID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(.init(charactersIn: "/"))) ?? requestID
         var request = try self.request(try url("/api/credentials/requests/\(id)/\(action.rawValue)"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         if let save {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try save.json()

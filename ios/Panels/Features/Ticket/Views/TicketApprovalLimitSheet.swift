@@ -64,7 +64,7 @@ struct ReviewMoveSheet: View {
     private var agent: Principal { ticket.manager }
     private var choice: Principal { toAgent ? agent : Principal(kind: "owner", id: "owner") }
     private var moves: Bool { choice != ticket.currentReviewer }
-    private var agentName: String { agent.kind == "chief" ? "The Boss" : "the Manager" }
+    private var agentName: String { agent.kind == "chief" ? RoleName.boss : "the Manager" }
     private var server: String { LocalStore.server(store.baseURL) }
     /// The note belongs to the proposal that the person read. It outlives a closed sheet.
     private var draftID: String? {
@@ -153,7 +153,7 @@ private struct ReviewerChoice: View {
             .padding(3)
             .background(PanelsTheme.Item.well, in: RoundedRectangle(cornerRadius: Self.corner))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Reviewer").accessibilityValue(toAgent ? agentName : "User")
+            .accessibilityLabel("Reviewer").accessibilityValue(toAgent ? agentName : RoleName.user)
             .accessibilityAdjustableAction { choose($0 == .increment) }
             .accessibilityAction { choose(!toAgent) }
             .accessibilityIdentifier("review-move.choice")
@@ -166,7 +166,7 @@ private struct ReviewerChoice: View {
                     ReviewerFaceView(avatar: isAgent ? .forReviewer(agent) : .user, size: StageHeaderFit.sheetFaceSize)
                         .opacity(toAgent == isAgent ? 1 : 0.6)
                 }
-                Text(isAgent ? agentName : "User").font(.subheadline)
+                Text(isAgent ? agentName : RoleName.user).font(.subheadline)
             }
             .foregroundStyle(toAgent == isAgent ? PanelsTheme.strong : PanelsTheme.muted)
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())

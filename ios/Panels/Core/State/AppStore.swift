@@ -48,6 +48,8 @@ import SwiftUI
         serverConnection.isCovered || NativeBuildGate.requiresUpdate(baseURL) || homeCompatibility.requiresUpdate ||
             updateActions.cover(updateStatus, connected: updateConnected) != nil
     }
+    // Review sessions end on a server switch. A skip send can outlive its session.
+    @ObservationIgnored var reviewSkipStores: [String: ReviewSkipStore] = [:]
     var client: APIClient { APIClient(baseURL: baseURL, session: session, serverConnection: serverConnection, live: live, homeCompatibility: homeCompatibility) }
     /// Workspace rows from the last view that carried the rail windows. A scope
     /// without them, such as Review alone, keeps the last coherent Workspace.
@@ -719,7 +721,7 @@ import SwiftUI
     }
 
     private func snapshotLanded(fromStreamAfter opened: Int) async {
-        let deadline = ContinuousClock.now + .seconds(25)
+        let deadline = ContinuousClock.now + .seconds(RequestLimits.standard)
         while lastSnapshotStream <= opened, running, ContinuousClock.now < deadline, !Task.isCancelled {
             let open = [activeStream, pendingStream].contains { ($0?.id ?? 0) > opened }
             // The new stream ended without a snapshot, as when the phone is offline.

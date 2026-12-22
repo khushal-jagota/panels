@@ -6,7 +6,11 @@ import UniformTypeIdentifiers
 final class ConversationMediaFile: Sendable {
     let url: URL
     let owned: Bool
-    init(url: URL, owned: Bool = true) { self.url = url; self.owned = owned }
+    let text: String?
+    let fullDownload: URL?
+    init(url: URL, owned: Bool = true, text: String? = nil, fullDownload: URL? = nil) {
+        self.url = url; self.owned = owned; self.text = text; self.fullDownload = fullDownload
+    }
     deinit { if owned { try? FileManager.default.removeItem(at: url) } }
 }
 
@@ -21,10 +25,6 @@ extension APIClient {
         return result
     }
 
-    func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
-        try await downloadChatOriginal(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName, arriving: arriving)
-    }
-
     /// The original URL keeps its normal authorization. The preview has its own representation.
     func chatMediaPreview(_ original: URL) async throws -> Data? {
         guard var url = URLComponents(url: original, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
@@ -37,7 +37,7 @@ extension APIClient {
         guard let preview = url.url else { throw URLError(.badURL) }
         var request = try self.request(preview)
         request.cachePolicy = .useProtocolCachePolicy
-        request.timeoutInterval = 30
+        request.timeoutInterval = RequestLimits.sendOrPreview
         var delay = 500
         while true {
             try Task.checkCancellation()

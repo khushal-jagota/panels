@@ -190,7 +190,7 @@ struct APIClient: MessageTransport {
     func responseData(_ path: String, query: [URLQueryItem] = []) async throws -> (Data, URL) {
         var request = try self.request(try url(path, query: query))
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         return (data, request.url!)
@@ -243,7 +243,7 @@ extension APIClient {
     func modelCatalogData(ticketID: String?, query: [URLQueryItem]) async throws -> Data {
         var request = try self.request(try url("/api/conversation/backends", query: query))
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         if let ticketID {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -266,7 +266,7 @@ extension APIClient {
     /// update gate apply. The URL carries the icon's content version.
     func driverIcon(_ target: URL) async throws -> Data {
         var request = try self.request(target)
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await self.data(for: request)
         try Self.validate(response, data: data)
         return data

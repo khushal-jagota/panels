@@ -11,7 +11,7 @@ struct WorkMoveOwner: Codable, Hashable, Sendable {
     fileprivate var noun: String {
         switch kind {
         case "chief": "the Boss"
-        case "manager": "Manager"
+        case "manager": RoleName.manager
         default: "Ticket"
         }
     }

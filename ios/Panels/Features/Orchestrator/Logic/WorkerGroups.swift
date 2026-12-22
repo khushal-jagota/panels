@@ -22,14 +22,14 @@ extension ManagerTicket: GroupedWorker {}
 extension TicketSummary: GroupedWorker {}
 
 enum WorkerGroup: String, CaseIterable, Identifiable {
-    case approval = "awaiting_approval", answer = "awaiting_answer", yours = "assigned", errored, agent
-    case agentApproval = "status_awaiting_approval", empty, blocked, backlogged = "backlog", done
+    case approval = "awaiting_approval", answer = "awaiting_answer", yours = "assigned", errored
+    case agentApproval = "status_awaiting_approval", agent, empty, blocked, backlogged = "backlog", done
     static let active = allCases.filter { $0 != .backlogged && $0 != .done }
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .approval: "Needs User review"
-        case .answer: "Needs User answer"
+        case .approval: UserAttentionLabel.review
+        case .answer: UserAttentionLabel.answer
         case .yours: "Paired"
         case .errored: "Errored"
         case .agent: "Staff owned"
@@ -100,9 +100,10 @@ enum TicketRowMark: String {
         case "errored": return .errored
         default: break
         }
-        let working = ticket.stage != "done" && ticket.conversationSignal?.working == true
+        let done = WorkerGroup.classify(ticket) == .done
+        let working = !done && ticket.conversationSignal?.working == true
         if ticket.awaitingAgentApproval && !working { return .agentReview }
-        guard ticket.stage != "done", !TicketMachine.activityUnknown(ticket.locale, health: health) else { return nil }
+        guard !done, !TicketMachine.activityUnknown(ticket.locale, health: health) else { return nil }
         if working { return .working }
         switch ticket.agentState {
         case runningCommandState: return .runningCommand

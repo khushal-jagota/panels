@@ -49,7 +49,7 @@ enum ConversationItemPresentation {
     /// How the line names the other agent of a message between agents: a Ticket or a Manager
     /// by its title once read, the Chief as "The Boss", otherwise the name in the label Panels wrote.
     static func agentName(_ principal: ConversationBody.Principal?, senderLabel: String?, title: String?) -> String {
-        if principal?.kind == "chief" { return "The Boss" }
+        if principal?.kind == "chief" { return RoleName.boss }
         if let title = title?.trimmingCharacters(in: .whitespaces), !title.isEmpty { return title }
         let fromLabel = nameFromSenderLabel(senderLabel ?? "")
         if !fromLabel.isEmpty { return fromLabel }
@@ -139,13 +139,7 @@ enum ConversationItemPresentation {
 
     /// A decision on a Ticket proposal: "Sent back Wireframe · by User".
     static func stepDecision(_ decision: ConversationBody.StepDecision) -> ConversationItemLine {
-        let name = switch decision.decidedBy.kind {
-        case "owner": "User"
-        case "chief": "The Boss"
-        case "manager": "Manager"
-        case "ticket": "Worker"
-        default: "Staff"
-        }
+        let name = RoleName.title(decision.decidedBy.kind, fallback: "Staff")
         let approved = decision.decision == "approve"
         return ConversationItemLine(mark: .icon(approved ? .check : .sendBack),
             label: (approved ? "Approved " : "Sent back ") + decision.fieldLabel, preview: "by \(name)")
@@ -202,7 +196,7 @@ enum ConversationItemPresentation {
         let questions = body.questions ?? []
         let preview = permission ? body.title : questions.isEmpty ? nil : questions.count == 1 ? questions[0].question : "\(questions.count) questions"
         let label: String
-        if waiting { label = permission ? "Needs User permission" : "Needs User answer" }
+        if waiting { label = permission ? UserAttentionLabel.permission : UserAttentionLabel.answer }
         else if open { label = permission ? "Permission request" : "Question" }
         else if permission {
             let answered = permissionAnswerLabel(body.answeredOptionLabel)

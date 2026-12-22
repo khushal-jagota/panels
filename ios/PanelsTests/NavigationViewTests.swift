@@ -66,6 +66,21 @@ final class NavigationViewTests: XCTestCase {
         XCTAssertEqual(updated.last?.conversationSignal?.messageForOwner, false)
     }
 
+    func testSavedConversationWithAndWithoutFailureAcknowledgment() throws {
+        var row = conversation("c", read: 7)
+        for includeField in [false, true] {
+            if includeField {
+                var value = try XCTUnwrap(row["value"] as? [String: Any])
+                value["error_acknowledged_through_sequence"] = 0
+                row["value"] = value
+            }
+            let saved = try snapshot([row]).savedDisplay
+            guard case .conversation(_, let value) = saved.content.records.first else { return XCTFail("Missing conversation") }
+            XCTAssertEqual(value.ownerReadThroughSequence, 7)
+            XCTAssertTrue(value.attention.durable.messageForOwner)
+        }
+    }
+
     func testFramesApplyCheckpointPatchAndRefuseGaps() throws {
         let lean: [String: Any] = ["kind": "manager", "id": "settled", "value": ["title": "Settled", "created_at": 1, "updated_at": 1, "settled": true, "conversation_id": "c"]]
         let initial = try snapshot([project("p", "one"), conversation("c"), lean])

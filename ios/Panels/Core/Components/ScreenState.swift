@@ -49,7 +49,7 @@ struct ReadPlaceholder: View {
     }
 }
 
-private struct ScreenRetryButton: View {
+struct ScreenRetryButton: View {
     let retry: () async -> Void
     @State private var retrying = false
     var body: some View {
@@ -179,8 +179,8 @@ struct ConversationSignalMark: View {
 
 extension ConversationStatus {
     var waitingWords: String {
-        if pendingUserInput != nil { return "Needs User answer" }
-        if pendingPermission != nil { return "Needs User permission" }
+        if pendingUserInput != nil { return UserAttentionLabel.answer }
+        if pendingPermission != nil { return UserAttentionLabel.permission }
         return ConversationActivity.waitingForYou.busyWords
     }
 }
@@ -190,7 +190,7 @@ extension ConversationActivity {
     var busyWords: String {
         switch self {
         case .starting: "Starting"
-        case .waitingForYou: "Needs User input"
+        case .waitingForYou: UserAttentionLabel.input
         default: "Working"
         }
     }

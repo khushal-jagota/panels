@@ -142,7 +142,7 @@ extension APIClient {
             async let ticketIDs = action == .delete ? managerTicketIDs(id) : []
             // A delete shows only what its confirmation covers, all from one read.
             var preview: Preview?
-            if action == .delete { preview = try await managerAnswer("\(Self.managerList)/\(id)/deletion", timeout: 60) }
+            if action == .delete { preview = try await managerAnswer("\(Self.managerList)/\(id)/deletion", timeout: RequestLimits.ticketMaintenance) }
             let done = own.ticketNeeds["done"] ?? 0
             let others = try await list.managers.filter { $0.id != id && $0.settled != true }
             return .facts(ManagerRetirementFacts(
@@ -164,7 +164,7 @@ extension APIClient {
 
     func ticketIsGone(_ id: String) async -> Bool {
         struct Found: Decodable {}
-        do { let _: Found = try await managerAnswer("/api/tickets", query: [.init(name: "detail", value: "full"), .init(name: "id", value: id)], timeout: 10) }
+        do { let _: Found = try await managerAnswer("/api/tickets", query: [.init(name: "detail", value: "full"), .init(name: "id", value: id)], timeout: RequestLimits.short) }
         catch let refusal as ManagerRefusal { return refusal.code == "not_found" }
         catch {}
         return false
@@ -173,7 +173,7 @@ extension APIClient {
     func archiveManager(_ id: String, ticketsTo holder: String) async throws {
         struct Done: Decodable {}
         let _: Done = try await managerAnswer("\(Self.managerList)/\(id)/archive", method: "POST",
-                                              body: JSONEncoder().encode(["tickets_to": holder]), timeout: 300)
+                                              body: JSONEncoder().encode(["tickets_to": holder]), timeout: RequestLimits.transfer)
     }
 
     /// The IDs of the Tickets that went with it.
@@ -183,7 +183,7 @@ extension APIClient {
         case .move(let holder): [.init(name: "tickets_to", value: holder)]
         case .delete(let confirmation): [.init(name: "delete_tickets", value: "true"), .init(name: "confirmation", value: confirmation)]
         }
-        let receipt: Receipt = try await managerAnswer("\(Self.managerList)/\(id)", query: query, method: "DELETE", timeout: 300)
+        let receipt: Receipt = try await managerAnswer("\(Self.managerList)/\(id)", query: query, method: "DELETE", timeout: RequestLimits.transfer)
         return receipt.deletedTicketIds
     }
 
@@ -203,12 +203,12 @@ extension APIClient {
     }
 
     private func ownManager(_ id: String) async throws -> OwnManager {
-        try await managerAnswer(Self.managerList, query: [.init(name: "detail", value: "full"), .init(name: "id", value: id)], timeout: 10)
+        try await managerAnswer(Self.managerList, query: [.init(name: "detail", value: "full"), .init(name: "id", value: id)], timeout: RequestLimits.short)
     }
 
     /// Throws `ManagerRefusal` only for an answer of this server, or for a request that was never sent.
     private func managerAnswer<Answer: Decodable>(_ path: String, query: [URLQueryItem] = [], method: String = "GET",
-                                                  body: Data? = nil, timeout: TimeInterval = 25) async throws -> Answer {
+                                                  body: Data? = nil, timeout: TimeInterval = RequestLimits.standard) async throws -> Answer {
         do {
             var request = try self.request(try url(path, query: query))
             request.httpMethod = method

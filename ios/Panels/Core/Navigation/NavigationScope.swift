@@ -171,7 +171,7 @@ extension NavigationPresentation {
         let principal = Principal(kind: holder.kind, id: holder.id)
         let name: String
         switch holder.kind {
-        case "chief": name = chief?.label ?? "The Boss"
+        case "chief": name = chief?.label ?? RoleName.boss
         case "manager": name = managerTitles[holder.id] ?? "the Manager"
         default: name = "the Worker"
         }
