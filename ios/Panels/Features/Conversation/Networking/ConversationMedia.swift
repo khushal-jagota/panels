@@ -2,11 +2,12 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// A validated original, retained while its viewer needs the file.
-/// Its temporary file disappears when neither presentation needs it.
+/// A downloaded file disappears when neither presentation needs it. A saved folder copy stays.
 final class ConversationMediaFile: Sendable {
     let url: URL
-    init(url: URL) { self.url = url }
-    deinit { try? FileManager.default.removeItem(at: url) }
+    let owned: Bool
+    init(url: URL, owned: Bool = true) { self.url = url; self.owned = owned }
+    deinit { if owned { try? FileManager.default.removeItem(at: url) } }
 }
 
 extension APIClient {
