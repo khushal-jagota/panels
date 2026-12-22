@@ -443,6 +443,10 @@ test('an update uses only its recording environment and distinguishes changed, u
     update: { outcome: 'failed' },
   });
   expect(options.every((option) => option.refresh && option.discover_update_advisory)).toBe(true);
+  // A page that opens after a failed install still learns why it failed.
+  const failed = { outcome: 'failed', detail: 'The disk is full.', output_tail: '' } as const;
+  await updates.start(parse_backend_instance_id('codex'), signal, async () => failed, true);
+  expect(await control('capabilities')).toMatchObject({ install_failure: failed.detail });
 });
 // Distinct gap: successful route comparisons cannot prove cleanup after catalog failure.
 test('catalog failure cancels and joins the outstanding allowance read', async () => {

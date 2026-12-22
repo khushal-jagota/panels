@@ -94,7 +94,7 @@ An agent's manifest says where it comes from: its npm package, an archive that i
 
 The copy goes under `~/.local/share/panels/backends/`, and it is the last place that a machine looks. A copy that the person has, or adds later, always wins. The person's own terminal does not find ours. No version is fixed: an install takes the current one, and Update later does the same again.
 
-Closing the sheet does not stop an install, but no sign-in starts after it.
+Closing the sheet does not stop an install, but no sign-in starts after it. The row in Settings then shows the install. If an install fails, the machine remembers why until it restarts. An install, its downloads included, ends after 10 minutes.
 
 ### Update a backend
 
