@@ -32,6 +32,7 @@ import os
     /// Five unsettled attempts span about a minute of backoff (5, 10, 20, 30 seconds):
     /// enough to ride out a server restart, short enough that the lane soon moves on.
     nonisolated static let unsettledAttemptBound = 5
+    nonisolated static let refusalQuestionTimeoutBound = 2
     nonisolated static let droppedUploadNote = "Not sent · the upload kept dropping."
     nonisolated static let missingVideoNote = "Not sent · the video file is gone."
     /// The saved video file is no longer on the phone, so no attempt can upload it.
@@ -299,7 +300,8 @@ import os
                 backendKey: message.backendKey, model: message.model, reasoningEffort: message.reasoningEffort, reasoningEffortIsSet: message.reasoningEffortIsSet,
                 senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence)
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
-                priorMessageIDs: (work.priorMessageIDs ?? []) + [id])
+                priorMessageIDs: (work.priorMessageIDs ?? []) + [id],
+                refusedConversationID: original?.conversationID ?? work.refusedConversationID)
             var capturedDraft: OutgoingStore.DraftCapture?
             if let recovery = work.rejectedPhotoDraft {
                 let capture = try store.outgoing.captureDraft(server: server, id: recovery.id)
@@ -467,29 +469,43 @@ import os
     }
 
     /// What the server says about the refused message that a resend replaces: the newest one that
-    /// has a row, because a replacement can fail before it reaches the server.
-    private func refusal(of ids: [String], owner: ConversationOwner, conversationID: String, api: APIClient) async throws -> (sequence: Int?, outcome: OwnerSendOutcome?) {
-        func known<T>(_ read: () async throws -> T?) async throws -> T? {
+    /// has a row, because a replacement can fail before it reaches the server. Nil: the resend
+    /// goes to another conversation, or the server does not know.
+    private func refusal(replacedBy work: PendingWork, owner: ConversationOwner, api: APIClient) async throws -> (sequence: Int?, outcome: OwnerSendOutcome?)? {
+        guard let ids = work.priorMessageIDs, let newest = ids.last,
+              let conversationID = work.refusedConversationID ?? work.message?.conversationId else { return nil }
+        func known<T: Sendable>(_ read: () async throws -> T?) async throws -> T? {
             do { return try await read() }
-            catch where ServerReadFailure.isPassing(error) { throw error }
+            catch let error as APIError where !error.homeDidNotAnswer && !error.isUpdateRequired { return nil }
+            catch where error is APIError || ServerReadFailure.isPassing(error) { throw error }
             catch { return nil }
         }
+        var destination = work.message?.conversationId
+        if destination == nil { destination = try await known { try await api.currentConversation(owner) } }
+        guard destination == conversationID else { return nil }
         let receipt = try await known {
             try await api.conversationReceipts(conversationID, messageIDs: ids)
                 .filter { ids.contains($0.senderMessageId) && $0.fate == "prompt_refused" }
                 .max { ($0.sourceSequence ?? 0) < ($1.sourceSequence ?? 0) }
         }
-        let outcome = try await known { try await api.ownerSendOutcome(owner, messageID: receipt?.senderMessageId ?? ids[ids.count - 1]) }
+        let outcome = try await known { try await api.ownerSendOutcome(owner, messageID: receipt?.senderMessageId ?? newest) }
         return (receipt?.sourceSequence, outcome)
+    }
+
+    /// Whether the message goes out without the place of the refused one.
+    private func givesUpOnRefusal(_ error: any Error, id: String, server: String) async -> Bool {
+        guard (error as? URLError)?.code == .timedOut, networkAvailable else { return false }
+        let timeouts = try? await store.writeOutgoing(server: server) { try $0.countRefusalQuestionTimeout(server: server, id: id) }
+        return (timeouts ?? 0) >= Self.refusalQuestionTimeoutBound
     }
 
     private func processMessage(_ row: OutgoingStore.Summary, work: PendingWork, api: APIClient, server: String) async {
         guard var message = work.message, let owner = work.owner else { return }
         var refusedSequence: Int?
-        if !row.attempted, message.reconcilesSequence == nil, let refused = work.priorMessageIDs, !refused.isEmpty, let conversationID = message.conversationId {
+        if !row.attempted, message.reconcilesSequence == nil {
             do {
-                let refusal = try await refusal(of: refused, owner: owner, conversationID: conversationID, api: api)
-                if let outcome = refusal.outcome, outcome.savedSessionMissing == true {
+                let refusal = try await refusal(replacedBy: work, owner: owner, api: api)
+                if let outcome = refusal?.outcome, outcome.savedSessionMissing == true {
                     // Every copy is refused too, so this one does not go out.
                     try await store.writeOutgoing(server: server) {
                         try $0.settle(server: server, id: work.id, state: .failed,
@@ -497,9 +513,14 @@ import os
                     }
                     return
                 }
-                refusedSequence = refusal.sequence
-                message.reconcilesSequence = refusal.sequence
-            } catch { await settleFailure(.later, id: work.id, server: server); return }
+                refusedSequence = refusal?.sequence
+                message.reconcilesSequence = refusedSequence
+            } catch {
+                guard await givesUpOnRefusal(error, id: work.id, server: server) else {
+                    await settleFailure(.later, id: work.id, server: server)
+                    return
+                }
+            }
         }
         do {
             if message.content.contains(where: { $0.localVideo != nil }) {

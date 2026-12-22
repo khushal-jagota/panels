@@ -133,7 +133,8 @@ struct ConversationQueueTray: View {
                         if steer != .hidden { lineButton("Steer", .steer, prompt) }
                         lineButton("Send now", .sendNow, prompt)
                     }
-                    .padding(.leading, 14).padding(.bottom, 12)
+                    // Each button reacts 7 points above and below its drawing.
+                    .padding(.leading, 14).padding(.top, -7).padding(.bottom, 5)
                 }
             }
             Button { change(prompt, .discard) } label: {
@@ -162,11 +163,15 @@ struct ConversationQueueTray: View {
 
     private func lineButton(_ title: String, _ action: ConversationQueueChange, _ prompt: Prompt) -> some View {
         let enabled = model.offersQueueChange(action, changing: changingID != nil)
-        return Button(title) { change(prompt, action) }
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(enabled ? PanelsTheme.text : PanelsTheme.faint)
-            .padding(.horizontal, 14).frame(height: 30)
-            .background(PanelsTheme.Item.control, in: Capsule())
+        return Button { change(prompt, action) } label: {
+            Text(title)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(enabled ? PanelsTheme.text : PanelsTheme.faint)
+                .padding(.horizontal, 14).frame(height: 30)
+                .background(PanelsTheme.Item.control, in: Capsule())
+                .frame(height: 44)
+                .contentShape(Rectangle())
+        }
             .disabled(!enabled).opacity(enabled ? 1 : 0.6)
     }
 }

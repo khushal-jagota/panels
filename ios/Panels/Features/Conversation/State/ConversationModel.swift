@@ -1824,7 +1824,7 @@ import UniformTypeIdentifiers
         guard let api = persistenceAPI else { return }
         let server = LocalStore.server(api.baseURL)
         let reopened = (try? store.outgoing.reopenRefused(server: server, id: senderID, note: note)) == true
-        let marked = savedSessionMissing && (try? store.outgoing.markSavedSessionMissing(server: server, id: senderID)) == true
+        let marked = savedSessionMissing && (try? store.outgoing.markSavedSessionMissing(server: server, id: senderID, note: note)) == true
         guard reopened || marked else { return }
         if reopened, let work = try? store.outgoing.work(server: server, id: senderID),
            work.rejectedPhotoDraft?.id == draftKey,

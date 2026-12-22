@@ -40,6 +40,8 @@ import SwiftData
     var askID: String?
     /// The row of the refused message that this one replaces, saved with the first attempt.
     var refusedSequence: Int? = nil
+    /// How often the question for that row timed out while the phone had a connection.
+    var refusalQuestionTimeouts: Int = 0
     /// The server refused it because the conversation lost its saved session.
     var savedSessionMissing: Bool = false
 
@@ -535,6 +537,14 @@ final class OutgoingStore {
             if !row.attempted { row.attempted = true; if let refusedSequence { row.refusedSequence = refusedSequence } }
         }
     }
+    /// Returns the new count.
+    func countRefusalQuestionTimeout(server: String, id: String) throws -> Int {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.state == "waiting" else { throw StoreError.invalidTransition }
+            row.refusalQuestionTimeouts += 1
+            return row.refusalQuestionTimeouts
+        }
+    }
     func settle(server: String, id: String, state: PendingWork.State, note: String = "", conversationID: String? = nil, now: Date = .now,
                 decisionDraft: (id: String, text: String, updated: Date)? = nil,
                 decisionAttachments: (id: String, pieces: [ConversationSend.Piece])? = nil,
@@ -610,11 +620,11 @@ final class OutgoingStore {
             return true
         }
     }
-    /// Returns whether it changed.
-    func markSavedSessionMissing(server: String, id: String) throws -> Bool {
+    /// Returns whether it changed. The note comes too, because a receipt can fail the message first, without a reason.
+    func markSavedSessionMissing(server: String, id: String, note: String) throws -> Bool {
         try transaction(server) {
             guard let row = try metadata(server, id), row.state == PendingWork.State.failed.rawValue, !row.savedSessionMissing else { return false }
-            row.savedSessionMissing = true
+            row.savedSessionMissing = true; row.note = note
             return true
         }
     }
