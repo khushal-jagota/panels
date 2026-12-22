@@ -51,9 +51,18 @@ enum ManagerResources {
 struct ManagerDocumentContent: Decodable, Sendable {
     let goal: String
     let recap: String
+    var recapRequestedAt: Double? = nil
 }
 extension ManagerResources {
     static func content(_ id: String) -> ResourceRegistration<ManagerDocumentContent> {
         ResourceRegistration(key: "/api/managers/\(id)/workspace-content")
+    }
+}
+
+enum RecapWait {
+    static let limit: TimeInterval = 600
+    static func label(requestedAt: Double?, now: Date) -> String? {
+        guard let requestedAt, now.timeIntervalSince1970 < requestedAt + limit else { return nil }
+        return "Writing a new recap"
     }
 }

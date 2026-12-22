@@ -22,7 +22,9 @@ extension ManagerTicket: GroupedWorker {}
 extension TicketSummary: GroupedWorker {}
 
 enum WorkerGroup: String, CaseIterable, Identifiable {
-    case approval, answer, yours, errored, agent, agentApproval, empty, blocked, backlogged, done
+    case approval = "awaiting_approval", answer = "awaiting_answer", yours = "assigned", errored, agent
+    case agentApproval = "status_awaiting_approval", empty, blocked, backlogged = "backlog", done
+    static let active = allCases.filter { $0 != .backlogged && $0 != .done }
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -53,18 +55,7 @@ enum WorkerGroup: String, CaseIterable, Identifiable {
 
     /// The server places every Ticket in one group. This names it on the iPhone.
     static func classify(_ ticket: some GroupedWorker) -> Self {
-        switch ticket.group {
-        case "awaiting_approval": .approval
-        case "awaiting_answer": .answer
-        case "assigned": .yours
-        case "errored": .errored
-        case "agent": .agent
-        case "status_awaiting_approval": .agentApproval
-        case "blocked": .blocked
-        case "backlog": .backlogged
-        case "done": .done
-        default: .empty
-        }
+        ticket.group.flatMap(Self.init(rawValue:)) ?? .empty
     }
 
     static func ordered<T: GroupedWorker>(_ rows: [T]) -> [T] {

@@ -19,7 +19,7 @@ struct ChiefView: View {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
                     AgentPageTitle(title: chief?.label ?? store.chief?.label ?? "The Boss", owner: .chief)
-                    AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "")
+                    AgentRecap(recap: chief?.recap ?? store.chief?.recap ?? "", requestedAt: chief?.recapRequestedAt ?? store.chief?.recapRequestedAt)
                         .modifier(RecapMenu(target: Principal(kind: "chief", id: "chief"), refresh: load))
                         .modifier(ProseLinkNavigation(dock: .conversation(.chief)))
                 }
@@ -49,6 +49,7 @@ struct ChiefView: View {
 
 struct HolderTickets: View {
     let holder: PageHolder
+    let first: ResourceHandle<ActiveTickets>
     @Environment(AppStore.self) private var store
     @State private var through: [String: Int] = [:]
     @State private var loadingMore = false
@@ -57,7 +58,7 @@ struct HolderTickets: View {
             store.resources.handle(HolderTicketResources.page(holder, filter: filter, offset: $0))
         }
     }
-    private var allHandles: [ResourceHandle<TicketsResponse>] { TicketFilter.allCases.flatMap(handles) }
+    private var allHandles: [ResourceHandle<TicketsResponse>] { [TicketFilter.backlogged, .done].flatMap(handles) }
     private func response(_ filter: TicketFilter) -> TicketsResponse? {
         let pages = handles(filter).compactMap(\.value)
         guard let last = pages.last else { return nil }
@@ -72,19 +73,50 @@ struct HolderTickets: View {
         return PanelsTheme.PageKit.avatarColours[index].fill
     }
 
-    private var active: TicketsResponse? { response(.active) }
+    @State private var extraPages: [WorkerGroup: Int] = [:]
+    @State private var retained: [WorkerGroup: (source: ResourceEntry, pages: [ActiveTickets.Page])] = [:]
+    private func pages(_ group: WorkerGroup) -> [ResourceHandle<ActiveTickets>] {
+        var result = [first]
+        for _ in 0..<(extraPages[group] ?? 0) {
+            guard let next = result.last?.value?.pages[group]?.next else { break }
+            result.append(store.resources.handle(ActiveTickets.read(holder, group: group, after: next)))
+        }
+        return result
+    }
+    private var activeHandles: [ResourceHandle<ActiveTickets>] {
+        [first] + WorkerGroup.active.flatMap { pages($0).dropFirst() }
+    }
+    @ViewBuilder private func activeSection(_ group: WorkerGroup) -> some View {
+        let handles = pages(group)
+        let loaded = handles.compactMap { $0.value?.pages[group] }
+        if let page = loaded.first, page.total > 0 {
+            let previous = retained[group]
+            let saved = previous?.source === first.entry ? previous?.pages ?? [] : []
+            let rows = store.withLiveMarks(ActiveTickets.rows(loaded, retaining: saved))
+            WorkerDisclosure(group: group, count: page.total,
+                             unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count,
+                             initiallyExpanded: group.initiallyExpanded) {
+                WorkerRows(tickets: WorkerGroup.ordered(rows), markColour: markColour)
+                if let next = loaded.last?.next, handles.count == loaded.count {
+                    moreButton {
+                        extraPages[group] = loaded.count
+                        await store.resources.handle(ActiveTickets.read(holder, group: group, after: next)).refresh()
+                    }
+                }
+            }
+            .onChange(of: handles.map { $0.entry.publication }, initial: true) {
+                guard handles.count == loaded.count else { return }
+                retained[group] = loaded.count > 1 ? (first.entry, loaded) : nil
+            }
+        }
+    }
     private var backlogged: TicketsResponse? { response(.backlogged) }
     private var done: TicketsResponse? { response(.done) }
-    private var error: String? { allHandles.compactMap(\.error).first }
+    private var error: String? { activeHandles.compactMap(\.error).first ?? allHandles.compactMap(\.error).first }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
-            if let active {
-                if !active.tickets.isEmpty {
-                    WorkerSections(tickets: store.withLiveMarks(active.tickets), markColour: markColour, showHistory: false)
-                }
-                loadMoreButton(page: active.page, filter: .active)
-            }
+            ForEach(WorkerGroup.active) { group in activeSection(group) }
             WorkerDisclosure(group: .backlogged, count: backlogged?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(backlogged?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
                 WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(backlogged?.tickets ?? [])), markColour: markColour)
                 if let page = backlogged?.page { loadMoreButton(page: page, filter: .backlogged) }
@@ -96,27 +128,38 @@ struct HolderTickets: View {
         }
         .resourceDemand(avatars)
         .resourceDemand(allHandles)
+        // HolderFirstReads keeps the first page mounted across anchor changes.
+        .resourceDemand(Array(activeHandles.dropFirst()))
         .reload(onChangeOf: holder.kind == .chief ? store.chiefStamp() : store.managerStamp(holder.id!)) { await revalidate() }
         if let error { LoadErrorView(message: error) { await load() } }
     }
 
     @ViewBuilder private func loadMoreButton(page: PageFacts, filter: TicketFilter) -> some View {
         if let offset = page.nextOffset {
-            Button {
-                Task { await loadMore(filter: filter, offset: offset) }
-            } label: {
-                HStack {
-                    Text("Load more")
-                    if loadingMore { RingSpinner(size: .compact).accessibilityHidden(true) }
-                }.font(PanelsTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
-            }.disabled(loadingMore)
-                .accessibilityValue(loadingMore ? "Loading more Tickets" : "")
+            moreButton { await loadMore(filter: filter, offset: offset) }
         }
+    }
+
+    private func moreButton(_ action: @escaping @MainActor () async -> Void) -> some View {
+        Button {
+            Task {
+                guard !loadingMore else { return }
+                loadingMore = true; defer { loadingMore = false }
+                await action()
+            }
+        } label: {
+            HStack {
+                Text("Load more")
+                if loadingMore { RingSpinner(size: .compact).accessibilityHidden(true) }
+            }.font(PanelsTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
+        }.disabled(loadingMore)
+            .accessibilityValue(loadingMore ? "Loading more Tickets" : "")
     }
 
     private func load() async {
         await withTaskGroup(of: Void.self) { group in
             for handle in allHandles { group.addTask { await handle.refresh() } }
+            for handle in activeHandles { group.addTask { await handle.refresh() } }
         }
     }
 
@@ -127,8 +170,6 @@ struct HolderTickets: View {
     }
 
     private func loadMore(filter: TicketFilter, offset: Int) async {
-        guard !loadingMore else { return }
-        loadingMore = true; defer { loadingMore = false }
         through[filter.rawValue] = offset
         let handle = store.resources.handle(HolderTicketResources.page(holder, filter: filter, offset: offset))
         await handle.refresh()

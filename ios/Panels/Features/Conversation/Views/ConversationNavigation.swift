@@ -295,7 +295,7 @@ private struct ConversationSurface: View {
     private var dockActivity: TicketMachine.DockActivity {
         TicketMachine.dockActivity(owner: owner, statusCurrent: model.status?.authority == "current",
             readFailed: model.error != nil || store.serverUnreachable, locale: model.machineLocale,
-            health: store.executorHealth, waitEnded: activityWaitEnded)
+            health: store.executorHealth(model.presentedMachineId), waitEnded: activityWaitEnded)
     }
 
     var body: some View {
@@ -422,9 +422,9 @@ private struct ConversationSurface: View {
             if isPage, TicketMachine.isExternal(model.machineLocale) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
-                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
+                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth(model.presentedMachineId)) {
                         PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                        PanelsSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                        PanelsSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }
                 }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
@@ -650,7 +650,7 @@ struct ConversationThread: View {
     }
 
     private var activityUnknown: Bool {
-        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
+        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
     }
     private var reading: Bool { active && appeared && !store.contentCovered }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }

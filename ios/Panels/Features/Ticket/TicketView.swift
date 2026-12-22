@@ -101,7 +101,9 @@ struct TicketView: View {
     private func masthead(_ detail: TicketDetail) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             mastheadHead(managerId: detail.managerId, managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId)
-            if !detail.recap.isEmpty {
+            if detail.recap.isEmpty {
+                PendingRecap(requestedAt: detail.recapRequestedAt)
+            } else {
                 TicketRecapText(text: detail.recap)
                     .modifier(RecapMenu(target: Principal(kind: "ticket", id: detail.id), refresh: load))
             }

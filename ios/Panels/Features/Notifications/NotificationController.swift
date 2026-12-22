@@ -167,7 +167,7 @@ import UserNotifications
 
     func receivedTap(_ open: NotificationOpen?) {
         guard let open else {
-            routingError = "This notification has no supported Regular Staff destination. Open Review or Workspace to find the item."
+            routingError = "This notification has no supported Regular Staff destination. Open Review or the Sidebar to find the item."
             return
         }
         // Retained until the shell exists, including a launch from a terminated app.

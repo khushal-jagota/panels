@@ -370,11 +370,11 @@ pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap and
 Copy link. Orchestrators also offer Settle or Reopen. Recaps show up to eight lines.
+Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
-Ask for a recap uses the existing recap-request endpoint through the API adapter.
-It sends only after an explicit tap and waits inside the sheet, as the Ticket
-actions do. A refused delivery shows inline in the sheet. An uncertain delivery shows
+Tickets, Managers and The Boss show “Writing a new recap” until the requested recap arrives or ten minutes pass.
+The app sends a request only after a tap. A refused delivery shows inline in the sheet. An uncertain delivery shows
 no connection note. Simulator verification
 uses read-only navigation; recap requests are verified with an in-process mocked
 URL session and never sent to the live server during tests. Settling also has
@@ -430,7 +430,7 @@ VPS reads machine measurements, CPU history, services and paged processes. Its
 The app never renews the server's activity lease. Stale readings keep their sample
 time and show “No feed”. Pull-to-refresh also reloads history.
 
-Settings reads agent launch defaults, role skills, schedules and notification
+Settings reads agent launch defaults, role skills, machine status and notification
 preferences. Notification switches change the same server preferences as the web.
 A failed save retains the confirmed value and offers Retry. Other configuration
 remains read-only; management stays on the web.
@@ -1019,13 +1019,11 @@ the same Ticket and conversation identities on either machine. Permission and in
 requests still direct the reader to the web to answer. The transcript distinguishes
 an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
-Settings › Updates offers server updates and a single retry for failed machines. Existing scheduled-task detail
-shows the schedule's machine when one is saved.
+Settings › Updates offers server updates and a single retry for failed machines.
 
-Usage reads the current date-range summary and refreshes pricing through the rates
-endpoint before rescanning. Source failures, unpriced records and cached/unavailable
-pricing stay visible. These figures describe the server's recorded CLI sources;
-they do not establish a combined Mac/VPS usage total.
+At the reset time, the sidebar and Limits show “reset” with an empty bar until the provider supplies a new percentage.
+Tokens and Cost show one bar per hour for the last 24 hours. Longer periods use calendar days.
+Source failures, unpriced records and stale prices stay visible.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
 
