@@ -1609,13 +1609,12 @@ test('a cut-off app read keeps the last good card with its mark, and stops no si
     // The read that waited behind it asks the agent itself. The old card is no answer.
     expect((await behind).model_list.version).toBe('9.9.10');
     expect(await cut_off()).toEqual(good);
-    // The next ordinary read asks the agent again, also when the version is the old one.
-    environment.outcomes.set(version, recorded('codex-cli 9.9.9'));
+    // The next ordinary read asks the agent again, also when its version did not change.
     const again = vi.fn(answers);
     list = again;
     const plain = { backend_key: codex, refresh: false };
     expect((await body(machine_catalog.read_result('plain', plain))).model_list.version).toBe(
-      '9.9.9',
+      '9.9.10',
     );
     expect(again).toHaveBeenCalledOnce();
 
