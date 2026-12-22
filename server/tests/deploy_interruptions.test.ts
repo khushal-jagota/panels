@@ -20,7 +20,7 @@ import {
   PromptDeliveryUncertainEventPayload,
   PromptDiscardedEventPayload,
 } from '../conversation/events.ts';
-import { text_message_content } from '../conversation/message_content.ts';
+import { message_content_text, text_message_content } from '../conversation/message_content.ts';
 import { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import { deployment_participants } from '../conversation/deploy_interruptions/participants.ts';
 import { Deferred } from '../core/deferred.ts';
@@ -225,7 +225,9 @@ test('a Manager message resumes the captured step and retires only its queued op
     provider_identity: null,
   } as const;
   f.database.write((tx) => {
-    expect(admit_bound_delivery(tx, 'core', 9, null)).toContain('interruption context');
+    expect(message_content_text(admit_bound_delivery(tx, 'core', 9, null)!)).toContain(
+      'interruption context',
+    );
     expect(admit_bound_delivery(tx, 'core', 10, null)).toBeNull();
     settle_delivery(tx, 'core', [intent], { now });
   });
@@ -616,9 +618,9 @@ test('startup imports legacy epoch evidence before rotation and never reimports 
     expect(f.database.read(select_recoveries).size).toBe(1);
     link_ticket_workspace(f.database);
     expect(f.database.read(select_recoveries).size).toBe(0);
-    expect(f.database.write((tx) => admit_bound_delivery(tx, 'core', 3, null))).toContain(
-      '[Panels deployment interruption context]',
-    );
+    expect(
+      message_content_text(f.database.write((tx) => admit_bound_delivery(tx, 'core', 3, null))!),
+    ).toContain('[Panels deployment interruption context]');
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   }

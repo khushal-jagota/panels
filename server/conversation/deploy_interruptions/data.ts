@@ -9,8 +9,15 @@ import {
 import type { DeploymentRecoveryReference } from '../contracts.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import type { DeliverySettlement, OpenRunTurn } from '../record/contracts.ts';
+import { MessageText, type MessageContent, type MessagePiece } from '../message_content.ts';
+import { uncertain_messages_of_turn } from '../../message_delivery/data/recipient_deliveries.ts';
 import { apply } from '../../tickets/core/apply.ts';
-import { has_undelivered_notes, read_resume_attempt } from '../../tickets/data/step_attempts.ts';
+import {
+  has_undelivered_notes,
+  later_attempt_took_notes_of,
+  read_open_attempt,
+  read_resume_attempt,
+} from '../../tickets/data/step_attempts.ts';
 import { retained_run_is_unresolved } from '../record/data/lifecycle.ts';
 import { combine_capture_states, matches_occurrence } from './logic/rules.ts';
 import { interruption_identity } from './identity.ts';
@@ -311,7 +318,7 @@ function recovery_candidates(
 ): readonly DeploymentRecoveryReference[] {
   return sql.all<DeploymentRecoveryReference>(
     'SELECT interruption_id FROM deploy_interruptions d ' +
-      "WHERE d.source_conversation_id=? AND d.recovery_state='awaiting_action' " +
+      "WHERE d.source_conversation_id=? AND d.recovery_state IN ('awaiting_action','unable_to_resume') " +
       'AND d.exact_match=1 ORDER BY d.interruption_id',
     [conversation_id],
   );
@@ -322,7 +329,7 @@ export function admit_bound_delivery(
   turn_number: number,
   explicit_admissions: readonly DeploymentRecoveryReference[] | null,
   sender_message_ids: readonly (string | null)[] = [],
-): string | null {
+): MessageContent | null {
   const admitted =
     explicit_admissions ??
     eligible_references(tx, conversation_id, turn_number, null, sender_message_ids);
@@ -330,23 +337,57 @@ export function admit_bound_delivery(
     record_delivery_intents(tx, conversation_id, turn_number, admitted);
   const admitted_ids = new Set(admitted.map((reference) => reference.interruption_id));
   const details: string[] = [];
-  for (const row of tx.all<{ interruption_id: string; detail: string }>(
-    'SELECT d.interruption_id,d.detail FROM deploy_interruption_deliveries x JOIN deploy_interruptions d USING(interruption_id) ' +
+  const turns = new Set<number>();
+  for (const row of tx.all<{ interruption_id: string; detail: string; cut_turn: number }>(
+    'SELECT d.interruption_id,d.detail,d.turn_number AS cut_turn FROM deploy_interruption_deliveries x JOIN deploy_interruptions d USING(interruption_id) ' +
       "WHERE x.conversation_id=? AND x.turn_number=? AND x.status='intent' ORDER BY d.interruption_id",
     [conversation_id, turn_number],
   )) {
-    if (admitted_ids.has(row.interruption_id)) details.push(row.detail);
-    else
+    if (admitted_ids.has(row.interruption_id)) {
+      details.push(row.detail);
+      turns.add(row.cut_turn);
+    } else
       tx.run(
         'DELETE FROM deploy_interruption_deliveries WHERE interruption_id=? AND conversation_id=? AND turn_number=?',
         [row.interruption_id, conversation_id, turn_number],
       );
   }
   if (!details.length) return null;
-  return (
-    '[Panels deployment interruption context]\n' +
-    details.join('\n') +
-    '\nThe previous work did not resume automatically. Inspect current work before repeating any external action. Do not replay unknown prompts or permission answers.'
+  const messages = [...turns]
+    .sort((left, right) => left - right)
+    .flatMap((turn) => messages_to_quote(tx, conversation_id, turn));
+  return [
+    new MessageText({
+      text:
+        '[Panels deployment interruption context]\n' +
+        details.join('\n') +
+        '\nThe previous work did not resume automatically. Inspect current work before repeating any external action. Do not replay unknown prompts or permission answers.' +
+        (messages.length
+          ? '\n\nThese messages came just before the cut. You can have read them already. Act only on what you did not read.'
+          : ''),
+    }),
+    ...messages.flatMap(({ sender_label, sent_at_ms, content }): MessagePiece[] => [
+      new MessageText({
+        text: `\n\nFrom ${sender_label}, at ${new Date(sent_at_ms).toISOString().slice(0, 16).replace('T', ' ')} UTC:\n`,
+      }),
+      ...content,
+    ]),
+  ];
+}
+/** The uncertain messages of a cut turn, until a notice about that turn reaches the agent. */
+function messages_to_quote(sql: ReadSql, conversation_id: string, turn_number: number) {
+  if (
+    sql.get(
+      'SELECT 1 FROM deploy_interruptions d JOIN deploy_interruption_deliveries x USING(interruption_id) ' +
+        "WHERE d.source_conversation_id=? AND d.turn_number=? AND x.status='started' LIMIT 1",
+      [conversation_id, turn_number],
+    )
+  )
+    return [];
+  return uncertain_messages_of_turn(sql, conversation_id, turn_number).filter(
+    (message) =>
+      message.recovery_references.length === 0 &&
+      !later_attempt_took_notes_of(sql, message.sender_message_id),
   );
 }
 export function settle_delivery(
@@ -482,7 +523,13 @@ function owner_blocker(sql: ReadSql, row: InterruptionRow, automatic: boolean): 
   const ticket_id = interruption_ticket_id(sql, row);
   if (row.owner_kind === 'ticket' || ticket_id !== null) {
     if (ticket_was_deleted(sql, ticket_id)) return 'the Ticket was deleted';
-    return automatic ? 'the Ticket resumes through its step' : null;
+    if (!automatic) return null;
+    const step = ticket_id === null ? null : read_open_attempt(sql, ticket_id);
+    return row.resume_attempt_id !== null ||
+      (step !== null && step.state !== 'waiting') ||
+      messages_to_quote(sql, conversation_id, row.turn_number).length === 0
+      ? 'the Ticket resumes through its step'
+      : null;
   }
   if (row.owner_kind === 'chief' || row.owner_kind === 'manager') {
     let key: string;
@@ -532,7 +579,13 @@ export function recovery_blocker(
   );
   if (!row || row.source_conversation_id !== conversation_id || !row.exact_match)
     return 'the interruption identity does not match';
-  if (row.recovery_state !== 'awaiting_action') return 'the interruption is no longer eligible';
+  // A notice that possibly did not arrive is not sent again, but its messages go with the next prompt.
+  const notice_failed =
+    row.recovery_state === 'unable_to_resume' &&
+    !options.automatic &&
+    messages_to_quote(sql, conversation_id, row.turn_number).length > 0;
+  if (row.recovery_state !== 'awaiting_action' && !notice_failed)
+    return 'the interruption is no longer eligible';
   const reason = owner_blocker(sql, row, options.automatic ?? false);
   if (reason !== null) return reason;
   if (
@@ -544,7 +597,7 @@ export function recovery_blocker(
     )
   )
     return 'another delivery holds the interruption';
-  if (row.resume_attempt_id !== null) {
+  if (row.resume_attempt_id !== null && !notice_failed) {
     const attempt = read_resume_attempt(
       sql,
       Number(row.resume_attempt_id),
@@ -566,7 +619,7 @@ export function select_recoveries(
   const selected = new Map<string, DeploymentRecoveryReference[]>();
   for (const row of sql.all<InterruptionRow>(
     'SELECT * FROM deploy_interruptions WHERE exact_match=1 AND ' +
-      "recovery_state='awaiting_action' AND owner_kind!='ticket' ORDER BY interruption_id",
+      "recovery_state='awaiting_action' ORDER BY interruption_id",
   )) {
     const reference = { interruption_id: row.interruption_id };
     if (

@@ -13,6 +13,7 @@ import {
 import { is_notice_submission, pre_dispatch_validate } from '../needs/data.ts';
 import { report_ticket_turns } from '../tickets/turn_reports.ts';
 import { decision_notes } from '../tickets/data/step_attempts.ts';
+import { deployment_participants } from '../conversation/deploy_interruptions/participants.ts';
 import { PromptDispatchDecision } from '../conversation/contracts.ts';
 import { setup } from '../tests/conversation_core_fixture.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
@@ -44,6 +45,11 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MailboxStallSource } from './data/mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
+import { read_unresolved_turns } from '../conversation/deploy_interruptions/capture.ts';
+import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
+import { import_captured_turns } from '../conversation/deploy_interruptions/data.ts';
+import { set_phase } from '../conversation/runtime/state.ts';
+import { link_recipient_command } from '../message_delivery/data/recipient_deliveries.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
@@ -371,6 +377,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
     },
     // As `areas.ts` joins the record to Tickets.
     record: {
+      ...deployment_participants('/no-captured-turns'),
       transaction_participant: (tx, transition) => report_ticket_turns(tx, transition, 100),
       pre_dispatch_validate: (tx, sender_message_id, now) =>
         new PromptDispatchDecision({
@@ -1757,8 +1764,6 @@ test('a recovered steer settles from its exact late native result without resend
 });
 
 test('an interrupt returns each steer that the agent did not read, one time and in order', async () => {
-  const { link_recipient_command } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
   const { text_message_content, message_content_text } =
     await import('../conversation/message_content.ts');
   const { AgentMessageCompleted, ToolCallFinished, ToolCallStarted, TurnEnded } =
@@ -1953,9 +1958,51 @@ test('an interrupt returns each steer that the agent did not read, one time and 
     // The machine goes away, so nobody can ask. The resumed step carries the note again.
     void send('go on', 'queue');
     await start_next(5);
+    await agent_does(started('fourth'));
+    await send('proved', 'steer');
+    await agent_does(finished('fourth'), said());
     await steer_opener('cut off, with note three');
     expect(note_received()).toBe(true);
-    await f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
+    await send('maybe read', 'steer');
+    const { stored_file_id } = await f.core.options.message_files.keep(
+      'core',
+      Buffer.from('image'),
+      { media_type: 'image/png' },
+    );
+    const image = { piece: 'image', media_type: 'image/png', stored_file_id };
+    const gone = { ...image, stored_file_id: 'f_gone', file_name: 'gone.png' };
+    f.database.write((tx) =>
+      tx.run(
+        "UPDATE recipient_deliveries SET payload=json_set(payload,'$.content',json(?)) WHERE submission_id='core:maybe read'",
+        [JSON.stringify([{ piece: 'text', text: 'maybe read' }, image, gone])],
+      ),
+    );
+    /** As a new machine program ends the turn: the interruption first, and then the turn. */
+    const cut = async (ending: () => Promise<unknown>) => {
+      f.database.write((tx) => {
+        const turns = read_unresolved_turns(tx, { conversation_ids: ['core'] });
+        const id = `mac-process:${turns[0]!.turn_number}`;
+        import_captured_turns(
+          tx,
+          {
+            version: 1,
+            deployment_id: id,
+            capture_id: id,
+            captured_at: 1,
+            state: 'captured',
+            detail: null,
+            turns,
+          },
+          { ended_by: 'A machine restart' },
+        );
+      });
+      f.core.start_admission.retire_remote(f.database, f.reference);
+      await ending();
+      set_phase(f.state, 'idle');
+      await recover_conversations(f.core, f.database, { conversation_ids: ['core'] });
+    };
+    const end = () => f.core.end_turn(f.state, f.state.running_turn!, 'interrupted', null);
+    await cut(end);
     const resumed = read(f.database, ticket.id).step_attempt!;
     expect(resumed.attempt_id).not.toBe(ticket.step_attempt!.attempt_id);
     expect(f.database.read((sql) => decision_notes(sql, resumed.attempt_id))).toEqual([
@@ -1966,6 +2013,84 @@ test('an interrupt returns each steer that the agent did not read, one time and 
         .join()
         .match(/unread, with note one/g),
     ).toHaveLength(1);
+
+    // The notice in front of the resumed step quotes what the agent possibly did not read. The
+    // step carries its own note. A second cut hides whether this notice arrived.
+    expect(f.prompts).toHaveLength(5);
+    const resumed_step = 'the resumed step, with note three';
+    void steer_opener(resumed_step).catch(() => {});
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(6));
+    const content = () => (f.prompts.at(-1)!.arguments as never)['content'] as unknown[];
+    expect(content()).toMatchObject([
+      {
+        text: expect.stringMatching(
+          /just before the cut[\s\S]*From Owner, at .* UTC:\nmaybe read$/,
+        ),
+      },
+      { stored_file_id },
+      {
+        text: expect.stringMatching(
+          /"gone\.png"[\s\S]*missing now[\s\S]*resumed step, with note three$/,
+        ),
+      },
+    ]);
+    expect(
+      prompt_texts()
+        .at(-1)!
+        .match(/note three/g),
+    ).toHaveLength(1);
+    expect(prompt_texts().at(-1)).not.toContain('proved');
+    const lost = f.prompts.at(-1)!;
+    await cut(async () => {
+      await f.finish(
+        {
+          command_id: lost.command_id,
+          child: f.reference,
+          disposition: 'uncertain',
+          result: { error_type: 'PromptWriteFailed', error_message: 'reply lost' },
+        },
+        lost,
+      );
+      await vi.waitFor(() => expect(rows()).toContain(`prompt_uncertain:${resumed_step}`));
+      // The proof that the old machine program stopped frees the conversation.
+      f.state.reserved_turn?.resolved.resolve();
+      f.state.reserved_turn = null;
+      f.state.child_is_quarantined = false;
+      f.database.write((tx) =>
+        tx.run(
+          "INSERT INTO recipient_delivery_commands SELECT ?,submission_id,attempt_id FROM recipient_deliveries WHERE json_extract(payload,'$.text')=?",
+          [lost.command_id, resumed_step],
+        ),
+      );
+    });
+    expect(f.prompts).toHaveLength(6);
+    void send('next', 'queue');
+    await start_next(7);
+    expect(content()[0]).toMatchObject({ text: expect.stringContaining('maybe read') });
+    expect(prompt_texts().at(-1)).toMatch(
+      /gone\.png[\s\S]*From Owner[\s\S]*resumed step[\s\S]*next/,
+    );
+    expect(
+      prompt_texts()
+        .at(-1)!
+        .match(/note three/g),
+    ).toHaveLength(1);
+
+    // No step resumes a Ticket that waits for a review. Only a possibly unread message starts it.
+    propose(f.database, read(f.database, ticket.id), 'Done.');
+    await cut(end);
+    expect(f.prompts).toHaveLength(7);
+    void send('hello', 'queue');
+    await start_next(8);
+    expect(prompt_texts().at(-1)).not.toContain('just before the cut');
+    await send('question', 'steer');
+    const recovering = cut(end);
+    await start_next(9);
+    await recovering;
+    expect(prompt_texts().at(-1)).toMatch(
+      /just before the cut[\s\S]*question[\s\S]*Inspect the interrupted work/,
+    );
+    expect(prompt_texts().at(-1)).not.toMatch(/maybe read|hello/);
   } finally {
     await f.close();
   }

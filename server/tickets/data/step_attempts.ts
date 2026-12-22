@@ -379,6 +379,19 @@ export function unresolved_notes(
     }));
 }
 
+/** Moving a note to a later attempt clears it here, so an unread note that is left did not move. */
+export function later_attempt_took_notes_of(
+  sql: ReadSql,
+  opener_message_id: string | null,
+): boolean {
+  const row = sql.get<{ attempt_id: number }>(
+    'SELECT attempt_id FROM ticket_step_attempts a WHERE opener_message_id=? AND EXISTS ' +
+      '(SELECT 1 FROM ticket_step_attempts later WHERE later.ticket_id=a.ticket_id AND later.attempt_id>a.attempt_id)',
+    [opener_message_id],
+  );
+  return row !== undefined && notes_of(sql, row.attempt_id).every((note) => note.received);
+}
+
 /** The open attempt holds notes that have not reached the agent. */
 export function has_undelivered_notes(sql: ReadSql, ticket_id: string): boolean {
   const row = open_row(sql, ticket_id);

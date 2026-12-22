@@ -40,7 +40,13 @@ import {
 import { one_prompt_from } from '../logic/held_line.ts';
 import { selection_change_from_wire } from '../logic/run_choice.ts';
 import type { BackendSelection } from '../../drivers/core/selection.ts';
-import { prefix_message_content_text, text_message_content } from '../message_content.ts';
+import {
+  joined_runs_of_text,
+  MessageText,
+  prefix_message_content_text,
+  text_message_content,
+} from '../message_content.ts';
+import { MessageFileMissing } from '../record/message_files.ts';
 import { error_text, log_backend_failure } from '../backends/failure_summary.ts';
 import { recorded_failure_detail } from '../logic/backend_events.ts';
 import type { MessageContent } from '../message_content.ts';
@@ -238,6 +244,32 @@ async function compose(
     return content;
   }
   return prefix_message_content_text(content, role, ROLE_TEXT_PROMPT_SEPARATOR);
+}
+/** The machine refuses a whole prompt that names a file it cannot get. */
+function with_notice_in_front(
+  host: DeliveryServices,
+  state: ConversationState,
+  notice: MessageContent,
+  content: MessageContent,
+): MessageContent {
+  const pieces = joined_runs_of_text(
+    notice.map((piece) => {
+      if (piece instanceof MessageText) return piece;
+      try {
+        host.options.message_files.path_of(state.record.conversation_id, piece.stored_file_id);
+        return piece;
+      } catch (error) {
+        if (!(error instanceof MessageFileMissing)) throw error;
+        return new MessageText({
+          text: `\n[${piece.file_name === null ? 'An image' : `The file "${piece.file_name}"`} came with this message. It is missing now.]`,
+        });
+      }
+    }),
+  );
+  const last = pieces.at(-1);
+  return last instanceof MessageText
+    ? [...pieces.slice(0, -1), ...prefix_message_content_text(content, last.text, '\n\n')]
+    : [...pieces, ...content];
 }
 export async function deliver_prompt(
   host: DeliveryServices,
@@ -456,7 +488,7 @@ export async function deliver_prompt(
     const sender_content = one_prompt_from(survivors);
     let wire_content = await compose(host, state, sender_content);
     if (interruption_notice !== null)
-      wire_content = prefix_message_content_text(wire_content, interruption_notice, '\n\n');
+      wire_content = with_notice_in_front(host, state, interruption_notice, wire_content);
     owned(host, state, reservation);
     await host.persist(state, () =>
       note_pending_owner_sends(
