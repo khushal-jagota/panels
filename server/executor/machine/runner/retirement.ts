@@ -182,6 +182,13 @@ export class MachineRetirement implements MachineRetirementContract {
       for (const result of joined.value)
         if (result.status === 'rejected') remember_model_catalog_failure(errors, result.reason);
     if (!previous && errors.size) this.joined_failures.push({ reference, errors });
+    // A start can still wait for its cleanup check, with no process to end yet. Its command is
+    // withdrawn, so it is refused then. A proof before that lets it run after the stop.
+    await Promise.allSettled(
+      records
+        .filter((record) => record.command.operation === 'start' && record.task !== null)
+        .map((record) => record.task!),
+    );
     await collect(() => this.dependencies.sources.finish(reference));
     await collect(() => this.dependencies.native_children.stop_child(reference, invoking));
     await collect(() => this.dependencies.sources.finish(reference));

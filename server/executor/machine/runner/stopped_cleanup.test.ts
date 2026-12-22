@@ -4,6 +4,7 @@
  *
  * Gap: no test stops an agent that hangs in a call. A fake process cannot prove that the stop
  * certificate waits for the exit, so this phase starts one real process that ignores SIGTERM.
+ * Before it, a stop meets a start that waits for its cleanup check and has no process yet.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -45,10 +46,22 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     stop_options(),
   );
   const paths = new ExecutorPaths(join(root, 'executor'));
-  const cleanup = fixture_cleanup_dependencies(stores.journal);
+  const plain_cleanup = fixture_cleanup_dependencies(stores.journal);
+  let hold_next_check = false;
+  const cleanup: typeof plain_cleanup = {
+    ...plain_cleanup,
+    async *read_commands() {
+      if (hold_next_check) {
+        hold_next_check = false;
+        await new Promise<void>((resolve) => (check_waits = resolve));
+      }
+      yield* plain_cleanup.read_commands();
+    },
+  };
   const processes = new ChildProcesses();
   let agent: OwnedProcess | undefined;
   let hangs = false;
+  let check_waits: (() => void) | undefined;
   const unexpected = async (): Promise<never> => {
     throw new Error('Outside this fixture');
   };
@@ -95,7 +108,7 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
           await agent!.exited;
           throw new PromptWriteFailed('the agent ended');
         },
-        stop: () => agent!.stop({ grace_seconds: 0.2 }),
+        stop: async () => agent?.stop({ grace_seconds: 0.2 }),
       }),
     }),
   });
@@ -184,30 +197,61 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
       result: { complete: false },
     });
 
-    // An agent hangs in a call and ignores a polite stop. The proof of its stop, which lets a
-    // restart start the next Worker, comes after its process is gone and not before.
-    const child = { executor_incarnation: 'inc', child_id: 'hangs', conversation_id: 'hangs' };
-    const turn = { conversation_id: 'hangs', turn_number: 1 };
-    const started = await run({
-      command_id: 'start',
-      child,
+    const start = (id: string, ticket_id: string): ChildCommand => ({
+      command_id: `start-${id}`,
+      child: { executor_incarnation: 'inc', child_id: id, conversation_id: id },
       turn: null,
       operation: 'start',
       arguments: {
         kind: 'start',
         canonical_skill_snapshot: { required_skill_names: [], sources: [] },
         resolved_start: {
-          conversation_id: 'hangs',
+          conversation_id: id,
           backend_key: 'claude',
           model: 'sample-small',
           reasoning_effort: null,
           access: 'full',
           workspace_folder: root,
           workspace_path_policy: 'absolute',
-          role_materials: { role_text: '', identity_environment_variables: [] },
+          role_materials: {
+            role_text: '',
+            identity_environment_variables: [
+              ['PLAN_TICKET_ID', ticket_id],
+              ['PLAN_ACTOR', 'worker'],
+            ],
+          },
         },
       },
     });
+    const stop = (command_id: string, { child }: ChildCommand): ChildCommand => ({
+      command_id,
+      child,
+      turn: null,
+      operation: 'stop',
+      arguments: { kind: 'stop' },
+    });
+
+    // A stop meets a start that waits for its cleanup check. There is no proof before that start is
+    // refused. Without this, it starts an agent later that nothing stops.
+    hold_next_check = true;
+    const waits = start('waits', 't_waits');
+    const starting = run(waits);
+    await vi.waitFor(() => expect(check_waits).toBeDefined());
+    let proved = false;
+    const stopping = run(stop('stop-waiting', waits)).finally(() => (proved = true));
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(proved).toBe(false);
+    check_waits!();
+    expect(await starting).toMatchObject({ disposition: 'refused' });
+    expect(await stopping).toMatchObject({ disposition: 'succeeded' });
+    expect(agent).toBeUndefined();
+    expect(runner.native_children.retained_children()).toEqual([]);
+
+    // The next Worker of that Ticket starts. Then it hangs in a call and ignores a polite stop. The
+    // proof of its stop comes after its process is gone and not before.
+    const child = { executor_incarnation: 'inc', child_id: 'hangs', conversation_id: 'hangs' };
+    const turn = { conversation_id: 'hangs', turn_number: 1 };
+    const started = await run(start('hangs', 't_waits'));
     expect(started).toMatchObject({ disposition: 'succeeded' });
     const alive = () => agent!.child.exitCode === null && agent!.child.signalCode === null;
     const call = run({
@@ -225,13 +269,7 @@ test('stop-only journal evidence releases only the exact source and uncertainty 
     });
     await vi.waitFor(() => expect(hangs).toBe(true));
     expect(alive()).toBe(true);
-    const stopped_child = await run({
-      command_id: 'stop-hanging',
-      child,
-      turn: null,
-      operation: 'stop',
-      arguments: { kind: 'stop' },
-    });
+    const stopped_child = await run(stop('stop-hanging', start('hangs', 't_waits')));
     expect(alive()).toBe(false);
     expect(agent!.child.signalCode).toBe('SIGKILL');
     expect(stopped_child).toMatchObject({ disposition: 'succeeded' });
