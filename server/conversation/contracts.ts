@@ -68,6 +68,7 @@ export const PromptDeliveryRefusalReason = {
   message_cannot_be_steered: 'message_cannot_be_steered',
   backend_rejected_steer: 'backend_rejected_steer',
   backend_rejected_prompt: 'backend_rejected_prompt',
+  stopped_before_delivery: 'stopped_before_delivery',
 } as const;
 export type PromptDeliveryRefusalReason =
   (typeof PromptDeliveryRefusalReason)[keyof typeof PromptDeliveryRefusalReason];

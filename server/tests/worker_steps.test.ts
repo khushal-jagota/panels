@@ -9,7 +9,8 @@ import {
   PromptDiscardedEventPayload,
   PromptEventPayload,
 } from '../conversation/events.ts';
-import { pre_dispatch_validate } from '../needs/data.ts';
+import { pre_dispatch_validate, settle_submission } from '../needs/data.ts';
+import { worker_step_message_id_for_attempt } from '../runtime/worker_memory.ts';
 /** Gaps: autonomous orchestration and delivery fates are absent from Ticket route proofs.
  * Reuses Ticket SQLite fixtures and the existing in-memory contract. No provider adapter.
  */
@@ -1039,6 +1040,25 @@ test('a dropped opener after Done leaves the claim at rest with no error or noti
     ),
   ).toEqual([]);
   void system;
+
+  // A Stop refused the opener before a machine fetched it. The step waits, as after a Stop of its
+  // turn, and Panels does not send it again.
+  const stopped = create_ticket(db);
+  await start_ready_worker_step(stopped.id, options);
+  const attempt = read(db, stopped.id).step_attempt!;
+  db.write((tx) =>
+    settle_submission(
+      tx,
+      worker_step_message_id_for_attempt(stopped.id, attempt.attempt_id),
+      'refused',
+      now,
+      'stopped_before_delivery',
+    ),
+  );
+  expect(read(db, stopped.id).step_attempt).toMatchObject({
+    attempt_id: attempt.attempt_id,
+    state: 'waiting',
+  });
 });
 
 // Gap: a saved upload token is not delivery. This reuses the existing Worker prompt fixture,

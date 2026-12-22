@@ -49,6 +49,7 @@ export type PromptDeliveryRefusalReason =
   | "no_such_conversation"
   | "model_resolution_failed"
   | "backend_rejected_prompt"
+  | "stopped_before_delivery"
   | "backend_did_not_start"
   | "session_did_not_load"
   | "write_to_backend_failed"

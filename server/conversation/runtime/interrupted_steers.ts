@@ -5,15 +5,16 @@ import { observe_promise } from '../../core/promise_observer.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   delivered_steer,
+  queue_message,
   require_message_target_of,
   steers_without_proof_of_reading,
   turn_has_steers,
 } from '../../message_delivery/data/messages.ts';
+import { PromptQueueReason } from '../contracts.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { TurnToken } from '../backends/contracts.ts';
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from './configuration.ts';
 import type { Message } from './contracts.ts';
-import { hold_unread_steer } from './controls.ts';
 import { discarded_row, uncertain_row } from './messages.ts';
 import { own_settlement, type ConversationState } from './state.ts';
 import { acquire_after_steers, type LockLease } from './synchronization.ts';
@@ -104,14 +105,30 @@ async function return_steer(
       if (!(error instanceof RecipientDeliveryStale)) throw error;
       discard = true;
     }
+  const { conversation_id } = state.record;
+  const returned = {
+    ...message,
+    recording_receipt: null,
+    queue_reason: PromptQueueReason.steer_refused,
+  };
+  // It waits again in the same write, because a home that stops after the uncertain row alone
+  // never finds it.
   const written = await host.persist(state, () =>
-    host.options.store.append_events(state.record.conversation_id, [
-      uncertain_row(message, 'steer'),
-      ...(discard ? [discarded_row(message)] : []),
-    ]),
+    discard
+      ? host.options.store.append_events(conversation_id, [
+          uncertain_row(message, 'steer'),
+          discarded_row(message),
+        ])
+      : host.options.store.append_events(conversation_id, [uncertain_row(message, 'steer')], {
+          recording_receipt: {
+            sender_id: conversation_id,
+            submission_id: message.sender_message_id!,
+            in_commit: (tx) => queue_message(tx, conversation_id, returned),
+          },
+        }),
   );
   // The chat reads the row after the message waits, so it never shows the uncertain step.
-  if (!discard) hold_unread_steer(host, state, message);
+  if (!discard) host.hold_prompt(state, returned);
   host.note_written(state, written);
 }
 

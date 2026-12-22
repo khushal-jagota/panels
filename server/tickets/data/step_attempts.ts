@@ -524,6 +524,12 @@ export function settle_opener(
     return;
   }
   if (outcome.kind === 'uncertain') return fail(tx, row, 'delivery uncertain', now);
+  // Somebody stopped the opener, so the step waits, as after a Stop of its turn.
+  if (outcome.kind === 'refused' && outcome.reason === 'stopped_before_delivery') {
+    set_state(tx, row, 'waiting', now);
+    touch(tx, row.ticket_id, now);
+    return;
+  }
   if (outcome.kind === 'refused' && !paired && START_FAILURES.has(outcome.reason ?? ''))
     return fail(tx, row, start_failure(tx, row, outcome.reason!), now);
   // Cut-off work that the conversation will not take back needs a person, not another opener.
