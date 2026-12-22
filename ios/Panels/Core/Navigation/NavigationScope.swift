@@ -154,7 +154,7 @@ extension NavigationPresentation {
 extension NavigationPresentation {
     /// Who reviews a proposal now, when the view shows it still waiting on the same
     /// revision but held by someone other than the owner. Nil when it no longer waits.
-    func movedReviewer(for item: ReviewItem, in snapshot: ViewSnapshot) -> String? {
+    func movedReviewer(for item: ReviewItem, in snapshot: ViewSnapshot) -> MovedReviewer? {
         guard item.isProposal, proposalWaits(item, in: snapshot) == true else { return nil }
         var row: ViewTicketValue?
         var managerTitles: [String: String] = [:]
@@ -166,11 +166,14 @@ extension NavigationPresentation {
             }
         }
         guard let holder = row?.ceilingHolder, holder != ViewPrincipal(kind: "owner", id: "owner") else { return nil }
+        let principal = Principal(kind: holder.kind, id: holder.id)
+        let name: String
         switch holder.kind {
-        case "chief": return chief?.label ?? "The Boss"
-        case "manager": return managerTitles[holder.id] ?? "the Manager"
-        default: return "the Worker"
+        case "chief": name = chief?.label ?? "The Boss"
+        case "manager": name = managerTitles[holder.id] ?? "the Manager"
+        default: name = "the Worker"
         }
+        return MovedReviewer(name: name, principal: principal)
     }
 }
 

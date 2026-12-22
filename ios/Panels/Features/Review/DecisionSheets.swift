@@ -46,7 +46,8 @@ private struct ApprovalSheet: View {
                 if stage != nil {
                     Section(quiet: "Reviewer") {
                         ForEach(ticket.holders, id: \.self) { person in
-                            CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person) {
+                            CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person,
+                                     face: .forReviewer(person)) {
                                 reviewer = person
                                 Haptics.play(.selection)
                             }.accessibilityIdentifier("decision.holder.\(person.kind)")

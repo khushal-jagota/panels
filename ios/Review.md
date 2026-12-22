@@ -152,6 +152,7 @@ longer than that waits for the connection, as does a card whose ask is larger th
 ### Proposal card
 
 The proposal starts with the stage and Reviewer on one line, the same header as on the Ticket page.
+The Reviewer button and Reviewer sheets show a face beside User, Manager and The Boss when the line fits, and omit faces at accessibility text sizes.
 The Reviewer opens a sheet that moves this review: a choice between User and The Boss or the Manager,
 and an optional note for them. The keyboard stays closed until a press on the note. Save sends the move
 and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the

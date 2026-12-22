@@ -17,6 +17,9 @@ final class FeltPainter: @unchecked Sendable {
     /// The colour step a sidebar avatar's felt shadows take: rest, or lit while its name is lit.
     enum MarkStep: Int, Sendable { case rest = 1, lit = 2 }
 
+    /// The User's palette: pale oat on dark surfaces, warm gray on light ones.
+    enum UserTheme: String, Sendable { case dark, light }
+
     /// The painted form of an avatar: catalog indices, the colour index (0–12 are colour-1 to
     /// colour-13, 13 is gold and 14 is steel) and, in the sidebar, its mark step.
     struct Look: Hashable, Sendable {
@@ -229,6 +232,140 @@ final class FeltPainter: @unchecked Sendable {
         return cachedImage("\(look.key).\(size).\(points <= 28).\(points > 80).\(role)")
     }
     private func cachedImage(_ key: String) -> CGImage? { lock.withLock { painted[key] } }
+
+    // MARK: User
+
+    private struct UserPalette: Sendable {
+        let face: [CGColor], ear: [CGColor], eye: CGColor, edge: CGColor
+        let neck: [CGColor], knit: [CGColor], collar: [CGColor]
+    }
+    private static let userInk = hexColor("#16130f")
+    private static let userShadow = CGColor(srgbRed: 0x16 / 255, green: 0x0e / 255, blue: 0x08 / 255, alpha: 0xb0 / 255)
+    private static let userDark = UserPalette(
+        face: ["#fff4d8", "#f7e9c9", "#efe0bf", "#d3be96", "#b59c76"].map(hexColor),
+        ear: ["#f3e0bb", "#d4bf96", "#998466"].map(hexColor),
+        eye: hexColor("#fff7dd"), edge: hexColor("#786447"),
+        neck: ["#8c785b", "#e6d3ac"].map(hexColor),
+        knit: ["#eee0c2", "#d5c29d", "#b39f7e", "#968464", "#71634e"].map(hexColor),
+        collar: ["#68583e", "#988262", "#deccab", "#a79576"].map(hexColor)
+    )
+    private static let userLight = UserPalette(
+        face: ["#f3f1ec", "#e3e1da", "#cfcdc6", "#b0ada5", "#89867f"].map(hexColor),
+        ear: ["#dedcd4", "#b0ada5", "#837e76"].map(hexColor),
+        eye: hexColor("#fffcf4"), edge: hexColor("#625f59"),
+        neck: ["#77746d", "#d5d2cb"].map(hexColor),
+        knit: ["#dbd9d2", "#bdbab1", "#97948b", "#79766f", "#585652"].map(hexColor),
+        collar: ["#55534e", "#807c74", "#c6c2b9", "#9b978f"].map(hexColor)
+    )
+
+    /// The small User drawing (20–28 pt), ported from web/src/lib/avatars/user.ts. Its eyes and
+    /// mouth align to whole pixels for `points`, and it has no felt fibers.
+    func userImage(points: CGFloat, scale: CGFloat, theme: UserTheme) -> CGImage {
+        let size = Self.pixels(points, scale: scale)
+        let key = "user.\(theme.rawValue).\(points).\(size)"
+        if let cached = cachedImage(key) { return cached }
+        let tile = paintUserTile(points: points, theme: theme)
+        let image = size == Self.edge ? tile : Self.scaled(tile, to: size)
+        lock.withLock {
+            painted[key] = image; paintedOrder.append(key)
+            if paintedOrder.count > 400 { painted[paintedOrder.removeFirst()] = nil }
+        }
+        return image
+    }
+
+    func cachedUser(points: CGFloat, scale: CGFloat, theme: UserTheme) -> CGImage? {
+        let size = Self.pixels(points, scale: scale)
+        return cachedImage("user.\(theme.rawValue).\(points).\(size)")
+    }
+
+    private func paintUserTile(points: CGFloat, theme: UserTheme) -> CGImage {
+        let wool = theme == .dark ? Self.userDark : Self.userLight
+        let p = Self.context(Self.edge)
+        let unit = CGFloat(Self.edge) / 100
+        p.translateBy(x: 0, y: CGFloat(Self.edge)); p.scaleBy(x: 1, y: -1)
+        p.scaleBy(x: unit, y: unit)
+        p.setLineJoin(.round); p.setLineCap(.round)
+
+        // The crewneck.
+        let jumper = SVGPath.path("M10 95Q10 75 29 73L39 71H61L71 73Q90 75 90 95Z")
+        Self.fillRadial(p, jumper, center: CGPoint(x: 30, y: 75), radius: 60, stops: wool.knit)
+        Self.stroke(p, jumper, wool.edge, width: 2)
+        Self.fillLinear(p, SVGPath.path("M31 73C31 66 69 66 69 73C67 86 33 86 31 73"), top: 69, bottom: 83, stops: wool.collar, shadow: 1)
+        Self.fillLinear(p, SVGPath.path("M40 50H60V74Q50 81 40 74Z"), top: 66, bottom: 78, stops: wool.neck)
+
+        // The ears and the head.
+        for x in [17.0, 83.0] {
+            Self.fillLinear(p, Self.ellipse(x, 44, 5.6, 6.7), top: 38, bottom: 51, stops: wool.ear)
+        }
+        let head = Self.userHeadPath(x: 16, y: 7, width: 68, height: 65, topRadius: 25, bottomRadius: 20)
+        Self.fillRadial(p, head, center: CGPoint(x: 44, y: 34), radius: 48, stops: wool.face, shadow: 0.7)
+        p.saveGState()
+        p.addPath(head); p.clip()
+        p.setShadow(offset: .zero, blur: 3, color: wool.edge)
+        Self.stroke(p, head, wool.edge, width: 7)
+        p.restoreGState()
+
+        // The face. Its eyes and mouth stand in the middle of a pixel.
+        let pixel = 100.0 / Double(max(1, points))
+        func align(_ at: Double) -> Double { (floor(at / pixel) + 0.5) * pixel }
+        let eyeLine = align(40), gap = align(13)
+        for side in [-1.0, 1.0] {
+            let x = 50 + side * gap
+            Self.fill(p, Self.ellipse(x, eyeLine, 7.8, 7.8), wool.eye)
+            Self.fill(p, Self.ellipse(x, eyeLine, 4.7, 4.7), Self.userInk)
+        }
+        let width = 6 * pixel
+        p.setLineCap(.butt)
+        Self.stroke(p, SVGPath.path("M\(50 - width / 2) \(align(56))h\(width)"), Self.userInk, width: pixel * 1.12)
+        return p.makeImage()!
+    }
+
+    private static func hexColor(_ css: String) -> CGColor {
+        let bytes = sRGBBytes(css)
+        return CGColor(srgbRed: bytes[0] / 255, green: bytes[1] / 255, blue: bytes[2] / 255, alpha: 1)
+    }
+
+    private static func gradient(_ stops: [CGColor]) -> CGGradient {
+        let locations: [CGFloat] = stops.indices.map { CGFloat($0) / CGFloat(max(1, stops.count - 1)) }
+        return CGGradient(colorsSpace: space, colors: stops as CFArray, locations: locations)!
+    }
+
+    private static func fillRadial(_ p: CGContext, _ path: CGPath, center: CGPoint, radius: CGFloat, stops: [CGColor], shadow: CGFloat = 0) {
+        p.saveGState()
+        if shadow > 0 {
+            p.setShadow(offset: CGSize(width: 0, height: -shadow * 2.7), blur: shadow * 4.3, color: userShadow)
+            p.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        p.addPath(path); p.clip()
+        p.drawRadialGradient(gradient(stops), startCenter: center, startRadius: 0, endCenter: center, endRadius: radius,
+                             options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        if shadow > 0 { p.endTransparencyLayer() }
+        p.restoreGState()
+    }
+
+    private static func fillLinear(_ p: CGContext, _ path: CGPath, top: CGFloat, bottom: CGFloat, stops: [CGColor], shadow: CGFloat = 0) {
+        p.saveGState()
+        if shadow > 0 {
+            p.setShadow(offset: CGSize(width: 0, height: -shadow * 2.7), blur: shadow * 4.3, color: userShadow)
+            p.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        p.addPath(path); p.clip()
+        p.drawLinearGradient(gradient(stops), start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom),
+                             options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        if shadow > 0 { p.endTransparencyLayer() }
+        p.restoreGState()
+    }
+
+    private static func userHeadPath(x: CGFloat, y: CGFloat, width w: CGFloat, height h: CGFloat, topRadius tr: CGFloat, bottomRadius br: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: x + tr, y: y))
+        path.addArc(tangent1End: CGPoint(x: x + w, y: y), tangent2End: CGPoint(x: x + w, y: y + tr), radius: tr)
+        path.addArc(tangent1End: CGPoint(x: x + w, y: y + h), tangent2End: CGPoint(x: x + w - br, y: y + h), radius: br)
+        path.addArc(tangent1End: CGPoint(x: x, y: y + h), tangent2End: CGPoint(x: x, y: y + h - br), radius: br)
+        path.addArc(tangent1End: CGPoint(x: x, y: y), tangent2End: CGPoint(x: x + tr, y: y), radius: tr)
+        path.closeSubpath()
+        return path
+    }
 
     private func paint(_ look: Look, points: CGFloat, size: Int, role: Role) throws -> CGImage {
         let tiny = points <= 28

@@ -216,6 +216,7 @@ Both screens accept a file alone for Send back. They use the same draft and prot
 Files from a proposal keep its decision controls.
 
 Each unfinished Ticket row has its own Reviewer. The Reviewer control changes only that stage.
+Reviewer buttons and Reviewer choices in sheets show a face beside User, Manager and The Boss when the line has room, and hide faces at accessibility text sizes. "None" stays text on the button and uses a short dash in lists.
 Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
 A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
