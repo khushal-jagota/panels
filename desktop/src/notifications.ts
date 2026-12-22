@@ -11,9 +11,12 @@ import { desktopIdentityHeaders } from './client_identity';
 type ShownNotification = { title: string; body: string; route: string; tag: string };
 
 const RECONNECT_MS = 5_000;
-// The server sends a keep-alive every 15 seconds. A stream silent for longer is dead, as a
-// connection can be after the Mac sleeps, so it is dropped and opened again.
-const SILENT_STREAM_MS = 45_000;
+// The server names the time between its keep-alives when the stream opens. This value stands in
+// until then, and for a server that names none.
+const DEFAULT_HEARTBEAT_MS = 15_000;
+// A stream silent for longer is dead, as a connection can be after the Mac sleeps, so it is dropped
+// and opened again. The screens' live connection uses the same factor.
+const LOST_AFTER_HEARTBEATS = 2.5;
 
 let connection: AbortController | null = null;
 let removed: () => void = () => {};
@@ -47,7 +50,13 @@ async function listen(address: string, signal: AbortSignal, openRoute: (route: s
     const attempt = new AbortController();
     const stop = () => attempt.abort();
     signal.addEventListener('abort', stop);
-    let silence = setTimeout(stop, SILENT_STREAM_MS);
+    let heartbeatMs = DEFAULT_HEARTBEAT_MS;
+    let silence: NodeJS.Timeout | undefined;
+    const waitForNext = () => {
+      clearTimeout(silence);
+      silence = setTimeout(stop, heartbeatMs * LOST_AFTER_HEARTBEATS);
+    };
+    waitForNext();
     try {
       // Node's own fetch, not Electron's `net`. The screens' requests go through Chromium,
       // which holds at most six connections to one HTTP/1.1 server. A stream held there for
@@ -61,11 +70,16 @@ async function listen(address: string, signal: AbortSignal, openRoute: (route: s
       else if (response.ok && response.body)
         await readEvents(
           response.body,
-          () => {
-            clearTimeout(silence);
-            silence = setTimeout(stop, SILENT_STREAM_MS);
+          waitForNext,
+          (data) => {
+            const announced = data.heartbeat_ms;
+            if (typeof announced === 'number' && announced > 0) {
+              heartbeatMs = announced;
+              waitForNext();
+            }
+            const event = notificationIn(data);
+            if (event) show(event, signal, openRoute);
           },
-          (event) => show(event, signal, openRoute),
         );
     } catch {
       // The server is gone, the stream went silent, or the address changed. Try again below.
@@ -78,11 +92,11 @@ async function listen(address: string, signal: AbortSignal, openRoute: (route: s
   }
 }
 
-/** Read server-sent events. Each `data:` event is one notification as JSON. */
+/** Read server-sent events. Each `data:` event is JSON: first the server's heartbeat, then notifications. */
 async function readEvents(
   body: ReadableStream<Uint8Array>,
   onBytes: () => void,
-  onEvent: (event: ShownNotification) => void,
+  onEvent: (data: Record<string, unknown>) => void,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -101,22 +115,25 @@ async function readEvents(
         .filter((line) => line.startsWith('data:'))
         .map((line) => line.slice('data:'.length).trimStart())
         .join('\n');
-      const event = data ? parseNotification(data) : null;
+      const event = data ? parseEvent(data) : null;
       if (event) onEvent(event);
     }
   }
 }
 
-function parseNotification(data: string): ShownNotification | null {
+function parseEvent(data: string): Record<string, unknown> | null {
   try {
-    const value = JSON.parse(data) as Record<string, unknown>;
-    const { title, body, route, tag } = value;
-    if ([title, body, route, tag].every((field) => typeof field === 'string'))
-      return { title, body, route, tag } as ShownNotification;
+    const value: unknown = JSON.parse(data);
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
   } catch {
-    // Not a notification. Skip it.
+    return null;
   }
-  return null;
+}
+
+function notificationIn({ title, body, route, tag }: Record<string, unknown>): ShownNotification | null {
+  return [title, body, route, tag].every((field) => typeof field === 'string')
+    ? ({ title, body, route, tag } as ShownNotification)
+    : null;
 }
 
 function show(event: ShownNotification, signal: AbortSignal, openRoute: (route: string) => void): void {

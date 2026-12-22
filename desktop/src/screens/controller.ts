@@ -7,6 +7,8 @@ interface ServerMeta extends ScreenMeta {
 }
 interface Dependencies {
   address(): string | null;
+  /** The name that stays when the server gets a new address, so its downloaded screens stay too. */
+  scope(): string | null;
   canActivate(): boolean;
   prepareActivation?(): Promise<boolean>;
   cancelActivation?(): Promise<void> | void;
@@ -39,7 +41,7 @@ export class ScreenController {
   }
   async connect(): Promise<void> {
     this.generation++;
-    this.store.select(this.dependencies.address(), !this.started);
+    this.store.select(this.dependencies.scope(), !this.started);
     this.started = true;
     this.nextAutomaticRetryAt = 0;
     this.serverUpdate = false;
@@ -80,7 +82,7 @@ export class ScreenController {
         this.store.waiting = isDigest(meta.waiting_screens?.sha256) ? meta.waiting_screens.sha256 : null;
         let fetched = false;
         const download = async (value: string): Promise<void> => {
-          if (this.store.verify(value)) return;
+          if (this.store.holds(value)) return;
           fetched = true;
           const response = await this.dependencies.request(`/api/screens/${value}`, AbortSignal.timeout(SCREEN_REQUEST_TIMEOUT_MS));
           if (!response.ok) throw new Error('Screen download unavailable');
@@ -105,6 +107,11 @@ export class ScreenController {
             const replacing = selected?.digest !== digest || selected.appSha !== latest.app_sha || this.serverUpdate || this.recovery;
             let prepared = false;
             let activated = false;
+            // A copy can be damaged after the start. Read it again before it opens.
+            if (replacing && !this.store.verify(digest)) {
+              await download(digest);
+              if (!current()) return;
+            }
             if (replacing) try {
               if (this.dependencies.prepareActivation) {
                 prepared = true;
@@ -167,10 +174,9 @@ export class ScreenController {
     if (this.store.pending) {
       this.store.rollback();
       this.phase = 'update';
-    } else if (this.reopening || Date.now() < this.nextAutomaticRetryAt) {
-      this.phase = 'workspace';
     } else {
-      this.phase = 'reopening';
+      this.store.dropDamaged();
+      this.phase = this.reopening || Date.now() < this.nextAutomaticRetryAt ? 'workspace' : 'reopening';
     }
     this.show(failure.event === 'render-process-gone' ? 'navigate' : 'reload');
   }
