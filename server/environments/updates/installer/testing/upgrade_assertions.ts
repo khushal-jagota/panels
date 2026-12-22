@@ -792,12 +792,18 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270208_retire_paired(tx) {
-    const workflow = (mode: string) =>
+    const workflow = (mode: string, type = false) =>
       JSON.stringify({
+        ...(type && { profile: { specialist_skill: 'garden-post' } }),
         stages: [
-          { id: 'needs_idea', ownership_mode: mode, instructions: 'Keep paired in this text.' },
+          {
+            id: 'needs_idea',
+            gating_field: 'idea',
+            ownership_mode: mode,
+            instructions: 'Keep paired in this text.',
+          },
           { id: 'needs_discussion', ownership_mode: 'user' },
-          { id: 'needs_making', ownership_mode: mode },
+          { id: 'needs_making', gating_field: 'making', ownership_mode: mode },
         ],
       });
     const old = workflow('paired');
@@ -805,7 +811,13 @@ const assertions: Record<string, UpgradeAssertion> = {
     const proposal = '{"field":"making","body":"First draft"}';
     tx.run(
       "INSERT INTO worker_types(worker_type,position,definition_json,updated_at) VALUES('garden_post',99,?,1)",
-      [old],
+      [workflow('paired', true)],
+    );
+    const skill = (idea: string, making: string) =>
+      `Stage: \`needs_idea\`. Owner: ${idea}. Result: \`idea\`.\nKeep these notes paired.\nStage: \`needs_making\`. Owner: ${making}. Result: \`making\`.\n`;
+    tx.run(
+      "INSERT INTO managed_skills(skill_name,source_text,updated_at) VALUES('garden-post',?,1)",
+      [skill('paired (saved mode)', 'paired')],
     );
     tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
       identity_environment_variables,created_at) VALUES('garden_post','codex','garden','full',0,'[]',1)`);
@@ -829,6 +841,7 @@ const assertions: Record<string, UpgradeAssertion> = {
         );
         return {
           type: sql.get("SELECT definition_json FROM worker_types WHERE worker_type='garden_post'"),
+          skill: sql.get("SELECT source_text FROM managed_skills WHERE skill_name='garden-post'"),
           tickets: sql.all(
             "SELECT stage,ceiling,pending_proposal,workflow_json FROM tickets WHERE id IN ('draft','review_post') ORDER BY id",
           ),
@@ -838,7 +851,13 @@ const assertions: Record<string, UpgradeAssertion> = {
         };
       },
       expected: {
-        type: { definition_json: updated },
+        type: { definition_json: workflow('worker', true) },
+        skill: {
+          source_text: skill(
+            'worker (display name Worker owned)',
+            'worker (display name Worker owned)',
+          ),
+        },
         tickets: [
           {
             stage: 'needs_idea',
