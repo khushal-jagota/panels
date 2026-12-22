@@ -35,6 +35,9 @@ import { conversation_link_lock } from '../runtime/conversation_start.ts';
 import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { InboxStore } from './data/inbox.ts';
 import { revoke_agents } from './data/agent_revocation.ts';
+import { MAX_PENDING_AGENT_MESSAGES } from '../message_delivery/configuration.ts';
+import { repeated_agent_receipt } from '../message_delivery/data/agent_receipts.ts';
+import { require_room_for_agent_message } from '../message_delivery/data/messages.ts';
 import { MachineInbox } from './home_inbox.ts';
 import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
@@ -701,6 +704,42 @@ test('an expired Chief link wait refuses the send and records the next owner rep
         ),
       ).toEqual([{ message_id: 'fresh-send', state: 'delivered' }]),
     );
+    // An ID never lets a changed message, another machine or another agent read a receipt.
+    const repeat = { ...first, sequence: 4, submission_id: 'fresh-send' };
+    const changed = structuredClone(repeat) as typeof repeat & {
+      payload: { arguments: { body: { message: string } } };
+    };
+    changed.payload.arguments.body.message = 'other words';
+    expect(() => w.writes.store.preflight(changed, { identity })).toThrow('conflicts');
+    for (const [machine, source] of [
+      ['other-machine', w.owner as Principal],
+      [HOME_MACHINE_ID, { kind: 'chief', id: 'chief' }],
+    ] as const)
+      expect(() =>
+        w.database.read((sql) => repeated_agent_receipt(sql, repeat, machine, source)),
+      ).toThrow('conflicts');
+    // A recipient that takes nothing fills up alone, and the sender hears it at once.
+    w.database.write((tx) =>
+      tx.run(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${MAX_PENDING_AGENT_MESSAGES})
+          INSERT INTO messages(message_id,recipient_kind,recipient_id,target,payload,state,attempt_id,receipt)
+          SELECT 'full-'||i,'chief','chief','','{}','waiting','a','{}' FROM n`,
+      ),
+    );
+    const one_more = { ...first, sequence: 4, submission_id: 'one-more' };
+    expect(await accept(one_more)).toMatchObject({
+      stop: null,
+      receipts: [
+        {
+          disposition: 'refused',
+          result: { error: { message: expect.stringContaining('cannot retain') } },
+        },
+      ],
+    });
+    expect(
+      w.database.read((sql) => sql.get("SELECT 1 FROM messages WHERE message_id='one-more'")),
+    ).toBeUndefined();
+    w.database.read((sql) => require_room_for_agent_message(sql, w.owner as Principal));
   } finally {
     held.resolve();
     await holder;
