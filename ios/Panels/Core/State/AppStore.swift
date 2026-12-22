@@ -319,6 +319,7 @@ import SwiftUI
 
     private func openStream(_ request: ViewRequest) -> ViewStream {
         streamsOpened += 1
+        resources.followChanges()
         let id = streamsOpened, api = client
         return ViewStream(id: id, request: request, task: Task { await self.consume(request, api: api, stream: id) })
     }
@@ -531,6 +532,8 @@ import SwiftUI
                     if connection == "Reconnecting" { connectionSession += 1 }
                     connection = "Following changes"
                     errors["Navigation"] = nil
+                    // A stream that opened just after a drop can find the old signal not yet ended.
+                    resources.followChanges()
                     Task { await Outbox.shared.drain(api: api) }
                 } else { admit(next, request: request) }
                 // A page that waited for the next stream was carried by another screen's

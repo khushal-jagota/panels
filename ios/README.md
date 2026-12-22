@@ -58,7 +58,8 @@ stream is left to follow, as in the background. Every frame, a heartbeat too, is
 with the server. A socket with no frame for 35 seconds is replaced; the server's heartbeat
 every 15 seconds keeps a good one open. A skipped sequence number or any close except
 "update needed" is a drop: every open stream ends with an error and its owner reopens it
-with its own cursor and backoff, and the server replays nothing. "Update needed" sets the
+from its own cursor, and the server replays nothing. The change signal reopens with the
+navigation subscription and has no retry clock of its own. "Update needed" sets the
 same update latch as a refused request. A subscription that was current
 reconnects after one second, as the web does; failures retry after 1, 2, 4 and
 then 8 seconds. Short interruptions stay quiet. A sustained loss of server contact shows the native full-screen cover described in [Saved data and interrupted connections](Offline.md). Then saved work drains, as before.

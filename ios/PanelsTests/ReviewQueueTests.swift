@@ -173,6 +173,19 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(away.counts(away.cards([chiefMessage], refusals: [refusal])).newCount, 2)
     }
 
+    /// Risk: a refusal takes the screen on the return, and the queue read that lands later still
+    /// answers for the card left open. The summary then replaces the refusal for good.
+    func testRefusalOnTheReturnStaysWhenTheQueueIsReadAfterIt() {
+        var queue = ReviewQueue()
+        queue.startPass(.new, in: [proposal, chiefMessage]); reconcile(&queue, [proposal, chiefMessage])
+        queue.leaveApp(session: 1)
+        let refusal = ReviewRefusal(item: ask, note: "Not sent", refusalID: "op-1")
+        reconcile(&queue, [proposal, chiefMessage, ask], refusals: [refusal])
+        XCTAssertEqual(queue.shown?.id, ask.id)
+        reconcile(&queue, [chiefMessage, ask], refusals: [refusal], fresh: 2)
+        XCTAssertEqual(queue.shown?.id, ask.id, "The refusal stays, though the card left open is gone")
+    }
+
     /// Risk: a card handled here comes back before saved work or the window hides it: a
     /// refusal already seen forcing a handled card forward (review fault 1), or an answered
     /// ask flashing back when its answer settles before the window drops it (fault 6).
@@ -331,13 +344,32 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertNil(queue.shown, "A repeated selection stays on the summary")
     }
 
+    /// Risk: the connection returns before the queue is read again. Review then takes the old
+    /// queue for the new one, and a card that left while the app was away gives way to the
+    /// next card instead of the summary.
+    @MainActor func testOldQueueOnALiveConnectionDoesNotAnswerForTheCardLeftOpen() {
+        let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
+        let session = ReviewSession()
+        func update(_ items: [ReviewItem], current: Bool, connection: Int) {
+            session.update(review: ReviewResponse(items: items, current: current), store: store, savedWork: ReviewSavedWork(), session: connection, connected: true)
+        }
+        update([proposal, chiefMessage], current: true, connection: 1)
+        session.startPass(.new)
+        XCTAssertEqual(session.shown?.id, proposal.id)
+        session.leaveApp(session: 1)
+        update([proposal, chiefMessage], current: false, connection: 2)
+        XCTAssertEqual(session.shown?.id, proposal.id)
+        update([chiefMessage], current: true, connection: 2)
+        XCTAssertNil(session.shown, "The card left while away: the summary")
+    }
+
     /// Risk: the same card opens again before its old exit callback runs. Identity alone
     /// cannot distinguish the new presentation from the abandoned one.
     @MainActor func testSummarySelectionInvalidatesTheReopenedCardPresentation() {
         let store = AppStore(baseURL: URL(string: "http://127.0.0.1:1")!)
         let review = ReviewResponse(items: [proposal, chiefMessage])
         let session = ReviewSession()
-        session.update(review: review, store: store, savedWork: ReviewSavedWork(), freshSession: nil)
+        session.update(review: review, store: store, savedWork: ReviewSavedWork(), session: 0, connected: false)
         session.startPass(.new)
         let oldPresentation = session.exits
         XCTAssertTrue(session.presents(proposal, at: oldPresentation))

@@ -103,8 +103,7 @@ struct AppShell: View {
         // The shell keeps Review's queue current wherever the owner is, so the card on
         // screen is always in the latest window and a return finds it as it is.
         .onChange(of: reviewInputs, initial: true) { _, _ in
-            reviewSession.update(store: store, savedWork: savedReviewWork,
-                                 freshSession: store.connection == "Following changes" ? store.connectionSession : nil)
+            reviewSession.update(store: store, savedWork: savedReviewWork)
         }
         .resourceDemand(reviewQueue)
         .onChange(of: scenePhase) { _, phase in
