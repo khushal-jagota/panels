@@ -250,6 +250,32 @@ export function insert_child_command(
     turn_number,
   );
 }
+/** The row keeps the time of the first try, or the alarm for a process that stays never comes due. */
+export function repeat_stop(
+  tx: TransactionSql,
+  child: ChildReference,
+  now: number,
+  machine_id = ORIGINAL_MAC_MACHINE_ID,
+): WireValue<'MailboxCommand'> | WireValue<'CommandOutcome'> {
+  const ended =
+    "conversation_id=? AND executor_incarnation=? AND child_id=? AND operation='stop' AND state NOT IN ('waiting','delivered')";
+  const parameters = [child.conversation_id, child.executor_incarnation, child.child_id];
+  const first = tx.get<{ at: number | null }>(
+    `SELECT MIN(created_at_ms) AS at FROM executor_commands WHERE ${ended}`,
+    parameters,
+  )!.at;
+  tx.run(`DELETE FROM executor_commands WHERE ${ended}`, parameters);
+  const command_id = randomUUID();
+  const placed = insert_child_command(
+    tx,
+    { command_id, child, operation: 'stop', turn: null, arguments: { kind: 'stop' } },
+    now,
+    machine_id,
+  );
+  if (first !== null)
+    tx.run('UPDATE executor_commands SET created_at_ms=? WHERE command_id=?', [first, command_id]);
+  return placed;
+}
 export function insert_model_list_request(
   tx: TransactionSql,
   request: WireValue<'ModelListRequest'>,
@@ -1440,12 +1466,14 @@ export function tracked_waits(
   const waits: TrackedWait[] = [];
   for (const row of sql.all<{
     command_id: string;
+    child_id: string | null;
     operation: string;
     conversation_id: string | null;
     state: string;
     created_at_ms: number;
+    tried_at_ms: number | null;
   }>(
-    "SELECT command_id,operation,conversation_id,state,created_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
+    "SELECT command_id,child_id,operation,conversation_id,state,created_at_ms,json_extract(command_json,'$.created_at_vps_ms') AS tried_at_ms FROM executor_commands WHERE machine_id=? AND state IN ('waiting','delivered') ORDER BY command_sequence",
     [machine_id],
   )) {
     if (row.state === 'waiting')
@@ -1455,29 +1483,28 @@ export function tracked_waits(
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: `The machine has not fetched a ${row.operation} command`,
-        started_at_ms: row.created_at_ms,
+        started_at_ms: row.tried_at_ms ?? row.created_at_ms,
       });
     if (row.operation === 'stop')
       waits.push({
         kind: 'machine_stop_unproven',
-        wait_key: row.command_id,
+        wait_key: row.child_id ?? row.command_id,
         conversation_id: row.conversation_id,
         machine_id: null,
         detail: 'A stop has no proof that the agent stopped',
         started_at_ms: row.created_at_ms,
       });
   }
-  // A stop can be repeated each minute. Its agent stays one wait, named by the first stop that
-  // failed, or each repeat raises a new alarm. SQLite takes the row of the MIN.
-  for (const row of sql.all<{ command_id: string; conversation_id: string; created_at_ms: number }>(
-    'SELECT c.command_id,c.conversation_id,c.created_at_ms,MIN(c.command_sequence) FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
+  // Each repeat has a new command ID. That ID as the wait key raises a new alarm each minute.
+  for (const row of sql.all<{ child_id: string; conversation_id: string; created_at_ms: number }>(
+    'SELECT c.child_id,c.conversation_id,MIN(c.created_at_ms) AS created_at_ms FROM executor_commands AS c JOIN machine_runs AS r ON r.conversation_id=c.conversation_id ' +
       'AND r.child_id=c.child_id AND r.executor_incarnation=c.executor_incarnation JOIN machine_presence AS p ON p.machine_id=? ' +
       "AND p.executor_incarnation=r.executor_incarnation WHERE r.machine_id=? AND c.operation='stop' AND c.state='finished' AND r.stop_state='stopping' GROUP BY c.executor_incarnation,c.child_id",
     [machine_id, machine_id],
   ))
     waits.push({
       kind: 'machine_stop_unproven',
-      wait_key: row.command_id,
+      wait_key: row.child_id,
       conversation_id: row.conversation_id,
       machine_id: null,
       detail: 'A stop failed, and the agent may still be running',

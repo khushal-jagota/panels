@@ -26,8 +26,6 @@ import { PlannerError } from '../core/contracts.ts';
 import type { Ticket, TicketEdit } from '../tickets/contracts.ts';
 const root = mkdtempSync(join(tmpdir(), 'panels-ticket-rules-'));
 const seed = join(root, 'seed.sqlite');
-// Seed directly from the generated schema statements. This proves
-// rule writers on the current schema, but does not exercise migration/bootstrap.
 const schema = JSON.parse(
   readFileSync(new URL('../core/database/application_schema.json', import.meta.url), 'utf8'),
 ) as ApplicationSchemaSeed;
@@ -42,8 +40,6 @@ createDatabaseFromSeed(seed, schema, (tx) => {
   seed_packaged_skills(tx);
   seed_shipped_worker_types(tx);
   seed_chief_settings(tx);
-  // This fixture has no machine connection. Give the saved choices the scripted
-  // backend's model so direct domain tests need no discovery service.
   const scripted = new TicketModelSnapshots();
   tx.run(
     "UPDATE worker_types SET definition_json=json_set(definition_json, '$.profile.default_model', ?, '$.profile.default_reasoning_effort', ?)",
@@ -165,14 +161,12 @@ export function row(db: Database, id: string): unknown {
   return db.read((sql) => sql.get('SELECT * FROM tickets WHERE id=?', [id]));
 }
 export function dump(db: Database): unknown {
-  // Compare application rows. Virtual tables and their shadow tables are derived storage.
   return db.read((sql) =>
     sql
       .all<{ name: string; wr: number }>(
         "SELECT name,wr FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
       .map(({ name, wr }) => {
-        // WITHOUT ROWID tables use the declared primary key for stable row order.
         const order = wr
           ? sql
               .all<{ name: string }>(
@@ -196,7 +190,6 @@ export function manager(db: Database, title: string): string {
   );
   return id;
 }
-/** Start the queued Step Attempt of a Worker-owned stage, as a test setup step. */
 export function start_step(db: Database, id: string, time = now): Ticket | null {
   return db.write(
     (tx) =>
@@ -210,7 +203,6 @@ export function start_step(db: Database, id: string, time = now): Ticket | null 
       })?.ticket ?? null,
   );
 }
-/** Queue the step again, as a test setup step. False when the open attempt changed. */
 export function requeue_step(db: Database, id: string, expected: Ticket, time = now): boolean {
   return db.write((tx) => {
     const current = data.read_ticket(tx, id);
@@ -223,7 +215,6 @@ export function requeue_step(db: Database, id: string, expected: Ticket, time = 
     return true;
   });
 }
-/** Put the open attempt into the error state, as a test setup step. */
 export function fail_step(db: Database, id: string, reason: string, time = now): void {
   db.write((tx) =>
     apply(tx, 'step_failed', id, step_attempts.expected_open_attempt(tx, id), reason, time),

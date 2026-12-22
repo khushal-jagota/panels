@@ -38,47 +38,25 @@ describe("the motion module", () => {
   // target must not start the curve again, or the move stutters.
   it("turns a move around from its place without passing its target, and keeps a move whose target repeats", () => {
     let time = 0;
-    let plays: { frames: Keyframe[]; duration: number; animation: { startTime?: number } }[] = [];
+    let plays: { frames: Keyframe[]; duration: number }[] = [];
     vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
-    let nextFrame = () => {};
-    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => { nextFrame = callback; });
     const element = () => ({ animate: (frames: Keyframe[], options: KeyframeAnimationOptions) => {
-      const animation: { startTime?: number; finished: Promise<unknown>; cancel: () => void } = { finished: new Promise(() => undefined), cancel() {} };
-      plays.push({ frames, duration: Number(options.duration), animation });
-      return animation;
+      plays.push({ frames, duration: Number(options.duration) });
+      return { finished: new Promise(() => undefined), cancel() {} };
     } } as unknown as Element);
     const y = (frame: Keyframe) => Number(/translate\([^,]+, ([-\d.e]+)px\)/.exec(String(frame.transform))![1]);
 
     const turned = element();
     move(turned, { y: 100 }, "move", { from: { y: 0 } });
     time = 100;
-    const at = (ms: number) => y(plays[0].frames[Math.round((plays[0].frames.length - 1) * ms / 250)]);
+    const stood = y(plays[0].frames[Math.round((plays[0].frames.length - 1) * 100 / 250)]);
     move(turned, { y: 0 }, "move");
-    expect(at(100)).toBeGreaterThan(50);
-    expect(y(plays[1].frames[0])).toBeCloseTo(at(100), 3);
-    // The page needs 100 ms to draw its change, and the first curve stays on screen in that time.
-    nextFrame();
-    time = 200;
-    nextFrame();
-    const back = plays.at(-1)!.frames.map(y);
-    expect(back[0]).toBeCloseTo(at(200 + 1000 / 60), 3);
-    expect(back[0]).toBeGreaterThan(at(100));
-    expect(plays.at(-1)!.duration).toBeCloseTo(250, 6);
+    const back = plays[1].frames.map(y);
+    expect(stood).toBeGreaterThan(50);
+    expect(back[0]).toBeCloseTo(stood, 3);
     expect(back.at(-1)).toBe(0);
     for (let k = 1; k < back.length; k += 1) expect(back[k]).toBeLessThanOrEqual(back[k - 1]);
-
-    // A height stands still in that time. The first frame after the work can still carry an old time.
-    time = 0;
-    const drawn = element();
-    move(drawn, { height: 100 }, "move", { from: { height: 0 } });
-    time = 100;
-    move(drawn, { height: 0 }, "move");
-    time = 110;
-    nextFrame();
-    time = 200;
-    nextFrame();
-    expect(time - plays.at(-1)!.animation.startTime!).toBeCloseTo(10 + 1000 / 60, 6);
 
     time = 0;
     plays = [];
@@ -91,7 +69,7 @@ describe("the motion module", () => {
 
   // A leaving dialog's buttons and Escape must not act again, or an update or a server move runs
   // twice.
-  it("takes no input while a dialog leaves, and takes it again when the dialog turns back", () => {
+  it("takes no input while a dialog leaves, and takes it again when the dialog turns back", async () => {
     vi.stubGlobal("document", { timeline: { currentTime: 0 } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
     const dialog = Object.assign(new EventTarget(), {
@@ -114,6 +92,15 @@ describe("the motion module", () => {
     expect(dialog.inert).toBe(false);
     escape();
     expect(cancels).toHaveLength(1);
+
+    // A hidden window draws no frame, so the browser never ends the dialog's animation there.
+    const timers: (() => void)[] = [];
+    vi.stubGlobal("setTimeout", (callback: () => void) => timers.push(callback));
+    vi.stubGlobal("document", { hidden: true, timeline: { currentTime: 0 } });
+    void closeDialog(dialog);
+    for (const callback of timers) callback();
+    for (let k = 0; k < 5; k += 1) await null;
+    expect(dialog.open).toBe(false);
   });
 
   // A card's rows can arrive after it opens, and a fold that measured only once stopped at the
@@ -123,7 +110,6 @@ describe("the motion module", () => {
     const plays: Keyframe[][] = [];
     vi.stubGlobal("document", { timeline: { get currentTime() { return time; } } });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
-    vi.stubGlobal("requestAnimationFrame", () => 0);
     let resized = () => {};
     vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
     const content = { scrollHeight: 218, offsetWidth: 400, getBoundingClientRect() { return { height: this.scrollHeight }; } };

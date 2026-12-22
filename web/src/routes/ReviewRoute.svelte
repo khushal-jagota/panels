@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack, setContext } from "svelte";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQueries, createQuery } from "@tanstack/svelte-query";
   import type { ViewerTarget } from "../lib/filePreview";
   import { createArtifactOnThePage } from "../lib/artifactOnThePage.svelte";
   import { viewerFades } from "../lib/artifactViewer.svelte";
@@ -30,7 +30,6 @@
   import { reviewSkips } from "../lib/review/skipStore.svelte";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
-  import { createQueryList } from "../lib/queryList";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
   import { buildLifecycle, finalApprovalFor } from "../lib/lifecycle";
   import { approvalWords } from "../../../server/tickets/logic/status_presentation";
@@ -214,17 +213,17 @@
   const proposals = $derived([...new Map([currentItem, nextItem, ...(currentCard ? waitingCards.slice(0, READ_AHEAD).map((card) => card.item) : [])].flatMap(item =>
     item?.review_item_type === 'ticket' && item.proposal ? [[reviewProposalIdentity(item.proposal), item.proposal] as const] : [])).values()]);
   // The shown proposal's workflow says whether its approval ends the Ticket. The card reads the same answer.
-  const proposalReads = createQueryList(() => proposals.map(queries.reviewProposal));
+  const proposalReads = createQueries(() => ({ queries: proposals.map(queries.reviewProposal) }));
   const approvalEnds = $derived.by(() => {
     if (currentItem?.review_item_type !== "ticket" || !currentItem.proposal) return false;
-    const ticket = proposalReads.data[0];
+    const ticket = proposalReads[0]?.data;
     if (!ticket || isBrokenTicket(ticket)) return false;
     return finalApprovalFor(buildLifecycle(ticket.workflow), ticket.stage);
   });
-  createQueryList(() => (nextItem ? messagesOf(nextItem) : []).map(reviewMessages));
-  createQueryList(() => {
+  createQueries(() => ({ queries: (nextItem ? messagesOf(nextItem) : []).map(reviewMessages) }));
+  createQueries(() => {
     const ask = nextItem?.review_item_type === 'ticket' ? nextItem.ask : nextItem?.review_item_type === 'ask' ? nextItem : null;
-    return (ask ? [ask] : []).map(reviewQuestion);
+    return { queries: (ask ? [ask] : []).map(reviewQuestion) };
   });
 
   // The top line's place: the shown card's owner, and "Review" on the final page.

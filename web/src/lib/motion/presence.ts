@@ -25,11 +25,14 @@ const LATE_MS = 1000;
  *  the node's animation without keyframes, so the end of the move ends it. */
 export function untilMoved(node: Element, { duration, finished }: { duration: number; finished: Promise<void> }): TransitionConfig {
   if (duration === 0) return { duration };
-  void finished.then(() => {
+  // Svelte can start that clock after a very short move has ended, so the next two frames look again.
+  const endClock = (frames: number) => {
     for (const animation of node.getAnimations()) {
       if ((animation.effect as KeyframeEffect).getKeyframes().length === 0) animation.finish();
     }
-  });
+    if (frames > 0) requestAnimationFrame(() => endClock(frames - 1));
+  };
+  void finished.then(() => endClock(2));
   return { duration: duration + LATE_MS };
 }
 

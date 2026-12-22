@@ -32,6 +32,7 @@ import { WAITS } from '../stalls/registry.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
+import { moved_files_request } from '../ticket_workspaces/moved_files.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
 import { native_message_content } from './backend_events.ts';
@@ -209,6 +210,19 @@ export class MachineRuns {
     if (owner.kind !== 'ticket') return null;
     return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
   };
+  /** After a move, each start brings the files until the machine has them all. */
+  private awaited_files = (start: ResolvedConversationStart) => {
+    this.admit();
+    const owner = this.require_current_owner(start);
+    if (owner.kind !== 'ticket') return {};
+    const request = this.database.read((sql) => moved_files_request(sql, owner.id));
+    // Older machine code would start the Worker without the files.
+    if (request.bring_ticket_files && !this.presence.brings_ticket_files())
+      throw new BackendSpawnFailed(
+        "Update this machine, then start the Ticket again. Its machine code cannot bring the moved Ticket's files.",
+      );
+    return request;
+  };
   private assign_child(owner: ChildOwner, conversation_id: string): ChildReference {
     this.admit();
     const record = this.presence.record(),
@@ -278,6 +292,7 @@ export class MachineRuns {
     return new MachineRemoteChild(reference, this, this.read_skill_snapshot, {
       initial_history_complete: false,
       workspace_repository_supplier: this.read_workspace_repository,
+      ticket_files_supplier: this.awaited_files,
       ...options,
     });
   }
@@ -502,13 +517,7 @@ export class MachineRuns {
         agents_to_stop_again(sql, current.executor_incarnation, now_ms()),
       )) {
         this.continue_work();
-        await this.put({
-          command_id: randomUUID(),
-          child,
-          operation: 'stop',
-          turn: null,
-          arguments: { kind: 'stop' },
-        });
+        await this.mailbox.repeat_stop(child, { signal: this.cancellation.signal });
       }
     }, true);
   }

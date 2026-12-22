@@ -115,6 +115,14 @@ function metadata(sql: ReadSql, key: Key, value: Fact, content_hash: string): Fr
 function listed_as_settled(value: Fact): boolean {
   return !!value.settled && value.archived_at == null;
 }
+function listed_as_done(
+  metadata: Pick<ProjectionMetadata, 'parent_kind' | 'parent_id'>,
+  rows: ReadonlyMap<string, Membership>,
+): boolean {
+  const parent: Key = [String(metadata.parent_kind), String(metadata.parent_id)];
+  const section = sectionKey('children', parent, 'all', 'done');
+  return [...rows.values()].some((row) => row.section_key === section);
+}
 function members(sql: ReadSql, key: Key, value: Fact, metadata: FreshMetadata): Membership[] {
   const [kind, id] = key;
   const result = new Map<string, Membership>();
@@ -460,6 +468,14 @@ export function updateProjection(
       globalDelta(tx, name, difference);
       globalsChanged ||= difference !== 0;
     }
+    // Every sidebar lists the blocked Tickets at work too, but no section that it reads holds them.
+    if (
+      old?.working &&
+      fresh?.kind === 'ticket' &&
+      (old.parent_id !== fresh.parent_id ||
+        listed_as_done(old, oldMembers) !== listed_as_done(fresh, newMembers))
+    )
+      globalsChanged = true;
     if (fresh)
       tx.run('INSERT OR REPLACE INTO navigation_view_index VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
         fresh.kind,

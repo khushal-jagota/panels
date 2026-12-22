@@ -1,4 +1,3 @@
-/** Machine identity changes never move a Ticket or change executor authority. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { home_machine_id } from './home.ts';
@@ -29,7 +28,6 @@ export function ticket_locale(sql: ReadSql, machine_id: string): TicketLocale {
   return machine_id === home_machine_id(sql) ? 'vps' : 'external';
 }
 
-/** Where a new Ticket runs: the named machine, or the home. */
 export function resolve_destination(
   sql: ReadSql,
   machine_id: string | null,
@@ -76,7 +74,6 @@ export function edit_machine(
 }
 
 export function validated_machine_name(value: unknown): string {
-  // Match the stored label from its first through its last non-whitespace character.
   const name =
     typeof value === 'string'
       ? (value.match(

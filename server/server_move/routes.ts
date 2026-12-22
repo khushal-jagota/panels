@@ -1,7 +1,3 @@
-/**
- * The move's HTTP doors. Owner routes are an ordinary area. Executor routes authenticate the
- * machine like the update routes and admit only the move's target machine.
- */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -32,7 +28,6 @@ export function create_server_move_owner_routes(
       '/machines/:machine_id/move',
       async (request, reply) => {
         const body = request.body as Record<string, unknown> | null;
-        // The JSON intake keeps exact numbers; the port is a plain integer.
         const port = body?.port instanceof JsonNumber ? body.port.value : body?.port;
         const view = coordinator.start(
           request.params.machine_id,
@@ -44,7 +39,8 @@ export function create_server_move_owner_routes(
     app.get('/server-move', async (request) => {
       return { move: coordinator.view() ?? held.result() };
     });
-    // Any caller over HTTPS: the old server's commit check tells the held server from itself.
+    // Any caller over HTTPS may read this: the old server's commit check uses it to tell the held
+    // server from itself.
     app.get(SERVER_MOVE_HELD_IDENTITY_PATH.slice('/api'.length), async () => held.identity());
   };
 }
@@ -70,7 +66,6 @@ async function body(request: FastifyRequest): Promise<unknown> {
   }
 }
 
-/** Stream one listed file. Without a listed digest, the digest covers exactly the bytes sent. */
 async function send_state_file(
   reply: FastifyReply,
   data_directory: string,

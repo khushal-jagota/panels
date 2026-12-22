@@ -1,4 +1,3 @@
-/** Framework-boundary checks for the mechanical T3 Svelte translation. */
 import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
 import { UsageDay, USAGE_CONTRACT_VERSION, type UsageSummary, type UsageSummaryInput } from "../src/lib/usage/contracts";
@@ -12,7 +11,6 @@ import { ageText } from "../src/lib/age";
 import { deviceText } from "../src/lib/settings/statusText";
 import { observedLine, readUsageAccounts, resetsIn, refreshUsageAccounts, type UsageAccount } from "../src/lib/usage/usageAccounts";
 
-/** One account as the accounts read returns it. */
 function account(backend_key: string, extra: Partial<UsageAccount> = {}): UsageAccount {
   return { account_key: `${backend_key}:owner`, backend_key, account_label: "owner@example.com", plan: null,
     observed_at: "2026-11-26T11:48:00Z", windows: [], checking: false, failure: null, ...extra };
@@ -52,8 +50,8 @@ describe("T3 Svelte presentation", () => {
     expect(body).not.toContain("example-model");
     expect(body).toContain("Across 0 sessions");
   });
-  // Distinct risk: the ledger is the whole Limits page. One account per entry, its windows in one
-  // column, % left, the reset, the driver's accent, and the nearly-spent warning at 10% left.
+  // Risk: an entry shows the wrong account, window, % left or reset, or misses the nearly-spent
+  // warning at 10% left.
   it("draws each account's windows as % left with its reset, plan and driver accent", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
     const body = render(UsageLedger, { props: { drivers: DRIVERS, now, accounts: [
@@ -64,8 +62,8 @@ describe("T3 Svelte presentation", () => {
     expect(body.match(/class="window[^"]*is-spent/g)).toHaveLength(1);
     expect(body).not.toContain("VPS 1");
   });
-  // Distinct risk: each account's state comes from the server's run. A checked account empties its
-  // bars and keeps its old numbers; a failed one keeps its figures and says how old they are.
+  // A checked account empties its bars and keeps its old numbers; a failed one keeps its figures
+  // and says how old they are.
   it("shows checking, a first reading, no figures, and a failed refresh with its figures' age, in days from 24 hours on", () => {
     const now = Date.parse("2026-11-26T12:00:00Z");
     const failure = { outcome: "failed" as const, reason: "the provider did not answer", detail: null, failed_at: "2026-11-26T11:59:00Z" };

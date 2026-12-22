@@ -1,4 +1,3 @@
-/** Ticket completion, deletion and physical workspace ownership. */
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { WorkspaceIdentity, WorkspaceState } from './contracts.ts';
 import type { TicketChange } from '../tickets/core/apply.ts';
