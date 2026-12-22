@@ -266,7 +266,7 @@ struct ConversationTranscriptRow: View {
                 ConversationItemRow(line: ConversationItemPresentation.proposal(body), link: body.ticketId.map { AppRoute.ticket($0) })
                     .accessibilityIdentifier("conversation-proposal")
             case "model_changed":
-                let catalog = store.modelCatalog(machineID: model.presentedMachineId)
+                let catalog = store.modelCatalog(model.persistenceOwner ?? .chief, machineID: model.presentedMachineId)
                 if let line = ConversationItemPresentation.statusLine(body, turnDuration: nil, backend: catalog.value?.backends.first { $0.id == model.backendKey }) {
                     ConversationStatusLineView(line: line, turning: !activityUnknown).resourceDemand(catalog)
                 }

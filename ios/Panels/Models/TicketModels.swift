@@ -126,8 +126,14 @@ enum ModelResources {
         let ticketID = items.first { $0.name == "ticket_id" }?.value
         let data = try await api.modelCatalogData(ticketID: ticketID, query: (ticketID == nil ? items : []) + [.init(name: "versioned", value: "true")])
         let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        // An older home answers with the list alone.
-        if answer?["backends"] != nil { return ResourceRead(data: data) }
+        // An older home answers with the list alone. The oldest gives its own list for any
+        // machine, so a list for another machine must say whose it is.
+        if answer?["backends"] != nil {
+            guard !items.contains(where: { $0.name == "machine_id" }) else {
+                throw APIError(status: 0, message: "Update the home to list this machine's models.")
+            }
+            return ResourceRead(data: data)
+        }
         guard answer?["key"] as? String == key, let body = answer?["body"],
               let epoch = answer?["epoch"] as? String, let revision = answer?["revision"] as? String else { throw URLError(.badServerResponse) }
         return ResourceRead(data: try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), epoch: epoch, revision: revision)

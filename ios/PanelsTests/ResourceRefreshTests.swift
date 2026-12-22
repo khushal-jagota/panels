@@ -1,5 +1,9 @@
 import Foundation
 import os
+#if canImport(UIKit)
+import SwiftUI
+import UIKit
+#endif
 import XCTest
 @testable import Panels
 
@@ -202,7 +206,9 @@ import XCTest
         let run = Task { await store.run() }
         defer { run.cancel() }
         try await until { store.connection == "Following changes" }
-        let list = store.modelCatalog(machineID: "studio")
+        // A new name each run, so no saved list from an earlier run answers.
+        let machine = UUID().uuidString
+        let list = store.modelCatalog(machineID: machine)
         list.acquire(); defer { list.release() }
         await list.refresh()
         XCTAssertNil(list.value)
@@ -215,11 +221,40 @@ import XCTest
         XCTAssertNil(list.failure)
 
         store.configure(baseURL: URL(string: "https://other.refresh.invalid")!)
-        let next = store.modelCatalog(machineID: "studio")
+        let next = store.modelCatalog(machineID: machine)
         XCTAssertNil(next.value, "The last home's models are gone")
         next.acquire(); defer { next.release() }
         try await until(within: .seconds(5)) { next.value?.backends.first?.choices.first?.name == "other.refresh.invalid" }
     }
+
+#if canImport(UIKit)
+    // Khushal's rule: a tap on a backend saves nothing. Only the choice of a model saves. The
+    // real sheet is mounted, because its pickers could write to the chat or the server.
+    func testABackendTapInTheModelSheetSavesAndSendsNothing() async throws {
+        RefreshProtocol.state.withLock { $0 = RefreshFixture() }
+        let store = AppStore(baseURL: URL(string: "https://refresh.invalid")!, session: RefreshProtocol.session, liveTransport: RefreshProtocol.live)
+        let model = ConversationModel()
+        model.backendKey = "claude"; model.selectedModel = "claude-model"; model.reasoningEffort = "high"
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        defer { window.isHidden = true; store.resources.stop() }
+        window.rootViewController = UIHostingController(rootView: ConversationModelSheet(model: model, owner: .chief).environment(store))
+        window.makeKeyAndVisible()
+        func segments(_ view: UIView) -> UISegmentedControl? {
+            view as? UISegmentedControl ?? view.subviews.lazy.compactMap { segments($0) }.first
+        }
+        try await until { segments(window)?.numberOfSegments == 2 && segments(window)?.selectedSegmentIndex == 0 }
+        let reads = RefreshProtocol.state.withLock { $0.paths }
+        let picker = try XCTUnwrap(segments(window))
+        picker.selectedSegmentIndex = 1
+        picker.sendActions(for: .valueChanged)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(segments(window)?.selectedSegmentIndex, 1, "The sheet took the tap")
+        window.rootViewController = nil // Closed without Use.
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual([model.backendKey, model.selectedModel, model.reasoningEffort], ["claude", "claude-model", "high"])
+        XCTAssertEqual(RefreshProtocol.state.withLock { $0.paths }, reads, "No request follows the tap")
+    }
+#endif
 
     func testHealthFailureDoesNotCoverSuccessfulOrdinaryReads() async throws {
         RefreshProtocol.state.withLock { $0 = RefreshFixture(); $0.healthFailure = .cannotFindHost }
@@ -671,14 +706,16 @@ private struct RefreshFixture {
         case "/api/workers/chief-of-staff/settings": body = ["future_field": "preserved", "employee_id": "chief", "label": "Chief " + revision, "recap": "", "skill": ["name": "chief", "description": "", "markdown_body": ""], "launch_defaults": ["employee_backend": "codex"]] as [String: Any]
         case "/api/conversation/backends":
             if let backendsFailure { throw URLError(backendsFailure) }
-            let card: [String: Any] = ["backend_key": "claude", "installed": true, "reasoning_effort_options": [], "default_model_id": "m",
-                                       "available_models": [["model_id": "m", "display_name": url.host!, "enabled": true]]]
+            let cards: [[String: Any]] = ["claude", "codex"].map { backend in
+                ["backend_key": backend, "installed": true, "reasoning_effort_options": [], "default_model_id": backend + "-model",
+                 "available_models": [["model_id": backend + "-model", "display_name": url.host!, "enabled": true]]]
+            }
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
             let machine = parts.queryItems?.first { $0.name == "machine_id" }?.value
             guard parts.queryItems?.contains(.init(name: "versioned", value: "true")) == true else {
-                body = ["backends": [card]]; break
+                body = ["backends": cards]; break
             }
-            body = ["epoch": epoch, "key": url.path + (machine.map { "?machine_id=" + $0 } ?? ""), "revision": revision, "body": ["backends": [card]]] as [String: Any]
+            body = ["epoch": epoch, "key": url.path + (machine.map { "?machine_id=" + $0 } ?? ""), "revision": revision, "body": ["backends": cards]] as [String: Any]
         case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName]]]
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]

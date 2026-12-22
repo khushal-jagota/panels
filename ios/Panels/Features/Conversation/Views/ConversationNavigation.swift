@@ -1139,9 +1139,10 @@ struct ConversationModelSheet: View {
     private var efforts: [String] { choice?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
     private var locked: Bool { model.conversationID != nil }
 
-    /// Fills in the current model once per list. A later update of the list leaves the picks alone.
+    /// Fills in the current model. A later list leaves the picks alone, except that it fills in a
+    /// model that the first list, perhaps an old saved one, did not have.
     private func seed() {
-        guard loaded, !seeded, catalog.value != nil else { return }
+        guard loaded, catalog.value != nil, !seeded || picks.model.isEmpty else { return }
         seeded = true
         let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
         if locked { picks.backend = model.backendKey ?? "" }
@@ -1209,6 +1210,9 @@ struct ConversationModelSheet: View {
                     seed()
                 }
                 .onChange(of: catalog.value == nil) { _, _ in seed() }
+                .onChange(of: catalog.failure == nil) { _, recovered in
+                    if recovered, openingReadFailed { openingReadFailed = false; seed() }
+                }
                 .onChange(of: picks.model) { _, _ in if !picks.effort.isEmpty && !efforts.contains(picks.effort) { picks.effort = "" } }
         }.presentationDragIndicator(.visible)
     }

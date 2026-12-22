@@ -35,10 +35,13 @@ struct TicketWorkerSetup: View {
         return choice.model
     }
 
-    /// Fills in the saved model once per list. A later update of the list leaves the picks alone.
+    /// Fills in the saved setup. A later list leaves the picks alone, except that it fills in a
+    /// model that the first list, perhaps an old saved one, did not have.
     private func seed() {
-        guard loaded, !seeded, catalog.value != nil else { return }
+        guard loaded, catalog.value != nil,
+              !seeded || (choice.model.isEmpty && choice.backend == ticket.employeeBackend) else { return }
         seeded = true
+        choice.effort = ticket.employeeLaunchReasoningEffort ?? ""
         choice.model = selected?.choice(ticket.employeeLaunchModel ?? selected?.defaultModelId)?.id ?? ""
     }
 
@@ -88,6 +91,9 @@ struct TicketWorkerSetup: View {
                 seed()
             }
             .onChange(of: catalog.value == nil) { _, _ in seed() }
+            .onChange(of: catalog.failure == nil) { _, recovered in
+                if recovered, openingReadFailed { openingReadFailed = false; seed() }
+            }
             .onChange(of: choice.model) { _, _ in if !efforts.contains(choice.effort) { choice.effort = "" } }
     }
 }

@@ -1540,25 +1540,6 @@ import UniformTypeIdentifiers
         XCTAssertEqual(model.selectedModel, "other", "A real choice is still named")
     }
 
-    // Khushal's rule: a tap on a backend saves nothing. Only the choice of a model saves.
-    func testABackendTapInAClosedPickerSavesAndSendsNothing() async throws {
-        let claude = try modelCard()
-        let codex = try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"codex","installed":true,"default_model_id":"sol","default_reasoning_effort":"low","reasoning_effort_options":["low"],"available_models":[{"model_id":"sol","enabled":true}]}"#.utf8))
-        let model = ConversationModel(), service = ConversationStub(fate: "injected")
-        model.backendKey = "claude"; model.selectedModel = "other"; model.reasoningEffort = "high"
-        var picks = ModelChoice(backend: "claude", model: "other", effort: "high")
-        picks.selectBackend("codex", in: [claude, codex])
-        XCTAssertEqual(picks, ModelChoice(backend: "codex", model: "sol", effort: "low"), "The open picker shows the tapped backend")
-        // The picker closes here without Use.
-        let before = await service.lastMessage
-        XCTAssertNil(before)
-        model.draft = "Start"
-        _ = await model.send(to: .chief, using: service)
-        let sent = await service.lastMessage
-        let message = try XCTUnwrap(sent)
-        XCTAssertEqual([message.backendKey, message.model, message.reasoningEffort], ["claude", "other", "high"])
-    }
-
     private func modelCard() throws -> TicketBackend {
         try APIClient.decoder().decode(TicketBackend.self, from: Data(#"{"backend_key":"claude","installed":true,"default_model_id":"alias","reasoning_effort_options":["low","high"],"available_models":[{"model_id":"alias","resolved_model_id":"family-9-1","display_name":"Alias","resolved_display_name":"Family 9.1","enabled":true},{"model_id":"other","display_name":"Other","enabled":true}]}"#.utf8))
     }

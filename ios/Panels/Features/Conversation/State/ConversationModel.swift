@@ -39,7 +39,7 @@ import UniformTypeIdentifiers
         }
     }
     private var persistenceAPI: APIClient?
-    private var persistenceOwner: ConversationOwner?
+    private(set) var persistenceOwner: ConversationOwner?
     private var restoring = false
     private var customDraftID: String?
     private var recoversConversationIDFromOutbox = true

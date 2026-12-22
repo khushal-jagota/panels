@@ -72,6 +72,10 @@ final class SystemScreenTests: XCTestCase {
         let remote = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: nil))
         let local = try await resources.read(ModelResources.catalog(.chief, machineID: nil))
         XCTAssertEqual(remote.backends.first?.defaultModelId, "mac-model")
+        do {
+            _ = try await resources.read(ModelResources.catalog(.ticket("t_mac"), machineID: "mac-1"))
+            XCTFail("An old home's own list must not stand for another machine")
+        } catch { XCTAssertEqual(error.localizedDescription, "Update the home to list this machine's models.") }
         XCTAssertEqual(local.backends.first?.defaultModelId, "vps-model")
         // Risk: the new card fields break decoding, a backend with no effort shows one, or
         // the phone's own guess beats the server's model name. The remote card is the old shape.
