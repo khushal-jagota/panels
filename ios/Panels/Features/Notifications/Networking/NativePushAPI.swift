@@ -18,13 +18,15 @@ struct NativePushAPI: NativePushRegistering {
     /// Stops the notifications of a home that this iPhone left. This request goes past `APIClient`,
     /// because a refusal from that home must not start an erase. True when it sends no more.
     static func stop(_ registration: HomePushRegistration, session: URLSession) async -> Bool {
+        guard !NativeBuildGate.requiresUpdate(registration.home),
+              SettingsServerAddress.latest(registration.home) == registration.home else { return false }
         var request = URLRequest(url: registration.home.appending(path: "api/notifications/apns/devices"), timeoutInterval: 10)
         request.httpMethod = "DELETE"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         do {
             request.setValue(try NativeClientIdentity.header(id: registration.deviceID), forHTTPHeaderField: "X-Panels-Client")
             request.httpBody = try JSONEncoder().encode(registration.device)
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: DirectRequest.shared)
             guard DeviceRemoval.answered(by: registration.home, response: response.url) else { return false }
             // A home that removed this iPhone deleted its token then.
             return (response as? HTTPURLResponse)?.statusCode == 200 || DeviceRemoval.isRefusal(response, data: data)

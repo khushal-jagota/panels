@@ -281,6 +281,62 @@ final class NotificationTests: XCTestCase {
 
     /// Risk: the home gets a new address, and the stop at the old address deletes the one token
     /// that the home keeps for both. Notifications are then off until the next start.
+    @MainActor func testVerifiedMoveCarriesPushWithoutRevokingAtTheOldAddress() async throws {
+        let suite = "moved-push-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let session = HomesStub.session()
+        HomesStub.reset()
+        defer { HomesStub.reset(); defaults.removePersistentDomain(forName: suite) }
+        let old = URL(string: "https://former.invalid")!
+        let new = URL(string: "https://current.invalid")!
+        HomesStub.answer { _ in .json(#"{"registered":true,"applied":true,"generation":0,"registration_version":1}"#) }
+        let controller = NotificationController(registrationEnabled: true, defaults: defaults,
+            notificationAuthorization: { .authorized }, bundleIdentifier: { "app.panels.test" })
+        controller.receivedDeviceToken(Data([1]))
+        for (number, url) in [old, new].enumerated() {
+            let proof = HomeLocation(address: url, id: "fern", number: number)
+            try SettingsServerAddress.select(SavedHome(address: url, location: proof), in: defaults)
+            await controller.refresh(using: APIClient(baseURL: url, session: session))
+        }
+        XCTAssertTrue(HomesStub.requests.contains { $0.httpMethod == "PUT" && $0.url?.host == new.host })
+        XCTAssertFalse(HomesStub.requests.contains { $0.httpMethod == "DELETE" })
+        XCTAssertNil(controller.leftHomeStillNotifies)
+    }
+
+    @MainActor func testReplyUsesSavedMoveProofAndWaitsForTheRequiredUpdate() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let previous = UserDefaults.standard.object(forKey: "panels.baseURL")
+        let old = URL(string: "https://former-reply.invalid")!
+        let new = URL(string: "https://updated-reply.invalid")!
+        let gate = "panels.updateRequired.\(NativeBuildGate.build).https://updated-reply.invalid:443"
+        HomesStub.reset()
+        defer {
+            HomesStub.reset()
+            UserDefaults.standard.removeObject(forKey: gate)
+            UserDefaults.standard.set(previous, forKey: "panels.baseURL")
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let saved = SavedHome(address: old, location: HomeLocation(address: old, id: "fern", number: 0))
+        try SettingsServerAddress.select(saved)
+        let outbox = Outbox(store: LocalStore(url: directory.appendingPathComponent("reply.store")))
+        let controller = NotificationController(registrationEnabled: false, replyOutbox: outbox,
+            notificationAuthorization: { .denied }, postLocalNotification: { _ in XCTFail("Reply must stay queued") })
+        await controller.refresh(using: APIClient(baseURL: old, session: HomesStub.session()))
+        HomesStub.answer { request in
+            if request.url?.host == "former-reply.invalid" {
+                return .location(503, #"{"state":"moved","server_id":"fern","move_number":0,"server_url":"https://updated-reply.invalid"}"#, nil)
+            }
+            let header = Data(#"{"state":"active","server_id":"fern","move_number":1}"#.utf8).base64EncodedString()
+            return .location(426, "{}", header)
+        }
+        let reply = NotificationReply(serverURL: new, conversationID: "c_original", messageID: "source:7", owner: .chief)
+        await controller.receivedReply(reply, text: "Private reply", notificationID: "push")
+        XCTAssertEqual(SettingsServerAddress.saved(), new)
+        XCTAssertTrue(NativeBuildGate.requiresUpdate(new))
+        XCTAssertEqual(outbox.waitingMessages(LocalStore.server(new)), 1)
+        XCTAssertTrue(HomesStub.requests.allSatisfy { $0.httpMethod == "GET" && $0.url?.path == "/api/server-link" })
+    }
+
     @MainActor func testTheSameHomeAtANewAddressKeepsItsNotifications() async throws {
         HomesStub.reset()
         let session = HomesStub.session()

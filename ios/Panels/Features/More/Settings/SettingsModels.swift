@@ -145,11 +145,18 @@ enum SettingsServerAddress {
         }
         var selected: SavedHome
         var homes: [String: Binding] = [:]
+        var origins: [String: String] = [:]
     }
 
     private static func book(in defaults: UserDefaults) -> Book? {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(Book.self, from: data)
+    }
+
+    /// A copied push registration belongs to the home at its latest verified address.
+    static func latest(_ address: URL, in defaults: UserDefaults = .standard) -> URL {
+        guard let book = book(in: defaults), let id = book.origins[LocalStore.origin(address)] else { return address }
+        return book.homes[id]?.proof.address ?? address
     }
 
     static func storage(_ url: URL, in defaults: UserDefaults = .standard) -> URL {
@@ -188,6 +195,7 @@ enum SettingsServerAddress {
             }
             let occupied = next.homes.values.contains { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }
             let storage = prior?.storage ?? (occupied ? URL(string: "https://\(UUID().uuidString).invalid")! : home.address)
+            next.origins[LocalStore.origin(home.address)] = proof.id
             next.homes[proof.id] = .init(storage: storage, proof: proof)
         } else if next.homes.values.contains(where: { LocalStore.origin($0.storage) == LocalStore.origin(home.address) }) {
             throw URLError(.badServerResponse)
