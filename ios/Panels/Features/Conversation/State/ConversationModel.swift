@@ -56,7 +56,7 @@ import UniformTypeIdentifiers
         composerConfigurationGeneration += 1
         preparingPhotos = [:]; preparingVideos = [:]; draftPreparationID = nil; preparingOutgoingID = nil; outgoingPreparationID = nil; preparedAttachments = []
         outgoing = []; retryAliases = [:]; supersededIDs = []; settledSequences = [:]; newestPageStart = nil; clearedMessageDrafts = [:]; refusedSequences = [:]
-        sendFailure = nil
+        composerError = nil
         credentialDrafts.removeAll()
         persistenceAPI = api; persistenceOwner = owner; customDraftID = draftID; restoring = true
         defer { restoring = false }
@@ -413,7 +413,7 @@ import UniformTypeIdentifiers
             if fact.state == "failed" {
                 if cleared.draftKey == draftKey {
                     if composerRevision == cleared.revision { reloadDraft() }
-                    sendFailure = fact.note
+                    composerError = fact.note
                 }
                 clearedMessageDrafts.removeValue(forKey: id)
             } else if fact.state == "sent" {
@@ -671,7 +671,7 @@ import UniformTypeIdentifiers
     var older: ConversationCursor?
     var error: String?
     var sending = false
-    private(set) var sendFailure: String?
+    private(set) var composerError: String?
     var loadingOlder = false
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
     struct Outgoing: Identifiable, Equatable {
@@ -1679,7 +1679,7 @@ import UniformTypeIdentifiers
            work.rejectedPhotoDraft?.id == draftKey,
            (try? outgoingStore.outgoing.captureDraft(server: server, id: draftKey))?.text?.updated == work.completed {
             reloadDraft()
-            sendFailure = note
+            composerError = note
         }
         syncOutbox()
     }
@@ -1829,7 +1829,7 @@ import UniformTypeIdentifiers
     @discardableResult func send(to owner: ConversationOwner, using service: any ConversationServing) async -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sending, !preparingPhoto, !text.isEmpty || !attachments.isEmpty else { return false }
-        sendFailure = nil
+        composerError = nil
         let generation = readerGeneration
         let content: [ConversationSend.Piece]
         do { content = try await preparedContent() }
@@ -1868,7 +1868,7 @@ import UniformTypeIdentifiers
 
     func retry(_ id: String, to owner: ConversationOwner, using service: any ConversationServing) async {
         if let api = persistenceAPI {
-            sendFailure = nil
+            composerError = nil
             await retrySaved(id, api: api)
             syncOutbox()
             return

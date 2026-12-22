@@ -72,12 +72,12 @@ struct ConversationComposer: View {
             ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
         }
         // A sent message the server refuses later comes back to this composer with its reason.
-        .onChange(of: model.sendFailure) { _, failure in if failure != nil { Haptics.play(.error) } }
+        .onChange(of: model.composerError) { _, failure in if failure != nil { Haptics.play(.error) } }
         .onDisappear { speech.hidden(by: inputID) }
     }
 
     @ViewBuilder private var feedback: some View {
-        if let sendError = replySendError ?? model.sendFailure {
+        if let sendError = replySendError ?? model.composerError {
             Text(sendError)
                 .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
                 .frame(maxWidth: .infinity, alignment: .leading)
