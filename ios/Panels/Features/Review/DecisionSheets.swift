@@ -12,7 +12,7 @@ private struct ApprovalSheet: View {
     @State private var action = SheetAction()
     @Environment(\.dismiss) private var dismiss
 
-    private var choices: [ReviewWorkerManifest.Stage] { manifest.approvalStages(after: ticket.stage) }
+    private var choices: [ReviewWorkerManifest.Stage] { manifest.approvalStages(after: ticket.stage).filter { $0.id != "done" } }
     private var savedPlan: String {
         guard let plan = ticket.stageReviewers else { return "Keep saved plan" }
         for choice in choices {
@@ -20,7 +20,7 @@ private struct ApprovalSheet: View {
                 return "Review at \(InlineMarkdown.label(choice.label)) · \(ticket.reviewerRole(person))"
             }
         }
-        return "No further review"
+        return "Keep saved plan"
     }
 
     var body: some View {
@@ -35,7 +35,7 @@ private struct ApprovalSheet: View {
             if let plan = ticket.stageReviewers {
                 Section("Change next review") {
                     ForEach(choices) { choice in
-                        CheckRow(label: choice.id == "done" ? "No further review" : "Review at \(InlineMarkdown.label(choice.label))",
+                        CheckRow(label: "Review at \(InlineMarkdown.label(choice.label))",
                                  selected: choice.id == stage) {
                             stage = choice.id
                             reviewer = plan[choice.id] ?? nil
@@ -43,7 +43,7 @@ private struct ApprovalSheet: View {
                         }.accessibilityIdentifier("decision.stage.\(choice.id)")
                     }
                 }
-                if let stage, stage != "done" {
+                if stage != nil {
                     Section("Reviewer") {
                         ForEach(ticket.holders, id: \.self) { person in
                             CheckRow(label: ticket.reviewerRole(person), selected: (reviewer ?? ticket.ceilingHolder) == person) {

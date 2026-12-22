@@ -15,7 +15,7 @@ describe("actions on a queued message", () => {
     expect(body.match(/data-held-prompt-id="hp-1"/g)).toHaveLength(2);
     expect(body).toContain('data-conversation-held-edit="hp-1"');
     expect(body).toContain('data-conversation-held-discard="hp-1"');
-    expect(body).toMatch(/>Send now<.*>Steer now<.*>Edit<.*>Remove</s);
+    expect(body).toMatch(/>Send now<.*>Steer<.*>Edit<.*>Remove</s);
   });
 
   it("disables Steer for an idle turn and omits unavailable actions", () => {

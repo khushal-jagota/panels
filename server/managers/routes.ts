@@ -17,6 +17,7 @@ import {
 import { parseReadDetail, rejectParameters, requireFullForOne } from '../list_reads/logic/index.ts';
 import { DEFAULT_LIST_LIMIT } from '../list_reads/configuration.ts';
 import { body_str, body_opt_str } from '../tickets/routes.ts';
+import { manager_deletion_blocks } from '../tickets/data/blocks.ts';
 import { resolveProject } from '../projects/data/index.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
@@ -28,7 +29,12 @@ import {
   validate_launch_configuration,
 } from './launch_settings.ts';
 import { archive_manager, manager_lifecycle_lock, delete_manager } from './service.ts';
-import { CHIEF_HOLDER, type ManagerTicketFate, type TicketHolder } from './contracts.ts';
+import {
+  CHIEF_HOLDER,
+  type ManagerDeletionPreview,
+  type ManagerTicketFate,
+  type TicketHolder,
+} from './contracts.ts';
 import * as conversation_start from '../runtime/conversation_start.ts';
 import { add_work_attention } from '../work_attention.ts';
 import { list_artifact_entries } from '../files/manager_files.ts';
@@ -452,6 +458,16 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return views.manager_detail(tx, id);
       }),
     ),
+  );
+  app.get<{ Params: { item_id: string } }>(
+    '/managers/:item_id/deletion',
+    async (request, reply): Promise<ManagerDeletionPreview> => {
+      reply.header('Cache-Control', 'no-store');
+      return database.read((sql) => {
+        const { id } = data.read_manager(sql, request.params.item_id).item;
+        return { blocks: manager_deletion_blocks(sql, id) };
+      });
+    },
   );
   app.delete<{
     Params: { item_id: string };

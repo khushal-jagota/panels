@@ -55,6 +55,12 @@ test('a repeat with the same operation ID returns the saved fate, and refusals s
   expect(await f.core.answer_permission_ask('core', ask, 'allow')).toBe('refused');
   expect(answer_rows()).toHaveLength(1);
   expect(f.core.answer_receipt('core', 'op-1')).toBe('applied');
+  // The backend can report an answered ask again. It must not open a second question.
+  await raise('first');
+  expect(f.core.runtime_turn('core')!.pending_permission_ask_ids.size).toBe(0);
+  expect(
+    f.store.read_events_after('core', 0).filter((row) => row.kind === 'permission_asked'),
+  ).toHaveLength(1);
   await expect(f.core.answer_permission_ask('core', ask, 'deny', 'op-1')).rejects.toThrow(
     'operation_id already names a different answer',
   );

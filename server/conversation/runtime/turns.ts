@@ -43,13 +43,8 @@ export async function revoke_turn_requests(
   running: RunningTurn,
 ): Promise<void> {
   const facts = host.options.store
-    .lifecycle_facts(state.record.conversation_id)
-    .filter(
-      (fact) =>
-        fact.kind === K.request &&
-        fact.turn_number === running.token.turn_number &&
-        (fact.status === S.pending || fact.status === S.answering),
-    )
+    .open_requests(state.record.conversation_id)
+    .filter((fact) => fact.turn_number === running.token.turn_number)
     .map((fact) => ({ ...fact, status: S.unavailable }));
   await host.persist(state, () =>
     host.options.store.transition_lifecycle(state.record.conversation_id, facts),
@@ -72,7 +67,7 @@ export async function end_turn(
     running.token,
     new TurnEnded({ ending, error_summary: error }),
     running,
-    host.options.store.lifecycle_facts(state.record.conversation_id),
+    host.options.store.open_requests(state.record.conversation_id),
   );
   const written = await host.persist(
     state,

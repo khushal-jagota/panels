@@ -251,7 +251,7 @@ export async function take_backend_event_with_receipt(
             event,
             running,
             event instanceof TurnEnded
-              ? host.options.store.lifecycle_facts(state.record.conversation_id)
+              ? host.options.store.open_requests(state.record.conversation_id)
               : [],
             event instanceof PermissionAskRaised && (host.options.dangerous_mode?.() ?? false),
           )
@@ -267,11 +267,7 @@ export async function take_backend_event_with_receipt(
       (event instanceof PermissionAskRaised || event instanceof UserInputRequested)
     ) {
       const identity = interpreted.lifecycle[0].identity;
-      if (
-        host.options.store
-          .lifecycle_facts(state.record.conversation_id)
-          .some((fact) => fact.kind === K.request && fact.identity === identity)
-      ) {
+      if (host.options.store.has_request(state.record.conversation_id, identity)) {
         live = false;
         interpreted = {
           payloads: [],

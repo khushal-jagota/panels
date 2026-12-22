@@ -53,7 +53,7 @@ describe("ceiling picker choices", () => {
 
   it("offers only workflow stages from the current stage onward", () => {
     const choices = ceilingPickerChoices(coding, "needs_implementation");
-    expect(choices.map((option) => option.value)).toEqual(["needs_implementation", "needs_consequences", "done"]);
+    expect(choices.map((option) => option.value)).toEqual(["needs_implementation", "needs_consequences"]);
   });
 });
 

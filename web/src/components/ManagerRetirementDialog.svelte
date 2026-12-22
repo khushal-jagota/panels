@@ -9,6 +9,7 @@
 <script lang="ts">
   import { linkLabels } from "../lib/markdownLinks";
   import { tick } from "svelte";
+  import type { ManagerDeletionPreview } from "../../../server/managers/contracts";
   import { fetchJson, PlannerFetchError } from "../lib/api";
   import { mutateJson } from "../lib/mutate";
   import { MANAGER_RETIREMENT_LIMIT_MS } from "../lib/requestLimit/config";
@@ -17,7 +18,7 @@
   import type { ManagersResponse, ManagerSummary } from "../lib/types";
   import Button from "./Button.svelte";
 
-  type Facts = { title: string; archived: boolean; open: number; done: number; others: ManagerSummary[] };
+  type Facts = { title: string; archived: boolean; open: number; done: number; others: ManagerSummary[]; blocks: ManagerDeletionPreview["blocks"] };
 
   const heading = $props.id();
   let dialog: HTMLDialogElement;
@@ -34,6 +35,13 @@
   const tickets = (count: number, kind = "") => `${count} ${kind ? kind + " " : ""}${count === 1 ? "Ticket" : "Tickets"}`;
   const ticketFacts = $derived(!facts ? "" : facts.open && facts.done ? `It has ${facts.open} open and ${facts.done} done Tickets.`
     : facts.open ? `It has ${tickets(facts.open, "open")}.` : `It has ${tickets(facts.done, "done")}.`);
+
+  const NAMED_BLOCKS = 3;
+  const blockedNames = $derived.by(() => {
+    const blocks = facts?.blocks ?? [];
+    const rest = blocks.length - NAMED_BLOCKS;
+    return blocks.slice(0, NAMED_BLOCKS).map(block => `“${linkLabels(block.title)}”`).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
+  });
 
   export function open(next: ManagerRetirement, id: string): void {
     if (dialog.open) return;
@@ -55,16 +63,18 @@
   /** The Manager and who can take its Tickets. False when the Manager no longer exists. */
   async function read(): Promise<boolean> {
     try {
-      const [own, all] = await Promise.all([
+      const [own, all, deletion] = await Promise.all([
         fetchJson<ManagerSummary & { ticket_needs: Record<string, number> }>(
           `/api/managers?detail=full&id=${encodeURIComponent(managerId)}`, { cache: "no-store", transport: "http" }),
-        fetchJson<ManagersResponse>("/api/managers?detail=full", { cache: "no-store", transport: "http" })
+        fetchJson<ManagersResponse>("/api/managers?detail=full", { cache: "no-store", transport: "http" }),
+        action === "delete" ? fetchJson<ManagerDeletionPreview>(
+          `/api/managers/${encodeURIComponent(managerId)}/deletion`, { cache: "no-store", transport: "http" }) : null
       ]);
       const count = Object.values(own.ticket_needs).reduce((sum, value) => sum + value, 0);
       const done = own.ticket_needs.done ?? 0;
       const others = all.managers.filter(item => item.id !== managerId && !item.settled);
       if (holder !== "chief" && !others.some(item => item.id === holder)) holder = "chief";
-      facts = { title: own.title, archived: own.archived_at != null, open: count - done, done, others };
+      facts = { title: own.title, archived: own.archived_at != null, open: count - done, done, others, blocks: deletion?.blocks ?? [] };
     } catch (error) {
       if (error instanceof PlannerFetchError && error.code === "not_found") return false;
       message = refusal(error);
@@ -145,6 +155,7 @@
               <label><input type="radio" name={heading + "-fate"} value="delete" bind:group={fate} disabled={pending !== null} />Delete {total === 1 ? "it" : "them"} too</label>
             </div>
             {#if removesTickets}<p class="warning nested">{facts.open ? "This stops their Workers. " : ""}The Tickets, their files and any unpushed work are gone for good.</p>{/if}
+            {#if removesTickets && blockedNames}<p class="warning">This removes a block on {blockedNames}. Work can start if all other checks pass.</p>{/if}
           {/if}
         {/if}
       </div>
