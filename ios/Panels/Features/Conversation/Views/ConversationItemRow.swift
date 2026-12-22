@@ -36,6 +36,7 @@ struct ConversationItemRow<Details: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.screenTextEntry) private var textEntry
 
     private var isOpen: Bool { opens && open }
 
@@ -84,7 +85,9 @@ struct ConversationItemRow<Details: View>: View {
     @ViewBuilder private var row: some View {
         if let link {
             // A link leaves the thread. It must not stop following, or Back returns short of the newest line.
-            Button { openRoute(link) } label: { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
+            Button {
+                if let textEntry { textEntry.endEditingBeforeNavigation { openRoute(link) } } else { openRoute(link) }
+            } label: { sentence }.buttonStyle(ConversationItemPressStyle(holds: false))
                 .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isLink)
         } else if opens {
             Button {
