@@ -125,7 +125,8 @@ export interface Actor {
   /** Approve the parked proposal. The final approval takes no ceiling. */
   approve(
     ticket: string,
-    options?: { ceiling?: string; holder?: Holder; note?: string },
+    /** A null holder names no Reviewer, as `ticket approve --ceiling` without `--holder`. */
+    options?: { ceiling?: string; holder?: Holder | null; note?: string },
   ): Promise<Response>;
   send_back(ticket: string, note: string | null, attachments?: SentPiece[]): Promise<Response>;
   edit(ticket: string, body: Body): Promise<Response>;
@@ -591,7 +592,9 @@ export async function open_world(): Promise<World> {
             ? {}
             : {
                 next_ceiling: options.ceiling ?? 'none',
-                next_holder: holder_body(options.holder ?? 'owner'),
+                ...(options.holder === null
+                  ? {}
+                  : { next_holder: holder_body(options.holder ?? 'owner') }),
               }),
         });
       },

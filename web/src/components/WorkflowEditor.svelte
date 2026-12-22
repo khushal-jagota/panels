@@ -23,7 +23,7 @@
     let number = next.stages.length;
     while (next.stages.some(stage => stage.id === `needs_step_${number}`) || next.fields.some(field => field.id === `step_${number}`)) number += 1;
     const result = `step_${number}`;
-    const index = next.stages.findIndex(stage => stage.gating_field === 'consequences' || stage.is_terminal);
+    const index = next.stages.findIndex(stage => stage.is_terminal);
     next.stages.splice(index < 0 ? next.stages.length : index, 0, {
       id: `needs_${result}`, label: 'New stage', gating_field: result,
       is_terminal: false, ownership_mode: 'worker', instructions: ''

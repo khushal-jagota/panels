@@ -147,6 +147,9 @@ export function decide_accept(
   const onward = approval_onward({
     stage: ticket.stage,
     holder: ticket.ceiling_holder,
+    stage_reviewers: ticket.stage_reviewers,
+    manager_kind: ticket.manager_kind,
+    manager_id: ticket.manager_id,
     next_ceiling: o.next_ceiling,
     next_holder: o.next_holder,
     workflow: o.worker_type_definition,

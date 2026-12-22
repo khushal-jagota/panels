@@ -1020,7 +1020,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:
-        'Choose a Reviewer. Use owner for User, chief for The Boss, or the assigned Manager id. Consequences keeps the current eligible Reviewer. Otherwise the caller is the default if eligible. If neither applies, name a Reviewer.',
+        'Choose a Reviewer. Use owner for User, chief for The Boss, or the assigned Manager id. Default: the Reviewer that the plan names for the --ceiling stage, or else the present one.',
     }),
     option('note', '--note <TEXT>', text, {
       description: 'Include instructions for the Worker in the approval.',
