@@ -145,6 +145,15 @@ const STEPS: Record<string, (b: Bench, how: 'stop' | 'crash') => Promise<void>> 
     await b.settle();
     expect(b.machine.received.join()).toMatch(/^hello,two.*three$/s);
   },
+  async 'loading the saved session before the prompt'(b, how) {
+    const start = await load_session(b);
+    await b.restart(how);
+    await quiet();
+    expect(b.home.commands('write_prompt')).toBe(1);
+    await b.home.accept(start);
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'two']);
+  },
   async 'given to the machine, and not fetched'(b, how) {
     await first_turn(b);
     await b.home.send('two');
@@ -973,6 +982,14 @@ test('a dead agent is stopped and replaced one time, and no message passes it', 
     });
 }, 60_000);
 
+async function load_session(b: Bench) {
+  await first_turn(b);
+  b.machine.replace();
+  b.machine.loads_sessions = true;
+  await b.restart('stop');
+  await b.home.send('two');
+  return b.home.take('start');
+}
 /** The machine process ends while it holds a prompt that has no answer. */
 async function replace_machine(b: Bench): Promise<void> {
   b.machine.replace();
@@ -980,6 +997,13 @@ async function replace_machine(b: Bench): Promise<void> {
 }
 test('a replaced machine gets a prompt again only if the old one never fetched it', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  await bench(async (b) => {
+    await load_session(b);
+    await replace_machine(b);
+    await b.settle();
+    expect(b.home.status('two')).toBe('delivered');
+    expect(b.machine.received).toEqual(['hello', 'two']);
+  });
   // The home learns of the new process now, or only at its next start.
   for (const restart of [false, true])
     await bench(async (b) => {
@@ -1049,17 +1073,6 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
           if (restart) await b.restart('crash');
           if (replace) await replace_machine(b);
           else if (start) await b.home.accept(start);
-          if (loading && restart && !replace) {
-            // The home does not take back an agent that still loads, so the queue waits too long.
-            // That is a fault of its own.
-            await b.home.work();
-            await quiet();
-            expect([b.machine.received, b.home.status('stopped')], row).toEqual([
-              ['hello'],
-              'refused',
-            ]);
-            return;
-          }
           await b.settle();
           expect(b.machine.received, row).toEqual(['hello', 'next']);
           expect(b.home.chat().slice(2), row).toEqual([
