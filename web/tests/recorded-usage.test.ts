@@ -9,7 +9,7 @@ import { usageSourceColor, usageSourceLabel, usageSourceOrder } from "../src/lib
 import { DRIVERS } from "./support/drivers";
 import { ageText } from "../src/lib/age";
 import { deviceText } from "../src/lib/settings/statusText";
-import { observedLine, readUsageAccounts, resetsIn, refreshUsageAccounts, type UsageAccount } from "../src/lib/usage/usageAccounts";
+import { observedLine, resetsIn, refreshUsageAccounts, type UsageAccount } from "../src/lib/usage/usageAccounts";
 
 function account(backend_key: string, extra: Partial<UsageAccount> = {}): UsageAccount {
   return { account_key: `${backend_key}:owner`, backend_key, account_label: "owner@example.com", plan: null,
@@ -125,17 +125,16 @@ describe("usage names and colours come from the drivers", () => {
 });
 
 describe("local usage HTTP boundary", () => {
-  it("uses exact T3 window query fields, reads accounts, and posts the one refresh", async () => {
+  it("uses exact T3 window query fields and posts the one refresh", async () => {
     const fetch = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetch);
     await openRecordedUsage(input);
     await refreshRecordedUsage(input);
-    await readUsageAccounts();
     await refreshUsageAccounts();
     const calls = fetch.mock.calls.map(call => ({ url: new URL(call[0], "http://test.local"), method: call[1]?.method ?? "GET" }));
     expect(calls.map(call => [call.method, call.url.pathname])).toEqual([
       ["POST", "/api/conversation/usage/recorded/open"], ["POST", "/api/conversation/usage/recorded/refresh"],
-      ["GET", "/api/conversation/usage/accounts"], ["POST", "/api/conversation/usage/refresh"]]);
+      ["POST", "/api/conversation/usage/refresh"]]);
     for (const url of [calls[0].url, calls[1].url, new URL(recordedUsagePath(input), "http://test.local")])
       expect(Object.fromEntries(url.searchParams)).toEqual(input);
   });

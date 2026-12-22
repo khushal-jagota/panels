@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
+  import { copyToClipboard } from "../lib/clipboard";
   import { COPIED_MARK_MS } from "../lib/copiedMark";
   import { desktopBridge } from "./bridge";
   import MarkdownBlock from "../components/MarkdownBlock.svelte";
@@ -182,12 +183,13 @@
   }
   async function copy(): Promise<void> {
     copyProblem = "";
-    try {
-      await navigator.clipboard.writeText(command);
-      copied = true;
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => copied = false, COPIED_MARK_MS);
-    } catch { copyProblem = "The command could not be copied. Select it and copy it."; }
+    if (!await copyToClipboard(command)) {
+      copyProblem = "The command could not be copied. Select it and copy it.";
+      return;
+    }
+    copied = true;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => copied = false, COPIED_MARK_MS);
   }
   async function openGuideAtStepFour(): Promise<void> {
     guideOpen = true;

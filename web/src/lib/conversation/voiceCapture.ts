@@ -1,3 +1,4 @@
+import { blobToBase64 } from "../encoding";
 import { clientFetch } from "../clientIdentity";
 /** One recording: the microphone, its states and its transcription. A failed transcription keeps
  *  the recording, and only an explicit cancel may discard it. `voiceNotes` gives it its draft. */
@@ -247,16 +248,6 @@ function defaultDeps(): VoiceCaptureDeps {
     acquireWakeLock: defaultAcquireWakeLock,
     openMeter: defaultOpenMeter
   };
-}
-
-async function blobToBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  const CHUNK = 0x8000;
-  for (let at = 0; at < bytes.length; at += CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + CHUNK));
-  }
-  return btoa(binary);
 }
 
 /** A finished recording that waits for its words. */

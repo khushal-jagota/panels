@@ -5,8 +5,6 @@ import {
   type ViewerTarget
 } from "./filePreview";
 
-export type WorkspaceView = "tickets" | "managers";
-
 export type WorkspaceSelection =
   | { kind: "none" }
   | { kind: "chief" }
@@ -15,13 +13,11 @@ export type WorkspaceSelection =
 
 export type WorkspaceAddress = {
   selection: WorkspaceSelection;
-  view: WorkspaceView;
   openFile: ViewerTarget | null;
   selectedConversationId?: string | null;
 };
 
 export type WorkspaceOpening = {
-  view: WorkspaceView;
   openManagerId: string | null;
   markedManagerId: string | null;
   markedTicketId: string | null;
@@ -34,12 +30,6 @@ function decodeSegment(segment: string): string {
   } catch {
     return segment;
   }
-}
-
-export function impliedWorkspaceView(selection: WorkspaceSelection): WorkspaceView {
-  if (selection.kind === "none") return "tickets";
-  if (selection.kind === "ticket" && !selection.openedFromManagerId) return "tickets";
-  return "managers";
 }
 
 function parseSelection(segments: string[]): WorkspaceSelection | null {
@@ -75,27 +65,23 @@ export function parseWorkspaceAddress(hash: string): WorkspaceAddress | null {
   const selection = parseSelection(segments);
   if (selection === null) return null;
   const params = new URLSearchParams(query);
-  const asked = params.get("view");
-  const view = asked === "items" ? "managers" : asked === "tickets" || asked === "managers" ? asked : null;
   let openFile: ViewerTarget | null = null;
   if (selection.kind === "ticket" || selection.kind === "chief") {
     openFile = params.get("source") === "app"
       ? appPreview(params.get("url"), panelsOrigin()) : targetFromPreviewQuery(params);
   }
-  return { selection, view: view ?? impliedWorkspaceView(selection), openFile,
+  return { selection, openFile,
     ...(params.get("conversation") ? {selectedConversationId: params.get("conversation")} : {}) };
 }
 
 export function workspaceAddress(
   selection: WorkspaceSelection,
-  view?: WorkspaceView,
   openFile?: ViewerTarget | null,
   selectedConversationId?: string | null
 ): string {
   const path = selectionPath(selection);
   const parts: string[] = [];
   if (selectedConversationId) parts.push(`conversation=${encodeURIComponent(selectedConversationId)}`);
-  if (view && view !== impliedWorkspaceView(selection)) parts.push(`view=${view}`);
   if (openFile && (selection.kind === "ticket" || selection.kind === "chief")) parts.push(previewQuery(openFile));
   return parts.length === 0 ? path : `${path}?${parts.join("&")}`;
 }
@@ -131,7 +117,6 @@ export function whatTheAddressOpens(address: WorkspaceAddress): WorkspaceOpening
   const openedFromManagerId =
     selection.kind === "ticket" ? selection.openedFromManagerId ?? null : null;
   return {
-    view: address.view,
     openManagerId: selection.kind === "manager" ? selection.id : openedFromManagerId,
     markedManagerId: selection.kind === "manager" ? selection.id : null,
     markedTicketId: selection.kind === "ticket" ? selection.id : null,

@@ -6,6 +6,7 @@
   import { renderSVG } from "uqr";
   import { onDestroy, onMount } from "svelte";
   import { fetchJson } from "../lib/api";
+  import { copyToClipboard } from "../lib/clipboard";
   import { COPIED_MARK_MS } from "../lib/copiedMark";
   import { addIPhone, canShareHomeHere, homeIsOnThisMac, iPhoneAdded, rememberHomeOnThisMac, startHomeSharing, watchForNewIPhone } from "../lib/iphone/addIPhone.svelte";
   import { iphoneConnectLink } from "../lib/iphone/connectLink";
@@ -76,7 +77,7 @@
         try { await navigator.share({ url: link }); } catch { /* The person closed the share sheet. */ }
         return;
       }
-      await navigator.clipboard.writeText(link);
+      if (!await copyToClipboard(link)) { sent = "failed"; return; }
       sent = "copied";
       clearTimeout(sentTimer);
       sentTimer = setTimeout(() => { sent = ""; }, COPIED_MARK_MS);

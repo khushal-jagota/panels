@@ -51,7 +51,9 @@ The Mac default root is `~/Library/Application Support/PanelsHome`. The service 
 Linux uses `~/.local/share/panels-home` and the user service `com.panels.home.service`.
 Both hosts schedule the backup at 02:30 each day, maintenance at 03:15 each day, and the stall watchdog every 30 seconds.
 Linux uses a user service and timer for each job, for example `com.panels.home.backup.service` and `com.panels.home.backup.timer`.
-The server service and its separate machine service restart after an exit.
+The server service and its separate machine service restart 5 seconds after an exit. Each gets 90 seconds to stop.
+Each update writes the home's service files again from the new release and keeps their environment.
+On Linux, put your own settings in a drop-in file, for example `com.panels.home.service.d/local.conf`.
 Apple Silicon registers the server and machine jobs for this installation and future logins.
 The machine job uses the server label plus `.machine`, for example `com.panels.home.machine`.
 Linux adds `.service` to that label.
