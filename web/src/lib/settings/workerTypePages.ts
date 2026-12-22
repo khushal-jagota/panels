@@ -3,6 +3,7 @@ import { mutateJson } from "../mutate";
 import { queryClient } from "../queryClient";
 import { queries } from "../queryCatalogue";
 import type { WorkerTypeRecord } from "../types";
+import { editBody } from "./saveEdit";
 import { WorkflowSaves } from "./workflowSaves.svelte";
 
 /* The saves of each Worker type. They stay when the person leaves the page with text that did not
@@ -13,12 +14,12 @@ let closing = false;
 const CLOSING_LIMIT_BYTES = 64 * 1024;
 
 const sizeOf = (record: WorkerTypeRecord, editedFrom: WorkerTypeRecord): number =>
-  new TextEncoder().encode(JSON.stringify({ ...record, edited_from: editedFrom })).byteLength;
+  new TextEncoder().encode(JSON.stringify(editBody(record, editedFrom))).byteLength;
 
 async function post(record: WorkerTypeRecord, editedFrom: WorkerTypeRecord): Promise<WorkerTypeRecord> {
   return mutateJson<WorkerTypeRecord>("/api/worker-types", {
     method: "POST",
-    body: { ...record, edited_from: editedFrom },
+    body: editBody(record, editedFrom),
     // A request that the page sends while it closes must outlive the page.
     ...(closing && sizeOf(record, editedFrom) <= CLOSING_LIMIT_BYTES ? { keepalive: true, transport: "http" as const } : {})
   });

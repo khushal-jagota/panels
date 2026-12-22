@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { PlannerError } from './contracts.ts';
+import { is_record } from './records.ts';
 
-/** Refuses an edit of an older version. `thing` names it for the person who edits. */
 export function fail_stale_save(thing: string, detail: Record<string, unknown> = {}): never {
   throw new PlannerError(
     'revision_conflict',
@@ -11,6 +11,7 @@ export function fail_stale_save(thing: string, detail: Record<string, unknown> =
 }
 
 /**
+ * The one check for old edits. `thing` names the value for the person who edits it.
  * `edited_from` is what the editor opened. Agents and commands can omit it, and then they overwrite.
  * A save of the value that is already stored passes: it repeats a save whose answer was lost.
  */
@@ -23,4 +24,24 @@ export function check_edited_from(
 ): void {
   if (edited_from === undefined || isDeepStrictEqual(next, stored)) return;
   if (!isDeepStrictEqual(edited_from, stored)) fail_stale_save(thing, detail);
+}
+
+/** Checks each saved field apart, so edits of two different fields both stay. */
+export function check_edited_fields(
+  edited_from: unknown,
+  stored: object,
+  next: object,
+  fields: readonly string[],
+  thing: string,
+  detail: Record<string, unknown> = {},
+): void {
+  if (edited_from === undefined) return;
+  if (!is_record(edited_from))
+    throw new PlannerError('validation', `edited_from must be a ${thing} record`);
+  for (const field of fields) {
+    const [opened, current, submitted] = [edited_from, stored, next].map(
+      (record) => (record as Record<string, unknown>)[field] ?? null,
+    );
+    check_edited_from(opened, current, submitted, thing, { ...detail, field });
+  }
 }

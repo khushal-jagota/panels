@@ -32,7 +32,7 @@ A few retired types remain readable on old Tickets. They cannot be used for new 
 
 The database rows are the registry. When a Panels is created, one step (`seed_shipped_worker_types`) saves the shipped types and their skills. A restart does not bring back types that a person deleted. A Panels can have no types. Then a Ticket needs its own stages, a backend and a model. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
 
-Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the server refuses the second save, even if they edited different stages. A refusal leaves the entire preset and its generated guidance unchanged.
+Settings and the command both require the original version for edits. Only a new preset can omit it. This is [the rule for every edit in Settings](design.md). The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the server refuses the second save, even if they edited different stages. A refusal leaves the entire preset and its generated guidance unchanged.
 
 On the page of a Worker type in Settings, each change saves by itself. The page sends one save at a time, on the record that the last answer returned, so quick changes do not conflict with each other. After a refusal, the page reads the stored record and compares only the part that the person edited:
 

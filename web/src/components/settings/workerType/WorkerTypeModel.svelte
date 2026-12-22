@@ -1,13 +1,9 @@
 <script lang="ts">
-  import { useQueryClient } from "@tanstack/svelte-query";
-  import { fetchJson, PlannerFetchError } from "../../../lib/api";
-  import { createEmployeeConfigurationEditor } from "../../../lib/conversation/employeeConfigurationEditor.svelte";
-  import { mutateJson } from "../../../lib/mutate";
+  import { fetchJson } from "../../../lib/api";
   import { queries } from "../../../lib/queryCatalogue";
-  import { saveFailureText } from "../../../lib/settings/saveFailure";
-  import { same } from "../../../lib/settings/workflowEdits";
+  import { createModelSetting } from "../../../lib/settings/modelSetting.svelte";
+  import { saveValue } from "../../../lib/settings/saveEdit";
   import type { EmployeeConfigurationSnapshot, WorkerManagementDetail, WorkerManagementSettings } from "../../../lib/types";
-  import { errorMessage } from "../../../lib/ui";
   import UnifiedModelPicker from "../../conversation/UnifiedModelPicker.svelte";
 
   /* The model picker beside the title. Only the choice of a model saves. */
@@ -16,40 +12,17 @@
     value: EmployeeConfigurationSnapshot;
     error?: string | null;
   } = $props();
-  const queryClient = useQueryClient();
-  const CHANGED = "Not saved · This changed somewhere else.";
-
-  // Save can finish before the query refreshes. Each open starts from the last saved value.
-  let saved = $derived(value);
-  let original: EmployeeConfigurationSnapshot;
-
-  async function send(next: EmployeeConfigurationSnapshot, from: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
-    const path = `/api/workers/${encodeURIComponent(workerType)}`;
-    try {
-      return (await mutateJson<WorkerManagementSettings>(`${path}/launch-defaults`, { method: "PUT", body: { ...next, edited_from: from } })).launch_defaults;
-    } catch (failure) {
-      if (!(failure instanceof PlannerFetchError) || !["revision_conflict", "timeout", "network"].includes(failure.code)) throw failure;
-      const stored = (await fetchJson<WorkerManagementDetail>(path).catch(() => { throw failure; })).settings.launch_defaults;
-      if (same(stored, next)) return stored;
-      if (same(stored, from)) throw failure;
-      saved = stored;
-      throw new Error(CHANGED);
-    }
-  }
-
-  const editor = createEmployeeConfigurationEditor(() => saved, async (next) => {
-    saved = await send(next, original);
-    // An earlier refresh can still carry the previous model after this save.
-    await queryClient.cancelQueries({ queryKey: queries.worker(workerType).queryKey, exact: true });
-    return saved;
-  });
+  const path = $derived(`/api/workers/${encodeURIComponent(workerType)}`);
+  const setting = createModelSetting(() => value, () => ({
+    save: async (next, from) =>
+      (await saveValue<WorkerManagementSettings>(`${path}/launch-defaults`, next, from, queries.worker(workerType).queryKey)).launch_defaults,
+    read: async () => (await fetchJson<WorkerManagementDetail>(path)).settings.launch_defaults
+  }));
+  const { editor } = setting;
   // With no model saved, the name of the backend stands there, as in the list of Worker types.
   const face = $derived(editor.savedPicker.face ? editor.savedPicker
     : { ...editor.savedPicker, face: editor.savedPicker.backendName, modelFace: editor.savedPicker.backendName });
-  $effect(() => {
-    if (editor.saveError) error = errorMessage(editor.saveError) === CHANGED ? CHANGED : saveFailureText(editor.saveError, "Could not save. Regular Staff did not change the model.");
-    else error = editor.backendsError ? errorMessage(editor.backendsError) : null;
-  });
+  $effect(() => { error = setting.error; });
 </script>
 
 <div class="worker-type-model settings-model-control" title="Model for new Tickets" data-launch-defaults>
@@ -64,7 +37,7 @@
     align="right"
     disabled={editor.saving}
     attributes={{ "data-launch-defaults-picker": "" }}
-    onOpen={() => { original = saved; }}
+    onOpen={setting.open}
     onRetry={() => editor.loadBackends()}
     onClose={editor.stopBrowsing}
     onChooseBackend={editor.browseBackend}
