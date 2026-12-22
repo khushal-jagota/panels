@@ -83,7 +83,7 @@
 {/if}
 {#if opened && !deleted}
   <div class="cv-ticket-preview">
-    <WorkspaceRailHover bind:element={card} {visible} {instant} target={line} rail={line} title={name} kicker="Worker"
+    <WorkspaceRailHover bind:element={card} {visible} {instant} target={line} rail={line} title={name}
       {worker} recapTarget={{ kind: "ticket", id: ticketId }} onKeepOpen={() => hover.keepOpen()} onLeave={() => preview.leave()} />
   </div>
 {/if}

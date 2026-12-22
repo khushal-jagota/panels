@@ -1,200 +1,57 @@
-/** The link pop-up names a link and says where a press takes it if it leaves Panels.
+/** Which written link the pointer is on, for the one link preview of the window (LinkHover.svelte).
  *
- * One pop-up serves the whole window. It is for links that someone wrote: on the Panels
- * page, links in rendered Markdown and links that opt in with `data-link-hover-on`, such as
- * the sidebar icons. Panels' own controls that are built as links get no pop-up. Inside an
- * artifact, every link is written, so every link gets it. Keyboard focus on a sidebar icon
- * shows the pop-up immediately. Pointer hover waits a moment.
+ * On the Panels page these are the links in rendered Markdown and links that opt in with
+ * `data-link-hover-on`. Panels' own controls that are built as links get no preview. Inside an
+ * artifact, every link is written, so every link gets it.
  *
- * The rules that name a link are plain functions, so every case is testable without a
- * browser. Names come from what the app already holds. The one read is the title of an HTML
- * file, which happens once per file, after the pop-up is on screen.
- */
-import { untrack } from "svelte";
-import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type FilePreviewKind, type ManagedFileTarget } from "./filePreview";
-import { appPreview, panelsOrigin } from "./appPreview";
-import { parseShellDestination } from "./shellDestination";
+ * Some previews let the pointer in, because they hold buttons. The link then stays while the
+ * pointer crosses the gap and while it is on the preview, also when the link is in a frame. */
+import { LEAVE_MS } from "./linkPreview/config";
+import { lineAt } from "./linkPreview/place";
 
-/** What the pop-up says about one link. */
-export type LinkDescription = {
-  /** What the link is: a file's title, a screen's name, a site. */
-  what: string;
-  /** More about what it is, such as the kind of file and whose it is. */
-  detail: string | null;
-  /** Where a press takes it when it leaves Panels. */
-  where: string | null;
-  /** The address, when it says something the other lines do not. */
-  address: string | null;
-  /** The Panels file the link opens, whose own title can replace its file name. */
-  file: ManagedFileTarget | null;
+export type HoveredLink = {
+  url: URL;
+  anchor: HTMLAnchorElement | HTMLAreaElement;
+  /** The line of the link that is under the pointer, on the Panels page. */
+  line: () => DOMRect;
 };
 
-/** The names the app holds for the things a Panels link can open. */
-export type LinkNames = {
-  ticket: (id: string) => string | null;
-  manager: (id: string) => string | null;
-};
+/** The link under the pointer, or whose preview the pointer is on. */
+let current = $state.raw<HoveredLink | null>(null);
+export const linkHover = { get link(): HoveredLink | null { return current; } };
 
-const KIND_NAMES: Record<FilePreviewKind, string> = {
-  markdown: "Markdown document",
-  image: "Image",
-  video: "Video",
-  audio: "Audio",
-  html: "HTML page",
-  pdf: "PDF",
-  text: "Text file",
-  download: "File",
-  external: "Web page"
-};
+let onPreview = false;
+let leaving: ReturnType<typeof setTimeout> | undefined;
+/** A link whose preview a press, a key or a scroll closed. It stays closed until the pointer leaves. */
+let dismissed: Element | null = null;
 
-function fileDescription(file: ManagedFileTarget, names: LinkNames): LinkDescription {
-  const resolved = resolvePreview(file);
-  const owner = file.kind === "ticket-file"
-    ? `Ticket “${names.ticket(file.ticketId) ?? file.ticketId}”`
-    : file.kind === "manager-file"
-      ? `Manager “${names.manager(file.managerId) ?? file.managerId}”`
-      : "the Boss’s home";
-  const kind = KIND_NAMES[resolved.kind];
-  return {
-    what: resolved.label,
-    detail: `${kind} in ${owner}`,
-    where: resolved.kind === "download" ? "Opens the file in the browser" : null,
-    address: null,
-    file
-  };
+function show(link: HoveredLink | null): void {
+  clearTimeout(leaving);
+  leaving = undefined;
+  current = link;
 }
 
-function screen(what: string, detail: string | null = null): LinkDescription {
-  return { what, detail, where: null, address: null, file: null };
-}
-
-/** The screen a Panels address opens. */
-function screenDescription(hash: string, names: LinkNames): LinkDescription {
-  const preview = targetFromPreviewHref(hash);
-  if (preview) return fileDescription(preview, names);
-  const destination = parseShellDestination(hash);
-  const selection = destination.workspace?.selection;
-  if (destination.workspace?.openFile?.kind === "app-preview") return screen("App preview");
-  if (destination.workspace?.openFile) return fileDescription(destination.workspace.openFile, names);
-  if (selection?.kind === "ticket") return screen(names.ticket(selection.id) ?? selection.id, "Ticket");
-  if (selection?.kind === "manager") return screen(names.manager(selection.id) ?? selection.id, "Manager");
-  if (selection?.kind === "chief") return screen("The Boss");
-  if (destination.name === "workspace") return screen("Workspace");
-  if (destination.name === "review") return screen("Review");
-  if (destination.name === "settings") return screen(destination.params.section === "usage" ? "Usage" : "Settings");
-  return screen("Regular Staff");
-}
-
-/** What a link is and where a press takes it, or null for a link the pop-up says nothing
- *  about, such as a script.
- *
- * `page` is the Panels address. `desktop` is the desktop app, where an outside page opens
- * in the default browser rather than a new tab. */
-export function describeLink(url: URL, page: { origin: string }, desktop: boolean, names: LinkNames): LinkDescription | null {
-  if (url.protocol === "javascript:") return null;
-  if (url.protocol === "mailto:") {
-    const to = decodeURIComponent(url.pathname);
-    return { what: to || "Email", detail: "Email address", where: "Opens the email app", address: null, file: null };
-  }
-  if (appPreview(url.href, panelsOrigin() || page.origin)) return screen("App preview");
-  if (url.origin === page.origin) {
-    if (url.pathname.startsWith("/files/")) {
-      const target = targetFromHref(url.pathname + url.search + url.hash);
-      if (isManagedFile(target)) {
-        return fileDescription(target, names);
-      }
-    }
-    if (url.hash.startsWith("#/") && (url.pathname === "/" || url.pathname === "")) return screenDescription(url.hash, names);
-    return { what: "Regular Staff", detail: null, where: null, address: url.pathname + url.search + url.hash, file: null };
-  }
-  if (url.protocol === "http:" || url.protocol === "https:") {
-    return {
-      what: url.hostname.replace(/^www\./, ""),
-      detail: "Outside page",
-      where: desktop ? "Opens in the browser" : "Opens in a new tab",
-      address: url.href,
-      file: null
-    };
-  }
-  const scheme = url.protocol.replace(/:$/, "");
-  return { what: `${scheme} link`, detail: "Link to an app", where: "Opens its app", address: url.href, file: null };
-}
-
-/** The `<title>` at the top of an HTML file, or null. Only the start of the file is read,
- *  because the title sits in the head, and a page can carry megabytes of images after it. */
-export function titleInHtmlHead(text: string): string | null {
-  const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text);
-  if (!match) return null;
-  const title = decodeHtmlText(match[1]).replace(/\s+/g, " ").trim();
-  return title || null;
-}
-
-const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
-
-/** The text of a title, with its character references read. */
-function decodeHtmlText(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, name: string) => {
-    if (name[0] !== "#") return NAMED_ENTITIES[name.toLowerCase()] ?? whole;
-    const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  });
-}
-
-const HEAD_BYTES = 64 * 1024;
-const htmlTitles = new Map<string, Promise<string | null>>();
-
-/** The title of a Panels HTML file, read once and remembered for the session. */
-export function htmlTitleOf(file: ManagedFileTarget): Promise<string | null> {
-  const resolved = resolvePreview(file);
-  if (resolved.kind !== "html") return Promise.resolve(null);
-  const href = resolved.href.replace(/[?#].*$/, "");
-  let title = htmlTitles.get(href);
-  if (!title) {
-    title = readHead(href).then(titleInHtmlHead, () => null);
-    htmlTitles.set(href, title);
-  }
-  return title;
-}
-
-async function readHead(href: string): Promise<string> {
-  const response = await fetch(href, { credentials: "same-origin" });
-  if (!response.ok || !response.body) return "";
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  while (text.length < HEAD_BYTES) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    text += decoder.decode(value, { stream: true });
-    if (/<\/title>/i.test(text)) break;
-  }
-  void reader.cancel().catch(() => undefined);
-  return text;
-}
-
-/** How long the pointer rests on a link before the pop-up shows. */
-export const LINK_HOVER_DELAY_MS = 500;
-
-/** The link to describe, its position on the page, and whether to skip the hover delay. */
-export type HoveredLink = { url: URL; rect: () => DOMRect; immediate?: boolean };
-
-/** The link under the pointer or in keyboard focus. */
-export const linkHover = $state<{ link: HoveredLink | null }>({ link: null });
-
-/** Show the pop-up for this link. */
-function hoverLink(link: HoveredLink): void {
-  untrack(() => { linkHover.link = link; });
-}
-
-/** Name an icon link as soon as keyboard focus reaches it. */
-export function focusLink(anchor: HTMLAnchorElement): void {
-  if (!anchor.matches(":focus-visible")) return;
-  hoverLink({ url: new URL(anchor.href), rect: () => anchor.getBoundingClientRect(), immediate: true });
-}
-
-/** The pointer or focus left the link, or the page moved under it. */
+/** Close the preview now. */
 export function leaveLink(): void {
-  untrack(() => { if (linkHover.link) linkHover.link = null; });
+  dismissed = current?.anchor ?? dismissed;
+  onPreview = false;
+  show(null);
+}
+
+function leaveSoon(): void {
+  clearTimeout(leaving);
+  leaving = setTimeout(() => show(null), LEAVE_MS);
+}
+
+/** The pointer or the focus came onto the preview of this link. On its way it can have crossed
+ *  another link, on the next line of the text. */
+export function enterLinkPreview(link: HoveredLink): void {
+  onPreview = true;
+  show(link);
+}
+export function leaveLinkPreview(): void {
+  onPreview = false;
+  leaveSoon();
 }
 
 /** Whether this screen has a pointer that hovers. A phone or a touch screen does not. */
@@ -202,24 +59,31 @@ export function linkHoverAvailable(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 }
 
-/** Which links in a window get the pop-up: every link, as in an artifact, or only the
+/** Which links in a window get the preview: every link, as in an artifact, or only the
  *  written ones, as on the Panels page. */
 export type LinkHoverScope = "every" | "written";
 
-/** Report the links under the pointer in one window, and where each sits on the Panels
- *  page. `offset` places that window's content on the page: nothing for the page itself,
- *  the frame's content box for an artifact. Returns the way to stop. */
+/** Report the links under the pointer in one window. `offset` places that window's content on the
+ *  Panels page: nothing for the page itself, the frame's content box for an artifact. Returns the
+ *  way to stop. */
 export function watchLinkHover(inside: Window, scope: LinkHoverScope, offset: () => { left: number; top: number } = () => ({ left: 0, top: 0 })): () => void {
+  // The last place of the pointer on a link, in this window.
+  let x = 0;
+  let y = 0;
+  function at(event: PointerEvent): void { x = event.clientX; y = event.clientY; }
   function over(event: PointerEvent): void {
     if (event.pointerType !== "mouse") return;
     const anchor = linkUnder(event.target);
-    if (!anchor || !getsLinkHover(anchor, scope)) return;
+    if (!anchor || anchor === dismissed || !getsLinkHover(anchor, scope)) return;
+    at(event);
+    if (anchor === current?.anchor) return show(current);
     let url: URL;
     try { url = new URL(anchor.href); } catch { return; }
-    hoverLink({
+    show({
       url,
-      rect: () => {
-        const box = anchor.getBoundingClientRect();
+      anchor,
+      line: () => {
+        const box = lineAt([...anchor.getClientRects()], x, y) ?? anchor.getBoundingClientRect();
         const { left, top } = offset();
         return new DOMRect(box.left + left, box.top + top, box.width, box.height);
       }
@@ -228,16 +92,25 @@ export function watchLinkHover(inside: Window, scope: LinkHoverScope, offset: ()
   function out(event: PointerEvent): void {
     const anchor = linkUnder(event.target);
     if (!anchor || anchor.contains(event.relatedTarget as Node | null)) return;
-    leaveLink();
+    dismissed = null;
+    if (anchor === current?.anchor) leaveSoon();
   }
+  function move(event: PointerEvent): void {
+    if (current && linkUnder(event.target) === current.anchor) at(event);
+  }
+  // A press on a button in the preview is not a press on the page, and it takes the focus from the
+  // frame that holds the link.
+  function pagePress(): void { if (!onPreview) leaveLink(); }
+  function blurred(): void { if (!onPreview || !document.hasFocus()) leaveLink(); }
   const events: Array<[string, EventListener, boolean]> = [
     ["pointerover", over as EventListener, false],
     ["pointerout", out as EventListener, false],
-    ["pointerdown", leaveLink, false],
+    ["pointermove", move as EventListener, false],
+    ["pointerdown", pagePress, false],
     ["keydown", leaveLink, false],
-    ["blur", leaveLink, false],
+    ["blur", blurred, false],
     // Scroll does not bubble, so it is caught on the way down.
-    ["scroll", leaveLink, true]
+    ["scroll", pagePress, true]
   ];
   for (const [name, listener, capture] of events) inside.addEventListener(name, listener, capture);
   return () => {
@@ -245,9 +118,11 @@ export function watchLinkHover(inside: Window, scope: LinkHoverScope, offset: ()
   };
 }
 
-/** Whether a link gets the pop-up. On the Panels page, a link gets it only inside rendered
- *  Markdown, whose root is `.markdown`, or when it opts in with `data-link-hover-on`. */
+/** Whether a link gets the preview. On the Panels page, a link gets it only inside rendered
+ *  Markdown, whose root is `.markdown`, or when it opts in with `data-link-hover-on`. A link in a
+ *  link's own preview gets none, because a new preview would take that one away. */
 export function getsLinkHover(anchor: Pick<Element, "closest" | "hasAttribute">, scope: LinkHoverScope): boolean {
+  if (anchor.closest("[data-link-hover]") !== null) return false;
   if (scope === "every") return true;
   return anchor.hasAttribute("data-link-hover-on") || anchor.closest(".markdown") !== null;
 }
@@ -256,4 +131,9 @@ export function getsLinkHover(anchor: Pick<Element, "closest" | "hasAttribute">,
 export function linkUnder(target: EventTarget | null): HTMLAnchorElement | HTMLAreaElement | null {
   const element = target as Element | null;
   return (element?.closest?.("a[href], area[href]") as HTMLAnchorElement | HTMLAreaElement | null) ?? null;
+}
+
+/** Open a link as a press on it does, with the same keys held. */
+export function pressLink(anchor: HTMLElement, { metaKey, ctrlKey, shiftKey, altKey }: MouseEvent): void {
+  anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, metaKey, ctrlKey, shiftKey, altKey }));
 }

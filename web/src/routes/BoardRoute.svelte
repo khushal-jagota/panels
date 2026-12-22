@@ -6,21 +6,20 @@
   import { navigationScrollWindow } from "../lib/navigation/views/scrollWindow";
   import { createScrollWindowCoordinator } from "../lib/navigation/views/scrollWindowRestoration";
   import type { ViewWindowRequest } from "../lib/navigation/contracts";
-  import { selectedRecap } from "../lib/navigation/views/recap.svelte";
+  import type { PreviewHolder } from "../lib/linkPreview/describe";
+  import { holderPreview } from "../lib/navigation/views/holderPreview.svelte";
   import ErrorLine from "../components/ErrorLine.svelte";
   import { untrack, tick, onDestroy } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
   import { navigationWindow, type NavigationPresentation } from "../lib/navigation/presentation";
   import { stabilizeWorkspaceRail } from "../lib/workspaceRail";
-  import {refreshAtBoundary} from "../lib/pageKit/presentation";
-  import {headlineFor,headlinesQuery} from "../lib/pageKit/headlines";
   import type { NavigationPublication } from "../lib/navigation/publication";
   import { createRailMotionController, type WorkspaceRailPresentation } from "../lib/workspaceRailMotion";
   import { onMount } from "svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { queries } from "../lib/queryCatalogue";
   import { mutateJson } from "../lib/mutate";
-  import { buildWorkspaceRail, workspaceListRecap, type WorkspaceRailItem } from "../lib/workspaceRail";
+  import { buildWorkspaceRail, type WorkspaceRailItem } from "../lib/workspaceRail";
   import { RAIL_HOVER_ENTER_MS, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH, RAIL_DEFAULT_WIDTH, clampRailWidth, readRailWidth, saveRailWidth, railWidthForKey, createRailHoverController, listenForUserScroll, opensInPlace, spaceOpensRow } from "../lib/workspaceRailInteraction";
   import { correctedWorkspaceAddress, parseWorkspaceAddress, whatTheAddressOpens, workspaceAddress, type WorkspaceAddress } from "../lib/workspaceAddress";
   import type { ViewerTarget } from "../lib/filePreview";
@@ -73,12 +72,6 @@
   // (ManagerChildren). A Ticket page has no card, so they go once it shows.
   const shownPage = $derived(pageOf(address));
   $effect(() => { if (shownPage.startsWith("ticket:")) releasePageAhead(navigation); });
-  // Chief recap is dedicated content outside navigation records, so the popover
-  // reads it from the same settings query the Chief conversation pane already uses.
-  const chiefSettings = createQuery(() => queries.chiefSettings());
-  const headlines=createQuery(()=>headlinesQuery());
-  $effect(()=>{if(headlines.data)return refreshAtBoundary(headlines.data.next_refresh_at,()=>void headlines.refetch());});
-  const holderHeadline=(kind:'chief'|'manager',id:string)=>headlineFor(headlines.data?.headlines,{kind,id});
   let workspace = $state.raw<NavigationPresentation | null>(null);
   let displayedPublication = $state.raw<NavigationPublication | null>(null);
   $effect(() => {
@@ -249,52 +242,14 @@
   let hoverTarget = $state<HTMLElement | null>(null);
   let hoverFocusTarget = $state<HTMLElement | null>(null);
   let hoverTitle = $state("");
-  let hoverKicker = $state("");
-  let hoverWorkerId = $state<string | null>(null);
-  let hoverItemId = $state<string | null>(null);
-  let hoverChief = $state(false);
+  let hoverHolder = $state.raw<PreviewHolder | null>(null);
   let restoringFocus = false;
-  let rawHoverWorker = $derived.by(() => {
-    const ticket = allCards.find((card) => card.id === hoverWorkerId)
-      ?? [...desiredRail.items,...desiredRail.settledItems].flatMap(item => item.tickets).find(ticket => ticket.id === hoverWorkerId);
-    if (!ticket) return null;
-    return ticket;
-  });
-  const hoverBody=selectedRecap(()=>rawHoverWorker?.recap_reference ?? hoveredItem?.recap_reference,()=>hoverVisible);
-  let hoverWorker=$derived(rawHoverWorker && hoverBody.body!==undefined?{...rawHoverWorker,recap:hoverBody.body}:rawHoverWorker);
-  let hoveredItem = $derived.by(()=>{
-    // Only a full consumer can supply a manager popover, including unread owners.
-    const full=hoverItemId ? workspace?.managersById.get(hoverItemId) : undefined;
-    if(!full)return undefined;
-    const projected=buildWorkspaceRail([], [full]);
-    return [...projected.items,...projected.settledItems][0];
-  });
-  let hoverHeadline=$derived(hoverWorkerId?null:hoverChief?holderHeadline('chief','chief'):hoverItemId?holderHeadline('manager',hoverItemId):null);
-  let hoverRecap = $derived(hoverChief ? workspaceListRecap(chiefSettings.data?.recap)
-    : workspaceListRecap(hoverBody.body ?? hoveredItem?.recap));
-  let hoverSignal = $derived(hoverChief ? workspace?.chief?.conversation_signal : hoveredItem?.conversationSignal);
-  let hoverConversationId = $derived(hoverChief ? workspace?.chief?.conversation_id : hoveredItem?.conversationId);
-  // Every agent the panel can show keeps a recap, so every one of them can be asked.
-  let hoverRecapTarget = $derived<{ kind: "ticket" | "manager" | "chief"; id: string } | null>(
-    hoverWorker ? { kind: "ticket", id: hoverWorker.id }
-      : hoverChief ? { kind: "chief", id: "chief" }
-      : hoveredItem ? { kind: "manager", id: hoveredItem.id } : null);
-  let currentHoverTitle = $derived(hoverWorker?.title ?? (hoverChief ? workspace?.chief?.label : hoveredItem?.title) ?? hoverTitle);
-  let currentHoverKicker = $derived.by(() => {
-    if (!hoverWorker) return hoverKicker;
-    const parent = [...desiredRail.items, ...desiredRail.settledItems]
-      .find((item) => item.tickets.some((ticket) => ticket.id === hoverWorker.id));
-    if (parent) return parent.title;
-    const card = allCards.find((ticket) => ticket.id === hoverWorker.id);
-    return card && (card.manager?.kind === "chief" || (!card.manager && !card.manager_id))
-      ? workspace?.chief?.label ?? "The Boss" : "Worker";
-  });
-  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; kicker: string; worker?: WorkItemTicketFacts; itemId?: string; chief?: boolean };
+  const hovered = holderPreview(() => ({ holder: hoverHolder, visible: hoverVisible, workspace }));
+  type HoverIntent = { target: HTMLElement; focusTarget?: HTMLElement; title: string; holder: PreviewHolder };
   const hover = createRailHoverController<HoverIntent>((value, instant) => {
     if (!value.target.isConnected) return;
     hoverFocusTarget = value.focusTarget ?? null;
-    hoverTarget = value.target; hoverTitle = value.title; hoverKicker = value.kicker;
-    hoverWorkerId = value.worker?.id ?? null; hoverItemId = value.itemId ?? null; hoverChief = value.chief ?? false;
+    hoverTarget = value.target; hoverTitle = value.title; hoverHolder = value.holder;
     hoverInstant = instant; hoverVisible = true;
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => hoverInstant = false));
   }, () => {
@@ -445,10 +400,10 @@
   }
   function hoverItem(target: HTMLElement, item: WorkspaceRailItem, immediate = false, focusTarget?: HTMLElement): void {
     if(item.settled)return;
-    enterHover({ target, focusTarget, title:item.title, kicker:item.project ?? "Manager", itemId:item.id }, immediate);
+    enterHover({ target, focusTarget, title:item.title, holder:{ kind:"manager", id:item.id } }, immediate);
   }
   function hoverWorkerRow(target: HTMLElement, worker: WorkItemTicketFacts, immediate = false): void {
-    enterHover({ target, title:worker.title, kicker:"Worker", worker }, immediate);
+    enterHover({ target, title:worker.title, holder:{ kind:"ticket", id:worker.id } }, immediate);
   }
 
   async function settle(item: WorkspaceRailItem, settled: boolean): Promise<void> {
@@ -476,7 +431,7 @@
           <ResourceState shape="block" layout="fill" loading={!workspace} hasData={Boolean(workspace)} loadingText="Loading workspace...">
           <div class="rail-work">
             <div role="presentation" class="active-work-scroll" onpointerover={(event) => freezeRows(event,false)} onpointerout={(event) => freezeRows(event,true)} data-active-work-scroll use:navigationScrollWindow={{window:renderedRailWindow('rail_parents'),pageRestoration:{coordinator:scrollCoordinator,priority:'parent',publicationId:presentation.scrollPublication?.publicationId ?? null,members:rail.items.map(item=>item.id)},activate:()=>navigation?.owner.prioritizeWindow(parentWindow?.request),selector:'.manager-card:not(.chief)',key:node=>node.dataset.manager ?? '',move:(anchor,direction)=>railPage('parents',anchor,direction)}}>
-            <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'chief',id:'chief'})} onWindow={(anchor,direction)=>railPage('chief',anchor,direction)} id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? "The Boss"} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? "The Boss",kicker:"The Boss",chief:true}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
+            <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'chief',id:'chief'})} onWindow={(anchor,direction)=>railPage('chief',anchor,direction)} id="chief" href={chiefHref} ticketHref={(id) => ticketHref(id,null)} colour={seamColourOf(null, avatars.data)} title={workspace?.chief?.label ?? "The Boss"} chief signal={workspace?.chief?.conversation_signal} conversationId={workspace?.chief?.conversation_id} selected={opening.chiefMarked} selectedTicketId={opening.markedTicketId} groups={rail.chiefGroups} onSelect={() => window.location.hash = chiefHref} onTicket={(id) => selectCard(id,null)} onHover={(target, immediate, focusTarget) => enterHover({target,focusTarget,title:workspace?.chief?.label ?? "The Boss",holder:{ kind:"chief", id:"chief" }}, immediate)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {#each rail.items as item (item.id)}
               <WorkspaceRailCard {scrollCoordinator} scrollPublicationId={presentation.scrollPublication?.publicationId ?? null} navigationWindow={renderedRailWindow('rail_tickets',{kind:'manager',id:item.id})} onWindow={(anchor,direction)=>railPage(item.id,anchor,direction)} id={item.id} href={managerHref(item.id)} ticketHref={(id) => ticketHref(id,item.id)} colour={seamColourOf(item.id, avatars.data)} title={item.title} signal={item.conversationSignal} conversationId={item.conversationId} selected={opening.markedManagerId === item.id} selectedTicketId={opening.markedTicketId} groups={item.groups} onSelect={() => selectItem(item.id)} onTicket={(id) => selectCard(id,item.id)} onHover={(target, immediate, focusTarget) => hoverItem(target,item,immediate,focusTarget)} onWorkerHover={hoverWorkerRow} onLeave={() => hover.leave()} ></WorkspaceRailCard>
             {/each}
@@ -575,7 +530,7 @@
     </div>
 </section>
 
-<WorkspaceRailHover headline={hoverHeadline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={currentHoverTitle} kicker={currentHoverKicker} signal={hoverSignal} conversationId={hoverConversationId} worker={hoverWorker} recap={hoverRecap} recapUpdatedAt={hoverChief ? chiefSettings.data?.recap_updated_at : hoveredItem?.recap_updated_at} rail={railElement} recapTarget={hoverRecapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
+<WorkspaceRailHover headline={hovered.headline} bind:element={hoverElement} visible={hoverVisible} instant={hoverInstant} target={hoverTarget} title={hovered.title ?? hoverTitle} signal={hovered.signal} conversationId={hovered.conversationId} worker={hovered.worker} recap={hovered.recap} recapUpdatedAt={hovered.recapUpdatedAt} rail={railElement} recapTarget={hovered.recapTarget} onKeepOpen={() => hover.keepOpen()} onLeave={() => hover.leave()} onHeadlineOpen={dismissHover} />
 <style>
   .approved-rail-shell { position:relative; isolation:isolate; grid-template-columns:var(--rail-width) minmax(0,1fr); }
   /* Keep the rail's isolated wash layers above pane content without moving native controls out of DOM order. */

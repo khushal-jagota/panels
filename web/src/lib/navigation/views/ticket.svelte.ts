@@ -1,24 +1,35 @@
-import { navigationWorkspacePresentation, type NavigationTicket } from "../presentation";
+import type { PreviewHolder } from "../../linkPreview/describe";
+import { navigationWorkspacePresentation, type NavigationPresentation, type NavigationTicket } from "../presentation";
 import { createScopedNavigationOwner, defaultViewRequest } from "./owner";
 
-/** One Ticket's row facts, as the workspace rail has them, for a surface whose page may not
- *  hold that Ticket. It reads through its own view, so the page's view keeps its own
- *  selection. The view is open while `ticketId` answers; the last facts stay after that, so a
- *  preview can fade out with its content. */
-export function selectedTicket(ticketId: () => string | null) {
-  let facts = $state.raw<NavigationTicket | null>(null);
+/** The workspace facts around one Ticket or Manager, for a surface whose page may not hold it. It
+ *  reads through its own view, so the page's view keeps its own selection. The view is open while
+ *  `holder` answers; the last facts stay after that, so a preview can fade out with its content. */
+export function selectedWorkspace(holder: () => PreviewHolder | null) {
+  let facts = $state.raw<NavigationPresentation | null>(null);
   $effect(() => {
-    const id = ticketId();
-    if (!id) return;
+    const selected = holder();
+    if (!selected) return;
     const owner = createScopedNavigationOwner({
-      request: { ...defaultViewRequest(), selected: { kind: "ticket", id }, windows: [] },
+      request: { ...defaultViewRequest(), selected: { kind: selected.kind, id: selected.id }, windows: [] },
     });
-    const unsubscribe = owner.subscribe(({ effective }) => {
-      const found = effective && navigationWorkspacePresentation(effective).tickets.find((ticket) => ticket.id === id);
-      if (found) facts = found;
-    });
+    const unsubscribe = owner.subscribe(({ effective }) => { if (effective) facts = navigationWorkspacePresentation(effective); });
     void owner.start().catch(() => undefined);
     return () => { unsubscribe(); owner.dispose(); };
+  });
+  return { get current() { return facts; } };
+}
+
+/** One Ticket's row facts, as the workspace rail has them. */
+export function selectedTicket(ticketId: () => string | null) {
+  const workspace = selectedWorkspace(() => {
+    const id = ticketId();
+    return id === null ? null : { kind: "ticket", id };
+  });
+  let facts = $state.raw<NavigationTicket | null>(null);
+  $effect(() => {
+    const found = workspace.current?.ticketsById.get(ticketId() ?? "");
+    if (found) facts = found;
   });
   return { get current() { return facts; } };
 }
