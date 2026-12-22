@@ -2557,6 +2557,27 @@ import SwiftUI
 import os
 
 @MainActor final class ConversationPreviewTests: XCTestCase {
+    func testLinkActionSurvivesRemovalOfItsChatRow() throws {
+        let url = try XCTUnwrap(URL(string: "https://panels.example/files/chief/artifacts/shot.png"))
+        var opened: [URL] = []
+        let button = UIButton()
+        do {
+            let coordinator = PanelsSelectableText.Coordinator()
+            coordinator.openURL = { opened.append($0) }
+            let open = UIAction(title: "Open Link") { _ in XCTFail("System link action ran") }
+            open.accessibilityIdentifier = "dd-open-url"
+            let copy = UIAction(title: "Copy Link") { _ in XCTFail("Copy ran") }
+            let menu = coordinator.linkMenu(for: url, replacing: UIMenu(children: [copy, open]))
+            let actions = menu.children.compactMap { $0 as? UIAction }
+            XCTAssertEqual(actions.first?.identifier, copy.identifier)
+            let action = try XCTUnwrap(actions.last)
+            button.addAction(action, for: .primaryActionTriggered)
+        }
+
+        button.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(opened, [url])
+    }
+
     // The ordinary picture test measures an eager row. A virtual row can
     // silently clip the final native line if the two text engines disagree.
     func testFocusReplyFitsNativeTextAfterWidthAndTypeChange() async throws {
