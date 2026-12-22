@@ -870,7 +870,7 @@ test('a late opener outcome changes only its own attempt and versions unresolved
     db.read((sql) => {
       const snapshot = resources.capture(
         sql,
-        {} as FastifyRequest,
+        { raw: { rawHeaders: [] }, headers: {} } as unknown as FastifyRequest,
         `/api/tickets/${ticket.id}/workspace`,
       )!;
       return {

@@ -51,6 +51,8 @@ The work on the server is a system job, so a lost connection does not stop it, a
 
 The app checks the address before it stores it. HTTP works only on loopback. Remote addresses require HTTPS. An address cannot contain credentials, a path, a query, or a fragment. "Change Server…" opens the same flow, with Cancel to return to the current server.
 
+Settings → Add iPhone shows one code for the iPhone's Camera. The code is a link to `https://regularstaff.com/connect` with the home's Tailscale Serve address after `#`, so the site never receives it. The address comes from the server, which reads its own `trusted_ingress_canonical_origin`, because the app's saved address can be a loopback address that a phone cannot use. A home without one gets a short message instead of a code. "Send link instead" opens the Mac share menu, AirDrop or Messages, through the bridge call `shareLink`. That call accepts only a connect link. A browser uses its own share or copies the link.
+
 Setup uses the same Svelte build at `panels://setup`, a separate origin with no forwarding of `/api` or `/files`. Its entry does not start the workspace or server queries. Only this origin can change the server through the bridge. When the workspace cannot reach the server, the sidebar shows a compact warning. Its information dialog offers the saved address, retry, and a link to setup. A red dot on the sidebar button signals the warning when the sidebar is hidden. The last session stays visible. The existing change stream restores fresh data after recovery.
 
 ## The connection log
@@ -67,7 +69,9 @@ The native side also sends the wake time to the workspace through the preload br
 
 The app opens with its last state. The native side remembers the screen the window was on and reopens there. The screens keep their server reads and the last navigation view in their own IndexedDB, so the next launch shows them at once, before the server answers. Every restored read then refreshes from the server. Until fresh data replaces the saved copy on screen, the shell status says "Showing your last session", or that navigation is reconnecting. Writes still go to the server, so nothing changes while it cannot be reached.
 
-A saved copy from another build of the screens is not used, because response shapes can change. When the person changes the server, the native side deletes the screens' IndexedDB and forgets the last screen, so one server's Tickets never show under another. That also drops any queued outgoing messages, which belong to the old server. The browser version does none of this.
+A saved copy from another build of the screens is not used, because response shapes can change. The browser version does none of this.
+
+When the person changes to a different server address, no draft, message or decision for the old server goes along. The app closes the screens and clears all that they store, including drafts, waiting messages and files. It also drops the native connection log and the last screen, and only then stores the new address. The failure log of the old server goes right after that. If the clean-up fails, the app stays with the old server. Light or Dark and the sidebar filter are in the same storage, so they return to their defaults. The Mac keeps its identity on the Devices list. Small update records for the old address stay on the Mac, and so do notifications that macOS already shows. Remove on the Devices list clears the same things, and also forgets the server's address and this Mac's identity.
 
 ## Mac behavior
 
@@ -137,4 +141,4 @@ Artifact HTML runs at the screens' own origin, so a script in an artifact can re
 
 `desktop/` holds the app: `src/main.ts` (lifecycle, window, menus, links), `src/app_scheme.ts` (the scheme and the forward), `src/server_address.ts`, `src/server_setup.ts` (a home on a server over SSH, running `scripts/panels_server_setup.sh`; `src/server_setup_lines.ts` reads its lines, `src/server_setup_results.ts` names the results, `src/known_servers.ts` remembers servers, and `src/mac_tailscale.ts` asks this Mac's Tailscale), `src/last_session.ts`, `src/notifications.ts` (the stream and macOS notifications), `src/updates/` (native updates), `src/screens/` (verified copies and activation), `src/bridge.ts` (the bridge type), `web/src/desktop/` for setup, with the connection dialog in `web/src/components/ShellStatus.svelte`, and `web/src/components/stage/` with `web/src/lib/stage/` for the Stage frame the window shows. The screens' side of the last session is `web/src/lib/savedSession.ts`. Its build packs the `web/` build. The checks in `tests/e2e/desktop/` drive the built app with Playwright under a virtual display against a test server, through `tests/e2e/desktop.config.ts`. The "Desktop app" workflow runs them.
 
-_Last verified: 2026-12-14._
+_Last verified: 2026-12-22._

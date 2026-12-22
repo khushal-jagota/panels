@@ -1,6 +1,7 @@
 <script lang="ts">
   import { shownReadError } from "../../lib/connectionSign";
   import { tick } from "svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
@@ -72,7 +73,7 @@
     await navigator.clipboard.writeText(text);
     copied = label;
     clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, 1500);
+    copiedTimer = setTimeout(() => { if (copied === label) copied = null; }, COPIED_MARK_MS);
   }
   /** The scrim fades and its sheet comes from just above, both on the move timing. They leave
    *  the same way, so the join steps never just vanish. */
