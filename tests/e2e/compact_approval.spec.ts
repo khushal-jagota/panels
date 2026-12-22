@@ -34,7 +34,7 @@ test('test_shared_compact_card_real_transaction_and_stale_revision', async ({ ra
   const server = railServer;
   const project = await api.post(server, '/api/projects', { name: 'Approval proof' });
   const item = await api.post(server, '/api/managers', {
-    title: 'Named Manager must not appear',
+    title: 'Keep this name hidden',
     project_id: project.id,
   });
   const ticket = await api.post(server, '/api/tickets', {
