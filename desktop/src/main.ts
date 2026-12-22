@@ -87,6 +87,8 @@ let modal: ReturnType<typeof updateModal> | null = null;
 let protecting = false;
 const confirmedSave = new ConfirmedSave();
 let recoveryUrl: string | null = null;
+// True from the person's choice of a server until its address is stored. The screens stay closed.
+let changingServer = false;
 let screenInterval: ReturnType<typeof setInterval> | undefined;
 
 const updateRun = desktopUpdateRun({
@@ -169,7 +171,7 @@ function openWindow(url: string, resume?: () => void): BrowserWindow {
 
 /** Prepare the current server copy before a notification or Dock navigation. */
 async function openScreensWindow(url: string, reconnect = false): Promise<BrowserWindow | null> {
-  if (modal) return mainWindow;
+  if (modal || changingServer) return mainWindow;
   if (updateRun.current()) return openWindow(DESKTOP_UPDATE_URL);
   mainWindow ??= createWindow();
   const window = mainWindow;
@@ -177,10 +179,19 @@ async function openScreensWindow(url: string, reconnect = false): Promise<Browse
   try {
     if (reconnect) await screens.connect();
     else await screens.prepare();
-    if (window.isDestroyed() || modal) return null;
+    if (window.isDestroyed() || modal || changingServer) return null;
     void window.loadURL(recoveryUrl ?? url);
     return window;
   } finally { preparingScreens--; }
+}
+
+/** Show setup in place of the screens. An open page holds drafts and waiting messages in
+ *  memory, and it can save or send them again after a clean-up. */
+async function leaveScreens(setup = ADDRESS_PAGE_URL): Promise<void> {
+  const contents = mainWindow?.webContents;
+  if (!contents) return;
+  const onSetup = new URL(contents.getURL() || ADDRESS_PAGE_URL).host === ADDRESS_PAGE_HOST;
+  if (!onSetup || contents.isLoadingMainFrame()) await contents.loadURL(setup);
 }
 
 function closeModal(): void {
@@ -340,12 +351,14 @@ function returnFromUpdate(updated = false): void {
 async function eraseIfRemoved(): Promise<boolean> {
   const address = serverAddress();
   if (!address || !(await homeRemovedThisMac(address))) return false;
-  await eraseThisMac();
+  const removedPage = `${ADDRESS_PAGE_URL}#removed`;
+  // The erase goes on even if setup cannot show, or if a second notice of the removal loads it too.
+  await eraseThisMac(() => leaveScreens(removedPage).catch(() => undefined));
   selectFailureLog();
   holdNotificationStream(openRoute);
   updateRun.stop();
   shellUpdates?.serverChanged();
-  openWindow(`${ADDRESS_PAGE_URL}#removed`);
+  openWindow(removedPage);
   return true;
 }
 
@@ -369,18 +382,22 @@ async function firstPage(updated: boolean): Promise<string> {
 
 /** Use a typed address. A different server's session is deleted before the address is stored. */
 async function switchServer(typed: string): Promise<ServerAddressResult> {
-  const result = await checkServerAddress(typed);
-  if (!result.ok) return result;
+  changingServer = true;
   try {
-    await keepLastSessionFor(result.address);
-  } catch {
-    return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
-  }
-  storeServerAddress(result.address);
-  selectFailureLog();
-  updateRun.stop();
-  shellUpdates?.serverChanged();
-  return result;
+    const result = await checkServerAddress(typed);
+    if (!result.ok) return result;
+    try {
+      await leaveScreens();
+      await keepLastSessionFor(result.address);
+    } catch {
+      return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
+    }
+    storeServerAddress(result.address);
+    selectFailureLog();
+    updateRun.stop();
+    shellUpdates?.serverChanged();
+    return result;
+  } finally { changingServer = false; }
 }
 
 // Every link the page follows or opens in a new window passes here, and each ends in one of

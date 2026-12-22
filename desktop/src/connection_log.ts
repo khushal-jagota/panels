@@ -6,7 +6,7 @@
 import { app, netLog, powerMonitor } from 'electron';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { readJson, writeJson } from './stored_json';
+import { readJson, removeJson, writeJson } from './stored_json';
 import { serverAddress } from './server_address';
 import { desktopIdentity, desktopIdentityHeaders } from './client_identity';
 import { createHash } from 'node:crypto';
@@ -78,6 +78,12 @@ function events(): NativeEvent[] {
   return queue ??= readJson<NativeEvent[]>(EVENTS_FILE) ?? [];
 }
 
+/** The events belong to one server. After a change of server or Remove, none of them goes on. */
+export function forgetConnectionLog(): void {
+  removeJson(EVENTS_FILE);
+  queue = [];
+}
+
 function record(event: Omit<NativeEvent, 'at'>): void {
   const list = events();
   list.push({ at: Date.now(), ...event });
@@ -95,7 +101,8 @@ function scheduleSend(delay: number): void {
 /** Node's own fetch, as the notification stream uses, so a failed send is never a relay failure. */
 async function send(): Promise<void> {
   const address = serverAddress();
-  const batch = events().slice(0, MAX_BATCH);
+  const list = events();
+  const batch = list.slice(0, MAX_BATCH);
   if (!address || batch.length === 0) return;
   if (Date.now() < nextBatchAt) { scheduleSend(nextBatchAt - Date.now()); return; }
   nextBatchAt = Date.now() + SEND_DELAY_MS;
@@ -112,12 +119,14 @@ async function send(): Promise<void> {
     scheduleSend(RETRY_MS);
     return;
   }
+  // The log was forgotten during the send, so this answer is not about the events that wait now.
+  if (queue !== list) return;
   // Any 2xx means stored. A refused shape (400, 413, 422) can never succeed, so that batch is
   // dropped like a stored one. A 429 or 503 keeps the batch.
   const stored = status >= 200 && status < 300;
   if (!stored && ![400, 413, 422].includes(status)) { scheduleSend(status === 429 ? TOO_MANY_BATCHES_MS : RETRY_MS); return; }
   // Newer events may have joined the queue during the send. The sent ones are the oldest.
-  queue = events().slice(batch.length);
+  queue = list.slice(batch.length);
   writeJson(EVENTS_FILE, queue);
   if (queue.length > 0) scheduleSend(SEND_DELAY_MS);
 }

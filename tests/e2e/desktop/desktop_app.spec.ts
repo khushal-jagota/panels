@@ -10,12 +10,12 @@
  * storage on the app's own scheme survives them, and a server change drops it.
  */
 import { createServer } from 'node:net';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Page } from '@playwright/test';
 import { REPO_ROOT, WAIT_MS, api, decide, captureSuccess, cli, expect, proposeAsWorker, stopServer, test, withDatabase } from '../support/fixtures.ts';
-import { launchDesktopApp, waitForScreens } from '../support/desktop.ts';
+import { launchDesktopApp, waitForScreens, type DesktopApp } from '../support/desktop.ts';
 import { createTicketConversation, post } from '../support/conversation.ts';
 import { createVideoFixture } from '../support/video.ts';
 
@@ -84,6 +84,51 @@ async function savedSession(page: Page): Promise<string> {
         };
       }),
   );
+}
+
+type ServerChange = { sent: string[]; cleared: number; release: () => void };
+
+/** What the screens keep in this window, read on a file of their origin that runs no script. */
+async function keptByScreens(desktop: DesktopApp) {
+  return desktop.app.evaluate(async ({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0]!;
+    await webContents.loadURL('panels://app/assets/tokens.css');
+    return webContents.executeJavaScript(`(async () => ({
+      session: Object.keys(sessionStorage), local: Object.keys(localStorage),
+      databases: (await indexedDB.databases()).map(({ name }) => name), caches: await caches.keys(),
+    }))()`) as Promise<{ session: string[]; local: string[]; databases: string[]; caches: string[] }>;
+  });
+}
+const sessionText = (page: Page) => () => page.evaluate(() => JSON.stringify({ ...sessionStorage }));
+
+/** Ask the screens to keep their edits for a restart, as an update does. */
+async function keepForRestart(page: Page): Promise<boolean | undefined> {
+  return page.evaluate(() =>
+    (window as unknown as { __panelsPrepareScreenReplacement?: (options: { restart: boolean }) => Promise<boolean> })
+      .__panelsPrepareScreenReplacement?.({ restart: true }));
+}
+
+/** Record each message that the app forwards. The old server never answers one, so the next one waits. */
+async function recordServerChange(desktop: DesktopApp, oldServer: string): Promise<void> {
+  await desktop.app.evaluate(({ net }, old) => {
+    const state: ServerChange = { sent: [], cleared: 0, release: () => {} };
+    (globalThis as { serverChange?: ServerChange }).serverChange = state;
+    const fetchFromServer = net.fetch.bind(net);
+    net.fetch = (input: string | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'POST' && /\/conversation\/send$/.test(url)) {
+        state.sent.push(url);
+        if (url.startsWith(old)) return new Promise(() => {});
+      }
+      return fetchFromServer(input, init);
+    };
+  }, oldServer);
+}
+const NOTHING_KEPT = { session: [], local: [], databases: [], caches: [] };
+
+function appFile(desktop: DesktopApp, name: string): any {
+  const path = join(desktop.userData, name);
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
 }
 
 test('the screens reach the server through the app, and links leave it', async ({ serverFactory, newContext }, testInfo) => {
@@ -599,11 +644,8 @@ test('the app reopens with the last session, marks it until the server replaces 
     await expect.poll(() => savedSession(first.window), { timeout: WAIT_MS }).toContain('Saved ticket before the change');
     // Risk: session storage ends with the process, so an update restart loses an unsaved draft.
     // The app asks the screens to keep their edits before a restart, as an update does.
-    expect(await first.window.evaluate(async () => {
-      sessionStorage.setItem('panels:composer-draft:owner:chief', 'draft kept across the restart');
-      const screens = window as unknown as { __panelsPrepareScreenReplacement?: (options: { restart: boolean }) => Promise<boolean> };
-      return screens.__panelsPrepareScreenReplacement?.({ restart: true });
-    })).toBe(true);
+    await first.window.evaluate(() => sessionStorage.setItem('panels:composer-draft:owner:chief', 'draft kept across the restart'));
+    expect(await keepForRestart(first.window)).toBe(true);
   } finally {
     await first.app.close();
   }
@@ -620,6 +662,22 @@ test('the app reopens with the last session, marks it until the server replaces 
     expect(await pageUrl(page)).toBe(`panels://app/#/workspace/${ticketId}`);
     await expect(savedMark(page)).toHaveCount(0, { timeout: WAIT_MS });
     await expect.poll(() => savedSession(page), { timeout: WAIT_MS }).toContain('Saved ticket after the change');
+
+    // Work for this server's Chief: a message with no answer, one that waits behind it, and a draft.
+    await recordServerChange(second, server.base);
+    await page.evaluate(() => (location.hash = '#/workspace/chief-of-staff'));
+    const words = page.locator('[data-conversation-input]');
+    for (const message of ['Unanswered by the old Chief', 'Waiting for the old Chief']) {
+      await expect(words).toBeEnabled({ timeout: WAIT_MS });
+      await words.fill(message);
+      await words.press('Enter');
+      await expect(words).toHaveValue('', { timeout: WAIT_MS });
+    }
+    await words.fill('Draft for the old Chief');
+    await expect.poll(sessionText(page), { timeout: WAIT_MS }).toContain('Draft for the old Chief');
+    await page.evaluate((id) => (location.hash = `#/workspace/${id}`), ticketId);
+    await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
+    expect(await keepForRestart(page)).toBe(true);
   } finally {
     await second.app.close();
   }
@@ -630,6 +688,18 @@ test('the app reopens with the last session, marks it until the server replaces 
   const third = await launchDesktopApp({ localServerAddress: nothing, userData: first.userData });
   try {
     const page = third.window;
+    await recordServerChange(third, server.base);
+    await third.app.evaluate(({ Notification, powerMonitor }, oldServer) => {
+      powerMonitor.emit('lock-screen');
+      // One notification of the old server, on the stream that the app opens again.
+      const shown: RecordedNotification[] = [];
+      (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications = shown;
+      Notification.prototype.show = function (this: RecordedNotification) { shown.push(this); };
+      const nativeFetch = globalThis.fetch;
+      globalThis.fetch = async (input, init) => String(input) === `${oldServer}/api/notifications/desktop`
+        ? new Response(`data: ${JSON.stringify({ title: 'Old', body: 'Old', route: '/#/workspace/chief-of-staff', tag: 'old' })}\n\n`)
+        : nativeFetch(input, init);
+    }, server.base);
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
     await expect(railRow(page)).toBeVisible();
     await expect(page.locator('[data-shell-status]:visible')).toContainText("Can't reach Regular Staff", { timeout: WAIT_MS });
@@ -641,6 +711,11 @@ test('the app reopens with the last session, marks it until the server replaces 
     await third.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.loadURL('panels://setup/'));
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(title(page)).toHaveText('Saved ticket after the change', { timeout: WAIT_MS });
+
+    // The old Chief's draft and waiting message came along, so they are there to be dropped.
+    await expect.poll(sessionText(page), { timeout: WAIT_MS }).toContain('Waiting for the old Chief');
+    expect(await sessionText(page)()).toContain('Draft for the old Chief');
+
     await page.getByRole('button', { name: "Can't reach Regular Staff" }).click();
     await expect(page.getByRole('dialog')).toContainText(server.base);
     await captureSuccess(page, 'desktop-cannot-reach-server.png');
@@ -652,11 +727,74 @@ test('the app reopens with the last session, marks it until the server replaces 
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.waitForSelector('#address-form', { timeout: WAIT_MS });
     await page.fill('#address', other.base);
+    const identity = appFile(third, 'client-identity.json').device_id;
+    expect(appFile(third, 'connection-events.json')).toHaveLength(1);
+
+    // The first clean-up fails. The second holds after it cleared, before the address is stored.
+    await third.app.evaluate(({ session }) => {
+      const state = (globalThis as unknown as { serverChange: ServerChange }).serverChange;
+      const clear = session.defaultSession.clearStorageData.bind(session.defaultSession);
+      let calls = 0;
+      session.defaultSession.clearStorageData = async (options?: object) => {
+        calls += 1;
+        if (calls === 1) throw new Error('The disk is full');
+        await clear(options);
+        state.cleared += 1;
+        if (calls === 2) await new Promise<void>((release) => { state.release = release; });
+      };
+    });
+    const cleared = () => third.app.evaluate(() =>
+      (globalThis as unknown as { serverChange: ServerChange }).serverChange.cleared);
+    const sent = () => third.app.evaluate(() =>
+      (globalThis as unknown as { serverChange: ServerChange }).serverChange.sent);
     await page.click('#connect');
+    await expect(page.locator('#address-form')).toContainText('could not clear the data', { timeout: WAIT_MS });
+    expect(appFile(third, 'server.json').address).toBe(server.base);
+    expect(appFile(third, 'connection-events.json')).toHaveLength(1);
+
+    const sentBefore = await sent();
+    await page.click('#connect');
+    await expect.poll(cleared, { timeout: WAIT_MS }).toBe(1);
+    // A click on the old server's notification cannot open the screens during the change.
+    await third.app.evaluate(() =>
+      (globalThis as { shownNotifications?: RecordedNotification[] }).shownNotifications![0]!.emit('click'));
+    await page.waitForTimeout(1_000);
+    expect(await pageUrl(page)).toBe('panels://setup/');
+    expect(await keptByScreens(third)).toEqual(NOTHING_KEPT);
+    expect(appFile(third, 'server.json').address).toBe(server.base);
+    await third.app.evaluate(() => (globalThis as unknown as { serverChange: ServerChange }).serverChange.release());
+
     await waitForScreens(page, WORKSPACE);
+    expect(appFile(third, 'server.json').address).toBe(other.base);
+    expect(appFile(third, 'connection-events.json')).toBeNull();
+    expect(appFile(third, 'client-identity.json').device_id).toBe(identity);
     expect(await pageUrl(page)).not.toContain(ticketId);
     await expect(railRow(page)).toHaveCount(0);
     expect(await savedSession(page)).not.toContain('Saved ticket');
+    await page.evaluate(() => (location.hash = '#/workspace/chief-of-staff'));
+    const words = page.locator('[data-conversation-input]');
+    await words.waitFor({ timeout: WAIT_MS });
+    await expect(words).toHaveValue('');
+    await expect(page.getByText('for the old Chief')).toHaveCount(0);
+    expect(await sent()).toEqual(sentBefore);
+    await captureSuccess(page, 'desktop-new-server-chief.png');
+
+    // Remove on this Mac: the open page writes as it leaves, and that goes too.
+    await words.fill('Draft before Remove');
+    await page.evaluate(() => addEventListener('pagehide', () => {
+      sessionStorage.setItem('written-on-leave', 'x');
+      localStorage.setItem('written-on-leave', 'x');
+    }));
+    await third.app.evaluate(({ powerMonitor }) => { powerMonitor.emit('lock-screen'); });
+    expect(appFile(third, 'connection-events.json')).toHaveLength(1);
+    expect((await fetch(`${other.base}/api/devices/desktop/${identity}`, { method: 'DELETE' })).ok).toBe(true);
+    await expect.poll(cleared, { timeout: WAIT_MS * 2 }).toBe(2);
+    await page.waitForURL('panels://setup/#removed');
+    await expect(page.locator('body')).toContainText('removed');
+    expect(await keptByScreens(third)).toEqual(NOTHING_KEPT);
+    for (const name of ['server.json', 'last_session.json', 'connection-events.json'])
+      expect(appFile(third, name), name).toBeNull();
+    expect(appFile(third, 'client-identity.json')?.device_id).not.toBe(identity);
   } finally {
     await third.app.close();
   }
