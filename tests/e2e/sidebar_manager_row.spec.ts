@@ -108,7 +108,7 @@ for (const { name, viewport, hasTouch } of INPUTS) {
       await head.click({ button: 'right' });
       await expect(rowMenu).toBeVisible();
       expect(await menuRows()).toEqual(['open-new-tab', 'copy-link', ...pageRows]);
-      expect(pageRows).toEqual(['settle', 'move']);
+      expect(pageRows).toEqual(['settle', 'archive', 'move', 'delete']);
       await shoot('row-menu-manager');
       await page.keyboard.press('Escape');
       await expect(rowMenu).toHaveCount(0);
