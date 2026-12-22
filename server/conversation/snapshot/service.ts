@@ -102,14 +102,15 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       if (kept) return kept;
     }
     const lock = this.snapshot_locks.get(backend_key)!;
-    const waiting = lock.locked;
+    const kept_before = this.kept.get(backend_key);
     return lock.run(async () => {
       options.signal?.throwIfAborted();
       const freshness_moved_now = this.freshness_has_moved(source);
       const executable_moved_now = this.executable_has_moved(source, environment);
-      if (waiting && !options.after_change && !freshness_moved_now && !executable_moved_now) {
+      if (!options.after_change && !freshness_moved_now && !executable_moved_now) {
+        // Share only a card that was read during the wait. A read that failed leaves the old one.
         const shared = this.kept.get(backend_key);
-        if (shared) return shared;
+        if (shared && shared !== kept_before) return shared;
       }
       const stale_now = stale || freshness_moved_now || executable_moved_now;
       const kept = refresh || stale_now ? undefined : this.kept.get(backend_key);
@@ -117,15 +118,22 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract {
       const reading_at = this.now();
       const probed_against = source.status.freshness_key?.(reading_at) ?? null;
       const probed_executable = this.executable_stamp(source, environment);
-      const draft = await source.status.probe({
-        environment,
-        refresh,
-        discover_update_advisory: refresh && (options.discover_update_advisory ?? true),
-        signal: options.signal,
-        now: reading_at,
-      });
-      let probed: BackendSnapshot = { backend_key, ...draft };
-      options.signal?.throwIfAborted();
+      let probed: BackendSnapshot;
+      try {
+        const draft = await source.status.probe({
+          environment,
+          refresh,
+          discover_update_advisory: refresh && (options.discover_update_advisory ?? true),
+          signal: options.signal,
+          now: reading_at,
+        });
+        probed = { backend_key, ...draft };
+        options.signal?.throwIfAborted();
+      } catch (error) {
+        // The kept card stands, but this read did not check it. The next read asks again.
+        if (this.kept.has(backend_key)) this.probed_at.set(backend_key, new Date(0));
+        throw error;
+      }
       if (
         probed_against !== null &&
         (source.status.freshness_key?.(this.now()) ?? null) !== probed_against
