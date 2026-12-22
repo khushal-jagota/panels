@@ -282,7 +282,7 @@
 
 <section inert={stepHeader.inert} class="worker-proposal" class:in-step={!!step} data-proposal-id={proposal.proposal_id} data-proposal-created-at={proposal.created_at} class:composer-only={composerOnly} data-approval-block={step ? undefined : ""} data-artifact-origin="proposal" data-mode="pending" data-field={proposal.field}>
   {#if !composerOnly && !step}
-  <div class="proposal-line">
+  <div class="proposal-line" data-proposal-header>
     <h2>{fieldLabelFor(lifecycle, proposal.field)}</h2>
     {#if briefDetail && onScope}<StageReviewer {stage} stageLabel={fieldLabelFor(lifecycle, proposal.field)} detail={briefDetail} pending save={onScope} />{/if}
   </div>
