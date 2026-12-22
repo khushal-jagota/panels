@@ -85,7 +85,7 @@
   $effect(()=>{if(currentMasthead) heldMasthead=currentMasthead;});
   let masthead=$derived(heldMasthead ? {...heldMasthead,
     conversation_signal:navigationConversationSignal(currentView,heldMasthead.conversation_id)} : undefined);
-  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id), enabled: masthead?.locale === EXTERNAL_LOCALE}));
+  const machineHealth = createQuery(() => ({...queries.executorHealth(masthead?.machine_id ?? ""), enabled: masthead?.locale === EXTERNAL_LOCALE}));
   const ticket = createQuery(() => queries.workspaceTicket(stableId));
   let brokenTicket = $derived(isBrokenTicket(ticket.data) ? ticket.data : undefined);
   let healthyTicket = $derived(ticket.data && !isBrokenTicket(ticket.data) ? ticket.data : undefined);
@@ -268,7 +268,7 @@
   // The composer names the worker from the sidebar's record, so it reads the same before and
   // after the Ticket's own record comes.
   function conversationEmployeeLabel(): string {
-    return /worker$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
+    return /(?:er|or)$/i.test(mastheadTypeLabel) ? mastheadTypeLabel : `${mastheadTypeLabel} worker`;
   }
 
   async function removeBlocker(blockerTicketId: string): Promise<void> {

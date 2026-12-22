@@ -1,3 +1,4 @@
+import { is_new_skill_name } from '../skills/new_name.ts';
 import { validate_recap } from '../tickets/logic/recap.ts';
 import { require_usable_model } from '../conversation/backend_state.ts';
 import { require_conversation_backend_key } from '../conversation/contracts.ts';
@@ -43,11 +44,7 @@ import {
   read_skill_source_rows,
   write_skill_source,
 } from '../skills/data.ts';
-import {
-  is_new_skill_name,
-  render_skill_from_existing_frontmatter,
-  render_new_skill,
-} from '../skills/logic.ts';
+import { render_skill_from_existing_frontmatter, render_new_skill } from '../skills/logic.ts';
 import type {
   ManagedChiefSettings,
   ManagedWorkerLaunchDefaults,

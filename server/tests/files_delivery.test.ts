@@ -176,10 +176,11 @@ test('a chat preview stops its job when nobody waits for it', async () => {
       return child;
     },
   } as unknown as OwnedOneShotChildren;
+  const previews = new ChatPreviews(slow);
   const app = await createApp(loadConfig(undefined, { PLAN_DB_PATH: db, PLAN_TEST_MODE: '1' }), {
     database,
     areas: [{ prefix: '', routes }],
-    chatPreviews: new ChatPreviews(slow),
+    chatPreviews: previews,
   });
   try {
     const base = await app.listen({ port: 0, host: '127.0.0.1' });
@@ -190,24 +191,27 @@ test('a chat preview stops its job when nobody waits for it', async () => {
       });
       return { leave: () => leaving.abort(), gone: expect(answer).rejects.toThrow() };
     };
+    /** Undefined when nobody waits for the preview. */
+    const readers = (name: string) => previews['cache'].get(`chief/${name}.png`)?.readers;
+    const until = (fact: () => void) => vi.waitFor(fact, { timeout: 5000 });
     const first = ask('a');
-    await vi.waitFor(() => expect(started).toHaveLength(1));
+    await until(() => expect(started).toHaveLength(1));
     const second = ask('b');
-    await vi.waitFor(() => expect(started).toHaveLength(2));
+    await until(() => expect(started).toHaveLength(2));
     const waiting = ask('c');
     const shared = ask('a');
-    await new Promise((done) => setTimeout(done, 50));
+    await until(() => expect([readers('c'), readers('a')]).toEqual([1, 2]));
     waiting.leave();
-    await new Promise((done) => setTimeout(done, 50));
     first.leave();
+    await until(() => expect([readers('c'), readers('a')]).toEqual([undefined, 1]));
     second.leave();
-    await vi.waitFor(() => expect(started[1]!.signalCode).toBe('SIGKILL'));
+    await until(() => expect(started[1]!.signalCode).toBe('SIGKILL'));
     expect(started[0]!.signalCode).toBeNull();
     shared.leave();
-    await vi.waitFor(() => expect(started[0]!.signalCode).toBe('SIGKILL'));
+    await until(() => expect(started[0]!.signalCode).toBe('SIGKILL'));
     expect(started).toHaveLength(2);
     const again = ask('c');
-    await vi.waitFor(() => expect(started).toHaveLength(3));
+    await until(() => expect(started).toHaveLength(3));
     again.leave();
     await Promise.all([first, second, waiting, shared, again].map((request) => request.gone));
   } finally {

@@ -1,3 +1,6 @@
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { managed_root } from '../../conversation/snapshot/bundled.ts';
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
@@ -64,6 +67,12 @@ function cannot_run(backend: string): BackendSpawnFailed {
 }
 export function create_machine_adapter_host(options: MachineAdapterOptions): MachineAdapterHost {
   const environment: NodeJS.ProcessEnv = { ...(options.environment ?? process.env) };
+  // Last, so a Worker finds the `gh` that Regular Staff installed only if there is no other.
+  const own_gh = join(
+    managed_root(join(environment.HOME ?? homedir(), '.local'), 'gh'),
+    'current/bin',
+  );
+  environment.PATH = environment.PATH ? `${environment.PATH}${delimiter}${own_gh}` : own_gh;
   const expand = (path: string) => expand_executor_path(path, environment);
   const macos = (options.platform ?? process.platform) === 'darwin';
   const drivers: MachineDriver[] = options.drivers.map((driver) => {

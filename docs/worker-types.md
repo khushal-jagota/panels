@@ -30,7 +30,7 @@ A few retired types remain readable on old Tickets. They cannot be used for new 
 
 ## Changing a type
 
-The database rows are the registry. A file shipped with the code seeds an empty database and is not read again. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
+The database rows are the registry. When a Panels is created, one step (`seed_shipped_worker_types`) saves the shipped types and their skills. A restart does not bring back types that a person deleted. A Panels can have no types. Then a Ticket needs its own stages, a backend and a model. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
 
 Settings and the command both require the original version for edits. Only a new preset can omit it. The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the second must reload, even if they edited different stages. A conflict leaves the entire preset and its generated guidance unchanged.
 
@@ -56,7 +56,7 @@ A Manager can save a whole Worker type, not only the parts and the card of a sta
 
 `panels worker-type show NAME --out DIR` writes a complete copy: the record, and one HTML file for each design. `panels worker-type save` takes that copy, also in another Regular Staff. It refuses a record whose HTML file is missing.
 
-A [package](managers.md#packages) carries types to another home and saves them through this same path. It refuses a type with a structure, a design or a command stage. Copy such a type with `worker-type show --out` and `worker-type save`. The New worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
+A [package](managers.md#packages) carries types to another home and saves them through this same path. It refuses a type with a structure, a design or a command stage. Copy such a type with `worker-type show --out` and `worker-type save`. The official Coding package has Coder, Debugger, Designer, Explorer, Planner and Initiative reviewer. They are separate from the shipped types and have their own names. The New worker type is how new types are made. Changes to an existing type go to the Chief or to a Manager. A Worker drafts the definition. At the final review, the owner can save the record directly. Before the Chief creates or changes a [specialist skill](skills.md), the owner must explicitly approve the exact change in chat. The Worker verifies the live result before that review ends. Consequences then finishes repository follow-through and records the result.
 
 ## Decisions that shape it
 
