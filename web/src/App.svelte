@@ -291,7 +291,7 @@
     closeMore();
     reviewSelection += 1;
   }
-  const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, view: "managers", openFile: null };
+  const emptyAddress: WorkspaceAddress = { selection: { kind: "none" }, openFile: null };
   let workspaceRouteAddress = $derived(route.workspace ?? emptyAddress);
   let settingsSection = $derived(route.name === "settings" ? route.params.section as SettingsSection : null);
   let selectedDestination = $derived(settingsSection === "usage" ? "usage" : route.name);

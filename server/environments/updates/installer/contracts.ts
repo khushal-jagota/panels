@@ -51,6 +51,11 @@ export interface InstallerEffects {
   restore(snapshot: string, lifetime_lock_fd?: number): Promise<void>;
   /** After the swap and before start: the new app brings the stopped database to its head. */
   schema_steps(lifetime_lock_fd: number, backup_taken: boolean): Promise<void>;
+  /**
+   * After the swap and before start: the new app writes its own service files over the installed
+   * ones. It saves each old file first, and the return to the previous app puts them back.
+   */
+  correct_services?(): Promise<void>;
   healthy(sha: string, prepared_attempt_id?: string): Promise<boolean>;
 }
 export interface InstallerIO {

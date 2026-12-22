@@ -18,7 +18,6 @@
   import { createQuery } from '@tanstack/svelte-query';
   import type { ReviewMessageItem } from '../lib/types';
   import { queries } from '../lib/queryCatalogue';
-  import { selectedRecap } from '../lib/navigation/views/recap.svelte';
   import { queryClient } from '../lib/queryClient';
   import { reviewMessages } from '../lib/review/prepare';
   import { advanceOwnerRead, messageContentOf } from '../lib/conversation/wire';
@@ -75,8 +74,7 @@
   let ownerReadThrough = $state<number | null>(null);
   let through = $derived(replyOnly ? shownThrough ?? 0 : events.at(-1)?.sequence ?? ownerReadThrough ?? 0);
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: item.owner_kind === 'chief' }));
-  const recapBody = selectedRecap(() => item.recap_reference, () => !embedded);
-  let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : recapBody.body ?? item.recap);
+  let recap = $derived(item.owner_kind === 'chief' ? chief.data?.recap ?? '' : item.recap);
   $effect(() => {
     const active = busy || intakeBusy || voiceActive;
     untrack(() => onBusy?.(active, conversationId));

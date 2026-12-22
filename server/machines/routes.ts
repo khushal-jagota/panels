@@ -5,7 +5,7 @@ import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import { JsonNumber } from '../core/http/numeric_json.ts';
 import { now_ms } from '../executor/clock.ts';
-import { validate_server_url } from '../executor/machine/configuration.ts';
+import { validate_server_address } from '../server_link/logic.ts';
 import { join_command, require_released_revision } from '../installation/join_command.ts';
 import { request_control } from '../lifecycle/control.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
@@ -131,7 +131,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     let home_url: string;
     let revision: string;
     try {
-      home_url = validate_server_url(services.config.trusted_ingress_canonical_origin);
+      home_url = validate_server_address(services.config.trusted_ingress_canonical_origin);
       revision = require_released_revision(services.config.app_sha);
     } catch (error) {
       throw new PlannerError(

@@ -1,4 +1,5 @@
 import { clientFetch, type RequestTransport } from "./clientIdentity";
+import { utf8ByteLength } from "./encoding";
 import { mutationHeaders } from "./releaseMonitor";
 import { RequestLimitError } from "./requestLimit/limit";
 
@@ -92,7 +93,7 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     throw new PlannerFetchError("network error", "network");
   }
   if (options.responseMetadata) {
-    options.responseMetadata.decodedBytes = new TextEncoder().encode(raw).byteLength;
+    options.responseMetadata.decodedBytes = utf8ByteLength(raw);
   }
   if (response.ok) {
     try {
@@ -126,14 +127,4 @@ export async function fetchJson<T = unknown>(path: string, options: FetchOptions
     "http_error",
     { status: response.status }
   );
-}
-
-export async function fetchText(path: string): Promise<string> {
-  const response = await clientFetch(path);
-  if (!response.ok) {
-    throw new PlannerFetchError(`HTTP ${response.status}`, "http_error", {
-      status: response.status
-    });
-  }
-  return response.text();
 }

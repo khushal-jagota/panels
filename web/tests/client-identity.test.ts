@@ -59,6 +59,9 @@ it('retains browser identity across module reloads, keeps it on Panels requests,
   expect((await (await second.clientFetch('/api/tickets')).json()).error.code).toBe('device_removed');
   await vi.waitFor(() => expect(values.size).toBe(0));
   expect(get(browserRemoved)).toBe(true);
+  // The browser drops its copies of files only on the home's own answer to the removed id.
+  expect(request.mock.calls.at(-1)?.[0]).toBe('/api/meta');
+  expect(sent(request.mock.calls.length - 1)).toEqual(identity);
   // The outbox is erased too, and the open page writes nothing back.
   skipCard('server', { ...skip, id: 'later' });
   expect(values.size).toBe(0);

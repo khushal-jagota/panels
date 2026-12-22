@@ -191,17 +191,17 @@ it('compares retained scalar values through reference paths, sums and corrected 
  const selected=chartHeadline(target,data,'2026-10-28');
  expect(selected).toMatchObject({value:0,target:5,coverage_status:'partial'});
  for(const direction of ['atleast','atmost'] as const){
-  expect(chartTone({...target,direction},selected.value,selected.target,undefined,undefined,selected.coverage_status)).toBe(direction==='atmost'?'good':'bad');
+  expect(chartTone({...target,direction},selected.value,selected.target)).toBe(direction==='atmost'?'good':'bad');
  }
- expect(comparisonText(target,0,5,undefined,undefined,selected.coverage_status)).toBe('€5.00 below target');
+ expect(comparisonText(target,0,5)).toBe('€5.00 below target');
  const total=chartHeadline({...target,aggregate:'sum'},data);
  expect(total).toMatchObject({value:14,target:15,coverage_status:'partial'});
  const missing=chartHeadline({...target,aggregate:'sum'},chartData(target,[complete,{...value('2026-10-28',null),coverage_status:'complete'}],'all'));
  expect(missing).toMatchObject({value:6,target:10,coverage_status:'unknown'});
  const corrected=chartData(target,[complete,{...partial,coverage_status:'complete'},unknown],'all');
  expect(chartHeadline(target,corrected,'2026-10-28').coverage_status).toBe('complete');
- expect(comparisonText(target,8,5,undefined,undefined,'unknown')).toBe('€3.00 above target');
- expect(chartTone(target,8,5,undefined,undefined,'not_applicable')).toBe('good');
+ expect(comparisonText(target,8,5)).toBe('€3.00 above target');
+ expect(chartTone(target,8,5)).toBe('good');
 });
 
 it('preserves formula verdicts with unknown actual or expected source coverage',()=>{

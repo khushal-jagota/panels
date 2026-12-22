@@ -1,27 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { ticketPageArtifactItems } from "../src/lib/artifactStrip";
 import { resolveMarkdownHref, targetFromHref, targetFromPreviewHref, previewHashHref, managerFileHref, resolvePreview } from "../src/lib/filePreview";
 import { chatMediaPreviewHref } from "../src/lib/chatMediaPreview";
-import type { ManagerArtifact } from "../src/lib/types";
-
-it("lists unlinked managed artifacts, folds folders and deduplicates linked targets at every depth", () => {
-  const entries: ManagerArtifact[] = [
-    {name:"site",opens:"artifacts/site/index.html",modified_at:1,children:[]},
-    {name:"notes",opens:null,modified_at:1,children:[{name:"unlinked.md",opens:"artifacts/notes/unlinked.md",modified_at:1,children:[]}]}
-  ];
-  const items = ticketPageArtifactItems("t_staff000",entries,["plan"],{plan:
-    "[site](/files/tickets/t_staff000/artifacts/site/index.html) [note](/files/tickets/t_staff000/artifacts/notes/unlinked.md) [other](/files/tickets/t_guest000/artifacts/result.html) [item](/files/managers/si_parent/artifacts/brief.md)"},null);
-  expect(items.map((item)=>item.label)).toEqual(["site","notes","result","brief"]);
-  expect(items[0].target).toEqual({kind:"ticket-file",ticketId:"t_staff000",path:"artifacts/site/index.html"});
-  expect(items[1].children[0].target).toEqual({kind:"ticket-file",ticketId:"t_staff000",path:"artifacts/notes/unlinked.md"});
-  expect(items.at(-1)?.target?.kind).toBe("manager-file");
-});
-
-it("keeps legacy linked managed artifacts when optional canonical listing is absent", () => {
-  const items = ticketPageArtifactItems("t_staff000",undefined,["plan"],{plan:"[old](/files/tickets/t_staff000/old.md)"},null);
-  expect(items).toHaveLength(1);
-  expect(items[0].path).toBe("old.md");
-});
 
 it("reads back each file address that it writes, and decodes retained Manager addresses", () => {
   const expected = {kind:"manager-file",managerId:"si_existing",path:"artifacts/plan.md"} as const;
