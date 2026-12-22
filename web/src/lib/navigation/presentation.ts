@@ -228,9 +228,6 @@ export type NavigationTicketMasthead = {
   /** Ticket-level: the Worker can be setting up before any conversation exists. */
   readonly worker_setup:WorkerSetup | null;
 };
-export function navigationTicketMasthead(view:EffectiveNavigationView,id:string):NavigationTicketMasthead | undefined {
-  return navigationWorkspacePresentation(view).ticketMastheadsById.get(id);
-}
 
 export type NavigationPresentationIndexes = {
   readonly unreadConversationIdsByWindow:ReadonlyMap<string,ReadonlySet<string>>;

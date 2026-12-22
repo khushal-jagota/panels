@@ -7,9 +7,9 @@ import { AnimatedCounter } from './components/animated-counter';
 import { CompletionReading } from './components/completion-reading';
 import { SupportingMetric } from './components/supporting-metric';
 import { Gauge } from './components/gauge';
-import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor, lineColor } from './components/indicators';
+import { ProgressCard, TimeBudgetCard, AllocationCard, seriesColor } from './components/indicators';
 import { SeriesLegend } from './components/series-legend';
-import { Bars, comparisonColor } from './components/bar-chart';
+import { Bars } from './components/bar-chart';
 import { chartData, chartHeadline, chartTone, comparisonText, readingSuffix, formatReading, formatTrimmedReading, formatWrittenReading, formatAxisTick, hasWholeAxis, chartReadings, measureHeadlineLabel, frameDays, missingReadingText, readChartPreference, rangeChoices, chosenRange, selectedSeries, selectedTarget, selectedDomain, allocationSummary, categoryRange, hasDateAxis, seriesKey, allocationData } from './presentation';
 import { usePhoneLayout } from './phoneLayout';
 import './theme.css';
@@ -31,8 +31,8 @@ export function Range({ value, onChange, choices }: { value: string; onChange: (
 
 function Comparison({ block, data, headline, supporting = false }: { block: ChartBlock; data: LineChartDatum[]; headline: ReturnType<typeof chartHeadline>; supporting?: boolean }) {
   const { value, target, label, missingCount } = headline;
-  const text = value === undefined ? supporting ? 'Current reading unavailable' : missingReadingText(data, label) : block.expectation && target === undefined ? 'Expected reading unavailable' : comparisonText(block, value, target, headline.point, headline.categorySummary, headline.coverage_status);
-  const tone = !block.binding && block.kind === 'progress' && value !== undefined && target !== undefined && value < target ? 'var(--accent-bright)' : colors[chartTone(block, value, target, headline.point, headline.categorySummary, headline.coverage_status)];
+  const text = value === undefined ? supporting ? 'Current reading unavailable' : missingReadingText(data, label) : block.expectation && target === undefined ? 'Expected reading unavailable' : comparisonText(block, value, target, headline.point, headline.categorySummary);
+  const tone = !block.binding && block.kind === 'progress' && value !== undefined && target !== undefined && value < target ? 'var(--accent-bright)' : colors[chartTone(block, value, target, headline.point, headline.categorySummary)];
   return <div className="comparison" style={{ color: tone }}>{headline.figureLabel && <><span>{headline.figureLabel}</span>{text && ' · '}</>}{text}
     {block.aggregate === 'sum' && !label && value !== undefined && missingCount > 0 && <span className="partial-reading"> · {missingCount} missing {missingCount === 1 ? 'reading' : 'readings'}</span>}
   </div>;
@@ -97,12 +97,12 @@ export function ChartView({ block, values, projection, narrow, preferenceKey, co
   const categorySeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: seriesKey(item, index), label: linkLabels(item.name), color: seriesColor(item, index), area: index === 0 }));
   const legend = block.kind === 'line' && !!block.legend && !(projection?.kind === 'category' && projection.split_by_project);
   const toggles = legend && !chatSnapshot && !small;
-  const legendSeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: index === 0 ? actualKey : seriesKey(item, index), label: linkLabels(item.name), color: lineColor(item, index), dashed: item.dashed, area: false }));
+  const legendSeries: LineChartSeries[] = authoredSeries.map((item, index) => ({ key: index === 0 ? actualKey : seriesKey(item, index), label: linkLabels(item.name), color: seriesColor(item, index), dashed: item.dashed, area: false }));
   const series: LineChartSeries[] = [
     ...(legend ? legendSeries : block.binding ? categorySeries : [
-    { key: actualKey, label: linkLabels(authoredSeries[0]?.name ?? 'Current'), color: authoredSeries.length > 1 && !block.expectation ? seriesColor(authoredSeries[0], 0) : block.expectation ? lineColors[chartTone(block, summary.value, summary.target, summary.point, summary.categorySummary, summary.coverage_status)] : latestReading?.target === undefined ? C.blue : latestReading[actualKey] === undefined ? badColor : lineColors[chartTone(block, latestReading[actualKey], latestReading.target, undefined, undefined, data.at(-1)?.coverage_status)], area: true,
+    { key: actualKey, label: linkLabels(authoredSeries[0]?.name ?? 'Current'), color: authoredSeries.length > 1 && !block.expectation ? seriesColor(authoredSeries[0], 0) : block.expectation ? lineColors[chartTone(block, summary.value, summary.target, summary.point, summary.categorySummary)] : latestReading?.target === undefined ? C.blue : latestReading[actualKey] === undefined ? badColor : lineColors[chartTone(block, latestReading[actualKey], latestReading.target)], area: true,
       datedComparisons, neutralColor: datedComparisons ? colors.neutral : authoredSeries.length > 1 ? seriesColor(authoredSeries[0], 0) : C.blue, compareTo: !datedComparisons && data.some(d => d.values.target !== undefined) ? 'target' : undefined, higherIsBetter: block.direction !== 'atmost', goodColor: lineColors.good, badColor },
-    ...authoredSeries.slice(1).map((item, index) => ({ key: seriesKey(item, index + 1), label: linkLabels(item.name), area: false, dashed: item.dashed, color: chatSnapshot ? comparisonColor(item, index + 1) : seriesColor(item, index + 1) })),
+    ...authoredSeries.slice(1).map((item, index) => ({ key: seriesKey(item, index + 1), label: linkLabels(item.name), area: false, dashed: item.dashed, color: seriesColor(item, index + 1) })),
     ]),
     ...(data.some(d => d.values.target !== undefined) ? [{ key: 'target', label: block.expectation ? 'Expected' : block.binding || block.reference?.length || block.aggregate === 'sum' ? 'Target' : `${formatTrimmedReading(block, displayBlock.target!)} ${block.target_label ?? (block.direction === 'atmost' ? 'limit' : 'target')}`, color: C.reference, dashed: true, area: false, curve: block.expectation ? 'linear' as const : undefined }] : []),
   ];

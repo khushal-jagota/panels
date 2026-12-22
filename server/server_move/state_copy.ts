@@ -1,6 +1,7 @@
 /** Runs the pause's database copy and checks in a child process that the server can end. */
 import { fileURLToPath } from 'node:url';
-import type { ChecksumManifest, ServerStatePaths } from '../environments/server_state/contracts.ts';
+import type { ServerStatePaths } from '../environments/server_state/contracts.ts';
+import type { ServerMoveFiles } from './contracts.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { child_lifetime, signal_child } from '../lifecycle/owned_processes.ts';
 
@@ -9,12 +10,12 @@ export interface StateCopyRequest {
   /** The new database copy. Its folder exists. */
   readonly copy: string;
 }
-export type StateCopyResponse =
-  { readonly manifest: ChecksumManifest } | { readonly error: string };
+export type StateCopyResult = Pick<ServerMoveFiles, 'manifest' | 'left_out'>;
+export type StateCopyResponse = StateCopyResult | { readonly error: string };
 export type StateCopy = (
   request: StateCopyRequest,
   signal: AbortSignal,
-) => Promise<ChecksumManifest>;
+) => Promise<StateCopyResult>;
 
 const STATE_COPY_ENTRY = fileURLToPath(new URL('./state_copy_main.ts', import.meta.url));
 
@@ -50,6 +51,6 @@ export function state_copy_in_child(
         `the copy process stopped without an answer (${child.signalCode ?? child.exitCode ?? 'not started'})`,
       );
     if ('error' in response) throw new Error(response.error);
-    return response.manifest;
+    return response;
   };
 }

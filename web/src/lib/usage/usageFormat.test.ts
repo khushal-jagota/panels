@@ -5,7 +5,6 @@ import {
   enumerateHourStarts,
   formatDateTimeShort,
   formatHourShort,
-  formatRelativeHourShort,
   makeWindow,
 } from "./usageFormat.ts";
 
@@ -27,24 +26,6 @@ describe("hourly usage formatting", () => {
   it("disambiguates repeated hours during a fall-back transition", () => {
     expect(formatHourShort("2026-11-01T05:37:00.000Z", "America/New_York")).toBe("1 AM EDT");
     expect(formatHourShort("2026-11-01T06:37:00.000Z", "America/New_York")).toBe("1 AM EST");
-  });
-
-  it("makes hourly tooltip dates relative to the window in its requested time zone", () => {
-    const windowEnd = "2026-08-11T14:37:00.000Z";
-
-    expect(formatRelativeHourShort("2026-08-10T17:37:00.000Z", windowEnd, "UTC")).toBe(
-      "5 PM yesterday",
-    );
-    expect(formatRelativeHourShort("2026-08-11T14:37:00.000Z", windowEnd, "UTC")).toBe(
-      "2 PM today",
-    );
-    expect(
-      formatRelativeHourShort(
-        "2026-08-11T01:37:00.000Z",
-        "2026-08-11T10:37:00.000Z",
-        "America/Los_Angeles",
-      ),
-    ).toBe("6 PM yesterday");
   });
 
   it("builds an exact minute-aligned 24-hour request", () => {

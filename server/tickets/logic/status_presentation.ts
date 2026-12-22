@@ -72,20 +72,22 @@ export function derive_ticket_status(facts: {
   return 'empty';
 }
 
-export const TICKET_GROUPS = [
-  'awaiting_approval',
-  'awaiting_answer',
-  'assigned',
-  'awaiting_reply',
-  'errored',
-  'backlog',
-  'agent',
-  'status_awaiting_approval',
-  'empty',
-  'blocked',
-  'done',
-] as const;
-export type TicketGroup = (typeof TICKET_GROUPS)[number];
+/** One order for Ticket groups on screens and their needs in lists. */
+export const NEED_BY_GROUP = {
+  awaiting_approval: 'owner_approval',
+  awaiting_answer: 'owner_answer',
+  assigned: 'owner_stage',
+  awaiting_reply: 'owner_reply',
+  errored: 'errored',
+  status_awaiting_approval: 'agent_approval',
+  agent: 'working',
+  empty: 'ready',
+  blocked: 'blocked',
+  backlog: 'backlog',
+  done: 'done',
+} as const;
+export type TicketGroup = keyof typeof NEED_BY_GROUP;
+export const TICKET_GROUPS = Object.keys(NEED_BY_GROUP) as TicketGroup[];
 export type AgentState = 'idle' | 'setting_up' | 'working' | 'running_command' | 'errored';
 export interface TicketPresentation {
   group: TicketGroup;

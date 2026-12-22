@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { it, vi } from 'vitest';
 import {
@@ -34,6 +34,8 @@ import {
   KILLED_FROM as FROM,
   KILLED_HEAD,
   KILLED_TO as TO,
+  installed_unit,
+  unit_of,
 } from './installer/testing/killed_install_main.ts';
 import { recover_interrupted_install } from './interrupted_install.ts';
 import { UpdateService } from './service.ts';
@@ -64,6 +66,8 @@ async function killed_install(point: string): Promise<string> {
   }
   pin_existing(root, FROM);
   mkdirSync(join(data, 'update-installer-' + KILLED_ATTEMPT), { recursive: true });
+  mkdirSync(dirname(installed_unit(root)), { recursive: true });
+  writeFileSync(installed_unit(root), unit_of(root));
   createDatabaseFromSeed(database(root), BASELINE_SEED, () => {}).close();
   const now = new Date().toISOString();
   writeFileSync(
@@ -97,9 +101,10 @@ async function killed_install(point: string): Promise<string> {
   }
   return root;
 }
-/** The app that the home selects can open the database, and sees its own data and no other. */
+/** The app that the home selects has its own service file, and can open the database with its own data. */
 function assert_app_fits_database(root: string, point: string): void {
   const app = selected_sha(root);
+  if (app === FROM) assert.equal(readFileSync(installed_unit(root), 'utf8'), unit_of(root), point);
   require_schema_revision(
     database(root),
     app === FROM ? BASELINE_SEED.alembicRevision : KILLED_HEAD,
@@ -229,6 +234,7 @@ it('a kill at any step ends with an app that fits its database and with open wri
         assert(!existsSync(marker(root)), point);
         // A client reads the end of the update from its attempt.
         assert.equal(record(root).state, kept ? 'done' : 'failed', point);
+        if (kept) assert.match(readFileSync(installed_unit(root), 'utf8'), /^Restart=always$/m);
         assert.equal(typeof record(root).detail, kept ? 'object' : 'string', point);
         // Neither path has more to do at the next start.
         const settled = JSON.stringify(record(root));

@@ -8,3 +8,7 @@ export function same_reference(left: ChildReference | null, right: ChildReferenc
     left.conversation_id === right.conversation_id
   );
 }
+
+export function reference_key(source: ChildReference): string {
+  return JSON.stringify([source.executor_incarnation, source.child_id, source.conversation_id]);
+}

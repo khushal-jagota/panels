@@ -1,3 +1,4 @@
+import type { CleanupCommandEvidence, CleanupQuery } from '../cleanup_contracts.ts';
 import type { MailboxCommand, CommandResult } from '../../wire.generated.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import type { OutboxCleanup, OutboxSidecar } from './resources.ts';
@@ -35,13 +36,6 @@ export interface FreshJournalCommand {
   command_id: string;
   command: CanonicalReader;
 }
-/**
- * Stored bytes keep pre-upgrade field presence and cleanup receipts, so they must not be
- * re-encoded.
- */
-export interface CleanupJournalCommand extends FreshJournalCommand {
-  readonly result: CanonicalReader | null;
-}
 export interface FreshCommandCursor extends JournalCursor<FreshJournalCommand> {
   readonly command_count: number;
 }
@@ -65,7 +59,7 @@ export type JournalReportFeedback = readonly string[] | null | 'cancelled';
 export interface AsyncCommandJournal extends OutboxCleanup {
   assert_healthy(): void;
   delivery_failure(message: string, cause?: unknown): Error;
-  cleanup_evidence(): Promise<JournalCursor<CleanupJournalCommand>>;
+  cleanup_evidence(query?: CleanupQuery): Promise<CleanupCommandEvidence>;
   poll_cursor(): Promise<number>;
   lower_poll_cursor(high: number, cursor_at_lease: number): Promise<boolean>;
   record_poll_reply(

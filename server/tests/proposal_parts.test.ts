@@ -23,6 +23,7 @@ import {
 } from '../tickets/proposal_files.ts';
 import { ticket_detail, ticket_json } from '../tickets/views.ts';
 import { field_revision } from '../tickets/workspace/views.ts';
+import { read_stage_example } from '../proposal_editor/example.ts';
 import { keep_stage_designs, remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { create, edit, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
 
@@ -207,7 +208,14 @@ test('a proposal in parts keeps its content and its own files, and later filings
   expect(second.plain).toBe(first.plain);
   expect(second.revision).not.toBe(first.revision);
 
-  // The HTML of a design stays while a Ticket or a schedule names it.
+  // The Worker type page shows the last approved result, also when nobody had to review it. A
+  // proposal that waits is not one.
+  const example = (at: string) =>
+    database.read((sql) => read_stage_example(sql, { worker_type: 'coding', stage: at }));
+  expect(example(stage)).toEqual({ card: card().card, text: null });
+  expect(example('needs_implementation')).toEqual({ card: null, text: null });
+
+  // The HTML of a design stays while a Ticket, a schedule or a change of The Boss names it.
   const designs = () => database.read((sql) => sql.all('SELECT html FROM stage_designs')).length;
   const keep = (html: string) =>
     database.write((tx) => {
@@ -216,16 +224,21 @@ test('a proposal in parts keeps its content and its own files, and later filings
     });
   const used = keep('<b>1</b>');
   const on_schedule = keep('<b>2</b>');
-  keep('<b>3</b>');
+  const undone = keep('<b>3</b>');
+  keep('<b>4</b>');
   database.write((tx) => {
     tx.run('UPDATE tickets SET workflow_json=? WHERE id=?', [used, id]);
     tx.run(
       "INSERT INTO manager_schedules(id,actor_kind,actor_id,name,timing,ticket) VALUES('s','chief','chief','Weekly','{}',?)",
       [JSON.stringify({ workflow: JSON.parse(on_schedule) })],
     );
+    tx.run(
+      "INSERT INTO proposal_messages(message_id,worker_type,stage,words,sent_at,before_json) VALUES('m','coding',?,'Shorter',1,?)",
+      [stage, undone],
+    );
     remove_unused_stage_designs(tx);
   });
-  expect(designs()).toBe(2);
+  expect(designs()).toBe(3);
 
   // The Worker reads the parts, and not how the card looks.
   const { stages } = (ticket_json(settled) as { workflow: { stages: object[] } }).workflow;

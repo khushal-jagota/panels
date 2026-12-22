@@ -23,13 +23,13 @@ export function count_range(
 }
 
 const HTML_HELP = `HTML, shown straight on the card, in light and dark. Write it here, or give one file: @artifacts/name.html
-Scripts work, but it cannot reach Panels. Put everything inside it, also pictures and scripts, because it cannot see your files.
-Plain h2, p, small, table, button, input and select already look like Panels. Write them plain. Add CSS only for what they cannot do.
+Scripts work, but it cannot reach Regular Staff. Put everything inside it, also pictures and scripts, because it cannot see your files.
+Plain h2, p, small, table, button, input and select already look like Regular Staff. Write them plain. Add CSS only for what they cannot do.
 - The card is the frame. Put no box, border, band or shadow around your content, no outer padding and no page background.
 - The label above names this part. Start with the content, and say each thing once.
 - One thing is large: the result, in an h1. A large number always has its label above it, which says what the number is: <small>Visitors each day</small><h1>1,240</h1>. The rest is plain text or small. Separate with space, not with lines or bars. Start everything at the left edge, also on a wide screen.
-- Panels gives everything the same width. Set no width, max-width or table-layout for text, controls and tables. Align a column of numbers right. Mark the chosen row of a table with aria-selected="true".
-- For a few fixed options, use a row of buttons with aria-pressed. For an amount, use input type=range. Panels draws its datalist as marks: <option value="4" label="$4">. Add no other marks.
+- Regular Staff gives everything the same width. Set no width, max-width or table-layout for text, controls and tables. Align a column of numbers right. Mark the chosen row of a table with aria-selected="true".
+- For a few fixed options, use a row of buttons with aria-pressed. For an amount, use input type=range. Regular Staff draws its datalist as marks: <option value="4" label="$4">. Add no other marks.
 - Colours: var(--strong) for what matters most, var(--text), var(--quiet), var(--line) for a hairline, var(--fill) behind a small chosen item, var(--good) and var(--bad) for a result, var(--series-1) to var(--series-4) in a chart.
 - A picture of a real thing, such as a sign or an app screen, has its own colours. Set all of them, also its background.
 If you make your own drag, set touch-action: none on the piece that moves.`;

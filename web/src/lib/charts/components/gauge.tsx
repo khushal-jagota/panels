@@ -11,7 +11,7 @@ import { ChartInspectionContent } from "./chart-inspection-content";
 
 type GaugeTone = "neutral" | "accent" | "success" | "warning" | "danger";
 export interface GaugeThreshold { from: number; tone: GaugeTone; label: string; }
-export interface GaugeProps { formatValue?: (value:number)=>string; unit?: string; value: number; min?: number; max?: number; label: string; detail?: string; tone?: GaugeTone; thresholds?: GaugeThreshold[]; target?: { value: number; label: string }; }
+export interface GaugeProps { formatValue?: (value:number)=>string; unit?: string; value: number; min?: number; max?: number; label: string; tone?: GaugeTone; thresholds?: GaugeThreshold[]; target?: { value: number; label: string }; }
 
 const rise: Variants = { hidden: (direction: number) => ({ opacity: 0, y: `${.3 * direction}em`, filter: `blur(${motionTokens.blur.soft}px)` }), shown: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] } }, gone: (direction: number) => ({ opacity: 0, y: `${-.3 * direction}em`, filter: `blur(${motionTokens.blur.subtle}px)`, transition: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] } }) };
 // Same keys as `rise` so the settled style is identical whichever branch renders on the server.
@@ -25,7 +25,7 @@ function Swap({ text, direction = 1 }: { text: string; direction?: number }) {
 
 const arcFor = (sweep: number) => gaugeArc(sweep, 3);
 
-export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '%', value, min = 0, max = 100, label, detail, tone = "accent", thresholds, target }: GaugeProps) {
+export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '%', value, min = 0, max = 100, label, tone = "accent", thresholds, target }: GaugeProps) {
   const safeMax = max > min ? max : min + 1;
   const percentage = Math.min(1, Math.max(0, (value - min) / (safeMax - min)));
   const displayValue = value;
@@ -137,7 +137,7 @@ export function Gauge({ formatValue = value => `${Math.round(value)}%`, unit = '
         ...(target ? [{ key: 'target', label: 'Target', value: formatValue(target.value), color: 'var(--chart-reference)', dashed: true }] : []),
       ]} />
     </motion.div>
-    <figcaption><strong><Swap text={label} /></strong>{detail && <span className={styles.detail}><Swap text={detail} direction={moved.direction} /></span>}</figcaption>
+    <figcaption><strong><Swap text={label} /></strong></figcaption>
   </figure>;
 }
 

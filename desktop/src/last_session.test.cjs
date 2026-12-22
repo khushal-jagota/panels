@@ -1,7 +1,7 @@
 // Distinct risks that no window is needed to prove: a batch of the old server's connection log
 // that is on its way during a change of server, a failure log that a late write brings back, and
 // a change of server or Remove that stops part way, so that a later connection must still clear,
-// and a same-server move that must keep everything.
+// a same-server move that must keep everything, and a Remove with no server to reach.
 // Electron is a small stand-in. The two servers and the data folder are real.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -17,8 +17,9 @@ const powerMonitor = new EventEmitter();
 const cleared = [];
 const electron = {
   app: { getPath: () => userData, getVersion: () => '0.0.0' },
+  // No request can go out here.
   net: {}, netLog: {}, powerMonitor,
-  session: { defaultSession: { clearStorageData: async (options) => { cleared.push(options); } } },
+  session: { defaultSession: { clearCache: async () => { cleared.push('opened files'); }, clearStorageData: async (options) => { cleared.push(options); } } },
 };
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
@@ -71,7 +72,7 @@ test('a change of server or Remove that stops part way never skips the next clea
   const clears = async (server) => {
     cleared.length = 0;
     await keepLastSessionFor(server, ids[server]);
-    return cleared.length;
+    return cleared.filter((what) => what === 'opened files').length;
   };
   await keepLastSessionFor(first, ids[first]);
   storeNextServer(first, null);
@@ -90,6 +91,11 @@ test('a change of server or Remove that stops part way never skips the next clea
   void eraseThisMac(() => new Promise(() => {}));
   assert.equal(stored('last_session.json'), null);
   assert.equal(await clears(second), 1, 'Remove stopped part way');
+
+  storeServerAddress(second);
+  cleared.length = 0;
+  await eraseThisMac(async () => {});
+  assert.deepEqual(cleared, ['opened files', undefined], 'Remove clears all, with no server to reach');
 });
 
 test('the connection log follows its server to a new address, and never reaches another server', async (t) => {
@@ -127,7 +133,7 @@ test('the connection log follows its server to a new address, and never reaches 
   assert.deepEqual(held.events.map(({ power }) => power), ['suspend']);
   await keepLastSessionFor(second, null);
   storeServerAddress(second);
-  assert.equal(cleared.length, 1);
+  assert.equal(cleared.length, 2);
   assert.equal(stored('connection-events.json'), null);
   powerMonitor.emit('resume');
   held.answer();

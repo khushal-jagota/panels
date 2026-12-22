@@ -6,7 +6,7 @@ export function begin_startup_phase(name: string): () => void {
     try {
       writeSync(
         2,
-        `Panels startup ${process.pid}: ${name} ${state} ${(performance.now() - began).toFixed(1)}ms\n`,
+        `Regular Staff startup ${process.pid}: ${name} ${state} ${(performance.now() - began).toFixed(1)}ms\n`,
       );
     } catch {}
   };

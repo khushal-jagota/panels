@@ -8,7 +8,7 @@ A credential is a named API key that Regular Staff keeps for scripts that call o
 - **The name.** A descriptive, reusable name such as `Panels_posthog_production`. No Project owns it.
 - **The resolver.** A lookup on the host that turns a name into the secret when a script asks. See [Project measures](measures.md).
 - **Requests.** An agent asks for a key from inside its conversation, and a card appears in Chat.
-- **The command.** `panels credential` lists names and metadata, files requests and renames keys. Only `panels credential read`, for a running command, prints a value.
+- **The command.** `panels credential` lists 30 names and their metadata by default, files requests and renames keys. Only `panels credential read`, for a running command, prints a value.
 
 ```
  agent ── panels credential request ──► card in its own conversation
