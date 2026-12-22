@@ -43,6 +43,8 @@ export type PendingVideo = {
    *  time. It goes out with the upload piece, so the sent message keeps this box. */
   width?: number;
   height?: number;
+  /** Edit took it back from a queued message, so it belongs to the unsent message and to no answer. */
+  restoredByEdit?: true;
 };
 export type ComposerSendContext = {
   queueWhilePending?: boolean;

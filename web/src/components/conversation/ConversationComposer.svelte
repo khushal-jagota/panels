@@ -63,7 +63,7 @@
   } from "../../lib/conversation/runControls/contracts";
   import type { ConversationSendOutcome, RunSelection, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
-  import { filesNotInAnswer, pendingAnswerAttachments, followUpUploadDraftKey, userInputUploadDraftKey } from "../../lib/conversation/userInput";
+  import { filesNotInAnswer, pendingAnswerAttachments, followUpUploadDraftKey, userInputUploadDraftKey, withFilesFromEdit, withMissingUploads } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
   import {
     createVoiceCapture,
@@ -384,13 +384,29 @@
     for (const attachment of uploads) if (attachment.uploadId && attachment.phase === "validating") void transfers.validate(attachment);
     return uploads;
   }
+  /** Edit can give the unsent message a file while its question is off the screen, after a reload or a
+   *  dropped connection. The hold from before then takes that file when the question is back. */
+  function takeFilesFromEdit(held: HeldFollowUp): HeldFollowUp {
+    if (held.apart) return held;
+    // A file that the box still draws keeps its state here. A recalled one is checked again.
+    const draft = recallDraftVideo(localStorageKey).map((stored) => pendingVideos.find((live) => live.fileKey !== undefined && live.fileKey === stored.fileKey) ?? stored);
+    const uploads = withFilesFromEdit(held.uploads, draft);
+    if (uploads === held.uploads) return held;
+    const added = checkRecalled(uploads.slice(held.uploads.length));
+    held.uploads = uploads;
+    // The end of a check saves the hold. Until then the message's stored draft lists the file.
+    if (added.every((file) => file.phase !== "validating")) saveFollowUp(held);
+    return held;
+  }
   function followUpFor(requestId: string): HeldFollowUp | null {
-    if (followUp?.requestId === requestId) return followUp;
+    if (followUp?.requestId === requestId) return takeFilesFromEdit(followUp);
     const apart = userInput?.requestId === requestId && userInput.questions.some((each) => each.text_only);
-    const saved = recallDraftVideo(followUpKey(requestId));
+    // A question that takes words only never borrows the files, so the message's own draft below is
+    // current. An earlier hold can lack a file that Edit restored, or list one that went out since.
+    const saved = apart ? [] : recallDraftVideo(followUpKey(requestId));
     if (saved.length) {
       followUp = { requestId, uploads: checkRecalled(saved), apart, images: [], files: [] };
-      return followUp;
+      return takeFilesFromEdit(followUp);
     }
     if (userInput?.requestId !== requestId || answeredRequestId === requestId) return null;
     // The question before this one can leave its follow-up here, still out of the box.
@@ -398,8 +414,8 @@
     if (before) forgetFollowUp(before.requestId);
     const mine = before?.uploads ?? pendingVideos;
     // The box's own saved files, when this box has not drawn them yet (it opened under the question).
-    const unseen = recallDraftVideo(localStorageKey).filter((stored) => !mine.some((live) => live.id === stored.id || (live.uploadId !== undefined && live.uploadId === stored.uploadId)));
-    followUp = { requestId, uploads: [...mine, ...checkRecalled(unseen)], apart,
+    const uploads = checkRecalled([...withMissingUploads(mine, recallDraftVideo(localStorageKey))]);
+    followUp = { requestId, uploads, apart,
       images: before?.images ?? (apart ? [...pendingImages] : []), files: before?.files ?? (apart ? [...pendingFiles] : []) };
     saveFollowUp(followUp);
     return followUp;
@@ -411,7 +427,7 @@
     const requestId = userInput?.requestId;
     untrack(() => {
       if (requestId === undefined) { returnFollowUp(); return; }
-      if (followUp?.requestId === requestId) return;
+      if (followUp?.requestId === requestId) { takeFilesFromEdit(followUp); return; }
       const held = heldFollowUp();
       const first = userInput?.questions[0];
       if (!held?.apart || !first) return;
@@ -1142,7 +1158,7 @@
       }
       if (withdrawn !== true || takenOver || saving) return;
       // Release the saved edit only after the destination draft can survive another reload.
-      for (const file of edit.files) file.id = nextVideoId++;
+      for (const file of edit.files) { file.id = nextVideoId++; file.restoredByEdit = true; }
       const combined = [...pendingVideos, ...edit.files];
       if (!rememberDraftVideo(localStorageKey, combined) || !writeComposerDraft(draftKey, queuedWords(edit.words))) {
         rememberDraftVideo(localStorageKey, pendingVideos);

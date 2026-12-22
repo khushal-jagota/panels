@@ -227,6 +227,29 @@ export function filesNotInAnswer(
   };
 }
 
+/** Whether two records are one file. Two different files can carry the same local number. */
+function sameUpload(one: PendingAttachment, other: PendingAttachment): boolean {
+  if (one.fileKey !== undefined && other.fileKey !== undefined) return one.fileKey === other.fileKey;
+  if (one.uploadId !== undefined && other.uploadId !== undefined) return one.uploadId === other.uploadId;
+  return one.fileKey === other.fileKey && one.uploadId === other.uploadId && one.id === other.id && one.fileName === other.fileName;
+}
+
+/** The held files and those of `more` that they lack, each once and with its own local number. */
+export function withMissingUploads(held: PendingAttachment[], more: readonly PendingAttachment[]): PendingAttachment[] {
+  const all = [...held];
+  for (const file of more) {
+    if (all.some((each) => sameUpload(each, file))) continue;
+    all.push(all.some((each) => each.id === file.id) ? { ...file, id: Math.max(...all.map((each) => each.id), ...more.map((each) => each.id)) + 1 } : file);
+  }
+  return all.length === held.length ? held : all;
+}
+
+/** An unsent message's held files after Edit gave that message another one. The message's stored draft can
+ *  also list a file of an answer, so only a file that Edit put there is added. */
+export function withFilesFromEdit(held: PendingAttachment[], messageDraft: readonly PendingAttachment[]): PendingAttachment[] {
+  return withMissingUploads(held, messageDraft.filter((file) => file.restoredByEdit));
+}
+
 /** Pending file metadata uses the existing upload draft store, under its exact answer. */
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;

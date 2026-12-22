@@ -8,6 +8,7 @@
 import { chooseLens } from './support/conversation.ts';
 import { keepHttpRequests } from './support/live_socket.ts';
 import { randomUUID } from 'node:crypto';
+import type { Response } from '@playwright/test';
 import {
   expectResponse,
   WAIT_MS,
@@ -16,6 +17,7 @@ import {
   captureSuccess,
   cli,
   expect,
+  settleAnimations,
   test,
   withDatabase,
   type JsonObject,
@@ -303,25 +305,40 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(option('Now')).toBeVisible();
   await expect(input).toHaveValue('After the review.');
 
-  // Each new live subscription reads the record again, and that read brings the open question as a new
-  // object. It must not reset the answer in progress, send it, or put the held file into its box.
-  await page.reload();
-  await expect(page.locator('[data-conversation-ask-dock] [data-user-input-panel]')).toBeVisible({ timeout: WAIT_MS });
+  // Each new live subscription reads the record again. In the dock the open question comes from that record,
+  // so the second read replaces it with a new object. In the open conversation it comes from its row.
+  // Neither may reset the answer in progress, send it, or put the held file into its box.
+  const answerIsKept = async () => {
+    await expect(option('Now')).toBeVisible({ timeout: WAIT_MS });
+    await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
+    await expect(input).toHaveValue('After the review.');
+    await expect(file).toHaveCount(0);
+    await panel.locator('[data-user-input-back]').click();
+    await expect(option('Preview')).toHaveAttribute('aria-pressed', 'true');
+    await panel.locator('[data-user-input-forward]').click();
+    await expect(option('Now')).toBeVisible();
+    await expect(input).toHaveValue('After the review.');
+    expect(replies).toEqual(['answers', 'declines', 'declines']);
+  };
   const recordPath = `/api/conversation/conversations/${conversationId}`;
+  const openQuestion = { can_decline: true, request_id: expect.stringMatching(/(^|:)decline-1$/) };
+  const records: Response[] = [];
+  const noteRecord = (response: Response) => {
+    if (response.request().method() === 'GET' && response.url().endsWith(recordPath) && response.ok()) records.push(response);
+  };
+  page.on('response', noteRecord);
+  await page.reload();
+  // The first read opens the conversation. The first live frame then asks for the second one.
+  await expect.poll(() => records.length, { timeout: WAIT_MS }).toBeGreaterThanOrEqual(2);
+  page.off('response', noteRecord);
+  expect((await records[1]!.json()).pending_user_input).toMatchObject(openQuestion);
+  await settleAnimations(page);
+  await expect(page.locator('[data-conversation-ask-dock] [data-user-input-panel]')).toBeVisible({ timeout: WAIT_MS });
+  await answerIsKept();
   const recordRead = page.waitForRequest((sent) => sent.method() === 'GET' && sent.url().endsWith(recordPath));
   await openConversationLayer(page);
-  const record = await (await (await recordRead).response())!.json();
-  expect(record.pending_user_input).toMatchObject({ can_decline: true });
-  await expect(option('Now')).toBeVisible({ timeout: WAIT_MS });
-  await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
-  await expect(input).toHaveValue('After the review.');
-  await expect(file).toHaveCount(0);
-  await panel.locator('[data-user-input-back]').click();
-  await expect(option('Preview')).toHaveAttribute('aria-pressed', 'true');
-  await panel.locator('[data-user-input-forward]').click();
-  await expect(option('Now')).toBeVisible();
-  await expect(input).toHaveValue('After the review.');
-  expect(replies).toEqual(['answers', 'declines', 'declines']);
+  expect((await (await (await recordRead).response())!.json()).pending_user_input).toMatchObject(openQuestion);
+  await answerIsKept();
   const declined = page.waitForResponse((response) => response.url().endsWith('/user-input-declines'));
   await confirmDecline();
   expect(await (await declined).json()).toEqual({ fate: 'applied' });

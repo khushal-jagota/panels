@@ -424,6 +424,30 @@ it("restores later-question file references to their own question and refuses a 
   expect(savedFor("in-review").map((file) => file.uploadId)).toEqual(["from-review"]);
   expect(declineLosesAnswer(request.questions, emptyUserInputDraft(), savedFor("in-review"), nothingBorrowed)).toBe(true);
   expect(savedFor("nothing-saved")).toEqual([]);
+  // Edit gives the unsent message its file back while the question is off the screen. The hold from before
+  // takes that file once. The message's stored draft can also list a file that belongs to an answer.
+  const { filesNotInAnswer, withFilesFromEdit, withMissingUploads } = await import("../src/lib/conversation/userInput");
+  const draftFile = (id: number, name: string, more = {}) => ({id,fileKey:"key-"+name,fileName:name,byteCount:5,mediaType:"text/plain",destination,phase:"ready" as const,receivedBytes:5,uploadId:"upload-"+name,...more});
+  const names = (files: readonly { fileName: string }[]) => files.map((file) => file.fileName);
+  const unsent = draftFile(1, "unsent.txt"), edited = draftFile(1, "edited.txt", {restoredByEdit:true}), answerOnly = draftFile(2, "answer.txt");
+  const drafted = (...files: typeof unsent[]) => { rememberDraftVideo("composer", files); return recallDraftVideo("composer"); };
+  const hold = [unsent];
+  const restoredOnce = withFilesFromEdit(hold, drafted(unsent, answerOnly, edited));
+  expect(names(restoredOnce)).toEqual(["unsent.txt", "edited.txt"]);
+  // Both had the local number 1. Each keeps its own upload, and the recalled one still waits for its check.
+  expect(new Set(restoredOnce.map((file) => file.id)).size).toBe(2);
+  expect(restoredOnce[0]).toBe(unsent);
+  expect(restoredOnce[1]).toMatchObject({uploadId:"upload-edited.txt",phase:"validating"});
+  // The same restore again, a file that the person removed, and a file that a message took add nothing.
+  expect(withFilesFromEdit(restoredOnce, drafted(unsent, answerOnly, edited))).toBe(restoredOnce);
+  expect(withFilesFromEdit(hold, drafted(unsent, answerOnly))).toBe(hold);
+  // A file that went out with the answer does not come back from the hold.
+  expect(names(filesNotInAnswer({first:{answers:[],attachments:[{piece:"attachment_upload",upload_id:"upload-edited.txt"}]}}, [], [], restoredOnce).uploads)).toEqual(["unsent.txt"]);
+  // A words-only question takes the whole message draft: the box's own records first, each file once.
+  const box = [unsent, {...edited, id: 2}];
+  expect(withMissingUploads(box, drafted(unsent, {...edited, id: 2}))).toBe(box);
+  expect(names(withMissingUploads([unsent], drafted(unsent, edited)))).toEqual(["unsent.txt", "edited.txt"]);
+  rememberDraftVideo("composer", []);
   expect([...stored.values()].join("")).not.toContain("legacy-bytes");
   expect(recallUserInputDraft("conversation-one", {...request, requestId:"replacement"})).toBeNull();
   expect(recallUserInputDraft("replacement-conversation", request)).toBeNull();
