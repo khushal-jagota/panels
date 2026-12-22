@@ -28,6 +28,7 @@ import { github_repository, uses_github_sign_in } from './logic/repository.ts';
 const HOST = 'github.com';
 const GH_SECONDS = 60;
 const LIST_SECONDS = 100;
+const NO_ANSWER = 'GitHub did not answer, so nothing changed. Try again.';
 const GITHUB_ANSWER_SECONDS = 15;
 /** Git's own words when GitHub wants a sign-in, or hides the repository from the one it got. */
 const REFUSED =
@@ -133,7 +134,9 @@ export class GitHubMachine {
 
   async use_for_git(): Promise<void> {
     // Our lines hide the sign-in that Git has, so they must lead to one that works.
-    if ((await this.login()).status !== 'authenticated')
+    const { status } = await this.login();
+    if (status === 'unknown') throw new SignInUnavailable(NO_ANSWER);
+    if (status !== 'authenticated')
       throw new SignInUnavailable('GitHub is not connected on this machine.');
     await this.write_git_settings();
   }
@@ -243,8 +246,7 @@ export class GitHubMachine {
   private async sign_out(): Promise<void> {
     await this.engine.forget('The sign-in was cancelled by sign-out.');
     const login = await this.login();
-    if (login.status === 'unknown')
-      throw new SignInUnavailable('GitHub did not answer, so nothing changed. Try again.');
+    if (login.status === 'unknown') throw new SignInUnavailable(NO_ANSWER);
     if (login.account !== null) await this.end_sign_in(login.account);
     const file = this.git_settings_file();
     if (await this.git_includes(file))

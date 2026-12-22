@@ -44,13 +44,14 @@
     signOutError = null;
     try {
       await signOutOfGitHub(leaving.machine_id);
+      await reread(leaving.machine_id);
       await signOutSheet.close();
     } catch (error) {
       signOutError = errorMessage(error);
-    } finally {
-      signingOut = false;
       // A request that failed here can still have finished on the machine.
       void reread(leaving.machine_id);
+    } finally {
+      signingOut = false;
     }
   }
 

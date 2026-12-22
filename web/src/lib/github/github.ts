@@ -28,6 +28,7 @@ export const GITHUB_KEY = "github";
 /** A machine gets 60 s for its answer, and 110 s for the list of a large account. */
 const MACHINE_LIMIT_MS = 70_000;
 const LIST_LIMIT_MS = 120_000;
+const INSTALL_POLL_MS = 5_000;
 
 const on = (path: string, machineId: string) => `/api/github${path}?machine_id=${encodeURIComponent(machineId)}`;
 
@@ -37,6 +38,7 @@ export function readGitHub(machineId: string): Promise<GitHubStatus> {
 /** Outside the change stream: each read asks the machine, which is itself a change on the server. */
 export const githubQuery = (machineId: string) => queryOptions({
   queryKey: ["github", machineId], queryFn: () => readGitHub(machineId), retry: false,
+  refetchInterval: (query: { state: { data?: GitHubStatus } }) => query.state.data?.installing_gh ? INSTALL_POLL_MS : false,
   meta: { followsChangeStream: false }
 });
 export async function readRepositories(machineId: string): Promise<GitHubRepository[]> {
@@ -100,11 +102,11 @@ export function machineConnection(facts: {
 }): MachineConnection {
   if (!facts.available) return { text: "Away", action: null };
   // A row that is connected stays so while it is read again, unless that read fails.
+  if (facts.status?.installing_gh && facts.error === null) return { text: "Installing GitHub's tool…", action: null };
   if (facts.reading && (facts.status?.state !== "connected" || facts.error !== null)) return { text: "Checking…", action: null };
   if (facts.error !== null) return { text: facts.error, action: "check_again" };
   if (facts.status === null) return { text: "Checking…", action: null };
   if (!facts.status.git_installed) return { text: "Git is missing. Install it there, then check again.", action: "check_again" };
-  if (facts.status.installing_gh) return { text: "Installing GitHub's tool…", action: "check_again" };
   if (facts.status.gh_install_failure) return { text: `The last install failed. ${facts.status.gh_install_failure}`, action: "connect" };
   if (facts.status.state === "connected") return { text: `Connected as ${facts.status.account}`, action: "sign_out" };
   if (facts.status.state === "unknown") return { text: "GitHub did not answer.", action: "check_again" };

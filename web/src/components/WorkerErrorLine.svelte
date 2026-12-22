@@ -24,7 +24,8 @@
   let curing = $state(false);
   let cured = $state(false);
   let cureError = $state<unknown>(null);
-  $effect(() => { void ticket.worker_error_reason; cured = false; cureError = null; });
+  const errorKey = $derived(JSON.stringify([ticket.id, ticket.worker_error_reason]));
+  $effect(() => { void errorKey; cured = false; cureError = null; });
   async function useConnectedAccount(): Promise<void> {
     curing = true;
     cureError = null;

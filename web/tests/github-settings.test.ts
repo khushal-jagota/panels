@@ -16,6 +16,7 @@ it("says each machine's connection with its one action, and never asks a machine
   expect(machineConnection({ ...connected, reading: true }).action).toBe("sign_out");
   expect(machineConnection({ ...connected, error: "The selected machine did not answer." }).action).toBe("check_again");
   expect(machineConnection({ ...facts, reading: true }).text).toBe("Checking…");
+  expect(machineConnection({ ...facts, reading: true, status: { ...status, gh_installed: false, installing_gh: true } }).text).toBe("Installing GitHub's tool…");
   expect(machineConnection({ ...facts, status: { ...status, gh_installed: false, gh_install_failure: "The disk is full." } }))
     .toEqual({ text: "The last install failed. The disk is full.", action: "connect" });
   expect(machineConnection({ ...facts, available: false })).toEqual({ text: "Away", action: null });
