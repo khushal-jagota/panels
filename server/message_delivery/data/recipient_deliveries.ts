@@ -1,5 +1,9 @@
 import { is_task_notice } from '../../conversation/logic/held_line.ts';
-import { recipient_lifecycle, require_recipient_available } from './lifecycles.ts';
+import {
+  recipient_is_available,
+  recipient_lifecycle,
+  require_recipient_available,
+} from './lifecycles.ts';
 import { settle_submission, write_delivery_failure_notice } from '../../needs/data.ts';
 import { TURN_REFUSAL_TEXT, type TurnRefusal } from '../../tickets/logic/rules/turns.ts';
 import type { Principal } from '../../core/contracts.ts';
@@ -90,7 +94,7 @@ export function admit_recipient_delivery(
   return result;
 }
 
-/** A retiring recipient still records the task ending but cannot accept a new prompt. */
+/** A retiring or archived recipient still records the task ending but cannot accept a new prompt. */
 export function hold_task_notice_delivery(
   tx: TransactionSql,
   conversation_id: string,
@@ -98,7 +102,7 @@ export function hold_task_notice_delivery(
   extend: boolean,
 ): boolean {
   const recipient = conversation_recipient(tx, conversation_id);
-  if (recipient_lifecycle(tx, recipient as Principal).retiring) return false;
+  if (!recipient_is_available(tx, recipient as Principal)) return false;
   if (extend) {
     tx.run(
       "UPDATE recipient_deliveries SET payload=? WHERE submission_id=? AND state IN ('held','pending')",

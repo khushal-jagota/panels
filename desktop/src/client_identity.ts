@@ -43,6 +43,7 @@ export function desktopIdentity(): DesktopClientIdentity {
     version: app.getVersion(),
     name: computerName(),
     bridge_version: DESKTOP_BRIDGE_VERSION,
+    failure_records_version: 1,
   };
 }
 

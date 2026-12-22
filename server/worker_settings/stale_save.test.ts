@@ -27,10 +27,11 @@ test('preset saves keep independent model and workflow edits and reject competin
       app.inject({ method: 'PUT', url: '/api/workers/research/launch-defaults', payload });
     const save = (payload: object) =>
       app.inject({ method: 'POST', url: '/api/worker-types', payload });
+    const question = 'Which sources support the result?';
     const edit = (index: number, instructions: string) => ({
       ...opened,
       stages: opened.stages.map((stage: { instructions: string }, at: number) =>
-        at === index ? { ...stage, instructions } : stage,
+        at === index ? { ...stage, instructions, review_questions: [question] } : stage,
       ),
     });
 
@@ -42,6 +43,8 @@ test('preset saves keep independent model and workflow edits and reject competin
     });
     const guidance = (await settings()).specialist_skill.markdown_body;
     expect(guidance).toContain('First tab edit');
+    expect(guidance).not.toContain(question);
+    expect(opened.stages[0]).not.toHaveProperty('review_questions');
 
     const second = edit(1, 'Second tab edit');
     expect((await save(second)).statusCode).toBe(409);
@@ -53,6 +56,13 @@ test('preset saves keep independent model and workflow edits and reject competin
     expect((await app.inject({ url })).json()).toEqual(first.json());
     expect((await settings()).specialist_skill.markdown_body).toBe(guidance);
     expect(read(database, ticket.id).workflow).toEqual(ticket.workflow);
+    // A later edit to guidance must keep saved questions and leave the old Ticket alone.
+    const saved = first.json();
+    expect(
+      (await save({ ...saved, guidance: 'Updated guidance.', edited_from: saved })).statusCode,
+    ).toBe(200);
+    expect((await app.inject({ url })).json().stages[0].review_questions).toEqual([question]);
+    expect(read(database, ticket.id).workflow.stages[0]).not.toHaveProperty('review_questions');
     for (const key of ['/api/workers', '/api/skills']) {
       const body = database.read((sql) =>
         new ChiefResources().capture(sql, {} as FastifyRequest, key)!.read(),

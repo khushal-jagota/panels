@@ -99,6 +99,8 @@ export interface ManagerValue {
   created_at: number;
   project_id: string;
   settled: boolean;
+  /** Only an archived Manager carries it. */
+  archived_at?: number;
   conversation_id: string | null;
 }
 
@@ -478,6 +480,8 @@ export interface ViewManagerValue {
   created_at: number;
   project_id: string;
   settled: boolean;
+  /** Only an archived Manager carries it. */
+  archived_at?: number;
   conversation_id: string | null;
   recap_reference: ViewContentReference | null;
 }

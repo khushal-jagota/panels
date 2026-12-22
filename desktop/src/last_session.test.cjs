@@ -29,7 +29,8 @@ const stored = (name) => (existsSync(join(userData, name)) ? JSON.parse(readFile
 
 test('the connection log follows its server to a new address, and never reaches another server', async (t) => {
   t.after(() => rmSync(userData, { recursive: true, force: true }));
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // The log also spaces its batches by the clock, so both move together.
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   const requests = new EventEmitter();
   const listen = async (name) => {
     const server = createServer(async (request, response) => {
@@ -68,7 +69,7 @@ test('the connection log follows its server to a new address, and never reaches 
   const next = once(requests, 'second');
   // Real time for the old answer to arrive, then the new server's own batch goes.
   await new Promise((done) => setImmediate(done));
-  await new Promise((done) => { const wait = () => (Date.now() > until ? done() : setImmediate(wait)); const until = Date.now() + 200; wait(); });
+  await new Promise((done) => { const wait = () => (performance.now() > until ? done() : setImmediate(wait)); const until = performance.now() + 200; wait(); });
   assert.deepEqual(stored('connection-events.json').map(({ power }) => power), ['resume']);
   t.mock.timers.tick(5_000);
   const [fresh] = await next;

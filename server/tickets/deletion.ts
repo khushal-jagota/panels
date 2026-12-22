@@ -3,7 +3,10 @@ import type { ConversationSystem } from '../conversation/contracts.ts';
 import { requireAbove } from '../core/authority/service.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
-import { require_sources_handed_off } from '../measure_sources/responsibility.ts';
+import {
+  hand_over_sources,
+  require_sources_handed_off,
+} from '../measure_sources/responsibility.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -16,10 +19,16 @@ import { apply } from './core/apply.ts';
 import { load_ticket_for_write } from './data/index.ts';
 import { deletion_blocks } from './data/blocks.ts';
 
-function inspect(sql: ReadSql, id: string, principal: Principal, expected: string | null) {
+function inspect(
+  sql: ReadSql,
+  id: string,
+  principal: Principal,
+  expected: string | null,
+  sources_go_along = false,
+) {
   requireAbove(sql, principal, { kind: 'ticket', id });
   const ticket = load_ticket_for_write(sql, id);
-  require_sources_handed_off(sql, id);
+  if (!sources_go_along) require_sources_handed_off(sql, id);
   const blocks = deletion_blocks(sql, id);
   // A recap or a turn ending does not change the question. A different Worker or
   // a different set of affected Tickets does.
@@ -45,6 +54,8 @@ type Target = {
   conversations: ConversationSystem | undefined;
   principal: Principal;
   id: string;
+  /** Who takes its measure sources, in the write that deletes it. Without it, they must be gone. */
+  sources_to?: Principal;
 };
 
 async function turn_running(target: Target, conversation_id: string | null): Promise<boolean> {
@@ -81,16 +92,19 @@ export function delete_ticket(
   expected: string | null,
   now: () => number,
 ): Promise<TicketDeletion> {
-  const { database, principal, id, conversations } = target;
+  const { database, principal, id, conversations, sources_to } = target;
   const recipient = { kind: 'ticket' as const, id };
   return run_recipient_lifecycle(`ticket:${id}`, async () => {
-    const { ticket, confirmation } = database.read((sql) => inspect(sql, id, principal, expected));
+    const { ticket, confirmation } = database.read((sql) =>
+      inspect(sql, id, principal, expected, sources_to !== undefined),
+    );
     const conversation = ticket.conversation_id;
     const running = () =>
       new PlannerError('already_running', 'Ticket activity is still running', { ticket_id: id });
     if (!force && (await turn_running(target, conversation))) throw running();
 
     function remove(tx: TransactionSql) {
+      if (sources_to) hand_over_sources(tx, { kind: 'ticket', id }, sources_to, now());
       inspect(tx, id, principal, confirmation);
       // A stopped step can still own its attempt. Setup, open turns and tasks
       // must all be gone, even after an explicit stop.

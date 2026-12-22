@@ -29,9 +29,10 @@ export const copilot_driver: AgentDriver<null> = {
       missing_binary_diagnosis: 'Install GitHub Copilot CLI and put `copilot` on PATH.',
       identity_arguments: null,
       login_command: 'copilot login',
-      registry_package_name: null,
-      native_path_marker: null,
-      native_update_command: null,
+      registry_package_name: '@github/copilot',
+      homebrew_packages: ['copilot-cli'],
+      native_path_marker: '/.local/bin/copilot',
+      native_update_command: ['copilot', 'update'],
       manual_only_detail: 'Update GitHub Copilot CLI on the machine that runs it.',
     },
     // A plain pipe cannot answer whether to keep the token in a file when no keyring exists.

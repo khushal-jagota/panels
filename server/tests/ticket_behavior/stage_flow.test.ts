@@ -48,13 +48,15 @@ test('the Chief hears an early review move before the current stage auto-approve
 test('a proposal at the ceiling parks and its holder hears of it once', async () => {
   const world = await open_world();
   const manager = await world.create_manager();
+  const question = 'Does the change cover the Brief?';
   const ticket = await world.create({
+    stage_review_questions: { needs_what_changes: [question] },
     supervisor: { manager },
     ceiling: 'needs_what_changes',
     holder: { manager },
   });
   await world.settle();
-  world.take();
+  expect(JSON.stringify(world.take())).not.toContain(question);
   await world.work(ticket, 'What changes.');
   await world.settle();
   expect(await world.ticket(ticket)).toMatchObject({
@@ -62,6 +64,7 @@ test('a proposal at the ceiling parks and its holder hears of it once', async ()
     ticket_status: 'awaiting_approval',
     needs: 'agent_approval',
     pending_proposal: { field: 'what_changes', body: 'What changes.' },
+    workflow: { worker_profile_id: 'panels-worker-coding' },
     review_choices: [
       { stage: 'needs_what_changes', scope: false, approve: false },
       { stage: 'needs_implementation', scope: true, approve: true },
@@ -72,6 +75,7 @@ test('a proposal at the ceiling parks and its holder hears of it once', async ()
   const notices = world.take();
   expect(notices).toMatchObject([{ to: `manager:${manager}`, kind: 'notice' }]);
   expect(notices[0]!.text).toContain(`Ticket \`${ticket}\` (Behavior Ticket) filed a proposal`);
+  expect(notices[0]!.text).toContain('  Review questions\n  1. ' + question);
   // An unrelated edit, such as a recap, sends no second notice.
   expect((await world.worker(ticket).edit(ticket, { recap: 'Waiting.' })).status).toBe(200);
   await world.settle();

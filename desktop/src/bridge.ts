@@ -72,6 +72,7 @@ export interface DesktopClientIdentity {
   name: string;
   version: string;
   bridge_version: number;
+  failure_records_version: 1;
 }
 
 /** What the page needs to open its own WebSocket: the server and who the app is. */
