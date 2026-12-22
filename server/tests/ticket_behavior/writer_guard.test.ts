@@ -33,6 +33,7 @@ const DATA_READS = new Set([
   'TICKET_STORED_COLUMNS',
   'TicketImage',
   'audit_ticket_registry_integrity',
+  'awaited_ticket_files',
   'blocked_ticket_ids',
   'blocker_summary',
   'current_send_back',
@@ -63,6 +64,7 @@ const DATA_READS = new Set([
   'ticket_record_sha256',
   'ticket_run_choice',
   'tickets_reviewed_from_outside',
+  'unread_move_note_ticket',
   'unresolved_notes',
   'would_create_active_ticket_block_cycle',
 ]);

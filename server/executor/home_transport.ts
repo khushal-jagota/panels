@@ -563,14 +563,76 @@ export class HomeExecutor {
           require_manager_files_machine(sql, manifest.owner_id, this.machine_id);
         // Only the machine where the Ticket runs now. `owns_ticket` also accepts earlier machines,
         // so that they can clean up their own folders.
-        else if (
-          sql.get('SELECT 1 FROM tickets WHERE id=? AND machine_id=?', [
-            manifest.owner_id,
-            this.machine_id,
-          ]) === undefined
-        )
-          throw new PlannerError('agent_forbidden', 'Ticket runs on another machine');
+        else if (this.require_ticket_here(sql, manifest.owner_id).files_await_machine)
+          // After a move, the home's copy is the true one. An older copy on this machine must not
+          // replace or remove it.
+          throw new PlannerError(
+            'agent_forbidden',
+            "This machine does not have the moved Ticket's files yet",
+          );
       });
+  }
+  private require_ticket_here(
+    sql: ReadSql,
+    ticket_id: string,
+  ): { readonly files_await_machine: number } {
+    const ticket = sql.get<{ files_await_machine: number }>(
+      'SELECT files_await_machine FROM tickets WHERE id=? AND machine_id=?',
+      [ticket_id, this.machine_id],
+    );
+    if (ticket === undefined)
+      throw new PlannerError('agent_forbidden', 'Ticket runs on another machine');
+    return ticket;
+  }
+  /** A machine reads only the files of a Ticket that runs on it now. */
+  private ticket_read_authority(identity: ExecutorIdentity, ticket_id: string): () => void {
+    return () =>
+      this.database.read((sql) => {
+        require_current_incarnation_in_transaction(
+          sql,
+          identity.executor_incarnation,
+          this.machine_id,
+        );
+        this.require_ticket_here(sql, ticket_id);
+      });
+  }
+  ticket_files(
+    identity: ExecutorIdentity,
+    ticket_id: string,
+  ): AsyncGenerator<WireValue<'TicketFileListLine'>> {
+    this.admit();
+    this.ticket_read_authority(identity, ticket_id)();
+    return this.files.ticket_files(ticket_id);
+  }
+  unsent_ticket_files(ticket_id: string): Promise<string[]> {
+    this.admit();
+    return this.files.unsent_ticket_files(ticket_id);
+  }
+  ticket_file(identity: ExecutorIdentity, manifest: WireValue<'FileManifest'>): Promise<InputFile> {
+    this.admit();
+    if (manifest.scope !== 'ticket')
+      throw new PlannerError('validation', 'Only Ticket files go to a machine');
+    return this.files.ticket_file(
+      manifest,
+      this.ticket_read_authority(identity, manifest.owner_id),
+    );
+  }
+  /** The new machine holds the moved Ticket's files, so the home takes its changes from now on. */
+  ticket_files_arrived(identity: ExecutorIdentity, ticket_id: string): Promise<void> {
+    return this.owned_work(
+      async () =>
+        this.database.write((tx) => {
+          require_current_incarnation_in_transaction(
+            tx,
+            identity.executor_incarnation,
+            this.machine_id,
+          );
+          this.require_ticket_here(tx, ticket_id);
+          apply(tx, 'files_arrived', ticket_id, { now: Math.floor(Date.now() / 1000) });
+        }),
+      LIVE_READ_SERVER_LIMIT_SECONDS,
+      true,
+    );
   }
   private current_file_manifest(manifest: WireValue<'FileManifest'>): WireValue<'FileManifest'> {
     if (manifest.scope !== 'manager') return manifest;
