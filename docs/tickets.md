@@ -53,6 +53,8 @@ The browser, iPhone and CLI use `decide` for approval and send-back. It rejects 
 
 The `api_operations` table keeps commands and outcomes for the Ticket's lifetime. A retry with the same operation ID and command returns the saved result, even after a later rename or Stage advance.
 
+The record can also hold a proposal in parts: the text that the Worker filed, its HTML, and which files it names. The Ticket keeps the plain text of the same proposal, so every reader finds it in one place. These rows leave with the Ticket. No stage uses them yet.
+
 Each settled stage records who approved it or whether Panels accepted it automatically. An edit of settled text sends the text it replaces, and the core refuses it if the field changed since. Editing the text clears that approval.
 
 ## The core door

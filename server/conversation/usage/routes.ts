@@ -8,7 +8,13 @@ import { scalarQueries } from '../../list_reads/http.ts';
 import { calendar_date } from '../../measures/logic/dates.ts';
 import { timezone } from './timeZone.ts';
 import { UsageReadError, UsageServiceStopped } from './contracts.ts';
-import type { UsageHttpRuntime, UsageSummaryInput } from './contracts.ts';
+import type {
+  RecordedUsage,
+  UsageHttpRuntime,
+  UsageSummary,
+  UsageSummaryInput,
+} from './contracts.ts';
+import { recorded_window_id } from './recorded_windows.ts';
 import { presentProviderLimits, type MachineUsageLimits } from './providerLimits.ts';
 import { datetime_json } from '../snapshot/presentation.ts';
 import { list_machines } from '../../machines/data.ts';
@@ -105,19 +111,7 @@ function summary_input(raw: Record<string, unknown>): UsageSummaryInput {
 
 export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync<AreaServices> {
   return async (app, services) => {
-    app.get('/summary', async (request) => {
-      const input = summary_input(request.query as Record<string, unknown>);
-      const machine_id = selected_machine({ database: services.database }, request.query);
-      if (machine_id !== services.database.read(home_machine_id)) {
-        // A joined machine scans its own transcripts and returns only its aggregated buckets.
-        const controls = runtime.machine_backends?.(machine_id) ?? null;
-        if (controls === null) throw new HttpError(503, 'The selected machine is unavailable.');
-        return await controls.request({
-          backend_key: '',
-          operation: 'read_usage_summary',
-          usage_summary_input: { ...input },
-        });
-      }
+    const read_home = async (input: UsageSummaryInput): Promise<UsageSummary> => {
       try {
         return await runtime.recorded_usage.readSummary(input);
       } catch (error) {
@@ -126,7 +120,67 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
           throw new HttpError(422, error.message);
         throw error;
       }
-    });
+    };
+    /** A joined machine scans its own transcripts and returns only its aggregated buckets. */
+    const read_joined = async (
+      machine_id: string,
+      input: UsageSummaryInput,
+    ): Promise<UsageSummary> => {
+      const controls = runtime.machine_backends?.(machine_id) ?? null;
+      if (controls === null) throw new HttpError(503, 'The selected machine is unavailable.');
+      const summary = await controls.request({
+        backend_key: '',
+        operation: 'read_usage_summary',
+        usage_summary_input: { ...input },
+      });
+      return summary as unknown as UsageSummary;
+    };
+    // The home's own totals. The iPhone builds that are installed now read this.
+    app.get(
+      '/summary',
+      async (request) => await read_home(summary_input(request.query as Record<string, unknown>)),
+    );
+    // Recorded usage from every machine: the Usage page reads this. Only `open` and `refresh` ask.
+    const recorded = (window_id: string): RecordedUsage =>
+      runtime.recorded_windows.view(
+        window_id,
+        services.database.read((sql) => list_machines(sql)),
+      );
+    const window_id_of = (raw: unknown) =>
+      recorded_window_id(scalarQueries(raw as Record<string, string>));
+    /** It answers at once, with each machine that it asks marked as checking. */
+    const ask = (raw: unknown, refresh: boolean): RecordedUsage => {
+      const input = summary_input(raw as Record<string, unknown>);
+      const window_id = window_id_of(raw);
+      const machines = services.database.read((sql) => list_machines(sql));
+      // Shutdown waits for the reads. The request does not.
+      void runtime
+        .run(() =>
+          runtime.recorded_windows.ask(
+            window_id,
+            machines.map((machine) => machine.machine_id),
+            {
+              refresh,
+              read: async (machine_id) => {
+                if (machine_id !== services.database.read(home_machine_id))
+                  return await read_joined(machine_id, input);
+                // The home prices its own records. A failed price read does not stop its scan.
+                if (refresh)
+                  await runtime.recorded_usage
+                    .refreshRates()
+                    .catch((error: unknown) => console.error('usage rates refresh failed', error));
+                return await read_home(input);
+              },
+              announce: () => runtime.announce(),
+            },
+          ),
+        )
+        .catch((error: unknown) => console.error('recorded usage read failed', error));
+      return recorded(window_id);
+    };
+    app.get('/recorded', async (request) => recorded(window_id_of(request.query)));
+    app.post('/recorded/open', async (request) => ask(request.query, false));
+    app.post('/recorded/refresh', async (request) => ask(request.query, true));
     // Usage by account: the Usage page, the model popover and the iPhone read this.
     const accounts = () => {
       const state = runtime.backend_state;
@@ -164,7 +218,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
           }
       });
       // Shutdown waits for the run. The request does not.
-      void refresh
+      void runtime
         .run(() =>
           state.usage_refresh.start(
             pairs,
@@ -187,7 +241,7 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
                 throw error;
               }
             },
-            refresh.announce,
+            () => runtime.announce(),
           ),
         )
         .catch((error: unknown) => console.error('usage refresh run failed', error));
