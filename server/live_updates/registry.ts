@@ -1,6 +1,5 @@
 import type { LiveOpener, LiveSubscriptionKind } from './contracts.ts';
 
-/** Each feed's own area registers how a socket opens it, next to its old stream route. */
 export class LiveSubscriptions {
   readonly #openers = new Map<LiveSubscriptionKind, LiveOpener>();
   register(kind: LiveSubscriptionKind, opener: LiveOpener): void {

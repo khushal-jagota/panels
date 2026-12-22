@@ -1,9 +1,4 @@
-/**
- * GitHub on this machine, through GitHub's own tool `gh`. The tool keeps the sign-in, and Git
- * asks the tool for it. Regular Staff stores no sign-in: a token is only in memory here, while
- * GitHub is asked whether Git's own saved sign-in still works. No text from `gh` or Git that can
- * hold one is logged or returned.
- */
+/** `gh` keeps the sign-in. No text of `gh` or Git that can hold a token is logged or returned. */
 import { access, appendFile, mkdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -45,12 +40,10 @@ type GitSignIn =
   | { readonly state: 'unknown' };
 
 export interface GitHubMachineOptions {
-  /** The machine account's own environment. Only the names an agent gets are used from it. */
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   executable_path(name: string): string | null;
   readonly child_processes: OwnedChildProcesses;
   readonly one_shot_children: OwnedOneShotChildren;
-  /** Where GitHub answers questions about a sign-in. */
   readonly api?: string;
 }
 
@@ -137,11 +130,7 @@ export class GitHubMachine {
     return [...new Map(repositories.map((item) => [item.full_name, item])).values()];
   }
 
-  /**
-   * Git takes `gh`'s sign-in for GitHub from now on, in place of the one it used. The lines are in
-   * a file of our own that Git's settings include, so every line of the person stays as it is.
-   * `gh auth setup-git` would replace theirs.
-   */
+  /** `gh auth setup-git` would replace the person's own lines, so ours are in an included file. */
   async use_for_git(): Promise<void> {
     const file = this.git_settings_file();
     const helper = `!${shell_quote(this.gh())} auth git-credential`;
@@ -160,7 +149,6 @@ export class GitHubMachine {
     await appendFile(await this.global_git_settings(), `\n[include]\n\tpath = "${path}"\n`);
   }
 
-  /** See `WorkspaceOptions.explain_refused_clone`. */
   async explain_refused_clone(
     repository_url: string,
     stderr: string,
@@ -214,7 +202,6 @@ export class GitHubMachine {
     // A Mac without Apple's tools has a `git` that only offers to install them.
     return answer?.returncode === 0;
   }
-  /** A machine that is connected already needs no code. */
   private async start(): Promise<SignInSession> {
     if (!(await this.git_is_installed()))
       throw new SignInUnavailable('Git is missing on this machine. Install it, then try again.');
@@ -246,7 +233,6 @@ export class GitHubMachine {
     if (login.status === 'unknown')
       throw new SignInUnavailable('GitHub did not answer, so nothing changed. Try again.');
     if (login.account !== null) await this.end_sign_in(login.account);
-    // Git goes back to what it used before.
     const file = this.git_settings_file();
     if (await this.git_includes(file))
       await this.git(['config', '--global', '--fixed-value', '--unset-all', 'include.path', file]);
@@ -313,11 +299,9 @@ export class GitHubMachine {
       ? { state: 'works', account: user.login }
       : { state: 'unknown' };
   }
-  /** The one file with our lines for Git. */
   private git_settings_file(): string {
     return join(this.home(), '.local/share/panels/github.gitconfig');
   }
-  /** The file that `git config --global` writes. */
   private async global_git_settings(): Promise<string> {
     const usual = join(this.home(), '.gitconfig');
     const other = join(this.home(), '.config/git/config');
@@ -348,10 +332,7 @@ export class GitHubMachine {
       signal: limit,
     });
   }
-  /**
-   * Runs to its end or its own limit. `gh` can renew an expiring sign-in in any call, and a stop
-   * in the middle can lose it, so nobody else's signal reaches it. Git can call `gh` too.
-   */
+  /** Takes no signal: `gh` can renew an expiring sign-in in any call, and a stop then loses it. */
   private run_gh(
     args: readonly string[],
     timeout_seconds: number,
@@ -377,7 +358,7 @@ export class GitHubMachine {
       input,
     );
   }
-  /** The sign-in is the one a Worker's own `gh` and Git find, so a stray GH_TOKEN stays out. */
+  /** The names a Worker gets, so a stray GH_TOKEN of the service cannot stand in for the sign-in. */
   private environment(): Record<string, string> {
     return {
       ...driver_environment(this.options.environment, undefined, ['LANG']),

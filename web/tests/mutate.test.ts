@@ -8,8 +8,8 @@ import { stopScreenRefresh } from '../src/lib/resourceVersions/refresh';
 
 afterEach(() => { stopScreenRefresh(); queryClient.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-// Risk: the write door waited for every read on the page, so one read with no answer
-// kept every control busy after the server accepted the write.
+// Risk: the write door waited for every read on the page, so one read with no answer kept every
+// control busy after the server accepted the write.
 it('ends a write at the server answer while a read on the page never answers', async () => {
   let reads = 0; let answers = true; let refused = false;
   vi.stubGlobal('fetch', vi.fn(async (_input: string, init?: RequestInit) => {
@@ -22,7 +22,6 @@ it('ends a write at the server answer while a read on the page never answers', a
   const observer = new QueryObserver(queryClient, resourceQuery<{ value: number }>(['page'], '/api/page'));
   const stop = observer.subscribe(() => {});
   await observer.refetch();
-  // A control that closes on save has the fresh read when its wait ends.
   await mutateJsonAndWaitForScreen('/api/thing', { method: 'POST', body: {} });
   expect(observer.getCurrentResult().data).toEqual({ value: 2 });
 
@@ -34,10 +33,8 @@ it('ends a write at the server answer while a read on the page never answers', a
 
   answers = false;
   await expect(mutateJson('/api/thing', { method: 'POST', body: {} })).resolves.toEqual({ saved: true });
-  // The refresh did start. Nothing waited for it.
   await vi.waitFor(() => expect(reads).toBe(4));
 
-  // With a read that never answers, that control waits only for the stated limit.
   vi.useFakeTimers();
   let closed = false;
   const saved = mutateJsonAndWaitForScreen('/api/thing', { method: 'POST', body: {} }).then(() => { closed = true; });

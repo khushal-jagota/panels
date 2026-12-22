@@ -49,9 +49,10 @@ interface AttemptRow {
   readonly opener_message_id: string | null;
   readonly opener_dispatch: string | null;
   readonly turn_number: number | null;
+  readonly rerun_by_worker: number;
 }
 const ATTEMPT_COLUMNS =
-  'attempt_id,ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch,turn_number';
+  'attempt_id,ticket_id,stage,state,error_reason,opener_message_id,opener_dispatch,turn_number,rerun_by_worker';
 
 function attempt_row(sql: ReadSql, attempt_id: number): AttemptRow | undefined {
   return sql.get<AttemptRow>(
@@ -172,6 +173,8 @@ function notes_of(sql: ReadSql, attempt_id: number): DecisionNote[] {
 
 /** Receipt evidence for notes saved before the attempt recorded confirmation itself. */
 function opener_delivery(sql: ReadSql, row: AttemptRow): string {
+  // No message carries a command's notes, so only `received` on a note says that it had them.
+  if (is_command_attempt(sql, row)) return 'waiting';
   if (row.opener_message_id === null || row.opener_dispatch !== 'dispatch_started')
     return 'waiting';
   return (
@@ -194,12 +197,11 @@ function opener_delivered(sql: ReadSql, row: AttemptRow, notes: DecisionNote[]):
   return notes.every((note) => note.received) || opener_delivery(sql, row) === 'delivered';
 }
 
-function send_back_note(sql: ReadSql, ticket_id: string, operation_id: string): boolean {
+function is_send_back(sql: ReadSql, ticket_id: string, operation_id: string): boolean {
   return (
     sql.get(
       'SELECT 1 FROM api_operations WHERE operation_id=? AND ticket_id=? ' +
-        "AND json_extract(receipt_json,'$.decision')='send_back' " +
-        "AND (json_extract(command_json,'$.message') IS NOT NULL OR json_array_length(command_json,'$.attachments')>0)",
+        "AND json_extract(receipt_json,'$.decision')='send_back'",
       [operation_id, ticket_id],
     ) !== undefined
   );
@@ -283,8 +285,7 @@ function take_undelivered_notes(
     return [];
   const carried = notes.filter(
     (note) =>
-      !note.received &&
-      (source.stage === stage || !send_back_note(tx, ticket_id, note.operation_id)),
+      !note.received && (source.stage === stage || !is_send_back(tx, ticket_id, note.operation_id)),
   );
   if (carried.length === 0) return [];
   tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
@@ -308,6 +309,8 @@ export function open_next_attempt(
     retry_uncertain?: boolean;
     /** The new attempt resumes cut-off work: its place in a row of resumes, and why. */
     resume?: { count: number; reason: string };
+    /** The Ticket's Worker asked to rerun its command, so it also hears if that run fails. */
+    rerun_by_worker?: boolean;
   } = {},
 ): number | undefined {
   const previous = open_row(tx, ticket_id);
@@ -329,6 +332,12 @@ export function open_next_attempt(
     options.opener_not_delivered ? previous?.attempt_id : undefined,
   );
   const attempt_id = insert_attempt(tx, ticket_id, facts.stage, 'queued', now);
+  // A resume, a move or a start that did not arrive is still the run that the Worker asked for.
+  if (
+    options.rerun_by_worker ??
+    (previous?.stage === facts.stage && previous.rerun_by_worker === 1)
+  )
+    tx.run('UPDATE ticket_step_attempts SET rerun_by_worker=1 WHERE attempt_id=?', [attempt_id]);
   if (resume !== undefined)
     tx.run('UPDATE ticket_step_attempts SET resume_count=?,resume_reason=? WHERE attempt_id=?', [
       resume.count,
@@ -355,7 +364,8 @@ export function unresolved_notes(
   ticket_id: string,
 ): { decision_id: string; status: string; message: string }[] {
   const row = open_row(sql, ticket_id);
-  if (row === undefined || row.state !== 'errored') return [];
+  // A failed command shows its own reason. Its notes go to the next run.
+  if (row === undefined || row.state !== 'errored' || is_command_attempt(sql, row)) return [];
   const notes = notes_of(sql, row.attempt_id);
   if (opener_delivered(sql, row, notes)) return [];
   const fate = opener_delivery(sql, row);
@@ -414,6 +424,10 @@ export function is_paired_stage(tx: ReadSql, ticket_id: string): boolean {
   return ticket_facts(tx, ticket_id)?.ownership_mode === 'user';
 }
 
+function is_command_stage(tx: ReadSql, row: AttemptRow): boolean {
+  return ticket_facts(tx, row.ticket_id)?.ownership_mode === 'command';
+}
+
 /** The open attempt, when it is still the one named. */
 function holds(tx: ReadSql, attempt_id: number, state: StepAttemptState): AttemptRow | null {
   const row = attempt_row(tx, attempt_id);
@@ -440,15 +454,11 @@ export function settle_opener(
   }
   const row = holds(tx, attempt_id, 'active');
   if (row === null || (row.turn_number !== null && row.opener_dispatch === null)) return;
+  // The conversation holds the opener behind a turn. It is still the step's to drop or send again.
+  if (outcome.kind === 'accepted') return;
   const paired = is_paired_stage(tx, row.ticket_id);
-  if (outcome.kind === 'accepted' || outcome.kind === 'delivered') {
-    if (
-      paired &&
-      (outcome.kind === 'delivered' ||
-        !notes_of(tx, attempt_id).some((note) =>
-          send_back_note(tx, row.ticket_id, note.operation_id),
-        ))
-    ) {
+  if (outcome.kind === 'delivered') {
+    if (paired) {
       set_state(tx, row, 'waiting', now);
       touch(tx, row.ticket_id, now);
     }
@@ -468,10 +478,6 @@ export function settle_opener(
   open_next_attempt(tx, row.ticket_id, now, { opener_not_delivered: true });
 }
 
-/**
- * Why the Worker could not start. The refused opener keeps the machine's own text, so the reason
- * names what is missing and where. A cause that a person can cure takes the place of the code.
- */
 function start_failure(sql: ReadSql, row: AttemptRow, reason: string): string {
   const code = `could not start (${reason})`;
   if (reason !== 'backend_did_not_start') return code;
@@ -567,8 +573,9 @@ export function attempt_started(
   const row = attempt_row(tx, attempt_id);
   if (row === undefined || (row.state !== 'active' && row.state !== 'waiting')) return;
   if (row.state === 'active' && row.turn_number === turn_number) return;
-  // A Paired stage's attempt waits once its opener ran. Its turns are the conversation's.
-  if (is_paired_stage(tx, row.ticket_id)) return;
+  // A Paired stage's attempt waits once its opener ran. Its turns are the conversation's. A
+  // command stage's attempt follows its run, so a person's talk with the Worker never moves it.
+  if (is_paired_stage(tx, row.ticket_id) || is_command_stage(tx, row)) return;
   tx.run(
     "UPDATE ticket_step_attempts SET state='active',turn_number=?,updated_at=? WHERE attempt_id=?",
     [turn_number, now, attempt_id],
@@ -651,7 +658,16 @@ export function attempt_interrupted(
 ): number | undefined {
   const row = following(tx, attempt_id, turn_number);
   if (row === null) return;
-  const resumes = resume_count(tx, attempt_id);
+  return interrupt(tx, row, reason, now);
+}
+
+function interrupt(
+  tx: TransactionSql,
+  row: AttemptRow,
+  reason: string,
+  now: number,
+): number | undefined {
+  const resumes = resume_count(tx, row.attempt_id);
   if (resumes >= MAX_RESUMES_IN_A_ROW) {
     fail(
       tx,
@@ -662,6 +678,70 @@ export function attempt_interrupted(
     return;
   }
   return open_next_attempt(tx, row.ticket_id, now, { resume: { count: resumes + 1, reason } });
+}
+
+/**
+ * A command attempt is active from its start until its run's result arrives. It has no turn, so
+ * the result names the attempt alone. A result for an attempt that moved on finds nothing.
+ */
+function running_command_attempt(sql: ReadSql, attempt_id: number): AttemptRow | null {
+  const row = holds(sql, attempt_id, 'active');
+  return row !== null && is_command_stage(sql, row) ? row : null;
+}
+
+/** The attempt is a command stage's, and its run has not reported yet. */
+export function is_running_command_attempt(sql: ReadSql, attempt_id: number): boolean {
+  return running_command_attempt(sql, attempt_id) !== null;
+}
+
+/** The command failed. The attempt errors. Its supervisor hears of it once, and so does a Worker
+ *  that asked for this run. */
+export function command_failed(
+  tx: TransactionSql,
+  attempt_id: number,
+  reason: string,
+  now: number,
+): void {
+  const row = running_command_attempt(tx, attempt_id);
+  if (row !== null) fail(tx, row, reason, now);
+}
+
+/** A command that is safe to rerun lost its process. The core's one recovery rule resumes it. */
+export function command_interrupted(
+  tx: TransactionSql,
+  attempt_id: number,
+  reason: string,
+  now: number,
+): void {
+  const row = running_command_attempt(tx, attempt_id);
+  if (row !== null) interrupt(tx, row, reason, now);
+}
+
+/**
+ * The run's output becomes the proposal, which proves that the command had the send back's note.
+ * No other end of a run proves it. An approval's note is for the next agent, so it stays unread
+ * here and moves on to that agent's opener.
+ */
+export function command_received_send_back(tx: TransactionSql, attempt_id: number): void {
+  const row = running_command_attempt(tx, attempt_id);
+  if (row === null) return;
+  const notes = notes_of(tx, attempt_id).map((note) =>
+    is_send_back(tx, row.ticket_id, note.operation_id) ? { ...note, received: true } : note,
+  );
+  tx.run('UPDATE ticket_step_attempts SET decision_notes=? WHERE attempt_id=?', [
+    JSON.stringify(notes),
+    attempt_id,
+  ]);
+}
+
+/** The attempt was opened for a command stage. Its opener is the run, not a message. */
+function is_command_attempt(sql: ReadSql, row: AttemptRow): boolean {
+  return (
+    sql.get(
+      "SELECT 1 FROM tickets t, json_each(t.workflow_json,'$.stages') s WHERE t.id=? AND json_extract(s.value,'$.id')=? AND json_extract(s.value,'$.ownership_mode')='command'",
+      [row.ticket_id, row.stage],
+    ) !== undefined
+  );
 }
 
 /** Whether the captured attempt can take up a new turn in its original Worker conversation. */

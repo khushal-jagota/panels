@@ -1,8 +1,4 @@
-/**
- * Why a machine could not get a Ticket's code, for the causes that a person can cure. A machine
- * sends one of these sentences as its failure text. The home reads the cause back from it, and
- * puts the machine's own name in place of "this machine".
- */
+/** A machine sends these sentences as failure text, and the home reads the cause back from them. */
 export type StartFailureCause =
   'git_missing' | 'github_not_connected' | 'github_other_account' | 'github_no_access';
 
@@ -10,7 +6,6 @@ export const GIT_MISSING = 'Git is missing on this machine.';
 export function github_not_connected(repository: string): string {
   return `GitHub is not connected on this machine. The Worker could not get ${repository}.`;
 }
-/** Git keeps a sign-in of its own that works, and its account cannot open the repository. */
 export function github_other_account(
   repository: string,
   git_account: string,
@@ -44,7 +39,6 @@ const SENTENCES: readonly (readonly [StartFailureCause, RegExp])[] = [
   ],
 ];
 
-/** The cause a machine's failure text names, with its sentence for `machine_name`, or null. */
 export function read_start_failure(
   detail: string,
   machine_name: string,

@@ -156,7 +156,6 @@ async function localize_ticket_folder(
         ...(options.defer_clone ? { defer_clone: options.defer_clone } : {}),
         on_fresh_copy: options.on_fresh_copy,
         git_execution: options.workspace_git,
-        explain_refused_clone: options.explain_refused_clone,
         mirror_root: join(options.paths.root, 'cache', 'git-mirrors'),
       });
     }

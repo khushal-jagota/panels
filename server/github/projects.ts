@@ -1,4 +1,3 @@
-/** Code that a person chose on GitHub, as Projects. */
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { Project } from '../projects/contracts.ts';
@@ -6,7 +5,6 @@ import { createProject, listProjects } from '../projects/data/index.ts';
 import type { GitHubRepository } from './contracts.ts';
 import { github_repository, same_repository } from './logic/repository.ts';
 
-/** The Project that holds this repository already, under any form of its address. */
 function project_of(projects: readonly Project[], full_name: string): Project | undefined {
   return projects.find((project) => {
     const repository =
@@ -21,7 +19,6 @@ export function with_projects(sql: ReadSql, repositories: readonly GitHubReposit
     project_id: project_of(projects, repository.full_name)?.id ?? null,
   }));
 }
-/** One Project for each repository that has none. Returns the Projects it made. */
 export function create_chosen_projects(
   tx: TransactionSql,
   chosen: readonly Pick<GitHubRepository, 'full_name' | 'default_branch'>[],

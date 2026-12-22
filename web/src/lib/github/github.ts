@@ -1,4 +1,3 @@
-/** GitHub on a machine, as the server reads it there. The setup and Settings use these. */
 import { fetchJson } from "../api";
 import { mutateJson } from "../mutate";
 import type { BackendSignIn } from "../conversation/wire";
@@ -17,7 +16,6 @@ export type GitHubRepository = {
   full_name: string;
   default_branch: string;
   is_private: boolean;
-  /** The project that has this code already. */
   project_id: string | null;
 };
 
@@ -36,19 +34,16 @@ export async function readRepositories(machineId: string): Promise<GitHubReposit
   const answer = await fetchJson<{ repositories: GitHubRepository[] }>(on("/repositories", machineId), { limitMs: LIST_LIMIT_MS });
   return answer.repositories;
 }
-/** Each chosen repository becomes a project, unless one has it already. */
 export async function addProjects(chosen: readonly GitHubRepository[]): Promise<void> {
   await mutateJson("/api/github/projects", {
     method: "POST",
     body: { repositories: chosen.map(({ full_name, default_branch }) => ({ full_name, default_branch })) }
   });
 }
-/** Git on the machine takes the connected account, in place of the one it used. */
 export async function useForGit(machineId: string): Promise<void> {
   await mutateJson(on("/git", machineId), { method: "POST", body: {}, limitMs: MACHINE_LIMIT_MS });
 }
 
-/** What the shared sign-in sheet needs to connect GitHub on each machine in turn. */
 export function githubSheetPorts(reload: (machineId: string) => Promise<void>): SheetPorts {
   const signIn = <T,>(machineId: string, method: string, path = "") =>
     fetchJson<{ sign_in: T }>(on(`/sign-in${path}`, machineId), { method, limitMs: MACHINE_LIMIT_MS });
@@ -66,7 +61,6 @@ export function githubSheetPorts(reload: (machineId: string) => Promise<void>): 
   };
 }
 
-/** The repositories whose name or owner holds every word of the search. */
 export function findRepositories(repositories: readonly GitHubRepository[], search: string): GitHubRepository[] {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   return repositories.filter(({ full_name }) => words.every(word => full_name.toLowerCase().includes(word)));

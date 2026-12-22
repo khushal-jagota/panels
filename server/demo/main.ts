@@ -3,7 +3,6 @@ import { isAbsolute, join } from 'node:path';
 import { run_application_process } from '../lifecycle/application.ts';
 import { demoConfig, startDemoHome } from './home.ts';
 
-// The optional fourth argument names a listening socket that the service manager opened.
 const [runtimeDirectory, port, revision, listener] = process.argv.slice(2);
 if (
   !runtimeDirectory ||

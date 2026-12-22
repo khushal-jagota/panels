@@ -1,4 +1,3 @@
-/** Direct paired proof of canonical source completion, without a child or HTTP host. */
 import { createDatabase } from '../../core/database/index.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { parse_numeric_json } from '../../core/http/numeric_json.ts';

@@ -113,6 +113,9 @@ export function commandTarget(
     if (route.endsWith('/propose')) return proposalTarget(id);
     if (method === 'PATCH' && !action && Object.keys(body).every((key) => key === 'recap'))
       return owned({ kind: 'ticket', id });
+    // A Worker reruns the command of its own Ticket. It never restarts itself.
+    if (route.endsWith('/restart-worker') && body.rerun_command === true)
+      return owned({ kind: 'ticket', id });
     return ticket(id);
   }
   if (family === 'collections')

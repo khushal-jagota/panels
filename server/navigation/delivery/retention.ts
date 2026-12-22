@@ -1,6 +1,5 @@
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import { DELIVERY } from './configuration.ts';
-/** Prune complete prefixes and preserve the last excluded revision in the same transaction. */
 export function prune(tx: TransactionSql): number {
   const current = tx.get<{ epoch: string; revision: number }>(
     'SELECT epoch,revision FROM navigation_meta WHERE singleton=1',

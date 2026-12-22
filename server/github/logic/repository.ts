@@ -1,5 +1,3 @@
-/** GitHub repositories by the addresses that Git and the Projects catalog use for them. */
-
 /** `owner/name` of a github.com address in any form that Git takes, or null. */
 export function github_repository(address: string): string | null {
   const match =

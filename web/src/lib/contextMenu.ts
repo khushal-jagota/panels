@@ -6,7 +6,6 @@ export function pointerAnchor({ x, y }: MenuPoint) {
   return { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
 }
 
-/** A nested message or conversation gets first choice, before the page. */
 export function contextMenu(scope: string, open: (point: MenuPoint) => void): Attachment<HTMLElement> {
   return (trigger) => {
     const owner = trigger.closest<HTMLElement>(scope);

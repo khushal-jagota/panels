@@ -182,6 +182,8 @@ export class MachineHostService {
     const workspace_git = {
       children: this.one_shot_children,
       environment: adapters.environment,
+      explain_refused_clone: (url: string, stderr: string) =>
+        this.github.explain_refused_clone(url, stderr),
       pending_mirror: (url: string) => (warming?.url === url ? warming.done : undefined),
     };
     const simulators =
@@ -231,6 +233,7 @@ export class MachineHostService {
         );
       },
       retire_workspace: (state, workspace) => this.client.retire_workspace(state, workspace),
+      child_processes: this.child_processes,
       cleanup: {
         runtime: this.worker_supervision,
         read_commands: read_cleanup_commands(journal),
@@ -238,7 +241,6 @@ export class MachineHostService {
         inspect_legacy: legacy_process_inspector(this.one_shot_children),
       },
       native: {
-        explain_refused_clone: (url, stderr) => this.github.explain_refused_clone(url, stderr),
         backend_launch_guard: this.backend_launch_guard,
         on_backend_launch: (backend: string) => this.catalog.launched(backend),
         report_failure: this.reports.report,

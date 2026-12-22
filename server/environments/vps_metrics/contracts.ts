@@ -65,7 +65,6 @@ export interface Sample {
   process_reason: string | null;
   disk_total_members: string[];
   network_total_members: string[];
-  /** Absent in samples stored before the tailnet path was recorded. */
   tailnet?: TailnetRecord;
 }
 export interface AggregateStatistics {

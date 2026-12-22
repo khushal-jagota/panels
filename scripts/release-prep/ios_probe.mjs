@@ -50,7 +50,6 @@ async function call(method, path, { build = null, body, query } = {}) {
   return { status: response.status, json, text };
 }
 
-/** Recursive key shape, so base and candidate can be compared without volatile values. */
 function shape(value) {
   if (Array.isArray(value)) return value.length ? [shape(value[0])] : [];
   if (value && typeof value === 'object')
@@ -86,7 +85,6 @@ const send = (text, conversation_id = null) => ({
   sent_at_unix_milliseconds: Date.now(),
 });
 
-// Setup as a headerless local owner (not a native request).
 const project = (await call('POST', '/api/projects', { body: { name: 'Native probe' } })).json;
 const manager = (await call('POST', '/api/managers', { body: { title: 'Probe Manager', project_id: project.id } })).json;
 const ticket = (
@@ -128,7 +126,6 @@ if (remote) {
   });
 }
 
-// Native reads at the installed build.
 const reads = {
   meta: ['/api/meta'],
   managers: ['/api/managers', { detail: 'summary', limit: '30', offset: '0', settled: 'false' }],
@@ -178,7 +175,6 @@ for (const [name, [path, query]] of Object.entries(reads)) {
   }
 }
 
-// One action per owner: the installed build send bodies (with sender_message_id, snake_case).
 const sends = {
   chief: '/api/chief/conversation/send',
   manager: `/api/managers/${manager.id}/conversation/send`,
@@ -192,7 +188,6 @@ for (const [owner, path] of Object.entries(sends)) {
   record(`send:${owner}`, { status: r.status, fate: r.json?.fate ?? null, shape: shape(r.json) });
 }
 
-// Conversation output: detail, view snapshot, receipts, tail on connect and reconnect.
 for (const [owner, { id, sender_message_id }] of Object.entries(conversations)) {
   if (!id) continue;
   const receiptsPath = `/api/conversation/conversations/${id}/view/receipts`;
@@ -226,7 +221,6 @@ for (const [owner, { id, sender_message_id }] of Object.entries(conversations)) 
   });
 }
 
-// Build 21 selects the decision contract from the server's pending proposal.
 function approveBrief(proposal, useServerContract) {
   const proposalID = proposal.proposal_id ?? proposal.revision;
   assert.ok(Number.isInteger(proposalID) && proposalID > 0);
@@ -253,7 +247,6 @@ record('decision:lookup', { status: lookup.status, shape: shape(lookup.json) });
 const approved = (await call('GET', `/api/tickets/${ticket.id}/workspace`, { build: INSTALLED })).json;
 record('decision:after', { stage: approved?.stage, ticket_status: approved?.ticket_status, approvals: approved?.field_approvals?.brief ?? null });
 
-// Unsupported build below the floor: reads and an action are refused before they run.
 const before = await call('GET', `/api/conversation/conversations/${conversations.chief.id}`, { build: INSTALLED });
 const r12read = await call('GET', '/api/tickets', { build: BELOW, query: { detail: 'summary', limit: '30', offset: '0' } });
 record('below_floor:read', { status: r12read.status, code: r12read.json?.error?.code ?? null });
@@ -268,11 +261,9 @@ record('below_floor:send_did_not_execute', {
 });
 
 
-// Update screen: machine rows decode state and detail as free strings.
 const updates=await call('GET','/api/updates',{build:INSTALLED});
 record('updates:values',{status:updates.status,state:updates.json?.state??null,machine_states:(updates.json?.machines??[]).map((m)=>m.state)});
 
-// Installed VideoUploadAPI reserve/status/cancel and optional transfer of a synthetic movie.
 const video = process.env.PROBE_VIDEO_FILE && readFileSync(process.env.PROBE_VIDEO_FILE);
 const reservation = await call('POST', '/api/conversation/video-uploads', {
   build: INSTALLED,
@@ -300,9 +291,6 @@ if (reservation.json?.upload_id) {
   record('video:cancel', { status: cancel.status, shape: shape(cancel.json) });
 }
 
-// The next build (Live Activity and the Review read fix). Its Chief send carries owner_read_through_sequence 0
-// and no conversation. Its device and Live Activity routes need the device registered first. The test host
-// has no APNs config, so the device route may refuse; a refusal is recorded, not hidden.
 const nextSend = { ...send('Hello chief from the next build'), owner_read_through_sequence: 0 };
 const ns = await call('POST', sends.chief, { build: NEXT, body: nextSend });
 record('next:send_chief_read_zero', { status: ns.status, fate: ns.json?.fate ?? null, shape: shape(ns.json) });

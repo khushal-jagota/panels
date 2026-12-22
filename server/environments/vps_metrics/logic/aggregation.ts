@@ -1,6 +1,5 @@
 import type { AggregateStatistics, Measurement, ProgressMarker, Sample } from '../contracts.ts';
 import { float, number } from '../codec.ts';
-/** A peer's history entity. The prefix keeps it apart from service cgroup paths. */
 export const tailnet_entity = (identity: string): string => 'tailnet:' + identity;
 export function signals(sample: Sample): Record<string, Record<string, Measurement>> {
   return Object.fromEntries([

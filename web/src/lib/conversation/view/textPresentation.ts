@@ -2,7 +2,6 @@ import type { MarkdownPresentation, MarkdownTargetDemand, MarkdownTargetState } 
 import type { ConversationContentLocation } from './anchorContracts';
 
 export const conversationTextPresentations = Symbol('conversation direct text presentations');
-/** A viewport owns only its direct message surfaces. Nested previews never register here. */
 export class TextPresentationRegistry {
   private rows = new Map<string, Map<number, { host: HTMLElement; presentation: MarkdownPresentation }>>();
   constructor(private changed: () => void) {}

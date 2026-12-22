@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The chevron after every Details action: it points right while the backend's words are
-   *  hidden and turns down when they open. The failed turn's line and the undelivered
-   *  bubble draw the same one. */
   let { open }: { open: boolean } = $props();
 </script>
 

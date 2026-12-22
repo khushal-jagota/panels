@@ -1,4 +1,3 @@
-/** Connect GitHub on a machine, and choose the code that becomes Projects. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { HttpError } from '../core/http/errors.ts';
@@ -46,7 +45,6 @@ export function create_github_routes({
         session_id: request.params.session_id,
       }),
     );
-    /** Git on the machine takes the connected account, in place of the one it used. */
     app.post('/github/git', (request) => ask(request.query, { operation: 'github_use_for_git' }));
     app.get('/github/repositories', async (request) => {
       const { repositories } = await ask(request.query, { operation: 'github_repositories' });

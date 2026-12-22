@@ -1,4 +1,3 @@
-/** Small transport fixture, not a second semantic reducer. Backend parity tests own that proof. */
 import type {ConversationViewLens, ConversationViewSnapshot, ConversationViewRow, ViewRowBody, ViewTailChanges} from '../../../src/lib/conversation/view/contracts';
 import { VIEW_PROJECTION_VERSION } from '../../../src/lib/conversation/view/contracts';
 export type FixtureEvent = {conversation_id:string;sequence:number;kind:string;created_at:number;

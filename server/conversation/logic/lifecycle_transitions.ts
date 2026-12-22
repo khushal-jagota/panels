@@ -1,4 +1,3 @@
-/** Allowed knowledge transitions. Terminal facts cannot resurrect capability. */
 import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecycle.ts';
 import type { LifecycleFact, LifecycleOperation, LifecycleStatus } from '../record/lifecycle.ts';
 

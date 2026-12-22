@@ -1,4 +1,3 @@
-/** One config/address source for both unit actions and foreground serve. */
 import { closeSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +24,7 @@ export async function resolve_unit_lifecycle_context(
   const settings = lifecycle_launch_settings(environment);
   const requested_config = settings.config_path ?? join(launch_root, 'config.yaml');
   const config_path = paths.admit_path?.(requested_config) ?? requested_config;
-  // loadConfig consumes the refusal switch. APP must receive the original input.
+  // loadConfig consumes the refusal switch, so APP must receive the original input.
   const config = loadConfig(config_path, settings.environment, {
     home: environment.HOME,
     admit_path: paths.admit_path,
@@ -41,7 +40,6 @@ export async function resolve_unit_lifecycle_context(
       '.sock',
     );
   const lease = settings.lease_path;
-  // Python Path.resolve does not expand '~' for this explicit lease input.
   const lease_path = lease
     ? await resolved_path(isAbsolute(lease) ? lease : process.cwd() + '/' + lease)
     : resolve_server_lifecycle_lease_path(config.port);

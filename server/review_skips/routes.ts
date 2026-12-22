@@ -3,7 +3,6 @@ import type { AreaServices } from '../core/authority/register.ts';
 import type { ReviewSkipsResponse } from './contracts.ts';
 import { parse_review_skips_write, read_review_skips, write_review_skips } from './data.ts';
 
-/** The owner's shared Review skips. Writes only merge: no write makes a skip older or removes one. */
 export const routes: FastifyPluginAsync<AreaServices> = async (app, services) => {
   app.get('/review-skips', async (): Promise<ReviewSkipsResponse> => ({
     entries: services.database.read(read_review_skips),

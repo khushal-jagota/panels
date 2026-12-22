@@ -82,7 +82,6 @@ def public_predecessor():
         if part == "machine":
             extract(path, MACHINE_RECEIPT, ROOT / "build/machine" / MACHINE_RECEIPT)
         path.unlink()
-    # The proven first-install harness reads the original platform build metadata.
     metadata_name = "mac-home-build.json" if MAC else "linux-publication-build.json"
     old_build_zip = ROOT / "predecessor-build.zip"
     github(f"releases/assets/{ids['mac-home-build.zip' if MAC else 'build.zip']}", old_build_zip)
@@ -103,7 +102,6 @@ def run_artifacts(run_id):
     names = (["panels-mac-home", "panels-mac-home-build", "panels-mac-runtime"]
              if MAC else ["panels-app", "panels-publication-build", "panels-linux-executor"])
     found = {a["name"]: a for a in artifacts if not a["expired"]}
-    # The native boot receipts are emitted before their immutable ZIP IDs.
     return [str(found[name]["id"]) for name in names], run
 
 
@@ -170,7 +168,6 @@ def main():
     sha = manifest["app_sha"]
     if manual:
         verify_run_commit(candidate_run, sha)
-        # The harness can diagnose an earlier build without rebuilding or borrowing policy from a new checkout.
         policy_root = ROOT / "candidate-policy"
         policy_root.mkdir()
         source_archive = ROOT / "candidate-source.tar.gz"

@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** The shared send control keeps the plain arrow, including while a send goes. */
   type Attributes = Record<string, string | boolean | undefined>;
   let {
     label,

@@ -1,4 +1,3 @@
-/** One attempt spends its budget only while its conversation is visible and open. */
 export function restorationWait(milliseconds: number, expire: () => void) {
   let remaining = milliseconds;
   let started: number | null = null;

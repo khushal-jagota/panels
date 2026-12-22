@@ -36,7 +36,6 @@ export function create_machine_catalog(options: {
   readonly now?: () => Date;
   /** This machine's recorded usage. The catalog stops it with its sources. */
   readonly recorded_usage?: UsageService;
-  /** GitHub on this machine. The catalog stops its sign-in with its sources. */
   readonly github?: GitHubMachine;
 }): MachineCatalog {
   const environment =

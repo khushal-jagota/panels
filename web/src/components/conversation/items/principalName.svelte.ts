@@ -9,24 +9,18 @@ import { createQuery } from "@tanstack/svelte-query";
 import { queries } from "../../../lib/queryCatalogue";
 import type { ViewPrincipal } from "../../../lib/conversation/view/contracts";
 
-/** The short name inside a sender label Panels wrote: `Worker on "Title" (ticket t_…), under
- *  Chief` and `Manager "Title" (manager m_…)` give their title; anything else is kept. */
 export function nameFromSenderLabel(label: string): string {
   const quoted = /^(?:Worker on|Manager) "(.+)" \((?:ticket|manager) [^)]+\)/.exec(label.trim());
   return quoted?.[1] ?? senderName(label.trim());
 }
 
-/** Whether a message was written by Panels itself rather than by an agent or a person:
- *  Panels sends with no sender, under a label that starts with "Panels". */
 export function sentByPanels(sender: ViewPrincipal | null | undefined, senderLabel: string): boolean {
   if (sender?.kind === "system") return true;
   return (sender === null || sender === undefined) && /^Panels\b/.test(senderLabel.trim());
 }
 
-/** The agent `principal` names, read live. Call it while a component starts. */
 export function principalName(
   principal: () => ViewPrincipal | null | undefined,
-  /** The label Panels wrote, used until a title arrives. */
   senderLabel: () => string = () => ""
 ): { readonly current: string } {
   const ticketId = $derived(principal()?.kind === "ticket" ? principal()!.id : null);

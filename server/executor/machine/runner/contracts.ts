@@ -57,7 +57,6 @@ export interface MachineNativeChildrenOptions {
   readonly workspace_home: string;
   readonly workspace_lock: FifoLock;
   readonly workspace_git: NonNullable<WorkspaceOptions['git_execution']>;
-  readonly explain_refused_clone?: WorkspaceOptions['explain_refused_clone'];
   readonly register_workspace: (
     child: ChildReference,
     workspace: WorkspaceIdentity,

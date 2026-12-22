@@ -69,7 +69,7 @@ export function interruptedFrom(latest: { kind: string; ending?: string } | null
  * line and the turn's meta line all read, so they can never disagree. Its words never name a
  * tool or a command: Focus does not speak of the work, and these are read in both lenses. */
 export type ConversationStateKind =
-  | 'idle' | 'working' | 'waiting' | 'failed' | 'undelivered' | 'interrupted' | 'setting-up'
+  | 'idle' | 'working' | 'waiting' | 'failed' | 'undelivered' | 'interrupted' | 'setting-up' | 'running-command'
   | 'offline' | 'read-only';
 export type ConversationStateReading = {
   state: ConversationStateKind;
@@ -89,8 +89,9 @@ export type ConversationStateFacts = {
   waitingOnPage?: 'approval' | null;
   /** The Ticket's Worker is being prepared: a Ticket fact, often before any conversation. */
   workerSetup: boolean;
-  /** Its machine copies the code for the first time, which can take minutes. */
   firstCopy?: boolean;
+  /** The Ticket's stage runs its command, and the Worker has no part in it. */
+  runningCommand?: boolean;
   /** How long the running turn has taken, formatted, or null while that is not known. */
   elapsed: string | null;
   /** What went wrong last, or null. */
@@ -101,7 +102,7 @@ export type ConversationStateFacts = {
 
 export const FIRST_COPY = 'Getting the code for the first time';
 
-/** Precedence: waiting > failed / not delivered > working > setting up > interrupted > idle.
+/** Precedence: waiting > failed / not delivered > working > running command > setting up > interrupted > idle.
  * A machine Panels cannot read, and a past conversation, say only that: "Machine offline",
  * the dock's words, with a still dot and no clock, also while its setup is recorded. */
 export function conversationState(facts: ConversationStateFacts): ConversationStateReading {
@@ -112,6 +113,7 @@ export function conversationState(facts: ConversationStateFacts): ConversationSt
   if (facts.failure === 'turn_failed') return { state: 'failed', text: 'Turn failed', mark: 'alert' };
   if (facts.failure === 'not_delivered') return { state: 'undelivered', text: 'Message not delivered', mark: 'alert' };
   if (facts.activity === 'working' || facts.activity === 'background') return { state: 'working', text: facts.elapsed ? `Working for ${facts.elapsed}` : 'Working', mark: 'spinner' };
+  if (facts.runningCommand) return { state: 'running-command', text: 'Running command', mark: 'spinner' };
   if (facts.activity === 'starting' || facts.workerSetup) return { state: 'setting-up', text: facts.firstCopy ? FIRST_COPY : 'Setting up', mark: 'spinner' };
   if (facts.interrupted) return { state: 'interrupted', text: 'Stopped', mark: 'stop' };
   return { state: 'idle', text: '', mark: null };
@@ -130,7 +132,7 @@ export function waitingWords(kind: AskWaitingFor): string {
     : 'Needs User input';
 }
 
-const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'setting-up', 'offline', 'read-only']);
+const HEAD_STATES: ReadonlySet<ConversationStateKind> = new Set(['working', 'running-command', 'setting-up', 'offline', 'read-only']);
 export type PaneHeadStatus = ConversationStateReading;
 export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | null {
   // The open thread draws the failure at the message or turn. Its clock still runs.
@@ -138,19 +140,18 @@ export function paneHeadStatus(facts: ConversationStateFacts): PaneHeadStatus | 
   return HEAD_STATES.has(reading.state) ? reading : null;
 }
 
-/** The dock's status line says one of five things: the agent working, waiting on the person's
- * answer or approval, being set up, idle, or a machine Panels cannot read, which it says with
+/** The dock's status line says one of six things: the agent working, waiting on the person's
+ * answer or approval, being set up, idle, the Ticket's command running, or a machine Panels cannot read, which it says with
  * no motion and no clock. A failed send or turn can coexist with live background work. */
 export type DockStatus =
   | { kind: 'working'; clock: string | null; failure?: string }
   | { kind: 'waiting'; waitingFor: AskWaitingFor; clock: null }
   | { kind: 'first-copy'; clock: string | null }
-  | { kind: 'setting-up' | 'idle' | 'offline'; clock: null };
+  | { kind: 'running-command' | 'setting-up' | 'idle' | 'offline'; clock: null };
 export function dockStatusFrom(facts: {
   conversation: ConversationStateFacts;
   offline: boolean;
   turnClock: string | null;
-  /** How long the Worker's setup has taken. */
   setupClock?: string | null;
 }): DockStatus {
   if (facts.offline) return { kind: 'offline', clock: null };
@@ -159,7 +160,7 @@ export function dockStatusFrom(facts: {
     return { kind: 'working', clock: facts.turnClock, failure: text };
   if (state === 'waiting') return { kind: 'waiting', waitingFor: facts.conversation.waitingFor ?? null, clock: null };
   if (text === FIRST_COPY) return { kind: 'first-copy', clock: facts.setupClock ?? null };
-  if (state === 'setting-up') return { kind: 'setting-up', clock: null };
+  if (state === 'setting-up' || state === 'running-command') return { kind: state, clock: null };
   if (state === 'working') return { kind: 'working', clock: facts.turnClock };
   return { kind: 'idle', clock: null };
 }

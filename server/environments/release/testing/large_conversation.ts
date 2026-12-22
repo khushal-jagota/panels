@@ -1,4 +1,3 @@
-/** Exercise inherited active conversations on the disposable installed home and browser. */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
@@ -94,7 +93,6 @@ export async function seed_active_histories(
   ];
   const db = createDatabase(join(base, 'installed/data/planner.db'));
   try {
-    // Archived conversations have durable events but no current employee pointer.
     db.write((tx) => {
       for (let index = 0; index < archive_histories; index++) {
         const conversation = archivePrefix + index;
@@ -203,7 +201,6 @@ function seed_history(
 }
 function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHistory) {
   if (principal.kind === 'ticket') {
-    // The predecessor still owns this schema. Keep its earlier conversation in Ticket history.
     const linked = tx.run('UPDATE tickets SET conversation_id=?,updated_at=? WHERE id=?', [
       conversation,
       Math.floor(Date.now() / 1000),
@@ -223,8 +220,7 @@ function bind_history(tx: TransactionSql, { conversation, principal }: ActiveHis
   assert.deepEqual(canonical_principal(tx, conversation), principal);
 }
 
-/** One parallel read per active view immediately after the install journal commits.
- * A 409 or 503 must fail this attempt even if a retry would succeed a moment later. */
+/** A 409 or 503 must fail this attempt even if a retry would succeed a moment later. */
 export async function check_committed_views(url: string, histories: InheritedHistory[]) {
   return Promise.all(
     histories.map(async ({ conversation, through, principal }) => {
@@ -263,7 +259,6 @@ export async function check_large_conversation(
   let streamed: number | undefined;
   try {
     await session.send('Network.enable');
-    // The browser follows the conversation over /api/live. Each socket frame is one LiveEnvelope.
     session.on('Network.webSocketFrameReceived', (event) => {
       const frame = JSON.parse(event.response.payloadData);
       if (frame.kind !== 'snapshot' && frame.kind !== 'changes') return;

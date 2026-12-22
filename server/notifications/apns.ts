@@ -1,4 +1,3 @@
-/** The sole boundary to APNs HTTP/2, JWTs, and response reasons. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:http2';
@@ -21,7 +20,6 @@ import {
   APNS_PAYLOAD_MAX_BYTES,
   APNS_TIMEOUT_SECONDS,
 } from './config.ts';
-/** One payload assembly point for the native text-reply contract. */
 export function notification_payload(intent: NotificationIntent, origin: string): Buffer {
   return Buffer.from(
     JSON.stringify({
@@ -40,8 +38,7 @@ export function notification_payload(intent: NotificationIntent, origin: string)
 }
 export function canonical_server_origin(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  // Preserve the spelling of the authority, including an explicit default port.
-  // URL.origin normalizes it, while Python returns the parsed netloc unchanged.
+  // Keep an explicit default port. URL.origin would drop it.
   const match = /^https:\/\/([^/?#]+)(\/?)(?:\?([^#]*))?(?:#(.*))?$/i.exec(raw);
   if (!match || match[1].includes('@') || match[3] || match[4]) return null;
   try {
@@ -104,7 +101,6 @@ export class TokenAPNsAdapter implements APNsAdapter {
       options.now,
     );
   }
-  /** A Live Activity push goes to the app's own topic with the live activity push type. */
   async send_live_activity(push: LiveActivityPush, options: { now: number }): Promise<APNsResult> {
     if (!this.config.bundle_ids.includes(push.bundle_id))
       return { delivered: false, error: 'Native delivery configuration does not match' };
@@ -199,9 +195,7 @@ export class TokenAPNsAdapter implements APNsAdapter {
       const value: unknown = JSON.parse(response.body);
       if (value !== null && typeof value === 'object' && !Array.isArray(value))
         detail = value as Record<string, unknown>;
-    } catch {
-      /* malformed provider detail carries no reason */
-    }
+    } catch {}
     const reason = typeof detail.reason === 'string' ? detail.reason : null;
     const dead =
       (response.status === 410 && ['Unregistered', 'ExpiredToken'].includes(reason ?? '')) ||

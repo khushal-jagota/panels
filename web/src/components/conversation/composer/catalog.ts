@@ -14,7 +14,6 @@ export function catalogEntriesForTrigger(
   return entries.filter((entry) => kinds.includes(entry.kind));
 }
 
-/** Prefix matches come before contains matches, alphabetically within each group. */
 export function catalogEntriesMatching(
   entries: readonly ComposerCatalogEntry[],
   typed: string,

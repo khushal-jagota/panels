@@ -1,4 +1,3 @@
-/** cgroup v2 custody remains independent of mutable process sessions. */
 import { constants } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import {
@@ -78,7 +77,6 @@ export class WorkerCgroups implements WorkerCgroupPrimitives {
       !/^panels-worker-[0-9a-f]{32}$/.test(basename(path))
     )
       throw new Error('Worker cgroup identity does not match');
-    // A missing suffix is allowed, but no existing component can redirect custody.
     let current = this.#root;
     for (const component of relative(this.#root, path).split('/')) {
       current = join(current, component);
@@ -98,7 +96,6 @@ export class WorkerCgroups implements WorkerCgroupPrimitives {
     }
     return path;
   }
-  /** Read-only member inventory uses the same hierarchy and inode validation as cleanup. */
   async members(identity: CgroupIdentity): Promise<readonly number[]> {
     const path = await this.#path(identity);
     const result: number[] = [];

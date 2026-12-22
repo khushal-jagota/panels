@@ -1,4 +1,3 @@
-/** Inventory only validated, extracted sealed bytes, before admission tools run. */
 import { createHash } from 'node:crypto';
 import { lstat, readFile, readlink, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';

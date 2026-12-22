@@ -230,6 +230,7 @@ export class MachineLeaseLoop {
       recorded_usage: true,
       github: true,
       ticket_previews: true,
+      command_runs: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
       ...(this.options.simulators

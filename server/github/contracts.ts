@@ -1,4 +1,3 @@
-/** GitHub on one machine: who is signed in there, and the code that the account can change. */
 export interface GitHubStatus {
   readonly git_installed: boolean;
   /** GitHub's own tool, `gh`, which keeps the sign-in. */

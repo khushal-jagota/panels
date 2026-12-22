@@ -1,4 +1,3 @@
-/** Validate one complete answer map, then retain the backend question order. */
 import type { UserInputAnswer, UserInputQuestion } from '../events.ts';
 
 export function ordered_user_input_answers(

@@ -181,15 +181,14 @@ async function fetch_published_revision(
   options: WorkspaceOptions,
 ): Promise<void> {
   if (!/^[0-9a-f]{40,64}$/.test(revision)) throw new Error('Published Ticket revision is invalid.');
-  // Fetch the recorded commit even if the Ticket branch no longer exists on origin.
   const fetched = await git(destination, ['fetch', 'origin', revision], options);
   const recovered = await git(destination, ['rev-parse', 'FETCH_HEAD^{commit}'], options);
   if (fetched.returncode || recovered.returncode || recovered.stdout.trim() !== revision)
     throw new Error('The recorded Ticket revision is unavailable on origin.');
 }
 
-// A move stays on the Ticket after delivery. Compare with the last move,
-// never with the branch or commit the Worker subsequently checked out.
+// Compare with the last move, never with the branch or commit the Worker subsequently checked
+// out.
 function pending_move(
   repository: ProjectRepository | null,
   previous: RecoveredMove & { branch?: string | null },
@@ -398,11 +397,14 @@ export async function prepare_workspace(
           });
         let cloned = await clone_through_mirror();
         if (cloned.returncode) {
-          let explained = await options.explain_refused_clone?.(repository_url, cloned.stderr);
+          let explained = await options.git_execution?.explain_refused_clone?.(
+            repository_url,
+            cloned.stderr,
+          );
           if (explained === 'retry') {
             cloned = await clone_through_mirror();
             explained = cloned.returncode
-              ? await options.explain_refused_clone?.(repository_url, cloned.stderr)
+              ? await options.git_execution?.explain_refused_clone?.(repository_url, cloned.stderr)
               : null;
           }
           if (explained != null && explained !== 'retry') throw new Error(explained.sentence);

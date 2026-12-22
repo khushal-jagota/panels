@@ -1,4 +1,3 @@
-/** Source application identity rules without filesystem or runtime probes. */
 import type { AppManifest, RuntimeTarget } from '../contracts.ts';
 import { AppValidationError } from '../contracts.ts';
 import { APP_FORMAT } from '../configuration.ts';
@@ -40,7 +39,6 @@ export function manifest_identity(
   };
 }
 
-/** Artifact identity includes its OS, architecture, and installation role. */
 export function require_runtime_target(actual: RuntimeTarget, expected: RuntimeTarget): void {
   if (
     actual.system !== expected.system ||

@@ -54,7 +54,6 @@ let machine: GitHubMachine;
 let revoked: string[];
 let gh_path: string | null;
 
-/** The account that Git would send to GitHub now. */
 function git_account(): string | undefined {
   try {
     const answer = execFileSync('git', ['credential', 'fill'], {
@@ -137,7 +136,6 @@ test('a person connects with a code, Git takes the sign-in, and sign-out ends it
   expect(await machine.repositories()).toEqual([
     { full_name: 'acorn-books/shop', default_branch: 'main', is_private: true },
   ]);
-  // A machine that is connected asks for no second code.
   expect(await machine.sign_in.start()).toMatchObject({
     state: 'confirmed',
     account_label: 'mira',

@@ -30,8 +30,8 @@ test('ambient non-temp database paths cannot open a database or resolve a home',
   }
 });
 
-// Gap: the cleaned names were a fixed list, so a newer driver's home, such as GEMINI_HOME, set in
-// the shell reached vitest and pointed its provider CLI at the account's real login.
+// A fixed list of cleaned names would miss newer driver homes such as GEMINI_HOME, which point
+// tests at the real login.
 test('the test environment drops every built-in driver home variable the shell sets', () => {
   const homes = BUILT_IN_MANIFESTS.flatMap(({ manifest }) =>
     manifest.home === undefined ? [] : [manifest.home.environment_name],

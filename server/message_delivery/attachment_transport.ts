@@ -1,4 +1,3 @@
-/** Shared URL and metadata for a streamed CLI message attachment. */
 export const MESSAGE_ATTACHMENT_PATH = '/api/message-attachments';
 export const EXECUTOR_MESSAGE_ATTACHMENT_PATH = '/api/executor/message-attachments';
 export const ATTACHMENT_CHILD_HEADER = 'x-panels-attachment-child';

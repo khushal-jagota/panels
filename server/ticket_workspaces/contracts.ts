@@ -3,18 +3,15 @@ import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 export { TICKET_ID_PATTERN } from './ticket_id_pattern.ts';
 export const RETENTION_SECONDS = 7 * 24 * 60 * 60;
 export const MIRROR_RETENTION_SECONDS = 30 * 24 * 60 * 60;
-/** An npm dependency cache entry unused this long goes, like a mirror. */
 export const NPM_DEPENDENCY_RETENTION_SECONDS = 30 * 24 * 60 * 60;
 export const OWNERSHIP_FILE = '.panels-workspace.json';
 export interface WorkspaceSafetyInspection {
   readonly reason: string | null;
-  /** checkout path → advertised full ref name → revision */
   readonly advertised_refs: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }
 export interface WorkspaceState {
   readonly ticket_id: string;
   readonly done_at: number | null;
-  /** Only the private cache is eligible while a Ticket is backlogged. */
   readonly is_backlogged?: boolean;
   readonly deleted: boolean;
 }
@@ -38,44 +35,34 @@ export interface ProjectRepository {
 export interface WorkspaceOptions {
   signal?: AbortSignal;
   admit_path?: (path: string) => string;
-  /** Cache folder for Project repository mirrors. Without it, clones use origin only. */
   mirror_root?: string;
-  /** A missing checkout had neither a recorded commit nor a branch on origin. */
   on_fresh_copy?: (delivered: () => void) => void;
-  /** A new clone can overlap transport setup after the Ticket home is prepared. */
   defer_clone?: (finish: (signal: AbortSignal) => Promise<void>) => void;
-  /**
-   * GitHub refused this copy, and `stderr` is Git's own text. 'retry' once Git got a sign-in that
-   * it did not have, a sentence for the person, or null when this is not about a sign-in.
-   */
-  explain_refused_clone?: (
-    repository_url: string,
-    stderr: string,
-  ) => Promise<'retry' | { readonly sentence: string } | null>;
   git_execution?: {
     readonly children: OwnedOneShotChildren;
-    /** A cache fill may be underway on this machine. Only the matching repository waits. */
     readonly pending_mirror?: (url: string) => Promise<void> | undefined;
     readonly environment: Readonly<NodeJS.ProcessEnv>;
+    /** 'retry' once Git got a sign-in that it lacked, or null when no person can cure this. */
+    readonly explain_refused_clone?: (
+      repository_url: string,
+      stderr: string,
+    ) => Promise<'retry' | { readonly sentence: string } | null>;
   };
   snapshot_ticket_scratch?: (ticket_id: string) => MaybePromise<readonly string[]>;
   prune_ticket_scratch?: (ticket_id: string, names: readonly string[]) => MaybePromise<boolean>;
 }
 export interface WorkspaceCleanupOptions extends WorkspaceOptions {
-  /** Where the pass writes its report. Defaults to beside the Ticket folder. */
   report_path?: string;
   expired_simulator_records?: readonly { ticket_id: string; udid: string }[];
   measure_size?: boolean;
-  /** The machine's npm dependency cache. Cleanup removes its entries unused for 30 days. */
   npm_dependency_cache_root?: string;
   extra_roots?: readonly string[];
   active_ticket_ids?: ReadonlySet<string>;
   apply?: boolean;
   before_remove?: (path: string) => MaybePromise<string | null>;
   /**
-   * Runs a change to a folder in place, without retirement. It runs under this machine's
-   * workspace custody, and only while no Worker of the Ticket is busy or uncertain. Returns
-   * whether the change ran.
+   * It runs under this machine's workspace custody, and only while no Worker of the Ticket is
+   * busy or uncertain.
    */
   guard_in_place?: (ticket_id: string, change: () => Promise<void>) => MaybePromise<boolean>;
   guard_retirement?: (
@@ -118,7 +105,6 @@ export interface DirectoryIdentity {
 export interface RetirementRecord extends WorkspaceIdentity {
   readonly ticket_id: string;
   checkout_only?: boolean;
-  /** A detached build cache has no checkout, scratch, or logs to recover. */
   build_cache?: DirectoryIdentity;
   source: string;
   target: string;
