@@ -3,20 +3,23 @@
  * state exactly one version says nothing, so nobody guesses from it.
  */
 interface ModelLine {
-  /** The ID without its version. A date or another suffix stays part of the line. */
+  /** The ID without its version, its date and its variant in brackets. */
   readonly line: string;
   readonly version: readonly number[];
 }
 /** Whole numbers of up to three digits, joined by points or hyphens. A size such as 70b is none. */
 const VERSION = /(?<![a-z0-9.])\d{1,3}(?:[.-]\d{1,3})*(?![a-z0-9]|\.\d)/gi;
+/** A variant in brackets, such as a context size. */
+const suffix_of = (model_id: string): string => /\[[^\]]+\]$/.exec(model_id)?.[0] ?? '';
 
 export function model_line(model_id: string): ModelLine | null {
-  const versions = [...model_id.matchAll(VERSION)];
+  // A release date of eight digits and a variant in brackets do not make another line.
+  const id = model_id.replace(/\[[^\]]+\]$/, '').replace(/[-@]\d{8}(?!\d)/, '');
+  const versions = [...id.matchAll(VERSION)];
   if (versions.length !== 1) return null;
   const [version] = versions;
   return {
-    line:
-      model_id.slice(0, version!.index) + '#' + model_id.slice(version!.index + version![0].length),
+    line: id.slice(0, version!.index) + '#' + id.slice(version!.index + version![0].length),
     version: version![0].split(/[.-]/).map(Number),
   };
 }
@@ -27,7 +30,10 @@ function compare_versions(left: readonly number[], right: readonly number[]): nu
   }
   return 0;
 }
-/** The newest choice of the same line that is newer than `model_id`. Never an older one. */
+/**
+ * The newest choice of the same line that is newer than `model_id`. Never an older one. Of two
+ * choices of that version, the one with the same variant in brackets.
+ */
 export function newest_of_same_line<T>(
   model_id: string,
   choices: readonly T[],
@@ -35,15 +41,19 @@ export function newest_of_same_line<T>(
 ): T | null {
   const from = model_line(model_id);
   if (from === null) return null;
-  let newest: { choice: T; version: readonly number[] } | null = null;
-  for (const choice of choices)
-    for (const id of ids_of(choice)) {
+  const suffix = suffix_of(model_id);
+  let newest: { choice: T; version: readonly number[]; same_suffix: boolean } | null = null;
+  for (const choice of choices) {
+    const ids = ids_of(choice);
+    const same_suffix = (ids.map(suffix_of).find(Boolean) ?? '') === suffix;
+    for (const id of ids) {
       const listed = model_line(id);
-      if (
-        listed?.line === from.line &&
-        compare_versions(listed.version, newest?.version ?? from.version) > 0
-      )
-        newest = { choice, version: listed.version };
+      if (listed?.line !== from.line || compare_versions(listed.version, from.version) <= 0)
+        continue;
+      const difference = newest ? compare_versions(listed.version, newest.version) : 1;
+      if (difference > 0 || (difference === 0 && same_suffix && !newest!.same_suffix))
+        newest = { choice, version: listed.version, same_suffix };
     }
+  }
   return newest?.choice ?? null;
 }

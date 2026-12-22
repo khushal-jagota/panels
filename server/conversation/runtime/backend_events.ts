@@ -27,6 +27,7 @@ import {
   AgentTurnStartedEventPayload,
   BackgroundTaskStartedEventPayload,
   BackgroundTaskEndedEventPayload,
+  TurnEndedEventPayload,
 } from '../events.ts';
 import { LifecycleOperation as O, LifecycleStatus as S } from '../record/lifecycle.ts';
 import { ConversationRecord } from '../record/contracts.ts';
@@ -274,10 +275,6 @@ export async function take_backend_event_with_receipt(
             replace_model(sql, state.record, failed_model),
           )
         : null;
-    const recorded_event =
-      replacement && event instanceof TurnEnded
-        ? new TurnEnded({ ...event, error_summary: replacement.message })
-        : event;
     const agent_acted = live && token !== null;
     if (agent_acted) {
       await host.accept_automatic_start(state, token!);
@@ -286,7 +283,7 @@ export async function take_backend_event_with_receipt(
       live || late
         ? interpret_backend_event(
             token,
-            recorded_event,
+            event,
             running,
             event instanceof TurnEnded
               ? host.options.store.open_requests(state.record.conversation_id)
@@ -355,10 +352,31 @@ export async function take_backend_event_with_receipt(
         host.options.store.commit_backend_event<JsonObject>(
           (tx) => {
             const conversation_id = state.record.conversation_id;
+            // Held before the ending is recorded, so whoever reads the ending sees that it goes on.
+            if (replacement?.selection && !state.restart_retired && !state.being_killed) {
+              model_notice = model_replaced_notice(
+                host,
+                state,
+                replacement.model_name,
+                replacement.selection,
+              );
+              if (!save_model_notice(tx, conversation_id, model_notice)) model_notice = null;
+            }
+            // An agent that was stopped meanwhile does not go on, so it keeps the tool's own words.
+            const says_replacement = replacement && (!replacement.selection || model_notice);
             let written = host.options.store.append_in_transaction(
               tx,
               conversation_id,
-              interpreted.payloads,
+              says_replacement
+                ? interpreted.payloads.map((payload) =>
+                    payload instanceof TurnEndedEventPayload
+                      ? new TurnEndedEventPayload({
+                          ...payload,
+                          error_summary: replacement.message,
+                        })
+                      : payload,
+                  )
+                : interpreted.payloads,
               {
                 lifecycle: interpreted.lifecycle,
                 agent_activity:
@@ -420,14 +438,6 @@ export async function take_backend_event_with_receipt(
                 if (!save_task_notice(tx, conversation_id, notice, notice_index >= 0))
                   notice = undefined;
               }
-            } else if (replacement?.selection && !state.restart_retired && !state.being_killed) {
-              model_notice = model_replaced_notice(
-                host,
-                state,
-                replacement.model_name,
-                replacement.selection,
-              );
-              if (!save_model_notice(tx, conversation_id, model_notice)) model_notice = null;
             } else if (live && event instanceof NativeTimersReported) {
               if (event.timers_can_fire)
                 host.options.store.reserve_native_timer_slot_in_transaction(tx, conversation_id);

@@ -170,7 +170,8 @@ export function remember_ticket_choice(
 }
 /**
  * The tool cannot use an agent's model any more. Its saved choice takes the replacement, so its
- * next conversation does not start on the old one. A saved choice that differs is left alone.
+ * next conversation does not start on the old one. A Manager or The Boss keeps a saved choice that
+ * differs from the old model. A Ticket's choice always follows its conversation.
  */
 export function replace_saved_model(
   database: Database,

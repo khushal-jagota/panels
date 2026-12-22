@@ -132,6 +132,24 @@ async function check_replaced_model(): Promise<void> {
   expect(JSON.stringify(rows()[5]!.payload)).toContain('Choose another model.');
   expect(on_model_replaced).toHaveBeenCalledOnce();
   expect(await f.core.is_running('core')).toBe(false);
+  // An agent that is stopped at that moment does not go on, and its turn does not say so.
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'stopped',
+      model: 'south-2-3',
+      workspace_folder: '/workspace',
+    }),
+  );
+  await f.core.send('stopped', text_message_content('work'), { sender_label: 'Owner' });
+  f.core.conversations.get('stopped')!.restart_retired = true;
+  await f.children
+    .at(-1)!
+    .emit(new TurnEnded({ ending: 'failed', error_summary: 'gone', model_not_found: true }));
+  await f.children.at(-1)!.flush_events();
+  expect(f.store.read_events_after('stopped', 0).at(-1)!.payload).toMatchObject({
+    error_summary: 'gone',
+  });
+  expect(on_model_replaced).toHaveBeenCalledOnce();
   await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
   vi.restoreAllMocks();
 }

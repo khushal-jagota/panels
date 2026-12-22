@@ -7,6 +7,7 @@ import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { Message, ReservedTurn } from './contracts.ts';
 import type { ConversationState } from './state.ts';
 import type { SelectionChange } from '../logic/run_choice.ts';
+import { MODEL_NOTICE_IDENTITY } from '../record/data/model_notice.ts';
 import { own_settlement } from './state.ts';
 import {
   PromptDeliveryMode,
@@ -333,7 +334,7 @@ export function model_replaced_notice(
   selection_change: SelectionChange,
 ): Message {
   return {
-    ...server_notice(host, state, 'model-replaced'),
+    ...server_notice(host, state, MODEL_NOTICE_IDENTITY),
     content: text_message_content(
       `Your last model is not available any more, so your last turn ended early. You now run on ${model_name}. ` +
         'Do what the last messages in this conversation ask.',
