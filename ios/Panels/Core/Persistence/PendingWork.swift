@@ -49,6 +49,8 @@ struct PendingWork: Codable, Identifiable, Sendable {
     var answerDraftUpdatedAt: Date?
     /// The Review queue can carry this ask's time without its question body.
     var reviewAskWaitingSince: Double?
+    /// Only a notification reply carries the original alert's sender name.
+    var notificationName: String?
     var displayText: String {
         message?.content.compactMap { $0.text ?? $0.fileName }.joined(separator: "\n") ?? (kind == .approval ? "Approve" : kind == .sendBack ? "Send back" : "Voice recording")
     }

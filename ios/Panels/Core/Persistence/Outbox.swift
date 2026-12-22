@@ -16,7 +16,9 @@ import os
     static let shared = Outbox(store: .shared)
     let store: LocalStore
     private var draining: Set<String> = []
-    private enum DrainWake { case changed, finished(String) }
+    private enum DrainWake { case changed, finished(String), readFinished }
+    /// A notification callback can join a drain that the foreground already started.
+    private var backgroundReplies: [String: [String: AsyncStream<Void>.Continuation]] = [:]
     private var drainWakes: [String: AsyncStream<DrainWake>.Continuation] = [:]
     private var foregroundRunID = UUID()
     private var foregroundWakes: [String: (id: UUID, continuation: AsyncStream<Void>.Continuation)] = [:]
@@ -203,6 +205,9 @@ import os
         let server = LocalStore.server(api.baseURL)
         let (wakes, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         foregroundWakes[server] = (runID, continuation)
+        for row in (try? store.outgoing.pendingReplyResults(server: server)) ?? [] {
+            backoff[server]?[row.id] = nil
+        }
         var wake = wakes.makeAsyncIterator()
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
@@ -235,9 +240,73 @@ import os
     }
     /// When the earliest item that waits after a failed attempt may try again. Nil: nothing waits.
     func retryDelay(server: String) -> TimeInterval? {
-        guard let rows = try? store.outgoing.runnable(server: server), !rows.isEmpty else { return nil }
+        let rows = drainRows(server)
         return rows.map { max(1, backoff[server]?[$0.id]?.deadline.timeIntervalSince(now()) ?? 0) }.min()
     }
+    // A read follows acceptance, even in the same drain. It never submits the message again.
+    private func drainRows(_ server: String) -> [OutgoingStore.Summary] {
+        let writes = (try? store.outgoing.runnable(server: server)) ?? []
+        let reads = (try? store.outgoing.pendingReplyResults(server: server)) ?? []
+        return writes + reads.filter { ($0.expiresAt ?? .distantPast) > now() }
+    }
+
+    /// The notification delegate cancels this task at the end of its 15 seconds.
+    func deliverNotificationReply(_ id: String, api: APIClient) async {
+        let (finished, signal) = AsyncStream<Void>.makeStream()
+        let server = LocalStore.server(api.baseURL)
+        backgroundReplies[server, default: [:]][id] = signal
+        defer { backgroundReplies[server]?[id] = nil; signal.finish() }
+        if let active = drainWakes[server] {
+            active.yield(.changed)
+            for await _ in finished { break }
+        } else {
+            await drain(api: api)
+        }
+    }
+
+    private func checkReply(_ row: OutgoingStore.Summary, api: APIClient, server: String) async {
+        // Only this reply gets another read. Never spend another send attempt here.
+        repeat {
+            let delay = backoff[server]?[row.id]?.deadline.timeIntervalSince(now()) ?? 0
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard backgroundReplies[server]?[row.id] != nil else { return }
+            }
+            guard !Task.isCancelled,
+                  !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate,
+                  let pending = try? store.outgoing.pendingReplyResults(server: server).first(where: { $0.id == row.id }),
+                  (pending.expiresAt ?? .distantPast) > now() else { return }
+            await readReplyResult(pending, api: api, server: server)
+        } while backgroundReplies[server]?[row.id] != nil && backoff[server]?[row.id] != nil
+    }
+
+    private func readReplyResult(_ row: OutgoingStore.Summary, api: APIClient, server: String) async {
+        guard let owner = work(server, id: row.id)?.owner else { deferAttempt(server: server, id: row.id); return }
+        do {
+            let result: ReplyOutcome?
+            do { result = try await api.replyOutcome(owner: owner, messageID: row.id) }
+            catch let error as APIError where error.status == 404 {
+                try await store.writeOutgoing(server: server) {
+                    try $0.finishReplyResult(server: server, id: row.id, uncertain: false)
+                }
+                backoff[server]?[row.id] = nil
+                return
+            }
+            switch (result?.outcome, result?.reason) {
+            case ("refused", _), ("discarded", .some):
+                let note = result?.outcome == "discarded" ? ConversationDelivery.suppressedNote(result?.reason)
+                    : "Not delivered · " + (result?.reason ?? ConversationDelivery.refusalText(result?.refusalReason))
+                _ = try await store.writeOutgoing(server: server) { try $0.reopenRefused(server: server, id: row.id, note: note) }
+            case ("delivered", _), ("uncertain", _), ("discarded", nil):
+                try await store.writeOutgoing(server: server) {
+                    try $0.finishReplyResult(server: server, id: row.id, uncertain: result?.outcome == "uncertain")
+                }
+            default: deferAttempt(server: server, id: row.id); return
+            }
+            backoff[server]?[row.id] = nil
+        } catch { deferAttempt(server: server, id: row.id) }
+    }
+
     private func deferAttempt(server: String, id: String) {
         let delay = backoff[server]?[id].map { min(Self.maximumRetryDelay, $0.delay * 2) } ?? Self.initialRetryDelay
         backoff[server, default: [:]][id] = Backoff(deadline: now().addingTimeInterval(delay), delay: delay)
@@ -300,7 +369,7 @@ import os
                 senderMessageId: nextID, sentAtUnixMilliseconds: Int64(Date().timeIntervalSince1970 * 1000), ownerReadThroughSequence: message.ownerReadThroughSequence,
                 reconcilesSequence: reconcilesSequence)
             let replacement = PendingWork(id: nextID, created: .now, kind: .message, owner: work.owner, message: next, draftID: work.draftID,
-                priorMessageIDs: (work.priorMessageIDs ?? []) + [id])
+                priorMessageIDs: (work.priorMessageIDs ?? []) + [id], notificationName: work.notificationName)
             var capturedDraft: OutgoingStore.DraftCapture?
             if let recovery = work.rejectedPhotoDraft {
                 let capture = try store.outgoing.captureDraft(server: server, id: recovery.id)
@@ -335,7 +404,10 @@ import os
         draining.insert(server)
         let (wakes, continuation) = AsyncStream<DrainWake>.makeStream()
         drainWakes[server] = continuation
-        defer { continuation.finish(); drainWakes[server] = nil; draining.remove(server) }
+        defer {
+            continuation.finish(); drainWakes[server] = nil; draining.remove(server)
+            backgroundReplies[server]?.values.forEach { $0.yield(()) }
+        }
         do {
             let files = try await store.writeOutgoing(server: server) { try $0.expire(server: server) }
             try removeExpiredAudio(files)
@@ -344,24 +416,36 @@ import os
         guard !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate, networkAvailable || foregroundWakes.isEmpty else { return }
         var visited: Set<String> = []
         var activeLanes: Set<String> = []
+        var reading = false
         await withTaskGroup(of: Void.self) { group in
             var wake = wakes.makeAsyncIterator()
             while !Task.isCancelled, !NativeBuildGate.requiresUpdate(api.baseURL), !api.homeCompatibility.requiresUpdate {
-                let rows = (try? store.outgoing.runnable(server: server)) ?? []
+                let rows = drainRows(server)
                 let open = Set(rows.map(\.id))
                 backoff[server] = backoff[server]?.filter { open.contains($0.key) }
                 let ready = rows.filter {
-                    !visited.contains($0.id) && !activeLanes.contains($0.lane)
-                        && (backoff[server]?[$0.id]?.deadline ?? .distantPast) <= now()
+                    !visited.contains($0.state + $0.id)
+                        && (($0.state == "sent" && backgroundReplies[server]?[$0.id] != nil)
+                            || (backoff[server]?[$0.id]?.deadline ?? .distantPast) <= now())
                 }
-                for row in ready where activeLanes.count < 2 && !activeLanes.contains(row.lane) {
-                    visited.insert(row.id); activeLanes.insert(row.lane)
+                // Result reads share one slot independent of both send lanes.
+                if !reading, let row = ready.first(where: { $0.state == "sent" }) {
+                    visited.insert(row.state + row.id)
+                    reading = true
+                    group.addTask {
+                        await self.checkReply(row, api: api, server: server)
+                        continuation.yield(.readFinished)
+                    }
+                }
+                for row in ready where row.state == "waiting" && activeLanes.count < 2 && !activeLanes.contains(row.lane) {
+                    visited.insert(row.state + row.id); activeLanes.insert(row.lane)
                     group.addTask {
                         await self.process(row, api: api, server: server)
                         continuation.yield(.finished(row.lane))
                     }
                 }
-                guard !activeLanes.isEmpty, let event = await wake.next() else { break }
+                guard reading || !activeLanes.isEmpty, let event = await wake.next() else { break }
+                if case .readFinished = event { reading = false }
                 if case .finished(let lane) = event { activeLanes.remove(lane) }
             }
             group.cancelAll()
@@ -503,7 +587,8 @@ import os
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .failed,
                     note: "Not delivered · " + (result.reason ?? "no longer applicable"), conversationID: conversationID, restoreRejectedMessageDraft: true) }
             case _ where result.accepted:
-                // Home holds the message. A later refusal arrives with its transcript row and receipt.
+                // A first result read is due immediately, even after a long send backoff.
+                backoff[server]?[work.id] = nil
                 try await store.writeOutgoing(server: server) { try $0.settle(server: server, id: work.id, state: .sent, conversationID: result.conversationId) }
             default:
                 // Uncertain, or a fate this build does not know: settled, never resent, never shown as delivered.

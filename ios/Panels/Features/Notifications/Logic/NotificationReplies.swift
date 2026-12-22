@@ -37,6 +37,6 @@ enum NotificationReplies {
         }.joined(separator: "-")
         let message = ConversationSend(conversationId: reply.conversationID, content: [.init(text: text)],
             senderMessageId: id, sentAtUnixMilliseconds: Int64(now.timeIntervalSince1970 * 1000))
-        return PendingWork(id: id, created: now, kind: .message, owner: reply.owner, message: message)
+        return PendingWork(id: id, created: now, kind: .message, owner: reply.owner, message: message, notificationName: reply.name)
     }
 }

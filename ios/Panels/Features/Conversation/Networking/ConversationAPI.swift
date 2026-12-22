@@ -1,6 +1,26 @@
 import Foundation
 
+struct ReplyOutcome: Decodable, Sendable {
+    let outcome: String
+    let refusalReason: String?
+    let reason: String?
+}
+
 extension APIClient: ConversationServing {
+    func replyOutcome(owner: ConversationOwner, messageID: String) async throws -> ReplyOutcome? {
+        struct Response: Decodable, Sendable { let outcome: ReplyOutcome? }
+        let kind: String, id: String
+        switch owner {
+        case .chief: (kind, id) = ("chief", "chief")
+        case .manager(let value): (kind, id) = ("manager", value)
+        case .ticket(let value): (kind, id) = ("ticket", value)
+        }
+        let response: Response = try await get("/api/conversation/owner-sends/\(messageID)", query: [
+            .init(name: "owner_kind", value: kind), .init(name: "owner_id", value: id)
+        ])
+        return response.outcome
+    }
+
     func markConversationRead(_ id: String, through: Int) async throws -> Int {
         struct Body: Encodable { let throughSequence: Int }
         struct Response: Decodable { let ownerReadThroughSequence: Int }

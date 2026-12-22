@@ -38,6 +38,8 @@ import SwiftData
     var proposalCreatedAt: Double?
     var videoDelivery: Data? = nil
     var askID: String?
+    var notificationReply: Bool = false
+    var replyOutcomeKnown: Bool = false
 
     init(key: String, server: String, work: PendingWork, sequence: Int64) {
         let owner = work.owner.map(Self.ownerKey)
@@ -50,6 +52,7 @@ import SwiftData
         let command = work.decisionIntent ?? work.protectedDecisionBody.flatMap { try? APIClient.decoder().decode(DecisionCommand.self, from: $0) }
         self.key = key; self.server = server
         identity = work.id
+        notificationReply = work.notificationName != nil
         ownerKey = owner
         conversationID = destination
         askID = work.askAnswer?.request.id
@@ -288,6 +291,22 @@ final class OutgoingStore {
         let rows = try context.fetch(FetchDescriptor<OutgoingMetadata>(predicate: #Predicate { $0.server == server && open.contains($0.state) }, sortBy: [SortDescriptor(\.sequence)]))
         var seen: Set<String> = []
         return rows.filter { seen.insert($0.lane).inserted && $0.state == "waiting" }.map(Summary.init)
+    }
+    func pendingReplyResults(server: String) throws -> [Summary] {
+        try sorted(#Predicate { $0.server == server && $0.notificationReply && $0.state == "sent" && !$0.replyOutcomeKnown })
+    }
+    func failedReplies(server: String) throws -> [Summary] {
+        let uncertain = ConversationDelivery.unconfirmedNote
+        return try sorted(#Predicate {
+            $0.server == server && $0.notificationReply && ($0.state == "failed" || $0.note == uncertain)
+        })
+    }
+    func finishReplyResult(server: String, id: String, uncertain: Bool) throws {
+        try transaction(server) {
+            guard let row = try metadata(server, id), row.state == "sent" else { return }
+            row.replyOutcomeKnown = true
+            if uncertain { row.note = ConversationDelivery.unconfirmedNote }
+        }
     }
     func work(server: String, id: String) throws -> PendingWork? {
         let context = self.context
@@ -548,6 +567,7 @@ final class OutgoingStore {
                 saved.payload = Data("[]".utf8); saved.updatedAt = .now
             }
             if row.state != state.rawValue { row.state = state.rawValue }
+            if row.notificationReply && note == ConversationDelivery.unconfirmedNote { row.replyOutcomeKnown = true }
             if row.note != note { row.note = note }
             if row.unsettledAttempts != 0 { row.unsettledAttempts = 0 }
             if [.sent, .failed].contains(state), row.completed == nil { row.completed = now }

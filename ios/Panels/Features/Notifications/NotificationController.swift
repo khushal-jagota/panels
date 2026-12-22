@@ -47,7 +47,11 @@ import UserNotifications
     private let environment: String
     private let replyOutbox: Outbox
     private let selectedServer: () -> URL?
-    private let postLocalNotification: (UNNotificationRequest) async -> Void
+    private let postLocalNotification: (UNNotificationRequest) async throws -> Void
+    private let removeLocalNotifications: ([String]) -> Void
+    private static let replyAlertsKey = "panels.push.replyAlerts"
+    private var posting = Set<String>()
+    var visibleConversationID: String?
 
     init(registrationEnabled: Bool = (Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsRegistrationEnabled") as? String) == "YES",
          environment: String = Bundle.main.object(forInfoDictionaryKey: "PanelsAPNsEnvironment") as? String ?? "development",
@@ -58,8 +62,13 @@ import UserNotifications
          },
          bundleIdentifier: @escaping () -> String? = { Bundle.main.bundleIdentifier },
          selectedServer: @escaping () -> URL? = { AppStore.configuredBaseURL },
-         postLocalNotification: @escaping (UNNotificationRequest) async -> Void = { request in
-             try? await UNUserNotificationCenter.current().add(request)
+         removeLocalNotifications: @escaping ([String]) -> Void = { ids in
+             let center = UNUserNotificationCenter.current()
+             center.removePendingNotificationRequests(withIdentifiers: ids)
+             center.removeDeliveredNotifications(withIdentifiers: ids)
+         },
+         postLocalNotification: @escaping (UNNotificationRequest) async throws -> Void = { request in
+             try await UNUserNotificationCenter.current().add(request)
          }) {
         self.notificationAuthorization = notificationAuthorization
         self.bundleIdentifier = bundleIdentifier
@@ -69,6 +78,7 @@ import UserNotifications
         self.defaults = defaults
         turnedOff = defaults.bool(forKey: Self.turnedOffKey)
         self.selectedServer = selectedServer
+        self.removeLocalNotifications = removeLocalNotifications
         self.postLocalNotification = postLocalNotification
     }
 
@@ -303,6 +313,7 @@ import UserNotifications
         deviceToken = nil; registeredDevice = nil; registeredServer = nil; registrationVersion = nil
         defaults.removeObject(forKey: Self.registrationsKey); leftHomeStillNotifies = nil
         defaults.removeObject(forKey: Self.turnedOffKey); turnedOff = false; homeStillNotifies = false
+        defaults.removeObject(forKey: Self.replyAlertsKey)
         client = nil; pendingOpen = nil; routingError = nil
         reportScope = UUID(); reports = ReviewActivityReports(); observedGeneration = 0
         liveActivityTokens = LiveActivityTokens()
@@ -338,38 +349,109 @@ import UserNotifications
         }
         let api = client.flatMap { LocalStore.server($0.baseURL) == LocalStore.server(selected) ? $0 : nil }
             ?? APIClient(baseURL: selected)
+        let replyID: String
         do {
-            try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID, api: api)
+            replyID = try replyOutbox.enqueueNotificationReply(reply, text: text, notificationID: notificationID, api: api)
         } catch {
-            await reportUnsentReply("Reply was not sent: \(error.localizedDescription)", notificationID: notificationID)
+            let target = NotificationRouting.origin(selected.absoluteString) == reply.serverURL ? reply : nil
+            await reportUnsentReply("Reply not saved: \(error.localizedDescription)", notificationID: notificationID, reply: target)
             return
         }
         // Persist first. iOS grants a short action-handling window, not a
         // repeating background worker. The foreground drainer resumes leftovers.
         await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.replyOutbox.drain(api: api) }
+            group.addTask { await self.replyOutbox.deliverNotificationReply(replyID, api: api) }
             group.addTask { try? await Task.sleep(for: .seconds(NotificationActions.backgroundAttemptSeconds)) }
             _ = await group.next()
             group.cancelAll()
         }
+        await syncReplyAlerts(for: selected)
     }
 
-    private func reportUnsentReply(_ error: String, notificationID: String) async {
+    private func reportUnsentReply(_ error: String, notificationID: String, reply: NotificationReply? = nil) async {
         routingError = error
-        await postLocalNotification(Self.replyNotSent(notificationID: notificationID, server: selectedServer()))
+        try? await postLocalNotification(Self.replyAlert(.notSaved, id: notificationID, server: selectedServer(), reply: reply))
     }
 
-    nonisolated static func replyNotSent(notificationID: String, server: URL?) -> UNNotificationRequest {
-        let content = UNMutableNotificationContent()
-        content.title = "Reply not sent"
-        content.body = "Your reply was not sent. Open Regular Staff to reply."
-        content.sound = .default
-        // A tap opens the selected server's Review. Do not reuse an invalid or
-        // different-server payload, and never place reply text or errors here.
-        if let selected = server {
-            content.userInfo = ["server_url": selected.absoluteString, "route": "/#/review"]
+    enum ReplyFailure {
+        case refused, unconfirmed, notSaved
+
+        // Enable unconfirmed alerts when the chat can show that state.
+        var enabled: Bool { self != .unconfirmed }
+    }
+
+    /// Keep attempts after dismissal so a relaunch cannot repeat an alert. Keep their IDs
+    /// after deletion from the outbox until Notification Center has been cleared too.
+    private var replyAlerts: [String: [String: String]] {
+        get { defaults.dictionary(forKey: Self.replyAlertsKey) as? [String: [String: String]] ?? [:] }
+        set { defaults.set(newValue, forKey: Self.replyAlertsKey) }
+    }
+
+    private func showingConversation(_ id: String) -> Bool {
+        guard visibleConversationID == id else { return false }
+#if canImport(UIKit)
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        if window?.rootViewController?.presentedViewController != nil { return false }
+#endif
+        return true
+    }
+
+    func syncReplyAlerts(for url: URL) async {
+        let server = LocalStore.server(url)
+        guard let rows = try? replyOutbox.store.outgoing.failedReplies(server: server) else { return }
+        let known = replyAlerts[server] ?? [:]
+        let stale = Set(known.keys).subtracting(rows.map(\.id))
+        if !stale.isEmpty {
+            removeLocalNotifications(stale.map { "reply-failed-" + $0 })
+            replyAlerts[server] = known.filter { !stale.contains($0.key) }
         }
-        return UNNotificationRequest(identifier: notificationID + ".reply-not-sent", content: content, trigger: nil)
+        for row in rows {
+            let failure: ReplyFailure = row.mayHaveReachedServer || row.note == ConversationDelivery.unconfirmedNote ? .unconfirmed : .refused
+            guard failure.enabled, replyAlerts[server]?[row.id] != row.refusalAttempt,
+                  let conversation = row.conversationID, let work = replyOutbox.work(server, id: row.id),
+                  let owner = work.owner, let name = work.notificationName,
+                  work.state.rawValue == row.state, work.completed == row.completed, posting.insert(row.id).inserted else { continue }
+            defer { posting.remove(row.id) }
+            if !turnedOff && !showingConversation(conversation) {
+                let reply = NotificationReply(serverURL: url, conversationID: conversation, messageID: row.id, owner: owner, name: name)
+                let request = Self.replyAlert(failure, id: row.id, server: url, reply: reply)
+                let identifier = request.identifier
+                do { try await postLocalNotification(request) } catch { continue }
+                guard let current = try? replyOutbox.store.outgoing.summary(server: server, id: row.id),
+                      current.state == row.state, current.refusalAttempt == row.refusalAttempt else {
+                    removeLocalNotifications([identifier])
+                    continue
+                }
+            }
+            replyAlerts[server, default: [:]][row.id] = row.refusalAttempt
+        }
+    }
+
+    nonisolated static func replyAlert(_ failure: ReplyFailure, id: String, server: URL?, reply: NotificationReply?) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        let name = reply?.name ?? "Regular Staff"
+        content.body = name
+        switch failure {
+        case .refused: content.title = "Reply not delivered"
+        case .unconfirmed: content.title = "Reply may not have arrived"
+        case .notSaved:
+            content.title = "Reply not saved"
+            content.body = "Write it again in \(name)."
+        }
+        content.sound = .default
+        if let server {
+            content.userInfo = ["server_url": server.absoluteString, "route": "/#/review"]
+            if let reply {
+                content.userInfo["failed_reply_conversation"] = reply.conversationID
+                switch reply.owner {
+                case .chief: content.userInfo["route"] = "/#/agents/chief-of-staff"
+                case .manager(let id): content.userInfo["route"] = "/#/workspace/manager/\(id)"
+                case .ticket(let id): content.userInfo["route"] = "/#/workspace/\(id)"
+                }
+            }
+        }
+        let identifier = failure == .notSaved ? id + ".reply-not-saved" : "reply-failed-" + id
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
     }
 
     func consumeOpen(for serverURL: URL) -> NotificationDestination? {
@@ -502,7 +584,7 @@ final class PanelsNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
                     await NotificationController.shared.receivedReply(reply, text: text, notificationID: notificationID)
                 } else {
                     // Before the first unlock the outbox cannot save the reply, so the person hears it.
-                    try? await UNUserNotificationCenter.current().add(NotificationController.replyNotSent(notificationID: notificationID, server: nil))
+                    try? await UNUserNotificationCenter.current().add(NotificationController.replyAlert(.notSaved, id: notificationID, server: reply?.serverURL, reply: reply))
                 }
             }
             completionHandler()
