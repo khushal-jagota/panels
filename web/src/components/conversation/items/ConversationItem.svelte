@@ -1,5 +1,6 @@
 <script lang="ts">
   import LinkedText from "../../LinkedText.svelte";
+  import { COPIED_MARK_MS } from "../../../lib/copiedMark";
   import { linkLabels } from "../../../lib/markdownLinks";
   /** One conversation item: a row that reads as one sentence, icon · label · preview, and,
    *  when it has more to say, the card it opens into.
@@ -89,7 +90,7 @@
       await navigator.clipboard.writeText(copyText?.() ?? "");
       copied = true;
       clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => (copied = false), 1_600);
+      copyTimer = setTimeout(() => (copied = false), COPIED_MARK_MS);
     } catch {
       copied = false;
     }

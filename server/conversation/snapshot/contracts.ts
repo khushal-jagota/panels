@@ -185,4 +185,6 @@ export type CatalogReader = (options: {
   readonly executable_path: string;
   readonly version: string | null;
   readonly refresh: boolean;
+  /** Aborts when the card's reader stops, or when the time of an app read is over. */
+  readonly signal?: AbortSignal;
 }) => Promise<CatalogAnswer>;

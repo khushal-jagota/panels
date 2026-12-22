@@ -10,6 +10,7 @@
    *
    *  A message that was not delivered says so inside its bubble (UserMessage), not here. */
   import { untrack, type Snippet } from "svelte";
+  import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import type { TranscriptStatus } from "../../lib/conversation/transcript";
   import { statusReason } from "../../lib/conversation/transcript";
   import { openComposerModelPicker } from "../../lib/conversation/modelPicker";
@@ -47,7 +48,7 @@
     try {
       await navigator.clipboard.writeText(status.detail ?? "");
       copied = true;
-      setTimeout(() => (copied = false), 1_600);
+      setTimeout(() => (copied = false), COPIED_MARK_MS);
     } catch {
       copied = false;
     }
