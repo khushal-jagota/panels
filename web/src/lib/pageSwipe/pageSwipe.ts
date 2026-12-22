@@ -11,7 +11,8 @@ import { desktopBridge } from "../../desktop/bridge";
 import { move, release } from "../motion/engine";
 import { wideLayout } from "../stage/frame.svelte";
 import { listenForUserScroll } from "../workspaceRailInteraction";
-import { ARRIVAL_WAIT_MS, DEPTH_SHIFT, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, SHORT_REACH_PX, SHORT_SHIFT_PX } from "./config";
+import { ARRIVAL_WAIT_MS, GIVE_PX, GIVE_SOFTNESS_PX, PAGES_KEPT, PLACE_WAIT_MS, SHORT_REACH_PX, SHORT_SHIFT_PX } from "./config";
+import { depth } from "./logic/depth";
 import { createSwipeGesture, swipeGoes, type SwipeDirection } from "./logic/gesture";
 import { copyPage, type PageCopy } from "./pageCopies";
 import { pageCover, pageScroll, placeOf, setReturningPlace, type PagePlace } from "./pagePlace.svelte";
@@ -207,7 +208,7 @@ export function startPageSwipe(parts: {
     setReturningPlace(place);
   }
 
-  function depth(direction: SwipeDirection, to: HistoryPlace, target: PageCopy): Swipe {
+  function depthSwipe(direction: SwipeDirection, to: HistoryPlace, target: PageCopy): Swipe {
     const width = frame.clientWidth;
     const shade = document.createElement("div");
     shade.className = "page-swipe-shade";
@@ -219,9 +220,10 @@ export function startPageSwipe(parts: {
     if (back) layer.prepend(target.node, shade); else layer.append(shade, target.node);
     target.placeScrolls();
     // Where each stands for a part of the way: the page in front, the page beneath, the shade.
-    const front = (part: number) => (back ? part : 1 - part) * width;
-    const under = (part: number) => (back ? 1 - part : part) * -DEPTH_SHIFT * width;
-    const shaded = (part: number) => (back ? 1 - part : part);
+    const place = (part: number) => depth(back ? 1 - part : part, width);
+    const front = (part: number) => place(part).front;
+    const under = (part: number) => place(part).under;
+    const shaded = (part: number) => place(part).shade;
     let at = 0;
     return {
       reach: width,
@@ -350,7 +352,7 @@ export function startPageSwipe(parts: {
     if (!place) return nowhere(direction);
     readAhead(new URL(place.url ?? location.href).hash);
     const copy = pages.get(place.key)?.copy;
-    return copy ? depth(direction, place, copy) : shortSlide(direction, page, goTo(place), place);
+    return copy ? depthSwipe(direction, place, copy) : shortSlide(direction, page, goTo(place), place);
   }
 
   const gesture = createSwipeGesture({
