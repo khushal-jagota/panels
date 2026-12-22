@@ -301,9 +301,9 @@
   /* THE CARD (page system). Its actions are the one Button, in one row at the card's right:
      the ghost actions about the queue, 16px, then the decision group (secondary, then primary),
      the most important furthest right; 8px between buttons. */
-  .worker-proposal { --decision-button-height:var(--button-main-height); padding:var(--page-card-pad); background:var(--page-card-fill); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
+  .worker-proposal { --decision-button-height:var(--button-main-height); padding:var(--page-card-pad); background:var(--page-card-fill); box-shadow:var(--page-card-lift); border:var(--border-hairline) solid var(--page-card-edge); border-radius:var(--page-card-radius); }
   /* Standing in for the conversation composer: the note and decisions sit bare, like it does. */
-  .worker-proposal.composer-only { padding:0; background:none; border:0; border-radius:0; }
+  .worker-proposal.composer-only { padding:0; background:none; box-shadow:none; border:0; border-radius:0; }
   .worker-proposal.composer-only > .revision { margin-top:0; }
   /* The header of a Ticket page's step: the stage at the left, its Reviewer key at the right. */
   .proposal-line { display:flex; align-items:stretch; justify-content:space-between; gap:var(--space-2); min-height:var(--button-main-height); margin:calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0; }
@@ -351,6 +351,6 @@
   }
   /* The picker's own trigger is hidden here, so its empty line must not add height. */
   .worker-proposal > :global(div:has(> [data-ceiling-picker])) { display:flex; }
-  .worker-proposal.in-step { background:none; padding:0; border:0; }
+  .worker-proposal.in-step { background:none; box-shadow:none; padding:0; border:0; }
   .step-content { --control-pad:calc(var(--page-card-pad) + var(--border-hairline)); padding:0 var(--control-pad) var(--cv-s4); }
 </style>

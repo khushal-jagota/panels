@@ -125,7 +125,7 @@
    --speech-left:calc(var(--tail-x) + var(--speech-shift,0px));
    --letter-ink:var(--surface-ink)
   }
-  :global(html[data-theme=light]) .item-head{--letter-ink:var(--surface-raised)}
+  :global(html[data-theme=light]) .item-head{--letter-ink:var(--paper-card)}
   .identity:global([data-stacked]) .item-head{--tail-x:calc(var(--space-7) + var(--space-6) - var(--space-1));--tail-y:var(--space-3)}
 
   @container (width <= 290px){.identity:not(:global([data-stacked])) .item-head{--tail-x:calc(var(--space-7) + var(--space-5) + var(--space-1))}}
@@ -133,7 +133,8 @@
   .speech{position:absolute;display:block;left:var(--speech-left);top:var(--tail-y);width:var(--speech-size);height:auto;overflow:visible;
    --speech-color:color-mix(in srgb,var(--rail-mark-yours-lit) 35%,var(--tone-strong));
    filter:drop-shadow(0 var(--desktop-status-dot-ring) var(--desktop-status-dot-ring) color-mix(in srgb,var(--felt-ink) 44%,transparent))}
-  :global(html[data-theme=light]) .speech{--speech-color:color-mix(in srgb,var(--rail-mark-yours-lit) 64%,var(--tone-strong))}
+  /* On paper the bubble is the Manager's own colour, and its shadow is the paper's. */
+  :global(html[data-theme=light]) .speech{--speech-color:var(--rail-mark-yours);filter:drop-shadow(0 1px 2px rgb(var(--lift-rgb) / 24%))}
   .speech .balloon,.speech .writing,.speech .dots{transform-box:view-box;opacity:0;transition:opacity var(--timing-state-duration) var(--timing-ease),transform var(--timing-move-duration) var(--timing-ease),fill var(--timing-state-duration) var(--timing-ease)}
   .speech .balloon{fill:var(--speech-color);transform-origin:12% 94%;transform:scale(.84)}
   .speech .writing{stroke:var(--letter-ink)}
@@ -204,6 +205,28 @@
   }
   [data-fill="2"] .illustration :global(svg){opacity:.90}
   [data-fill="2"] .illustration:after{opacity:.20}
+  /* The same print by day. At rest it is paper and soft grey ink. Pointed at, the sky takes a pale
+     wash of the Manager's colour; open, a clear one. Every shade is the Manager's fill at a set
+     lightness, so each picture has the same weight. */
+  :global(html[data-theme=light]) .illustration{
+   --scene-depth:var(--scene-paper-depth);--scene-dusk:var(--scene-paper-dusk);--scene-mid:var(--scene-paper-mid);--scene-ink:var(--scene-paper-ink);--scene-aqua:var(--scene-paper-aqua);--shadow:var(--scene-dusk);
+   --scene-gleam:var(--scene-paper-gleam);--scene-honey:var(--scene-gleam);--scene-coral:var(--scene-gleam);--scene-cream:var(--scene-paper-cream);
+  }
+  :global(html[data-theme=light]) .illustration :global(svg){opacity:.8}
+  :global(html[data-theme=light]) .illustration:after{opacity:.05}
+  :global(html[data-theme=light]) [data-fill="1"] .illustration{
+   --scene-depth:oklch(from var(--art-ink) .66 calc(c * .62) h);--scene-dusk:oklch(from var(--art-ink) .84 calc(c * .42) h);--scene-mid:oklch(from var(--art-ink) .86 calc(c * .36) h);
+   --scene-ink:oklch(from var(--art-ink) .78 calc(c * .50) h);--scene-gleam:oklch(from var(--art-ink) .56 calc(c * .80) h);--scene-cream:oklch(from var(--art-ink) .62 calc(c * .70) h);
+   --scene-honey:var(--scene-gleam);--scene-coral:var(--scene-gleam);--scene-aqua:var(--scene-dusk);--shadow:var(--scene-dusk);
+   background-color:oklch(from var(--art-ink) .945 min(c * .18, .034) h);
+  }
+  :global(html[data-theme=light]) [data-fill="2"] .illustration{
+   --scene-depth:oklch(from var(--art-ink) .66 calc(c * .62) h);--scene-dusk:oklch(from var(--art-ink) .76 calc(c * .55) h);--scene-mid:var(--scene-dusk);
+   --scene-ink:oklch(from var(--art-ink) .68 calc(c * .70) h);--scene-gleam:oklch(from var(--art-ink) .46 calc(c * .90) h);--scene-cream:oklch(from var(--art-ink) .97 calc(c * .10) h);
+   --scene-honey:var(--scene-gleam);--scene-coral:var(--scene-gleam);--scene-aqua:var(--scene-dusk);--shadow:var(--scene-dusk);
+   background-color:oklch(from var(--art-ink) .855 min(c * .46, .088) h);
+  }
+  :global(html[data-theme=light]) [data-fill="2"] .illustration:after{opacity:.10}
   @media (prefers-reduced-motion:reduce) { .illustration:after { transition:none; } }
   /* Marks in the card's colour (owner). The marks that need you (the dot, your Review icon, Paired)
      take the card's colour at its fill step, and its light step on a row or header pointed at,

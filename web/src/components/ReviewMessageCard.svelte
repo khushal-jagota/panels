@@ -180,9 +180,9 @@
   .review-card-utilities{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-2);min-width:0}
   .review-card-utilities :global(.review-ticket-decision-line){flex-wrap:wrap;justify-content:flex-end}
   .review-read-row:has(:global(.review-card-main)) .review-card-utilities{margin-right:calc(var(--space-4) - var(--space-2))}
-  .review-message-card{margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-2);border-radius:var(--radius-lg)}
+  .review-message-card{margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-2);box-shadow:var(--page-card-lift);border-radius:var(--radius-lg)}
   /* Under an artifact the reply stands bare, like the composer it takes the place of. */
-  .review-message-card--reply-only{margin-top:0;padding:0;background:none;border-radius:0}
+  .review-message-card--reply-only{margin-top:0;padding:0;background:none;box-shadow:none;border-radius:0}
   .review-message-card--reply-only :global(.review-reply){margin-top:0}
   .review-message-run{font-family:var(--font-ui);font-size:var(--type-md);line-height:1.68}
   .review-message-said+.review-message-said{position:relative;margin-top:var(--space-5);padding-top:var(--space-4)}

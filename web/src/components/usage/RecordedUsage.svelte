@@ -84,7 +84,7 @@
 </div>
 <style>
   .recorded { display:grid; gap:var(--page-block-gap); color:var(--tone-primary); }
-  .card { border-radius:var(--page-card-radius); background:var(--page-card-fill); overflow:hidden; }
+  .card { border-radius:var(--page-card-radius); background:var(--page-card-fill); box-shadow:var(--page-card-lift); overflow:hidden; }
   .chart-card { padding:var(--page-card-pad); display:grid; gap:var(--space-4); }
   .headline { display:grid; gap:var(--space-1); }.headline span { color:var(--text-faint); font-size:var(--type-body); }.headline strong { color:var(--text-strong); font-size:var(--page-reading); font-weight:var(--weight-page-title); line-height:1.2; font-variant-numeric:tabular-nums; }
   h2 { font-size:var(--type-page-section); color:var(--tone-primary); margin:0; padding:var(--page-card-pad) var(--page-card-pad) 0; font-weight:var(--weight-page-section); }
