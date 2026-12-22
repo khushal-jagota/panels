@@ -1,5 +1,5 @@
 import { reducedMotion } from "../stage/seams";
-import { BEAT_MS, DOT_WAVE, FIRST_BEAT_MS, HELLO, NOD_MS } from "./config";
+import { BEAT_MS, DOT_WAVE, FIRST_BEAT_MS, HELLO_WAVE, NOD_MS } from "../motion/crewTimings";
 
 export type CrewOnStage = { header: HTMLElement; figures: () => HTMLElement[]; dots: () => HTMLElement[] };
 const crews = new Set<CrewOnStage>();
@@ -37,6 +37,6 @@ export function joinCrewClock(crew: CrewOnStage): () => void {
 export function greetPointer(crew: CrewOnStage): void {
   if (reducedMotion()) return;
   const figures = crew.figures().sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-  figures.forEach((figure, index) => nod(figure, index * Math.min(HELLO.apart, HELLO.inAll / figures.length)));
+  figures.forEach((figure, index) => nod(figure, index * Math.min(HELLO_WAVE.apart, HELLO_WAVE.inAll / figures.length)));
   waveDots(crew);
 }

@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import type { AvatarCharacter } from "../../../../server/managers/logic/avatar";
-  import { CREW_EYES, MOST_FIGURES, STAGGER } from "../../lib/crew/config";
+  import { CREW_EYES, MOST_FIGURES } from "../../lib/crew/config";
   import { crewPlaces, crewSerial, type HeaderPlacement } from "../../lib/crew/logic/places";
   import { applySeatChanges, seatChanges, type SeatChange } from "../../lib/crew/logic/seats";
   import { greetPointer, joinCrewClock, type CrewOnStage } from "../../lib/crew/motion";
+  import { CREW_STAGGER } from "../../lib/motion/crewTimings";
   import { reducedMotion } from "../../lib/stage/seams";
   import CrewFigure from "./CrewFigure.svelte";
 
@@ -29,7 +30,7 @@
     const changes = seatChanges(seats, next);
     const take = (some: SeatChange[]) => { seats = applySeatChanges(seats, some); };
     if (!arrived || reducedMotion()) { take(changes); arrived = true; return; }
-    const apart = Math.min(STAGGER.apart, STAGGER.inAll / Math.max(1, changes.length));
+    const apart = Math.min(CREW_STAGGER.apart, CREW_STAGGER.inAll / Math.max(1, changes.length));
     changes.forEach((change, index) => index ? timers.push(setTimeout(() => take([change]), index * apart)) : take([change]));
   }
   $effect.pre(() => { const next = tickets; if (next) untrack(() => seat(next)); });

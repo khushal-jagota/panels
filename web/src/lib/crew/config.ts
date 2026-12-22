@@ -16,14 +16,6 @@ export const TONES = {
   light: { rest: [.47, .90], lit: [.34, .93] },
 } as const;
 
-/** Milliseconds: at most this far apart, and this long in all. */
-export const STAGGER = { apart: 140, inAll: 1200 };
-export const BEAT_MS = 6000;
-export const FIRST_BEAT_MS = 1200;
-export const NOD_MS = 1200;
-export const DOT_WAVE = { duration: 620, apart: 130 };
-export const HELLO = { apart: 70, inAll: 700 };
-
 export const SLICE_MS = 6;
 export const PAUSE_MS = 16;
 export const IDLE_DEADLINE_MS = 300;
