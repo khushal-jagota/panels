@@ -296,7 +296,7 @@ it("restores File bytes after screen replacement and resumes only proven refused
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenCalledOnce();
   expect(attachments[1]!.phase).toBe("interrupted");
-  await restoreAttachmentUpdateHandoff([{id:"refused-put", input:"/api/conversation/video-uploads/reserved-before-update/bytes", method:"PUT", body:null}]);
+  await restoreAttachmentUpdateHandoff([{id:"refused-put", input:"/api/conversation/attachment-uploads/reserved-before-update/bytes", method:"PUT", body:null}]);
   await vi.waitFor(() => expect(attachments[1]!.phase).toBe("ready"));
   expect(adapter.reserve).toHaveBeenCalledOnce();
   expect(adapter.transfer).toHaveBeenLastCalledWith("reserved-before-update", expect.any(File), expect.any(AbortSignal), expect.any(Function));
