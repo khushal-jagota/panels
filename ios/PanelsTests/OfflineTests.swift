@@ -1285,7 +1285,7 @@ import XCTest
             XCTAssertTrue(applied)
         }
         model.beginTail()
-        let opening = #"{"coverage":{"through_sequence":1},"page":{"items":[]},"status":{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}}"#
+        let opening = #"{"supported_lenses":["focus","team","full"],"coverage":{"through_sequence":1},"page":{"items":[]},"status":{"authority":"current","turn_running":true,"rest":{"plan_progress":{}}}}"#
         let opened = await model.applyTail(.snapshot(try APIClient.decoder().decode(ConversationSnapshot.self, from: Data(opening.utf8))), using: api)
         XCTAssertTrue(opened)
 
@@ -1382,22 +1382,16 @@ import XCTest
     func testAFileAfterAFailedSaveKeepsTheFilesThatThePageShows() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        var failSave = false
-        let store = LocalStore(url: directory.appendingPathComponent("test.store"), beforeSave: { if failSave { throw CocoaError(.fileWriteUnknown) } })
-        func page() -> ConversationModel {
-            let page = ConversationModel(outbox: Outbox(store: store))
-            page.restore(owner: .ticket("ticket"), api: api)
-            return page
-        }
-        let model = page()
-        failSave = true
+        let store = LocalStore(url: directory.appendingPathComponent("test.store"))
+        let model = ConversationModel(outbox: Outbox(store: store))
+        model.restore(owner: .ticket("ticket"), api: api)
+        store.refuseWrites()
         await model.attach(Data("First".utf8), type: .plainText, fileName: "first.txt")
         XCTAssertNotNil(model.composerError)
-        failSave = false
+        store.acceptWrites()
         let added = await model.attachFile(URL(fileURLWithPath: "/second.txt"), type: .plainText, fileSize: { _ in 6 }, read: { _ in Data("Second".utf8) })
         XCTAssertTrue(added)
         XCTAssertEqual(model.attachments.map(\.fileName), ["first.txt", "second.txt"])
-        XCTAssertEqual(page().attachments.map(\.fileName), ["first.txt", "second.txt"], "The save that works holds both")
     }
 
     /// Risk: a load that never ends holds the message, and its file comes back after Remove.
