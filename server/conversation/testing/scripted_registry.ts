@@ -1,4 +1,3 @@
-/** One shared scripted process per child, including its actual retired wire observations. */
 import {
   for_every_built_in_backend,
   registry_of_factories,
@@ -56,7 +55,6 @@ export class ScriptedBackendRegistry {
     return core;
   }
 
-  /** Only these backends steer from now on, including in conversations already running. */
   set_active_steering(keys: readonly string[]): void {
     for (const entry of this.registry.list()) {
       if (entry.kind !== 'live') continue;

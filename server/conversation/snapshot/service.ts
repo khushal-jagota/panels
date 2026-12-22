@@ -1,4 +1,3 @@
-/** Keep complete cards readable while independent backend probes and updates run. */
 import type { BackendInstanceId } from '../../drivers/core/identity.ts';
 import { local_action, model_read_facts } from './contracts.ts';
 import { updates_beside_active_files } from './advisory.ts';
@@ -57,9 +56,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
   private readonly sources: ReadonlyMap<BackendInstanceId, BackendCardSource>;
   private readonly kept = new Map<BackendInstanceId, BackendSnapshot>();
   private readonly probed_at = new Map<BackendInstanceId, Date>();
-  /** The freshness key each kept card was probed against, recorded only when it had one. */
   private readonly probed_against = new Map<BackendInstanceId, string>();
-  /** The executable identity (real_path and mtimeMs) each kept card was probed against on home reads. */
   private readonly probed_executable = new Map<BackendInstanceId, string>();
   /** How many reads replaced the kept card. The rest of a model read is not a new read. */
   private readonly reads = new Map<BackendInstanceId, number>();
@@ -94,7 +91,6 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
     if (source === undefined) throw new Error(`No backend card source for ${backend_key}`);
     return source;
   }
-  /** Cheap comparison for a launch, a filesystem event or an ordinary machine read. */
   async version_changed(backend_key: BackendInstanceId, signal?: AbortSignal): Promise<boolean> {
     const source = this.source(backend_key);
     const previous = this.kept.get(backend_key);

@@ -1,4 +1,3 @@
-/** Codex's static facts. */
 import type { DriverManifest } from '../core/manifest.ts';
 
 export const codex_manifest: DriverManifest = {
@@ -36,6 +35,5 @@ export const codex_manifest: DriverManifest = {
     native_update_beside_active_files: true,
     manual_only_detail: 'Update this copy of Codex with its installer on this machine.',
   },
-  // Codex signs in through its app-server's device code (runtime/login_session.ts).
   sign_out: { kind: 'command', arguments: ['logout'] },
 };

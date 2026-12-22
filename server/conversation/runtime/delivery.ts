@@ -83,7 +83,6 @@ import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 
-/** The Dangerous mode setting that each child started with. */
 export const child_dangerous_mode = new WeakMap<BackendChild, boolean>();
 function result(values: Partial<DeliveryAttempt> = {}): DeliveryAttempt {
   return {
@@ -553,9 +552,7 @@ export async function deliver_prompt(
   };
   let rebound = false;
   try {
-    // A child that fixed Dangerous mode at its start restarts before this message when the
-    // switch changed since, or when it was adopted with no record of its setting. These
-    // backends take no steer, so this message opens a new turn and no turn is cut short.
+    // These backends take no steer, so restarting the child for this message cuts no turn short.
     if (
       had_child &&
       planner?.capabilities.sessions.fixesDangerousModeAtStart &&
@@ -661,7 +658,6 @@ export async function deliver_prompt(
         return unwritten_refusal(next);
       }
       if (next instanceof NeedsRebind)
-        // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
           state,
           R.write_to_backend_failed,
@@ -678,7 +674,6 @@ export async function deliver_prompt(
         replacement !== null &&
         !same_turn(state.reserved_turn?.token ?? null, reservation.token)
       ) {
-        // The replacement belongs only to this exact admitted delivery.
         drop_child(host, state, replacement);
       }
     }
@@ -936,7 +931,6 @@ export async function reserve_turn(
   return reserved;
 }
 
-/** True when a save of this conversation gave up, or the database is unusable. */
 export function save_gave_up(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -1044,7 +1038,6 @@ async function deliver_and_record(
       error instanceof PromptWriteFailed ||
       (reservation.prompt_write_attempted && !is_shutdown_business_cancellation(error))
     ) {
-      // The uncertain row keeps a capped copy of the backend's text, and the log keeps it whole.
       if (error instanceof BackendAdapterError)
         log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
       if (queued && !reservation.prompt_write_attempted)

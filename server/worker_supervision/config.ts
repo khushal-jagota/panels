@@ -1,4 +1,3 @@
-/** Portable priorities and absolute-operation budgets, in seconds. */
 /** Backend output uses ordinary account permissions, apart from private machine state. */
 export const WORKER_FILE_MASK = 0o022;
 export const NICE = 10;
@@ -20,7 +19,6 @@ export const STOP_OBSERVATION_BATCH_SECONDS = 0.05;
 /** The folder in the account home that holds every Worker scratch folder. */
 export const SCRATCH_ROOT_NAME = '.pw';
 export const RECORD_ROOT_ENV = 'PLAN_WORKER_PROCESS_ROOT';
-/** The environment entry that points a launch at the canonical Worker process root. */
 export function worker_process_root_environment(
   root: string,
 ): readonly [typeof RECORD_ROOT_ENV, string] {

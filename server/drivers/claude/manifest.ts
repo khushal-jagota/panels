@@ -1,4 +1,3 @@
-/** Claude's static facts. */
 import type { DriverManifest } from '../core/manifest.ts';
 
 const SDK = 'server/node_modules/@anthropic-ai/claude-agent-sdk';
@@ -7,7 +6,6 @@ export const claude_manifest: DriverManifest = {
   executable: {
     name: 'claude',
     override_environment_name: 'PLAN_CLAUDE_EXECUTABLE',
-    // The retired bundled copy.
     ignored_override_path: 'agent_backends/node_modules/@anthropic-ai/claude-code/bin/claude.exe',
   },
   home: {
@@ -54,7 +52,6 @@ export const claude_manifest: DriverManifest = {
     native_update_beside_active_files: true,
     manual_only_detail: 'Update this copy of Claude Code with its installer on this machine.',
   },
-  // `auth login` prints a short claude.ai link and reads the code Anthropic's page shows.
   sign_in: {
     kind: 'command',
     arguments: ['auth', 'login'],
