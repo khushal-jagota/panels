@@ -1105,7 +1105,30 @@ import UniformTypeIdentifiers
         XCTAssertFalse(attached2)
         XCTAssertEqual(model.draft, "Keep these words with the prepared photo")
         XCTAssertEqual(model.attachments, prepared)
-        XCTAssertTrue(model.error?.lowercased().contains("photo") == true)
+        XCTAssertTrue(model.composerError?.lowercased().contains("photo") == true)
+    }
+
+    /// Risk: while an agent writes, the next frame removed the reason for a file that did not
+    /// attach, and the status line took that reason for a failed read.
+    func testAFileReasonStaysThroughTheNextFrameAndIsNotAFailedRead() async throws {
+        let model = ConversationModel(); model.conversationID = "conv_1"
+        let service = ConversationStub(fate: "started")
+        func snapshot(_ sequence: Int) throws -> ConversationSnapshot {
+            var value = try JSONSerialization.jsonObject(with: Data(Self.snapshot([]).utf8)) as! [String: Any]
+            value["coverage"] = ["through_sequence": sequence]
+            return try APIClient.decoder().decode(ConversationSnapshot.self, from: JSONSerialization.data(withJSONObject: value))
+        }
+        let attached = await model.attach(Data(count: FileAttachments.maximumBytes + 1), type: .data, fileName: "large.bin")
+        XCTAssertFalse(attached)
+        XCTAssertNil(model.error, "The status line reads this as a failed read")
+        model.beginTail()
+        let applied = await model.applyTail(.snapshot(try snapshot(1)), using: service)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(model.composerError, FileAttachments.tooLarge)
+        model.reportReadFailure(APIError(status: 500, message: "The server failed."))
+        await model.refresh(using: service, transcript: true)
+        XCTAssertNil(model.error, "A read that works clears the failed read")
+        XCTAssertEqual(model.composerError, FileAttachments.tooLarge, "and leaves the box's reason")
     }
 
     func testMissingPhotoFromPickerReportsAnErrorAndKeepsTheDraft() async throws {

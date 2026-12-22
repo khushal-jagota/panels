@@ -708,6 +708,7 @@ private struct ConversationControls: View {
     private func changeQueue(_ held: ConversationConfiguration.HeldPrompt, discard: Bool) {
         guard let id = model.conversationID, changingQueue == nil, discard || model.queueSteer == .enabled else { return }
         changingQueue = held.heldPromptId
+        model.composerError = nil
         let generation = model.readerGeneration
         Task {
             defer { changingQueue = nil }
@@ -721,7 +722,7 @@ private struct ConversationControls: View {
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyConfiguration(configuration)
             } catch {
-                if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription; Haptics.play(.error) }
+                if generation == model.readerGeneration, id == model.conversationID { model.composerError = error.localizedDescription }
             }
         }
     }

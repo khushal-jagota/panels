@@ -191,7 +191,7 @@ struct DecisionNoteActions: View {
                         } : nil)
                         .padding(.top, 6)
                 }
-                if let error = attachments?.error {
+                if let error = attachments?.composerError {
                     Text(error).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.error)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
@@ -237,6 +237,7 @@ struct DecisionNoteActions: View {
         }
         .foregroundStyle(PanelsTheme.Web.text)
         .modifier(AttachmentPickers(picking: $picking))
+        .onChange(of: attachments?.composerError) { _, reason in if reason != nil { Haptics.play(.error) } }
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
         .onChange(of: focusRequest) { _, _ in textEntry?.requestFocus(inputID) }

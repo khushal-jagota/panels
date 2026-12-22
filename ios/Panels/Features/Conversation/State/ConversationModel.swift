@@ -113,6 +113,9 @@ import UniformTypeIdentifiers
         guard id == nil || id != resetID else { return }
         recoversConversationIDFromOutbox = false
         guard conversationID != id else { return }
+        // A first message can be refused before its new conversation opens. Its words are still in
+        // the box, so its reason stays.
+        if conversationID != nil { composerError = nil }
         saveDisplay(force: true)
         conversationID = id
         conversationMachineId = nil
@@ -443,6 +446,7 @@ import UniformTypeIdentifiers
     func editFailed(_ id: String) {
         guard let api = persistenceAPI, !sending, !preparingPhoto, outgoing.first(where: { $0.id == id })?.editable == true,
               let work = Outbox.shared.work(LocalStore.server(api.baseURL), id: id), work.state == .failed, let message = work.message else { return }
+        composerError = nil
         // A refused message already put its draft back in this composer.
         if let recovery = work.rejectedPhotoDraft, recovery.id == draftKey,
            (try? LocalStore.shared.outgoing.captureDraft(server: LocalStore.server(api.baseURL), id: draftKey))?.text?.updated == work.completed {
@@ -457,8 +461,9 @@ import UniformTypeIdentifiers
     }
     func removeFailed(_ id: String) {
         guard let api = persistenceAPI else { return }
+        composerError = nil
         do { try Outbox.shared.removeFailed(id, server: LocalStore.server(api.baseURL)) }
-        catch { self.error = "The message could not be removed: \(error.localizedDescription)" }
+        catch { composerError = "The message could not be removed: \(error.localizedDescription)" }
         syncOutbox()
     }
     /// Sent messages that reached the transcript: their server row arrived once, or a receipt
@@ -669,9 +674,12 @@ import UniformTypeIdentifiers
     var machineWaitingReason: String?
     var heldPrompts: [ConversationConfiguration.HeldPrompt] = [] { didSet { if oldValue != heldPrompts { projectionRevision += 1 } } }
     var older: ConversationCursor?
+    /// The last read of the conversation failed. The next read that works clears it.
     var error: String?
     var sending = false
-    private(set) var composerError: String?
+    /// Why the last action in the message box failed: a file, a photo, a send, a stop or a queue
+    /// change. The next action in the box clears it, and so does a new draft. A read never does.
+    var composerError: String?
     var loadingOlder = false
     var outgoing: [Outgoing] = [] { didSet { if oldValue != outgoing { projectionRevision += 1 } } }
     struct Outgoing: Identifiable, Equatable {
@@ -725,7 +733,7 @@ import UniformTypeIdentifiers
             do {
                 try outgoingStore.put(server: LocalStore.server(api.baseURL), kind: "attachments", id: draftKey, data: JSONEncoder().encode(attachments))
             }
-            catch { self.error = "Attachments could not be saved: \(error.localizedDescription)" }
+            catch { composerError = "Attachments could not be saved: \(error.localizedDescription)" }
         }
     }
     @discardableResult func attachPhoto(fileName: String, data: @escaping @Sendable () -> Data?) async -> Bool {
@@ -778,7 +786,7 @@ import UniformTypeIdentifiers
         } catch {
             let failed = ConversationSend.Piece(piece: "file", fileName: fileName, preparationError: error.localizedDescription)
             do { try retainAttachment(failed, originServer: originServer, originDraft: originDraft) }
-            catch { self.error = "Attachment could not be saved: \(error.localizedDescription)" }
+            catch { composerError = "Attachment could not be saved: \(error.localizedDescription)" }
             return false
         }
     }
@@ -836,13 +844,13 @@ import UniformTypeIdentifiers
                 try retainAttachment(.init(piece: "file", fileName: url.lastPathComponent,
                                            preparationError: error.localizedDescription),
                                      originServer: originServer, originDraft: originDraft)
-            } catch { self.error = "Attachment could not be saved: \(error.localizedDescription)" }
+            } catch { composerError = "Attachment could not be saved: \(error.localizedDescription)" }
             return false
         }
     }
     @discardableResult func attach(_ data: Data, type: UTType?, fileName: String, keepFailedPhoto: Bool = false) async -> Bool {
         let image = type?.conforms(to: .image) == true
-        guard image || data.count <= FileAttachments.maximumBytes else { error = FileAttachments.tooLarge; return false }
+        guard image || data.count <= FileAttachments.maximumBytes else { composerError = FileAttachments.tooLarge; return false }
         guard image else {
             attachments.append(.init(piece: "file", data: data.base64EncodedString(),
                 mediaType: type?.preferredMIMEType ?? "application/octet-stream", fileName: fileName))
@@ -876,7 +884,7 @@ import UniformTypeIdentifiers
             if keepFailedPhoto {
                 attachments.append(.init(piece: "file", fileName: fileName, preparationError: error.localizedDescription))
             } else {
-                self.error = error.localizedDescription
+                composerError = error.localizedDescription
             }
             return false
         }
@@ -1834,7 +1842,7 @@ import UniformTypeIdentifiers
         let content: [ConversationSend.Piece]
         do { content = try await preparedContent() }
         catch is CancellationError { return false }
-        catch { self.error = error.localizedDescription; return false }
+        catch { composerError = error.localizedDescription; return false }
         guard generation == readerGeneration else { return false }
         if let api = persistenceAPI {
             let id = UUID().uuidString
@@ -1852,7 +1860,7 @@ import UniformTypeIdentifiers
                 ownSends += 1
                 Task { await Outbox.shared.drain(api: api); syncOutbox() }
                 return true
-            } catch { self.error = "Message is still in the composer: \(error.localizedDescription)"; return false }
+            } catch { composerError = "Message is still in the composer: \(error.localizedDescription)"; return false }
         }
         let id = UUID().uuidString
         outgoing.append(Outgoing(id: id, text: text, attachments: attachments))
@@ -1909,7 +1917,7 @@ import UniformTypeIdentifiers
                 draft = rejectedDraft.text
                 attachments = message.content.filter { $0.piece != "text" }
             }
-            self.error = error.message
+            composerError = error.message
         } catch let error as URLError where [.notConnectedToInternet, .cannotConnectToHost, .cannotFindHost].contains(error.code) {
             guard generation == readerGeneration else { return false }
             setNote(id, "Not sent", retryable: true)

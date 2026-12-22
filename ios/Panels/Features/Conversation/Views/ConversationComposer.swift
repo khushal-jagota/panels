@@ -44,6 +44,8 @@ struct ConversationComposer: View {
     @Environment(\.screenTextEntry) private var textEntry
     @State private var inputID = UUID()
     @State private var commandRequest = 0
+    /// The dock stays alive under the chat page and shows the same model.
+    @State private var onScreen = false
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
     private var canStop: Bool { (waiting || turn?.status?.turnRunning == true) && !capturingSpeech }
@@ -64,6 +66,7 @@ struct ConversationComposer: View {
         }
         .onChange(of: scenePhase) { _, phase in if phase != .active { speech.finish() } }
         .onAppear {
+            onScreen = true
             speech.shown(by: inputID)
             // The keyboard passes to a conversation composer that arrives by its own push or pop.
             if passesKeyboard, ConversationKeyboard.shared.keepsKeyboard(for: owner) { textEntry?.requestFocus(inputID) }
@@ -71,9 +74,12 @@ struct ConversationComposer: View {
         .onChange(of: textEntry?.focus.wrappedValue == inputID) { _, focused in
             ConversationKeyboard.shared.focusChanged(focused, owner: owner, input: inputID, passes: passesKeyboard)
         }
-        // A sent message the server refuses later comes back to this composer with its reason.
-        .onChange(of: model.composerError) { _, failure in if failure != nil { Haptics.play(.error) } }
-        .onDisappear { speech.hidden(by: inputID) }
+        // One haptic for each reason that appears, whatever caused it. A sent message that the
+        // server refuses later also comes back to this composer with its reason.
+        .onChange(of: model.composerError ?? chatTurn?.composerError) { _, reason in
+            if onScreen, reason != nil { Haptics.play(.error) }
+        }
+        .onDisappear { onScreen = false; speech.hidden(by: inputID) }
     }
 
     @ViewBuilder private var feedback: some View {
@@ -83,6 +89,11 @@ struct ConversationComposer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         if answeringQuestion, let chatTurn {
+            if let error = chatTurn.composerError {
+                Text(error)
+                    .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let error = chatTurn.error {
                 Text(error).foregroundStyle(PanelsTheme.Web.error)
             }
@@ -156,6 +167,7 @@ struct ConversationComposer: View {
         }
         .onDrop(of: [.image], isTargeted: $dropTargeted) { providers in
             guard !capturingSpeech else { return false }
+            model.composerError = nil
             for provider in providers { receiveImage(provider, fallbackName: "Dropped image") }
             return true
         }
@@ -284,14 +296,9 @@ struct ConversationComposer: View {
                   decision.editors.values.contains(where: { $0 === model }) else { return }
             sendReply?()
         case .send:
-            // Review's reply plays its own outcome; a send the model refuses without a
-            // reason (already sending, a photo still preparing) stays silent.
+            // Review's reply plays its own outcome.
             if let sendReply { sendReply(); return }
-            let shownError = model.error
-            Task {
-                let accepted = await model.send(to: owner, using: store.client)
-                if accepted { Haptics.play(.success) } else { Haptics.playError(shown: shownError, now: model.error) }
-            }
+            Task { if await model.send(to: owner, using: store.client) { Haptics.play(.success) } }
         }
     }
 
@@ -300,10 +307,11 @@ struct ConversationComposer: View {
         Haptics.play(.press)
         Task {
             guard turn.conversationID == id else { return }
+            turn.composerError = nil
             do {
                 try await store.client.interruptConversation(id)
                 await turn.refresh(using: store.client, transcript: true)
-            } catch { turn.error = error.localizedDescription; Haptics.play(.error) }
+            } catch { turn.composerError = error.localizedDescription }
         }
     }
     /// Loads one dropped image in its own format, then attaches it.
@@ -314,9 +322,8 @@ struct ConversationComposer: View {
             Task { @MainActor in
                 if let data {
                     let fileName = (name as NSString).pathExtension.isEmpty ? name + "." + (type.preferredFilenameExtension ?? "png") : name
-                    let shown = model.error
-                    if await model.attach(data, type: type, fileName: fileName) == false { Haptics.playError(shown: shown, now: model.error) }
-                } else if let error { model.error = error.localizedDescription; Haptics.play(.error) }
+                    await model.attach(data, type: type, fileName: fileName)
+                } else if let error { model.composerError = error.localizedDescription }
             }
         }
     }
@@ -586,6 +593,7 @@ struct ImagePaste: ViewModifier {
         #if compiler(>=6.4)
         if #available(iOS 27.0, *), enabled {
             content.pasteDestination(for: Data.self) { items in
+                model.composerError = nil
                 for data in items {
                     Task {
                         let type = await Task.detached(priority: .userInitiated) {
