@@ -22,6 +22,8 @@ import SwiftUI
 struct WorkMoveSheet: View {
     let owner: WorkMoveOwner
     let currentMachineID: String?
+    /// The server accepted a move.
+    var started: () -> Void = {}
     @Environment(AppStore.self) private var store
     @State private var action = SheetAction()
     @State private var destination: String?
@@ -109,7 +111,7 @@ struct WorkMoveSheet: View {
             let operation = try await store.client.moveWork(owner, to: machineID)
             WorkMoveMemory.shared.watch(operation, currentMachineID: currentMachineID)
             accepted = operation
-        }, onSuccess: { Task { await resource.refresh() } })
+        }, onSuccess: { started(); Task { await resource.refresh() } })
     }
 }
 

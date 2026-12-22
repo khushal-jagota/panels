@@ -4,8 +4,13 @@ The Ticket page reads its full detail and saved workflow. Older records use the
 worker-type manifest. The workflow supplies stage names, completion states,
 and the next stage. The parent name precedes the read-only title.
 The recap shows three lines, with Show more and Show less. The action menu includes
-recap, backlog/resume, Copy link and Delete ticket. Completed Tickets keep Copy
-link and Delete ticket.
+recap, backlog/resume, Move machine, Starting branch, Recheck Worker cleanup, Copy link
+and Delete ticket. Completed Tickets keep all except the first three. The sheet stays open
+to show the cleanup result. An empty starting branch selects the Project default.
+
+Move machine shows the same five steps as the web. The server runs the move and keeps its
+record, so the User can close the sheet. The page shows one line while a move runs or needs
+attention. A running move also shows after a relaunch and on other devices.
 
 The deletion alert uses a fresh server preview. It names the Ticket and any
 Tickets that lose a block. It warns about permanent loss of artifacts and
@@ -34,6 +39,7 @@ Other files keep their usual conversation controls.
 Approve keeps all later choices. Review at a later stage skips earlier reviews and sets that stage’s Reviewer.
 No further review clears all later choices. The last proposal takes one tap.
 Reviewer edits and approvals carry the original plan so that the server can refuse stale changes.
+One tap also approves when the current plan has no later Reviewer. A plan that is not current opens the sheet.
 Settings require a connection. The protected Outbox preserves decisions and checks their receipts.
 
 ## Focused checks
