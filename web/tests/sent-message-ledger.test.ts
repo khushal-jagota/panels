@@ -248,7 +248,7 @@ describe('the ledger', () => {
     // A receipt says a message was refused, not why. With no transcript row to say it, home is
     // asked, so Try again does not send a second copy that a missing saved session refuses too.
     const refusal = (id: string, missing: boolean): OwnerSendOutcome => ({ message_id: id, conversation_id: 'c', outcome: 'refused',
-      refusal_reason: 'backend_did_not_start', reason: `Reason for ${id}`, ...(missing ? { saved_session_missing: true as const } : {}) });
+      refusal_reason: 'backend_did_not_start', refusal_code: null, reason: `Reason for ${id}`, conversation_removed: false, ...(missing ? { saved_session_missing: true as const } : {}) });
     const receipts = (...ids: string[]) => ids.map(id => ({ sender_message_id: id, fate: 'prompt_refused' as const }));
     const owned = new SentMessageLedger('receipts', { kind: 'chief', id: 'chief' });
     for (const id of ['missing', 'ordinary', 'unread', 'arrived']) await owned.add(message({ kind: 'accepted' }, { messageId: id }));
