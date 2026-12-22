@@ -220,6 +220,7 @@ struct ReviewView: View {
                 let decision = session.askDecisions.decision(for: item)
                 let viewFreshAt = store.viewFreshAt
                 if !decision.loaded { loads.append { await decision.load(item: item, api: api, viewFreshAt: viewFreshAt) } }
+            case ReviewItem.returnedType: break
             default:
                 let decision = session.decisions.decision(for: item)
                 if decision.proposal == nil {
@@ -262,6 +263,9 @@ private struct ReviewCardScreen<Bar: View>: View {
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
                           refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: { resolve($0) })
+        case ReviewItem.returnedType:
+            ReviewReturnedCard(item: item, isActive: isActive, returned: session.returnedDecision(item.id), motion: motion, onSkip: skip,
+                               onResolve: { resolve($0) })
         default:
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
                                refusal: session.returnedDecision(item.id), notice: session.notice?.item.id == item.id ? session.notice : nil,

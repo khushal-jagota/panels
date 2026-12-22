@@ -75,33 +75,68 @@ struct SavedDecisionStatus: Equatable, Sendable {
 
 /// Why a decision came back, for its card and its Ticket page.
 struct ReturnedDecision: Equatable, Sendable {
+    static let newerVersion = "A newer version came in. This is it."
+    static let newerVersionElsewhere = "A newer version came in."
+    static let decided = "The proposal was already decided."
+    static let deleted = "The Ticket was deleted."
+
+    let id: String
+    let draftID: String?
     let approval: Bool
-    /// The proposal on screen came after the one that the decision was for.
-    let newerVersion: Bool
-    private let couldNotSave: Bool
     /// The reason as the outbox saved it.
     let note: String
+    let text: String
     /// One refusal of one decision.
     let attempt: String
 
-    init(_ saved: OutgoingStore.Summary, newerVersion: Bool) {
+    init(_ saved: OutgoingStore.Summary, text: String? = nil) {
+        id = saved.id; draftID = saved.draftID; note = saved.note; attempt = saved.refusalAttempt
         approval = saved.kind == PendingWork.Kind.approval.rawValue
-        self.newerVersion = newerVersion
-        couldNotSave = saved.unsettledAttempts >= Outbox.unsettledAttemptBound
-        note = saved.note
-        attempt = saved.refusalAttempt
+        let reason = saved.note.hasPrefix(Self.prefix) ? String(saved.note.dropFirst(Self.prefix.count)) : saved.note
+        self.text = text ?? (saved.unsettledAttempts >= Outbox.unsettledAttemptBound
+            ? "Regular Staff couldn’t save it. Try again." : reason.prefix(1).uppercased() + reason.dropFirst())
     }
     var title: String { approval ? "Not approved" : "Not sent back" }
-    var text: String {
-        if newerVersion { return "A newer version came in. This is it." }
-        if couldNotSave { return "Regular Staff couldn’t save it. Try again." }
-        let reason = note.hasPrefix(Self.prefix) ? String(note.dropFirst(Self.prefix.count)) : note
-        return reason.prefix(1).uppercased() + reason.dropFirst()
-    }
     private static let prefix = "Not sent · "
 }
 
+extension APIError {
+    /// Home does not have the Ticket. A missing file or upload answers 404 too, with other words.
+    var meansTicketDeleted: Bool { status == 404 && message == "ticket not found" }
+}
+
+/// One version of one proposal. A decision, a card and a note belong to exactly one.
+struct ProposalVersion: Hashable, Sendable {
+    let ticketID: String
+    let field: String
+    let createdAt: Double
+    let proposalID: Int
+    /// The note box of this version, the same one in Review and on the Ticket page.
+    var draftID: String { "review:\(ticketID):\(field):\(createdAt):\(proposalID):guidance" }
+    func follows(_ other: ProposalVersion) -> Bool {
+        ticketID == other.ticketID && field == other.field && (createdAt, proposalID) > (other.createdAt, other.proposalID)
+    }
+}
+
+/// What a note box holds. Nil stands for an empty box, also one that was used and cleared.
+struct SavedNote: Equatable, Sendable {
+    let text: String
+    let files: Data?
+    init?(text: String?, files: Data?) {
+        let files = files.flatMap { $0 == Data("[]".utf8) ? nil : $0 }
+        guard files != nil || text?.contains(where: { !$0.isWhitespace }) == true else { return nil }
+        self.text = text ?? ""; self.files = files
+    }
+}
+
 extension OutgoingStore.Summary {
+    var version: ProposalVersion? {
+        guard let ticketID, let proposalField, let proposalID, let proposalCreatedAt else { return nil }
+        return ProposalVersion(ticketID: ticketID, field: proposalField, createdAt: proposalCreatedAt, proposalID: proposalID)
+    }
+    /// A refused decision that no newer version took yet. One with a note has no end date: it
+    /// ends when a version takes the note, or when the note is sent, dismissed or deleted.
+    var isOpenRefusal: Bool { isDecision && refused && (draftID == nil ? note != ReturnedDecision.newerVersion : expiresAt == nil) }
     var isDecision: Bool { [PendingWork.Kind.approval.rawValue, PendingWork.Kind.sendBack.rawValue].contains(kind) }
     /// A receipt lookup comes before each submit and does not count: nothing has gone out yet.
     var canUndo: Bool { isDecision && state == PendingWork.State.waiting.rawValue && !attempted }
@@ -118,14 +153,19 @@ extension OutgoingStore.Summary {
 }
 
 extension [OutgoingStore.Summary] {
-    /// The last decision on this stage of the Ticket, for the proposal on screen or one before
-    /// it. A later decision always answers for an earlier one.
-    func lastDecision(ticketID: String, field: String, through created: Double) -> OutgoingStore.Summary? {
-        filter { $0.isDecision && $0.ticketID == ticketID && $0.proposalField == field && ($0.proposalCreatedAt ?? .infinity) <= created }
-            .max { $0.sequence < $1.sequence }
-    }
-    func returnedDecision(ticketID: String, field: String, created: Double) -> ReturnedDecision? {
-        guard let last = lastDecision(ticketID: ticketID, field: field, through: created), last.refused else { return nil }
-        return ReturnedDecision(last, newerVersion: (last.proposalCreatedAt ?? created) < created)
+    /// The refused decision that this version shows: its own, or the last open one of an earlier
+    /// version. A note goes only into an empty box, or into one that already holds that note.
+    func returned(to version: ProposalVersion, note: (String) -> SavedNote?) -> OutgoingStore.Summary? {
+        if let own = last(where: { $0.isDecision && $0.version == version }) { return own.refused ? own : nil }
+        return last { saved in
+            guard saved.isOpenRefusal, let earlier = saved.version, version.follows(earlier),
+                  !contains(where: { later in
+                      later.isDecision && !later.refused && later.sequence > saved.sequence
+                          && later.ticketID == saved.ticketID && later.proposalField == saved.proposalField
+                  }) else { return false }
+            guard let draftID = saved.draftID else { return true }
+            guard let returned = note(draftID) else { return false }
+            return note(version.draftID).map { $0 == returned } ?? true
+        }
     }
 }

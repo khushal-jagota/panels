@@ -197,6 +197,7 @@
 		A3375B3B0E3213766333C572 /* PageBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AA46363B72854095AEA776A /* PageBlocks.swift */; };
 		A4208FFEBA30998FD7DB60E3 /* AgentRecap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 443B7885AC12C0E4D6E1481B /* AgentRecap.swift */; };
 		A4930F082C944E9562F49AA5 /* PageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31C45E5A5760BA95448E0584 /* PageTests.swift */; };
+		A552DA39A995F8504ADB755E /* ReviewReturnedCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 346CE0B76E46109D8DE96FC3 /* ReviewReturnedCard.swift */; };
 		A58128A969211B9CFF4E8F97 /* HomeCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7095AF0B5A8CB2347A18E91A /* HomeCheck.swift */; };
 		A6E4A6380D517C26BA83986E /* ReviewArtifacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BBCB2125F68B539BB3D9279 /* ReviewArtifacts.swift */; };
 		A92A20DD84411C338A7A61C3 /* PageMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59186C39382AE0634ED09D5 /* PageMotion.swift */; };
@@ -392,6 +393,7 @@
 		31C45E5A5760BA95448E0584 /* PageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageTests.swift; sourceTree = "<group>"; };
 		331D7C1A03D69DC3F34DAFDB /* ReviewSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewSummaryView.swift; sourceTree = "<group>"; };
 		333462B162044E64EB507F4D /* SavedDecisionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedDecisionView.swift; sourceTree = "<group>"; };
+		346CE0B76E46109D8DE96FC3 /* ReviewReturnedCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewReturnedCard.swift; sourceTree = "<group>"; };
 		34B24A1AA8C73389437FE3B3 /* RingSpinner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingSpinner.swift; sourceTree = "<group>"; };
 		35A4FC509CFDBDDD615C9887 /* ServerConnectionCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerConnectionCover.swift; sourceTree = "<group>"; };
 		35C92BB83D1A4CBCEF247E8B /* storybook */ = {isa = PBXFileReference; lastKnownFileType = folder; name = storybook; path = ../web/src/lib/storybook; sourceTree = SOURCE_ROOT; };
@@ -891,6 +893,7 @@
 				3DF84E962AB997DA94E14E0D /* ReviewMessageCard.swift */,
 				A8CE03AA64F72CEFC0952C5C /* ReviewMessageDecision.swift */,
 				45D1D3F55F765F418A830E69 /* ReviewProposalCard.swift */,
+				346CE0B76E46109D8DE96FC3 /* ReviewReturnedCard.swift */,
 				00D96E1E44C809456D2E3689 /* ReviewSession.swift */,
 				D24B65D915D111BC284538F0 /* ReviewSkips.swift */,
 				E4BC4A569A9BE591B3AB6938 /* ReviewStyle.swift */,
@@ -1842,6 +1845,7 @@
 				A241B097CC2661F0E917032B /* ReviewMessageDecision.swift in Sources */,
 				ECD2E176E42C2C7A8E5CE683 /* ReviewModels.swift in Sources */,
 				41069C9CF568E82EDA3D1A97 /* ReviewProposalCard.swift in Sources */,
+				A552DA39A995F8504ADB755E /* ReviewReturnedCard.swift in Sources */,
 				407F0AC4ECE8692BEB6AF2E3 /* ReviewSession.swift in Sources */,
 				2CEBCEFD310D8741D0D0C2ED /* ReviewSkips.swift in Sources */,
 				08D15B3F0F82160557E48E7C /* ReviewStyle.swift in Sources */,

@@ -752,7 +752,8 @@ import os
             try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed,
                 note: "Not sent · sign in or check your access to this ticket, then review again.") }
         } catch let error as APIError where Self.isRefusal(error) {
-            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: "Not sent · " + error.message) }
+            let note = error.meansTicketDeleted ? ReturnedDecision.deleted : "Not sent · " + error.message
+            try? await store.writeOutgoing(server: server) { try $0.settle(server: server, id: fact.id, state: .failed, note: note) }
         } catch { await settleFailure(Self.classify(error), id: fact.id, server: server) }
     }
     private func settleDecision(_ receipt: DecisionReceipt, id: String, work: PendingWork, server: String) async throws {

@@ -202,13 +202,16 @@ and only it offers Try Again:
   resend draws where the server records it, as on the web. A Review reply's Try Again does the
   same; after a refusal it sends the card's corrected words. A refused message puts its draft back in the composer if it has no newer draft.
 - A refused approval or send-back comes back as the next card in Review with its
-  reason, and its note and files are in the note box again, even when the proposal now
-  waits for someone else. When a newer version replaced the proposal, the newer version's
-  card says so. The Ticket page shows the same reason.
+  reason, and its note and files are in the note box again. When a newer version replaced
+  the proposal, the first card or Ticket page that opens with that version says so and takes
+  the note, once, if its own box is empty. A refused note that no version can take is a card of
+  its own: see [Review](Review.md). It has no end date. It ends when a version takes it, or
+  when the owner sends it, dismisses it or deletes its words. A refused decision without a note
+  shows only on a proposal that waits.
 - A recording that cannot be transcribed shows a red mark and offers Retry.
 
-Sent items expire after a day, and so do refused decisions, reads and ask answers,
-with their notes. A sent message keeps its day for a late refusal only. It draws in its
+Sent items expire after a day, and so do refused reads and ask answers, and refused
+decisions without a note or with a note that a newer version took. A sent message keeps its day for a late refusal only. It draws in its
 conversation until its row arrives or a receipt says that home recorded it. After that, the
 conversation shows the server's row alone. The phone keeps each such message ID for two
 days, longer than the outbox keeps the message, so a sent message never draws again by itself,

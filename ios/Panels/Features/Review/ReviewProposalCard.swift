@@ -25,7 +25,7 @@ struct ReviewProposalCard: View {
     private var actionable: Bool { notice == nil && decision.ready }
     /// The connection banner explains a loss, and the card reads again when the server returns.
     private var failureNote: String? {
-        guard refusal?.newerVersion != false, store.connection == "Following changes" else { return nil }
+        guard store.connection == "Following changes" else { return nil }
         return decision.failureNote(contact: store.client.serverConnection?.contact)
     }
     private var stamp: String? { store.ticketStamp(item.ticketId) }
@@ -59,7 +59,7 @@ struct ReviewProposalCard: View {
                 } else if let failureNote {
                     Text(failureNote).textSelection(.enabled).panelsScaledFont(size: 13).foregroundStyle(PanelsTheme.Web.error)
                     Button("Try again") { Task { await load() } }.panelsScaledFont(size: 13)
-                } else if decision.error == nil && refusal?.newerVersion != false {
+                } else if decision.error == nil {
                     ScreenLoadingView(title: "review").frame(height: cardHeight)
                 }
                 if let error = decision.error, refusal == nil, decision.proposal == nil || decision.changed {

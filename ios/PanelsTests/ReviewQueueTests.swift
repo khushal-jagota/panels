@@ -216,25 +216,25 @@ final class ReviewQueueTests: XCTestCase {
     /// ask flashing back when its answer settles before the window drops it (fault 6).
     func testHandledCardsStayHiddenUntilSavedWorkOrTheWindowCatchesUp() {
         var queue = ReviewQueue()
-        queue.startPass(.new, in: [chiefMessage, ask])
+        queue.startPass(.new, in: [ask, chiefMessage])
         let refusal = ReviewRefusal(item: chiefMessage, note: "Refused", refusalID: "read@1")
-        queue.reconcile([chiefMessage, ask], refusals: [refusal], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([ask, chiefMessage], refusals: [refusal], moved: { _ in nil }, freshSession: nil)
         XCTAssertEqual(queue.shown?.id, chiefMessage.id)
         queue.resolve(chiefMessage); queue.finishExit(chiefMessage)
-        queue.reconcile([chiefMessage, ask], refusals: [refusal], moved: { _ in nil }, freshSession: nil)
+        queue.reconcile([ask, chiefMessage], refusals: [refusal], moved: { _ in nil }, freshSession: nil)
         XCTAssertEqual(queue.shown?.id, ask.id, "A refusal already seen cannot bring back a card handled since")
-        XCTAssertFalse(queue.cards([chiefMessage, ask], refusals: [refusal]).contains { $0.id == chiefMessage.id })
-        // A new refusal of the same card brings it back.
+        XCTAssertFalse(queue.cards([ask, chiefMessage], refusals: [refusal]).contains { $0.id == chiefMessage.id })
+        // A new refusal of the same card brings it back, before the cards that waited longer.
         let again = ReviewRefusal(item: chiefMessage, note: "Refused again", refusalID: "read@2")
-        queue.reconcile([chiefMessage, ask], refusals: [again], moved: { _ in nil }, freshSession: nil)
-        XCTAssertEqual(queue.cards([chiefMessage, ask], refusals: [again]).map(\.id), [chiefMessage.id, ask.id])
+        queue.reconcile([ask, chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil)
+        XCTAssertEqual(queue.cards([ask, chiefMessage], refusals: [again]).map(\.id), [chiefMessage.id, ask.id])
         // The answered ask: saved work hides it while the answer waits, then the answer is
         // sent while the window still holds the ask.
         XCTAssertEqual(queue.shown?.id, ask.id)
         queue.resolve(ask); queue.finishExit(ask)
-        queue.reconcile([chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil, window: [chiefMessage, ask])
-        queue.reconcile([chiefMessage, ask], refusals: [again], moved: { _ in nil }, freshSession: nil)
-        XCTAssertFalse(queue.cards([chiefMessage, ask], refusals: [again]).contains { $0.id == ask.id }, "Hidden until the window drops it")
+        queue.reconcile([chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil, window: [ask, chiefMessage])
+        queue.reconcile([ask, chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil)
+        XCTAssertFalse(queue.cards([ask, chiefMessage], refusals: [again]).contains { $0.id == ask.id }, "Hidden until the window drops it")
         queue.reconcile([chiefMessage], refusals: [again], moved: { _ in nil }, freshSession: nil)
         XCTAssertTrue(queue.handled.isEmpty)
     }

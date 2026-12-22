@@ -393,12 +393,14 @@ final class OutgoingStore {
         guard matches(current.text, updated: recovery.clearedTextUpdatedAt, empty: Data()),
               matches(current.attachments, updated: recovery.clearedAttachmentsUpdatedAt, empty: Data("[]".utf8)) else { return }
         try writeDraft(recovery.originalText ?? message.content.compactMap(\.text).joined(separator: "\n"), server: server, id: recovery.id, updated: restoredAt)
-        let payload = try JSONEncoder().encode(message.content.filter { $0.piece != "text" })
-        if let row = try raw(server, "attachments", recovery.id) {
-            row.payload = payload; row.updatedAt = restoredAt
+        try writeAttachments(JSONEncoder().encode(message.content.filter { $0.piece != "text" }), server: server, id: recovery.id, updated: restoredAt)
+    }
+    private func writeAttachments(_ payload: Data, server: String, id: String, updated: Date) throws {
+        if let row = try raw(server, "attachments", id) {
+            row.payload = payload; row.updatedAt = updated
         } else {
-            context.insert(LocalRecord(key: LocalStore.key(server, "attachments", recovery.id), server: server,
-                kind: "attachments", payload: payload, updated: restoredAt))
+            context.insert(LocalRecord(key: LocalStore.key(server, "attachments", id), server: server,
+                kind: "attachments", payload: payload, updated: updated))
         }
     }
     private func writeDraft(_ text: String, server: String, id: String, updated: Date = .now) throws {
@@ -418,17 +420,30 @@ final class OutgoingStore {
         let key = LocalStore.key(server, "outbox", work.id)
         let row = LocalRecord(key: key, server: server, kind: "outbox", payload: try encoder.encode(work), updated: .now)
         let metadata = OutgoingMetadata(key: key, server: server, work: work, sequence: try sequence ?? nextSequence(server))
-        if [.sent, .failed].contains(work.state) { metadata.expiresAt = Self.expiry(kind: work.kind.rawValue, state: work.state, completed: work.completed ?? work.created) }
+        if [.sent, .failed].contains(work.state) { metadata.expiresAt = Self.expiry(metadata, state: work.state, completed: work.completed ?? work.created) }
+        // A new decision on the same version answers for the one that came back to it.
+        if work.state == .waiting, let version = Summary(metadata).version, let ticketID = work.ticketID {
+            for saved in try decisionSummaries(server: server, ticketID: ticketID) where saved.refused && saved.version == version {
+                try delete(server: server, id: saved.id)
+            }
+        }
         context.insert(row); context.insert(metadata)
         return metadata
     }
-    private static func expiry(kind: String, state: PendingWork.State, completed: Date) -> Date? {
+    private static func expiry(_ row: OutgoingMetadata, state: PendingWork.State, completed: Date) -> Date? {
         switch state {
         case .sent: return completed.addingTimeInterval(finishedLifetime)
-        // A refused message or recording keeps its retry until the person acts on it.
-        case .failed where kind != "message" && kind != "voice": return completed.addingTimeInterval(finishedLifetime)
+        // A refused message or recording keeps its retry until the person acts on it, and a
+        // refused decision keeps its note.
+        case .failed where row.kind == "message" || row.kind == "voice": return nil
+        case .failed where Summary(row).isDecision && row.draftID != nil: return nil
+        case .failed: return completed.addingTimeInterval(finishedLifetime)
         default: return nil
         }
+    }
+    private func delete(server: String, id: String) throws {
+        if let row = try metadata(server, id) { context.delete(row) }
+        if let payload = try raw(server, "outbox", id) { context.delete(payload) }
     }
     func enqueue(_ work: PendingWork, server: String, capturedDraft: DraftCapture? = nil) throws {
         try transaction(server) {
@@ -528,7 +543,7 @@ final class OutgoingStore {
             if row.note != note { row.note = note }
             if row.unsettledAttempts != 0 { row.unsettledAttempts = 0 }
             if [.sent, .failed].contains(state), row.completed == nil { row.completed = now }
-            let deadline = Self.expiry(kind: row.kind, state: state, completed: row.completed ?? now)
+            let deadline = Self.expiry(row, state: state, completed: row.completed ?? now)
             if row.expiresAt != deadline { row.expiresAt = deadline }
             if let conversationID, row.conversationID != conversationID { try adopt(conversationID, from: row, server: server) }
         }
@@ -543,7 +558,7 @@ final class OutgoingStore {
             guard row.unsettledAttempts >= bound else { return false }
             row.state = PendingWork.State.failed.rawValue; row.note = note
             if row.completed == nil { row.completed = now }
-            row.expiresAt = Self.expiry(kind: row.kind, state: .failed, completed: row.completed ?? now)
+            row.expiresAt = Self.expiry(row, state: .failed, completed: row.completed ?? now)
             return true
         }
     }
@@ -573,7 +588,7 @@ final class OutgoingStore {
                   row.state == PendingWork.State.sent.rawValue else { return false }
             if let work = try work(server: server, id: id) { try restoreMessageDraft(work, server: server, restoredAt: now) }
             row.state = PendingWork.State.failed.rawValue; row.note = note; row.completed = now
-            row.expiresAt = Self.expiry(kind: row.kind, state: .failed, completed: now)
+            row.expiresAt = Self.expiry(row, state: .failed, completed: now)
             return true
         }
     }
@@ -632,7 +647,7 @@ final class OutgoingStore {
             guard let row = try metadata(server, id), row.kind == "askAnswer", row.state == "waiting" else { throw StoreError.invalidTransition }
             try clearAcceptedAnswerDraft(server: server, id: id)
             row.state = PendingWork.State.sent.rawValue; row.completed = .now
-            row.expiresAt = Self.expiry(kind: row.kind, state: .sent, completed: .now)
+            row.expiresAt = Self.expiry(row, state: .sent, completed: .now)
             if try metadata(server, message.id) == nil { try insert(message, server: server, sequence: row.sequence) }
         }
     }
@@ -682,10 +697,28 @@ final class OutgoingStore {
     func remove(server: String, ids: [String]) throws {
         guard !ids.isEmpty else { return }
         try transaction(server) {
-            for id in ids {
-                if let row = try metadata(server, id) { context.delete(row) }
-                if let payload = try raw(server, "outbox", id) { context.delete(payload) }
+            for id in ids { try delete(server: server, id: id) }
+        }
+    }
+    /// A version on screen takes a refused decision with its note, once: the row belongs to that
+    /// version from now on, so no later one finds it. Returns whether the note box changed.
+    func returnDecision(server: String, to version: ProposalVersion, now: Date = .now) throws -> Bool {
+        try transaction(server) {
+            func note(_ id: String) -> SavedNote? {
+                let draft = try? captureDraft(server: server, id: id)
+                return SavedNote(text: draft?.text.flatMap { String(data: $0.payload, encoding: .utf8) }, files: draft?.attachments?.payload)
             }
+            guard let saved = try decisionSummaries(server: server, ticketID: version.ticketID).returned(to: version, note: note),
+                  saved.version != version, let row = try metadata(server, saved.id) else { return false }
+            if saved.proposalCreatedAt != version.createdAt { row.note = ReturnedDecision.newerVersion; row.unsettledAttempts = 0 }
+            row.proposalCreatedAt = version.createdAt; row.proposalID = version.proposalID
+            row.expiresAt = now.addingTimeInterval(Self.finishedLifetime)
+            guard let draftID = saved.draftID else { return false }
+            row.draftID = version.draftID
+            guard let taken = note(draftID), note(version.draftID) == nil else { return false }
+            try writeDraft(taken.text, server: server, id: version.draftID, updated: now)
+            try writeAttachments(taken.files ?? Data("[]".utf8), server: server, id: version.draftID, updated: now)
+            return true
         }
     }
 }

@@ -14,14 +14,20 @@ The queue comes directly from the server-owned `GET /api/review/queue` resource 
 The shell owns Review's session and keeps it current wherever the owner is. The card on
 screen is always in the latest queue: when the server drops it, because it was
 read, decided, answered, or settled elsewhere, the next card shows. A later refresh that adds
-older work leaves the shown card in place. Only three things keep a card the queue
+older work leaves the shown card in place. Only four things keep a card the queue
 no longer holds:
 
 - its own exit, while the card fades after the owner handled it here;
 - a refused decision, which comes back as the next card with its reason and
-  the saved note, even when its proposal now waits for someone else. The open card stays. Outside the
-  queue it comes back only while the navigation view shows that exact proposal still waiting.
-  Each refusal is the next card once, then keeps its place in the queue; Skip moves on;
+  the saved note. The open card stays as it is. If that card is the newer version, it opens
+  again with the reason when the owner skips it. Each refusal is the next card once, then keeps
+  its place in the queue; Skip moves on;
+- a refused note that no waiting proposal can take: the proposal was decided, the Ticket was
+  deleted, or the newer version has a note of its own. Its card has no Approve and no Send back.
+  The note and its files are in the message box, to send to the Worker, change or copy. For a
+  deleted Ticket the note can only be copied. The card stays until the note is sent or
+  dismissed. Only the phone knows this card, so its skip ends with the app. Another
+  installation at the same address removes these cards, because their Tickets are not there;
 - a proposal that moved to another reviewer while on screen. It stays as a notice
   that says who reviews it now, its actions are off, and Skip or the swipe moves on.
   A move the owner makes from the card's own Reviewer sheet takes the card away.
@@ -176,8 +182,8 @@ is followed by another receipt lookup, so it cannot make a second decision. The
 receipt confirms the decision, not delivery to an agent's prompt. Approval carries
 the exact proposal id that was read; if the proposal changes, Review keeps the unsent
 note and requires a reload. Proposal identities include the known proposal id, and saved
-decisions mask only that exact proposal id. A newer proposal on the same Ticket does not
-inherit an older refusal.
+decisions mask only that exact proposal id. A newer proposal on the same Ticket takes
+an older refusal at most once.
 
 Build 21 reads proposal revisions on the previous server and proposal IDs on the
 updated server. A decision uses the request and receipt format of the proposal that

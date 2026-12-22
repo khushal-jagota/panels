@@ -14,7 +14,7 @@ import Observation
     var error: String?
     var savedDecision: OutgoingStore.Summary?
     /// Why the last decision here came back, until the next one is saved.
-    private(set) var returned: ReturnedDecision?
+    var returned: ReturnedDecision? { savedDecision.flatMap { $0.refused ? ReturnedDecision($0) : nil } }
     var snapshot: Snapshot?
     /// The note's pictures and files, kept beside its words under the same draft
     /// identity as Review's note for this proposal.
@@ -49,6 +49,10 @@ import Observation
             sheet = nil
             restoring = true
             server = nextServer; identity = nextIdentity
+            // The version that opens takes a refused decision with its note. One that is open
+            // when the refusal arrives stays as it is.
+            _ = try? LocalStore.shared.outgoing.returnDecision(server: nextServer, to: ProposalVersion(ticketID: presentation.ticket.id,
+                field: proposal.field, createdAt: proposal.createdAt, proposalID: proposal.proposalID))
             guidance = DecisionGuidance.restoreNote(server: nextServer, ticketID: presentation.ticket.id, proposal: proposal)
             noteAttachments.restore(owner: .ticket(presentation.ticket.id), api: api, draftID: nextIdentity + ":guidance", recoverConversationID: false)
             restoring = false
@@ -76,10 +80,6 @@ import Observation
             $0.proposalField == proposal.field && $0.proposalID == proposal.proposalID && $0.proposalCreatedAt == proposal.createdAt
         }
         if !pending && !preparing { busyAction = nil }
-        returned = facts.returnedDecision(ticketID: presentation.ticket.id, field: proposal.field, created: proposal.createdAt)
-        // The new version can be on screen before the refusal of the old one arrives.
-        if returned != nil, DecisionGuidance.carryReturnedNote(server: server, ticketID: presentation.ticket.id, field: proposal.field,
-                                                               createdAt: proposal.createdAt, proposalID: proposal.proposalID) { reloadNote() }
     }
 
     /// The outbox change brings the note and its buttons back.
@@ -208,7 +208,8 @@ struct TicketDecisionHost: ViewModifier {
         content
             .onChange(of: LocalStore.server(store.baseURL) + identity, initial: true) { _, _ in
                 if let proposal { decision.load(presentation: presentation, proposal: proposal, api: store.client) }
-                else { decision.sheet = nil }
+                // Its proposal is gone, so nothing on this page waits for that decision any more.
+                else { decision.sheet = nil; decision.savedDecision = nil }
             }
             .onAppear { decision.reloadNote() }
             .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
