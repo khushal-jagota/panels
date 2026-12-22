@@ -10,7 +10,6 @@
 		00F677C1F14C37BAFF54561E /* MachinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CA04F7C621B18E07900CE45 /* MachinesView.swift */; };
 		0307B26ABAB3340A50EA35E2 /* ticket-full.json in Resources */ = {isa = PBXBuildFile; fileRef = 050F4E53EA9313A8C93AC324 /* ticket-full.json */; };
 		035733B73E44541D3DD3FED2 /* MessageTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67CD5F2A3A2F7C80AB6E2F64 /* MessageTransport.swift */; };
-		EABDABAFA01F47A38AC7D905 /* RequestLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CACA91C7BFC45FB959C1724 /* RequestLimits.swift */; };
 		038E59C8A51A042739D4047F /* AvatarArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B2D55856136A34997500309 /* AvatarArtworkTests.swift */; };
 		0467CF4BE61EC0AE8CD58D6F /* ShareClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2BDDD5D77CC379C7E2759A2 /* ShareClient.swift */; };
 		058FAE04A9A2234B36708D68 /* photo.heic in Resources */ = {isa = PBXBuildFile; fileRef = 7C552FFF59CD0CFD894A8006 /* photo.heic */; };
@@ -105,6 +104,7 @@
 		49E5A25ADBB3DD8A8015E4AB /* ProposalCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 477C73613E42AE6412DBA1BA /* ProposalCardView.swift */; };
 		4A4C417521A4F42D4AA0071E /* card.css in Resources */ = {isa = PBXBuildFile; fileRef = CDA1806F7AC642149D8200B3 /* card.css */; };
 		4B20503737B38E254E1A2633 /* Newsreader-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = DB327F0996C3D32DD8DD510B /* Newsreader-OFL.txt */; };
+		4B58E621AE08690DD2379107 /* RequestLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA0719BA0D0DA9A27611499 /* RequestLimits.swift */; };
 		4CA320D8C3AF346B54EA8887 /* ConversationSend.swift in Sources */ = {isa = PBXBuildFile; fileRef = E512A7A869590C875B99085A /* ConversationSend.swift */; };
 		4D2C966BCE41BE13CF7A67EE /* ShareSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD3565F753BBB9FCDB37A1B /* ShareSuggestions.swift */; };
 		4DBA282D2CC61CAA1445B83A /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F22692A1C4C2E8C12E2E3580 /* AppStore.swift */; };
@@ -115,7 +115,6 @@
 		5069905A684B57E417DAF1F2 /* FileAttachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402B602E9B18C9493709CA9D /* FileAttachments.swift */; };
 		518A7C6FC817B4391BD9C57B /* ResourceVersions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741481F6DBCA50ACCA06895A /* ResourceVersions.swift */; };
 		51A3D9E28A744777D6E62DC8 /* MessageTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67CD5F2A3A2F7C80AB6E2F64 /* MessageTransport.swift */; };
-		C8AE954DF1714A31B8F7A70E /* RequestLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CACA91C7BFC45FB959C1724 /* RequestLimits.swift */; };
 		521BBB6845A8EB2A56CDAD2B /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 915822ADC1565248F5088336 /* AppShell.swift */; };
 		52405E6CAB4828B19E9666E0 /* CardLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA797E3A86076D832B08F709 /* CardLayout.swift */; };
 		531BD4E514F669D8DAD1EAD1 /* FormattedTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D39A3D05E583119F0BF475C /* FormattedTextTests.swift */; };
@@ -249,6 +248,7 @@
 		B248F12AE7337F05EFB130B3 /* ConversationScrollPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = E245C58EC140AA088CD70E99 /* ConversationScrollPolicy.swift */; };
 		B2676C20A733CDB4082A9703 /* VideoContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE8FA91B6D0D3BA101E0C180 /* VideoContracts.swift */; };
 		B4243DBDDE811B5F218AD753 /* NotificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17E0FB6A2045DB077EB6CB08 /* NotificationTests.swift */; };
+		B60D9BA4D488E5CD88C76687 /* RequestLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA0719BA0D0DA9A27611499 /* RequestLimits.swift */; };
 		B6E3AD1428C2CEA8EF448E07 /* PageContracts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EA2AA4DD3D87F14AB630F38 /* PageContracts.swift */; };
 		BA1B57D876E0917C47CFFED9 /* WorkMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3EA499E5C9A4D6BBD1472E2 /* WorkMove.swift */; };
 		BAE08B6B5F1F5903546C3779 /* ProposalCardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 243D41905507633AE32B0571 /* ProposalCardTests.swift */; };
@@ -545,7 +545,6 @@
 		654B00819D0FA78B4A03B35C /* UpdateCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCard.swift; sourceTree = "<group>"; };
 		655773BFA632589401D19419 /* ReviewActivityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewActivityViews.swift; sourceTree = "<group>"; };
 		67CD5F2A3A2F7C80AB6E2F64 /* MessageTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageTransport.swift; sourceTree = "<group>"; };
-		0CACA91C7BFC45FB959C1724 /* RequestLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestLimits.swift; sourceTree = "<group>"; };
 		68F91E277BA0DEEBBD385565 /* OfflineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineTests.swift; sourceTree = "<group>"; };
 		6A23FBCA302828E0CFB0C48C /* UsageModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageModels.swift; sourceTree = "<group>"; };
 		6A9830D58E04792DC32D7D39 /* PanelsTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PanelsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -613,6 +612,7 @@
 		9B1B908D97FA9F1D565E7D44 /* TicketLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TicketLifecycle.swift; sourceTree = "<group>"; };
 		9D4ACA05910D002B6723ACA5 /* WorkMoveEverythingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkMoveEverythingSheet.swift; sourceTree = "<group>"; };
 		9E23E7DED60070A9B6AE9CC5 /* AvatarEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarEditor.swift; sourceTree = "<group>"; };
+		9EA0719BA0D0DA9A27611499 /* RequestLimits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestLimits.swift; sourceTree = "<group>"; };
 		9F215D411FCD7BA4A8543542 /* ScreenTextEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTextEntry.swift; sourceTree = "<group>"; };
 		9F8CD90C7AD69A880731DFBE /* FormattedTextEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattedTextEditor.swift; sourceTree = "<group>"; };
 		A0184BAD3839F94647543959 /* BackendModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendModels.swift; sourceTree = "<group>"; };
@@ -1571,7 +1571,7 @@
 				402B602E9B18C9493709CA9D /* FileAttachments.swift */,
 				8D8D141BBC171C2E46E8D1F0 /* InlineMarkdown.swift */,
 				67CD5F2A3A2F7C80AB6E2F64 /* MessageTransport.swift */,
-				0CACA91C7BFC45FB959C1724 /* RequestLimits.swift */,
+				9EA0719BA0D0DA9A27611499 /* RequestLimits.swift */,
 				641D72C3959276D115EAA212 /* SharedServerAddress.swift */,
 				7BD3565F753BBB9FCDB37A1B /* ShareSuggestions.swift */,
 				3BEC9D24C64A9B0AC557B923 /* VideoAttachments.swift */,
@@ -1899,7 +1899,7 @@
 				5069905A684B57E417DAF1F2 /* FileAttachments.swift in Sources */,
 				599DE24ED79250610D38AB34 /* InlineMarkdown.swift in Sources */,
 				51A3D9E28A744777D6E62DC8 /* MessageTransport.swift in Sources */,
-				C8AE954DF1714A31B8F7A70E /* RequestLimits.swift in Sources */,
+				4B58E621AE08690DD2379107 /* RequestLimits.swift in Sources */,
 				285F4A6454BDEA80A3994886 /* SVGPath.swift in Sources */,
 				0467CF4BE61EC0AE8CD58D6F /* ShareClient.swift in Sources */,
 				37C94239999E6B8A9ADA24A0 /* ShareItems.swift in Sources */,
@@ -2063,7 +2063,6 @@
 				79AEC262F530BDC922A9A82E /* ManagerRetirement.swift in Sources */,
 				2D2BB7DBB18142AA341FE35E /* ManagerRetirementSheet.swift in Sources */,
 				035733B73E44541D3DD3FED2 /* MessageTransport.swift in Sources */,
-				EABDABAFA01F47A38AC7D905 /* RequestLimits.swift in Sources */,
 				B1E3D38C6D6C84F71CF59387 /* ModelChoiceSections.swift in Sources */,
 				31869895964BD44A17E44175 /* NativePushAPI.swift in Sources */,
 				5649971770F3603F3A263291 /* Navigation.swift in Sources */,
@@ -2104,6 +2103,7 @@
 				6D340785EA8E970F8E49FABA /* ProposalCardModels.swift in Sources */,
 				49E5A25ADBB3DD8A8015E4AB /* ProposalCardView.swift in Sources */,
 				CF61FCBA5DF7048739A170EF /* RecapAPI.swift in Sources */,
+				B60D9BA4D488E5CD88C76687 /* RequestLimits.swift in Sources */,
 				FC48768AA39CFA7FF42A1994 /* ResourceDemand.swift in Sources */,
 				6A30B80F03EF9CEA3169B190 /* ResourceOwner.swift in Sources */,
 				913DFF9AF432506C725EACD1 /* ResourceRead.swift in Sources */,
