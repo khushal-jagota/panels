@@ -148,7 +148,9 @@ The Reviewer opens a sheet that moves this review: a choice between User and The
 and an optional note for them. The keyboard stays closed until a press on the note. Save sends the move
 and the note in one edit, after a read of the Ticket. If the proposal changed, nothing moves and the
 sheet says so. Review holds the card while the sheet is open, so a new proposal cannot appear under a tap.
-The typed note stays on the phone for that proposal until a Save succeeds. A move needs a connection.
+The typed note stays on the phone for that proposal until a Save succeeds.
+After a lost answer, the next Save counts the move as saved only if the same proposal waits at the same stage
+with the new Reviewer. A move needs a connection.
 It never waits, because the server does not check the proposal on this edit.
 A server without `review_note` gets the move alone, and the sheet has no note.
 The Reviewer is off while a saved decision of the same proposal waits.

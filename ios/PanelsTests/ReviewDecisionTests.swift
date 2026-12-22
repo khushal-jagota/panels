@@ -259,7 +259,8 @@ import UniformTypeIdentifiers
     }
 
     /// Risk: an older home refuses the whole move because of a key it does not know, a note goes where
-    /// the server refuses it, or a move takes a proposal that the User did not read.
+    /// the server refuses it, a move takes a proposal that the User did not read, or a lost move counts
+    /// as saved and its note is cleared.
     func testReviewMovesWithItsNoteAndNeverWithAnUnreadProposal() async throws {
         let (decision, api, _) = try await setupDecision()
         let old = try XCTUnwrap(decision.ticket)
@@ -295,8 +296,18 @@ import UniformTypeIdentifiers
         _ = try await decision.scopeChange.save(api: api, ticket: read, holder: read.manager, note: " Check the export. ")
         XCTAssertEqual(try lastBody()["review_note"] as? String, "Check the export.")
         _ = try await decision.scopeChange.save(api: api, ticket: api.ticket(old.id), holder: owner)
-        _ = try await decision.scopeChange.save(api: api, ticket: api.ticket(old.id), holder: read.manager, note: "  ")
+        let mine = try await api.ticket(old.id)
+        _ = try await decision.scopeChange.save(api: api, ticket: mine, holder: mine.manager, note: "  ")
         XCTAssertNil(try lastBody()["review_note"])
+
+        // After a lost answer, the saved move counts, and a next stage with the same Reviewer does not.
+        var home = try await api.ticket(old.id)
+        XCTAssertNotEqual(home.pendingProposal?.proposalID, mine.pendingProposal?.proposalID)
+        XCTAssertTrue(DecisionScopeChange.moved(mine, to: mine.manager, in: home))
+        ReviewStub.state.fileNextStage()
+        home = try await api.ticket(old.id)
+        XCTAssertEqual(home.currentReviewer, mine.manager)
+        XCTAssertFalse(DecisionScopeChange.moved(mine, to: mine.manager, in: home))
     }
 
     /// Risk: a move and an approval of one proposal go out together.
@@ -1145,6 +1156,20 @@ private final class ReviewStubState: @unchecked Sendable {
             var proposal = object["pending_proposal"] as! [String: Any]
             proposal["created_at"] = (proposal["created_at"] as! Double) + 60
             proposal["body"] = "A newer version"
+            object["pending_proposal"] = proposal
+            ticket = try! JSONSerialization.data(withJSONObject: object)
+        }
+    }
+    /// The proposal is approved elsewhere, and the next stage waits for the same Reviewer.
+    func fileNextStage() {
+        replaceProposal()
+        lock.withLock {
+            var object = try! JSONSerialization.jsonObject(with: ticket) as! [String: Any]
+            var plan = object["stage_reviewers"] as! [String: Any], proposal = object["pending_proposal"] as! [String: Any]
+            plan["needs_implementation"] = object["ceiling_holder"]
+            proposal["field"] = "implementation"
+            object["stage"] = "needs_implementation"
+            object["stage_reviewers"] = plan
             object["pending_proposal"] = proposal
             ticket = try! JSONSerialization.data(withJSONObject: object)
         }
