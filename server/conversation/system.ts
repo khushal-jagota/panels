@@ -1,6 +1,6 @@
-import { note_missing_session, restore_cancellation } from './runtime/cancellations.ts';
+import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
-import { discard_overtaken_held_prompts, read_held_prompts } from './record/held_prompts.ts';
+import { read_held_prompts } from './record/held_prompts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { AutomaticStartAdmission } from './start_admission/index.ts';
@@ -101,7 +101,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     this.write_admission = options.write_admission ?? new WriteAdmission(null);
     this.agent_notices = new AgentNotices(this);
     this.start_admission = new AutomaticStartAdmission({ clock: () => this.monotonic_now() });
-    discard_overtaken_held_prompts(options.store.start_admission_database, options.store);
     const adopted = remote.initialize_retained_runs(this);
     this.background_tasks_left_by_previous_process = new Map(
       [...options.store.read_live_background_task_ids()].filter(([id]) => !adopted.has(id)),
@@ -154,7 +153,6 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     );
     remote.restore_retained_run(this, state);
     restore_cancellation(this, state);
-    note_missing_session(this, state);
     this.conversations.set(conversation_id, state);
     return state;
   }

@@ -503,6 +503,90 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
+  ts_20270110_old_queued_messages(tx) {
+    // The message of two days ago is recorded as not sent, with its text and without a notice to
+    // its sender. The new one keeps its place, also after a later message went out.
+    const hours = (count: number) => Date.now() - count * 3_600_000;
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('sage','codex','garden','full',1,'[]',1)`);
+    tx.run(`INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at)
+      VALUES('sage',1,'prompt','{"text":"Later","sender_label":"Owner","mode":"send_now"}',2)`);
+    const queued = !!tx.get(
+      "SELECT 1 FROM sqlite_schema WHERE name='conversation_held_prompts' AND type='table'",
+    );
+    const canonical = (id: string, text: string) => ({
+      text,
+      sender_label: 'Fern',
+      sender_message_id: id,
+      sender: { kind: 'manager', id: 'fern' },
+      recipient: { kind: 'chief', id: 'chief' },
+    });
+    if (queued)
+      for (const [position, id, text, sent_at, uncertain] of [
+        [0, 'old', 'Prune the roses', hours(48), false],
+        [1, 'unsure', 'Mow the lawn', hours(48), true],
+        [2, 'new', 'Water the ferns', hours(2), false],
+      ] as const) {
+        const words = canonical(id, text);
+        tx.run('INSERT INTO conversation_held_prompts VALUES(?,?,?,?,0,NULL)', [
+          `sage-${id}`,
+          'sage',
+          position,
+          JSON.stringify({
+            ...words,
+            snapshot_sent_at_unix_milliseconds: sent_at,
+            delivery_uncertain: uncertain,
+            canonical: JSON.stringify({ ...words, mode: 'queue' }),
+          }),
+        ]);
+        tx.run(
+          `INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,
+          generation,payload,state,attempt_id) VALUES(?,'chief','chief','sage','1','{}','held','a')`,
+          [`sage:${id}`],
+        );
+      }
+    return {
+      read: (sql) => ({
+        queue: sql.all(
+          "SELECT held_prompt_id AS id FROM conversation_held_prompts WHERE conversation_id='sage' ORDER BY position",
+        ),
+        deliveries: sql.all(
+          "SELECT submission_id AS id,state FROM recipient_deliveries WHERE conversation_id='sage' ORDER BY delivery_order",
+        ),
+        chat: sql
+          .all<{ sequence: number; kind: string; payload: string }>(
+            "SELECT sequence,kind,payload FROM conversation_events WHERE conversation_id='sage' AND sequence>1",
+          )
+          .map((row) => ({ ...row, payload: JSON.parse(row.payload) })),
+        latest: sql.get(
+          "SELECT latest_sequence AS sequence FROM conversations WHERE conversation_id='sage'",
+        ),
+        notices: sql.all("SELECT need_key FROM needs WHERE recipient_id='fern'"),
+      }),
+      expected: queued
+        ? {
+            queue: [{ id: 'sage-unsure' }, { id: 'sage-new' }],
+            deliveries: [
+              { id: 'sage:old', state: 'discarded' },
+              { id: 'sage:unsure', state: 'held' },
+              { id: 'sage:new', state: 'held' },
+            ],
+            chat: [
+              {
+                sequence: 2,
+                kind: 'prompt_discarded',
+                payload: {
+                  ...canonical('old', 'Prune the roses'),
+                  suppression_reason: 'waited_more_than_one_day_before_an_update',
+                },
+              },
+            ],
+            latest: { sequence: 2 },
+            notices: [],
+          }
+        : { queue: [], deliveries: [], chat: [], latest: { sequence: 1 }, notices: [] },
+    };
+  },
 };
 
 function pending(revision: string) {

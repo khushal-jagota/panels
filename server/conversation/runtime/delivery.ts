@@ -16,6 +16,7 @@ import {
   NeedsRebind,
   PromptWriteRefused,
   PromptWriteFailed,
+  SavedSessionMissing,
   SessionContinuityFailed,
   SessionLoadFailed,
   BackendAdapterError,
@@ -61,6 +62,7 @@ import type { RunningTurn, StoredConversationEvent } from '../record/contracts.t
 import type { PromptDeliveryFate } from '../contracts.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import { uncertain_row, refused_row, prompt_row } from './messages.ts';
+import { tell_missing_session_once } from './cancellations.ts';
 import { field_mutation } from './save_attempt.ts';
 import { ConversationRecord } from '../record/contracts.ts';
 import { wait_for_item } from '../../executor/item_budget.ts';
@@ -92,11 +94,21 @@ function owned(host: DeliveryServices, state: ConversationState, reservation: Re
     throw new DeliveryCancelled();
   }
 }
+/** An earlier prompt was delivered, so a start without the identifier would lose that history. */
+export function missing_saved_session_identifier(
+  store: { has_delivered_prompt(conversation_id: string): boolean },
+  record: { vendor_session_cursor: string | null; conversation_id: string },
+): boolean {
+  return (
+    record.vendor_session_cursor === null && store.has_delivered_prompt(record.conversation_id)
+  );
+}
 async function ensure_child(
   host: DeliveryServices,
   state: ConversationState,
   reservation: ReservedTurn,
   message: Message,
+  replay = false,
 ): Promise<BackendChild> {
   if (state.dispatch_blocked)
     throw new BackendSpawnFailed(
@@ -113,6 +125,9 @@ async function ensure_child(
   }
   if (state.interrupted_session && !state.record.vendor_session_cursor)
     throw new SessionLoadFailed('The original session identifier is missing.');
+  // A replayed prompt already has its delivered row, so that row does not prove an earlier session.
+  if (!replay && missing_saved_session_identifier(host.options.store, state.record))
+    throw new SavedSessionMissing();
   const previous = state.record.resolved_start();
   const resolved = new ResolvedConversationStart({
     ...previous,
@@ -571,8 +586,11 @@ export async function deliver_prompt(
       return await write(child);
     } catch (next) {
       if (next instanceof NeedsRebind) reservation.prompt_write_attempted = false;
+      // No agent started, so nothing recovered and there is no replacement to discard.
+      const session_missing = next instanceof SavedSessionMissing;
+      if (session_missing) state.recovered_failed_child = false;
       if (next instanceof PromptWriteFailed || hold_on_load_failure(next)) throw next;
-      host.discard_child(state, child);
+      if (!session_missing) host.discard_child(state, child);
       if (next instanceof NeedsRebind)
         // A failed first child was logged above, so the log line names only the fresh one.
         return backend_refusal(
@@ -687,7 +705,7 @@ export async function write_replayed_prompt(
         delivery_uncertain: false,
         system_generated: true,
       };
-      child = await ensure_child(host, state, reservation, message);
+      child = await ensure_child(host, state, reservation, message, true);
     }
     check_owner();
     const reference = state.retained_child_reference;
@@ -938,7 +956,8 @@ async function deliver_and_record(
       !reservation.prompt_write_attempted
     ) {
       return state.lock.run(async () => {
-        state.stop_hold = 'load_failed';
+        const session_missing = error instanceof SavedSessionMissing;
+        state.stop_hold = session_missing ? 'session_missing' : 'load_failed';
         host.abandon_reservation(state, reservation, 'idle');
         host.finish_held_deliveries(state, batch);
         const lifecycle = [
@@ -958,9 +977,14 @@ async function deliver_and_record(
                   (detail ? ' ' + detail : ''),
               });
         const rows = await host.persist(state, () =>
-          host.options.store.append_events(state.record.conversation_id, [notice], { lifecycle }),
+          host.options.store.append_events(
+            state.record.conversation_id,
+            session_missing ? [] : [notice],
+            { lifecycle },
+          ),
         );
         host.note_written(state, rows);
+        if (session_missing) await tell_missing_session_once(host, state);
         for (const message of [...batch].reverse())
           if (!message.dispatch_memory_note) host.hold_prompt(state, message, 0);
         return new PromptDeliveryQueued({ queue_position: 1 });
@@ -1045,7 +1069,8 @@ async function deliver_and_record(
       if (delivery.refusal_reason !== null) {
         // A message can arrive while the check runs. Retirement must not drain it past the failure.
         if (delivery.continuity_failed && state.held_prompts.length)
-          state.stop_hold = 'load_failed';
+          state.stop_hold =
+            state.record.vendor_session_cursor === null ? 'session_missing' : 'load_failed';
         const lifecycle = [
           turn_fact(reservation.token, S.unavailable),
           prompt_fact(reservation.token, S.refused),

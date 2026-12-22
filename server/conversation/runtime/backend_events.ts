@@ -433,6 +433,10 @@ export async function take_backend_event_with_receipt(
         ...state.record,
         vendor_session_cursor: event.vendor_session_cursor,
       });
+      if (state.stop_hold === 'session_missing') {
+        state.stop_hold = null;
+        drain = true;
+      }
     } else if (live && event instanceof ComposerCatalogReported) {
       state.record = new ConversationRecord({
         ...state.record,

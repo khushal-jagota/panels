@@ -101,17 +101,17 @@ export class ConversationState {
   readonly late_steers = new Set<Promise<void>>();
   readonly background_tasks_stopped_since_the_agent_last_acted = new Map<string, string>();
   child_is_quarantined = false;
+  /** Only the return of the saved session identifier ends 'session_missing'. */
   stop_hold:
-    'pending' | 'publication_failed' | 'load_failed' | { interrupted_turn: number } | null = null;
+    | 'pending'
+    | 'publication_failed'
+    | 'load_failed'
+    | 'session_missing'
+    | { interrupted_turn: number }
+    | null = null;
   interrupted_session: { process_identity?: string } | null = null;
   get dispatch_blocked(): boolean {
-    return this.child_is_quarantined || this.stop_hold !== null || this.waits_for_missing_session;
-  }
-  /** An earlier prompt was delivered, no agent runs, and the saved session ID is missing. */
-  saved_session_missing = false;
-  /** A new agent has none of the history. Only the return of the ID lets the queue continue. */
-  get waits_for_missing_session(): boolean {
-    return this.saved_session_missing && this.record.vendor_session_cursor === null;
+    return this.child_is_quarantined || this.stop_hold !== null;
   }
   recovered_failed_child = false;
   /** The session-load refusal already recorded and logged since a child last started. */

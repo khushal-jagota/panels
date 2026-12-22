@@ -60,6 +60,14 @@ export class BackendInitializationTimeout extends BackendSpawnFailed {}
 export class SessionLoadFailed extends BackendAdapterError {}
 /** Only a check that ran and rejected continuity raises this error. */
 export class SessionContinuityFailed extends SessionLoadFailed {}
+/** The conversation had a session and its saved identifier is gone. No retry and no other model can help. */
+export class SavedSessionMissing extends SessionContinuityFailed {
+  constructor() {
+    super(
+      'The saved session identifier is missing, so this conversation cannot resume and will not start a replacement session.',
+    );
+  }
+}
 export class PromptWriteRefused extends BackendAdapterError {}
 export class PromptWriteFailed extends BackendAdapterError {}
 export class RemoteCommandUncertain extends PromptWriteFailed {}

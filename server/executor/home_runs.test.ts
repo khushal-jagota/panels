@@ -322,7 +322,13 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   let retained_turn: WireValue<'TurnToken'> = { conversation_id: 'core', turn_number: 0 };
   let retained_run_ended = false;
   const proxy = new MachineRemoteChild(reference, commands, skill_snapshot);
-  const factory = Object.assign(() => proxy, {
+  let started = false;
+  const next_child = () => {
+    if (started) return new MachineRemoteChild(reference, commands, skill_snapshot);
+    started = true;
+    return proxy;
+  };
+  const factory = Object.assign(next_child, {
     recover: () =>
       new MachineRemoteChild(reference, commands, skill_snapshot, {
         pending_prompt: retained_pending,
@@ -1533,7 +1539,9 @@ test('a queue waits for a missing saved session with one notice, and its words s
   resume_recipient_deliveries(second.core);
   await second.core.wait_until_quiescent();
   expect(await held_ids(second)).toEqual([...queued_ids, 'third-queued']);
-  expect(notices(second)).toEqual([expect.stringMatching(/saved session.*missing.*Edit/)]);
+  expect(notices(second)).toEqual([
+    expect.stringMatching(/saved session.*missing.*copy the words/),
+  ]);
   const [edited, discarded] = await second.core.held_prompts('core');
   expect(
     await second.core.promote_held_prompt('core', edited.held_prompt_id, 'send_now', {
@@ -1562,42 +1570,66 @@ test('a queue waits for a missing saved session with one notice, and its words s
   }
 });
 
-// Risk: the first start after an update sends messages that an older release forgot.
-test('a restart does not send a queued message that a later message already passed', async () => {
-  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
-  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
-  const { prompt_row } = await import('../conversation/runtime/messages.ts');
-  const { text_message_content } = await import('../conversation/message_content.ts');
-  const f = await queue_behind_first_prompt();
-  for (const id of ['third-queued', 'steered'])
-    await f.core.send('core', text_message_content(id), {
-      sender_label: 'Owner',
-      sender_message_id: id,
-    });
-  const [, second, , steered] = f.state.held_prompts;
-  // The third message is older than the steer, but a steer passes the queue on purpose.
-  f.store.append_events('core', [prompt_row(second, 'queue'), prompt_row(steered, 'steer')]);
-  const restarted = f.restore(false);
-  try {
-    expect(await held_ids(restarted)).toEqual(['third-queued']);
-    expect(restarted.store.sender_message_outcome('core', 'first-queued')!.payload).toMatchObject({
-      kind: 'prompt_discarded',
-      withdrawn_for_edit: false,
-    });
-    resume_recipient_deliveries(restarted.core);
-    await restarted.core.take_backend_event(
-      f.command.turn!,
-      new TurnEnded({ ending: 'completed' }),
-    );
+// Risk: the agent process dies before its session ID is saved, and a new agent without the history
+// gets the next message. The restart above has no dead agent. The control is the failed first launch.
+test.each(['queued', 'direct'])(
+  'a %s message does not reach a blank agent after the first agent died',
+  async (path) => {
+    const { NeedsRebind, TurnEnded, VendorSessionCursorRebound } =
+      await import('../conversation/backends/contracts.ts');
+    const f = await queue_behind_first_prompt();
+    if (path === 'direct')
+      for (const held of await f.core.held_prompts('core'))
+        await f.core.discard_held_prompt('core', held.held_prompt_id);
+    f.end_run();
+    await f.core.take_backend_event(f.command.turn!, new TurnEnded({ ending: 'completed' }));
+    const direct = path === 'direct' ? f.send('direct', 'direct') : null;
     await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
-    expect(JSON.stringify(f.prompts[1].arguments)).not.toContain('check the build');
-    await f.accept(f.prompts[1]);
-    await restarted.core.wait_until_quiescent();
-  } finally {
-    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
-    await f.close();
-  }
-});
+    await f.finish(
+      {
+        command_id: f.prompts[1].command_id,
+        child: f.reference,
+        disposition: 'refused',
+        result: {
+          error_type: NeedsRebind.name,
+          error_message: 'The agent process ended.',
+          failed_child_recovery: true,
+        },
+      },
+      f.prompts[1],
+    );
+    try {
+      if (direct !== null) {
+        expect(await direct).toMatchObject({ refusal_reason: 'backend_did_not_start' });
+        expect(f.prompts).toHaveLength(2);
+        return;
+      }
+      const notices = () =>
+        f.store
+          .read_events_after('core', 0)
+          .filter(({ payload }) => payload.kind === 'system_notice').length;
+      await vi.waitFor(() => expect(notices()).toBe(1));
+      await f.core.wait_until_quiescent();
+      expect(await held_ids(f)).toEqual(queued_ids);
+      expect(f.prompts).toHaveLength(2);
+      // The ID returns while the home runs, and the queue continues without another message.
+      await f.core.take_backend_event(
+        null,
+        new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }),
+        { conversation_id: 'core' },
+      );
+      await vi.waitFor(() => expect(f.prompts).toHaveLength(3));
+      expect(JSON.stringify(f.prompts[2].arguments)).toMatch(
+        /check the build.*then write the notes/,
+      );
+      await f.accept(f.prompts[2]);
+      await f.core.wait_until_quiescent();
+      expect(notices()).toBe(1);
+    } finally {
+      await f.close();
+    }
+  },
+);
 
 // A steer can outlive the Home observer without a pending first-prompt reservation.
 // Its exact command link must settle the original input after reconstruction.
