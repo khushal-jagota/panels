@@ -1449,7 +1449,8 @@ Those scroll areas also support interactive keyboard dismissal.
 
 The message box's keyboard keeps the reader's place in the chat. A field inside the chat, such as a
 key card's, is different: the chat moves only as far as the field and its card's buttons need to
-stand above the keyboard. The place comes back when the keyboard closes.
+stand above the keyboard, and Latest hides, because it would lie over those buttons. The place comes
+back when the keyboard closes.
 
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
 A conversation's own push and pop are the exception: its dock to its full page, Back and

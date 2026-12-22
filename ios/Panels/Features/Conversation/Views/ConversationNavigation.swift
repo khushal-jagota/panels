@@ -799,7 +799,7 @@ private struct ConversationLatestButton: View {
 
     var body: some View {
         ZStack {
-            if scroll.showLatest || model.hasNewerHistory || model.showDeferredLatest {
+            if !scroll.editsField && (scroll.showLatest || model.hasNewerHistory || model.showDeferredLatest) {
                 Button {
                     ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)
                 } label: {
@@ -824,7 +824,7 @@ private struct ConversationLatestButton: View {
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scroll.showLatest)
+        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scroll.showLatest && !scroll.editsField)
     }
 }
 

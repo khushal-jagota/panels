@@ -345,6 +345,7 @@ import XCTest
             thread.rows.composer = 300                    // the keyboard opens
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card") + 160, thread.visibleBottom, accuracy: 0.5, "The card's end stands on the keyboard")
+            XCTAssertTrue(thread.scroll.editsField, "and Latest does not lie over the card's buttons")
             thread.rows.opened.insert("card")             // typing adds a line
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card") + 180, thread.visibleBottom, accuracy: 0.5, "and stays there when the card grows")
@@ -353,6 +354,7 @@ import XCTest
             thread.rows.composer = 0                      // and closes
             try await settle(thread.view)
             XCTAssertEqual(thread.top("card"), before, accuracy: 0.5, "The place comes back")
+            XCTAssertFalse(thread.scroll.editsField, "and Latest can show again")
             XCTAssertEqual(thread.scroll.policy.shouldFollowContent, follows)
         }
     }
