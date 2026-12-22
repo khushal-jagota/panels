@@ -320,7 +320,13 @@ export type PromptDeliveryFate =
   | PromptDeliveryUncertain
   | PromptDeliverySuppressed;
 export type HeldPromptPromotionFate = PromptDeliveryFate;
+/** The iPhone that sent this message as a reply to a notification, and the name on that alert. */
+export interface NotificationReplySource {
+  readonly device_id: string;
+  readonly name: string;
+}
 export interface NativeMessageOperation {
+  notification_reply?: NotificationReplySource;
   in_admission?: (
     transaction: TransactionSql,
     conversation_id: string,
