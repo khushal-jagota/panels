@@ -8,6 +8,8 @@
   import OfficeCards from "../components/office/OfficeCards.svelte";
   import OfficeLine from "../components/office/OfficeLine.svelte";
   import OfficeStep from "../components/office/OfficeStep.svelte";
+  import HelloStep from "../components/office/HelloStep.svelte";
+  import { helloLight } from "../components/office/helloLight.svelte";
   import { goBack } from "../components/office/stepBack";
   import TailscaleStep, { tailscaleStepNeeded } from "./TailscaleStep.svelte";
   import FindHomeStep from "./FindHomeStep.svelte";
@@ -15,7 +17,7 @@
   import type { HomeSharingStart, ThisMacSetupView } from "../../../desktop/src/bridge";
   import installation from "../../../ops/mac-home/installation.md?raw";
 
-  type Step = "where" | "this-mac" | "tailscale" | "server" | "join-tailscale" | "find" | "address" | "share-tailscale" | "share";
+  type Step = "hello" | "where" | "this-mac" | "tailscale" | "server" | "join-tailscale" | "find" | "address" | "share-tailscale" | "share";
   let step = $state<Step>("where");
   // Setup shows nothing until it knows whether it opened for sharing.
   let starting = $state(true);
@@ -24,6 +26,10 @@
   const removed = location.hash === "#removed";
   let picked = $state<string | null>(null);
   let busy = $state(false);
+
+  // Only the first start of the app says hello.
+  let saysHello = $state(false);
+  const light = helloLight(() => starting || step === "hello");
 
   // Set when Add iPhone or Add a machine sent the person here to share the home on this Mac.
   let sharing = $state<HomeSharingStart | null>(null);
@@ -70,6 +76,7 @@
     else if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
     else if (view.phase === "running") { settingUp = true; showProgress(view); void run(); }
+    else if (address === null && !removed) { saysHello = true; step = "hello"; }
     starting = false;
   });
   onDestroy(() => { clearTimeout(copyTimer); clearTimeout(quietTimer); guideObserver?.disconnect(); stopWatching?.(); });
@@ -222,7 +229,7 @@
 {/snippet}
 
 <main data-desktop-setup>
-  <Office lightDown={settingUp && thisMac?.page === "progress"}>
+  <Office lightDown={!light.up || settingUp && thisMac?.page === "progress"}>
     {#if starting}<!-- Nothing yet. -->
     {:else if thisMac?.page === "progress"}
       {@const view = thisMac.view}
@@ -255,8 +262,10 @@
           {@render cancelButton()}
         {/snippet}
       </OfficeStep>
+    {:else if step === "hello"}
+      <HelloStep lit={light.up} onnext={() => { step = "where"; }} />
     {:else if step === "where"}
-      <OfficeStep name="where" wide title="Where should Regular Staff live?"
+      <OfficeStep name="where" wide onback={saysHello && !busy && !settingUp ? () => { step = "hello"; } : undefined} title="Where should Regular Staff live?"
         lead={removed ? "This Mac was removed from your Regular Staff. It erased what it kept." : stored !== null ? `Connected to ${stored}` : undefined}>
         <OfficeCards {picked} onpick={place => void pick(place)} cards={[
           { value: "mac", pictures: ["mac"], title: "This Mac", line: "It works while this Mac is awake." },

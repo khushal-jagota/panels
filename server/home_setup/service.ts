@@ -10,8 +10,8 @@ import { change_launch_defaults, launch_defaults } from '../worker_settings/logi
 import { write_chief_launch_defaults } from '../worker_settings/service.ts';
 import { agent_is_ready, first_model } from './ready_agent.ts';
 
-/** The Boss and new Managers get this agent. So does each Worker type whose own agent is not ready. */
-export function choose_agent(services: AreaServices, backend_key: string): void {
+/** An empty model is the agent's own default. The Boss and new Managers get this agent. So does each Worker type whose own agent is not ready. */
+export function choose_agent(services: AreaServices, backend_key: string, model: string): void {
   const { database, clock } = services;
   const agent = require_conversation_backend_key(backend_key);
   database.write((tx) => {
@@ -24,7 +24,7 @@ export function choose_agent(services: AreaServices, backend_key: string): void 
     if (card === null) throw new PlannerError('validation', 'This agent is not ready yet.');
     const defaults = {
       employee_backend: agent,
-      employee_launch_model: first_model(card),
+      employee_launch_model: model || first_model(card),
       employee_launch_reasoning_effort: null,
     };
     write_chief_launch_defaults(tx, defaults);

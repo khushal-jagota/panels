@@ -185,6 +185,12 @@ export interface PanelsBridge {
   setUpThisMac?(): Promise<ThisMacSetupView>;
   /** Setup only: the current state of setting up this Mac. Bridge version 6. */
   thisMacSetup?(): Promise<ThisMacSetupView>;
+  /**
+   * App only: ask in setup if agents work on this Mac too. False when there is nothing to ask, or
+   * without a click just before. True: the app shows the question, and later opens the home at
+   * `#/setup/agents?machine=<machine_id>` after a Yes, or at `#/setup/model` after a No.
+   */
+  offerThisMac?(): Promise<boolean>;
   /** Subscribe to each change of the setup state, and return a function that removes the listener. */
   onThisMacSetup?(listener: (view: ThisMacSetupView) => void): () => void;
 }

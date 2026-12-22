@@ -63,8 +63,8 @@ test('the chosen agent runs The Boss, new Managers and each Worker type whose ag
     // This agent names a default that its account cannot use.
     card('opencode', 'unknown', ['free-model'], 'refused-model');
 
-    expect(() => choose_agent(services, 'codex')).toThrow('This agent is not ready yet.');
-    choose_agent(services, 'opencode');
+    expect(() => choose_agent(services, 'codex', '')).toThrow('This agent is not ready yet.');
+    choose_agent(services, 'opencode', '');
 
     const chosen = {
       employee_backend: 'opencode',

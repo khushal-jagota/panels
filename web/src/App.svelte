@@ -57,6 +57,7 @@
   const SHEET_DESTINATIONS = SHELL_DESTINATIONS.filter(destination => destination.key !== "vps");
   import DestinationIcon from "./components/DestinationIcon.svelte";
   import { desktopBridge } from "./desktop/bridge";
+  import { joinedMachine } from "./lib/homeSetup/address";
   import DeviceRemovedCover from "./components/DeviceRemovedCover.svelte";
   import { browserRemoved } from "./lib/deviceRemoval";
   // Capture shortcuts before bubble listeners. Inert does not stop window listeners.
@@ -103,8 +104,11 @@
   // A cover that the page starts with is already on screen: its frame does not fade in again.
   let coverBoot = $state(startedCovered);
   const pausedForPolling = $derived($updatePause.blocked || !!updateSession.progress);
+  // The address of a step gives way to the page under the setup, so its machine is read first.
+  let setupMachine = $state(joinedMachine(window.location.hash));
   const homeSetup = createQuery(() => queries.homeSetup());
-  const setupOpen = $derived(!!homeSetup.data?.unfinished_step);
+  const setupStep = $derived(homeSetup.data?.unfinished_step ?? null);
+  const setupOpen = $derived(setupStep !== null || homeSetup.data !== undefined && setupMachine !== null);
   let HomeSetup = $state.raw<typeof import("./components/homeSetup/HomeSetup.svelte").default>();
   $effect(() => {
     if (setupOpen) void import("./components/homeSetup/HomeSetup.svelte").then(module => { HomeSetup = module.default; });
@@ -407,6 +411,7 @@
     syncCompact();
     media.addEventListener("change", syncCompact);
     const onHash = () => {
+      setupMachine = joinedMachine(window.location.hash) ?? setupMachine;
       route = parseRoute();
       // "Open it" is for one visit. The next one opens on the summary.
       if (route.name !== "review") reviewRequest = null;
@@ -457,7 +462,7 @@
   </nav>
 </div>
 
-{#if setupOpen && HomeSetup}<HomeSetup />{/if}
+{#if setupOpen && HomeSetup}<HomeSetup unfinishedStep={setupStep} joinedMachine={setupMachine} onjoined={() => { setupMachine = null; }} />{/if}
 <UpdatePause covered={!!cover || coverOnScreen} />
 {#if $browserRemoved}<DeviceRemovedCover />{/if}
 {#if addIPhone.phase !== "closed"}<AddIPhone />{/if}
