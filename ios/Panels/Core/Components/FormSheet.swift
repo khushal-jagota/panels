@@ -119,11 +119,17 @@ struct CheckRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: PanelsTheme.Space.sm) {
+            HStack {
                 if let face, !typeSize.isAccessibilitySize {
-                    ReviewerFaceView(avatar: face, size: StageHeaderFit.sheetFaceSize)
+                    HStack(spacing: 0) {
+                        ReviewerFaceView(avatar: face, size: StageHeaderFit.sheetFaceSize)
+                            .padding(.trailing, PanelsTheme.Space.sm)
+                            .padding(.vertical, -2)
+                        Text(InlineMarkdown.label(label))
+                    }
+                } else {
+                    Text(InlineMarkdown.label(label))
                 }
-                Text(InlineMarkdown.label(label))
                 Spacer()
                 if busy { ProgressView() }
                 else if selected { Image(systemName: "checkmark").foregroundStyle(PanelsTheme.accent) }

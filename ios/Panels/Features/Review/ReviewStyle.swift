@@ -121,17 +121,6 @@ struct DecisionReason: View {
     }
 }
 
-private struct StageHeaderShowsReviewerFaceKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
-extension EnvironmentValues {
-    var stageHeaderShowsReviewerFace: Bool {
-        get { self[StageHeaderShowsReviewerFaceKey.self] }
-        set { self[StageHeaderShowsReviewerFaceKey.self] = newValue }
-    }
-}
-
 /// A stage at the left and its Reviewer at the right, on the Review card and on the Ticket page.
 struct StageHeader<Mark: View, Key: View>: View {
     /// The Ticket page opens and closes its rows here.
@@ -139,28 +128,42 @@ struct StageHeader<Mark: View, Key: View>: View {
     let label: String
     var current = true
     var row: Row? = nil
+    /// A moved proposal's Reviewer title, if wider than the standard role words.
+    var reviewerTitle: String? = nil
     @ViewBuilder let mark: Mark
-    @ViewBuilder let reviewer: Key
+    @ViewBuilder let reviewer: (_ showsFace: Bool) -> Key
     @Environment(\.dynamicTypeSize) private var size
-    @State private var rowWidth: CGFloat?
-
-    private var showsFace: Bool {
-        guard let rowWidth else { return false }
-        return StageHeaderFit.showsFace(availableWidth: rowWidth, label: label, hasMark: row != nil, dynamicTypeSize: size)
-    }
 
     var body: some View {
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                                             : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            if let row {
-                Button(action: row.toggle) { name.contentShape(Rectangle()) }
-                    .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(row.id)")
-                    .accessibilityValue(row.expanded ? "Expanded" : "Collapsed")
-            } else { name }
-            reviewer.environment(\.stageHeaderShowsReviewerFace, showsFace)
+        if size.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                titleControl
+                reviewer(false)
+            }
+        } else {
+            let needed = StageHeaderFit.requiredWidth(label: label, hasMark: row != nil,
+                                                      reviewerTitle: reviewerTitle, dynamicTypeSize: size)
+            ViewThatFits(in: .horizontal) {
+                headerRow(showsFace: true)
+                    .frame(minWidth: needed)
+                headerRow(showsFace: false)
+            }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+    }
+
+    private func headerRow(showsFace: Bool) -> some View {
+        HStack(spacing: 8) {
+            titleControl
+            reviewer(showsFace)
+        }
+    }
+
+    @ViewBuilder private var titleControl: some View {
+        if let row {
+            Button(action: row.toggle) { name.contentShape(Rectangle()) }
+                .buttonStyle(StageKeyStyle()).accessibilityIdentifier("ticket-step-\(row.id)")
+                .accessibilityValue(row.expanded ? "Expanded" : "Collapsed")
+        } else { name }
     }
 
     private var name: some View {
@@ -179,16 +182,16 @@ struct ReviewerKey: View {
     let ticket: TicketDetail
     let stage: String
     var open = false
+    var showsFace = true
     let person: Principal?
     let name: String
     let show: () -> Void
     @Environment(AppStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.stageHeaderShowsReviewerFace) private var headerShowsFace
     @State private var held = false
 
     private var avatar: ReviewerAvatar { .forReviewer(person) }
-    private var showsFace: Bool { headerShowsFace && !typeSize.isAccessibilitySize && avatar != .none }
+    private var showFace: Bool { showsFace && !typeSize.isAccessibilitySize && avatar != .none }
     static func spokenLabel(for name: String) -> String { "Reviewer \(InlineMarkdown.label(name))" }
 
     var body: some View {
@@ -198,14 +201,12 @@ struct ReviewerKey: View {
         let reviewer = InlineMarkdown.label(name)
         let spoken = Self.spokenLabel(for: name)
         Button(action: show) {
-            HStack(spacing: 0) {
+            HStack(spacing: showFace ? 0 : 4) {
                 Text("Reviewer").opacity(0.75)
-                if showsFace {
-                    Spacer().frame(width: 8)
+                if showFace {
                     ReviewerFaceView(avatar: avatar, size: StageHeaderFit.buttonFaceSize, showDashForNone: false)
-                    Spacer().frame(width: 4)
-                } else {
-                    Spacer().frame(width: 4)
+                        .padding(.leading, 8)
+                        .padding(.trailing, 4)
                 }
                 Text(reviewer).fontWeight(.medium)
             }

@@ -72,14 +72,13 @@ struct ReviewerFaceView: View {
     }
 }
 
-/// Decides once from width, stage label, mark presence and text size whether a stage header row
-/// has room for a 20 pt Reviewer face without wrapping. Never depends on the current Reviewer.
+/// Decides from width, stage label, mark presence, Reviewer title and text size whether a stage
+/// header row has room for a 20 pt Reviewer face without wrapping.
 enum StageHeaderFit {
     static let buttonFaceSize: CGFloat = 20
     static let sheetFaceSize: CGFloat = 24
 
-    static func showsFace(availableWidth: CGFloat, label: String, hasMark: Bool, dynamicTypeSize: DynamicTypeSize) -> Bool {
-        guard !dynamicTypeSize.isAccessibilitySize, availableWidth > 0 else { return false }
+    static func requiredWidth(label: String, hasMark: Bool, reviewerTitle: String? = nil, dynamicTypeSize: DynamicTypeSize) -> CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         let metrics = UIFontMetrics(forTextStyle: .body)
         let labelFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.Web.bodySize, compatibleWith: traits), weight: .semibold)
@@ -88,16 +87,25 @@ enum StageHeaderFit {
 
         let labelWidth = ceil((InlineMarkdown.label(label) as NSString).size(withAttributes: [.font: labelFont]).width)
         let reviewerWordWidth = ceil(("Reviewer" as NSString).size(withAttributes: [.font: regularKeyFont]).width)
-        let widestRoleWidth = max(
+        var roleWidth = max(
             ceil(("Manager" as NSString).size(withAttributes: [.font: mediumKeyFont]).width),
             ceil(("The Boss" as NSString).size(withAttributes: [.font: mediumKeyFont]).width)
         )
+        if let reviewerTitle {
+            let titleWidth = ceil((InlineMarkdown.label(reviewerTitle) as NSString).size(withAttributes: [.font: mediumKeyFont]).width)
+            roleWidth = max(roleWidth, titleWidth)
+        }
 
-        // Left: 12 pt padding each side + optional 9 pt mark and 10 pt gap + label.
-        let leftWidth: CGFloat = 24 + (hasMark ? 19 : 0) + labelWidth
-        // Right: 12 pt padding each side + "Reviewer" + 8 pt gap + 20 pt face + 4 pt gap + widest role.
-        let rightWidth: CGFloat = 24 + reviewerWordWidth + 8 + buttonFaceSize + 4 + widestRoleWidth
+        // Left: 12 pt padding each side + 10 pt before Spacer (+ 9 pt mark and 10 pt gap when present) + label.
+        let leftWidth: CGFloat = 24 + (hasMark ? 29 : 10) + labelWidth
+        // Right: 12 pt padding each side + "Reviewer" + 8 pt gap + 20 pt face + 4 pt gap + widest role or title.
+        let rightWidth: CGFloat = 24 + reviewerWordWidth + 8 + buttonFaceSize + 4 + roleWidth
         // 8 pt gap between stage name and Reviewer button.
-        return leftWidth + 8 + rightWidth <= availableWidth
+        return leftWidth + 8 + rightWidth
+    }
+
+    static func showsFace(availableWidth: CGFloat, label: String, hasMark: Bool, reviewerTitle: String? = nil, dynamicTypeSize: DynamicTypeSize) -> Bool {
+        guard !dynamicTypeSize.isAccessibilitySize, availableWidth > 0 else { return false }
+        return requiredWidth(label: label, hasMark: hasMark, reviewerTitle: reviewerTitle, dynamicTypeSize: dynamicTypeSize) <= availableWidth
     }
 }
