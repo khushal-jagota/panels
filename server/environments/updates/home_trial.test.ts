@@ -35,7 +35,10 @@ it.each(['upgrade', 'rollback'])(
         from_sha: previous,
         to_sha: candidate,
         state: 'installing',
-        steps: direction === 'rollback' ? { rollback_app_restored: new Date().toISOString() } : {},
+        steps: {
+          installer_started: new Date().toISOString(),
+          ...(direction === 'rollback' && { rollback_app_restored: new Date().toISOString() }),
+        },
       }),
     );
     const app = await createApp(

@@ -146,12 +146,7 @@ test.each([false, true])(
     expect(release?.parts?.machines.darwin?.build_id).toBeNull();
     expect(release?.compatibility).toEqual(publication().compatibility);
     validate_release(release!);
-    await provider.download_artifact(
-      release!.artifact_id,
-      join(root, 'asset.zip'),
-      undefined,
-      release!.artifact_source,
-    );
+    await provider.download_artifact(release!.artifact_id, join(root, 'asset.zip'), undefined);
     expect(await readFile(join(root, 'asset.zip'), 'utf8')).toBe('zip');
     expect(calls.every((path) => !path.includes('/actions/'))).toBe(true);
   },
@@ -279,20 +274,6 @@ test('refuses untrusted release provenance', async () => {
     'trusted repository evidence',
   );
 });
-test('retains Actions download interpretation for old pinned attempts', async () => {
-  const { provider, root, calls } = await setup();
-  await provider.download_artifact(7, join(root, 'legacy.zip'));
-  expect(calls).toEqual([
-    '/repos/owner/repo/actions/artifacts/7',
-    '/repos/owner/repo/actions/artifacts/7/zip',
-  ]);
-  const { compatibility: _compatibility, ...older } = publication();
-  expect(parse_release({ ...older, proof_artifact_id: 20 }).compatibility).toBeUndefined();
-  expect(() =>
-    parse_release({ ...publication(), artifact_source: undefined, proof_artifact_id: 20 }),
-  ).toThrow('no expiry');
-});
-
 test('a configured token that GitHub refuses does not fall back to an anonymous request', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-release-auth-'));
   roots.push(root);

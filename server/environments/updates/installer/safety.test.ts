@@ -17,6 +17,7 @@ import { create_installer_effects } from './commands.ts';
 import { assert_installer_path } from './configuration.ts';
 import { install } from './install.ts';
 import { InstallationRecord } from './record.ts';
+import { pin_existing } from './selection.ts';
 import type { InstallerRequest } from './contracts.ts';
 
 it('keeps actual-test boundaries and stops before rename after a warning abort', async () => {
@@ -62,6 +63,7 @@ it('keeps actual-test boundaries and stops before rename after a warning abort',
     mkdirSync(join(root, 'app'));
     mkdirSync(join(root, '.app-next-' + to));
     writeFileSync(join(root, 'app/manifest.json'), JSON.stringify({ app_sha: from }));
+    pin_existing(root, from);
     writeFileSync(
       join(value.data_directory, 'update-attempt.json'),
       JSON.stringify({
@@ -113,7 +115,6 @@ it('keeps actual-test boundaries and stops before rename after a warning abort',
     assert.deepEqual(events, ['stop']);
     assert.equal(JSON.parse(readFileSync(join(root, 'app/manifest.json'), 'utf8')).app_sha, from);
     assert(existsSync(join(root, '.app-next-' + to)));
-    assert(!existsSync(join(root, '.app-previous-' + from)));
     const record = JSON.parse(
       readFileSync(join(value.data_directory, 'update-attempt.json'), 'utf8'),
     );
@@ -176,6 +177,7 @@ it('stores the install decision before opening writes', async () => {
       mkdirSync(join(current, 'app'));
       mkdirSync(join(current, '.app-next-' + to));
       writeFileSync(join(current, 'app/manifest.json'), JSON.stringify({ app_sha: from }));
+      pin_existing(current, from);
       writeFileSync(
         join(data, 'update-attempt.json'),
         JSON.stringify({

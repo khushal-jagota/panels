@@ -693,7 +693,6 @@ test.each(['candidate', 'retained'] as const)(
           JSON.stringify({
             attempt_id: id,
             state: 'installing',
-            mode: 'now',
             from_sha: side === 'retained' ? current : other,
             to_sha: side === 'candidate' ? current : other,
             created_at: now,
@@ -946,7 +945,12 @@ test('startup puts back the previous app before admission refuses a database an 
         } finally {
           database.close();
         }
-        mkdirSync(join(root, '.app-previous-' + 'c'.repeat(40)));
+        writeFileSync(join(root, 'app/manifest.json'), JSON.stringify({ app_sha: 'a'.repeat(40) }));
+        pin_existing(root, 'a'.repeat(40));
+        const previous = join(root, '.release-' + 'c'.repeat(40));
+        mkdirSync(previous);
+        writeFileSync(join(previous, 'manifest.json'), JSON.stringify({ app_sha: 'c'.repeat(40) }));
+        new WriteAdmission(join(root, 'data/update-barrier.json')).freeze('killed');
         writeFileSync(
           join(root, 'data/update-attempt.json'),
           JSON.stringify({
@@ -955,7 +959,7 @@ test('startup puts back the previous app before admission refuses a database an 
             from_sha: 'c'.repeat(40),
             to_sha: 'a'.repeat(40),
             backup: null,
-            steps: { app_swapped: '2026-11-17T00:00:00+00:00' },
+            steps: { installer_started: '2026-12-01T00:00:00+00:00' },
           }),
         );
       },
