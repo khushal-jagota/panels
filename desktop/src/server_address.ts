@@ -1,5 +1,6 @@
 // The one server address the app holds, and the check that a Panels server answers there.
 import { net } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { desktopIdentityHeaders } from './client_identity';
 import { readJson, removeJson, writeJson } from './stored_json';
 import { DEVICE_REMOVED_CODE } from './removal_check';
@@ -8,7 +9,7 @@ import { DEVICE_REMOVED_CODE } from './removal_check';
 const DEFAULT_LOCAL_SERVER_ADDRESS = 'http://127.0.0.1:8767';
 const CHECK_TIMEOUT_MS = 5_000;
 
-/** `scope`: only for a server that got a new address, the name that the screens' saved copies have. */
+/** `scope`: the name of what the app keeps for this server, if that is not its address. */
 type StoredServer = { address: string; scope?: string };
 
 let current: string | null = null;
@@ -28,7 +29,8 @@ export function loadStoredServerAddress(): string | null {
 
 /**
  * The name under which the screens and the failure log keep what belongs to this server. It is the
- * server's first address here, and stays when the server moves, so nothing has to be renamed.
+ * server's first address here, and stays when the server moves, so nothing has to be renamed. Another
+ * server can later come to that address, and then it gets a name that no server had.
  */
 export function serverScope(): string | null {
   return scope;
@@ -36,7 +38,8 @@ export function serverScope(): string | null {
 
 /** `sameServer`: the server only got a new address. One file holds both, so no quit can split them. */
 export function storeServerAddress(address: string, sameServer = false): void {
-  const next = sameServer && scope !== null ? scope : address;
+  const next = scope === null || (!sameServer && address !== scope) ? address
+    : sameServer ? scope : `${address}#${randomUUID()}`;
   writeJson('server.json', { address, ...(next !== address && { scope: next }) } satisfies StoredServer);
   current = address;
   scope = next;

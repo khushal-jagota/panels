@@ -44,7 +44,7 @@ import { shareHome } from './home_sharing';
 import { macSharingSteps, pendingHomeSharing } from './home_sharing_mac';
 import { holdNotificationStream, onDeviceRemoved } from './notifications';
 import { eraseThisMac, homeRemovedThisMac } from './device_removal';
-import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress } from './server_address';
+import { isLoopbackAddress, loadStoredServerAddress, localServerAddress, offersServer, serverAddress, serverScope } from './server_address';
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
@@ -451,12 +451,13 @@ async function openingPage(screen: () => string): Promise<string> {
 /** How a change of server reaches the window and the other parts of the app. */
 const serverChangeHost: ServerChangeHost = {
   sharing: () => sharingRun !== null,
-  updating: () => updateRun.current(),
+  // The first counts from the moment when the app saves edits for an update.
+  updating: () => protecting || updateRun.current(),
   screensOpen: () => isScreensDocument(mainWindow?.webContents.getURL() ?? ''),
   leaveScreens: () => leaveScreens(),
   changeCounted: () => Menu.setApplicationMenu(applicationMenu()),
-  changed: () => {
-    selectFailureLog();
+  changed: (followed) => {
+    selectFailureLog(followed);
     holdNotificationStream(openRoute);
     updateRun.stop();
     forgetOtherUpdates(serverAddress());
@@ -830,6 +831,7 @@ void app.whenReady().then(async () => {
   }
   screens = new ScreenController(new ScreenStore(join(app.getPath('userData'), 'screens'), PACKED), {
     address: serverAddress,
+    scope: serverScope,
     canActivate: () => !modal && (startingFirstWindow || preparingScreens > 0 || (mainWindow !== null && (isScreensDocument(mainWindow.webContents.getURL()) || new URL(mainWindow.webContents.getURL() || ADDRESS_PAGE_URL).host === SCREEN_RECOVERY_HOST))),
     prepareActivation: () => prepareScreenReplacement(),
     cancelActivation: cancelScreenReplacement,

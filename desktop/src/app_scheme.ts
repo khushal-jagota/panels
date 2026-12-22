@@ -7,6 +7,7 @@
 import { net, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
+import { namedServer } from './home_api';
 import { serverAddress, serverScope } from './server_address';
 import type { Comparison } from './server_change';
 import { workspace } from './failures/report';
@@ -232,7 +233,7 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   if ([502, 503, 504].includes(response.status)) server.lost();
   // A server that moved saved nothing. To the page it is a lost server, so the page keeps its work
   // and asks again. The comparison finds the new address in the meantime.
-  if (response.status === 503 && saysItMoved(response)) {
+  if (response.status === 503 && namedServer(response)?.state === 'moved') {
     void response.body?.cancel().catch(() => undefined);
     void server.compare();
     return Response.error();
@@ -244,13 +245,6 @@ export async function forward(request: Request, url: URL): Promise<Response> {
     response.headers.delete('content-length');
   response.headers.delete('content-encoding');
   return response;
-}
-
-function saysItMoved(response: Response): boolean {
-  try {
-    const location = JSON.parse(Buffer.from(response.headers.get('x-panels-server-location') ?? '', 'base64url').toString('utf8')) as { state?: unknown };
-    return location.state === 'moved';
-  } catch { return false; }
 }
 
 function notFound(): Response {

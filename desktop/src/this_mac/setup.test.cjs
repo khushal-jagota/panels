@@ -195,6 +195,9 @@ test('setup opens the server that is active in any folder, or offers the address
   assert.deepEqual(await start(), { phase: 'found', address: 'http://127.0.0.1:45680', problem: null, moved: undefined });
   mac.servers['http://127.0.0.1:45680'] = moved;
   assert.deepEqual(await start(), { phase: 'found', address: 'https://new.example', problem: null, moved: true });
+  // Moved to A, back into -10, then to B. A is off now, and the newer folder still names B.
+  mac.servers[first] = { problem: 'It moved to A, but A does not answer.' };
+  assert.deepEqual(await start(), { phase: 'found', address: 'https://new.example', problem: null, moved: true });
   mac.servers['http://127.0.0.1:45680'] = undefined;
   mac.servers[first] = { problem: 'It moved, but it does not answer there.' };
   assert.deepEqual(await start(), { phase: 'failed', address: null, problem: 'It moved, but it does not answer there.', moved: undefined });

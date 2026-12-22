@@ -20,8 +20,8 @@ export interface ServerChangeHost {
   leaveScreens(): Promise<void>;
   /** A change of server or Remove started or ended. The menu follows, because Change server address opens setup. */
   changeCounted(): void;
-  /** The app holds another address or another server now. */
-  changed(): void;
+  /** The app holds another address or another server now. `followed`: the open screens stay, for the same server. */
+  changed(followed?: boolean): void;
   /** Open the screens again, after another server took over the address. */
   reopen(): void;
 }
@@ -159,9 +159,9 @@ async function goToMovedServer(from: string, moved: Extract<ServerIdentity, { ki
     storeNextServer(place.address, id, true);
   } catch { return 'away'; }
   forgetHomeSharing();
-  if (losses === before) compared = place.address;
-  host.changed();
-  return 'same';
+  if (losses === before && !place.updateNeeded) compared = place.address;
+  host.changed(true);
+  return place.updateNeeded ? 'update_needed' : 'same';
 }
 
 /** The address whose server was compared with the last session, since it last failed to answer. */
@@ -238,9 +238,12 @@ async function compare(address: string, host: ServerChangeHost): Promise<Compari
   // Without a session that names another server, nothing says that the sharing plan is not this home's.
   const another = lastSessionNamesServer();
   const reopen = host.screensOpen();
+  const previousId = lastSessionIdentity();
   countServerChange(1, host);
   try {
     if (!await changeSession(address, id, host)) return 'away';
+    // The address stays, but what the app keeps for this server gets a name of its own.
+    try { storeNextServer(address, previousId); } catch { return 'away'; }
   } finally { countServerChange(-1, host); }
   if (another) forgetHomeSharing();
   if (losses === before) compared = address;

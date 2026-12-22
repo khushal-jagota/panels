@@ -95,11 +95,16 @@ async function home({ id, trusts = null, onSettings } = {}) {
     const refuse = (code, message) => answer(400, { error: { code, message } });
     if (request.headers['x-panels-client'] && JSON.parse(request.headers['x-panels-client']).device_id === state.removed)
       return answer(410, { error: { code: 'device_removed', message: 'Removed.' } });
+    if (state.movedTo) {
+      const location = { server_id: state.id, move_number: 0, server_url: state.movedTo, state: 'moved' };
+      response.setHeader('x-panels-server-location', Buffer.from(JSON.stringify(location)).toString('base64url'));
+      return answer(503, location);
+    }
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
     if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
     if (request.url === '/api/server-link') await state.held;
     if (request.url === '/api/server-link' && state.linkStatus !== 200) return answer(state.linkStatus, { error: { code: 'other', message: 'Update the app.' } });
-    if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, state: 'active' }) : answer(404, {});
+    if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, move_number: state.move ?? 0, state: 'active' }) : answer(404, {});
     const owner = !state.trusts || request.headers['tailscale-user-login'] === state.trusts.login;
     if (request.url === '/api/machines/home-address' && request.method === 'GET') return answer(200, { home_address: state.trusts?.origin ?? null });
     if (!owner) return refuse('agent_forbidden', 'Only the owner can do this');
@@ -120,7 +125,7 @@ async function home({ id, trusts = null, onSettings } = {}) {
 after(() => { for (const server of servers) { server.closeAllConnections(); server.close(); } rmSync(folder, { recursive: true, force: true }); });
 
 let reopened = 0;
-const host = { sharing: () => false, screensOpen: () => true, leaveScreens: async () => {}, changeCounted: () => {}, changed: () => {}, reopen: () => { reopened += 1; } };
+const host = { sharing: () => false, updating: () => false, screensOpen: () => true, leaveScreens: async () => {}, changeCounted: () => {}, changed: () => {}, reopen: () => { reopened += 1; } };
 beforeEach(() => { tailnet.clear(); cleared.length = 0; reopened = 0; rmSync(join(folder, 'home_sharing.json'), { force: true }); tailscale({}); });
 
 /** Share the home at `address`, which the app holds, and which Tailscale then reaches. */
@@ -355,6 +360,19 @@ test('a message never goes to a server that took over the address or did not say
     assert.deepEqual(next.state.messages, []);
     assert.deepEqual(mac.state.messages, ['first']);
   }
+
+  // A server that moved refused the message. The page sees a lost server, so it keeps the message.
+  const left = await home({ id: 'home' });
+  tailnet.set(SHARED, left.address);
+  await switchServer(SHARED, host);
+  left.state.movedTo = 'https://new.tail3f9c2.ts.net';
+  const arrived = await home({ id: 'home' });
+  arrived.state.move = 1;
+  tailnet.set(left.state.movedTo, arrived.address);
+  assert.equal((await send('waiting')).type, 'error');
+  while (serverAddress() === SHARED) await new Promise(setImmediate);
+  assert.equal((await send('waiting')).status, 200);
+  assert.deepEqual([left.state.messages, arrived.state.messages], [[], ['waiting']]);
 
   // The live connection compares each time: after sleep, no request has failed yet.
   const mac = await home({ id: 'home' });

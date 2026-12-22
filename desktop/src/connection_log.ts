@@ -38,7 +38,9 @@ function forgetOtherFailureLogs(selected: string | null): void {
 
 // A server that cannot read a failure must still receive every power event, so the two payloads
 // are never mixed.
-export function selectFailureLog(): void {
+/** `followed`: the open screens stay and now report to this log. No new page load starts that. */
+export function selectFailureLog(followed = false): void {
+  const open = followed && workspace !== undefined;
   failures?.stop();
   setReporter(() => {});
   startWorkspace(false);
@@ -72,6 +74,7 @@ export function selectFailureLog(): void {
       else selected.report(cause);
     });
     void selected.start();
+    if (open) startWorkspace(true);
   } catch { }
 }
 

@@ -59,7 +59,7 @@ The phone follows the same rules, with one known gap: a Ticket action there stil
 
 ## A moved server in the browser
 
-A page at the old address of a moved server shows a card with the new address. It opens in a new tab, because a browser keeps drafts for each address. The old tab still has the text to copy. The page trusts only the server that it came from. A browser cannot read why a socket was refused, so after a failed reopen the page asks `/api/server-link`. `web/src/lib/serverMove.ts` holds this. The Mac app follows by itself, see [The desktop app](desktop.md).
+A page at the old address of a moved server shows a card with the new address. It opens in a new tab, because a browser keeps drafts for each address. The old tab still has the text to copy. Decisions that wait never go, so the card says that the person must make them again at the new address. The page trusts only the server that it came from. A browser cannot read why a socket was refused, so after a failed reopen the page asks `/api/server-link`. `web/src/lib/serverMove.ts` holds this. The Mac app follows by itself, see [The desktop app](desktop.md).
 
 ## The live socket
 

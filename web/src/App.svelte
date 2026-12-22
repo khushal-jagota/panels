@@ -8,7 +8,7 @@
   import ErrorLine from "./components/ErrorLine.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
-  import { waitingLine } from "./lib/review/decisionWords";
+  import { leftBehindLine, waitingLine } from "./lib/review/decisionWords";
   import { returnSign } from "./lib/review/returnSign";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
@@ -245,7 +245,7 @@
     if (state === "unreachable" || state === "offline") {
       connectionCard = updateCard(state, updates.data);
       const address = $movedAddress;
-      if (address && state === "unreachable") connectionCard = movedServerCard(() => openMovedServer(address));
+      if (address && state === "unreachable") connectionCard = movedServerCard(() => openMovedServer(address), $waitingDecisions.length ? leftBehindLine($waitingDecisions) : null);
       else if ($waitingDecisions.length) connectionCard.line = waitingLine($waitingDecisions);
       decisions.dropped($waitingDecisions);
     } else if (shellBlocked || (state && state !== "check_unavailable")) {

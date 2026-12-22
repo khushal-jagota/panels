@@ -125,14 +125,18 @@ export class ThisMacSetup {
         this.set({ phase: 'found', address: place });
         return;
       }
-      // After a move back and forth, more than one old server can still name a new address.
+      // After a move back and forth, an older one can name an address that is off by now.
+      let problem: string | null = null;
       for (const place of places) {
         const moved = await this.host.moved(place);
-        if (moved && !moved.movedTo) throw new Error(moved.problem);
-        if (!moved?.movedTo) continue;
+        if (!moved?.movedTo) {
+          problem ??= moved?.problem ?? null;
+          continue;
+        }
         this.set({ phase: 'found', address: moved.movedTo, moved: true });
         return;
       }
+      if (problem) throw new Error(problem);
       if (Number(kernelRelease().split('.')[0]) < MINIMUM_DARWIN_MAJOR)
         throw new Error('Regular Staff needs macOS 15 or newer on this Mac.');
       // Two machine codes in one account would both claim the agents' account skill links.

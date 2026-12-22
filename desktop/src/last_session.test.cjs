@@ -26,7 +26,8 @@ const built = (name) => require(join(process.env.PANELS_DESKTOP_TEST_BUILD, name
 const { keepLastSessionFor, moveLastSession, storeNextServer } = built('last_session.js');
 const { eraseThisMac } = built('device_removal.js');
 const { selectFailureLog, startPowerLog } = built('connection_log.js');
-const { reporter } = built('failures/report.js');
+const failures = built('failures/report.js');
+const { reporter, startWorkspace } = failures;
 const { forgetServerAddress, serverAddress, serverScope, storeServerAddress } = built('server_address.js');
 const { compareServer, serverLost, switchServer } = built('server_change.js');
 
@@ -59,6 +60,22 @@ test('no failure log stays after a change of server or Remove, even if its last 
     await new Promise((done) => setTimeout(done, 200));
     assert.deepEqual(failureLogs(), []);
   }
+
+  // The server moves away and the app follows. The open screens still report, into the same log.
+  const [first, second] = ['http://127.0.0.1:1', 'https://moved.example'];
+  storeServerAddress(first);
+  selectFailureLog();
+  startWorkspace(true);
+  storeServerAddress(second, true);
+  selectFailureLog(true);
+  failures.workspace.fail('render-process-gone', 'crashed');
+  await until(() => failureLogs().some((name) => name.endsWith('.json')));
+  // Another server now runs at the old address. It gets a log of its own.
+  storeServerAddress(first);
+  selectFailureLog();
+  await new Promise((done) => setTimeout(done, 200));
+  assert.deepEqual(failureLogs(), []);
+  assert.notEqual(serverScope(), first);
 });
 
 test('a change of server or Remove that stops part way never skips the next clean-up', async () => {
@@ -99,7 +116,7 @@ test('the app follows its own server with everything, and never a foreign, stale
   const answers = {};
   const asked = [];
   let during = () => {};
-  electron.net.fetch = async (url, init) => {
+  const asks = electron.net.fetch = async (url, init) => {
     asked.push(url);
     const { origin, pathname } = new URL(url);
     assert.equal(pathname, '/api/server-link', 'nothing but the identity question goes out');
@@ -159,6 +176,32 @@ test('the app follows its own server with everything, and never a foreign, stale
   assert.deepEqual([cleared, changes], [[], [last]], 'the screens stay open, and nothing is cleared');
   assert.deepEqual(stored('last_session.json'), { server: last, id: 'own', move: 6, hash: '' });
   assert.deepEqual(stored('server.json'), { address: last, scope });
+
+  // The server there answers only a newer app, and names itself in the header. The app follows, and
+  // the update prompt then shows. It sends no write before the update.
+  storeServerAddress(old, true);
+  electron.net.fetch = async (url) => {
+    const { origin } = new URL(url);
+    const answer = answers[origin];
+    if (origin !== last) return Response.json(answer, { status: 503 });
+    const header = Buffer.from(JSON.stringify(answer)).toString('base64url');
+    return Response.json({ error: { message: 'Update the app.' } }, { status: 426, headers: { 'x-panels-server-location': header } });
+  };
+  assert.equal(await ask(), 'update_needed');
+  assert.deepEqual([serverAddress(), cleared], [last, []]);
+  answers[last] = active(6, 'foreign');
+  storeServerAddress(old, true);
+  assert.equal(await ask(), 'unknown');
+  assert.equal(serverAddress(), old);
+  answers[last] = active(6);
+  electron.net.fetch = asks;
+
+  // Sharing and an update hold the address until they end.
+  for (const work of ['sharing', 'updating']) {
+    host[work] = () => true;
+    await stays(work);
+    host[work] = () => false;
+  }
 
   // The app ended between the two files. It starts at the old address and follows again.
   storeServerAddress(old, true);

@@ -41,15 +41,24 @@ export async function sharedAddress(address: string): Promise<string | null> {
 /**
  * Which server answers at an address. `none`: a home from before servers had an identity.
  * `unknown`: something answered, but not with an identity, such as Tailscale for a home that is
- * down. `update_needed`: a home that answers only a newer app. `problem` tells the person.
+ * down. `update_needed`: a home that answers only a newer app. It still names itself in a header. `problem` tells the person.
  * `away`: nothing answered. `moved`: the server left for another address, which `address` names.
  * `move` counts the moves of a server, and a moved one still gives its old number.
  */
 export type ServerIdentity =
   | { kind: 'known'; id: string; move: number }
   | { kind: 'moved'; id: string; move: number; address: string }
-  | { kind: 'unknown' | 'update_needed'; problem: string }
+  | { kind: 'unknown'; problem: string }
+  | { kind: 'update_needed'; problem: string; id: string | null; move: number }
   | { kind: 'none' | 'away' };
+
+/** The server that an answer names in its header, whatever its body says. */
+export function namedServer(response: Response): { server_id?: unknown; move_number?: unknown; state?: unknown } | null {
+  try {
+    const value: unknown = JSON.parse(Buffer.from(response.headers.get('x-panels-server-location') ?? '', 'base64url').toString('utf8'));
+    return typeof value === 'object' ? value : null;
+  } catch { return null; }
+}
 
 function isHttpsOrigin(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith('https://') && URL.canParse(value) && new URL(value).origin === value;
@@ -70,7 +79,12 @@ export async function serverIdentity(address: string): Promise<ServerIdentity> {
       return { kind: 'moved', id, move, address: body.server_url };
   }
   // A home that needs a newer app says so itself.
-  if (response.status === 426 && typeof body?.error?.message === 'string') return { kind: 'update_needed', problem: body.error.message };
+  if (response.status === 426 && typeof body?.error?.message === 'string') {
+    const named = namedServer(response);
+    const known = named?.state === 'active' && typeof named.server_id === 'string';
+    return { kind: 'update_needed', problem: body.error.message, id: known ? named.server_id as string : null,
+      move: known && Number.isSafeInteger(named.move_number) ? named.move_number as number : 0 };
+  }
   return { kind: 'unknown', problem: 'The server did not say which one it is. Try again.' };
 }
 
@@ -82,7 +96,8 @@ export async function sameServerAt(one: string, other: string): Promise<boolean>
 }
 
 type MovedServer = Extract<ServerIdentity, { kind: 'moved' }>;
-export interface ServerPlace { address: string; id: string; move: number }
+/** `updateNeeded`: the server there answers only a newer app. */
+export interface ServerPlace { address: string; id: string; move: number; updateNeeded: boolean }
 
 /** A server can move more than once while this Mac is off. The machines stop after as many. */
 const MOST_MOVES = 5;
@@ -94,8 +109,8 @@ const MOST_MOVES = 5;
 export async function followMove(moved: MovedServer): Promise<ServerPlace | null> {
   for (let from = moved, hop = 0; hop < MOST_MOVES; hop++) {
     const next = await serverIdentity(from.address);
-    if ((next.kind !== 'known' && next.kind !== 'moved') || next.id !== from.id || next.move <= from.move) return null;
-    if (next.kind === 'known') return { address: from.address, id: next.id, move: next.move };
+    if (!('move' in next) || next.id !== from.id || next.move <= from.move) return null;
+    if (next.kind !== 'moved') return { address: from.address, id: from.id, move: next.move, updateNeeded: next.kind === 'update_needed' };
     from = next;
   }
   return null;

@@ -7,6 +7,8 @@ interface ServerMeta extends ScreenMeta {
 }
 interface Dependencies {
   address(): string | null;
+  /** The name that stays when the server gets a new address, so its downloaded screens stay too. */
+  scope(): string | null;
   canActivate(): boolean;
   prepareActivation?(): Promise<boolean>;
   cancelActivation?(): Promise<void> | void;
@@ -39,7 +41,7 @@ export class ScreenController {
   }
   async connect(): Promise<void> {
     this.generation++;
-    this.store.select(this.dependencies.address(), !this.started);
+    this.store.select(this.dependencies.scope(), !this.started);
     this.started = true;
     this.nextAutomaticRetryAt = 0;
     this.serverUpdate = false;
