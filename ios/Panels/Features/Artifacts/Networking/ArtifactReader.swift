@@ -137,7 +137,7 @@ extension APIClient {
         let copies = ArtifactCopies.shared
         guard var request = try? self.request(url) else { return nil }
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 30
+        request.timeoutInterval = RequestLimits.sendOrPreview
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         // The headers arrive before the body, so a file too large to keep is never read.
         guard let (bytes, response, _) = try? await self.bytes(for: request), let http = response as? HTTPURLResponse else { return nil }

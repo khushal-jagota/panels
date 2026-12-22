@@ -241,7 +241,7 @@ struct ShareItem: Identifiable, Sendable {
     /// A link's page title and site icon, with a short time limit. Send never waits for it.
     private static func linkSummary(_ url: URL) async -> (title: String?, icon: CGImage?) {
         let metadata = LPMetadataProvider()
-        metadata.timeout = 4
+        metadata.timeout = RequestLimits.linkMetadata
         let (title, data) = await withCheckedContinuation { (continuation: CheckedContinuation<(String?, Data?), Never>) in
             metadata.startFetchingMetadata(for: url) { found, _ in
                 let title = found?.title

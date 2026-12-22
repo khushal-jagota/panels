@@ -445,7 +445,7 @@ extension APIClient {
     func navigationViewSnapshot(_ request: ViewRequest) async throws -> (ViewSnapshot, Data) {
         var urlRequest = try self.request(try navigationViewURL("/api/navigation/view/snapshot", request))
         urlRequest.cachePolicy = .reloadIgnoringLocalCacheData
-        urlRequest.timeoutInterval = 25
+        urlRequest.timeoutInterval = RequestLimits.standard
         let (data, response) = try await self.data(for: urlRequest, navigation: true)
         try Self.validate(response, data: data)
         guard case .snapshot(let snapshot) = try Self.decoder().decode(ViewFrame.self, from: data), Self.supported(snapshot)

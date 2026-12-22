@@ -291,7 +291,7 @@ extension APIClient {
         var request = try self.request(try url("/api/review-skips"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.httpBody = try JSONEncoder().encode(list)
         let (data, response) = try await self.data(for: request)
         if let refusal = Self.reviewSkipRefusal(status: (response as? HTTPURLResponse)?.statusCode, data: data) { throw refusal }

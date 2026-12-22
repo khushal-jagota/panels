@@ -53,7 +53,7 @@ extension APIClient {
         guard let targetURL = target.url else { throw URLError(.badURL) }
         var request = try self.request(targetURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         request.setValue(status.appSha, forHTTPHeaderField: "X-Panels-App-SHA")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body

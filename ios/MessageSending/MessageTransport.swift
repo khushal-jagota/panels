@@ -153,7 +153,7 @@ extension MessageTransport {
     func sendConversation(_ owner: ConversationOwner, body: ConversationSendBody) async throws -> ConversationDelivery {
         var request = try self.request(try url(owner.path + "/send"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = RequestLimits.sendOrPreview
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body.data
         let (data, response) = try await self.data(for: request, navigation: false)
@@ -181,7 +181,7 @@ extension MessageTransport {
 
     func videoUploadStatus(_ id: String) async throws -> VideoUploadStatus {
         var request = try self.request(try url("/api/conversation/video-uploads/\(id)"))
-        request.timeoutInterval = 25
+        request.timeoutInterval = RequestLimits.standard
         let (data, response) = try await self.data(for: request, navigation: false)
         try Self.validate(response, data: data)
         return try Self.decoder().decode(VideoUploadStatus.self, from: data)
@@ -198,7 +198,7 @@ extension MessageTransport {
     func uploadVideo(_ file: URL, uploadID: String) async throws -> VideoUploadStatus {
         var request = try self.request(try url("/api/conversation/video-uploads/\(uploadID)/bytes"))
         request.httpMethod = "PUT"
-        request.timeoutInterval = 300
+        request.timeoutInterval = RequestLimits.transfer
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let (data, response) = try await self.upload(for: request, fromFile: file)
         try Self.validate(response, data: data)
@@ -323,7 +323,7 @@ extension MessageTransport {
     }
     private func homeMetadata(session: URLSession) async throws -> Data {
         var request = try self.request(self.url("/api/meta"))
-        request.timeoutInterval = 10
+        request.timeoutInterval = RequestLimits.short
         let (data, response) = try await session.data(for: request)
         guard let url = response.url,
               url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port else {

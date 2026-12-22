@@ -51,7 +51,7 @@ extension MessageTransport {
             var request = try self.request(try url("/api/managers", query: [
                 .init(name: "detail", value: "summary"), .init(name: "settled", value: "false"),
                 .init(name: "limit", value: "100"), .init(name: "offset", value: String(offset))]))
-            request.timeoutInterval = 25
+            request.timeoutInterval = RequestLimits.standard
             let (data, response) = try await self.data(for: request, navigation: false)
             try Self.validate(response, data: data)
             let page = try Self.decoder().decode(ShareManagerPage.self, from: data)

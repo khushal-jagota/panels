@@ -37,7 +37,7 @@ extension APIClient {
         guard let preview = url.url else { throw URLError(.badURL) }
         var request = try self.request(preview)
         request.cachePolicy = .useProtocolCachePolicy
-        request.timeoutInterval = 30
+        request.timeoutInterval = RequestLimits.sendOrPreview
         var delay = 500
         while true {
             try Task.checkCancellation()

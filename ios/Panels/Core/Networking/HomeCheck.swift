@@ -44,7 +44,7 @@ enum HomeCheck {
 
     /// This request goes past `APIClient`, because there the refusal of a removed iPhone starts the erase.
     private static func reply(from home: URL, id: String, session: URLSession, tunnelUp: () -> Bool) async -> Reply {
-        var request = URLRequest(url: home.appending(path: "api/meta"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        var request = URLRequest(url: home.appending(path: "api/meta"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: RequestLimits.homeCheck)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             request.setValue(try NativeClientIdentity.header(id: id), forHTTPHeaderField: "X-Panels-Client")

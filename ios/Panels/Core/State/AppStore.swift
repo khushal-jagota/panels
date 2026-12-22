@@ -688,7 +688,7 @@ import SwiftUI
     }
 
     private func snapshotLanded(fromStreamAfter opened: Int) async {
-        let deadline = ContinuousClock.now + .seconds(25)
+        let deadline = ContinuousClock.now + .seconds(RequestLimits.standard)
         while lastSnapshotStream <= opened, running, ContinuousClock.now < deadline, !Task.isCancelled {
             let open = [activeStream, pendingStream].contains { ($0?.id ?? 0) > opened }
             // The new stream ended without a snapshot, as when the phone is offline.

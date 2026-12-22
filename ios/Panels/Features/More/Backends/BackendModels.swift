@@ -177,7 +177,7 @@ extension APIClient {
     /// These routes say why in `detail`, which the ordinary check does not read. Nothing of a
     /// request or an answer goes into an error, because it can hold a code.
     private func backendData(_ path: String, machineID: String, query: [URLQueryItem] = [], method: String = "GET",
-                             body: [String: String]? = nil, timeout: TimeInterval = 25) async throws -> Data {
+                             body: [String: String]? = nil, timeout: TimeInterval = RequestLimits.standard) async throws -> Data {
         var request = try self.request(url("/api/conversation/backends" + path, query: query + [.init(name: "machine_id", value: machineID)]))
         request.httpMethod = method
         request.timeoutInterval = timeout
@@ -202,19 +202,19 @@ extension APIClient {
         return try Self.decoder().decode(BackendCards.self, from: data).backends
     }
     func updateBackend(_ key: String, machineID: String) async throws -> BackendUpdate {
-        try Self.decoder().decode(BackendUpdate.self, from: await backendData("/\(key)/update", machineID: machineID, method: "POST", timeout: 660))
+        try Self.decoder().decode(BackendUpdate.self, from: await backendData("/\(key)/update", machineID: machineID, method: "POST", timeout: RequestLimits.backendUpdate))
     }
     func queuedBackendUpdate(_ key: String, machineID: String, updateID: String, cancel: Bool) async throws -> BackendUpdate {
-        let data = try await backendData("/\(key)/update/\(updateID)", machineID: machineID, method: cancel ? "DELETE" : "GET", timeout: 100)
+        let data = try await backendData("/\(key)/update/\(updateID)", machineID: machineID, method: cancel ? "DELETE" : "GET", timeout: RequestLimits.backendOperation)
         return try Self.decoder().decode(BackendUpdate.self, from: data)
     }
     /// Starts the install with this number. Asked again, the machine says how that one goes.
     func installBackend(_ key: String, machineID: String, installID: String) async throws -> BackendUpdate {
-        let data = try await backendData("/\(key)/install", machineID: machineID, method: "POST", body: ["install_id": installID], timeout: 100)
+        let data = try await backendData("/\(key)/install", machineID: machineID, method: "POST", body: ["install_id": installID], timeout: RequestLimits.backendOperation)
         return try Self.decoder().decode(BackendUpdate.self, from: data)
     }
     func startBackendSignIn(_ key: String, machineID: String) async throws -> BackendSignIn {
-        let data = try await backendData("/\(key)/sign-in", machineID: machineID, method: "POST", timeout: 120)
+        let data = try await backendData("/\(key)/sign-in", machineID: machineID, method: "POST", timeout: RequestLimits.extended)
         guard let signIn = try Self.decoder().decode(SignInAnswer.self, from: data).signIn else { throw URLError(.badServerResponse) }
         return signIn
     }
@@ -225,10 +225,10 @@ extension APIClient {
         try Self.decoder().decode(SignInAnswer.self, from: await backendData("/\(key)/sign-in/\(session)", machineID: machineID, method: "DELETE")).signIn
     }
     func answerBackendSignIn(_ key: String, machineID: String, session: String, text: String) async throws -> BackendSignIn? {
-        let data = try await backendData("/\(key)/sign-in/\(session)/return-url", machineID: machineID, method: "POST", body: ["return_url": text], timeout: 120)
+        let data = try await backendData("/\(key)/sign-in/\(session)/return-url", machineID: machineID, method: "POST", body: ["return_url": text], timeout: RequestLimits.extended)
         return try Self.decoder().decode(SignInAnswer.self, from: data).signIn
     }
     func signOutBackend(_ key: String, machineID: String) async throws {
-        _ = try await backendData("/\(key)/sign-in", machineID: machineID, method: "DELETE", timeout: 120)
+        _ = try await backendData("/\(key)/sign-in", machineID: machineID, method: "DELETE", timeout: RequestLimits.extended)
     }
 }

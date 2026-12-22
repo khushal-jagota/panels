@@ -8,7 +8,7 @@ struct FileWait: Equatable, Sendable {
     static let ringDelay: Duration = .seconds(1)
     static let answerLimit: Duration = .seconds(30)
     /// How long a file read accepts silence from the server. It outlasts the message.
-    static let readLimit: TimeInterval = 120
+    static let readLimit: TimeInterval = RequestLimits.extended
 
     /// What stands in the place of the file.
     enum Place: Equatable, Sendable {
