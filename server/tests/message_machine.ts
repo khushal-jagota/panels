@@ -65,6 +65,8 @@ export class HandMachine {
   confirms_stops = false;
   /** The steers that the agent names as unread when a Stop comes. */
   unread_steers: string[] = [];
+  refuses_prompts = false;
+  silent_prompts = false;
   taken_through = 0;
   /** Every message that reached the agent, in order, as the agent reads it. */
   readonly received: string[] = [];
@@ -231,7 +233,14 @@ export async function open_home(database: Database, machine: HandMachine, joined
   const accept = async (command: Command) => {
     if (command.operation === 'start')
       await event(command, 'vendor_session_cursor_rebound', { vendor_session_cursor: 's' }, null);
-    if (command.operation === 'stop') await prove_stop(command);
+    if (command.operation === 'write_prompt' && machine.silent_prompts) return;
+    if (command.operation === 'write_prompt' && machine.refuses_prompts)
+      await answer(
+        command,
+        { error_type: 'BackendPromptRejected', error_message: 'Not now' },
+        'refused',
+      );
+    else if (command.operation === 'stop') await prove_stop(command);
     else await answer(command, accepted(command));
   };
   const prove_stop = (command: Command) =>

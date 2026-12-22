@@ -1,3 +1,4 @@
+import type { QuotedMessage } from '../message_delivery/data/moved_messages.ts';
 import type { CancellationOrigin } from './cancellations.ts';
 import type { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { ConversationActivity } from './activity.ts';
@@ -344,6 +345,8 @@ export interface SendOptions {
   recording_receipt?: NativeMessageOperation | null;
   /** The decisions a Worker step opener carries; its prompt row records them. */
   step_decisions?: readonly StepDecision[];
+  /** What this first message of a move quotes. */
+  quoted_messages?: readonly QuotedMessage[];
 }
 export interface RecordMessageToOwnerOptions {
   sender_label: string;

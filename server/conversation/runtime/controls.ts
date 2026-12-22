@@ -293,13 +293,14 @@ export async function kill(
   restart?: Parameters<SqliteProcessConversationSystem['confirm_killed_source']>[1],
 ): Promise<void> {
   state.being_killed = true;
-  if (origin.reason === 'work_moved') state.moving = true;
+  if (origin.reason === 'work_moved') state.moving = state.stop_waits_for_steers = true;
   let succeeded = false;
   let background_settled = false;
   try {
     await kill_owned(host, state, origin);
     // An agent names the steers that it did not read. Each wait has a limit.
     if (state.moving) await Promise.allSettled([...state.unread_answers]);
+    state.stop_waits_for_steers = false;
     if (restart && !host.shutting_down) {
       await host.persist(state, () => {
         host.options.store.release_native_timer_slot(state.record.conversation_id);
@@ -317,6 +318,7 @@ export async function kill(
     }
     succeeded = true;
   } finally {
+    state.stop_waits_for_steers = false;
     try {
       if (!host.shutting_down && !background_settled)
         await host.persist(state, () => {

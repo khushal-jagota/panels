@@ -29,6 +29,7 @@ import { send_message } from '../message_delivery/service.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
 import { begin_message_attempt, decode_message } from '../message_delivery/data/messages.ts';
+import { settle_cancelled_steers } from '../conversation/runtime/interrupted_steers.ts';
 import { take_waiting_messages } from '../message_delivery/data/moved_messages.ts';
 import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {
@@ -829,6 +830,89 @@ const MOVES: Record<string, (b: Bench) => Promise<void>> = {
     expect(await start_move(b).run()).toMatchObject({ moved: true, error: null });
     await b.settle();
     expect(b.machine.received.at(-1)).not.toContain('when the move stopped it');
+  },
+  async 'what one agent finished is no unfinished work of the next one'(b) {
+    // The unread steer has turn 3 in the old conversation. The move then cuts turn 3 of the new one.
+    for (const id of ['a', 'b']) {
+      await b.home.end();
+      await b.home.send(id);
+      await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+      await until(() => expect(b.home.status(id)).toBe('delivered'));
+    }
+    await b.home.send('steer', 'steer');
+    const steer = await b.home.take('steer');
+    await b.home.answer(steer, STEER_ACCEPTED);
+    await until(() => expect(b.home.status('steer')).toBe('delivered'));
+    b.machine.unread_steers = [steer.command_id];
+    await start_move(b).run();
+    b.machine.unread_steers = [];
+    await b.settle();
+    expect(b.machine.received.at(-1)).toBe('steer');
+    await b.home.send('later');
+    await b.home.answer(await b.home.take('write_prompt'), PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('later')).toBe('delivered'));
+    await start_move(b).run();
+    await b.settle();
+    const opener = b.machine.received.at(-1)!;
+    expect(opener).toMatch(/when the move stopped it[^]*later[^]*End of the messages/);
+    expect(opener).not.toContain('steer');
+  },
+  async 'a quote goes on until an agent finished the turn that had it'(b) {
+    const quotes = /when the move stopped it[^]*hello[^]*End of the messages/;
+    const move = async () => {
+      expect(await start_move(b).run()).toMatchObject({ moved: true });
+      await until(async () => {
+        await b.home.work();
+        expect(b.machine.received.at(-1)).toContain('This is a fresh conversation');
+      });
+      return b.machine.received.at(-1);
+    };
+    expect(await move()).toMatch(quotes);
+    // The wrong machine: the next move cuts the turn that had the quote.
+    expect(await move()).toMatch(quotes);
+    // The agent refuses the first message.
+    b.machine.refuses_prompts = true;
+    expect(await start_move(b).run()).toMatchObject({ moved: true, error: expect.any(String) });
+    b.machine.refuses_prompts = false;
+    expect(b.machine.received).toHaveLength(4);
+    // A machine process that ends before it answers leaves the first message uncertain.
+    b.machine.silent_prompts = true;
+    void start_move(b)
+      .run()
+      .catch(() => {});
+    await until(() => expect(b.machine.received).toHaveLength(5));
+    b.machine.silent_prompts = false;
+    b.machine.replace();
+    await b.restart('crash');
+    await quiet();
+    expect(await move()).toMatch(quotes);
+    await b.settle();
+    // This agent finished its turn, so the quote ends here.
+    const last = await move();
+    expect(last).not.toMatch(quotes);
+  },
+  async 'a steer that is named too late gets a visible end'(b) {
+    const { core } = b.home;
+    await b.home.send('late', 'steer');
+    const steer = await b.home.take('steer');
+    await b.home.answer(steer, STEER_ACCEPTED);
+    await until(() => expect(b.home.status('late')).toBe('delivered'));
+    const state = core.conversation_state('core')!;
+    const failed = async () => {
+      // The answer comes when the stop waits no more.
+      expect([state.moving, state.stop_waits_for_steers]).toEqual([true, false]);
+      await settle_cancelled_steers(core, { ...steer, command_id: 'late-answer' }, {
+        result: { unread_steers: [steer.command_id] },
+      } as never);
+      throw new Error('not pushed');
+    };
+    expect(await start_move(b, failed).run()).toMatchObject({ moved: false });
+    expect(await b.home.waiting()).toEqual([]);
+    expect(b.home.status('late')).toBe('discarded');
+    // The agent that stays starts again.
+    await b.home.send('next');
+    await b.settle();
+    expect(b.machine.received).toEqual(['hello', 'late', 'next']);
   },
   async 'a reset drops them as it drops a queue'(b) {
     await wait_in_order(b);

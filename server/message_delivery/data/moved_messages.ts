@@ -126,34 +126,58 @@ export function needs_a_first_prompt(sql: ReadSql, recipient: Principal): boolea
   );
 }
 
+export interface QuotedMessage {
+  readonly conversation_id: string;
+  readonly message_id: string;
+}
 /**
- * What a person or an agent sent into the turn that the last move cut. The old agent possibly did a
- * part of it, so it does not go out again. Once an agent took a later message, it is history.
+ * What a person or an agent sent, and the old agent did not finish: the messages of the turn that the
+ * last move cut, and those that the last first message quoted without a normal end of a turn after
+ * it. A part can be done, so they do not go out again.
  */
-export function messages_cut_by_the_move(
+export function unfinished_messages(
   sql: ReadSql,
   recipient: Principal,
-): readonly (Message & { conversation_id: string; sent_at_ms: number })[] {
+): readonly (Message & QuotedMessage & { sent_at_ms: number })[] {
+  const cut = sql.all<QuotedMessage>(
+    `WITH turns AS (
+      SELECT m.message_order,m.message_id,m.conversation_id,m.sender_kind,c.turn_number,c.created_at_ms
+      FROM messages m JOIN message_commands l USING(message_order) JOIN executor_commands c USING(command_id)
+      WHERE m.recipient_kind=? AND m.recipient_id=? AND m.state IN ('delivered','uncertain')
+        AND c.conversation_id=m.conversation_id AND c.operation IN ('write_prompt','steer') AND c.state!='withdrawn'),
+    last AS (SELECT conversation_id,turn_number FROM turns ORDER BY created_at_ms DESC,message_order DESC LIMIT 1)
+    SELECT DISTINCT t.conversation_id,t.message_id FROM turns t JOIN last USING(conversation_id,turn_number)
+    WHERE t.sender_kind IS NOT NULL AND EXISTS (
+      SELECT 1 FROM conversation_turn_cancellations x WHERE x.conversation_id=t.conversation_id
+      AND x.turn_number=t.turn_number AND x.reason='work_moved')`,
+    [recipient.kind, recipient.id],
+  );
+  const quoted = sql.get<{ quoted: string | null }>(
+    `SELECT json_extract(m.payload,'$.quoted_messages') AS quoted FROM (
+      SELECT * FROM messages WHERE recipient_kind=? AND recipient_id=? AND message_id LIKE '${FIRST_MESSAGE_PREFIX}%'
+      ORDER BY message_order DESC LIMIT 1) m
+    WHERE NOT EXISTS (
+      SELECT 1 FROM conversation_events p JOIN conversation_events e ON e.conversation_id=p.conversation_id
+        AND e.sequence>p.sequence AND e.kind='turn_ended' AND json_extract(e.payload,'$.ending')='completed'
+      WHERE p.conversation_id=m.conversation_id AND p.kind='prompt'
+        AND json_extract(p.payload,'$.sender_message_id')=m.message_id)`,
+    [recipient.kind, recipient.id],
+  )?.quoted;
   return sql
-    .all<{ conversation_id: string; payload: string; sent_at_ms: number }>(
-      `WITH turns AS (
-        SELECT m.message_order,m.conversation_id,m.payload,m.sender_kind,c.turn_number,c.created_at_ms
-        FROM messages m JOIN message_commands l USING(message_order) JOIN executor_commands c USING(command_id)
-        WHERE m.recipient_kind=? AND m.recipient_id=? AND m.state IN ('delivered','uncertain')
-          AND c.operation IN ('write_prompt','steer') AND c.state!='withdrawn'),
-      last AS (SELECT conversation_id,turn_number FROM turns ORDER BY created_at_ms DESC,message_order DESC LIMIT 1)
-      SELECT t.conversation_id,t.payload,MIN(t.created_at_ms) AS sent_at_ms FROM turns t JOIN last USING(conversation_id,turn_number)
-      WHERE t.sender_kind IS NOT NULL AND t.payload IS NOT NULL AND EXISTS (
-        SELECT 1 FROM conversation_turn_cancellations x WHERE x.conversation_id=t.conversation_id
-        AND x.turn_number=t.turn_number AND x.reason='work_moved')
-      GROUP BY t.message_order ORDER BY t.message_order`,
-      [recipient.kind, recipient.id],
+    .all<QuotedMessage & { payload: string; sent_at_ms: number }>(
+      `SELECT m.conversation_id,m.message_id,m.payload,(SELECT MIN(c.created_at_ms) FROM message_commands l
+          JOIN executor_commands c USING(command_id) WHERE l.message_order=m.message_order) AS sent_at_ms
+        FROM messages m WHERE m.payload IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(?) q
+          WHERE json_extract(q.value,'$.conversation_id')=m.conversation_id AND json_extract(q.value,'$.message_id')=m.message_id)
+        ORDER BY m.message_order`,
+      [JSON.stringify([...cut, ...(JSON.parse(quoted ?? '[]') as QuotedMessage[])])],
     )
-    .map(({ conversation_id, payload, sent_at_ms }) => {
+    .map(({ conversation_id, message_id, payload, sent_at_ms }) => {
       const message = decode_message(sql, conversation_id, payload);
       return {
         ...message,
         conversation_id,
+        message_id,
         sent_at_ms: message.sent_at_unix_milliseconds ?? sent_at_ms,
       };
     });

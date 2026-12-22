@@ -1,10 +1,10 @@
 import { keep_waiting_messages } from '../message_delivery/data/messages.ts';
 import {
   FIRST_MESSAGE_PREFIX,
-  messages_cut_by_the_move,
   needs_a_first_prompt,
   stopped_before_its_first_prompt,
   take_waiting_messages,
+  unfinished_messages,
 } from '../message_delivery/data/moved_messages.ts';
 import {
   supervisor_agent_key,
@@ -140,11 +140,7 @@ async function stop_command_run(
   }
 }
 /** The new agent starts from the record, and from what the old one had not finished. */
-async function first_message(
-  database: Database,
-  owner: WorkMoveOwner,
-  conversation_id: string,
-): Promise<MessageContent> {
+function first_message(database: Database, owner: WorkMoveOwner) {
   const record = database.read((sql) => read_work(sql, owner).record);
   const words =
     'Your work moved to this machine. This is a fresh conversation. ' +
@@ -157,32 +153,40 @@ async function first_message(
     '\n\nCanonical record:\n' +
     JSON.stringify(record);
   const files = conversations.conversation_message_files(database);
-  const cut = database.read((sql) =>
-    messages_cut_by_the_move(
+  const unfinished = database.read((sql) =>
+    unfinished_messages(
       sql,
       owner.kind === 'ticket' ? owner : supervisor_with_id(supervisor_id(owner)),
     ),
   );
-  for (const message of cut)
-    await files.copy(
-      message.conversation_id,
-      conversation_id,
-      message.content.flatMap((piece) => ('stored_file_id' in piece ? [piece.stored_file_id] : [])),
-    );
-  return [
-    ...text_message_content(words),
-    ...quote_messages(cut, {
-      before:
-        'The old agent worked on this when the move stopped it. A part can be done already. Check that before you act on it.',
-      after: 'End of the messages that the old agent had not finished.',
-    }),
-  ];
+  return {
+    async content(into: string): Promise<MessageContent> {
+      for (const { conversation_id, content } of unfinished)
+        await files.copy(
+          conversation_id,
+          into,
+          content.flatMap((piece) => ('stored_file_id' in piece ? [piece.stored_file_id] : [])),
+        );
+      return [
+        ...text_message_content(words),
+        ...quote_messages(unfinished, {
+          before:
+            'The old agent worked on this when the move stopped it. A part can be done already. Check that before you act on it.',
+          after: 'End of the messages that the old agent had not finished.',
+        }),
+      ];
+    },
+    options: {
+      sender_label: 'machine move',
+      sender_message_id: `${FIRST_MESSAGE_PREFIX}${conversations.new_conversation_id()}`,
+      mode: 'queue' as const,
+      quoted_messages: unfinished.map(({ conversation_id, message_id }) => ({
+        conversation_id,
+        message_id,
+      })),
+    },
+  };
 }
-const move_message = () => ({
-  sender_label: 'machine move',
-  sender_message_id: `${FIRST_MESSAGE_PREFIX}${conversations.new_conversation_id()}`,
-  mode: 'queue' as const,
-});
 export async function move_work(
   services: WorkMoveServices,
   request: WorkMoveRequest,
@@ -334,6 +338,7 @@ export async function move_work(
           return { owner, title, machine_id, moved: false, error: null };
         moved = true;
         progress('recovering');
+        const first = first_message(database, owner);
         if (owner.kind === 'ticket') {
           const ticket = database.read((sql) => read_ticket(sql, owner.id));
           const conversation_id =
@@ -350,8 +355,8 @@ export async function move_work(
           progress('recovering', conversation_id);
           const fate = await system.send(
             conversation_id,
-            await first_message(database, owner, conversation_id),
-            move_message(),
+            await first.content(conversation_id),
+            first.options,
           );
           if (fate instanceof PromptDeliveryQueued) progress('queued', conversation_id, true);
           if (fate instanceof PromptDeliveryRefused)
@@ -373,12 +378,12 @@ export async function move_work(
             system,
             database,
             supervisor_agent_key(owner),
-            (into) => first_message(database, owner, into),
+            first.content,
             values,
             {
               conversation_id: null,
               created_conversation_id,
-              ...move_message(),
+              ...first.options,
               required_manager_id: owner.kind === 'manager' ? owner.id : null,
               retain_created_conversation: true,
             },
@@ -425,8 +430,10 @@ export async function move_work(
         stays_on !== undefined &&
         database.read((sql) => stopped_before_its_first_prompt(sql, conversation_id))
       )
-        await first_message(database, owner, conversation_id)
-          .then((content) => system.send(conversation_id, content, move_message()))
+        await Promise.resolve(first_message(database, owner))
+          .then(async ({ content, options }) =>
+            system.send(conversation_id, await content(conversation_id), options),
+          )
           .catch((error: unknown) => console.error('A stopped agent did not start again', error));
     }
     await home_move

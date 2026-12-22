@@ -451,6 +451,7 @@ interface MessageOptions {
   recipient?: Principal | null;
   recording_receipt?: NativeMessageOperation | null;
   step_decisions?: readonly StepDecision[];
+  quoted_messages?: SendOptions['quoted_messages'];
 }
 export interface TicketMessageOptions extends MessageOptions {
   record_refusal?: boolean;
@@ -474,6 +475,7 @@ function send_options(
     recipient: options.recipient,
     recording_receipt: options.recording_receipt,
     ...(options.step_decisions?.length ? { step_decisions: options.step_decisions } : {}),
+    ...(options.quoted_messages?.length ? { quoted_messages: options.quoted_messages } : {}),
     ...(options.recording_receipt?.in_admission !== undefined
       ? { record_refusal: true }
       : record_refusal === undefined

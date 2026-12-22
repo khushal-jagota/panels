@@ -196,7 +196,7 @@ A move takes the waiting messages of people and agents along, in `server/message
 
 If the agent did not confirm an earlier Stop, the moved messages stay on hold in the new conversation. **Send now** or **Steer** releases only the chosen one. New messages can pass them, and the queue says why they wait.
 
-A message that the old agent was still working on does not go out again, because a part can be done. The first message of the move quotes it with its files.
+A message that the old agent was still working on does not go out again, because a part can be done. The first message of the move quotes it with its files. If no agent finishes a turn that had this quote, the first message of the next move quotes it again.
 
 A busy agent is not a refusal. The sender picks how a busy agent meets the message:
 

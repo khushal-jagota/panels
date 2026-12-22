@@ -98,8 +98,9 @@ async function return_steer(
   // A steer that already went back has a new attempt, so a repeated answer finds nothing.
   const message = delivered_steer(database, turn, steer_id);
   if (message === null) return;
-  // A move closed its agent, and this conversation keeps the steer until the move takes it.
-  if (!discard && !state.moving)
+  // The stop of a move closed its agent. A steer that is named in time gets its target with the
+  // rest of the queue. A later one is for a conversation that possibly has no agent any more.
+  if (!discard && !state.stop_waits_for_steers)
     try {
       database.read((sql) =>
         require_message_target_of(sql, state.record.conversation_id, message.sender_message_id),
