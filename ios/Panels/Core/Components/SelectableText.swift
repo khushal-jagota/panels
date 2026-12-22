@@ -260,7 +260,7 @@ struct PanelsSelectableText: UIViewRepresentable {
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
             guard let menuAction else { return nil }
-            return UIMenu(children: suggestedActions + [menuAction])
+            return UIMenu(children: [menuAction] + suggestedActions)
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {

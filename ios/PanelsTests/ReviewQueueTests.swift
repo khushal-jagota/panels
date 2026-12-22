@@ -14,7 +14,7 @@ final class ReviewQueueTests: XCTestCase {
         XCTAssertEqual(proposal.recapTarget, Principal(kind: "ticket", id: "a"))
         XCTAssertEqual(ticketMessage.recapTarget, Principal(kind: "ticket", id: "a"))
         XCTAssertEqual(ask.recapTarget, Principal(kind: "manager", id: "m"))
-        XCTAssertNil(chiefMessage.recapTarget)
+        XCTAssertEqual(chiefMessage.recapTarget, Principal(kind: "chief", id: "chief"))
     }
 
     private func reconcile(_ queue: inout ReviewQueue, _ live: [ReviewItem], refusals: [ReviewRefusal] = [],
