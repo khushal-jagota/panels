@@ -143,7 +143,8 @@
         <span class="stage-review-words stage-review-clear" class:stage-review-words--gone={!wordsFit} style:--words-width={`${wordsWidth}px`} bind:this={reviewWords}>All clear</span>
       {/if}
       <span class="stage-review-space stage-review-space--mid"></span>
-      <span class="stage-review-icon"><DestinationIcon name="review" /></span>
+      <!-- A new element when the count comes or goes, so its colour changes at once, as the number does. -->
+      {#key reviewCount > 0}<span class="stage-review-icon"><DestinationIcon name="review" /></span>{/key}
       <span class="stage-review-space stage-review-space--tail"></span>
     </a>
     <div class="stage-places stage-card">
@@ -194,7 +195,7 @@
   .stage-review-space--mid { flex-grow:1; }
   .stage-review--together .stage-review-space--lead, .stage-review--together .stage-review-space--tail { flex-grow:1; }
   .stage-review--together .stage-review-space--mid { flex-grow:0.0001; }
-  .stage-review-count { flex:none; font-size:var(--type-page-section); font-weight:var(--weight-title); letter-spacing:-0.01em; font-variant-numeric:tabular-nums; color:var(--accent-bright); }
+  .stage-review-count { flex:none; font-size:var(--type-page-section); font-weight:var(--weight-title); letter-spacing:-0.01em; font-variant-numeric:tabular-nums; }
   .stage-review-words { flex:none; display:inline-block; overflow:hidden; max-width:var(--words-width); margin-left:6px; color:var(--tone-secondary); font-weight:var(--weight-small); opacity:1;
     transition:max-width var(--timing-move-duration) var(--timing-ease), margin var(--timing-move-duration) var(--timing-ease), opacity var(--motion-base) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .stage-review-words--gone { max-width:0; margin-left:0; opacity:0; }
@@ -203,13 +204,17 @@
   .stage-review-icon { flex:none; display:block; width:18px; height:18px; margin-left:8px; color:var(--tone-tertiary);
     transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast), color var(--motion-fast) var(--motion-ease), margin var(--timing-move-duration) var(--timing-ease); }
   .stage-review-icon :global(svg) { display:block; width:18px; height:18px; }
+  /* Something waits: the number and the icon take one colour, set here and in the two states below.
+     The number changes colour at once, so the icon does too. */
+  .stage-review-count, .stage-review-count ~ .stage-review-icon { color:var(--accent-bright); }
+  .stage-review-count ~ .stage-review-icon { transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast), margin var(--timing-move-duration) var(--timing-ease); }
   /* Nothing waiting and no room for "All clear": the icon alone, in the middle. */
   .stage-review--together .stage-review-clear + .stage-review-space--mid + .stage-review-icon { margin-left:0; }
   /* The words come back after the count and the icon when they find room again. */
   .stage-card > .stage-review-words { transition:max-width var(--timing-move-duration) var(--timing-ease), margin var(--timing-move-duration) var(--timing-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
   /* The Review page: the card keeps its own fill. Its words, count and icon step up. */
   .stage-review[aria-current="page"], .stage-review[aria-current="page"] .stage-review-words { color:var(--tone-strong); }
-  .stage-review[aria-current="page"] .stage-review-count { color:var(--accent-text); }
+  .stage-review[aria-current="page"] :is(.stage-review-count, .stage-review-count ~ .stage-review-icon) { color:var(--accent-text); }
   .stage-review[aria-current="page"] .stage-review-icon { color:var(--tone-secondary); }
   /* Settled, Usage and Settings: the card hugs its icons. */
   .stage-places { flex:none; display:flex; align-items:center; gap:2px; padding:6px; }
@@ -221,8 +226,8 @@
      "Character in the frame"). After the rules above, so it shows on the page you are on too. */
   .stage-review:hover { color:var(--place-tile-review-ink); }
   .stage-review:hover::before { background-color:var(--place-tile-review); }
-  .stage-review:hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
   .stage-review:hover .stage-review-icon { color:var(--place-tile-review-glyph); }
+  .stage-review:hover :is(.stage-review-count, .stage-review-words, .stage-review-count ~ .stage-review-icon) { color:var(--place-tile-review-ink); }
   .stage-place[data-stage-place="settled"]:hover { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
   .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
   .stage-place[data-stage-place="settings"]:hover { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
