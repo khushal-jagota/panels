@@ -221,6 +221,7 @@ struct ModelChoice: Equatable, Sendable {
 
     mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
         guard key != backend else { return }
+        filled = true
         let card = cards.first { $0.id == key }
         backend = key
         model = card?.choice(card?.defaultModelId)?.id ?? ""

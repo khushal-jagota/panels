@@ -101,6 +101,15 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual([late.model, late.effort], ["", ""], "The list has the card but not the saved model")
         late.fill(from: saved, in: try cards(sonnet))
         XCTAssertEqual([late.model, late.effort], ["sonnet", "high"])
+        // The User taps away while the card is missing, comes back to it and picks another model.
+        let both = try cards(sonnet + #",{"model_id":"opus","enabled":true}"#)
+        var tapped = saved
+        tapped.fill(from: saved, in: [])
+        tapped.selectBackend("codex", in: [])
+        tapped.selectBackend("claude", in: both)
+        tapped.model = "opus"
+        tapped.fill(from: saved, in: both)
+        XCTAssertEqual([tapped.backend, tapped.model], ["claude", "opus"], "A later list leaves the pick alone")
     }
 
     // New boundary: model catalogues must follow the Ticket, never the phone or VPS.
