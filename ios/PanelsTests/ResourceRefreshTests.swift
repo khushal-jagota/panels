@@ -225,12 +225,11 @@ import XCTest
         XCTAssertEqual(connection.banner, .homeUnreachable, "The background keeps the outage and the choice")
         XCTAssertTrue(connection.tellWhenBack)
         connection.begin()
-        XCTAssertNil(connection.banner, "An old outage says nothing about this moment, and nothing answered yet")
-        XCTAssertNil(connection.loss)
+        XCTAssertEqual(connection.banner, .homeUnreachable, "It stays until the home answers")
         XCTAssertTrue(connection.tellWhenBack, "The choice stays until the home answers")
         connection.answered(try XCTUnwrap(connection.attempt(server: home)))
         at(402.9)
-        XCTAssertNil(connection.banner, "The note waits until the app is on the screen, or it comes twice")
+        XCTAssertEqual(connection.banner, .homeUnreachable, "The note waits until the app is on the screen, or it comes twice")
         at(403)
         XCTAssertEqual(connection.banner, .homeBack, "The return shows the note he asked for")
         at(408)
@@ -294,9 +293,9 @@ import XCTest
         XCTAssertEqual(away.banner, .backOnline)
     }
 
-    /// Risk: after a return to the app, an old count shows a wrong reason. The home's outage
-    /// starts again from the first failed try. The Tailscale screen waits for the first answer.
-    func testAReturnToTheAppCountsAnOutageFromItsFirstFailedTry() throws {
+    /// Risk: after a return to the app, an outage that goes on leaves and comes back, or an old
+    /// count shows a wrong reason.
+    func testAReturnToTheAppKeepsTheOutageUntilTheHomeAnswers() throws {
         var time: TimeInterval = 0
         var tunnel = true
         let home = URL(string: "https://home.example-tailnet.ts.net")!
@@ -310,11 +309,11 @@ import XCTest
         try fail(at: 0); try fail(at: 20)
         XCTAssertEqual(connection.loss, .homeUnreachable)
         leaveAndReturn(at: 100)
-        try fail(at: 101); try fail(at: 102)
-        XCTAssertNil(connection.loss)
-        try fail(at: 110)
-        XCTAssertEqual(connection.loss, .homeUnreachable)
+        XCTAssertEqual(connection.banner, .homeUnreachable)
+        try fail(at: 101)
+        XCTAssertEqual(connection.banner, .homeUnreachable, "The first try failed, so nothing changes on the screen")
         connection.answered(try XCTUnwrap(connection.attempt(server: home)))
+        XCTAssertNil(connection.loss)
 
         tunnel = false
         try fail(at: 200); try fail(at: 220)
@@ -333,6 +332,12 @@ import XCTest
         leaveAndReturn(at: 600)
         try fail(at: 601)
         XCTAssertNil(connection.loss, "Tailscale is on again, so its old count says nothing about the home")
+        try fail(at: 606)
+        XCTAssertEqual(connection.loss, .homeUnreachable)
+        tunnel = false
+        leaveAndReturn(at: 700)
+        try fail(at: 701)
+        XCTAssertNil(connection.loss, "Tailscale went off, and the home's old count must not cover the app at once")
     }
 
     /// Risk: the app asks a server that is down without a pause, or keeps waiting after a return.
@@ -503,7 +508,7 @@ import XCTest
             XCTAssertNil(ServerReadFailure.note(lost), "\(status)")
             XCTAssertFalse(ServerReadFailure(lost).isServerUnreachable, "The open chat does not start again")
             XCTAssertEqual(ServerActionFailure.message(lost), "Not confirmed. It may be done.")
-            XCTAssertFalse(ServerReadFailure.isPassing(lost), "The outbox's resend rule does not change")
+            XCTAssertFalse(ServerReadFailure.isPassing(lost), "An answer from the proxy is not a network fault")
             let contact = connection.contact
             connection.answered(connection.attempt(server: url), response: response(status))
             XCTAssertEqual(connection.contact, contact, "The proxy is not contact with the home")
