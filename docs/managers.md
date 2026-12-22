@@ -27,7 +27,7 @@ Manager IDs begin with `m_`. An upgrade from the preparation release replaces th
 
 ## Chief
 
-Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. Chief is not stored as an ordinary Manager, has no goal field, and can never be settled. Its default avatar is a steel Centurion. The Chief chooses from the same 14 colours as a Manager. The owner and Chief can change it through `PUT /api/workers/chief-of-staff/avatar`.
+Chief is the special case. It is a global principal that stands above everything, with its own retained conversation and settings. Tickets can be assigned to Chief directly. The Boss is one fixed row in the `managers` table, with the ID `chief`. Its page, recap, avatar, model settings and Tickets are stored as those of a Manager. It has no goal and no project, and no list of Managers shows it. Nobody can settle, archive or delete it, and the database refuses that too. Its authority does not come from this row. It comes from [who the caller is](authority.md). Its default avatar is a steel Centurion. The Chief chooses from the same 14 colours as a Manager. The owner and Chief can change it through `PUT /api/workers/chief-of-staff/avatar`.
 
 The owner or Chief can move a Manager or the Chief to another registered machine. The same [move rule](tickets.md#where-the-worker-runs) requires pushed work and proof that the old agent stopped. A fresh conversation reads the current record there. The agent keeps its identity and responsibilities. [Its whole home folder](executor.md#the-home-of-a-moved-manager-or-chief) goes with it. The private session of its backend stays on the old machine.
 
@@ -150,12 +150,12 @@ Chief and Manager recaps keep the time of their latest nonempty recap. Manager l
 ## Code
 
 - `server/managers/`: the record, settlement, archive and deletion (`service.ts`), launch settings, and avatars (`logic/avatar.ts` holds the catalog and the default rule).
-- `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and the way back from both.
+- `server/managers/supervisors.ts`: the agent key and the ID of the Chief and of each Manager, and `ORDINARY_MANAGERS`, the read that leaves The Boss out. Every list of Managers uses it.
 - `server/pages/`: page charts, readings, and headlines.
 - `server/packages/`: the format, Add, drafts and Publish. `package_list/`: the list service and its runbook.
 - `server/schedules/`: the clock, saved Ticket definitions, commands and API.
 - `server/needs/`: notices and the mover that delivers them.
-- `server/worker_settings/`: Chief's own settings.
+- `server/worker_settings/`: the settings routes of the Chief.
 - `web/src/components/ManagerWorkspace.svelte` and `web/src/components/ChiefConversation.svelte`: the screens.
 
 _Last verified: 2026-12-22._

@@ -7,6 +7,7 @@ import {
   PromptDeliveryMode,
   PromptDeliveryRefusalReason,
   DeploymentRecoveryReference,
+  refusal_code,
 } from '../contracts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import type { CredentialRequestRowBody } from '../../../web/src/lib/conversation/view/contracts.ts';
@@ -308,6 +309,7 @@ export function conversation_event_payload_from_canonical_json(
           'PromptDeliveryRefusalReason',
         ),
         refusal_detail: optionalText(stored, 'refusal_detail'),
+        refusal_code: refusal_code(stored.refusal_code),
         saved_session_missing: stored.saved_session_missing === true,
         step_decisions: step_decisions(stored),
       });
@@ -641,6 +643,7 @@ export function conversation_event_payload_json_object(
           ? {
               refusal_reason: payload.refusal_reason,
               refusal_detail: payload.refusal_detail,
+              ...minted('refusal_code', payload.refusal_code ?? null),
               ...(payload.saved_session_missing ? { saved_session_missing: true } : {}),
             }
           : {}),

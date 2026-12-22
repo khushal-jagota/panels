@@ -409,7 +409,7 @@ test.each(['socket', 'https'] as const)(
             "INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('diagnostic-chief','codex','/','full',0)",
           );
           tx.run(
-            "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','diagnostic-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
+            "INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','diagnostic-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
           );
         });
         const chief = launch_headers(server.context.database, 'diagnostic-chief');

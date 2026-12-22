@@ -16,7 +16,7 @@ import type {
   RecordedUserInputAnswers,
   UserInputQuestion
 } from "./wire";
-import type { CredentialRequestRowBody, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
+import type { CredentialRequestRowBody, RefusalCode, ViewPrincipal, ViewWorkerStepOpener } from './view/contracts';
 import { isMessageOutcomeRowKind, type MessageOutcomeRowKind } from "./messageOutcome";
 
 export type PermissionAskState = "live" | "answered" | "dead";
@@ -76,6 +76,7 @@ export type TranscriptRow =
       requestedMode?: PromptDeliveryMode;
       reason: PromptDeliveryRefusalReason;
       sentence: string;
+      refusalCode?: RefusalCode;
       /** Only a new conversation can continue. Sending again or another model cannot help. */
       savedSessionMissing?: boolean;
       /** Present when the refused prompt opened a Ticket's Worker step. */
@@ -463,17 +464,24 @@ export function refusalOffersResend(reason: PromptDeliveryRefusalReason, savedSe
   return !savedSessionMissing && RESEND_NEXT_STEPS[reason] !== undefined;
 }
 
+/** The machine's own sentence names the agent and the next step. Another model helps only where the
+ *  machine has another agent. */
+export function agentNotInstalledStatus(title: string, code: RefusalCode): TranscriptStatus {
+  return { tone: "error", title, detail: null, action: code === "agent_not_installed" ? "choose-model" : null };
+}
+
 /** What became of a message the person sent, under the message rather than inside it: the
  *  failure is the system's, and the words above it are still theirs. A refused message
  *  that offers Resend says so in its next step; one that cannot (its reason, or an
  *  attachment that cannot go out again) keeps the step that asks the person to send it. */
 export function promptOutcomeStatus(
-  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string; savedSessionMissing?: boolean } | { kind: "prompt_discarded" },
+  row: { kind: "prompt_refused"; reason: PromptDeliveryRefusalReason; sentence: string; refusalCode?: RefusalCode; savedSessionMissing?: boolean } | { kind: "prompt_discarded" },
   resendable = false
 ): TranscriptStatus {
   if (row.kind !== "prompt_refused") {
     return { tone: "neutral", title: "Discarded without being delivered", detail: null };
   }
+  if (row.refusalCode) return agentNotInstalledStatus(messageNotDelivered(row.sentence), row.refusalCode);
   if (row.savedSessionMissing) {
     return { tone: "error", title: messageNotDelivered(SAVED_SESSION_MISSING), detail: row.sentence.trim() || null,
       next: SAVED_SESSION_MISSING_NEXT, action: "new-conversation" };

@@ -3,20 +3,21 @@ import { answer_at_acceptance } from './acceptance.ts';
 import { own_recipient_delivery } from './lifetime.ts';
 import { OwnerSendRefusalReason, type OwnerSendOutcome } from './contracts.ts';
 import {
+  conversation_was_removed,
   message_from,
   request_digest,
   save_request,
   save_settled_message,
   type MessageRow,
 } from './data/messages.ts';
-import { MACHINE_UNAVAILABLE } from '../conversation/contracts.ts';
+import { MACHINE_UNAVAILABLE, refusal_code } from '../conversation/contracts.ts';
 import { is_shutdown_business_cancellation } from '../conversation/shutdown.ts';
 import type { Database } from '../core/database/contracts.ts';
 import { OWNER, PlannerError, type Principal } from '../core/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 import type { ConversationSystem, NativeMessageOperation } from '../conversation/contracts.ts';
 import type { OwnerSendBody } from '../conversation/http.ts';
-import { conversation_link_lock } from '../runtime/conversation_start.ts';
+import { conversation_link_lock, first_message_is_open } from '../runtime/conversation_start.ts';
 
 export type OwnerSendTarget = { kind: 'chief' | 'manager' | 'ticket'; id: string };
 type Delivery = { conversation_id: string | null; fate?: unknown } & Record<string, unknown>;
@@ -64,15 +65,24 @@ export function owner_send_outcome(
   const row = sent_message(database, OWNER, target, message_id);
   if (row === null) return null;
   const answer = answer_of(row);
+  const { conversation_id } = row;
+  const state = row.state === 'waiting' || row.state === 'sending' ? 'pending' : row.state;
   const text = (value: unknown) => (typeof value === 'string' ? value : null);
   return {
     message_id,
-    conversation_id: row.conversation_id,
-    outcome: row.state === 'waiting' || row.state === 'sending' ? 'pending' : row.state,
-    refusal_reason: row.state === 'refused' ? text(answer.refusal_reason) : null,
+    conversation_id,
+    outcome: state,
+    refusal_reason: state === 'refused' ? text(answer.refusal_reason) : null,
+    refusal_code: state === 'refused' ? refusal_code(answer.refusal_code) : null,
     // A message withdrawn for editing names no reason, and its answer reads as refused.
-    reason: ['refused', 'discarded'].includes(row.state) ? text(answer.reason) : null,
-    ...(row.state === 'refused' && answer.saved_session_missing === true
+    reason: ['refused', 'discarded'].includes(state) ? text(answer.reason) : null,
+    conversation_removed:
+      state !== 'refused'
+        ? false
+        : first_message_is_open(conversation_id)
+          ? null
+          : database.read((sql) => conversation_was_removed(sql, conversation_id)),
+    ...(state === 'refused' && answer.saved_session_missing === true
       ? { saved_session_missing: true as const }
       : {}),
   };

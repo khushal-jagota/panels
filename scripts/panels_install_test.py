@@ -13,6 +13,7 @@ import urllib.request
 import zipfile
 from email.message import Message
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -106,6 +107,20 @@ class ServerWithoutHostNode(unittest.TestCase):
                 for target in ("linux", "darwin"):
                     with self.subTest(target=target):
                         panels_install.preflight(args, target)
+                # A server that moved away and back can be the only one left, in a numbered folder.
+                # A folder that only has such a name is no server.
+                (home / "new-old").mkdir()
+                (home / "new-11").mkdir()
+                for target in ("linux", "darwin"):
+                    panels_install.preflight(args, target)
+                for number in (2, 10):
+                    (home / f"new-{number}/data").mkdir(parents=True)
+                    (home / f"new-{number}/data/planner.db").touch()
+                for target in ("linux", "darwin"):
+                    with self.assertRaisesRegex(ValueError, "already has a Regular Staff server: .*/new-10[.].*another name"):
+                        panels_install.preflight(args, target)
+                for number in (2, 10):
+                    shutil.rmtree(home / f"new-{number}")
                 # A Mac that works for another home refuses. Only a test home may pass.
                 joined = home / "Library/Application Support/Panels/executor-typescript"
                 joined.mkdir(parents=True)

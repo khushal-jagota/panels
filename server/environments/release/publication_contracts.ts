@@ -1,3 +1,4 @@
+import type { CheckedAgents } from './admission.ts';
 import type { AppManifest } from './contracts.ts';
 import type { PackageLicenseInventory } from './package_license_contracts.ts';
 
@@ -29,7 +30,11 @@ export interface LinuxPublicationBuild {
     readonly package_count: number;
     readonly missing_own_licenses: PackageLicenseInventory['missing_own_licenses'];
   };
-  readonly admission: { readonly status: 'passed'; readonly seconds: number };
+  readonly admission: {
+    readonly status: 'passed';
+    readonly seconds: number;
+    readonly agents: CheckedAgents;
+  };
   readonly producer_node: string;
   readonly phases_seconds: Readonly<Record<string, number>>;
   readonly unproven: readonly string[];

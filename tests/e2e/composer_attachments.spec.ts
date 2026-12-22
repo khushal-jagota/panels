@@ -322,7 +322,7 @@ test('drop and paste reach an artifact reply and the final Chief composer', asyn
 
   const chiefConversation = 'attachment-review-final-chief';
   await post(server, `/api/test/signals/${chiefConversation}/start`);
-  await bindConversation(server, 'agent', 'chief_of_staff', chiefConversation);
+  await bindConversation(server, 'agent', 'manager_chief', chiefConversation);
   await post(server, `/api/test/signals/${chiefConversation}/finish`);
   const page = await openPage(context, server, '#/review', '[data-review-chief-composer]');
   page.setDefaultTimeout(WAIT_MS);

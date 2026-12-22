@@ -7,6 +7,7 @@ import { PromptDeliveryStarted } from '../conversation/contracts.ts';
 import { SHUTDOWN_GRACE_SECONDS } from '../lifecycle/configuration.ts';
 import {
   create_manager,
+  preview_manager_deletion,
   read_manager,
   restore_manager,
   set_manager_settled,
@@ -157,9 +158,32 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     expect(() => restore(principal), principal.kind).toThrow(forbidden);
     await expect(archive(principal, CHIEF_TARGET)).rejects.toEqual(forbidden);
   }
-  expect(() => settle(CHIEF, true, 'chief')).toThrow(
-    expect.objectContaining({ code: 'validation' }),
-  );
+  const boss = () => db.read((sql) => sql.get("SELECT * FROM managers WHERE id='chief'"));
+  const boss_chat = (await say(CHIEF, 'Look at the garden.')).conversation_id!;
+  const boss_before = boss();
+  const never = 'The Boss can never be settled, archived or deleted';
+  for (const principal of [OWNER, CHIEF, holder, worker(paths)]) {
+    expect(() => settle(principal, true, 'chief')).toThrow(never);
+    const o = { principal, now: time };
+    await expect(archive_manager(f.core, db, 'chief', { ...o, tickets_to: null })).rejects.toThrow(
+      never,
+    );
+    for (const tickets of [null, { kind: 'delete' }, { kind: 'move', to: to_orchard }] as const)
+      await expect(
+        delete_manager(f.core, db, 'chief', f.database_path, { ...o, tickets }),
+      ).rejects.toThrow(never);
+  }
+  expect(() => db.read((sql) => preview_manager_deletion(sql, 'chief'))).toThrow(never);
+  // Code that forgets to ask still cannot do it.
+  for (const statement of [
+    'UPDATE managers SET settled=1',
+    "UPDATE managers SET settled=1,archived_at=1 WHERE id='chief'",
+    "UPDATE managers SET id='m_heir' WHERE id='chief'",
+    'DELETE FROM managers',
+  ])
+    expect(() => db.write((tx) => tx.run(statement)), statement).toThrow(never);
+  expect(boss()).toEqual(boss_before);
+  expect(await f.core.is_running(boss_chat)).toBe(true);
 
   const started = await say(holder, 'Water the beds.');
   expect(started.fate).toBeInstanceOf(PromptDeliveryStarted);
@@ -180,8 +204,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
   expect((await archive(CHIEF, CHIEF_TARGET)).moved_ticket_ids).toEqual([paths]);
   expect(await f.core.is_running(conversation)).toBe(false);
   expect(read(db, paths)).toMatchObject({
-    manager_kind: 'chief',
-    manager_id: null,
+    manager_id: 'chief',
     ceiling_holder: CHIEF,
     pending_proposal: { body: 'Plan for Paths.' },
   });
@@ -216,7 +239,7 @@ test('a Manager settles, archives, comes back and is deleted, and its work alway
     .toMatchObject({ result: 'skipped', last_at: due, reason: 'The Manager was archived.' });
   expect(db.read((sql) => schedule(sql, holder, 'Daily')).next_at).toBe(due + 2 * 86400);
   expect(state(garden)).toMatchObject({ settled: false, archived_at: null });
-  expect(read(db, paths).manager_id).toBeNull();
+  expect(read(db, paths).manager_id).toBe('chief');
   expect((await say(holder, 'Welcome back.')).conversation_id).toBe(conversation);
 
   const seeds = parked('Seeds');

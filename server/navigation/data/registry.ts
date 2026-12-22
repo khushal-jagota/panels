@@ -1,3 +1,4 @@
+import { ORDINARY_MANAGERS } from '../../managers/supervisors.ts';
 import { randomUUID } from 'node:crypto';
 import { SCHEMA_VERSION, SUPPORTED_SEMANTICS } from '../contracts.ts';
 import type { TransactionSql, ReadSql } from '../../core/database/contracts.ts';
@@ -220,7 +221,7 @@ export function createNavigationRegistry(): NavigationRegistry {
       ];
       for (const [table, kind, column] of [
         ['tickets', 'ticket', 'id'],
-        ['managers', 'manager', 'id'],
+        [ORDINARY_MANAGERS, 'manager', 'id'],
         ['conversations', 'conversation', 'conversation_id'],
         ['projects', 'project', 'id'],
       ]) {

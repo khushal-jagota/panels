@@ -9,6 +9,7 @@ import { browserClientIdentity } from "./clientIdentity";
 import {
   flushConnectionEvents, recordProbe, startConnectionLog, stopConnectionLog, watchStream, type EndReason,
 } from "./connectionLog";
+import { askWhetherItMoved, noteServer } from "./serverMove";
 import { CONNECTION_PROBE_TIMEOUT_MS, UPDATE_RECOVERY_POLL_MS } from "./updates/config";
 
 // One WebSocket carries every live feed of the page: the change signal and each subscription
@@ -153,6 +154,7 @@ export async function probeServer(): Promise<boolean> {
   try {
     const response = await fetch("/api/meta", { signal: AbortSignal.timeout(CONNECTION_PROBE_TIMEOUT_MS), cache: "no-store" });
     recordProbe(response.ok, Date.now() - sent);
+    noteServer(response);
     return response.ok;
   } catch {
     recordProbe(false, Date.now() - sent);
@@ -162,7 +164,7 @@ export async function probeServer(): Promise<boolean> {
 
 /**
  * A lost socket shows the card at once. The drop of a socket that had been ready asks the server
- * once, for the connection log. A reopen that fails asks nothing more.
+ * once, for the connection log. A reopen that fails asks only whether the server moved.
  */
 function socketLost(hadBeenReady: boolean): void {
   if (handlers === null) return;
@@ -171,6 +173,8 @@ function socketLost(hadBeenReady: boolean): void {
     return setStatus("offline");
   }
   setStatus("unreachable");
+  // A browser hides why a socket was refused. The Mac app finds a moved server itself.
+  if (!hadBeenReady && desktopBridge() === undefined) void askWhetherItMoved();
   if (!hadBeenReady || probing) return;
   probing = true;
   void probeServer().finally(() => { probing = false; });

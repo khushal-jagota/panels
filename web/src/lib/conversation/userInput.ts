@@ -1,3 +1,4 @@
+import { publishAttachmentDraft, removeDraftUploads } from "./attachmentUploads/uploads";
 import { readComposerDraft, textDraft, writeComposerDraft } from "./composerDraft";
 import type {
   UserInputAnswers,
@@ -196,45 +197,15 @@ export function finishUserInputDraft(
     && !first.options.some(option => option.label === offered.trim())) {
     textDraft(messageKey).clearSubmitted(offered);
   }
+  removeDraftUploads([...answeredUploadIds(answers)].map(uploadId => ({ uploadId })));
+  for (const question of request.questions)
+    publishAttachmentDraft(userInputUploadDraftKey(messageKey, conversationId, request.requestId, question.question_id), []);
   clearUserInputDraft(conversationId, request.requestId);
 }
 
 export function answeredUploadIds(answers: UserInputAnswers): Set<string> {
   return new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? [])
     .flatMap((piece) => ("upload_id" in piece && typeof piece.upload_id === "string" ? [piece.upload_id] : []))));
-}
-
-/** The box's files that an answer did not carry. */
-export function filesNotInAnswer(
-  answers: UserInputAnswers,
-  images: readonly PendingConversationImage[],
-  files: readonly PendingConversationFile[],
-  uploads: readonly PendingAttachment[]
-): { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[] } {
-  const sentPieces = new Set(Object.values(answers).flatMap((answer) => (answer.attachments ?? []).map((piece) => JSON.stringify(piece))));
-  const sentUploads = answeredUploadIds(answers);
-  return {
-    images: images.filter((image) => !sentPieces.has(JSON.stringify(pendingAnswerAttachments([image], [])[0]))),
-    files: files.filter((file) => !sentPieces.has(JSON.stringify(pendingAnswerAttachments([], [file])[0]))),
-    uploads: uploads.filter((upload) => !(upload.uploadId && sentUploads.has(upload.uploadId)))
-  };
-}
-
-/** Whether two records are one file. Two different files can carry the same local number. */
-function sameUpload(one: PendingAttachment, other: PendingAttachment): boolean {
-  if (one.fileKey !== undefined && other.fileKey !== undefined) return one.fileKey === other.fileKey;
-  if (one.uploadId !== undefined && other.uploadId !== undefined) return one.uploadId === other.uploadId;
-  return one.fileKey === other.fileKey && one.uploadId === other.uploadId && one.id === other.id && one.fileName === other.fileName;
-}
-
-/** The files and those of `more` that they lack, each once and with its own local number. */
-export function withMissingUploads(files: PendingAttachment[], more: readonly PendingAttachment[]): PendingAttachment[] {
-  const all = [...files];
-  for (const file of more) {
-    if (all.some((each) => sameUpload(each, file))) continue;
-    all.push(all.some((each) => each.id === file.id) ? { ...file, id: Math.max(...all.map((each) => each.id), ...more.map((each) => each.id)) + 1 } : file);
-  }
-  return all.length === files.length ? files : all;
 }
 
 /** Pending file metadata uses the existing upload draft store, under its exact answer. */
@@ -244,9 +215,6 @@ export const userInputUploadDraftKey = (composerKey: string, conversationId: str
 /** The files that Review attached to an answer, in the same store. */
 export const reviewUploadDraftKey = (conversationId: string, requestId: string, questionId: string): string =>
   `answer:${conversationId}:${requestId}:${questionId}`;
-
-/** The files of the message that a question borrowed the box from, in the same store. */
-export const followUpUploadDraftKey = (composerKey: string, requestId: string): string => `${composerKey}:follow-up:${requestId}`;
 
 /** The files that either view saved for an answer. Neither view draws the files of the other one. */
 export function savedAnswerFiles(

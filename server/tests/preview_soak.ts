@@ -324,7 +324,7 @@ async function startHome() {
       "INSERT OR IGNORE INTO conversations(conversation_id,backend_key,workspace_folder,access,created_at) VALUES('private-chief','codex','/','full',0)",
     );
     tx.run(
-      "INSERT INTO agents(agent_key,conversation_id) VALUES('chief_of_staff','private-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
+      "INSERT INTO agents(agent_key,conversation_id) VALUES('manager_chief','private-chief') ON CONFLICT(agent_key) DO UPDATE SET conversation_id=excluded.conversation_id",
     );
   });
   target = home.address;

@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { is_record as is_json_object } from '../../../../core/records.ts';
 import {
+  AgentNotInstalled,
   BackendPromptRejected,
   BackendSpawnFailed,
   SessionContinuityFailed,
@@ -94,6 +95,7 @@ export function error_outcome(command: ChildCommand, error: unknown): CommandOut
   return outcome(command, refusal ? 'refused' : 'uncertain', {
     error_type: refusal?.[1] ?? name,
     error_message: bounded_detail(without_known_keys(error_message(error))),
+    ...(error instanceof AgentNotInstalled ? { refusal_code: error.refusal_code } : {}),
     ...(error instanceof PromptAttachmentUnsupported
       ? { refusal_subtype: ATTACHMENT_REFUSAL_SUBTYPE }
       : {}),

@@ -1,4 +1,5 @@
 /** Exact ordered text that Panels supplies for one explicit worker step. */
+import { CHIEF_ID } from '../../managers/supervisors.ts';
 import type { Ticket } from '../../tickets/contracts.ts';
 import { stage_ownership_mode, gating_field } from '../../tickets/logic/rules/stages.ts';
 import type { WorkflowDefinition } from '../../worker_types/contracts.ts';
@@ -21,7 +22,7 @@ export const FOLLOW_YOUR_WORKFLOW_GUIDE =
 /** Part of the guide: a Worker cannot change its stages, and its Ticket can pass the place for one. */
 export function new_stage_request(ticket: Ticket): string {
   const [supervisor, recipient] =
-    ticket.manager_kind === 'manager'
+    ticket.manager_id !== CHIEF_ID
       ? ['your Manager', `--manager ${ticket.manager_id}`]
       : ['The Boss', '--chief'];
   return (

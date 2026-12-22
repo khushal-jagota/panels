@@ -75,6 +75,21 @@ def preflight(args: argparse.Namespace, target: str) -> None:
     root = args.root
     if any(ord(character) < 32 or ord(character) == 127 for character in str(root)):
         raise ValueError("The installation root must not contain control characters.")
+    if args.command == "home":
+        # A server that moved away and back is in a numbered folder. The first folder can be gone.
+        # desktop/src/this_mac/setup.ts has the same rule.
+        numbers = [
+            int(match[1])
+            for entry in (root.parent.iterdir() if root.parent.is_dir() else ())
+            if (match := re.fullmatch(re.escape(root.name) + r"-([0-9]+)", entry.name))
+            and os.path.isfile(entry / "data/planner.db")
+        ]
+        if numbers:
+            raise ValueError(
+                f"This machine already has a Regular Staff server: {root}-{max(numbers)}. "
+                "Setup does not install a second one next to it. "
+                "To install a separate server, select a --root with another name."
+            )
     if root.exists() or root.is_symlink():
         if args.command == "join" and target == "darwin":
             raise ValueError(f"This machine already has Regular Staff machine code: {root}")

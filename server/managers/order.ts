@@ -1,3 +1,4 @@
+import { ORDINARY_MANAGERS } from './supervisors.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { RequestContext } from '../core/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
@@ -9,7 +10,7 @@ import type { ManagerOrderEntry, ManagerOrderPlacement } from './contracts.ts';
 export function read_manager_order(sql: ReadSql): ManagerOrderEntry[] {
   return sql
     .all<{ id: string; title: string; settled: number }>(
-      'SELECT id,title,settled FROM managers ORDER BY sidebar_position,id',
+      `SELECT id,title,settled FROM ${ORDINARY_MANAGERS} ORDER BY sidebar_position,id`,
     )
     .map((row) => ({ ...row, settled: Boolean(row.settled) }));
 }

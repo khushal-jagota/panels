@@ -96,12 +96,16 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
     token('willow-token', 'willow-phone');
     token('fern-token', null); // A registration without the header keeps the link.
     token('early-token', null); // From before the ids. It can be the removed iPhone's.
-    for (const name of ['birch', 'ash'])
+    for (const [name, client_device_id] of [
+      ['birch', 'birch-tab'],
+      ['ash', 'ash-tab'],
+      ['early', null], // From before the ids. It can be the removed browser's.
+    ] as const)
       register_subscription(tx, {
         endpoint: `https://push.example/${name}`,
         p256dh: 'p256dh-key',
         auth: 'auth-key',
-        client_device_id: `${name}-tab`,
+        client_device_id,
         now: 1,
       });
   });

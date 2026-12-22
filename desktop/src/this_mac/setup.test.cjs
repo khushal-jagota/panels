@@ -83,9 +83,12 @@ function fixture(t) {
   let answer = null;
   const views = [];
   let store = 'https://store.example/mac-home.zip';
+  /** What answers at each address of this Mac. */
+  const servers = {};
   const setup = new ThisMacSetup({
     localAddress: () => 'http://127.0.0.1:45678',
-    answers: async () => false,
+    answers: async (address) => servers[address] === 'here',
+    moved: async (address) => servers[address]?.problem ? servers[address] : null,
     fetch: async (url) => {
       requested.push(url);
       if (answer) return typeof answer === 'function' ? answer() : answer;
@@ -99,7 +102,7 @@ function fixture(t) {
     changed: (view) => views.push(view),
   });
   return {
-    root, setup, sha, views,
+    root, setup, sha, servers, folder, views,
     requests: () => requested.length,
     requested,
     /** What GitHub gives at the fixed addresses, by the path after `releases/download/`. */
@@ -170,6 +173,62 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
     assert.equal((await mac.setup.start()).problem, 'The last setup is still running. Wait for it to finish, then try again.');
   assert.equal(mac.requests(), before);
   assert.deepEqual(readdirSync(mac.root).sort(), [MARK, 'work'].sort(), 'the app itself removes nothing');
+
+  // The server moved away and back, and a person deleted the first folder.
+  rmSync(mac.root, { recursive: true });
+  for (const name of ['-2', '-10', '-old']) {
+    mkdirSync(join(mac.root + name, 'data'), { recursive: true });
+    writeFileSync(join(mac.root + name, 'data/planner.db'), '');
+  }
+  mkdirSync(`${mac.root}-11`); // Not a server.
+  assert.equal((await mac.setup.start()).problem,
+    'This Mac already has a Regular Staff server in another folder, but it does not answer. Setup does not install a second one next to it.');
+  assert.equal(mac.requests(), before);
+
+  // The power went before the mark, and the Finder added its own file.
+  const empty = fixture(t);
+  mkdirSync(empty.root);
+  writeFileSync(join(empty.root, '.DS_Store'), '');
+  assert.equal((await empty.setup.start()).problem, offer.problem);
+  await empty.setup.start();
+  assert.equal(empty.installed().remove_unfinished, true);
+});
+
+// Risk: after a server move, setup said that the server does not answer, and never looked at the
+// folder and port where a server that came back runs.
+test('setup opens the server that is active in any folder, or offers the address of the one that moved', async (t) => {
+  const mac = fixture(t);
+  t.mock.method(os, 'homedir', () => mac.folder);
+  const agents = join(mac.folder, 'Library/LaunchAgents');
+  mkdirSync(agents, { recursive: true });
+  const install = (suffix, port) => {
+    const data = join(`${mac.root}${suffix}`, 'data');
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, 'planner.db'), '');
+    writeFileSync(join(agents, `com.panels.test.setup${suffix}.plist`), `<dict><key>EnvironmentVariables</key><dict>
+      <key>PLAN_DB_PATH</key><string>${data}/planner.db</string><key>PLAN_PORT</key>
+      <string>${port}</string></dict></dict>`);
+  };
+  install('', 45678);
+  install('-2', 45679);
+  install('-10', 45680);
+  const moved = { problem: 'This Regular Staff moved to https://new.example.', movedTo: 'https://new.example' };
+  const first = 'http://127.0.0.1:45678';
+  const start = async () => { const { phase, address, problem, moved: left } = await mac.setup.start(); return { phase, address, problem, moved: left }; };
+
+  mac.servers[first] = moved;
+  mac.servers['http://127.0.0.1:45680'] = 'here';
+  assert.deepEqual(await start(), { phase: 'found', address: 'http://127.0.0.1:45680', problem: null, moved: undefined });
+  mac.servers['http://127.0.0.1:45680'] = moved;
+  assert.deepEqual(await start(), { phase: 'found', address: 'https://new.example', problem: null, moved: true });
+  // Moved to A, back into -10, then to B. A is off now, and the newer folder still names B.
+  mac.servers[first] = { problem: 'It moved to A, but A does not answer.' };
+  assert.deepEqual(await start(), { phase: 'found', address: 'https://new.example', problem: null, moved: true });
+  mac.servers['http://127.0.0.1:45680'] = undefined;
+  mac.servers[first] = { problem: 'It moved, but it does not answer there.' };
+  assert.deepEqual(await start(), { phase: 'failed', address: null, problem: 'It moved, but it does not answer there.', moved: undefined });
+  assert.equal(mac.requests(), 0, 'setup installs nothing next to a server that moved');
+  assert(existsSync(join(mac.root, 'data/planner.db')));
 });
 
 test('setup refuses a download that a redirect takes off HTTPS', async (t) => {
