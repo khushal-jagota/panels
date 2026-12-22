@@ -85,6 +85,10 @@ Commands wait in the home's durable mailbox until their destination fetches them
 
 The machine compacts each command after the home acknowledges its result and required outputs are published. It retains start and stop records for cleanup. At upgrade, the journal compacts older eligible records in small batches and saves its progress across restarts.
 
+At the first cleanup check, the journal thread indexes starts by Ticket and stops by exact agent identity. It reads the stored supervision field before any wire defaults apply. The thread updates the index after each committed delivery and reads current results on each check. Only cleanup facts leave the thread during these checks. A restart also looks for an exact stop when the start is gone.
+
+The machine remembers which Ticket owns each unique process file and reads matching or unknown files. A bad record leaves other evidence intact. The refusal and the log name the command or file. If the machine can identify its Ticket, only that Ticket waits. If it cannot, every Worker start waits until the machine can prove cleanup.
+
 When a backend's initialization times out on a machine, the executor keeps the waiting prompt in order and makes a bounded attempt to start a fresh child. It first stops the failed child. If startup still fails, or the kill cannot be sent, it reports the failure instead of risking a second child. It never retries a prompt that may have reached an agent.
 
 The outbox saves each durable event before delivery. Each conversation sends its numbered items in order. The home commits each item and its receipt together. It lets other work run between the items of one batch. When the server stops, it starts no further item, returns the receipts of the saved ones, and the machine sends the rest again. A duplicate receives the stored receipt. The home checks each sender against its own machine, including message delivery and duplicate receipts.
