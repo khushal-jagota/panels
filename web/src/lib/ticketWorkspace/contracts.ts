@@ -105,8 +105,9 @@ export interface ValidWorkspaceTicket extends TicketState, Partial<ReviewChoices
   recap_stage_changed?: boolean;
   recap_requested_at?: number | null;
   record_sha256: string;
-  /** Names `field_values` and `pending_proposal` together, so that a read can leave them out. */
+  /** Names `field_values` and the text of the proposal, so that a read can leave them out. */
   text_sha256: string;
+  text_unchanged?: true;
   field_values: Record<string, string>;
   field_summaries: Record<string, WorkspaceFieldSummary>;
   field_approvals: Record<string, TicketFieldApproval>;

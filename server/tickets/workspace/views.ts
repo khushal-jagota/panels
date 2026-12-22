@@ -44,8 +44,8 @@ function decision_of(sql: ReadSql, ticket: Ticket, operation_id: string) {
 
 /**
  * Everything the Ticket page shows, except the text of settled stages. `held` is the `text_sha256`
- * of the long text that the reader has. If that text is still current, the body says so with
- * `text_unchanged` and leaves out the text, never as null, which means that no proposal waits.
+ * of the long text that the reader has: the `body` and `card` of the proposal, and `field_values`.
+ * If it is still current, `text_unchanged` says so and those keys are absent.
  */
 export function workspace_ticket(
   sql: ReadSql,
@@ -67,15 +67,18 @@ export function workspace_ticket(
   );
   const card = pending && read_card(sql, ticket, ticket.pending_proposal!.field, reader);
   const summary = blocker_summary(sql, ticket_id);
-  const text = {
-    pending_proposal: card ? { ...pending, card: card.card } : pending,
-    field_values: gate ? { [gate]: ticket.field_values[gate] ?? '' } : {},
-  };
-  const text_sha256 = createHash('sha256').update(JSON.stringify(text)).digest('hex');
-  const { pending_proposal: _proposal, field_values: _values, ...facts } = detail;
+  const { body, ...proposal } = pending ?? {};
+  const proposal_text = pending && { body, ...(card ? { card: card.card } : {}) };
+  const field_values = gate ? { [gate]: ticket.field_values[gate] ?? '' } : {};
+  const text_sha256 = createHash('sha256')
+    .update(JSON.stringify([proposal_text, field_values]))
+    .digest('hex');
+  const unchanged = held === text_sha256;
+  const { field_values: _values, ...facts } = detail;
   return {
     ...facts,
-    ...(held === text_sha256 ? { text_unchanged: true } : text),
+    pending_proposal: pending && { ...proposal, ...(unchanged ? {} : proposal_text) },
+    ...(unchanged ? { text_unchanged: true } : { field_values }),
     text_sha256,
     ...ticket_state(sql, ticket, summary.blocked),
     // Only the Ticket page reads this, to say that a recap it asked for is being written.

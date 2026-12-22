@@ -41,13 +41,13 @@ describe('Ticket section presentation',()=>{
   });
   // Risk: the page keeps an old state or decides on an old proposal after the sidebar moved on.
   it('reads again only when the sidebar row has facts that the read does not have',()=>{
-    const read={...detail,...state,updated_at:2} as unknown as ValidWorkspaceTicket;
-    const row={title:'Ticket',stage:'needs_plan',proposal_field:'plan',proposal_id:2,conversation_id:'conversation',updated_at:2,
+    const read={...detail,...state,recap:'Recap',updated_at:2} as unknown as ValidWorkspaceTicket;
+    const row={title:'Ticket',recap:'Recap',stage:'needs_plan',ticket_status:'awaiting_approval',ceiling:'needs_plan',ceiling_holder:{kind:'chief',id:'chief'},proposal_field:'plan',proposal_id:2,conversation_id:'conversation',updated_at:2,
       ...state} as unknown as TicketValue & TicketState;
     expect(rowAheadOfRead(row,read)).toBeNull();
     // The number of the last proposal stays on a row that has none.
     expect(rowAheadOfRead({...row,proposal_field:null},{...read,pending_proposal:null})).toBeNull();
-    for(const newer of [{title:'Renamed'},{agent_state:'working' as const},{proposal_id:3},{conversation_id:null},{awaiting_reply:true}])
+    for(const newer of [{title:'Renamed'},{recap:'New recap'},{agent_state:'working' as const},{proposal_id:3},{conversation_id:null},{awaiting_reply:true}])
       expect(rowAheadOfRead({...row,...newer},read)).not.toBeNull();
   });
   it('shows the state of the read with the live marks of the conversation',()=>{

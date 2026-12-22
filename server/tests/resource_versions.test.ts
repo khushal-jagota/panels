@@ -69,10 +69,34 @@ describe('resource revision probe', () => {
     expect(started.revision).not.toBe(full.revision);
     expect(started.body).toMatchObject({ agent_state: 'setting_up', text_unchanged: true });
     expect(started.body).not.toHaveProperty('field_values');
-    expect(started.body).not.toHaveProperty('pending_proposal');
-    expect(read(page, 'old')!.body).toHaveProperty('pending_proposal');
+    expect(read(page, 'old')!.body).toHaveProperty('field_values');
+    // A move to another Reviewer renews the number of the proposal, and not its text.
+    db.write((tx) =>
+      tx.run('UPDATE tickets SET proposal_id=1,pending_proposal=? WHERE id=?', [
+        JSON.stringify({
+          field: 'what_changes',
+          body: 'Long',
+          proposed_by: 'agent',
+          created_at: 1,
+        }),
+        ticket_id,
+      ]),
+    );
+    const { text_sha256: proposed } = read(page)!.body as { text_sha256: string };
+    db.write((tx) => tx.run('UPDATE tickets SET proposal_id=2 WHERE id=?', [ticket_id]));
+    expect((read(page, proposed)!.body as { pending_proposal: object }).pending_proposal).toEqual({
+      field: 'what_changes',
+      proposed_by: 'agent',
+      created_at: 1,
+      proposal_id: 2,
+    });
     // Risk: each message of a running Worker makes every open Ticket read again.
-    db.write((tx) => link_ticket_conversation(tx, ticket_id, 'worker', 1));
+    db.write((tx) => {
+      tx.run(
+        "INSERT INTO conversations(conversation_id,backend_key,model,workspace_folder,access,created_at) VALUES('worker','codex',NULL,'/tmp','full',1)",
+      );
+      link_ticket_conversation(tx, ticket_id, 'worker', 1);
+    });
     const publish = (activity: string, working: boolean) =>
       db.write((tx) => {
         tx.run('DELETE FROM signal_publication_values');

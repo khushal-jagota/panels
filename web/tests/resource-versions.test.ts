@@ -48,13 +48,13 @@ describe('resource version reconciliation', () => {
     expect(calls.filter(call => call.startsWith('/api/resource-body'))).toHaveLength(2);
     unsubscribes.forEach(stop => stop());
     // Risk (#121): a changed state sends the long text of a Ticket again, or the page loses it.
-    const text = { pending_proposal: { body: 'Long text' }, field_values: { plan: 'Long text' } };
+    const text = { pending_proposal: { proposal_id: 2, body: 'Long text' }, field_values: { plan: 'Long text' } };
     const held: (string | null)[] = [];
     let stage = 'needs_plan';
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
       const query = new URL(input, 'http://panels').searchParams; held.push(query.get('held'));
       return response({ epoch, key: query.get('key'), revision: stage, body: { stage, text_sha256: 'text-1',
-        ...(query.get('held') === 'text-1' ? { text_unchanged: true } : text) } });
+        ...(query.get('held') === 'text-1' ? { text_unchanged: true, pending_proposal: { proposal_id: 2 } } : { ...text, pending_proposal: { ...text.pending_proposal, proposal_id: 1 } }) } });
     }));
     const ticket = new QueryObserver(qc, queries.workspaceTicket('one')), leave = ticket.subscribe(() => {});
     await ticket.refetch(); stage = 'needs_build'; held.length = 0;

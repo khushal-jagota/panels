@@ -40,9 +40,9 @@ export function settledPartsEdit(field:string,text:string,replaced:string):{file
   return {filed_texts:{[field]:text},replaced_filed_texts:{[field]:replaced}};
 }
 
-type SharedFacts = Pick<ValidWorkspaceTicket,'title' | 'stage' | 'conversation_id' | 'updated_at' | keyof TicketState>;
+type SharedFacts = Pick<ValidWorkspaceTicket,'title' | 'recap' | 'stage' | 'ticket_status' | 'ceiling' | 'conversation_id' | 'updated_at' | keyof TicketState> & {ceiling_holder:{kind:string;id:string}};
 function sharedFacts(value:SharedFacts,proposal_id:number):string {
-  return JSON.stringify([value.title,value.stage,proposal_id,value.conversation_id,value.updated_at,value.group,value.awaiting_approval,
+  return JSON.stringify([value.title,value.recap,value.stage,value.ticket_status,value.ceiling,value.ceiling_holder.kind,value.ceiling_holder.id,proposal_id,value.conversation_id,value.updated_at,value.group,value.awaiting_approval,
     value.awaiting_agent_approval,value.assigned,value.agent_state,value.awaiting_answer,value.awaiting_reply,value.worker_setup ?? null]);
 }
 

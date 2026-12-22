@@ -153,8 +153,10 @@ export const queries = {
   workspaceTicket: (ticketId: string) =>
     resourceQuery<WorkspaceTicket>(["ticket", ticketId, "workspace"], `/api/tickets/${encodeURIComponent(ticketId)}/workspace`, true, {
       name: (body) => "text_sha256" in body ? body.text_sha256 : undefined,
-      restore: (body, held) => "text_unchanged" in body && "text_sha256" in held
-        ? { ...body, pending_proposal: held.pending_proposal, field_values: held.field_values } : body
+      restore: (body, held) => "text_unchanged" in body && "text_sha256" in body && "text_sha256" in held
+        ? { ...body, field_values: held.field_values,
+          pending_proposal: body.pending_proposal && held.pending_proposal
+            && { ...body.pending_proposal, body: held.pending_proposal.body, card: held.pending_proposal.card } } : body
     }),
   workspaceTicketField: (ticketId: string, field: string) =>
     versionedJsonQuery<import("./ticketWorkspace/contracts").WorkspaceFieldBody>(["ticket", ticketId, "workspace", "field", field], `/api/tickets/${encodeURIComponent(ticketId)}/workspace/fields/${encodeURIComponent(field)}`),
