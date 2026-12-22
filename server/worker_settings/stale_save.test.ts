@@ -2,13 +2,15 @@ import { expect, test } from 'vitest';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { create, fixture, fixture_path, read } from '../tests/ticket_fixture.ts';
+import { render_new_skill } from '../skills/logic.ts';
+import { definition_from_json, write_definition } from '../worker_types/store.ts';
 import { routes } from './routes.ts';
 import { ChiefResources } from './resource_versions.ts';
 import type { FastifyRequest } from 'fastify';
 // The picker and full saves use different HTTP payloads but write the same preset.
 // The phone reads the Worker list and skills as versioned resources: after the saves, each
 // version provider must still build the body that its route serves.
-test('preset saves keep independent model and workflow edits and reject competing or unversioned writes', async () => {
+test('preset saves keep independent model and workflow edits and reject competing or unversioned writes and foreign skill names', async () => {
   const database = fixture();
   const config = loadConfig(undefined, {
     PLAN_DB_PATH: fixture_path(database),
@@ -71,6 +73,59 @@ test('preset saves keep independent model and workflow edits and reject competin
         (await app.inject({ url: key })).json(),
       );
     }
+
+    // A type owns its skill text, so a save must not take the skill of another type, a shared skill,
+    // or the skill that a deleted type left behind. The name is also a folder, so another spelling
+    // must not reach the same file.
+    const stored = async (url: string) => (await app.inject({ url })).json();
+    const { profile, ...rest } = await stored('/api/worker-types/coding');
+    const invented = (specialist_skill: string) => ({
+      ...rest,
+      worker_type: 'invented',
+      guidance: 'Invented guidance.',
+      profile: { ...profile, specialist_skill },
+    });
+    const refused = async (skill_name: string, reason: string, payload: object) => {
+      const [types, skills] = [await stored('/api/worker-types'), await stored('/api/skills')];
+      const response = await save(payload);
+      expect(response.statusCode, skill_name).toBe(400);
+      expect(response.json().error).toMatchObject({ code: 'validation', detail: { skill_name } });
+      expect(response.json().error.message).toContain(reason);
+      expect(await stored('/api/worker-types')).toEqual(types);
+      expect(await stored('/api/skills')).toEqual(skills);
+    };
+
+    await app.inject({ method: 'DELETE', url: '/api/worker-types/debugging' });
+    for (const name of ['panels-worker-coding', 'panels-worker', 'panels-worker-debugging'])
+      await refused(name, 'is taken', invented(name));
+    for (const name of ['x/../panels-worker', 'Panels-Worker'])
+      await refused(name, 'lowercase letters', invented(name));
+
+    const created = await save(invented('invented-skill'));
+    expect(created.statusCode).toBe(200);
+    const own = created.json();
+    for (const [name, reason] of [
+      ['panels-worker', 'is taken'],
+      ['./panels-worker', 'lowercase letters'],
+    ])
+      await refused(name, reason, { ...invented(name), edited_from: own });
+    const own_edit = { ...own, guidance: 'Edited guidance.', edited_from: own };
+    expect((await save(own_edit)).statusCode).toBe(200);
+    expect((await stored('/api/skills/invented-skill')).markdown_body).toContain(
+      'Edited guidance.',
+    );
+
+    // Homes can hold a name from before the rule.
+    const old_record = { ...invented('Old-Skill'), worker_type: 'old' };
+    database.write((tx) => {
+      const source = render_new_skill('Old-Skill', 'Old', 'Body');
+      tx.run('INSERT INTO managed_skills VALUES (?, ?, 0)', ['Old-Skill', source]);
+      write_definition(tx, definition_from_json(JSON.stringify(old_record)), 0);
+    });
+    const old = await stored('/api/worker-types/old');
+    const kept = await save({ ...old, guidance: 'Edited guidance.', edited_from: old });
+    expect(kept.statusCode).toBe(200);
+    await refused('old-skill', 'is taken', { ...invented('old-skill'), worker_type: 'new' });
   } finally {
     await app.close();
   }

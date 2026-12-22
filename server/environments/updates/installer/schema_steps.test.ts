@@ -48,6 +48,7 @@ import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { register_test_root } from '../../../core/test_paths.ts';
 import { create_database_backup, stage_database_copy } from '../../backup/capture.ts';
 import { restore_database_snapshot } from '../../backup/restore.ts';
+import { WriteAdmission } from '../../write_admission.ts';
 import { BACKUP_ALARM_INTENT, raise_backup_integrity_alarm } from '../../backup/integrity_alarm.ts';
 import type { NotificationIntent } from '../../../notifications/contracts.ts';
 import { resolve } from '../logic/experience.ts';
@@ -59,6 +60,7 @@ import {
 } from './commands.ts';
 import { install } from './install.ts';
 import { InstallationRecord } from './record.ts';
+import { saved_attempt } from '../testing/attempt.ts';
 import { move_served_folder } from './folder_moves.ts';
 import { pin_existing, release_path } from './selection.ts';
 import type { InstallerEffects, InstallerRequest } from './contracts.ts';
@@ -67,7 +69,7 @@ const FROM = 'a'.repeat(40),
   TO = 'b'.repeat(40);
 
 /** The safety tests' layout: an installed app, a staged app, and an attempt waiting to install. */
-function installation(prefix: string, backup: string | null) {
+function installation(prefix: string, backup: string | null, pinned = true) {
   const root = mkdtempSync(join(tmpdir(), prefix));
   const data = join(root, 'data');
   mkdirSync(data);
@@ -89,17 +91,20 @@ function installation(prefix: string, backup: string | null) {
   const attempt = (snapshot: string | null, snapshot_required = false) =>
     writeFileSync(
       join(data, 'update-attempt.json'),
-      JSON.stringify({
-        attempt_id: 'schema-steps',
-        state: 'installing',
-        from_sha: FROM,
-        to_sha: TO,
-        backup: snapshot,
-        snapshot_required,
-        steps: {},
-      }),
+      JSON.stringify(
+        saved_attempt({
+          attempt_id: 'schema-steps',
+          from_sha: FROM,
+          to_sha: TO,
+          backup: snapshot,
+          snapshot_required,
+        }),
+      ),
     );
   attempt(backup);
+  // The serving home pins its release and writes the marker before it launches the installer.
+  if (pinned) pin_existing(root, FROM);
+  new WriteAdmission(join(data, 'update-barrier.json')).freeze('schema-steps');
   return { root, request, attempt };
 }
 function installed_sha(root: string): unknown {
@@ -444,7 +449,7 @@ async function with_installer_children(
   }) => Promise<void>,
   seed = application_schema_seed,
 ): Promise<void> {
-  const { root, request } = installation('panels-schema-step-child-', null);
+  const { root, request } = installation('panels-schema-step-child-', null, false);
   const owner = new ChildProcesses();
   const controller = new AbortController();
   const lock = openSync(join(root, 'lifetime.lock'), 'w');
@@ -533,7 +538,6 @@ it(
           const entry = join(root, 'app/server/environments/updates/schema_step_main.ts');
           symlinkSync(fileURLToPath(new URL('../schema_step_main.ts', import.meta.url)), entry);
           mkdirSync(join(data, 'update-installer-' + attempt_id));
-          writeFileSync(join(data, 'update-barrier.json'), attempt_id);
           if (seed === preparation)
             assert.throws(
               () => move_served_folder(database, attempt_id, 'sprint-items', 'managers'),

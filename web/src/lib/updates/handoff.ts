@@ -100,10 +100,10 @@ export function recoverUpdateWrites(appSha: string): Promise<void> {
   recovering = (async () => {
     const entries = await stored('readonly', store => store.getAll()) as SavedWrite[];
     const pending = entries.filter(entry => entry.id.startsWith(sessionId() + ':') && !live.has(entry.id));
-    const uploads = pending.filter(entry => entry.input.startsWith('/api/conversation/video-uploads'));
+    const { restoreAttachmentUpdateHandoff, UPLOAD_ROOTS } = await import('../conversation/attachmentUploads/updateHandoff');
+    const uploads = pending.filter(entry => UPLOAD_ROOTS.some(root => entry.input.startsWith(root)));
     // The upload owner needs response IDs and the original File. It owns continuation.
     for (const entry of uploads) await settleRefusedWrite(entry.id);
-    const { restoreAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
     await restoreAttachmentUpdateHandoff(uploads);
     for (const entry of pending.filter(entry => !uploads.includes(entry)).sort((a, b) => a.order - b.order)) {
       if (!entry.id.startsWith(sessionId() + ':') || live.has(entry.id)) continue;
@@ -197,7 +197,7 @@ export async function prepareUpdateScreenReplacement(restart = false): Promise<v
   noteUpdateRefusal('screens_outdated');
   try {
     capture?.();
-    const { prepareAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
+    const { prepareAttachmentUpdateHandoff } = await import('../conversation/attachmentUploads/updateHandoff');
     await prepareAttachmentUpdateHandoff();
     await writes;
     if (restart) await keepForRestart(sessionStorage, indexedRestartCopies, serverScope());
@@ -210,7 +210,7 @@ export async function restoreUpdateHandoff(): Promise<void> {
   if (typeof indexedDB !== 'undefined')
     await restoreAfterRestart(sessionStorage, indexedRestartCopies, serverScope()).catch(error =>
       console.warn('Panels could not restore edits after the restart', error));
-  const { restoreAttachmentUpdateHandoff } = await import('../conversation/videoUploads/updateHandoff');
+  const { restoreAttachmentUpdateHandoff } = await import('../conversation/attachmentUploads/updateHandoff');
   await restoreAttachmentUpdateHandoff([]);
 }
 declare global { interface Window { __panelsCancelScreenReplacement?: () => void; __panelsPrepareScreenReplacement?: (options?: { restart?: boolean }) => Promise<boolean> } }
