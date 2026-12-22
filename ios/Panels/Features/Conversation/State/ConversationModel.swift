@@ -1072,7 +1072,8 @@ import UniformTypeIdentifiers
                     sourceSequence: nil, body: .init(kind: "inline", value: message.body, reference: nil), rowKind: message.body.kind),
                 body: message.body, pieces: message.body.content ?? [])
         }
-        var combined = remote + pending + outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }.map {
+        var combined = remote + pending
+        combined += outgoing.filter { !received.contains($0.id) && !queued.contains($0.id) }.map {
             ConversationRow(id: retryAliases[$0.id] ?? $0.id, text: $0.text, own: true, note: $0.note, retryID: $0.retryable ? $0.id : nil,
                 failedID: $0.savedFailure ? $0.id : nil, editableID: $0.editable ? $0.id : nil, attachments: $0.attachments)
         }
