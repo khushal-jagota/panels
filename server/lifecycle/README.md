@@ -1,42 +1,26 @@
-The supervisor owns one replaceable application child and retains its lifecycle lease through actual child, control-server and capability cleanup. Application restart uses the existing control socket. A failed or terminal stop never launches a replacement child. The APP completion callback, sealed process owner and required shutdown deadlines remain application contracts.
+# Lifecycle
 
-Managed Linux stop uses the accepted intent protocol. A private capability authorizes a short-lived intent for the current incarnation. The stop client pins that exact supervisor with a Linux pidfd, checks the authorization reply, sends TERM through the retained handle and waits for exit. A bare INT/TERM/HUP without current intent refuses. Foreground launches accept ordinary signals, and HUP stops and waits like TERM. Linux-specific functions load only on the managed path.
+The supervisor runs the server as one replaceable child process and restarts it through a control socket. Start at `supervisor.ts`. A managed Linux service refuses a bare INT, TERM or HUP signal. Stop it through its service manager, which runs `stop_main.ts`. A foreground launch accepts ordinary signals.
 
-APP holds a pipe at fd 4 whose other end only its supervisor holds. When the supervisor dies for any reason, SIGKILL included, the pipe closes. APP then logs that its supervisor is gone and stops as it does for TERM. Each restarted APP gets a new pipe. Node marks the inherited descriptor close-on-exec, so no process that APP starts keeps the pipe or delays the supervisor's wait for APP.
-
-The capability file is `0600` under its owned `0700` directory. Canonical placement excludes application, database parent, managed file roots and snapshot destination, including symlink-resolved roots. Runtime-directory input and capability bytes never enter the APP environment or argv. Cleanup checks the published inode and incarnation before removal. This protects accidental stop boundaries, not hostile same-user activity or SIGKILL. A broad kill can still terminate APP.
-
-Control messages use one bounded JSON line, at most 4096 bytes. Restart acknowledgement completes before the server waits for client EOF and starts replacement. Shutdown cancels held control clients. Socket successor safety depends on retention of the same lifecycle lease, not protection against arbitrary same-user path replacement.
-
-The configured control socket is `0600` inside its owned real `0700` parent. Restart remains a same-user, unauthenticated operation.
-
-| Boundary | Seconds | Status |
-| --- | ---: | --- |
-| APP grace | 30 | Existing APP policy |
-| APP hard phase | 45 | Existing shared process force |
-| Exact Worker-unit force ceiling | 55 | Existing 45 plus 10-second control attempt |
-| Supervisor APP fallback | 60 | First-stop anchored timer |
-| Managed stop client | 80 | Derived 60 plus two 10-second exchanges |
-| Outer service stop | 90 | Derived 60 plus 30 margin, for systemd and launchd |
-
-Repeated stop signals and application restart reuse the same first APP stop flight. At 60 seconds the supervisor logs, attempts SIGKILL only on its still-unreaped APP group and exits 1. It never signals a reaped or replacement PID. APP nonzero completion remains a failure after a requested stop. JavaScript timers cannot preempt synchronous work.
-
-The fixed foreground/managed/stop entries share one config/control/lease resolver. It loads a copy of the environment, so APP retains the consumed refusal switch. The managed runtime directory stays private. The stop entry anchors its original 80-second deadline before asynchronous setup. Existing APP completion, owner seal, and shutdown deadlines remain unchanged.
+The refusal protects against an accidental broad process stop, which took the live server down on August 15 and October 20, 2026. It does not protect against a hostile process under the same account. A broad stop can still end the application child. If the startup fails before systemd marks the service active, systemd can skip the stop command, so a graceful stop is not sure there.
 
 `server/installation/service_definition.ts` describes every service that the operating system starts. It gives the home, its machine code and a joined machine 90 seconds to stop. systemd applies that value to each stop phase, and launchd to the whole stop. The update installer waits 120 seconds, so the operating system ends the rest before that.
 
-## Isolated trial settings
+Keep the stop times in this order:
 
-`PLAN_NOTIFICATIONS_ENABLED=true` keeps notification delivery active when
-`PLAN_DISPATCH_ENABLED=false` disables automatic work. Notification delivery still
-requires production mode and the dispatcher lock. Without an explicit setting,
-notifications follow dispatch as before. These settings do not quiesce copied
-recovery records. Clear those in the copied database before the first trial start.
+| Boundary | Seconds |
+| --- | ---: |
+| APP grace | 30 |
+| APP hard phase | 45 |
+| Exact Worker-unit force ceiling | 55 |
+| Supervisor APP fallback | 60 |
+| Managed stop client | 80 |
+| Outer service stop | 90 |
 
-`PLAN_AUTOMATIC_TICKETS_CREATED_AFTER` optionally limits automatic work to Tickets
-created at or after that Unix timestamp. Copied Tickets remain visible and direct
-owner messages still work. Worker steps, decisions, memory notices, and Manager or
-Chief notices follow the source Ticket cutoff. Clear copied notice queues before
-the first start. With this setting, all automatic measure-source schedules stay off,
-including schedules added later in the trial. Manual source actions remain available.
-Without the setting, automatic work follows the normal rules.
+## Trial on a copied database
+
+- `PLAN_DISPATCH_ENABLED=false` disables automatic work.
+- `PLAN_NOTIFICATIONS_ENABLED` controls notification delivery separately. Without it, notifications follow dispatch.
+- `PLAN_AUTOMATIC_TICKETS_CREATED_AFTER` limits automatic work to Tickets created at or after that Unix time. It also turns off all scheduled measure sources. Direct owner messages still work.
+
+**Warning:** these settings do not quiet copied recovery records or queued notices. Clear both in the copied database before the first trial start.
