@@ -1,7 +1,5 @@
 import Foundation
 
-/// The web's monotone cubic curve, including its finite runs and phase breaks.
-/// Sampling every range on the same x positions lets the painter morph its shape.
 enum PageLineGeometry {
     static func samples(values: [Double?], positions: [Double], breaks: [Bool], smooth: Bool, count: Int = 240) -> [Double?] {
         guard !values.isEmpty else { return Array(repeating: nil, count: count + 1) }

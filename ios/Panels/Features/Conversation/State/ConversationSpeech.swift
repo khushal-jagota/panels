@@ -1,5 +1,4 @@
 import AVFoundation
-// Speech predates Sendable annotations; its audio request accepts buffers from the audio tap.
 @preconcurrency import Speech
 import Observation
 
@@ -38,7 +37,8 @@ import Observation
         }
 #endif
         let speech = await withCheckedContinuation { continuation in
-            // Speech invokes this callback off the main actor; only resume the continuation here.
+            // Speech calls this handler off the main actor, so it may only resume the
+            // continuation.
             SFSpeechRecognizer.requestAuthorization { @Sendable status in continuation.resume(returning: status == .authorized) }
         }
         let microphone = await AVAudioApplication.requestRecordPermission()
@@ -50,7 +50,7 @@ import Observation
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-            // iOS mutes haptics while recording unless the session allows them.
+            // iOS mutes haptics during recording unless the audio session allows them.
             try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
             let audio = AVAudioEngine()
@@ -105,14 +105,11 @@ import Observation
         if words.isEmpty { if reportsSilence { error = "No speech heard. Try again."; Haptics.play(.warning) } }
         else { callback?(words) }
     }
-    /// Leaving keeps what was heard: the words so far go into the draft, as Stop puts them.
-    /// Only Cancel discards them.
     func finish() {
         if recording || transcribing { complete(reportsSilence: false) } else { cancel() }
     }
-    /// The composers that show this recorder now. The page and its own full conversation
-    /// share one recorder, so it keeps going while either shows it. When the last composer
-    /// goes, the recording finishes and keeps its words.
+    /// The page and its own conversation share one recorder, so it keeps going while either shows
+    /// it.
     @ObservationIgnored private var shownBy = Set<UUID>()
     func shown(by composer: UUID) { shownBy.insert(composer) }
     func hidden(by composer: UUID) {

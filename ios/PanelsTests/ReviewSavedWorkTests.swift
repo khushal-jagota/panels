@@ -12,8 +12,6 @@ import XCTest
             ReviewItem(reviewItemType: "proposal", ticketId: "ticket-\(index)", field: "brief", title: "Ticket", waitingSince: 1, proposalID: 2)
         }
     }
-    /// The queue reads saved work once per refresh, not once per card, and an unchanged
-    /// outbox is not read again.
     func testQueueReadsSavedWorkOnceAndNotAgainWhileUnchanged() throws {
         let (store, directory) = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -88,9 +86,8 @@ import XCTest
         XCTAssertEqual(reads, 5)
         XCTAssertTrue(snapshot.decisions("a").isEmpty)
     }
-    /// A saved mark read or reply hides its messages only while its read bound covers the
-    /// server's newest owner message sequence. A newer message arriving before the outbox drains
-    /// (or an unknown latest sequence) keeps the card visible, and a refusal brings it back.
+    /// Risk: a newer message arrives before the outbox drains, and a saved read or reply hides
+    /// it.
     func testHandledMessagesLeaveReviewAtOnceUntilTheServerCatchesUp() throws {
         let (store, directory) = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -111,7 +108,6 @@ import XCTest
         try store.outgoing.settle(server: "a", id: id, state: .failed, note: "Refused")
         snapshot.refresh("a")
         XCTAssertEqual(ReviewSavedWork.cards(card(readThrough: 4, latest: 9), decisions: snapshot.decisions("a")).count, 1, "A refusal brings it back")
-        // An answer saved offline keeps its ask hidden, even after a relaunch, until it is sent.
         let ask = [ReviewItem(reviewItemType: "ask", title: "Chief", waitingSince: 5, conversationId: "c", ownerKind: "chief", ownerId: "chief")]
         let answer = AskAnswer(conversationID: "c", request: .userInput(requestID: "r"), questions: [.init(id: "q", prompt: "Which?", answers: ["A"], labels: ["A"])])
         try outbox.save(PendingWork(id: "answer", created: .now, kind: .askAnswer, owner: .chief, askAnswer: answer), server: "a")

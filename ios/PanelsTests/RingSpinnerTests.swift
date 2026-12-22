@@ -2,8 +2,6 @@ import XCTest
 import SwiftUI
 @testable import Panels
 
-/// Native layer lifecycle and SwiftUI's refresh-control bridge require UIKit;
-/// no network or additional browser/test host is involved.
 final class RingSpinnerTests: XCTestCase {
     @MainActor func testRingStopsForReduceMotionAndWhenDetached() throws {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
@@ -39,7 +37,6 @@ final class RingSpinnerTests: XCTestCase {
                 Text("Pull to refresh").frame(height: 900)
             }
         }.panelsRefreshable {
-            // Stub the work; never contact a Panels server.
             refreshed.fulfill()
         }
         let host = UIHostingController(rootView: content)
@@ -47,7 +44,6 @@ final class RingSpinnerTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        // SwiftUI attaches its refresh control after assembling the scroll view, and the ring follows.
         try await until {
             host.view.layoutIfNeeded()
             return find(UIRefreshControl.self, in: host.view)?.subviews.contains { $0 is RingSpinnerUIView } == true

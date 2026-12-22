@@ -10,15 +10,10 @@ import Foundation
 final class FeltPainter: @unchecked Sendable {
     static let shared = FeltPainter()
 
-    /// Where a painted avatar sits. It decides the detail: the eyes tiles show a close crop,
-    /// and the editor tiles and title draw the spiral at its middle detail.
     enum Role: Sendable { case mini, settled, still, head, hero, choice, eyes }
 
-    /// The colour step a sidebar avatar's felt shadows take: rest, or lit while its name is lit.
     enum MarkStep: Int, Sendable { case rest = 1, lit = 2 }
 
-    /// The painted form of an avatar: catalog indices, the colour index (0–12 are colour-1 to
-    /// colour-13, 13 is gold and 14 is steel) and, in the sidebar, its mark step.
     struct Look: Hashable, Sendable {
         let character: Int, eyes: Int, colour: Int
         var markStep: MarkStep? = nil
@@ -30,15 +25,11 @@ final class FeltPainter: @unchecked Sendable {
                       eyes: AvatarCatalog.eyes.firstIndex(of: avatar.eyes) ?? 0, colour: Self.colourIndex(colour), markStep: markStep)
         }
         init(_ look: AvatarLook, markStep: MarkStep? = nil) { self.init(look.avatar, colour: look.colour, markStep: markStep) }
-        /// The colour index of a colour family, such as "colour-3" or "colour-gold".
         static func colourIndex(_ family: String?) -> Int { family.flatMap { AvatarCatalog.colours.firstIndex(of: $0) } ?? 0 }
-        /// The key of a painting: every field that changes its pixels.
         var key: String { "\(character).\(eyes).\(colour).\(markStep?.rawValue ?? 0)" }
     }
     static let gold = 13
 
-    /// The pixel size of a bitmap for a displayed size: the full cutout above 80 points, else
-    /// 2–3× the device, as the web's canvasPixels.
     static func pixels(_ points: CGFloat, scale: CGFloat) -> Int {
         points > 80 ? edge : Int((points * min(3, max(2, scale))).rounded(.up))
     }
@@ -64,12 +55,10 @@ final class FeltPainter: @unchecked Sendable {
 
     init(bundle: Bundle = .main) { self.bundle = bundle }
 
-    /// One artwork file's four planes, inflated once and kept.
     func artwork(_ name: String) throws -> [UInt8] {
         if let cached = lock.withLock({ planes[name] }) { return cached }
         guard let url = bundle.url(forResource: name, withExtension: "felt", subdirectory: "felt"),
               let packed = try? Data(contentsOf: url), packed.count > 6 else { throw ArtworkError.missing(name) }
-        // A zlib stream: a two-byte header, raw deflate, then a four-byte checksum.
         let deflated = packed.subdata(in: 2..<(packed.count - 4)) as NSData
         guard let inflated = try? deflated.decompressed(using: .zlib) as Data, inflated.count == 4 * Self.area else {
             throw ArtworkError.incomplete(name)
@@ -82,12 +71,8 @@ final class FeltPainter: @unchecked Sendable {
     // MARK: Colour
 
     private static let stepNames = ["deep", "rest", "lit", "fill", "light"]
-    // The accent each colour takes, by colour index.
     private static let accents = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, gold]
-    /// Each colour's five steps (deep, rest, lit, fill, light) as sRGB bytes, as the web samples
-    /// them from assets/tokens.css through an sRGB canvas: clipped to sRGB, then rounded.
     private static let shades: [[[Double]]] = AvatarPalette.avatarColours.map { $0.css.map(sRGBBytes) }
-    // --felt-ink, --felt-ivory and the cream of the eyes.
     private static let ink = CGColor(srgbRed: 9 / 255, green: 9 / 255, blue: 9 / 255, alpha: 1)
     private static let ivory = CGColor(srgbRed: 236 / 255, green: 236 / 255, blue: 236 / 255, alpha: 1)
     private static let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
@@ -97,7 +82,6 @@ final class FeltPainter: @unchecked Sendable {
         return CGColor(srgbRed: c[0] / 255, green: c[1] / 255, blue: c[2] / 255, alpha: 1)
     }
 
-    /// A CSS colour (`#rrggbb` or `oklch(L C H)`) as sRGB bytes, clipped as a canvas clips it.
     static func sRGBBytes(_ css: String) -> [Double] {
         if css.hasPrefix("#"), let hex = UInt32(css.dropFirst(), radix: 16) {
             return [Double((hex >> 16) & 255), Double((hex >> 8) & 255), Double(hex & 255)]
@@ -117,13 +101,9 @@ final class FeltPainter: @unchecked Sendable {
         }
     }
 
-    /// A Uint8ClampedArray store: round half to even, then clamp.
     private static func clamped(_ value: Double) -> UInt8 {
         UInt8(min(255, max(0, value.rounded(.toNearestOrEven))))
     }
-    /// The dye table: 256 entries for the green key in the owner's colour, then 256 for the
-    /// red key in its accent. A sidebar mark takes its step in the felt shadows, with the same
-    /// highlights.
     private static func dye(_ colour: Int, mini: Bool, markStep: MarkStep?) -> [UInt8] {
         let isGold = colour == gold
         let fill = shades[colour][3], light = shades[colour][4]
@@ -150,7 +130,6 @@ final class FeltPainter: @unchecked Sendable {
         CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     }
-    /// Unpremultiplied RGBA bytes as an image, as putImageData stores them.
     private static func image(rgba: [UInt8]) -> CGImage {
         var premultiplied = rgba
         for j in stride(from: 0, to: premultiplied.count, by: 4) {
@@ -180,8 +159,6 @@ final class FeltPainter: @unchecked Sendable {
         return image
     }
 
-    /// The dyed cutout of one character in one colour, cached like the web's: the full cutout
-    /// above 80 points, else 84 or 144 pixels.
     private func layer(character: Int, colour: Int, markStep: MarkStep?, mini: Bool, full: Bool) throws -> CGImage {
         let kind = Self.kinds[character]
         let key = ((kind * AvatarCatalog.colours.count + colour) * 3 + (markStep?.rawValue ?? 0)) * 4 + (mini ? 1 : 0) + (full ? 2 : 0)
@@ -210,8 +187,6 @@ final class FeltPainter: @unchecked Sendable {
 
     // MARK: Painting
 
-    /// One look at one displayed size, painted at rest. Painted images are kept, so a screen
-    /// that shows it again draws at once.
     func image(_ look: Look, points: CGFloat, scale: CGFloat, role: Role) throws -> CGImage {
         let size = Self.pixels(points, scale: scale)
         let key = "\(look.key).\(size).\(points <= 28).\(points > 80).\(role)"
@@ -223,7 +198,6 @@ final class FeltPainter: @unchecked Sendable {
         }
         return image
     }
-    /// A painted image already kept, without painting.
     func cached(_ look: Look, points: CGFloat, scale: CGFloat, role: Role) -> CGImage? {
         let size = Self.pixels(points, scale: scale)
         return cachedImage("\(look.key).\(size).\(points <= 28).\(points > 80).\(role)")
@@ -236,7 +210,6 @@ final class FeltPainter: @unchecked Sendable {
         let upper = try layer(character: look.character, colour: look.colour, markStep: look.markStep, mini: tiny, full: points > 80)
         let orbitMoon = kind == Self.orbit ? try moonImage() : nil
         let p = Self.context(size)
-        // The canvas's frame: y runs down from the top left.
         p.translateBy(x: 0, y: CGFloat(size)); p.scaleBy(x: 1, y: -1)
         p.interpolationQuality = .high
         p.setLineJoin(.round); p.setLineCap(.round)
@@ -270,7 +243,6 @@ final class FeltPainter: @unchecked Sendable {
             p.scaleBy(x: base, y: base)
         }
         Self.draw(p, upper, in: CGRect(x: -50, y: -50, width: 100, height: 100))
-        // At rest the moon sits at the front of its orbit.
         if let moon {
             p.saveGState(); p.translateBy(x: 40.5 - 31.3, y: -32 + 32.5)
             Self.draw(p, moon, in: CGRect(x: -50, y: -50, width: 100, height: 100))
@@ -290,12 +262,10 @@ final class FeltPainter: @unchecked Sendable {
         drawEyes(p, role: role, kind: kind, eyes: look.eyes, tiny: tiny, colour: look.colour, spacing: space / 5.12)
     }
 
-    // Half width, half height.
     private static let eyeSizes: [(Double, Double)] = [
         (8.36, 4.05), (6.91, 6.85), (8.95, 5.84), (7.82, 5.4), (3.47, 5.62),
         (7.62, 5.59), (8.57, 5.2), (7.67, 4.41), (6.88, 6.45), (7.24, 7.24), (7.48, 6.51), (7.57, 6.58),
     ]
-    // Dark lines on a solid iris, at three details. A wider track reads better small.
     private static func spiralTrack(_ tier: Int) -> CGPath {
         let turns = [1.05, 1.5, 2.28][tier], curve = CGMutablePath()
         for n in 0...96 {
@@ -344,7 +314,6 @@ final class FeltPainter: @unchecked Sendable {
         for s in [-1.0, 1.0] {
             p.saveGState()
             let fringe = kind == 8 && s == 1
-            // Each opening widens along its own seam. The hair, centre guard and rolled brim stay in front.
             if !object {
                 let outline = kind == 3 ? "M3.3 -6.68L25.26 -6.34V5.52L3.3 7.11Z"
                     : fringe ? "M2.19 -7.52L10.19 -7.51L20.45 -1.11Q17.85 7.42 2.19 7.81Z"
@@ -369,7 +338,6 @@ final class FeltPainter: @unchecked Sendable {
         }
     }
 
-    /// One eye at rest, centred on the origin.
     private func drawEye(_ p: CGContext, role: Role, eyes: Int, side s: Double, size: (Double, Double), tiny: Bool) {
         let (w, h) = size, ink = Self.ink, cream = Self.cream
         switch eyes {
@@ -378,13 +346,11 @@ final class FeltPainter: @unchecked Sendable {
             Self.fill(p, lid, cream); p.addPath(lid); p.clip()
             Self.fill(p, Self.ellipse(-3.2, -1.4, 3.14, 3.51), ink)
         case 1:
-            // Wide and startled. The whites carry the expression.
             let white = Self.ellipse(0, 0, w, h)
             Self.fill(p, white, cream); p.addPath(white); p.clip()
             let r = tiny ? 2.79 : 2.28
             Self.fill(p, Self.ellipse(0, -0.33, r, r), ink)
         case 3:
-            // Raised inner corners with a drooping outer edge.
             p.scaleBy(x: s, y: 1)
             let lid = SVGPath.path("M-7.03 -5.27Q-.56 -1.68 7.79 -.69C7.19 6.97 -7.87 8.32 -7.03 -5.27Z")
             Self.fill(p, lid, cream); p.addPath(lid); p.clip()
@@ -398,7 +364,6 @@ final class FeltPainter: @unchecked Sendable {
         case 4:
             Self.fill(p, Self.roundRect(-w, -h, w * 2, h * 2, w), cream)
         case 5:
-            // Skeptic. One raised lid and a low, level second eye.
             if s < 0 {
                 p.translateBy(x: 0, y: -0.8)
                 let white = Self.ellipse(0, 0, 5.59, 5.59)
@@ -430,7 +395,6 @@ final class FeltPainter: @unchecked Sendable {
             Self.fill(p, Self.ellipse(0, 0, pen * 0.82, pen * 0.82), ink)
             Self.stroke(p, Self.spiralTrack(tier), ink, width: pen)
         case 10:
-            // Crosses keep their own stroke.
             p.rotate(by: s * 0.095)
             p.rotate(by: -s * 0.12)
             p.setLineCap(.butt)
@@ -438,7 +402,6 @@ final class FeltPainter: @unchecked Sendable {
         default:
             p.translateBy(x: 0, y: 0.14)
             p.rotate(by: 0.12 * s)
-            // The heart keeps its notch on small stamps.
             let size = tiny ? 0.9 : 0.85
             p.scaleBy(x: size, y: size)
             Self.fill(p, SVGPath.path("M0 -3.15C2.63 -7.88 8.44 -5.95 7.24 -1.32C6.45 1.65 2.45 4.65 0 6.37C-2.45 4.65 -6.45 1.65 -7.24 -1.32C-8.44 -5.95 -2.63 -7.88 0 -3.15Z"), cream)
@@ -447,7 +410,6 @@ final class FeltPainter: @unchecked Sendable {
 
     // MARK: Pen
 
-    /// Draws an image the right way up in the canvas frame.
     private static func draw(_ p: CGContext, _ image: CGImage, in rect: CGRect) {
         p.saveGState()
         p.translateBy(x: rect.minX, y: rect.maxY); p.scaleBy(x: 1, y: -1)

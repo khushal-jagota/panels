@@ -1,17 +1,7 @@
 import XCTest
 import UIKit
 
-/// One-off review walk, outside the permanent suite: every Review card kind and the four
-/// summary states on the real screen, each captured by the stub through simctl. Run with
-/// PANELS_REVIEW_QUEUE=1 and PANELS_OFFLINE_TEST=ReviewQueueScreensTests/testCardsAndSummaryStates.
 final class ReviewQueueScreensTests: XCTestCase {
-    /// Cards the phone never read, acted on offline. The stub fails every read of a card's
-    /// conversation, so only the review window reaches the phone, then drops every
-    /// connection and adds a message the window never saw. Mark read reads through the
-    /// window's bound, the question and the permission are answered from the window, and
-    /// each lands once when the connection returns; the later message stays unread. Run
-    /// with PANELS_REVIEW_QUEUE=1 and
-    /// PANELS_OFFLINE_TEST=ReviewQueueScreensTests/testCardsNeverReadActOffline.
     @MainActor func testCardsNeverReadActOffline() async throws {
         guard ProcessInfo.processInfo.environment["PANELS_REVIEW_QUEUE"] == "1" else {
             throw XCTSkip("Run with the Review queue fixture")
@@ -48,7 +38,6 @@ final class ReviewQueueScreensTests: XCTestCase {
 
         XCTAssertTrue(headline.waitForExistence(timeout: 15))
         app.openReviewCards()
-        // The message card: its run was never read, so it shows its title and recap only.
         XCTAssertTrue(markRead.waitForExistence(timeout: 10))
         let enabled = NSPredicate(format: "isEnabled == true")
         await fulfillment(of: [expectation(for: enabled, evaluatedWith: markRead)], timeout: 10)
@@ -58,7 +47,6 @@ final class ReviewQueueScreensTests: XCTestCase {
         noCover("Never-read message card"); capture("never-read-message")
         markRead.tap()
         XCTAssertTrue(proposal.waitForExistence(timeout: 10)); skip.tap()
-        // The historical message card is read only.
         XCTAssertTrue(skip.waitForExistence(timeout: 10)); skip.tap()
         XCTAssertTrue(question.waitForExistence(timeout: 10))
         app.buttons["review.ask.option.Build 15"].tap()
@@ -70,7 +58,6 @@ final class ReviewQueueScreensTests: XCTestCase {
         XCTAssertTrue(headline.waitForExistence(timeout: 10))
         noCover("Summary")
 
-        // Back online, each action lands once.
         _ = try await proof("online")
         var answers: [[String: Any]] = []
         var reads: [Int] = []
@@ -88,8 +75,7 @@ final class ReviewQueueScreensTests: XCTestCase {
         let approval = bodies.first { $0["ask_id"] != nil }
         XCTAssertEqual(approval?["ask_id"] as? String, "ask-1")
         XCTAssertEqual(approval?["option_id"] as? String, "allow")
-        // The message the window never saw stays unread, so its card comes back as new beside
-        // the two skipped cards; the answered asks are gone.
+        // A message the review window never saw must stay unread after Mark read.
         let returned = NSPredicate(format: "label == %@", "3 to review.")
         await fulfillment(of: [expectation(for: returned, evaluatedWith: headline)], timeout: 15)
         capture("never-read-after-reconnect")

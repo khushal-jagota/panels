@@ -2,18 +2,14 @@ import Foundation
 import Observation
 
 enum AvatarResources {
-    /// Every avatar in one versioned read, so any screen refreshes when one changes.
     static let all = ResourceRegistration<AvatarsResponse>(key: "/api/avatars")
 }
 
-/// While the editor is open, its draft replaces the saved avatar on every screen, so a change
-/// shows everywhere before Done.
 @MainActor @Observable final class AvatarDrafts {
     static let shared = AvatarDrafts()
     private(set) var drafts: [AvatarOwner: AvatarLook] = [:]
     func set(_ owner: AvatarOwner, _ look: AvatarLook) { drafts[owner] = look }
     func clear(_ owner: AvatarOwner) { drafts[owner] = nil }
-    /// What a screen shows for an owner: the draft, or the saved avatar and colour.
     func shown(_ owner: AvatarOwner, in response: AvatarsResponse?) -> AvatarLook? {
         guard let entry = response?.entry(owner) else { return nil }
         return drafts[owner] ?? entry.look
@@ -21,13 +17,11 @@ enum AvatarResources {
 }
 
 extension APIClient {
-    /// Saves the avatar and colour. Each default is saved as no choice, so the owner follows it.
     func saveAvatar(_ owner: AvatarOwner, _ look: AvatarLook, entry: AvatarEntry) async throws {
         struct Body: Encodable {
             let avatar: Avatar?, colour: String?
             func encode(to encoder: Encoder) throws {
                 var container = encoder.container(keyedBy: CodingKeys.self)
-                // An explicit null clears the choice.
                 try container.encode(avatar, forKey: .avatar)
                 try container.encode(colour, forKey: .colour)
             }
@@ -49,7 +43,6 @@ extension APIClient {
 }
 
 extension AvatarCatalog {
-    /// Shuffle: a character that no other Manager in the chosen colour uses, and new eyes.
     static func shuffled(for owner: AvatarOwner, from draft: Avatar, colour: String, in response: AvatarsResponse,
                          pick: ([Avatar]) -> Avatar? = { $0.randomElement() }) -> Avatar? {
         guard let entry = response.entry(owner) else { return nil }

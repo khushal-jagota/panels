@@ -29,17 +29,12 @@ struct ArtifactViewerView: View {
     @State private var htmlReloadSignal = 0
     @State private var webReady = false
     @State private var desktopPreview = false
-    /// Serves an HTML page's saved copy, only while the page opened from it offline.
     @State private var pageSource: ArtifactPageSource?
-    /// Set once this viewer read the server's file. Until then the next connection reads again.
     @State private var isFresh = false
-    /// The server's page failed to load, so the next load builds it again.
     @State private var serverPageFailed = false
-    /// The HTML page's own history, which Back, Forward and the edge swipe step through.
     @State private var browser = ArtifactBrowser()
     private var target: ArtifactTarget { .init(owner: owner, path: path, title: title) }
     private var isPage: Bool { target.kind == .html }
-    /// The page on screen: the artifact, or where a link in it went, as a browser shows it.
     private var pageURL: URL { currentHTMLURL ?? target.previewURL(baseURL: store.baseURL) }
     private var pageName: String {
         let name = (path as NSString).lastPathComponent
@@ -48,16 +43,13 @@ struct ArtifactViewerView: View {
         return last.isEmpty || last == "/" ? currentHTMLURL.host ?? name : last
     }
 
-    /// The conversation whose composer sits below, when the dock is a conversation's.
     private var activeConversationOwner: ConversationOwner? {
         if case .conversation(let owner) = dock { return owner }
         return nil
     }
 
     private var hasPreview: Bool { document != nil || webReady }
-    /// A saved copy or a read file is on screen, so a failed read says nothing.
     private var hasContent: Bool { document != nil || pageSource != nil }
-    /// A read that could not reach the server leaves no error, so the quiet placeholder stays.
     private var waitingForPreview: Bool { isLoading || (!hasPreview && error == nil) }
 
     var body: some View {
@@ -83,7 +75,6 @@ struct ArtifactViewerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            // A page that never drew has no saved copy to keep; a failed reload says nothing.
             if let error, htmlURL != nil, !hasPreview {
                 LoadErrorView(message: error) { reloadPreview() }
                     .padding(.horizontal, PanelsTheme.Space.lg).background(PanelsTheme.surface)
@@ -93,11 +84,9 @@ struct ArtifactViewerView: View {
         .panelsScreen()
         .navigationTitle(pageName)
         .navigationBarTitleDisplayMode(.inline)
-        // An HTML page has pages inside it, so Back steps through them before it closes the viewer.
         .navigationBarBackButtonHidden(isPage)
         .toolbar {
-            // Read here, where the toolbar is built, so a change rebuilds the menu. The menu's
-            // own items are built later and would keep a stale Forward.
+            // The toolbar menu's own items are built later and would keep a stale Forward.
             let canGoForward = browser.canGoForward
             if isPage {
                 ToolbarItem(placement: .topBarLeading) {
@@ -147,11 +136,9 @@ struct ArtifactViewerView: View {
                 conversationID = nil
             }
         }
-        // A page on its copy goes back to the server's page once the app follows it again.
         .onChange(of: store.connection) { _, connection in
             if connection == "Following changes", pageSource != nil, let remote = try? store.client.artifactURL(target) { showServerPage(remote) }
         }
-        // Until the server's file was read, the next connection reads again.
         .task(id: "\(target.id)|\(loadVersion)|\(isFresh ? 0 : store.connectionSession)") { await load() }
         .task(id: waitingForPreview) {
             showLoading = false
@@ -204,10 +191,7 @@ struct ArtifactViewerView: View {
             }
         }
     }
-    /// Back, and the swipe from the edge: a step back inside the page, or on its first page, close.
     private func back() { if browser.canGoBack { browser.goBack() } else { dismiss() } }
-    /// A link in a Markdown or text artifact. A Panels screen opens in the app, on top of
-    /// the artifact, so Back returns to it. A Review link, with or without a Ticket, opens Review.
     private func follow(_ url: URL, textEntry: ScreenTextEntryContext) {
         let url = url.absoluteURL, baseURL = store.baseURL
         if let screen = ArtifactLink.screen(url, baseURL: baseURL) {
@@ -217,7 +201,6 @@ struct ArtifactViewerView: View {
             case .orchestrator(let id): route = .orchestrator(id)
             case .chief: route = .chief
             case .review:
-                // Review is a destination, not a page: it opens as a notification opens it.
                 guard let server = NotificationRouting.origin(baseURL.absoluteString) else { UIApplication.shared.open(url); return }
                 textEntry.endEditingBeforeNavigation {
                     NotificationController.shared.pendingOpen = NotificationOpen(id: UUID(), serverURL: server, destination: screen)
@@ -251,7 +234,6 @@ struct ArtifactViewerView: View {
     private func reloadPreview() {
         if htmlURL != nil {
             error = nil; webReady = false; htmlReloadSignal += 1
-            // A page on its copy also checks the server, which loads in its place if it changed.
             if pageSource != nil { loadVersion += 1 }
         } else { loadVersion += 1 }
     }
@@ -259,7 +241,6 @@ struct ArtifactViewerView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            // A page is fresh once the server's page draws, or its copy was checked whole.
             if target.kind == .html { try await loadPage(); return }
             htmlURL = nil; currentHTMLURL = nil
             try await loadArtifact(target, client: store.client, shown: document) { result in
@@ -272,16 +253,12 @@ struct ArtifactViewerView: View {
             }
             isFresh = true
         } catch {
-            // The server no longer has this artifact: its answer replaces the copy.
             if (error as? APIError)?.status == 404 { document = nil; image = nil }
             if !Task.isCancelled, !hasContent, let note = ServerReadFailure.note(error) {
                 self.error = note
             }
         }
     }
-    /// The page loads from the server exactly as before, and its copy is saved beside it.
-    /// Only when that load cannot reach the server, or the app already knows it is offline,
-    /// does a page with a copy open from it. Back online, the server's page takes over again.
     private func loadPage() async throws {
         document = nil
         let remote = try store.client.artifactURL(target)
@@ -290,7 +267,6 @@ struct ArtifactViewerView: View {
             return
         }
         if store.connection == "Reconnecting", await openCopy() { return }
-        // A server page still loading or already drawn is left alone.
         if htmlURL == remote, !serverPageFailed { return }
         showServerPage(remote)
     }
@@ -298,7 +274,6 @@ struct ArtifactViewerView: View {
         pageSource = nil; serverPageFailed = false; htmlURL = remote; currentHTMLURL = remote
         error = nil; webReady = false; renderVersion += 1
     }
-    /// Opens the page's saved copy, when there is one. True when it did.
     @discardableResult private func openCopy() async -> Bool {
         guard pageSource == nil, let remote = try? store.client.artifactURL(target),
               let source = ArtifactPageSource(client: store.client, target: target),
@@ -308,7 +283,6 @@ struct ArtifactViewerView: View {
         error = nil; webReady = false; renderVersion += 1
         return true
     }
-    /// The server's page finished: save it and the files it loaded, off the main thread.
     private func saveCopy(page: URL, files: [URL]) {
         guard pageSource == nil, let remote = try? store.client.artifactURL(target), page.path == remote.path else { return }
         let client = store.client, target = target
@@ -331,7 +305,6 @@ struct ArtifactMediaView: View {
     var body: some View { VideoPlayer(player: player).background(.black).onDisappear { player.pause() } }
 }
 
-/// The dock below the artifact: the conversation's composer, or the Review card's own controls.
 private struct ArtifactDockSurface: ViewModifier {
     let dock: ArtifactDock
     let conversationID: String?

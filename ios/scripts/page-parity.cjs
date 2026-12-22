@@ -12,7 +12,6 @@ function moduleFor(path) {
   return m.exports;
 }
 const p=moduleFor('web/src/lib/charts/presentation.ts');
-// The web removed its sample page on 2026-11-04. The native checks keep a copy of its catalogue.
 const catalog=moduleFor('ios/scripts/page-component-examples.ts').pageComponentExamples;
 const cases=[];
 for(const example of catalog) for(const sample of example.samples) {

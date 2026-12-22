@@ -9,7 +9,6 @@ struct PageChartDatum: Equatable, Identifiable, Sendable {
     var comparison: Bool? = nil
     var observation: PageJSON = .null
     var evidence: PageJSON = .null
-    /// A grouped bar of a chart split by project: its place among the bars, which picks its series colour.
     var seriesSlot: Int? = nil
 }
 
@@ -24,10 +23,7 @@ struct PageChartHeadline: Equatable, Sendable {
     var figureLabel: String? = nil
 }
 
-/// Port of charts/presentation.ts. No device calendar, view state or network.
 enum PageChartPresentation {
-    /// The gap between bars is a quarter of each bar's slot, at most 8 pt, so many bars
-    /// keep a width. The gap between side-by-side series scales the same way, at most 2 pt.
     static func barGaps(width: Double, count: Int) -> (bars: Double, series: Double) {
         let bars = min(8, width / Double(max(count, 1)) / 4)
         return (bars, bars / 4)
@@ -61,7 +57,6 @@ enum PageChartPresentation {
         let format = (block["format"].isNull ? PageJSON.object([:]) : block["format"]).setting("decimals", .number(Double(decimals)))
         return block.setting("format", format)
     }
-    /// The data set of each bound chart on a page.
     static func chartDatasets(_ blocks: [PageJSON]) -> [String: String] {
         var found: [String: String] = [:]
         for block in blocks {
@@ -71,8 +66,6 @@ enum PageChartPresentation {
         }
         return found
     }
-    /// The parts of a holder page's charts read that have arrived, as one answer. A chart holds
-    /// every range its parts brought, and the raw results of its data set from those parts.
     static func mergeParts(_ parts: [PageReadings?], datasets: [String: String]) -> PageReadings? {
         guard let first = parts.first ?? nil else { return nil }
         var inputs: [String: [(PageJSON, [PageJSON])]] = [:]
@@ -114,10 +107,6 @@ enum PageChartPresentation {
     }
     static let rangeLabels = ["week": "Week", "month": "Month", "all": "All time", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly"]
     private static let dayRanges = ["week", "month", "all"]
-    /// The ranges a chart offers, in order. A bound chart offers the server's choices: Daily,
-    /// Weekly and Monthly on a date axis, else Week, Month and All time. An authored chart
-    /// offers its own ranges. A chart that follows one measure day by day keeps Week, Month and
-    /// All time. Hand-written points with no ranges offer nothing.
     static func rangeChoices(_ block: PageJSON, projection: PageJSON) -> [(String, String)] {
         if !block["binding"].isNull {
             guard projection.kind == "category" else { return [] }
@@ -128,11 +117,9 @@ enum PageChartPresentation {
         if !block["measure_id"].isNull || !block["expectation"].isNull, ["line", "bar"].contains(block.kind) { return dayRanges.map { ($0, rangeLabels[$0]!) } }
         return []
     }
-    /// The parts a held bar column's popup lists: shown, and with a reading other than 0.
     static func inspectionKeys(_ keys: [String], values: [String: Double], hidden: Set<String>) -> [String] {
         keys.filter { !hidden.contains($0) && (values[$0] ?? 0) != 0 }
     }
-    /// A chart opens on Month where it has one, else on its smallest unit.
     static func openingRange(_ ids: [String]) -> String? { ids.contains("month") ? "month" : ids.first }
     static func chosenRange(_ saved: String, _ ids: [String]) -> String { ids.contains(saved) ? saved : openingRange(ids) ?? saved }
     static func categoryRange(_ projection: PageJSON, _ range: String) -> PageJSON {
@@ -140,7 +127,6 @@ enum PageChartPresentation {
         let opening = openingRange(projection["range_choices"].array.map(\.text))
         return ranges.first { $0.id == range } ?? ranges.first { $0.id == opening } ?? ranges.first { $0.id == "all" } ?? ranges.first ?? .null
     }
-    /// A bar's words: its day or week start ("Nov 24"), or its month ("Nov").
     static func periodLabel(_ range: String, _ date: String?) -> String {
         guard range == "monthly", let date, let day = PagePresentation.calendarDate(date) else { return PagePresentation.date(date) }
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US"); formatter.timeZone = TimeZone(secondsFromGMT: 0)
@@ -157,7 +143,6 @@ enum PageChartPresentation {
     static func validNumber(_ value: PageJSON) -> Double? { value["status"].text == "value" ? value["value"].number : nil }
     static func selectedSeries(_ block: PageJSON, range: String, projection: PageJSON = .null) -> [PageJSON] {
         if !block["binding"].isNull {
-            // Series carry no colour: each takes the shared series colours in order, a chart split by project too.
             return categoryRange(projection, range)["series"].array.map { series in
                 .object(["key": series["key"], "name": series["label"], "points": .array(series["points"].array.map { .object(["label": $0["label"], "value": validNumber($0["actual"]).map(PageJSON.number) ?? .null]) })])
             }
@@ -187,7 +172,6 @@ enum PageChartPresentation {
         var data: [PageChartDatum] = []
         if !block["binding"].isNull {
             let selected = categoryRange(projection, range)
-            // Grouped bars split by project: each bar is one project, in the shared series colours by bar order.
             let projectBars = projection["split_by_project"].bool == true && selected["axis"].text == "category"
             for series in selected["series"].array {
                 for point in series["points"].array {
@@ -318,7 +302,6 @@ enum PageChartPresentation {
         let unit = suffix(block)
         let f = NumberFormatter(); f.locale = Locale(identifier: "en_US"); f.numberStyle = .decimal
         f.usesSignificantDigits = true; f.maximumSignificantDigits = 12; f.usesGroupingSeparator = !prefix.isEmpty
-        // Axis labels shorten from 1,000 up (600k, 1.5M); readings keep full precision.
         let (scaled, scale) = abs(value) >= 1_000_000 ? (value / 1_000_000, "M") : abs(value) >= 1000 ? (value / 1000, "k") : (value, "")
         return prefix + (f.string(from: NSNumber(value: scaled)) ?? "—") + scale + (!prefix.isEmpty || unit == "%" ? unit : "")
     }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A ticket stores its own workflow; preset manifests only supply older fixtures.
 struct TicketWorkerTypes: Codable, Sendable {
     let workerTypes: [TicketWorkerType]
 }

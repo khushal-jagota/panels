@@ -1,13 +1,9 @@
 import SwiftUI
 
-/// The summary screen: what waits, in two tones at one upper-centre baseline, the quiet
-/// pass buttons, and Message Chief anchored below. The app opens on it.
 struct ReviewSummaryView: View {
     let summary: ReviewSummary
-    /// Staff at work; the line is left out at zero, with no layout shift.
     let workingCount: Int
     let isActive: Bool
-    /// True when the server reported the Review queue unavailable (fail closed).
     var unavailable = false
     let onPass: (ReviewPass) -> Void
     @Environment(AppStore.self) private var store
@@ -37,7 +33,6 @@ struct ReviewSummaryView: View {
                 .tracking(-0.9).monospacedDigit()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
-                // One optical baseline for every state, a little above the centre.
                 .padding(.top, max(PanelsTheme.Space.xl, geometry.size.height * 0.3))
                 .frame(minHeight: geometry.size.height, alignment: .top)
                 .accessibilityElement(children: .contain)
@@ -63,14 +58,11 @@ struct ReviewSummaryView: View {
 }
 
 extension ReviewSummaryView {
-    /// The first button is `review.return`, whichever pass it starts; the skipped pass beside
-    /// "Review new" is `review.returnSkipped`.
     static func identifier(_ pass: ReviewPass, in summary: ReviewSummary) -> String {
         pass == summary.passes.first ? "review.return" : "review.returnSkipped"
     }
 }
 
-/// The summary's pass buttons: the quiet matte charcoal of Skip and Return, never the accent.
 struct ReviewQuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

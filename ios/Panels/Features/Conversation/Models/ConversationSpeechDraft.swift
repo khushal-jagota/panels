@@ -1,7 +1,7 @@
 import Foundation
 
-/// Recognition may return after Stop or Cancel. Only the current capture may
-/// produce draft text, and only finishing releases its buffered words.
+/// Recognition may return after Stop or Cancel, so only the current capture may produce draft
+/// text.
 struct ConversationSpeechDraft {
     private(set) var generation = 0
     private var words = ""

@@ -1,13 +1,10 @@
 import Foundation
 
-/// The Felt 2 catalog: 18 characters and 12 eyes, in the order of
-/// server/managers/logic/avatar.ts. The server, the web app and the phone name a choice by
-/// these keys. The order is the editor's order; never reorder or rename a key.
+/// The server, web app and phone name a choice by these keys, so never reorder or rename one.
 enum AvatarCatalog {
     static let characters = ["wizard", "toadstool", "racer", "diver", "ghost", "officer", "painter", "headphones", "press",
                              "jester", "director", "terminal", "daisy", "orbit", "flare", "kettle", "centurion", "wings"]
     static let eyes = ["deadpan", "round", "stern", "worried", "pips", "skeptic", "lizard", "joy", "spark", "spiral", "crosses", "hearts"]
-    /// The editor's name for a key: "headphones" is "Headphones".
     static func label(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }
 
     /// Keep the retired Violet slot so the painter's indices still match AVATAR_COLOURS.
@@ -16,7 +13,6 @@ enum AvatarCatalog {
     static let managerColours = numberedColours.filter { $0 != "colour-7" }
     static let colourNames = ["Pink", "Crimson", "Orange", "Viridian", "Blue", "Cobalt", "Violet", "Leaf", "Magenta", "Rose",
                               "Azure", "Chocolate", "Purple", "Gold", "Steel"]
-    /// The Chief also has steel and gold before the Manager swatches.
     static func colours(for owner: AvatarOwner) -> [String] {
         owner == .chief ? ["colour-steel", "colour-gold"] + managerColours : managerColours
     }
@@ -46,14 +42,11 @@ struct AvatarColour: Codable, Hashable, Sendable {
     }
 }
 
-/// What an avatar shows: a character with eyes, in one colour.
 struct AvatarLook: Codable, Hashable, Sendable {
     var avatar: Avatar
-    /// `colour-<n>`, `colour-gold` or `colour-steel`.
     @AvatarColour var colour: String
 }
 
-/// One avatar as `GET /api/avatars` reports it: each choice, or its default without one.
 struct AvatarEntry: Decodable, Sendable, Equatable {
     var id: String?
     let avatar: Avatar
@@ -63,7 +56,6 @@ struct AvatarEntry: Decodable, Sendable, Equatable {
     var look: AvatarLook { AvatarLook(avatar: avatar, colour: colour) }
 }
 
-/// `GET /api/avatars`: the Chief and every Manager, settled ones too.
 struct AvatarsResponse: Decodable, Sendable, Equatable {
     let chief: AvatarEntry
     let managers: [AvatarEntry]
@@ -75,7 +67,6 @@ struct AvatarsResponse: Decodable, Sendable, Equatable {
     }
 }
 
-/// The Chief, or one Manager.
 enum AvatarOwner: Hashable, Sendable {
     case chief, manager(String)
 }

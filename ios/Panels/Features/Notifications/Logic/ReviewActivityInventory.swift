@@ -1,6 +1,5 @@
 import Foundation
 
-/// Generation is immutable server start order. Legacy IDs only provide a stable tie break.
 enum ReviewActivityInventory {
     static func selectedID(_ activities: [LiveActivityTokens.Activity], minimumGeneration: Int = 0) -> String? {
         let newest = activities.max {

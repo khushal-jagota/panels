@@ -1,24 +1,18 @@
 import SwiftUI
 
-/// A step of a colour, darkest first (DESIGN.md, "Colour steps").
 enum ColourStep { case deep, rest, lit, fill, light }
 
-/// One colour's five steps, each written as CSS writes it: `oklch(L C H)` or sRGB `#rrggbb`.
 struct ColourSteps {
     let deep: Color, rest: Color, lit: Color, fill: Color, light: Color
-    /// The five steps as written, for a painter that converts them itself (FeltPainter).
     let css: [String]
     init(_ deep: String, _ rest: String, _ lit: String, _ fill: String, _ light: String) {
         (self.deep, self.rest, self.lit, self.fill, self.light) = (Color(css: deep), Color(css: rest), Color(css: lit), Color(css: fill), Color(css: light))
         css = [deep, rest, lit, fill, light]
     }
-    /// Page colors only. FeltPainter always reads the original steps.
-    /// The light steps mix the fill in OKLab, as in assets/tokens.css.
     var onPaper: Self {
         let fill = css[3]
         let parts = fill.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
         let hue = parts[2] * .pi / 180
-        // #fbefe1 and #0b0602 in OKLab.
         let paper = (0.95779873, 0.00708431, 0.02153179)
         let shade = (0.12791872, 0.00543340, 0.01659575)
         func mix(_ weight: Double, with base: (Double, Double, Double)) -> String {
@@ -36,9 +30,6 @@ struct ColourSteps {
 }
 
 extension Color {
-    /// A CSS colour: `#rrggbb` (sRGB) or `oklch(L C H)`, which becomes Display P3 as CSS Color 4
-    /// converts it (OKLab, then XYZ D65, then linear P3, then the sRGB curve P3 shares). Every
-    /// Manager colour step lies inside P3, so nothing is clipped.
     init(css: String) {
         if css.hasPrefix("#"), let hex = UInt32(css.dropFirst(), radix: 16) { self.init(hex: hex); return }
         let parts = css.dropFirst("oklch(".count).dropLast().split(separator: " ").compactMap { Double($0) }
@@ -61,10 +52,8 @@ extension Color {
 }
 
 enum AvatarPalette {
-    /// The thirteen numbered colours (--colour-1-* to --colour-13-* in assets/tokens.css), each with
-    /// its five steps (DESIGN.md, "Colour steps"): deep, rest, lit, fill and light. Written as the
-    /// tokens write them and drawn in Display P3, as the web draws them.
-    /// web/tests/manager-colours.test.ts checks the copy.
+    /// A copy of --colour-1-* to --colour-13-* in assets/tokens.css;
+    /// web/tests/manager-colours.test.ts checks it.
     static let managerColours: [ColourSteps] = [
         ColourSteps("oklch(0.264 0.0945 0.5)", "oklch(0.330 0.1210 1.6)", "oklch(0.410 0.1542 2.8)", "oklch(0.520 0.2006 4.0)", "oklch(0.710 0.2102 6.0)"), // pink
         ColourSteps("#370b12", "oklch(0.330 0.1084 17.7)", "oklch(0.410 0.1465 20.0)", "oklch(0.520 0.2010 22.3)", "oklch(0.710 0.1976 24.3)"), // crimson
@@ -80,10 +69,9 @@ enum AvatarPalette {
         ColourSteps("oklch(0.230 0.0343 55.0)", "oklch(0.330 0.0390 55.0)", "oklch(0.410 0.0503 55.0)", "oklch(0.520 0.0661 55.0)", "oklch(0.710 0.0882 57.0)"), // chocolate
         ColourSteps("oklch(0.242 0.0835 300.8)", "oklch(0.330 0.1274 301.2)", "oklch(0.410 0.1752 301.6)", "oklch(0.520 0.2438 302.0)", "oklch(0.710 0.1741 304.0)"), // purple
     ]
-    /// Gold and steel, which only the Chief can take; steel is its default (--colour-gold-* and
-    /// --colour-steel-*).
+    /// A copy of --colour-gold-* and --colour-steel-* in assets/tokens.css.
     static let gold = ColourSteps("oklch(0.300 0.0499 86.0)", "oklch(0.330 0.0586 86.7)", "oklch(0.410 0.0775 87.3)", "oklch(0.520 0.1044 88.0)", "oklch(0.710 0.1425 90.0)")
     static let steel = ColourSteps("oklch(0.264 0.0523 259.0)", "oklch(0.330 0.0614 257.7)", "oklch(0.410 0.0724 256.3)", "oklch(0.520 0.0877 255.0)", "oklch(0.710 0.0662 257.0)")
-    /// Every avatar colour, in the order of AVATAR_COLOURS in server/managers/logic/avatar.ts.
+    /// Every avatar colour is in the order of AVATAR_COLOURS in server/managers/logic/avatar.ts.
     static let avatarColours = managerColours + [gold, steel]
 }

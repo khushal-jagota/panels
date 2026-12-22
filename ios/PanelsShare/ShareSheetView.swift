@@ -5,7 +5,6 @@ private typealias Palette = PanelsTheme.Web
 private extension PanelsTheme.Web {
     static let tile = Color(dark: 0x222222, light: 0xf1e4d4)
     static let iconFill = Color(dark: 0x262626, light: 0xecdecd)
-    // Over a dark scrim on a photo in both appearances.
     static let ringTrack = Color(hex: 0x4a4a4a)
     static let ringHead = Color(hex: 0xd9d9d9)
 }
@@ -281,7 +280,6 @@ struct ShareSheetView: View {
     }
 }
 
-/// The app's ring: a light head turning on a dark track.
 private struct ShareRing: View {
     let track: Color
     let head: Color
