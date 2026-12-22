@@ -31,12 +31,14 @@ struct WorkMoveOperation: Codable, Equatable, Sendable {
     struct Item: Codable, Equatable, Sendable {
         let conversationId: String?
         let owner: WorkMoveOwner
+        var title: String? = nil
         let phase: String
         let phases: [Phase]
         let result: Result?
     }
     let operationId: String
     let machineId: String
+    var everything: Bool? = nil
     let startedAtMs: Double
     let finishedAtMs: Double?
     let items: [Item]
@@ -182,7 +184,35 @@ enum WorkMoveResources {
     static let operations = ResourceRegistration<WorkMoveOperations>(key: "/api/work-moves/operations")
 }
 
+struct WorkMoveEverything: Equatable, Sendable {
+    let operation: WorkMoveOperation
+
+    init?(_ operations: [WorkMoveOperation], machineID: String) {
+        guard let newest = operations.filter({ $0.everything == true && $0.machineId == machineID })
+            .max(by: { $0.startedAtMs < $1.startedAtMs }) else { return nil }
+        operation = newest
+    }
+
+    var active: Bool { operation.finishedAtMs == nil && operation.items.contains { $0.result == nil } }
+    var attention: Int { operation.items.filter { $0.result?.error != nil }.count }
+    var activeIndex: Int? { active ? operation.items.firstIndex { $0.result == nil } : nil }
+    var count: String { "\(min(operation.items.filter { $0.result != nil }.count + 1, operation.items.count)) of \(operation.items.count)" }
+    func totalMs(now: Double) -> Double { max(0, (operation.finishedAtMs ?? now) - operation.startedAtMs) }
+
+    func title(destination: String) -> String {
+        if active { return "Moving everything" }
+        let moved = operation.items.filter { $0.result != nil }.count - attention
+        return attention == 0 ? "Moved \(moved) to \(destination)" : "\(moved) moved, \(attention) need attention"
+    }
+    func progress(_ item: WorkMoveOperation.Item) -> WorkMoveProgress? { WorkMoveProgress([operation], owner: item.owner) }
+}
+
 extension APIClient {
+    func moveEverything(to machineID: String) async throws -> WorkMoveOperation {
+        struct Body: Encodable { let machineId: String }
+        let data = try await reviewWrite("/api/work-moves/operations", body: Body(machineId: machineID))
+        return try Self.decoder().decode(WorkMoveOperation.self, from: data)
+    }
     /// The server accepts the move and runs it on its own. Its record then carries the progress.
     func moveWork(_ owner: WorkMoveOwner, to machineID: String) async throws -> WorkMoveOperation {
         struct Body: Encodable { let owner: WorkMoveOwner; let machineId: String }

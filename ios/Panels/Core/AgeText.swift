@@ -10,4 +10,9 @@ enum AgeText {
         if minutes < 24 * 60 { return "\(minutes / 60) h ago" }
         return "\(minutes / (24 * 60)) d ago"
     }
+
+    static func moment(_ date: Date, now: Date = .now) -> String {
+        let clock = Date.FormatStyle.dateTime.hour().minute()
+        return date.formatted(Calendar.current.isDate(date, inSameDayAs: now) ? clock : clock.day().month(.abbreviated))
+    }
 }

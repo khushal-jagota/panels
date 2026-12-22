@@ -9,9 +9,10 @@ mkdir -p "$build/Sources/Panels" "$build/Tests/PanelsTests"
 cp ios/Panels/Core/Navigation/NavigationViewContracts.swift ios/Panels/Core/Networking/ResourceRead.swift ios/Panels/Core/Networking/ResourceDemand.swift ios/Panels/Core/Networking/ResourceOwner.swift ios/Panels/Core/Networking/ResourceVersions.swift ios/Panels/Core/Networking/LiveSocket.swift ios/Panels/Core/Persistence/LocalStore.swift ios/Panels/Core/Persistence/ResponseCacheWriter.swift ios/Panels/Core/Networking/APIClient.swift ios/Panels/Core/Networking/ServerConnection.swift ios/Panels/Models/*.swift ios/Panels/Features/Conversation/Models/ConversationContracts.swift ios/Panels/Features/Conversation/Networking/ConversationMedia.swift ios/Panels/Features/Artifacts/Logic/FileWait.swift ios/MessageSending/ConversationSend.swift ios/MessageSending/MessageTransport.swift ios/MessageSending/DeviceRemoval.swift ios/MessageSending/SharedServerAddress.swift ios/MessageSending/VideoContracts.swift ios/Panels/Features/Conversation/Video/VideoImport.swift ios/MessageSending/VideoAttachments.swift ios/Panels/Core/Persistence/OutgoingStorage.swift ios/Panels/Core/Persistence/PendingWork.swift ios/Panels/Core/Persistence/SavedDecisions.swift ios/Panels/Features/Review/ReviewAPI.swift \
   ios/Panels/Features/Ticket/Models/TicketLifecycle.swift ios/Panels/Features/More/Usage/UsageModels.swift \
   ios/Panels/Features/More/VPS/VPSModels.swift \
-  ios/Panels/Features/More/Settings/SettingsModels.swift ios/Panels/Features/More/Devices/DevicesModels.swift ios/Panels/Core/AgeText.swift "$build/Sources/Panels/"
+  ios/Panels/Features/More/Settings/SettingsModels.swift ios/Panels/Features/More/Devices/DevicesModels.swift ios/Panels/Core/AgeText.swift \
+  ios/Panels/Features/More/Schedules/ScheduleModels.swift ios/Panels/Features/More/Machines/MachineModels.swift ios/Panels/Features/More/Updates/UpdateModels.swift ios/Panels/Features/More/Backends/BackendModels.swift ios/Panels/Features/More/Backends/BackendsModel.swift ios/Panels/Features/More/Backends/BackendSignInRun.swift "$build/Sources/Panels/"
 cp ios/Panels/Features/Orchestrator/Logic/WorkerGroups.swift "$build/Sources/Panels/"
-cp ios/PanelsTests/SyncMainTests.swift ios/PanelsTests/SystemScreenTests.swift "$build/Tests/PanelsTests/"
+cp ios/PanelsTests/SyncMainTests.swift ios/PanelsTests/SystemScreenTests.swift ios/PanelsTests/SettingsPagesTests.swift "$build/Tests/PanelsTests/"
 cat > "$build/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
 import PackageDescription

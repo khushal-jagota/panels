@@ -11,7 +11,7 @@ enum ArtifactDock: Hashable {
 
 /// The pages behind the Settings list that have no route of their own above it.
 enum SettingsPage: Hashable {
-    case appearance, notifications, staff, workerTypes, machines
+    case appearance, notifications, staff, workerTypes, schedules, machines, backends
     case staffMember(StaffMember)
     /// One Worker type, by its key.
     case workerType(String)

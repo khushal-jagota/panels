@@ -1,0 +1,182 @@
+import XCTest
+@testable import Panels
+
+final class SettingsPagesTests: XCTestCase {
+    // Risk: the page reads another format than the server sends, or tells the time of this
+    // iPhone's own time zone.
+    func testSchedulesReadTheServersFormatInTheirOwnTimeZone() throws {
+        let json = #"""
+        [{"manager":"The Boss","manager_id":"chief","schedules":[
+          {"name":"Week plan","kind":"wake","timing":{"zone":"America/New_York","times":["08:30"],"repeat":{"weekly":["monday","friday"]}},"next_at":1783341000,"last_at":1782995400,"result":"sent","reason":null},
+          {"name":"One check","kind":"ticket","timing":{"zone":"Europe/London","times":["09:00"],"repeat":{"once":"2026-07-04"}},"next_at":null,"last_at":1783152000,"result":"failed","reason":"The Manager is archived."},
+          {"name":"New","kind":"ticket","timing":{"zone":"UTC","times":["07:00","19:00"],"repeat":{"daily":true}},"next_at":1783148400,"last_at":null,"result":null,"reason":null}]}]
+        """#
+        let rows = try XCTUnwrap(APIClient.decoder().decode([ScheduleGroup].self, from: Data(json.utf8)).first).schedules
+        XCTAssertEqual(rows.map(\.line), ["Manager wake · Mondays and Fridays at 08:30 · New York", "Ticket · Once · London", "Ticket · Daily at 07:00 and 19:00 · UTC"])
+        XCTAssertEqual(rows.map(\.next), ["Next · Mon, Jul 6 at 08:30", "No further runs", "Next · Sat, Jul 4 at 07:00"])
+        XCTAssertEqual(rows.map(\.last), ["Jul 2 at 08:30 · Note sent", "Jul 4 at 09:00 · Failed. The Manager is archived.", nil])
+        XCTAssertEqual(rows.map(\.failed), [false, true, false])
+    }
+
+    // Risk: the menu offers a move that the server refuses, or a second move of the home.
+    func testAMachineOffersOnlyTheMovesThatItCanTake() {
+        let home = MachineCatalog.Machine(machineId: "home", name: "Studio", available: true, isHome: true)
+        let garden = MachineCatalog.Machine(machineId: "m2", name: "Garden", available: true, isHome: false)
+        let away = MachineCatalog.Machine(machineId: "m3", name: "Attic", available: false, isHome: false)
+        let moving = ServerMove(targetMachineId: "m2", serverUrl: "https://new.example", phase: "copying", failure: nil)
+        let failed = ServerMove(targetMachineId: "m2", serverUrl: "https://new.example", phase: "failed", failure: "No space.")
+        XCTAssertEqual(MachineAction.offered(home, serverMove: nil, moveEverythingID: nil), [.edit])
+        XCTAssertEqual(MachineAction.offered(garden, serverMove: failed, moveEverythingID: "m2"), [.edit, .moveServer, .moveEverything, .moveBoss])
+        XCTAssertEqual(MachineAction.offered(garden, serverMove: moving, moveEverythingID: "home"), [.edit])
+        XCTAssertEqual(MachineAction.offered(away, serverMove: nil, moveEverythingID: nil), [.edit])
+    }
+
+    // Risk: Sign in shows for a machine that is signed in or away, or a menu shows where nothing can be signed out.
+    func testABackendOffersSignInOnlyWhereAMachineNeedsIt() throws {
+        func machine(_ id: String, _ identity: String, available: Bool = true) throws -> BackendMachine {
+            let json = #"{"backend_key":"codex","installed":true,"can_sign_in":true,"available_models":[],"diagnoses":[],"identity":\#(identity)}"#
+            return .init(machineID: id, name: id, available: available, card: try APIClient.decoder().decode(BackendCard.self, from: Data(json.utf8)))
+        }
+        let machines = try [machine("in", #"{"status":"authenticated","account_label":"ana@work.example"}"#), machine("out", #"{"status":"unauthenticated"}"#),
+                            machine("unsure", #"{"status":"unknown","detail":"The token is old."}"#), machine("away", #"{"status":"unauthenticated"}"#, available: false)]
+        let actions = BackendRowActions(machines, signsOut: true)
+        XCTAssertEqual(actions.needSignIn, ["out", "unsure"])
+        XCTAssertEqual(actions.menu, [.switchAccount, .signOut])
+        XCTAssertEqual(BackendRowActions([machines[1]], signsOut: true).menu, [])
+        XCTAssertEqual(BackendWords.logins(machines.map { ($0.name, $0.available, $0.card) }),
+                       "Signed in as ana@work.example on in · Signed out on out · Sign-in not confirmed on unsure · away is away")
+    }
+
+    // Risk: one machine that fails stops the others, or a sign-in starts on two machines at the same time.
+    @MainActor func testASignInGoesFromMachineToMachineAndKeepsEachResult() async throws {
+        let home = SignInHome()
+        home.refusesSignOut = ["a"]
+        let run = home.run(.switchAccount, on: ["a", "b", "c"])
+        await run.run()
+        XCTAssertEqual(home.log, ["out a", "reload a", "out b", "start b", "reload b", "out c", "start c", "reload c"])
+        XCTAssertEqual(run.steps.map(\.status), [.failed, .done, .done])
+        XCTAssertEqual(run.steps.map(\.detail), ["Not signed out. Busy.", "Signed in as ana@work.example.", "Signed in as ana@work.example."])
+        XCTAssertTrue(run.finished)
+        XCTAssertNil(run.signIn, "No code stays after the end")
+    }
+
+    // Risk: a closed sheet leaves a sign-in running on a machine, or goes on to the next machine.
+    @MainActor func testAClosedSheetCancelsItsSignInAndStops() async throws {
+        let shown = SignInHome()
+        shown.confirms = false
+        let run = shown.run(.signIn, on: ["a", "b"])
+        let work = Task { await run.run() }
+        try await until { run.signIn != nil }
+        run.leave()
+        await work.value
+        try await until { shown.log.contains("cancel a s-a") }
+        XCTAssertFalse(shown.log.contains("start b"))
+        XCTAssertNil(run.signIn)
+
+        let late = SignInHome()
+        late.confirms = false
+        let second = late.run(.signIn, on: ["late"])
+        late.onStart = { second.leave() }
+        await second.run()
+        XCTAssertEqual(late.log.filter { $0.hasPrefix("cancel") }, ["cancel late s-late"])
+
+        let other = SignInHome()
+        other.confirms = false
+        other.running = ["other"]
+        let third = other.run(.signIn, on: ["other"])
+        other.onStart = { third.leave() }
+        await third.run()
+        XCTAssertEqual(other.log.filter { $0.hasPrefix("cancel") }, [])
+    }
+
+    // Risk: the home answers 504 while the machine still signs out. Then the sheet says "Not signed
+    // out", and a change of account leaves the machine with no login.
+    @MainActor func testAChangeOfAccountGoesOnAfterASignOutThatGotNoAnswer() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SlowMachineStub.self]
+        let client = APIClient(baseURL: URL(string: "https://slow.invalid")!, session: URLSession(configuration: config))
+        var requests = BackendSignInRequests.live(client, backend: "codex")
+        requests.pause = { _ in await Task.yield() }
+        let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
+        let machines = ["out", "in"].map { BackendMachine(machineID: $0, name: $0, available: true, card: card) }
+        let run = BackendSignInRun(backend: "codex", action: .switchAccount, machines: machines, requests: requests) { _ in }
+        await run.run()
+        XCTAssertEqual(run.steps.map(\.detail), ["Signed in as ben@work.example.", ServerActionFailure.notConfirmed])
+    }
+
+    // Risk: the app loses the answer of an update that the machine put in its queue. Then Update shows again.
+    @MainActor func testAnUpdateThatLostItsAnswerFollowsTheQueueOfTheNewCard() async throws {
+        let queued = BackendUpdate(outcome: "queued", updateId: "u1", workers: 2, detail: "Waits for 2 Workers")
+        let sent = SentUpdate()
+        let model = BackendsModel(machineID: "home")
+        let requests = BackendCardRequests(
+            cards: { _, _ in
+                var card = BackendCard(backendKey: "codex", installed: true, version: "1", identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
+                if await sent.done { card.pendingUpdate = queued }
+                return [card]
+            },
+            update: { _, _ in await sent.send(); throw URLError(.networkConnectionLost) },
+            queued: { _, _, _, _ in queued },
+            pause: { _ in try? await Task.sleep(for: .seconds(60)) })
+        await model.open(requests, others: [])
+        model.update("codex")
+        try await until { model.results["codex"] == queued }
+        XCTAssertTrue(model.updating.contains("codex"))
+        model.close()
+    }
+
+    @MainActor private func until(_ done: () -> Bool) async throws {
+        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done())
+    }
+}
+
+@MainActor private final class SignInHome {
+    var log: [String] = []
+    var refusesSignOut: Set<String> = []
+    var running: Set<String> = []
+    var confirms = true
+    var onStart: () -> Void = {}
+
+    private func signIn(_ machine: String, _ state: String) -> BackendSignIn {
+        .init(sessionId: "s-" + machine, state: state, verificationUrl: nil, userCode: "ABCD", detail: nil, accountLabel: "ana@work.example")
+    }
+    func run(_ action: BackendSignInAction, on ids: [String]) -> BackendSignInRun {
+        let card = BackendCard(backendKey: "codex", installed: true, version: nil, identity: nil, availableModels: [], updateAdvisory: nil, diagnoses: [])
+        let requests = BackendSignInRequests(
+            start: { id in await MainActor.run { self.log.append("start " + id); self.running.insert(id); self.onStart(); return self.signIn(id, "pending") } },
+            read: { id in await MainActor.run { self.running.contains(id) ? self.signIn(id, self.confirms ? "confirmed" : "pending") : nil } },
+            cancel: { id, session in await MainActor.run { self.log.append("cancel \(id) \(session)"); return nil } },
+            answer: { _, _, _ in nil },
+            signOut: { id in try await MainActor.run { self.log.append("out " + id); if self.refusesSignOut.contains(id) { throw APIError(status: 409, message: "Busy.") } } },
+            login: { _ in nil },
+            pause: { _ in await Task.yield() })
+        return BackendSignInRun(backend: "codex", action: action, machines: ids.map { .init(machineID: $0, name: $0, available: true, card: card) },
+                                requests: requests) { self.log.append("reload " + $0) }
+    }
+}
+
+private actor SentUpdate {
+    private(set) var done = false
+    func send() { done = true }
+}
+
+private final class SlowMachineStub: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "slow.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let signedOut = request.url!.query?.contains("machine_id=out") == true
+        var status = 200, body = #"{"sign_in":null}"#
+        switch (request.httpMethod, request.url!.path) {
+        case ("DELETE", "/api/conversation/backends/codex/sign-in"): status = 504; body = #"{"detail":"The selected machine did not answer."}"#
+        case ("POST", "/api/conversation/backends/codex/sign-in"): body = #"{"sign_in":{"session_id":"s1","state":"confirmed","account_label":"ben@work.example"}}"#
+        case ("GET", "/api/conversation/backends"):
+            body = #"{"backends":[{"backend_key":"codex","installed":true,"available_models":[],"diagnoses":[],"identity":{"status":"\#(signedOut ? "unauthenticated" : "authenticated")"}}]}"#
+        default: break
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}

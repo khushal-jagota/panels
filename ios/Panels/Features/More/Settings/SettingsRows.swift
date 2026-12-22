@@ -53,9 +53,10 @@ extension SettingsRow where Lead == EmptyView {
 /// A row's icon. All icons take one width, so the titles of a card line up.
 struct SettingsRowIcon: View {
     let symbol: String
+    var color = PanelsTheme.faint
     @ScaledMetric(relativeTo: .body) private var width: CGFloat = 24
     var body: some View {
-        Image(systemName: symbol).foregroundStyle(PanelsTheme.faint).frame(width: width).accessibilityHidden(true)
+        Image(systemName: symbol).foregroundStyle(color).frame(width: width).accessibilityHidden(true)
     }
 }
 
@@ -63,6 +64,32 @@ struct SettingsRowIcon: View {
 struct SettingsChevron: View {
     var body: some View {
         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(PanelsTheme.faint).accessibilityHidden(true)
+    }
+}
+
+struct SettingsActionRow<Lead: View, Words: View, Menu: View, Below: View>: View {
+    @ViewBuilder let lead: Lead
+    @ViewBuilder let words: Words
+    @ViewBuilder let menu: Menu
+    @ViewBuilder let below: Below
+    @ScaledMetric(relativeTo: .body) private var leadWidth: CGFloat = 24
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: PanelsTheme.Space.md) {
+                lead.frame(width: leadWidth)
+                VStack(alignment: .leading, spacing: 2) { words }.frame(maxWidth: .infinity, alignment: .leading)
+                menu
+            }
+            VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) { below }
+                .padding(.leading, leadWidth + PanelsTheme.Space.md)
+        }.padding(.vertical, PanelsTheme.Space.xs)
+    }
+}
+
+struct SettingsMoreMark: View {
+    var body: some View {
+        Image(systemName: "ellipsis").foregroundStyle(PanelsTheme.muted).frame(width: 44, height: 32).contentShape(Rectangle())
     }
 }
 
