@@ -34,20 +34,15 @@ test('an agent-started turn owns usage, steer, queue, and send now', async () =>
     await f.core.take_backend_event(original, new TurnEnded({ ending: 'completed' }), {
       conversation_id: 'core',
     });
-    // A start that is cancelled while it waits for the lock makes no late turn.
-    const cancelled = new AbortController();
-    let waiting!: Promise<unknown>;
-    await state.lock.run(async () => {
-      waiting = f.core
-        .take_backend_event(null, new AgentTurnStarted({ reason: 'Too late' }), {
+    // The machine tries a start again if it waits too long for the lock. The first try is over then.
+    await state.lock.run(() =>
+      expect(
+        f.core.take_backend_event(null, new AgentTurnStarted({ reason: 'Too late' }), {
           conversation_id: 'core',
-          signal: cancelled.signal,
-        })
-        .catch(() => {});
-      await new Promise((resolve) => setImmediate(resolve));
-      cancelled.abort();
-    });
-    await waiting;
+          retry_later_at: performance.now() / 1000 - 1,
+        }),
+      ).rejects.toMatchObject({ code: 'retry_later' }),
+    );
     expect(state.running_turn).toBeNull();
     await start_agent_turn(f, 'Sub-agent finished');
     const token = state.running_turn!.token;
