@@ -12,21 +12,20 @@ RingSpinnerTests.swift              needs a real window
 SidebarMotionTests.swift            uses the iPhone frame clock and views
 '
 
-# Some host files also hold iPhone-only tests. The host scripts skip these without a word, so
-# the group check must run them too:
-#   ConversationTests      testLinkActionSurvivesRemovalOfItsChatRow
-#                          testTapKeepsItsDestinationWhenTheSameRowGetsNewText
-#                          testFocusReplyFitsNativeTextAfterWidthAndTypeChange
-#                          testPicturesKeepRowHeightAcrossLoadFailureAndRebuild
-#   FirstConnectionTests   testTheQuestionSitsAboveTheCantReachCover
-#                          testTheRealEraseStepsLeaveNothingOfTheHome
-#   PageTests              testChartRetargetsFromVisibleValueAndKeepsRepeatedDeadline
-#                          testTableScrollContainsWideRowsAndEveryRowHeight
-#   ResourceRefreshTests   testABackendTapInTheModelSheetSavesAndSendsNothing
-#   ReviewDecisionTests    the last two checks of
-#                          testVoiceUsesExistingTranscriptionContractAndAppendsWithoutLosingDraft
-#   TicketTests            testTicketNoteRestoresForExactProposalAndFreezesVisibleSnapshot
-#                          testTicketApprovalCarriesNoteAttachmentsAndDraftIdentity
+# Some host files also hold iPhone-only tests, such as the two saved note tests in TicketTests.
+# The host scripts skip these without a word, so the group check must run them too.
+# "check-test-files.sh --simulator" prints the files above and each of these tests.
+if [ "${1:-}" = --simulator ]; then
+  echo "$simulator_files"
+  awk '
+    FNR == 1 { ios = 0; file = FILENAME; sub(/.*\//, "", file) }
+    /^[ \t]*#if (os\(iOS\)|canImport\(UIKit\))/ { ios = 1; next }
+    /^[ \t]*#(else|endif)/ { ios = 0 }
+    match($0, /func test[A-Za-z0-9_]+/) { test = substr($0, RSTART + 5, RLENGTH - 5) }
+    ios && /func test|XCTAssert/ && !seen[file test]++ { print file, test }
+  ' $(ls ios/PanelsTests/*.swift | grep -vF "$(awk 'NF { print $1 }' <<<"$simulator_files")")
+  exit
+fi
 
 listed=$(
   awk 'NF { print $1 }' <<<"$simulator_files"

@@ -301,7 +301,8 @@ Use one-off Simulator reviews for appearance and visual polish.
 
 Put each new unit test file in `ios/scripts/test-offline.sh`. If it needs an iPhone
 screen, put it in the simulator list in `ios/scripts/check-test-files.sh` instead. Both
-host scripts fail when a file is in neither. The permanent list is:
+host scripts fail when a file is in neither. Run it with `--simulator` to print each
+file and test that only a simulator runs. The permanent list is:
 
 | Method | Core journey |
 | --- | --- |
