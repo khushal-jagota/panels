@@ -64,9 +64,9 @@ extension NSAttributedString.Key {
         }
         if new == "\n", range.length == 0, firstBlock?.isRow == true, contents(first, shown).length == 0 { return .leaveList }
         arrival = .init(marks: marks(at: range, in: shown), block: next, end: range.location + (new as NSString).length)
-        // The paragraph after a heading or a table is a normal one.
-        if new == "\n", let kind = firstBlock?.kind, kind == .fixed || kind == .heading && range.location > first.location {
-            arrival?.split = range.location + 1
+        // The paragraphs after a heading or a table are normal ones.
+        if let line = new.firstIndex(where: \.isNewline), let kind = firstBlock?.kind, kind == .fixed || kind == .heading && range.location > first.location {
+            arrival?.split = range.location + new[...line].utf16.count
         }
         return .allow
     }
@@ -82,9 +82,10 @@ extension NSAttributedString.Key {
             shown.setAttributes(attributes(here, block), range: range)
         }
         if let split = arrival?.split, split < shown.length {
-            let range = paragraph(at: split, in: shown)
-            shown.removeAttribute(.formattedBlock, range: range)
-            touched.append(range)
+            for range in paragraphs(in: .init(location: split, length: max(0, (arrival?.end ?? split) - split)), of: shown) {
+                shown.removeAttribute(.formattedBlock, range: range)
+                touched.append(range)
+            }
         }
         // Two paragraphs that became one follow the first.
         shown.enumerateAttribute(.formattedBlock, in: all) { _, range, _ in
