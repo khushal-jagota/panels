@@ -661,6 +661,24 @@ test('tracks direct sub-agent work beyond the root turn and deduplicates termina
       null,
       new B.BackgroundTaskEnded({ task_id: 'agent:resumed-child', task_status: 'failed' }),
     ]);
+    // Codex's own answer for a model that it cannot use, as version 0.177.1 sends it.
+    const refused = state.prompt();
+    await Promise.resolve();
+    state.reply(2, { turn: { id: 'refused-turn', status: 'inProgress' } });
+    await refused;
+    await state.handler.on_notification('turn/completed', {
+      threadId: 'thread',
+      turn: {
+        id: 'refused-turn',
+        status: 'failed',
+        error: { message: 'No.', codexErrorInfo: 'modelNotFound', additionalDetails: null },
+      },
+    });
+    expect(
+      state.report.mock.calls.flatMap(([, event]) =>
+        event instanceof B.TurnEnded ? [event.model_not_found] : [],
+      ),
+    ).toEqual([false, true]);
   } finally {
     await state.child.stop();
   }
