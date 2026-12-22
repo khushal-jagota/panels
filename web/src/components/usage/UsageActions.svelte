@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Usage's actions on the top line: the provider filter (Tokens and Cost) and the one Refresh.
+  // Usage's actions in the title row: the provider filter (Tokens and Cost) and the one Refresh.
   import Button from "../Button.svelte";
   import RefreshIcon from "../RefreshIcon.svelte";
   import { usageSourceLabel } from "../../lib/usage/usageProviders";
@@ -16,7 +16,7 @@
 </script>
 {#if tab !== "limits"}
 <details class="provider-filter">
-  <summary>{selectedProviders.length === providerKeys.length ? "All providers" : `${selectedProviders.length} providers`} <span aria-hidden="true">⌄</span></summary>
+  <summary class="button button--ghost">{selectedProviders.length === providerKeys.length ? "All providers" : `${selectedProviders.length} providers`} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></summary>
   <div class="provider-popup">
     {#each providerKeys as provider (provider)}
       <label><input type="checkbox" checked={selectedProviders.includes(provider)} onchange={event => toggle(provider, event.currentTarget.checked)} />{usageSourceLabel(provider, drivers)}</label>
@@ -25,14 +25,16 @@
   </div>
 </details>
 {/if}
-<Button variant="ghost" class="usage-refresh" aria-busy={busy} disabled={busy} onclick={onRefresh} data-backends-refresh><RefreshIcon spinning={busy} /><span>Refresh</span></Button>
+<Button class="usage-refresh" aria-busy={busy} disabled={busy} onclick={onRefresh} data-backends-refresh><RefreshIcon spinning={busy} /><span>Refresh</span></Button>
 <style>
   :global(.usage-refresh) { gap:var(--space-2); }
   :global(.button.usage-refresh[aria-busy="true"]) { color:var(--tone-strong); }
-  .provider-filter { position:relative; display:flex; align-items:center; height:var(--page-control-height); padding:0 var(--space-2); font-size:var(--type-small); color:var(--tone-secondary); }
-  summary { cursor:pointer; list-style:none; white-space:nowrap; }
+  .provider-filter { position:relative; }
+  .provider-filter[open] > summary { background:var(--button-ghost-fill-hover); color:var(--tone-strong); }
+  summary { list-style:none; }
+  summary svg { width:12px; height:12px; margin-right:-2px; color:var(--tone-tertiary); }
   summary::-webkit-details-marker { display:none; }
-  .provider-popup { position:absolute; top:calc(100% + var(--space-2)); right:0; min-width:10rem; padding:var(--space-3); background:var(--surface-2); box-shadow:var(--shadow-float); border-radius:var(--page-card-radius); z-index:5; }
+  .provider-popup { position:absolute; top:calc(100% + var(--space-2)); right:0; min-width:10rem; padding:var(--space-3); background:var(--surface-raised); box-shadow:0 0 0 1px var(--border-raised), var(--shadow-float); border-radius:var(--radius-lg); z-index:5; }
   .provider-popup label { display:flex; align-items:center; gap:var(--space-2); padding:var(--space-2); color:var(--tone-primary); }
   input { appearance:none; width:var(--space-4); height:var(--space-4); margin:0; border:var(--border-hairline) solid var(--tone-tertiary); border-radius:var(--radius-sm); background:var(--surface-input); }
   input:checked { background:var(--tone-primary); border-color:transparent; }

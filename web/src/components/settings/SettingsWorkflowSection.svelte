@@ -95,7 +95,6 @@
 </SettingsSection>
 
 <style>
-  .settings-workflow { margin-top:var(--space-4); }
   .settings-savebar { position:sticky; bottom:var(--space-4); z-index:5; display:flex; align-items:center; gap:var(--space-2); margin-top:var(--space-5); padding:var(--space-2) var(--space-2) var(--space-2) var(--space-4); background:var(--surface-raised); border:var(--border-hairline) solid var(--border-raised); border-radius:var(--radius-lg); box-shadow:var(--shadow-float); animation:settings-savebar-in var(--motion-base) var(--motion-ease); }
   .settings-savebar-text { flex:1; min-width:0; color:var(--tone-secondary); font-size:var(--type-row); }
   .settings-savebar-error { display:block; margin-top:2px; font-size:var(--type-small); color:var(--accent-error); }

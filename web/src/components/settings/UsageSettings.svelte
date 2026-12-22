@@ -4,8 +4,8 @@
   import { onMount } from "svelte";
   import { createQueries, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { shownReadError } from "../../lib/connectionSign";
-  import SkeletonRegion from "../SkeletonRegion.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import SettingsRead from "./SettingsRead.svelte";
   import UsageHeader from "../usage/UsageHeader.svelte";
   import UsageActions from "../usage/UsageActions.svelte";
   import RecordedUsage from "../usage/RecordedUsage.svelte";
@@ -90,7 +90,7 @@
   onMount(() => { const timer = setInterval(() => now = Date.now(), 60_000); return () => clearInterval(timer); });
 </script>
 <SettingsPage title="Usage">
-  {#snippet lineControls()}
+  {#snippet actions()}
     <UsageActions {tab} {providerKeys} {selectedProviders} busy={tab === "limits" ? refreshing || limits.data?.refresh.running === true : refreshing || recorded.isFetching} {drivers}
       onProviders={value => providerSelection = value} onRefresh={() => void refresh()} />
   {/snippet}
@@ -98,17 +98,19 @@
 <section class="usage-settings" data-screen="usage">
     {#if refreshError}<p class="error" role="alert">{refreshError}</p>{/if}
     {#if tab === "limits"}
-      {#if shownReadError(limits.error, limits.data !== undefined)}<p class="error" role="alert">Could not read limits. {limits.data ? "Showing the last figures." : ""}</p>{/if}
-      <p class="observed" aria-live="polite" title={limits.data?.observed_at && !limits.data.refresh.running ? new Date(limits.data.observed_at).toLocaleString() : undefined}>{limits.data ? observedLine(limits.data, now) : ""}</p>
-      <SkeletonRegion shape="rows" loading={drivers === undefined || (limits.isPending && !limits.error)} loadingText="Reading subscription limits…">
-        {#if drivers !== undefined && limits.data}<UsageLedger accounts={limits.data.accounts} {drivers} {now} />{/if}
-      </SkeletonRegion>
+      <SettingsRead error={limits.error} hasData={drivers !== undefined && limits.data !== undefined} onRetry={() => limits.refetch()} loadingText="Reading subscription limits…"
+        failure={limits.data ? "Could not read limits. Showing the last figures." : "Could not read limits."}>
+        {#if drivers !== undefined && limits.data}
+          <p class="observed" aria-live="polite" title={limits.data.observed_at && !limits.data.refresh.running ? new Date(limits.data.observed_at).toLocaleString() : undefined}>{observedLine(limits.data, now)}</p>
+          <UsageLedger accounts={limits.data.accounts} {drivers} {now} />
+        {/if}
+      </SettingsRead>
     {:else}
-      {#if recorded.error}<p class="error" role="alert">Usage unavailable{recorded.data ? " · showing saved totals" : ""}</p>{/if}
       {#each machineNotices as notice (notice.machineId)}<p class="error" role="alert">{notice.text}</p>{/each}
-      <SkeletonRegion shape="rows" loading={drivers === undefined || (recorded.isPending && !summary && !recorded.error)} loadingText="Scanning provider transcripts…">
+      <SettingsRead error={recorded.error} hasData={drivers !== undefined && summary !== null} onRetry={() => recorded.refetch()} loadingText="Scanning provider transcripts…"
+        failure={summary ? "Usage unavailable · showing saved totals" : "Usage unavailable"}>
         {#if summary && drivers !== undefined}<RecordedUsage {summary} sources={merged?.sources} input={windowSelection} providers={selectedProviders} metric={tab} {drivers} />{/if}
-      </SkeletonRegion>
+      </SettingsRead>
     {/if}
 </section>
 </SettingsPage>

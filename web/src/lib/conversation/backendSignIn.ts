@@ -101,9 +101,11 @@ function names(list: readonly string[]): string {
 /**
  * Who a backend is signed in as, across machines, said once per state: "Signed in as
  * ana@work.example on Studio server and MacBook · Old laptop is away". Machines that do not
- * run the backend, and cards that cannot say, add nothing. Null when nothing is known.
+ * run the backend, and cards that cannot say, add nothing. A backend that no machine is known
+ * to run says nothing about an away machine either. Null when nothing is known.
  */
 export function loginSummary(entries: readonly MachineLoginEntry[]): string | null {
+  if (!entries.some(entry => entry.snapshot?.installed)) return null;
   const groups = new Map<string, string[]>();
   const add = (text: string, name: string) => groups.set(text, [...(groups.get(text) ?? []), name]);
   for (const { name, available, snapshot } of entries) {

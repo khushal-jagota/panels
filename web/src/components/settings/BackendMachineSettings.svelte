@@ -6,7 +6,10 @@
   import BackendGuidedSignIn from "../conversation/BackendGuidedSignIn.svelte";
   import BackendSignInSheet, { type SheetChoice } from "./BackendSignInSheet.svelte";
   import type { SheetAction, SheetPorts } from "../../lib/conversation/backendSignInSheet";
+  import LinkedText from "../LinkedText.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import SettingsRead from "./SettingsRead.svelte";
+  import SettingsReadFailure from "./SettingsReadFailure.svelte";
   import PageActionsMenu from "../pageHeader/PageActionsMenu.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
@@ -16,7 +19,7 @@
   import { backendCanBeSignedIn, backendNeedsGuidedSignIn, loginSummary, rowSignInActions } from "../../lib/conversation/backendSignIn";
   import { createSheetPorts } from "../../lib/conversation/backendSignInSheet";
   import type { PageMenuEntry } from "../../lib/pageHeader/contracts";
-  import { backendLabel } from "../../lib/drivers/presentation";
+  import { backendLabel, driverFor } from "../../lib/drivers/presentation";
   import { cardFailureSentence } from "../../lib/conversation/backendCardLine";
   import { queries } from "../../lib/queryCatalogue";
   import {
@@ -211,65 +214,56 @@
       {refreshing ? "Checking…" : "Check for updates"}
     </Button>
   {/snippet}
-  {#if refreshError}<p class="backend-refresh-error" role="alert">Could not refresh backend versions. {refreshError}</p>{/if}
-  {#if drivers.isPending && backends.length === 0}
-    <span class="skeleton-status" role="status">Loading backends…</span>
-    <div class="backend-skeleton" aria-hidden="true">
-      <SettingsSection first>
-        {#each Array.from({ length: 3 }, (_, index) => index) as index}
-          <div class="backend-skeleton-row">
-            <span class="skeleton-line" style:width={`${20 + ((index * 17) % 25)}%`}></span>
-            <span class="skeleton-line backend-skeleton-description" style:width={`${40 + ((index * 23) % 30)}%`}></span>
-          </div>
-        {/each}
-      </SettingsSection>
-    </div>
-  {:else}
+  <!-- When the list itself has no answer, its own row says so. -->
+  {#if refreshError && !drivers.error}
+    <div class="backend-refresh-error" role="alert"><SettingsSection first>
+      <SettingsReadFailure title="Could not refresh backend versions." error={{ message: refreshError }} disabled={refreshing} onRetry={() => void refresh()} />
+    </SettingsSection></div>
+  {/if}
+  <SettingsRead error={drivers.error} hasData={drivers.data !== undefined || backends.length > 0} onRetry={() => Promise.all([drivers.refetch(), refreshError ? refresh() : null])} loadingText="Loading backends…" rows={5}>
     <SettingsSection first>
       {#each backends as backend (backend.key)}
         {@const snapshot = snapshots.find(item => item.backend_key === backend.key)}
         {@const result = updating[backend.key] ? undefined : results[backend.key]}
         {@const failed = result?.outcome === "failed"}
         {@const pending = results[backend.key]?.outcome === "queued" ? results[backend.key] : undefined}
-        <SettingsRow label={backend.label} description={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} rowId={`backends:${backend.key}`}
+        {@const { signIn: needs, menu } = rowActions(backend)}
+        {@const icon = driverFor(backend.key, drivers.data?.drivers)?.icon}
+        <SettingsRow label={backend.label} rowId={`backends:${backend.key}`}
           error={failed ? `${backend.label} update failed on ${machineName}. ${result.detail}` : null}>
-          {#snippet control()}
-            {@const { signIn: needs, menu } = rowActions(backend)}
-            <div class="backend-controls" data-backend={backend.key} aria-busy={!!updating[backend.key]}>
-              {#if pending?.workers}
-                <Button variant="secondary" disabled={!machine?.available} onclick={() => void checkQueue(backend.key, true)}
-                  aria-label={`Cancel ${backend.label} update on ${machineName}`}>Cancel update</Button>
-              {:else if offersUpdate(snapshot) || updating[backend.key]}
-                <Button disabled={!machine?.available || !!updating[backend.key] || refreshing} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
-                  {updating[backend.key] ? "Updating…" : "Update"}
-                </Button>
-              {/if}
-              {#if needs.size > 0}
-                <Button variant="primary" onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>Sign in</Button>
-              {/if}
-              {#if menu.length > 0}
-                <span data-backend-sign-in-menu={backend.key}><PageActionsMenu label={`${backend.label} sign-in`} groups={[menu]} /></span>
-              {:else if anyRowMenu && needs.size > 0}
-                <span class="backend-menu-slot" aria-hidden="true"></span>
-              {/if}
-            </div>
-          {/snippet}
-          {#snippet after()}
+          {#snippet lead()}{#if icon}<img class="backend-mark" src={icon.url} alt="" data-mono-mark={icon.monochrome || undefined} />{/if}{/snippet}
+          {#snippet description()}
             {@const logins = loginLine(backend.key)}
-            {#if logins}
-              <p class="backend-logins" data-backend-logins={backend.key}>{logins}</p>
-            {/if}
+            <div><LinkedText text={backendStatus(snapshot, { refreshing, refreshError, checksForUpdates: backend.checksForUpdates })} standalone /></div>
+            {#if logins}<div data-backend-logins={backend.key}>{logins}</div>{/if}
             {#if snapshot?.refresh_failure && !refreshing}
-              <p class="backend-card-failure" role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</p>
+              <div role="status" data-backend-card-failure={backend.key}>{cardFailureSentence(backend.label, machineName, snapshot.read_at)}</div>
             {/if}
             {#if pending?.workers}
-              <p class="backend-after backend-result" role="status">{pending.detail}. New starts wait. Cancel to let them start without the update.</p>
+              <div role="status">{pending.detail}. New starts wait. Cancel to let them start without the update.</div>
+            {:else if result && !failed}<div role="status">{result.detail}</div>{/if}
+          {/snippet}
+          {#snippet actions()}
+            {#if pending?.workers}
+              <Button variant="secondary" disabled={!machine?.available} onclick={() => void checkQueue(backend.key, true)}
+                aria-label={`Cancel ${backend.label} update on ${machineName}`}>Cancel update</Button>
+            {:else if offersUpdate(snapshot) || updating[backend.key]}
+              <Button disabled={!machine?.available || !!updating[backend.key] || refreshing} aria-busy={!!updating[backend.key]} onclick={() => void update(backend.key)} aria-label={`Update ${backend.label} on ${machineName}`}>
+                {updating[backend.key] ? "Updating…" : "Update"}
+              </Button>
             {/if}
-            {#if queueErrors[backend.key]}<p role="alert">{queueErrors[backend.key]}</p>{/if}
+            {#if needs.size > 0}
+              <Button variant="primary" onclick={() => openSheet(backend, "sign_in", needs)} data-backend-sign-in-start={backend.key}>Sign in</Button>
+            {/if}
+          {/snippet}
+          {#snippet control()}
+            {#if menu.length > 0}<PageActionsMenu label={`${backend.label} sign-in`} groups={[menu]} />
+            {:else if anyRowMenu}<span class="settings-menu-slot" aria-hidden="true"></span>{/if}
+          {/snippet}
+          {#snippet after()}
+            {#if queueErrors[backend.key]}<p class="settings-note" role="alert">{queueErrors[backend.key]}</p>{/if}
             {#if failed && result.output_tail}
-              <details class="backend-after backend-output"><summary>Update output</summary><pre class="backend-codebox">{result.output_tail}</pre></details>
-            {:else if result && !failed}
-              <p class="backend-after backend-result" role="status">{result.detail}</p>
+              <details class="backend-output"><summary>Update output</summary><pre class="settings-code backend-codebox">{result.output_tail}</pre></details>
             {/if}
             {#if snapshot && backendNeedsGuidedSignIn(snapshot)}
               <BackendGuidedSignIn label={backend.label} {machineName} command={snapshot.identity?.login_command ?? ""}
@@ -279,25 +273,17 @@
         </SettingsRow>
       {/each}
     </SettingsSection>
-  {/if}
+  </SettingsRead>
 </SettingsPage>
 <BackendSignInSheet bind:this={sheet} ports={sheetPorts} />
 
 <style>
-  .backend-refresh-error { margin:var(--page-block-gap) 0 0; font-size:var(--type-small); color:var(--accent-error); }
-  .backend-controls { display:flex; align-items:center; gap:var(--space-2); flex:none; }
-  .backend-menu-slot { width:var(--button-height); flex:none; }
-  @media (pointer: coarse) { .backend-menu-slot { width:40px; } }
-  .backend-logins { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
-  .backend-card-failure { margin:0 0 var(--space-3); font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
-  .backend-after { padding:0 0 var(--space-4); }
-  .backend-result { margin:0; font-size:var(--type-small); line-height:1.45; color:var(--tone-tertiary); }
+  .backend-refresh-error { margin-bottom:var(--page-block-gap); }
+  .backend-mark { display:block; width:18px; height:18px; }
+  /* Rows without a "…" menu keep its place, so the buttons line up. */
+  .settings-menu-slot { width:var(--button-height); }
+  @media (pointer: coarse) { .settings-menu-slot { width:40px; } }
   .backend-output summary { width:max-content; cursor:pointer; font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); }
   .backend-output summary:hover { color:var(--tone-secondary); }
-  .backend-codebox { margin:var(--space-2) 0 0; padding:var(--space-3); background:var(--surface-recessed); border-radius:var(--radius-md); font:var(--type-code)/1.6 var(--font-mono); color:var(--tone-primary); white-space:pre-wrap; overflow-wrap:anywhere; }
-  .backend-skeleton { animation:backend-skeleton-in var(--skeleton-fade) var(--timing-ease) var(--skeleton-delay) both; }
-  .backend-skeleton-row { display:flex; flex-direction:column; justify-content:center; min-height:52px; }
-  .backend-skeleton-description { height:8px; margin-top:var(--space-2); }
-  @keyframes backend-skeleton-in { from { opacity:0; } to { opacity:1; } }
-  @media (prefers-reduced-motion: reduce) { .backend-skeleton { animation:none; } }
+  .backend-codebox { margin-top:var(--space-2); padding-right:var(--space-3); }
 </style>

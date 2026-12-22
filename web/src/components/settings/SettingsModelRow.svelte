@@ -43,6 +43,7 @@
         snapshots={editor.backends}
         models={editor.snapshot?.available_models ?? []}
         backendEffortOptions={editor.snapshot?.reasoning_effort_options ?? []}
+        chevron="drawn"
         below
         disabled={editor.saving}
         keepOpenWhenDisabled
@@ -57,5 +58,9 @@
 </SettingsRow>
 
 <style>
-  .settings-model-control { display:flex; align-items:center; gap:var(--space-2); flex:none; min-width:0; }
+  .settings-model-control { display:flex; align-items:center; gap:var(--space-2); flex:none; min-width:0; margin-right:calc(-1 * var(--button-pad-x)); }
+  /* The picker's button in the voice of the page's own buttons. Its label ends on the card's inner edge. */
+  .settings-model-control :global(.listbox-picker-trigger) { min-height:var(--button-height); padding:0 var(--button-pad-x); gap:var(--button-gap); border:0; border-radius:var(--button-radius); font:var(--weight-button) var(--type-button)/1 var(--font-ui); color:var(--tone-secondary); }
+  .settings-model-control :global(.listbox-picker-trigger:is(:hover, .is-open)) { background:var(--state-step); color:var(--tone-strong); }
+  .settings-model-control :global(.listbox-picker-chevron-drawn) { width:12px; height:12px; margin-right:-2px; color:var(--tone-tertiary); }
 </style>

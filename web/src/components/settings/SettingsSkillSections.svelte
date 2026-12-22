@@ -1,10 +1,10 @@
 <script lang="ts">
   import Button from "../Button.svelte";
-  import ErrorLine from "../ErrorLine.svelte";
   import SettingsMarkdownWell from "./SettingsMarkdownWell.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import { splitSkillFrontmatter } from "../../lib/settings/skillFrontmatter";
+  import { errorMessage } from "../../lib/ui";
   import type { ManagedSkill, ManagedSkillField } from "../../lib/types";
 
   /* An agent's skill: its name, its description, and its instructions. Description and
@@ -77,23 +77,21 @@
 </script>
 
 {#snippet form(editor: Editor, commit: () => Promise<void>, label: string, mono: boolean, placeholder: string)}
-  <div class="settings-skill-form" class:settings-skill-form--body={mono}>
-    <textarea class="settings-skill-text" class:settings-skill-text--mono={mono} rows={mono ? undefined : 3}
+  <div class="settings-form">
+    <textarea class="settings-input" class:settings-input--code={mono} rows={mono ? undefined : 3}
       aria-label={label} {placeholder} disabled={editor.saving} value={editor.draft ?? ""}
       oninput={(event) => (editor.draft = event.currentTarget.value)}
       onkeydown={(event) => keys(event, editor, commit)} use:focus></textarea>
-    {#if editor.error}<ErrorLine error={editor.error} />{/if}
-    <div class="settings-skill-actions">
+    <div class="settings-actions">
       <Button variant="primary" disabled={editor.saving} onclick={() => void commit()}>{editor.saving ? "Saving…" : "Save"}</Button>
       <Button variant="ghost" disabled={editor.saving} onclick={() => cancel(editor)}>Cancel</Button>
     </div>
+    {#if editor.error}<div class="settings-skill-error" role="alert">{errorMessage(editor.error)}</div>{/if}
   </div>
 {/snippet}
 
 <SettingsSection title="Skill" {first}>
-  <SettingsRow label="Name">
-    {#snippet control()}<span class="settings-skill-value" data-skill-name>{skill.name}</span>{/snippet}
-  </SettingsRow>
+  <SettingsRow label="Name" value={{ text: skill.name }} rowId={`${rowIdPrefix}:name`} />
   {#if description.draft === null}
     <SettingsRow label="Description" description={skill.description} rowId={`${rowIdPrefix}:description`}>
       {#snippet control()}<Button variant="ghost" onclick={() => open(description, skill.description)}>Edit</Button>{/snippet}
@@ -117,11 +115,5 @@
 </SettingsSection>
 
 <style>
-  .settings-skill-value { flex:none; color:var(--tone-secondary); font-size:var(--type-row); font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .settings-skill-form { display:grid; gap:var(--space-3); padding:0 0 var(--space-4); }
-  .settings-skill-form--body { padding-top:var(--space-3); }
-  .settings-skill-text { width:100%; min-height:32px; padding:var(--space-2); border:var(--border-hairline) solid var(--border-input); border-radius:var(--radius-md); background:var(--surface-input); color:var(--tone-primary); font-size:var(--type-row); line-height:1.55; resize:vertical; }
-  .settings-skill-text:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
-  .settings-skill-text--mono { min-height:320px; font:var(--type-code)/1.6 var(--font-mono); }
-  .settings-skill-actions { display:flex; align-items:center; gap:var(--space-2); }
+  .settings-skill-error { font-size:var(--type-small); line-height:1.45; color:var(--accent-error); }
 </style>

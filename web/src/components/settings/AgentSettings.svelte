@@ -1,24 +1,24 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
-  import ResourceState from "../ResourceState.svelte";
-  import SkeletonRegion from "../SkeletonRegion.svelte";
+  import FeltAvatar from "../avatars/FeltAvatar.svelte";
   import SettingsModelRow from "./SettingsModelRow.svelte";
   import SettingsPage from "./SettingsPage.svelte";
+  import SettingsRead from "./SettingsRead.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+  import SettingsSectionIcon from "./SettingsSectionIcon.svelte";
   import SettingsSkillSections from "./SettingsSkillSections.svelte";
   import SettingsSwitchRow from "./SettingsSwitchRow.svelte";
   import { mutateJson } from "../../lib/mutate";
   import { queries } from "../../lib/queryCatalogue";
   import { resourceStateForQueries } from "../../lib/resourceStateForQueries";
   import { settingsHref, type SettingsAgentId } from "../../lib/settings/address";
-  import { launchModelText } from "../../lib/settings/launchModel";
+  import { launchModelParts } from "../../lib/settings/launchModel";
   import { saveSkillField } from "../../lib/skills";
-  import { errorMessage } from "../../lib/ui";
   import type { ChiefManagementSettings, EmployeeConfigurationSnapshot } from "../../lib/types";
 
-  /* Agents: the Chief of Staff, the Manager role and the skill every Worker shares. The list
-     shows each one's model; a detail page holds the model picker, then the skill. The
+  /* Staff: The Boss, the Manager role and the skill every Worker shares. The list shows each
+     one's model; a detail page holds the model picker, then the skill. The
      Manager and Worker skill rows appear only while their skill rows exist. */
   let { detail }: { detail: string | null } = $props();
   let id = $derived(detail as SettingsAgentId | null);
@@ -49,8 +49,10 @@
   let chief = $derived(workers.data?.chief_of_staff);
   let title = $derived(id === null ? "Staff" : id === "chief-of-staff" ? (chief?.label ?? "The Boss") : profiles[id].name);
 
-  function modelText(value: EmployeeConfigurationSnapshot | undefined): string {
-    return value ? launchModelText(value, backends.data ?? [], drivers.data?.drivers) : "";
+  function model(value: EmployeeConfigurationSnapshot | undefined): { text: string; quiet?: string } {
+    if (!value) return { text: "" };
+    const { model, effort } = launchModelParts(value, backends.data ?? [], drivers.data?.drivers);
+    return { text: model, quiet: effort };
   }
 
   function saveChiefLaunchDefaults(next: EmployeeConfigurationSnapshot): Promise<EmployeeConfigurationSnapshot> {
@@ -67,39 +69,39 @@
   }
 </script>
 
-{#snippet value(text: string)}<span class="agent-settings-value">{text}</span>{/snippet}
-
 <SettingsPage {title} parent={id === null ? undefined : { label: "Staff", href: settingsHref("agents") }}>
   {#if id === null}
-    <ResourceState shape="rows" {...resourceStateForQueries(workers, skillsHome)} loadingText="Loading staff…">
+    {@const staff = resourceStateForQueries(workers, skillsHome)}
+    <SettingsRead error={staff.error} hasData={staff.hasData} onRetry={() => Promise.all([workers.refetch(), skillsHome.refetch()])} loadingText="Loading staff…">
       {#if chief}
         <SettingsSection first>
-          <SettingsRow label={chief.label} href={settingsHref("agents", "chief-of-staff")} rowId="agents:chief-of-staff">
-            {#snippet control()}{@render value(modelText(chief.launch_defaults))}{/snippet}
+          <SettingsRow label={chief.label} href={settingsHref("agents", "chief-of-staff")} value={model(chief.launch_defaults)} rowId="agents:chief-of-staff">
+            {#snippet lead()}<FeltAvatar owner={{ kind: "chief" }} size={24} role="still" />{/snippet}
           </SettingsRow>
           {#if skills.has("panels-manager")}
-            <SettingsRow label="Manager" href={settingsHref("agents", "manager")} rowId="agents:manager">
-              {#snippet control()}{@render value(modelText(managerDefaults.data))}{/snippet}
+            <SettingsRow label="Manager" href={settingsHref("agents", "manager")} value={model(managerDefaults.data)} rowId="agents:manager">
+              {#snippet lead()}<SettingsSectionIcon section="agents" />{/snippet}
             </SettingsRow>
           {/if}
           {#if skills.has("panels-worker")}
-            <SettingsRow label="Worker skill" href={settingsHref("agents", "worker-skill")} rowId="agents:worker-skill">
-              {#snippet control()}{@render value("Shared by every Worker")}{/snippet}
+            <SettingsRow label="Worker skill" href={settingsHref("agents", "worker-skill")} value={{ quiet: "Shared by every Worker" }} rowId="agents:worker-skill">
+              {#snippet lead()}<SettingsSectionIcon section="workers" />{/snippet}
             </SettingsRow>
           {/if}
         </SettingsSection>
       {/if}
-    </ResourceState>
-    {#if dangerousMode.data}
+    </SettingsRead>
+    <SettingsRead title="Permissions" first={false} error={dangerousMode.error} hasData={dangerousMode.data !== undefined} onRetry={() => dangerousMode.refetch()}
+      loadingText="Loading Dangerous mode…" failure="Could not read Dangerous mode." rows={1} switches>
       <SettingsSection title="Permissions">
         <SettingsSwitchRow label="Dangerous mode" danger rowId="agents:dangerous-mode"
           description="All staff get full access on every machine. Regular Staff grants every permission without User input. Nothing stops a harmful command. If a backend sets access at startup, the change takes effect at the next message."
-          checked={dangerousMode.data.enabled} save={saveDangerousMode}
+          checked={dangerousMode.data?.enabled ?? false} save={saveDangerousMode}
           failureText="Could not save. Regular Staff did not change Dangerous mode." />
       </SettingsSection>
-    {/if}
+    </SettingsRead>
   {:else if id === "chief-of-staff"}
-    <ResourceState shape="document" error={workers.error} loading={workers.isFetching} hasData={Boolean(chief)} loadingText="Loading staff…">
+    <SettingsRead error={workers.error} hasData={workers.data !== undefined} onRetry={() => workers.refetch()} loadingText="Loading staff…">
       {#if chief}
         <SettingsSection first>
           <SettingsModelRow rowId="agents:chief-of-staff:model" value={chief.launch_defaults} onSave={saveChiefLaunchDefaults} />
@@ -109,36 +111,31 @@
           bodyPlaceholder="Write the complete skill body for the Boss..."
           onSave={(field, raw) => saveSkillField(chief.skill.name, field, raw)} />
       {/if}
-    </ResourceState>
+    </SettingsRead>
   {:else}
     {@const profile = profiles[id]}
     {@const skill = skills.get(profile.skill)}
     {#key id}
       {#if id === "manager"}
-        <SettingsSection first>
-          {#if managerDefaults.data}
-            <SettingsModelRow description="Applies to new Managers." rowId="agents:manager:model"
-              value={managerDefaults.data} onSave={saveManagerLaunchDefaults} />
-          {:else}
-            <SettingsRow label="Model" description="Applies to new Managers." rowId="agents:manager:model"
-              error={managerDefaults.error ? errorMessage(managerDefaults.error) : null}>
-              {#snippet control()}<SkeletonRegion shape="inline" loading={managerDefaults.isFetching} loadingText="Loading Manager model…" />{/snippet}
-            </SettingsRow>
-          {/if}
-        </SettingsSection>
+        <SettingsRead error={managerDefaults.error} hasData={managerDefaults.data !== undefined} onRetry={() => managerDefaults.refetch()}
+          loadingText="Loading Manager model…" failure="Could not read the model." rows={1}>
+          <SettingsSection first>
+            {#if managerDefaults.data}
+              <SettingsModelRow description="Applies to new Managers." rowId="agents:manager:model"
+                value={managerDefaults.data} onSave={saveManagerLaunchDefaults} />
+            {/if}
+          </SettingsSection>
+        </SettingsRead>
       {/if}
-      <ResourceState shape="document" error={skillsHome.error} loading={skillsHome.isFetching} hasData={Boolean(skill)} loadingText="Loading skill…">
+      <SettingsRead first={id !== "manager"} error={skillsHome.error} hasData={skillsHome.data !== undefined} onRetry={() => skillsHome.refetch()}
+        loadingText="Loading skill…" failure="Could not read the skill.">
         {#if skill}
           <SettingsSkillSections {skill} first={id !== "manager"} rowIdPrefix={`agents:${id}`}
             descriptionAriaLabel={profile.descriptionAriaLabel} bodyAriaLabel={profile.bodyAriaLabel}
             bodyPlaceholder={profile.bodyPlaceholder}
             onSave={(field, raw) => saveSkillField(skill.name, field, raw)} />
         {/if}
-      </ResourceState>
+      </SettingsRead>
     {/key}
   {/if}
 </SettingsPage>
-
-<style>
-  .agent-settings-value { flex:none; color:var(--tone-secondary); font-size:var(--type-row); font-variant-numeric:tabular-nums; white-space:nowrap; }
-</style>

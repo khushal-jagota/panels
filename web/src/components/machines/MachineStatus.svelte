@@ -7,11 +7,12 @@
   import { workspaceAddress } from "../../lib/workspaceAddress";
   import { machineUpdateStatusLabel, machineUpdateNeedsAttention } from "../../lib/machines/machineUpdateStatus";
   // Show what the Ticket is doing while its machine is away.
-  let { health, ticket, machineId }: { health?: MachineStatus; ticket?: MachineTicketFacts; machineId?: string } = $props();
+  // `problemsOnly` leaves out presence and the last contact, for a page that says them itself.
+  let { health, ticket, machineId, problemsOnly = false }: { health?: MachineStatus; ticket?: MachineTicketFacts; machineId?: string; problemsOnly?: boolean } = $props();
   const machines = createQuery(() => queries.machines(), () => queryClient);
   const name = $derived(machineName(ticket?.locale, machineId, machines.data?.machines));
   const refusal = $derived(health?.presence === "refused" ? health.refusal ?? null : null);
-  const presenceLabel = $derived(machinePresenceLabel(health, undefined, undefined, name));
+  const presenceLabel = $derived(problemsOnly ? null : machinePresenceLabel(health, undefined, undefined, name));
   const ticketLabel = $derived(ticket ? machineTicketActivityLabel(health, ticket, name) : null);
   const update = $derived(health?.update);
   const cleanup = $derived(health?.cleanup_uncertainties ?? []);
@@ -40,7 +41,7 @@
       <span class="machine-contact"><a href={workspaceAddress({kind:"ticket",id:item.ticket_id})}>{linkLabels(cleanupTickets[index]?.data?.title ?? "Affected Ticket")}</a>: {item.reason}</span>
     {/each}
     {#if legacyCleanup}<span class="machine-contact" data-worker-cleanup-notice>{legacyCleanup}</span>{/if}
-    <span class="machine-contact">{measuredContact(health)}</span>
+    {#if !problemsOnly}<span class="machine-contact">{measuredContact(health)}</span>{/if}
   </div>
 {/if}
 
