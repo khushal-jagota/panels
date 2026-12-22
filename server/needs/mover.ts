@@ -375,6 +375,8 @@ export class Mover {
       needs.waiting_recipients(sql, clock.nowUnix()),
     )) {
       const key = recipient_key(recipient);
+      // A try that is not over can still change the conversation: a refused new one is let go.
+      if (this.in_flight.has(key)) continue;
       if ((last.get(key) ?? recipient.depends_on) === recipient.depends_on)
         this.waiting.set(key, recipient.depends_on);
       else database.write((tx) => needs.end_wait(tx, recipient), { changeSignal: 'silent' });

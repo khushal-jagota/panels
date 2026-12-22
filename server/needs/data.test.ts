@@ -5,7 +5,7 @@
  * derives its needs by hand, as `apply()` does after each write.
  */
 import { expect, test, vi } from 'vitest';
-import { ConversationStartRequest } from '../conversation/contracts.ts';
+import { ConversationStartRequest, PromptDeliveryRefused } from '../conversation/contracts.ts';
 import { InMemoryConversationSystem } from '../conversation/in_memory_conversation_system.ts';
 import { AutomaticStartAdmission } from '../conversation/start_admission/index.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -243,7 +243,7 @@ test('a recipient that fails waits longer each time and hears soon after the cau
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   const claim = vi.spyOn(needs, 'claim_notice_submission');
   const chief = { kind: 'chief' as const, id: 'chief' };
-  const [failing, healthy] = ['Failing', 'Healthy'].map((title) => {
+  const [failing, healthy, reset] = ['Failing', 'Healthy', 'Reset'].map((title) => {
     const id = manager(db, title);
     db.write((tx) =>
       tx.run('INSERT INTO agents(agent_key,machine_id) VALUES (?,?)', [
@@ -321,6 +321,24 @@ test('a recipient that fails waits longer each time and hears soon after the cau
     });
     expect(clock.nowUnix()).toBeLessThan(now + 35);
     await loop.settled();
+
+    // A new conversation that is refused is let go slowly, after the ledger settled the refusal.
+    // The mover runs meanwhile, and that conversation must not look like a change that helps.
+    send.mockImplementation(async (_id, _content, options) => {
+      db.write((tx) =>
+        needs.settle_submission(tx, options.sender_message_id!, 'refused', clock.nowUnix()),
+      );
+      loop.wake();
+      return new PromptDeliveryRefused({ refusal_reason: 'backend_did_not_start' });
+    });
+    vi.spyOn(system, 'kill').mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 20)),
+    );
+    notice(reset!, 'For the reset Manager');
+    await takes(1, 1);
+    await takes(0, 4);
+    await takes(1, 1);
+    await takes(0, 9);
 
     // With no free start place, the notice stays due and the mover does not spin.
     vi.spyOn(starts, 'try_start').mockReturnValue(false);
