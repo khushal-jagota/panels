@@ -76,7 +76,7 @@
 {/snippet}
 
 {#if search?.kind === "searched" && homes.length > 0}
-  <OfficeStep name="find" title="Connect to your Regular Staff." lead="Your staff and work stay there, and this Mac shows them." onback={connecting ? undefined : onback}>
+  <OfficeStep name="find" title="Connect to your Regular Staff." lead="Everything stays there, and this Mac shows it." onback={connecting ? undefined : onback}>
     {#if homes.length === 1}
       <div class="home">{@render homeCard(homes[0]!)}</div>
     {:else}

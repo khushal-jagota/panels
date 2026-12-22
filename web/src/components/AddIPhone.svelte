@@ -7,7 +7,7 @@
   import { onDestroy, onMount } from "svelte";
   import { fetchJson } from "../lib/api";
   import { COPIED_MARK_MS } from "../lib/copiedMark";
-  import { addIPhone, canShareHomeHere, iPhoneAdded, startHomeSharing, watchForNewIPhone } from "../lib/iphone/addIPhone.svelte";
+  import { addIPhone, canShareHomeHere, homeIsOnThisMac, iPhoneAdded, rememberHomeOnThisMac, startHomeSharing, watchForNewIPhone } from "../lib/iphone/addIPhone.svelte";
   import { iphoneConnectLink } from "../lib/iphone/connectLink";
   import { desktopBridge } from "../desktop/bridge";
   import Office from "./office/Office.svelte";
@@ -17,9 +17,9 @@
   type View =
     | { kind: "loading" }
     | { kind: "code"; link: string; svg: string }
-    | { kind: "share" }
+    | { kind: "share"; refused: boolean }
     | { kind: "no-address" }
-    | { kind: "added"; name: string }
+    | { kind: "added"; name: string; onThisMac: boolean }
     | { kind: "error" };
 
   const TITLE = "Connect your iPhone.";
@@ -46,19 +46,24 @@
       const { home_address } = await fetchJson<{ home_address: string | null }>("/api/machines/home-address", { cache: "no-store" });
       if (closed) return;
       if (home_address !== null) {
+        if (continues) rememberHomeOnThisMac(home_address);
         const link = iphoneConnectLink(home_address);
         view = { kind: "code", link, svg: renderSVG(link, { border: 2 }) };
         stopWatching?.();
-        stopWatching = watchForNewIPhone(name => { view = { kind: "added", name }; });
+        stopWatching = watchForNewIPhone(name => { view = { kind: "added", name, onThisMac: homeIsOnThisMac(home_address) }; });
         return;
       }
       // The Mac app with the home on this Mac sets up Tailscale itself. Elsewhere, the guide says how.
       if (!await canShareHomeHere()) { view = { kind: "no-address" }; return; }
       if (closed) return;
-      if (!await startHomeSharing("iphone")) view = { kind: "share" };
+      if (!await startHomeSharing("iphone")) view = { kind: "share", refused: false };
     } catch {
       view = { kind: "error" };
     }
+  }
+
+  async function share(): Promise<void> {
+    if (!await startHomeSharing("iphone")) view = { kind: "share", refused: true };
   }
 
   /** The Mac app opens its share menu. A browser uses its own share, or copies the link. */
@@ -100,14 +105,15 @@
         {/snippet}
       </OfficeStep>
     {:else if view.kind === "added"}
-      <OfficeStep name="iphone-added" title="Your iPhone is connected." lead={continues ? "It works at home and away, while this Mac is awake." : "It works at home and away."}>
+      <OfficeStep name="iphone-added" title="Your iPhone is connected." lead={view.onThisMac ? "It works at home and away, while this Mac is awake." : "It works at home and away."}>
         <OfficeLine state="done">{view.name}</OfficeLine>
         {#snippet buttons()}<button type="button" class="button button--primary" onclick={close}>Done</button>{/snippet}
       </OfficeStep>
     {:else if view.kind === "share"}
       <OfficeStep name="iphone-share" title={TITLE} lead="Your iPhone reaches this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.">
+        {#if view.refused}<p class="office-problem" role="alert">The app is busy with an update or a change of server. Try again when it is done.</p>{/if}
         {#snippet buttons()}
-          <button type="button" class="button button--primary" onclick={() => void startHomeSharing("iphone")}>Continue</button>
+          <button type="button" class="button button--primary" onclick={() => void share()}>Continue</button>
           <button type="button" class="button button--secondary" onclick={close}>Not now</button>
         {/snippet}
       </OfficeStep>

@@ -1,6 +1,6 @@
 <script lang="ts">
   /** One step in the office: its words, its content and its buttons. The primary button is the main one. */
-  import { onMount, type Snippet } from "svelte";
+  import { onDestroy, onMount, type Snippet } from "svelte";
   import type { TransitionConfig } from "svelte/transition";
   import { MAKE_ROOM_MS, timingProgress } from "../../lib/motion/timings";
   import { useOffice } from "./context";
@@ -26,12 +26,13 @@
   const heading = $props.id();
   let section: HTMLElement, h1: HTMLElement;
 
-  $effect(() => {
-    const mine = onback;
-    office.back = mine;
-    return () => { if (office.back === mine) office.back = undefined; };
+  $effect(() => { office.back = onback; office.backOf = heading; });
+  onDestroy(() => { if (office.backOf === heading) office.back = undefined; });
+  onMount(() => {
+    h1.focus({ preventScroll: true });
+    // Svelte asks for the motion of this step in the same task.
+    setTimeout(() => { office.opened = true; });
   });
-  onMount(() => h1.focus({ preventScroll: true }));
 
   const STEP_PX = 24;
   /** The old step leaves first, so two titles never show on the same line. */
@@ -43,7 +44,8 @@
   }
 
   function enter(event: KeyboardEvent): void {
-    if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || section.inert) return;
+    // A key still held from the page before must not press this one.
+    if (event.key !== "Enter" || event.repeat || event.defaultPrevented || event.isComposing || section.inert) return;
     if (event.target !== document.body && event.target !== h1) return;
     const main = section.querySelector<HTMLElement>(".button--primary:not(:disabled)");
     if (!main) return;

@@ -64,11 +64,13 @@
       timer = setTimeout(onready, SHOW_ON_MS);
     } else timer = setTimeout(check, CHECK_EVERY_MS);
   }
+  /** Tailscale can come on while this step leaves. It must not go forward then. */
+  const back = $derived(onback && (() => { stopped = true; clearTimeout(timer); onback(); }));
   onMount(() => { timer = setTimeout(check, CHECK_EVERY_MS); });
   onDestroy(() => { stopped = true; clearTimeout(timer); });
 </script>
 
-<OfficeStep {name} title={words[purpose][0]!} lead={words[purpose][1]} {onback}>
+<OfficeStep {name} title={words[purpose][0]!} lead={words[purpose][1]} onback={back}>
   {#snippet buttons()}
     {#if !on}
       <a class="button button--primary" href={TAILSCALE_APP_STORE} target="_blank" rel="noreferrer">Get Tailscale</a>

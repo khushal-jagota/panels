@@ -237,8 +237,8 @@ async function openScreensWindow(screen: () => string, reconnect = false): Promi
     if (reconnect) await screens.connect();
     else await screens.prepare();
     if (window.isDestroyed() || modal || changingServer()) return null;
-    await holdOfficePicture(window);
-    if (window.isDestroyed() || modal || changingServer()) return null;
+    const release = await holdOfficePicture(window);
+    if (window.isDestroyed() || modal || changingServer()) { release(); return null; }
     void window.loadURL(recoveryUrl ?? screen());
     return window;
   } finally { preparingScreens--; }
@@ -629,8 +629,9 @@ function answerBridgeCalls(): void {
     sharingPurpose = null;
     void openingPage(lastScreenUrl).then(async (page) => {
       const window = BrowserWindow.fromWebContents(event.sender);
-      if (window) await holdOfficePicture(window);
-      if (!event.sender.isDestroyed() && !changingServer()) void event.sender.loadURL(page);
+      const release = window && await holdOfficePicture(window);
+      if (event.sender.isDestroyed() || changingServer()) release?.();
+      else void event.sender.loadURL(page);
     });
   });
   ipcMain.handle(bridgeChannel('tailscaleIsOn'), (event) => {
@@ -655,11 +656,9 @@ function answerBridgeCalls(): void {
     if (modal || updateRun.current() || changingServer() || !isLoopbackAddress(serverAddress())) return false;
     sharingPurpose = purpose;
     const window = BrowserWindow.fromWebContents(event.sender);
-    if (window) {
-      await showScreensAppearanceInSetup(window);
-      await holdOfficePicture(window);
-    }
-    if (event.sender.isDestroyed() || modal || changingServer()) { sharingPurpose = null; return false; }
+    if (window) await showScreensAppearanceInSetup(window);
+    const release = window && await holdOfficePicture(window);
+    if (event.sender.isDestroyed() || modal || changingServer()) { release?.(); sharingPurpose = null; return false; }
     void event.sender.loadURL(ADDRESS_PAGE_URL);
     return true;
   });

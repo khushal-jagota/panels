@@ -66,7 +66,7 @@
     sharing = share;
     if (sharing) step = await tailscaleStepNeeded() ? "share-tailscale" : "share";
     // Setup that is still running when this page opens again picks up where it is.
-    else if (view.phase === "running") { settingUp = true; thisMac = { page: "progress", view }; void run(); }
+    else if (view.phase === "running") { settingUp = true; showProgress(view); void run(); }
     starting = false;
   });
   onDestroy(() => { clearTimeout(copyTimer); clearTimeout(quietTimer); guideObserver?.disconnect(); stopWatching?.(); });
@@ -85,10 +85,11 @@
     clearTimeout(quietTimer);
     quiet = false;
     // The checks before the download change nothing, so they show on the page that asked.
-    if (view.phase === "running" ? view.step !== null : view.phase === "done") {
-      thisMac = { page: "progress", view };
-      quietTimer = setTimeout(() => { quiet = true; }, QUIET_MS);
-    }
+    if (view.phase === "running" ? view.step !== null : view.phase === "done") showProgress(view);
+  }
+  function showProgress(view: ThisMacSetupView): void {
+    thisMac = { page: "progress", view };
+    quietTimer = setTimeout(() => { quiet = true; }, QUIET_MS);
   }
   async function setUpThisMac(): Promise<void> {
     if (settingUp) return;
@@ -236,11 +237,11 @@
         {/snippet}
       </OfficeStep>
     {:else if step === "where"}
-      <OfficeStep name="where" wide title="Where should your staff live?"
+      <OfficeStep name="where" wide title="Where should Regular Staff live?"
         lead={removed ? "This Mac was removed from your Regular Staff. It erased what it kept." : stored !== null ? `Connected to ${stored}` : undefined}>
         <OfficeCards {picked} onpick={place => void pick(place)} cards={[
-          { value: "mac", pictures: ["mac"], title: "This Mac", line: "Your staff work while it is awake." },
-          { value: "server", pictures: ["server", "mac"], title: "My server + this Mac", line: "Your staff work day and night." },
+          { value: "mac", pictures: ["mac"], title: "This Mac", line: "It works while this Mac is awake." },
+          { value: "server", pictures: ["server", "mac"], title: "My server + this Mac", line: "It works day and night." },
         ]} />
         <button type="button" class="office-link" disabled={busy || settingUp} onclick={() => void joinExisting()}>I already use Regular Staff on another computer</button>
         {#snippet buttons()}{@render cancelButton()}{/snippet}

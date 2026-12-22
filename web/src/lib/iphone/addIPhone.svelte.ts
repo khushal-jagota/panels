@@ -19,6 +19,15 @@ export async function continueAddIPhone(): Promise<void> {
 
 export { canShareHomeHere, startHomeSharing };
 
+const SHARED_KEY = "panels:shared-from-this-mac";
+/** The Mac app shared the home on this Mac at this address, so the home sleeps when this Mac sleeps. */
+export function rememberHomeOnThisMac(address: string): void {
+  try { localStorage.setItem(SHARED_KEY, address); } catch { /* Then the page leaves out the sleep. */ }
+}
+export function homeIsOnThisMac(address: string): boolean {
+  try { return localStorage.getItem(SHARED_KEY) === address; } catch { return false; }
+}
+
 const readIPhones = async () => (await fetchJson<DevicesView>("/api/devices", { cache: "no-store" })).devices.filter((device) => device.kind === "ios");
 
 const WATCH_MS = 3_000;

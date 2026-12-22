@@ -624,7 +624,7 @@ test('setup works offline, and the app keeps an address and window place', async
   const place = { x: 120, y: 80, width: 1000, height: 700 };
   try {
     const page = first.window;
-    await expect(page.getByRole('heading', { name: 'Where should your staff live?' })).toBeVisible({ timeout: WAIT_MS });
+    await expect(page.getByRole('heading', { name: 'Where should Regular Staff live?' })).toBeVisible({ timeout: WAIT_MS });
     await openAddressForm(page);
     expect(await pageUrl(page)).toBe('panels://setup/');
 
