@@ -67,11 +67,12 @@ function sample(channel: Channel, at: number): number {
   return channel.from + (channel.target - channel.from) * ease(t);
 }
 
-/** Start the own curve of each value that turned in an earlier frame, from where it is now. */
-function settleTurns(current: Track, at: number): void {
+/** Start the own curve of each value that turned in an earlier frame, from where it is now, or
+ *  `ahead` ms later if the browser draws it only then. */
+function settleTurns(current: Track, at: number, ahead = 0): void {
   for (const channel of current.channels.values()) {
     if (!channel.before || channel.start >= at) continue;
-    channel.from = channel.before(at);
+    channel.from = channel.before(at + ahead);
     channel.before = null;
     channel.start = at;
     channel.end = at + channel.delay + (channel.from === channel.target ? 0 : channel.duration);
@@ -153,7 +154,8 @@ function play(node: Element, pseudoElement: string, current: Track, fromNextDraw
     // moves on through it, so the turn settles one frame later, when that frame is on screen.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (current.animation !== animation) return;
-      settleTurns(current, now());
+      // The browser draws this turn on its next frame. A start from here would step back by a frame.
+      settleTurns(current, now(), PAGE_FRAME_MS);
       play(node, pseudoElement, current, true);
     }));
     return duration;

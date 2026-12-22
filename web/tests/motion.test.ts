@@ -59,12 +59,12 @@ describe("the motion module", () => {
     expect(at(100)).toBeGreaterThan(50);
     expect(y(plays[1].frames[0])).toBeCloseTo(at(100), 3);
     // The page needs 100 ms to draw its change. The first curve stays on screen in that time,
-    // and the way back then starts from there and takes its full time.
+    // and the way back then starts from where it is on the next frame, and takes its full time.
     nextFrame();
     time = 200;
     nextFrame();
     const back = plays.at(-1)!.frames.map(y);
-    expect(back[0]).toBeCloseTo(at(200), 3);
+    expect(back[0]).toBeCloseTo(at(200 + 1000 / 60), 3);
     expect(back[0]).toBeGreaterThan(at(100));
     expect(plays.at(-1)!.duration).toBeCloseTo(250, 6);
     expect(back.at(-1)).toBe(0);
