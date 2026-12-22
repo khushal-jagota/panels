@@ -91,7 +91,7 @@
         return note && showsBackendUsage(backend.key) ? [`${backend.name}: ${note}`] : [];
       }).join(" · ") || null
     : null);
-  let foot = $derived(feedback ?? readError ?? (showing === "models" ? view.emptyReason : null) ?? usageFailures);
+  let foot = $derived(feedback ?? readError ?? (showing === "models" ? view.emptyReason : null) ?? usageFailures ?? view.incompleteReason);
   let pickerBusy = $derived(disabled);
 
   function snapshotFor(key: ConversationBackendKey): BackendSnapshot | null {
@@ -114,7 +114,8 @@
     if (showing === "models") {
       const efforts = view.offersReasoning ? effortOptionsFor(models, choice.value, backendEffortOptions) : [];
       if (!efforts.length) {
-        finish(choice.value, null);
+        // Without its levels, the saved model still keeps its saved effort.
+        finish(choice.value, view.levelsUnread && choice.value === displayed.model ? currentEffort : null);
         return;
       }
       pendingModel = choice.value;

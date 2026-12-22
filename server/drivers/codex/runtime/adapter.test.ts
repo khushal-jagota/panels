@@ -15,7 +15,11 @@ import { MessageImage, text_message_content } from '../../../conversation/messag
 import { MessageFileMissing } from '../../../conversation/record/message_files.ts';
 import type { ConversationMessageFiles } from '../../../conversation/message_files.ts';
 import type { CodexServerMessageHandler } from './client.ts';
-import { CodexRequestRejected, CodexWireFailed } from './client.ts';
+import { CodexOutputLineLimitExceeded, CodexRequestRejected, CodexWireFailed } from './client.ts';
+import {
+  OUTPUT_LINE_LIMIT_REASON,
+  RESUME_OPTION_UNSUPPORTED_REASON,
+} from '../../../conversation/backends/safe_failures.ts';
 import { CodexAppServerBackendChild } from './adapter.ts';
 import { codex_selection_transition } from '../models.ts';
 import { codex_driver } from '../driver.ts';
@@ -200,52 +204,192 @@ test.each(attachment_cases)('Codex sends %s in both a new turn and a steer', asy
   }
 });
 
+async function thread_starts_with_its_effort(cursor: string | null, method: string) {
+  for (const reasoning_effort of ['low', null]) {
+    const use_default = !cursor && reasoning_effort === null;
+    const state = await setup(undefined, undefined, {
+      model: use_default ? '' : 'test-model',
+      reasoning_effort,
+      vendor_session_cursor: cursor,
+    });
+    const [, params] = state.calls.find(([called]) => called === method)!;
+    if (use_default) {
+      expect(params).not.toHaveProperty('model');
+      expect(state.child.default_model_ids).toEqual(['server-choice']);
+    } else expect(params).toHaveProperty('model', 'test-model');
+    expect(params).toMatchObject({
+      approvalPolicy: 'never',
+      approvalsReviewer: 'user',
+      sandbox: 'danger-full-access',
+      ...(cursor === null ? {} : { threadId: cursor, excludeTurns: true }),
+    });
+    if (cursor === null) expect(params).not.toHaveProperty('excludeTurns');
+    expect(params).not.toHaveProperty('path');
+    expect(params).not.toHaveProperty('history');
+    const writing = state.prompt();
+    await Promise.resolve();
+    state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
+    await writing;
+    if (use_default)
+      expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toHaveProperty(
+        'model',
+        'server-choice',
+      );
+    expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toMatchObject({
+      approvalPolicy: 'never',
+      approvalsReviewer: 'user',
+      sandboxPolicy: { type: 'dangerFullAccess' },
+    });
+    expect((params as { config: Record<string, unknown> }).config.model_reasoning_effort).toBe(
+      reasoning_effort ?? undefined,
+    );
+    await state.child.stop();
+  }
+  if (cursor === null) return;
+
+  // Cover blank/missing/mismatched thread IDs, ignored and rejected excludeTurns, and startup overflow.
+  const start_config = new ResolvedConversationStart({
+    conversation_id: 'conversation',
+    backend_key: parse_backend_instance_id('codex'),
+    model: 'test-model',
+    reasoning_effort: 'low',
+    workspace_folder: '/tmp',
+    access: ConversationAccess.full,
+    role_materials: null,
+  });
+  const run_resume = async (
+    vendor_session_cursor: string | null,
+    on_resume: (params: unknown) => Promise<unknown>,
+    stderr = 'SENSITIVE_STDERR_MARKER excludeTurns',
+    stop = async () => {},
+  ) => {
+    const calls: [string, unknown][] = [];
+    const report = vi.fn(async () => {});
+    const client: CodexClient = {
+      is_alive: true,
+      end_reason: null,
+      async start() {},
+      stop,
+      async request(req_method, params) {
+        calls.push([req_method, params]);
+        if (req_method === 'thread/resume') return on_resume(params);
+        if (req_method === 'skills/list') return { data: [] };
+        if (req_method === 'plugin/installed') return { marketplaces: [] };
+        if (req_method === 'app/installed') return { apps: [] };
+        return {};
+      },
+      async begin_request() {
+        throw new Error('no turn expected');
+      },
+      async finish_request() {
+        throw new Error('no turn expected');
+      },
+      async notify() {},
+      respond: vi.fn(async () => {}),
+      async respond_with_error() {},
+      standard_error_tail: () => stderr,
+      standard_error_bytes_so_far: () => 0,
+      standard_error_since: () => stderr,
+      async settle_standard_error() {},
+    };
+    const child = new CodexAppServerBackendChild({
+      child_processes: new ChildProcesses(),
+      launch: { argv: ['/never/run/codex', 'app-server'] },
+      resolved_start: start_config,
+      event_sink: { report },
+      message_files: {} as ConversationMessageFiles,
+      client_factory: () => client,
+    });
+    return {
+      child,
+      calls,
+      report,
+      start: () => child.start(start_config, { vendor_session_cursor }),
+    };
+  };
+
+  // Blank saved ID fails before sending any thread request.
+  {
+    const r = await run_resume('   ', async () => ({}));
+    await expect(r.start()).rejects.toBeInstanceOf(B.SessionLoadFailed);
+    expect(r.calls.filter(([m]) => m.startsWith('thread/'))).toEqual([]);
+    expect(r.report).not.toHaveBeenCalled();
+  }
+  // Missing, blank, and mismatched reply IDs fail without creating a thread or rebinding cursor.
+  for (const bad of [
+    { thread: { ephemeral: false } },
+    { thread: { id: '  ', ephemeral: false } },
+    { thread: { id: 'other-thread', ephemeral: false } },
+  ]) {
+    const r = await run_resume('saved-thread', async () => bad);
+    await expect(r.start()).rejects.toBeInstanceOf(B.SessionLoadFailed);
+    expect(r.calls.filter(([m]) => m.startsWith('thread/'))).toHaveLength(1);
+    expect(r.report).not.toHaveBeenCalled();
+  }
+  // Version that ignores excludeTurns and returns turns still succeeds within limit, with no second resume.
+  {
+    const r = await run_resume('saved-thread', async () => ({
+      thread: { id: 'saved-thread', ephemeral: false, turns: [{ id: 'old-turn' }] },
+    }));
+    await r.start();
+    expect(r.calls.filter(([m]) => m === 'thread/resume')).toHaveLength(1);
+    await r.child.stop();
+  }
+  // Startup overflow routes to BackendSpawnFailed with fixed safe reason and zero stderr leakage.
+  {
+    const r = await run_resume(
+      'saved-thread',
+      async () => {
+        throw new CodexOutputLineLimitExceeded({ request_may_have_been_written: true });
+      },
+      undefined,
+      async () => {
+        throw new Error('Worker cleanup remains unproven');
+      },
+    );
+    const err = await r.start().catch((e) => e);
+    expect(err).toBeInstanceOf(B.BackendSpawnFailed);
+    expect(err.message).toBe(OUTPUT_LINE_LIMIT_REASON);
+    expect(err.message).not.toContain('SENSITIVE_STDERR_MARKER');
+    expect(r.calls.filter(([m]) => m.startsWith('thread/'))).toHaveLength(1);
+  }
+  // A structured rejection of excludeTurns fails before the send with the fixed reason and no fallback.
+  for (const [code, message] of [
+    [-32602, 'unknown field `excludeTurns`'],
+    [-32600, 'Invalid request: unknown field `excludeTurns`, expected `threadId`'],
+  ] as const) {
+    const r = await run_resume('saved-thread', async () => {
+      throw new CodexRequestRejected('thread/resume', code, message);
+    });
+    const err = await r.start().catch((e) => e);
+    expect(err).toBeInstanceOf(B.BackendSpawnFailed);
+    expect(err.message).toBe(RESUME_OPTION_UNSUPPORTED_REASON);
+    expect(r.calls.filter(([m]) => m.startsWith('thread/'))).toHaveLength(1);
+  }
+  // Neither stderr nor an error about another field names excludeTurns as unsupported.
+  for (const [code, message] of [
+    [-32000, 'thread not found'],
+    [-32600, 'Invalid request: unknown field `other`, expected one of `threadId`, `excludeTurns`'],
+  ] as const) {
+    const r = await run_resume('saved-thread', async () => {
+      throw new CodexRequestRejected('thread/resume', code, message);
+    });
+    const err = await r.start().catch((e) => e);
+    expect(err).toBeInstanceOf(B.SessionLoadFailed);
+    expect(err.message).not.toBe(RESUME_OPTION_UNSUPPORTED_REASON);
+  }
+}
 // Codex pins a thread's starting effort, so an effort not set at thread start reaches the model
 // only as a later "Juice" note.
-test.each([
-  ['a new thread', null, 'thread/start'],
-  ['a resumed thread', 'thread', 'thread/resume'],
-])(
-  '%s starts with its chosen reasoning effort, and none when none is chosen',
-  async (_name, cursor, method) => {
-    for (const reasoning_effort of ['low', null]) {
-      const use_default = !cursor && reasoning_effort === null;
-      const state = await setup(undefined, undefined, {
-        model: use_default ? '' : 'test-model',
-        reasoning_effort,
-        vendor_session_cursor: cursor,
-      });
-      const [, params] = state.calls.find(([called]) => called === method)!;
-      if (use_default) {
-        expect(params).not.toHaveProperty('model');
-        expect(state.child.default_model_ids).toEqual(['server-choice']);
-      } else expect(params).toHaveProperty('model', 'test-model');
-      expect(params).toMatchObject({
-        approvalPolicy: 'never',
-        approvalsReviewer: 'user',
-        sandbox: 'danger-full-access',
-      });
-      const writing = state.prompt();
-      await Promise.resolve();
-      state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
-      await writing;
-      if (use_default)
-        expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toHaveProperty(
-          'model',
-          'server-choice',
-        );
-      expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toMatchObject({
-        approvalPolicy: 'never',
-        approvalsReviewer: 'user',
-        sandboxPolicy: { type: 'dangerFullAccess' },
-      });
-      expect((params as { config: Record<string, unknown> }).config.model_reasoning_effort).toBe(
-        reasoning_effort ?? undefined,
-      );
-      await state.child.stop();
-    }
-  },
-);
+test('a new and a resumed thread start with their chosen reasoning effort, and none when none is chosen', async () => {
+  for (const [name, cursor, method] of [
+    ['a new thread', null, 'thread/start'],
+    ['a resumed thread', 'thread', 'thread/resume'],
+  ] as const)
+    await thread_starts_with_its_effort(cursor, method).catch((cause: unknown) => {
+      throw new Error(`${name} failed`, { cause });
+    });
+});
 
 // Codex keeps the thread's pinned effort for every later turn, so an effort change needs a fresh
 // child.
@@ -389,6 +533,45 @@ test('child death while turn/start is pending fails the write through the broken
     await expect(writing).rejects.toBeInstanceOf(B.PromptWriteFailed);
     expect(state.report.mock.calls.some(([, event]) => event instanceof B.TurnEnded)).toBe(false);
     expect((state.child as unknown as { turn: unknown }).turn).toBeNull();
+
+    // Unsent queued write on overflow throws PromptWriteRefused; uncertain write throws PromptWriteFailed.
+    vi.spyOn(state.client, 'begin_request').mockRejectedValueOnce(
+      new CodexOutputLineLimitExceeded({ request_may_have_been_written: false }),
+    );
+    await expect(state.prompt()).rejects.toMatchObject({
+      constructor: B.PromptWriteRefused,
+      message: OUTPUT_LINE_LIMIT_REASON,
+    });
+    expect((state.child as unknown as { turn: unknown }).turn).toBeNull();
+
+    vi.spyOn(state.client, 'begin_request').mockRejectedValueOnce(
+      new CodexOutputLineLimitExceeded({ request_may_have_been_written: true }),
+    );
+    await expect(state.prompt()).rejects.toMatchObject({
+      constructor: B.PromptWriteFailed,
+      message: OUTPUT_LINE_LIMIT_REASON,
+    });
+    expect((state.child as unknown as { turn: unknown }).turn).toBeNull();
+
+    // Mid-turn overflow reports the fixed reason with no stderr tail and no login-error override.
+    const active = state.prompt();
+    await Promise.resolve();
+    state.reply(2, { turn: { id: 'mid-turn', status: 'inProgress' } });
+    await active;
+    Object.assign(state.client, {
+      is_alive: false,
+      end_reason: OUTPUT_LINE_LIMIT_REASON,
+      ended_by_output_line_limit: true,
+      standard_error_tail: () => 'codex_login::auth: invalid_grant SENSITIVE_MIDTURN',
+      standard_error_since: () => 'codex_login::auth: invalid_grant SENSITIVE_MIDTURN',
+    });
+    await state.handler.on_child_ended();
+    const ended = state.report.mock.calls.find(
+      ([, event]) => event instanceof B.TurnEnded,
+    )![1] as B.TurnEnded;
+    expect(ended.error_summary).toBe(OUTPUT_LINE_LIMIT_REASON);
+    expect(ended.standard_error_tail).toBeNull();
+    expect(ended.child_disposition).toBe('broken');
   } finally {
     await state.child.stop();
   }
@@ -407,9 +590,145 @@ test('a prompt to a child that ended while idle asks for a new child', async () 
       failed_child_recovery: true,
       message: expect.stringContaining('synthetic exit'),
     });
+    Object.assign(state.client, {
+      end_reason: OUTPUT_LINE_LIMIT_REASON,
+      ended_by_output_line_limit: true,
+    });
+    await expect(state.prompt()).rejects.toMatchObject({
+      constructor: B.NeedsRebind,
+      message: OUTPUT_LINE_LIMIT_REASON,
+    });
     expect(begin).not.toHaveBeenCalled();
   } finally {
     await state.child.stop();
+  }
+
+  // Scripted app-server child process proof: unexcluded resume overflows 50 MiB, while adapter
+  // resume with excludeTurns: true returns the identical thread ID and preserves both markers.
+  {
+    const { chmodSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const { OneShotChildren } = await import('../../../lifecycle/owned_processes.ts');
+    const { uncontained_worker_supervision } =
+      await import('../../testing/uncontained_supervision.ts');
+    const { CodexAppServerClient } = await import('./client.ts');
+    const folder = mkdtempSync(join(tmpdir(), 'codex-large-resume-'));
+    const child_processes = new ChildProcesses();
+    const supervision = uncontained_worker_supervision(new OneShotChildren(child_processes));
+    const script = fileURLToPath(new URL('../testing/scripted_app_server.ts', import.meta.url));
+    const wrapper = join(folder, 'scripted-codex');
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`,
+    );
+    chmodSync(wrapper, 0o755);
+    const env: readonly (readonly [string, string])[] = [
+      ['UNIT17_TRACE', join(folder, 'trace.jsonl')],
+      ['UNIT17_CORE_PROOF', '1'],
+      ['UNIT17_LARGE_HISTORY', '1'],
+      ['PLAN_WORKER_PROCESS_ROOT', join(folder, 'supervision')],
+    ];
+    const start_config = new ResolvedConversationStart({
+      conversation_id: 'scripted-large-history',
+      backend_key: parse_backend_instance_id('codex'),
+      model: 'synthetic-model',
+      reasoning_effort: 'low',
+      workspace_folder: folder,
+      access: ConversationAccess.full,
+      role_materials: null,
+    });
+    const run_turn = async (cursor: string, turn_number: number, text: string) => {
+      let thread_id = cursor;
+      let completed = '';
+      const ended = new Deferred<void>();
+      const child = new CodexAppServerBackendChild({
+        child_processes,
+        worker_supervision: supervision,
+        launch: { argv: [wrapper, 'app-server'], environment_overrides: env },
+        resolved_start: start_config,
+        event_sink: {
+          async report(_turn, event) {
+            if (event instanceof B.VendorSessionCursorRebound)
+              thread_id = event.vendor_session_cursor;
+            if (event instanceof B.AgentMessageCompleted)
+              completed = event.content
+                .map((piece) => ('text' in piece ? piece.text : ''))
+                .join('');
+            if (event instanceof B.TurnEnded) ended.resolve();
+          },
+        },
+        message_files: {} as ConversationMessageFiles,
+      });
+      try {
+        await child.start(start_config, { vendor_session_cursor: cursor });
+        await child.write_prompt(
+          { conversation_id: start_config.conversation_id, turn_number },
+          text_message_content(text),
+          {
+            sender_label: 'User',
+            sender_content: text_message_content(text),
+            mode: PromptDeliveryMode.queue,
+            selection_change: null,
+          },
+        );
+        await ended.promise;
+        return { thread_id, completed };
+      } finally {
+        await child.stop();
+      }
+    };
+    try {
+      // The saved thread of a process that already ended, with one earlier turn.
+      const saved_thread = 'unit17-thread';
+      writeFileSync(
+        join(folder, 'trace.jsonl.state.json'),
+        JSON.stringify({ nextTurn: 1, resumes: 0, memory: '', history: ['EARLY_MARKER_SCRIPTED'] }),
+      );
+
+      // Without excludeTurns, the scripted reply exceeds 50 MiB and fails promptly on overflow.
+      const raw = new CodexAppServerClient({
+        child_processes,
+        worker_supervision: supervision,
+        description: 'scripted-overflow',
+        handler: {
+          async on_notification() {},
+          async on_server_request() {},
+          async on_child_ended() {},
+        },
+      });
+      try {
+        await raw.start({
+          argv: [wrapper, 'app-server'],
+          environment: Object.fromEntries(env),
+          working_directory: folder,
+          conversation_id: 'scripted-large-history-overflow',
+        });
+        await raw.request('initialize', {
+          clientInfo: { name: 'panels', title: 'Panels', version: '2.0.0' },
+          capabilities: { experimentalApi: true },
+        });
+        await raw.notify('initialized');
+        await expect(
+          raw.request('thread/resume', { threadId: saved_thread, cwd: folder }),
+        ).rejects.toMatchObject({
+          constructor: CodexOutputLineLimitExceeded,
+          message: OUTPUT_LINE_LIMIT_REASON,
+        });
+      } finally {
+        await raw.stop();
+      }
+
+      // With excludeTurns: true via adapter, resume keeps the identical ID and both markers.
+      const second = await run_turn(saved_thread, 2, 'FOLLOWUP_MARKER_SCRIPTED');
+      expect(second.thread_id).toBe(saved_thread);
+      expect(second.completed).toContain('EARLY_MARKER_SCRIPTED');
+      expect(second.completed).toContain('FOLLOWUP_MARKER_SCRIPTED');
+    } finally {
+      await supervision.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
   }
 });
 

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform, type MotionValue } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
+import { writtenFormat, writtenNumber } from "../presentation";
 import styles from "./animated-counter.module.css";
 
 export interface AnimatedCounterProps {
@@ -14,8 +15,9 @@ type Part = { key: string; digit: number; order: number } | { key: string; text:
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 const reveal = { ...motionTokens.spring.smooth, visualDuration: motionTokens.duration.considered };
 
-function partsFor(value: number, decimals: number): Part[] {
-  const parts = new Intl.NumberFormat("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals, numberingSystem: "latn" }).formatToParts(value);
+function partsFor(value: number, decimals: number | undefined): Part[] {
+  const parts = decimals === undefined ? writtenFormat.formatToParts(writtenNumber(value))
+    : new Intl.NumberFormat("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals, numberingSystem: "latn" }).formatToParts(value);
   let place = parts.reduce((count, part) => count + (part.type === "integer" ? part.value.length : 0), 0);
   let fraction = 0;
   let order = 0;
@@ -55,7 +57,7 @@ function Column({ digit, direction, delay, reduceMotion }: { digit: number; dire
   </motion.span>;
 }
 
-export function AnimatedCounter({ value, prefix = "", suffix = "", decimals = 0 }: AnimatedCounterProps) {
+export function AnimatedCounter({ value, prefix = "", suffix = "", decimals }: AnimatedCounterProps) {
   const reduceMotion = !!useReducedMotion();
   const [previous, setPrevious] = useState(value);
   const [direction, setDirection] = useState(1);

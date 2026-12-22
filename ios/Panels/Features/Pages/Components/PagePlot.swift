@@ -350,7 +350,7 @@ struct PagePlot: View {
                     if block.kind == "bar" { RoundedRectangle(cornerRadius: 3).fill(color(key, index: index)).frame(width: 8, height: 8) }
                     else { Capsule().fill(color(key, index: index)).frame(width: 14, height: 2) }
                     Text(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current")
-                }.font(.system(size: 10)).foregroundStyle(PanelsTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
+                }.font(.system(size: PanelsTheme.TypeScale.smallestSize)).foregroundStyle(PanelsTheme.PageKit.faint).opacity(hidden.contains(key) ? 0.4 : 1)
             }.buttonStyle(.plain).systemCopyText(key == "target" ? (!block["expectation"].isNull ? "Expected" : "Target") : series.indices.contains(index) ? InlineMarkdown.label(series[index]["name"].text) : "Current").accessibilityValue(hidden.contains(key) ? "Hidden" : "Visible")
         }
     }

@@ -210,7 +210,7 @@ struct ReviewerKey: View {
                 }
                 Text(reviewer).fontWeight(.medium)
             }
-            .panelsScaledFont(size: PanelsTheme.Web.smallSize)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
             .padding(.horizontal, 12).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -246,7 +246,7 @@ struct CommandRunLine: View {
                 Text(LocalizedStringKey(words))
                 if run.checkoutChanged { Text("Checkout changed during the run") }
             }
-            .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+            .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary)
             .accessibilityIdentifier("proposal.commandRun")
         }
     }
@@ -274,6 +274,7 @@ struct DecisionNoteActions: View {
     var isCommandStage = false
     var focusRequest = 0
     var blurRequest = 0
+    var onFocus: (Bool) -> Void = { _ in }
     let onApprove: () -> Void
     let onSendBack: () -> Void
     @Environment(\.screenTextEntry) private var textEntry
@@ -342,10 +343,10 @@ struct DecisionNoteActions: View {
             }
             if showsSendBack && !canReturn {
                 Text("No Worker conversation exists for this revision.").textSelection(.enabled)
-                    .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+                    .panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.tertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let error {
-                Text(error).textSelection(.enabled).panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
+                Text(error).textSelection(.enabled).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize).foregroundStyle(PanelsTheme.Web.error).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("review.decisionError")
             }
         }
@@ -354,6 +355,7 @@ struct DecisionNoteActions: View {
         .onChange(of: attachments?.composerError) { _, reason in if reason != nil { Haptics.play(.error) } }
         .onChange(of: empty) { _, empty in if !empty { requestedNote = false } }
         .onChange(of: noteEnabled) { _, enabled in if !enabled { textEntry?.endEditing() } }
+        .onChange(of: focused) { _, focused in onFocus(focused) }
         .onChange(of: focusRequest) { _, _ in textEntry?.requestFocus(inputID) }
         .onChange(of: blurRequest) { _, _ in textEntry?.endEditing() }
     }

@@ -271,8 +271,8 @@ struct StoryPrint: Equatable, Sendable {
 /// Run only the bundled, DOM-free generator. Reuse one context off the main thread.
 private actor StoryPainter {
     static let shared = StoryPainter()
-    /// Raise this number when the Swift drawing code changes a picture.
-    private static let drawing = 1
+    /// Raise this number when the Swift drawing code or the colors change a picture.
+    private static let drawing = 2
     private static let folder = Bundle.main.resourceURL!.appendingPathComponent("storybook")
     /// Names the shapes, the grain and the drawing code that make a stored picture.
     static var stamp: String {

@@ -480,7 +480,7 @@ private struct ConversationSurface: View {
                         PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                         PanelsSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }
-                }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
+                }.font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { machineLinesHeight = $0 }
             }
@@ -494,7 +494,7 @@ private struct ConversationSurface: View {
                     }
             }
             if readOnly {
-                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
+                Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.control)
                     .foregroundStyle(PanelsTheme.faint).padding()
             } else if case .manager(let id) = owner, let archivedAt {
                 ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)
@@ -546,7 +546,7 @@ private struct ConversationSurface: View {
                         .foregroundStyle(model.hasUnread ? PanelsTheme.accent : PanelsTheme.faint)
                         .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: model.hasUnread)
                     }
-                    .font(ConversationTypography.body)
+                    .font(ConversationTypography.control)
                     .frame(minHeight: ConversationLayout.lineHeight)
                     .padding(.horizontal, AgentPageLayout.gutter)
                     .padding(.top, ConversationLayout.lineTopPadding).padding(.bottom, ConversationLayout.lineBottomPadding)
@@ -670,11 +670,15 @@ private struct ConversationControls: View {
     }
 
     private var declines: Bool { question != nil && decision?.canDecline == true }
+    private var card: Bool {
+        let showsWaitSubtitle = speech.phase == .saved && store.serverConnection.banner?.voiceWaitSubtitle != nil
+        return request != nil || ConversationLayout.usesCard(answer ?? model, speech, showsWaitSubtitle: showsWaitSubtitle)
+    }
 
     private var editorLines: CGFloat {
         guard isPage, keyboardUp, request != nil else { return 5 }
         let rows = CGFloat(min(2, model.waitingPrompts.count))
-        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 28) - (declines ? 50 : 0)
+        let space = viewportHeight - rows * 44 - (model.machineWaitingReason == nil ? 0 : 29) - (declines ? 50 : 0)
         return max(1, min(5, 1 + floor((space - 230) / 38)))
     }
 
@@ -719,13 +723,13 @@ private struct ConversationControls: View {
             requestForm
             VStack(spacing: -8) {
                 if isPage, !model.waitingPrompts.isEmpty {
-                    let showsWaitSubtitle = speech.phase == .saved && store.serverConnection.banner?.voiceWaitSubtitle != nil
-                    ConversationQueueTray(model: model, keyboardUp: keyboardUp,
-                                          card: request != nil || ConversationLayout.usesCard(answer ?? model, speech, showsWaitSubtitle: showsWaitSubtitle),
+                    ConversationQueueTray(model: model, keyboardUp: keyboardUp, card: card,
                                           changingID: changingQueue, change: changeQueue)
                         .transition(.queueFold)
                 }
-                composer
+                // The messages end at the box's top edge, so they move with the box.
+                ComposerRoom(card: card, sends: model.ownSends, progress: card ? 1 : 0) { composer }
+                    .animation(reduceMotion || !isPage ? nil : PanelsTiming.move.animation, value: card)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
             .onGeometryChange(for: CGFloat.self) { [requestScrolls] in
@@ -755,6 +759,41 @@ private struct ConversationControls: View {
             defer { changingQueue = nil }
             await model.changeQueue(held, change, owner: owner, using: store.client) { Haptics.play(.success) }
         }
+    }
+}
+
+/// The room of the message box, which grows and shrinks as the box draws itself. SwiftUI moves only
+/// what it draws: without this, the box takes its new room in one step and the messages above it jump.
+private struct ComposerRoom: Layout {
+    let card: Bool
+    /// The User's own sends. A box that closes with a send gives its room back at once: the thread
+    /// then makes one move of it with the arrival of the new row.
+    let sends: Int
+    /// 0 at rest, 1 in the card.
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    /// The box's last height in each of its two states, and the sends when the card was last open.
+    struct Heights { var rest: CGFloat?; var card: CGFloat?; var sends = 0 }
+    func makeCache(subviews: Subviews) -> Heights { Heights() }
+    /// The heights stay when the box draws again.
+    func updateCache(_ cache: inout Heights, subviews: Subviews) {}
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Heights) -> CGSize {
+        guard let box = subviews.first else { return .zero }
+        var size = box.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        if card { (cache.card, cache.sends) = (size.height, sends) } else { cache.rest = size.height }
+        if !card && sends != cache.sends { return size }
+        if let rest = cache.rest, let open = cache.card { size.height = rest + (open - rest) * progress }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Heights) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 
@@ -802,7 +841,7 @@ private struct ConversationLatestButton: View {
                         Text("Latest")
                         Self.arrow
                     }
-                    .font(ConversationTypography.body)
+                    .font(ConversationTypography.control)
                     .foregroundStyle(PanelsTheme.text)
                     .padding(.horizontal, 14).frame(height: 44)
                     .background(PanelsTheme.raised, in: Capsule())
@@ -958,7 +997,7 @@ struct ConversationThread: View {
                     .padding(.bottom, 16).accessibilityIdentifier("conversation-diagnostics-expired")
             case .earlier(let loading):
                 Button("Earlier messages") { Task { await model.loadOlder(using: store.client) } }
-                    .font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.Item.action)
+                    .conversationMetadata().foregroundStyle(PanelsTheme.Item.action)
                     .disabled(loading).frame(maxWidth: .infinity, minHeight: 44).padding(.bottom, 16)
             case .loading(let failed):
                 ConversationStatusLineView(line: .init(mark: .icon(.info), words: failed ? "Messages did not load. The app tries again." : "Loading messages"))
@@ -981,7 +1020,7 @@ struct ConversationThread: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, model.lens == .focus ? PanelsTheme.Focus.threadInset : 20)
-        .font(ConversationTypography.body)
+        .font(ConversationTypography.control)
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
         // Every row that opens is a button in the thread. Each tells the thread before it acts.
@@ -1308,7 +1347,7 @@ extension ConversationThread {
                 .accessibilityIdentifier("conversation.message-menu")
             }
         }
-        .panelsScaledFont(size: model.lens == .focus ? 12 : PanelsTheme.Item.metaSize, relativeTo: .footnote)
+        .panelsScaledFont(size: model.lens == .focus ? PanelsTheme.Item.captionSize : PanelsTheme.Item.metaSize, relativeTo: .footnote)
         .padding(.top, model.lens == .focus ? 6 : 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(line.failed ? "conversation.refused" : "conversation.message-note")

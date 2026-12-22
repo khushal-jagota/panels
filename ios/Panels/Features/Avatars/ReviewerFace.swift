@@ -82,8 +82,8 @@ enum StageHeaderFit {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         let metrics = UIFontMetrics(forTextStyle: .body)
         let labelFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.Web.bodySize, compatibleWith: traits), weight: .semibold)
-        let regularKeyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.Web.smallSize, compatibleWith: traits), weight: .regular)
-        let mediumKeyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.Web.smallSize, compatibleWith: traits), weight: .medium)
+        let regularKeyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.TypeScale.smallestSize, compatibleWith: traits), weight: .regular)
+        let mediumKeyFont = UIFont.systemFont(ofSize: metrics.scaledValue(for: PanelsTheme.TypeScale.smallestSize, compatibleWith: traits), weight: .medium)
 
         let labelWidth = ceil((InlineMarkdown.label(label) as NSString).size(withAttributes: [.font: labelFont]).width)
         let reviewerWordWidth = ceil(("Reviewer" as NSString).size(withAttributes: [.font: regularKeyFont]).width)

@@ -116,7 +116,7 @@ struct ReviewView: View {
     @ViewBuilder private func topBarRow(_ textEntry: ScreenTextEntryContext, short: Bool, skip: (() -> Void)?, locked: Bool) -> some View {
         HStack(spacing: 8) {
             if skip != nil, !short, let item = shown, let row = store.presentation?.ticketsById[item.ticketId] {
-                Text(InlineMarkdown.label(row.managerTitle ?? RoleName.boss)).font(.caption).foregroundStyle(PanelsTheme.Web.secondary)
+                Text(InlineMarkdown.label(row.managerTitle ?? RoleName.boss)).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.secondary)
             }
             Spacer(minLength: 0)
             if let other = passAction {

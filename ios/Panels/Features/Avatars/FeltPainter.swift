@@ -21,7 +21,7 @@ final class FeltPainter: @unchecked Sendable {
     enum UserTheme: String, Sendable { case dark, light }
 
     /// The painted form of an avatar: catalog indices, the colour index (0–12 are colour-1 to
-    /// colour-13, 13 is gold and 14 is steel) and, in the sidebar, its mark step.
+    /// colour-13, 13 is gold, 14 is steel and 15–17 are colour-14 to colour-16) and, in the sidebar, its mark step.
     struct Look: Hashable, Sendable {
         let character: Int, eyes: Int, colour: Int
         var markStep: MarkStep? = nil
@@ -86,7 +86,7 @@ final class FeltPainter: @unchecked Sendable {
 
     private static let stepNames = ["deep", "rest", "lit", "fill", "light"]
     // The accent each colour takes, by colour index.
-    private static let accents = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, gold]
+    private static let accents = [13, 13, 5, 1, 2, 13, 2, 5, 13, 5, 1, 3, 7, 1, gold, 2, 3, 7]
     /// Each colour's five steps (deep, rest, lit, fill, light) as sRGB bytes, as the web samples
     /// them from assets/tokens.css through an sRGB canvas: clipped to sRGB, then rounded.
     private static let shades: [[[Double]]] = AvatarPalette.avatarColours.map { $0.css.map(sRGBBytes) }

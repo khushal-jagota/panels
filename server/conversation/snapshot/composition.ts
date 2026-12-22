@@ -32,7 +32,12 @@ import {
 
 /** What a missed shutdown deadline reports as still owned. */
 const SHUTDOWN_PENDING = ['production backend resources'];
-type UsageEntry = { readonly label: string; readonly adapter?: BackendUsageAdapter };
+type UsageEntry = {
+  readonly label: string;
+  readonly adapter?: BackendUsageAdapter;
+  /** A verified live instance. A placeholder from the no-registry path is false. */
+  readonly live: boolean;
+};
 interface RuntimeBackends {
   readonly sources: readonly BackendCardSource[];
   readonly usage: ReadonlyMap<BackendInstanceId, UsageEntry>;
@@ -54,8 +59,8 @@ function registry_backends(registry: DriverRegistry): RuntimeBackends {
       live.map(({ driver, instance }): [BackendInstanceId, UsageEntry] => [
         instance.instance_id,
         instance.allowance_usage === undefined
-          ? { label: driver.client.label }
-          : { label: driver.client.label, adapter: instance.allowance_usage },
+          ? { label: driver.client.label, live: true }
+          : { label: driver.client.label, adapter: instance.allowance_usage, live: true },
       ]),
     ),
     sign_ins: new Map(
@@ -99,7 +104,7 @@ function built_in_backends(): RuntimeBackends {
     usage: new Map(
       BUILT_IN_MANIFESTS.map((driver): [BackendInstanceId, UsageEntry] => [
         default_instance_id_for_driver(driver.driver_kind),
-        { label: driver.client.label },
+        { label: driver.client.label, live: false },
       ]),
     ),
     sign_ins: new Map(),

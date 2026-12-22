@@ -35,7 +35,7 @@ struct PageRangeSwitch: View {
         HStack(spacing: 2) {
             ForEach(choices, id: \.0) { id, label in
                 Button { if selection != id { selection = id; Haptics.play(.selection) } } label: {
-                    Text(InlineMarkdown.label(label)).panelsScaledFont(size: 12, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
+                    Text(InlineMarkdown.label(label)).panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize, weight: .regular).frame(maxWidth: .infinity).frame(minHeight: 36).contentShape(Rectangle())
                 }.buttonStyle(PagePlainPress()).foregroundStyle(selection == id ? PanelsTheme.strong : PanelsTheme.faint)
                     .accessibilityAddTraits(selection == id ? .isSelected : [])
             }

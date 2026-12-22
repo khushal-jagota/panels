@@ -31,14 +31,17 @@ struct ArtifactMarkdownView: View {
 /// conversation rows. Code and tables scroll sideways without widening the page; text hugs its
 /// own width, so a short message keeps a short bubble.
 /// The size a caller reads Markdown at. Long documents read at the body size; Review cards,
-/// Ticket fields keep the compact size. Conversation prose uses its approved 15-point size.
+/// Ticket fields keep the compact size. Messages read at 17 points.
 /// Manager and Chief page text reads at 15 points in the recap's tone, so it sits under the
 /// page's head as it does on the web, and its headings take the same tone.
-/// Every size sets its headings one point over its paragraphs and its code 1.5 points under them.
+/// A message has its own heading, code and table sizes. Every other size sets its headings one
+/// point over its paragraphs, its code 1.5 points under them and its tables at their size.
 enum PanelsMarkdownTextSize {
     case compact, reading, conversation, page
     /// The paragraph size before Dynamic Type: `.reading` is the system body size.
-    var paragraph: CGFloat { switch self { case .compact: 14; case .reading: 17; case .conversation, .page: 15 } }
+    var paragraph: CGFloat { switch self { case .compact: 14; case .reading: 17; case .conversation: PanelsTheme.TypeScale.readingSize; case .page: 15 } }
+    var heading: CGFloat { self == .conversation ? PanelsTheme.Item.headingSize : paragraph + 1 }
+    var code: CGFloat { self == .conversation ? PanelsTheme.Item.codeSize : paragraph - 1.5 }
     var paragraphColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.text }
     var headingColor: Color { self == .page ? PanelsTheme.muted : PanelsTheme.Web.strong }
 }
@@ -75,7 +78,7 @@ struct PanelsMarkdown: View {
     @State private var memo = PanelsMarkdownMemo()
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     private var size: CGFloat { textSize.paragraph }
-    private var codeSize: CGFloat { (focus == nil ? size - 1.5 : 12.5) * scale }
+    private var codeSize: CGFloat { textSize.code * scale }
     @ScaledMetric(relativeTo: .body) private var bodyLineSpacing: CGFloat = 5
     @ScaledMetric(relativeTo: .body) private var firstParagraphLineSpacing: CGFloat = 4
 
@@ -86,7 +89,7 @@ struct PanelsMarkdown: View {
             if lazy {
                 LazyVStack(alignment: .leading, spacing: PanelsTheme.Space.md) { content(document) }
             } else {
-                VStack(alignment: .leading, spacing: focus == nil ? PanelsTheme.Space.md : 8) { content(document) }
+                VStack(alignment: .leading, spacing: focus == nil ? PanelsTheme.Space.md : PanelsTheme.Focus.paragraphGap) { content(document) }
             }
         }
         .environment(\.markdownLinkInk, focus?.ink ?? PanelsTheme.accent)
@@ -147,7 +150,7 @@ struct PanelsMarkdown: View {
             }
         }
         ForEach(document.media) { target in
-            if chatMedia || textSize == .conversation {
+            if chatMedia {
                 ConversationMediaTile(.folder(target), nearbyOnly: focus == .agent).id(baseURL)
             } else {
                 ArtifactInlineMediaPreview(target: target).id(baseURL)
@@ -168,11 +171,11 @@ struct PanelsMarkdown: View {
                 }
                 .background(focus.well, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(alignment: .topTrailing) { ConversationCopyButton(text: block.text).padding(4) }
-            } else if textSize == .conversation {
-                // A code block in the conversation: the well, radius 12, 12.5-point mono,
+            } else if textSize == .conversation && chatMedia {
+                // A code block in the conversation: the well, radius 12, mono,
                 // and an icon-only copy button at its top right.
                 ScrollView(.horizontal) {
-                    PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: PanelsTheme.Item.codeSize * scale, weight: .regular), color: UIColor(PanelsTheme.Web.text))
+                    PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(PanelsTheme.Web.text))
                         .padding(.vertical, PanelsTheme.Space.md).padding(.leading, PanelsTheme.Space.lg).padding(.trailing, 40)
                         .fixedSize(horizontal: true, vertical: false)
                 }
@@ -185,7 +188,7 @@ struct PanelsMarkdown: View {
                 }.modifier(ReviewStrip()).background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
             }
         case .heading(let level):
-            text(document.inline[block.id], pointSize: (size + 1) * scale,
+            text(document.inline[block.id], pointSize: textSize.heading * scale,
                  weight: level == 2 || level == 3 ? .semibold : .bold, color: textSize.headingColor).accessibilityAddTraits(.isHeader)
                 .padding(.top, block.id == 0 ? 0 : PanelsTheme.Space.sm)
         case .quote:
@@ -195,7 +198,7 @@ struct PanelsMarkdown: View {
             }.fixedSize(horizontal: false, vertical: true)
         case .paragraph, .list:
             if let rows = document.tables[block.id] {
-                PanelsMarkdownTable(rows: rows, pointSize: (focus == nil ? size : 13) * scale,
+                PanelsMarkdownTable(rows: rows, pointSize: (focus == nil ? size : PanelsTheme.Item.tableSize) * scale,
                                     focus: focus, measured: document.measuredTables[block.id])
             } else {
                 let lead = emphasizesFirstParagraph && block.id == 0 && block.kind == .paragraph
@@ -206,7 +209,7 @@ struct PanelsMarkdown: View {
     }
 
     private func text(_ value: AttributedString?, pointSize: CGFloat, weight: UIFont.Weight = .regular, color: Color, lineSpacing: CGFloat = 0) -> some View {
-        PanelsSelectableText(value ?? AttributedString(), font: .systemFont(ofSize: pointSize, weight: weight), color: UIColor(focus?.ink ?? color), lineSpacing: focus == nil ? lineSpacing : 2 * scale)
+        PanelsSelectableText(value ?? AttributedString(), font: .systemFont(ofSize: pointSize, weight: weight), color: UIColor(focus?.ink ?? color), lineSpacing: focus == nil ? lineSpacing : PanelsTheme.Focus.lineSpacing * scale)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -519,7 +522,7 @@ private struct ArtifactChartView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: PanelsTheme.Space.lg) { legendItems }
             VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) { legendItems }
-        }.panelsScaledFont(size: 12.5)
+        }.panelsScaledFont(size: PanelsTheme.TypeScale.smallestSize)
     }
 
     private var legendItems: some View {

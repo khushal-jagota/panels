@@ -33,7 +33,14 @@ import { create_manager } from '../managers/data.ts';
 import { delete_manager } from '../managers/service.ts';
 import { TestClock } from '../core/clock.ts';
 import { for_every_built_in_backend, registry_of_factories } from '../drivers/testing/registry.ts';
-import type { BackendEventValue } from '../conversation/backends/contracts.ts';
+import type {
+  BackendChildFactory,
+  BackendEventValue,
+  ChildReference,
+} from '../conversation/backends/contracts.ts';
+import { PromptAttachmentUnsupported } from '../conversation/backends/contracts.ts';
+import { PromptDeliveryRefused } from '../conversation/contracts.ts';
+import { error_outcome } from './machine/runner/logic/outcomes.ts';
 import { admit_remote_turn } from '../conversation/runtime/remote_turn.ts';
 import { COMMAND_POLL_HOLD_SECONDS, MAX_ENVELOPE_BYTES } from './configuration.ts';
 import { MachinePresenceService } from './home_presence.ts';
@@ -41,6 +48,9 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MailboxStallSource, repeat_stop, tracked_waits } from './data/mailbox.ts';
 import { MachineRuns } from './home_runs.ts';
 import type { WireValue } from './contracts.ts';
+import { accept_lease_in_transaction } from './home_presence_store.ts';
+import { decode_value, ExecutorValidationError } from './protocol.ts';
+import { machine_lease_request } from '../machines/fixture.ts';
 import { read_unresolved_turns } from '../conversation/deploy_interruptions/capture.ts';
 import { recover_conversations } from '../conversation/deploy_interruptions/coordinator.ts';
 import { import_captured_turns } from '../conversation/deploy_interruptions/data.ts';
@@ -50,6 +60,8 @@ import type { Database } from '../core/database/contracts.ts';
 import type { ConversationCoreOptions } from '../conversation/runtime/contracts.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
+import { MessageImage, MessageText } from '../conversation/message_content.ts';
+import type { MessageContent } from '../conversation/message_content.ts';
 
 const limits = vi.hoisted(() => ({ wait: 10 }));
 vi.mock('../runtime/configuration.ts', () => ({
@@ -290,7 +302,10 @@ test('answer admission refuses an exact unsafe turn before the core callback', a
 
 // Reuse the real core/record fixture without a provider process or artifact transport.
 // Earlier acknowledgement tests cannot prove that mailbox placement stays pending.
-async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'normal') {
+async function remote_fixture(
+  scenario: 'normal' | 'early' | 'after_stop' = 'normal',
+  content?: MessageContent,
+) {
   const early_result = scenario === 'early';
   const { for_every_built_in_backend, registry_of_factories } =
     await import('../drivers/testing/registry.ts');
@@ -363,17 +378,37 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   let incarnation_current = true;
   const proxy = new MachineRemoteChild(reference, commands, skill_snapshot);
   let started = false;
-  const next_child = () => {
+  /** The agents of conversations other than 'core', each in its first turn. */
+  const others = new Map<string, ChildReference>();
+  const next_child = (options: Parameters<BackendChildFactory>[0]) => {
+    const { conversation_id } = options.resolved_start;
+    if (conversation_id !== 'core') {
+      const other = { ...reference, child_id: conversation_id, conversation_id };
+      others.set(conversation_id, other);
+      return new MachineRemoteChild(other, commands, skill_snapshot);
+    }
     if (started) return new MachineRemoteChild(reference, commands, skill_snapshot);
     started = true;
     return proxy;
   };
   const factory = Object.assign(next_child, {
-    recover: () =>
-      new MachineRemoteChild(reference, commands, skill_snapshot, {
-        pending_prompt: retained_pending,
-      }),
+    recover: ({ conversation_id }: ChildReference) =>
+      others.has(conversation_id)
+        ? new MachineRemoteChild(others.get(conversation_id)!, commands, skill_snapshot)
+        : new MachineRemoteChild(reference, commands, skill_snapshot, {
+            pending_prompt: retained_pending,
+          }),
     retained_runs: () => [
+      ...[...others.values()].map(
+        (other) =>
+          new RetainedBackendRun({
+            reference: other,
+            turn: { conversation_id: other.conversation_id, turn_number: 1 },
+            delivery_uncertain: false,
+            retirement_confirmed: false,
+            incarnation_current: true,
+          }),
+      ),
       new RetainedBackendRun({
         reference,
         turn: retained_pending?.turn ?? retained_turn,
@@ -445,7 +480,13 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
   expect(
     f.core.start_admission.try_start(await f.core.automatic_start_request('sender', 'core')),
   ).toBe(true);
-  const sending = f.send();
+  const sending = content
+    ? f.core.send('core', content, {
+        mode: 'queue',
+        sender_label: 'Owner',
+        sender_message_id: 'sender',
+      })
+    : f.send();
   const command = await placed.promise;
   const state = f.core.conversations.get('core')!;
   if (!early_result)
@@ -465,7 +506,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
           target.command_id,
           target.child.executor_incarnation,
           target.operation,
-          'core',
+          target.child.conversation_id,
           target.child.child_id,
           target.turn!.turn_number,
           JSON.stringify(envelope),
@@ -505,7 +546,7 @@ async function remote_fixture(scenario: 'normal' | 'early' | 'after_stop' = 'nor
       pending = true,
       replaced?: {
         turn: WireValue<'TurnToken'>;
-        remote_recovery: NonNullable<ConversationCoreOptions['remote_recovery']>;
+        remote_recovery?: ConversationCoreOptions['remote_recovery'];
         incarnation_current?: boolean;
       },
     ) => {
@@ -1772,6 +1813,94 @@ test('attachment answers refuse old or unknown executor identity before any nati
     });
     // A current peer passes capability admission and reaches the ordinary core attachment guard.
     await expect(runs.save_answer(command)).rejects.toThrow('require attached conversations');
+    // A decline is admitted in the transaction that inserts it, against the stored lease. An
+    // executor that is replaced, or that does not advertise declines, takes no command.
+    const ask = {
+      child: answer.child,
+      turn: answer.turn!,
+      ask_id: 'q',
+      kind: 'user_input' as const,
+    };
+    const decline = (command_id: string): WireValue<'ChildCommand'> => ({
+      ...answer,
+      command_id,
+      operation: 'answer_user_input',
+      arguments: {
+        kind: 'answer_user_input',
+        request_id: 'q',
+        answers: [],
+        user_input_action: 'decline',
+        answer: {
+          answer_id: command_id,
+          ask,
+          option_id: null,
+          user_input_action: 'decline',
+          user_input_answers: [],
+          accepted_at_vps_ms: 1,
+        },
+      },
+    });
+    const lease = (executor_incarnation: string, supports_user_input_decline?: boolean) => {
+      const request = machine_lease_request();
+      database.write((tx) =>
+        accept_lease_in_transaction(
+          tx,
+          {
+            ...request,
+            identity: { ...request.identity, executor_incarnation, supports_user_input_decline },
+          },
+          1,
+          ORIGINAL_MAC_MACHINE_ID,
+        ),
+      );
+    };
+    lease(answer.child.executor_incarnation);
+    database.write((tx) =>
+      tx.run(
+        "INSERT INTO executor_child_assignments(executor_incarnation,child_id,conversation_id,principal_kind,principal_id,created_at_ms) VALUES(?,?,?,'ticket','ticket',0)",
+        [answer.child.executor_incarnation, answer.child.child_id, answer.child.conversation_id],
+      ),
+    );
+    const put = async (command_id: string) => {
+      const placed = await mailbox.put_child_command(decline(command_id));
+      return 'result' in placed ? placed.result.reason : 'inserted';
+    };
+    expect(await put('unsupported')).toBe('question_decline_unsupported');
+    expect(mailbox.command_row('unsupported')).toBeNull();
+    lease(answer.child.executor_incarnation, true);
+    expect(await put('supported')).toBe('inserted');
+    lease('22222222-2222-4222-8222-222222222222', true);
+    expect(await put('replaced')).toBe('executor_process_replaced');
+    // The action tag is admitted on a question only, with its whole durable answer.
+    const args = decline('tag').arguments as WireValue<'AnswerUserInput'>;
+    const refused: WireValue<'ChildCommand'>[] = [
+      { ...decline('tag'), arguments: { ...args, kind: 'answer_user_input', answer: null } },
+      {
+        ...decline('tag'),
+        arguments: {
+          ...args,
+          kind: 'answer_user_input',
+          answer: { ...args.answer!, user_input_answers: null },
+        },
+      },
+      {
+        ...answer,
+        command_id: 'tag',
+        arguments: {
+          kind: 'answer_permission_ask',
+          ask_id: 'ask',
+          option_id: 'allow',
+          answer: {
+            ...args.answer!,
+            ask: { ...ask, ask_id: 'ask', kind: 'permission' },
+            option_id: 'allow',
+            user_input_answers: null,
+          },
+        },
+      },
+    ];
+    for (const command of refused)
+      expect(() => decode_value(command, 'ChildCommand')).toThrow(ExecutorValidationError);
   } finally {
     const options = { deadline: performance.now() / 1000 + 2 };
     await Promise.all([runs.stop(options), presence.stop(options), mailbox.stop(options)]);
@@ -1896,7 +2025,7 @@ async function queue_behind_first_prompt(options: { delivered: boolean } = { del
     f.finish(
       {
         command_id: target.command_id,
-        child: f.reference,
+        child: target.child,
         disposition: 'succeeded',
         result: {
           kind: 'prompt_accepted',
@@ -1958,6 +2087,114 @@ test('queued messages reach the retained session once and in order across two ho
     expect(await second.core.held_prompts('core')).toEqual([]);
   } finally {
     await second.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await f.close();
+  }
+});
+
+// Risk: a message that Send now passed is lost or sent twice after a restart, or the send in one
+// conversation drops a waiting message in another. The test above sends its queue in order.
+test('Send now on a later message leaves the earlier one queued across two home restarts', async () => {
+  const { resume_recipient_deliveries } = await import('../message_delivery/recovery.ts');
+  const { text_message_content } = await import('../conversation/message_content.ts');
+  const { TurnEnded } = await import('../conversation/backends/contracts.ts');
+  const { ConversationStartRequest } = await import('../conversation/contracts.ts');
+  const f = await queue_behind_first_prompt();
+  const accept_next = async (count: number) => {
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(count));
+    const prompt = f.prompts[count - 1];
+    await vi.waitFor(() => expect(f.mailbox.has_waiter(prompt.command_id)).toBe(true));
+    await f.accept(prompt);
+    return prompt;
+  };
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'other',
+      model: 'model',
+      workspace_folder: '/workspace',
+    }),
+  );
+  const to_other = (id: string) =>
+    f.core.send('other', text_message_content(`for the other: ${id}`), {
+      mode: 'queue',
+      sender_label: 'Owner',
+      sender_message_id: id,
+    });
+  const starting = to_other('other-first');
+  await accept_next(2);
+  await starting;
+  await to_other('other-queued');
+
+  const [, second] = await f.core.held_prompts('core');
+  const sending = f.core.promote_held_prompt('core', second.held_prompt_id, 'send_now', {
+    reason: 'held_prompt_promotion',
+  });
+  await vi.waitFor(() => expect(f.cancels).toHaveLength(1));
+  const [cancel] = f.cancels;
+  await f.mailbox.publish_settlements([
+    [
+      {
+        command_id: cancel.command_id,
+        command_sequence: 9,
+        created_at_vps_ms: 9,
+        child_command: cancel,
+      },
+      {
+        command_id: cancel.command_id,
+        child_outcome: {
+          command_id: cancel.command_id,
+          child: f.reference,
+          disposition: 'succeeded',
+          result: {},
+        },
+        model_list: null,
+      },
+    ],
+  ]);
+  const { turn } = await accept_next(3);
+  expect((await sending)!.constructor.name).toBe('PromptDeliveryStarted');
+
+  const waiting = async (home: ReturnType<typeof setup>, id: string) =>
+    (await home.core.held_prompts(id)).map((row) => row.sender_message_id);
+  const reopen = () => f.restore(false, { turn: turn!, incarnation_current: true });
+  const first = reopen();
+  resume_recipient_deliveries(first.core);
+  await first.core.wait_until_quiescent();
+  await first.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+  const restarted = reopen();
+  try {
+    resume_recipient_deliveries(restarted.core);
+    await restarted.core.wait_until_quiescent();
+    expect(await waiting(restarted, 'core')).toEqual(['first-queued']);
+    expect(await waiting(restarted, 'other')).toEqual(['other-queued']);
+    expect(f.prompts).toHaveLength(3);
+
+    await restarted.core.take_backend_event(turn!, new TurnEnded({ ending: 'completed' }));
+    await accept_next(4);
+    expect(await waiting(restarted, 'other')).toEqual(['other-queued']);
+    await restarted.core.take_backend_event(
+      { conversation_id: 'other', turn_number: 1 },
+      new TurnEnded({ ending: 'completed' }),
+    );
+    await accept_next(5);
+    await restarted.core.wait_until_quiescent();
+    const delivered = (id: string) =>
+      restarted.store
+        .read_events_after(id, 0)
+        .flatMap(({ payload }) => (payload.kind === 'prompt' ? [payload.sender_message_id] : []));
+    expect(delivered('core')).toEqual(['sender', 'second-queued', 'first-queued']);
+    expect(delivered('other')).toEqual(['other-first', 'other-queued']);
+    expect(
+      f.prompts.slice(2).map((prompt) => (prompt.arguments as never)['sender_content']),
+    ).toMatchObject([
+      [{ text: 'then write the notes' }],
+      [{ text: 'check the build' }],
+      [{ text: 'for the other: other-queued' }],
+    ]);
+    expect(await waiting(restarted, 'core')).toEqual([]);
+    expect(await waiting(restarted, 'other')).toEqual([]);
+    expect(f.prompts).toHaveLength(5);
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();
   }
 });
@@ -2172,6 +2409,11 @@ test.each(['queued', 'direct'])(
     try {
       if (direct !== null) {
         expect(await direct).toMatchObject({ refusal_reason: 'backend_did_not_start' });
+        // The recorded refusal tells clients, by type, that no retry and no other model can help.
+        expect(f.store.sender_message_outcome('core', 'direct')!.payload).toMatchObject({
+          kind: 'prompt_delivery_refused',
+          saved_session_missing: true,
+        });
         expect(f.prompts).toHaveLength(2);
         return;
       }
@@ -2369,6 +2611,213 @@ test('a recovered steer settles from its exact late native result without resend
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
     await f.close();
+  }
+});
+
+// The Ticket risk on a remote Ticket: the executor must carry the attachment refusal across the
+// relay and across a home restart, map it to its own reason, and leak no backend text. An older
+// home, which ignores the discriminator, must still refuse to write rather than treat it as a spawn.
+test('an unsupported attachment refusal keeps its reason across the executor and a restart', async () => {
+  // The executor serializes the real error under the shared write-refusal tag with a narrow
+  // discriminator, so an older home refuses to write plainly and a newer home reads the attachment
+  // reason. The synthetic error names a file to prove no recorded row ever carries it.
+  const refused_image = new MessageImage({ stored_file_id: 'image-1', media_type: 'image/png' });
+  const content = [new MessageText({ text: 'look at this' }), refused_image];
+  const f = await remote_fixture('normal', content);
+  try {
+    const { OUTPUT_LINE_LIMIT_REASON, RESUME_OPTION_UNSUPPORTED_REASON } =
+      await import('../conversation/backends/safe_failures.ts');
+    const { failure_reason } = await import('./machine/runner/logic/failure_reason.ts');
+    const { BackendSpawnFailed, PromptWriteFailed } =
+      await import('../conversation/backends/contracts.ts');
+
+    // Safe failure classification recognizes only the exact fixed reasons and blocks arbitrary markers.
+    expect(failure_reason(new BackendSpawnFailed(OUTPUT_LINE_LIMIT_REASON))).toBe(
+      OUTPUT_LINE_LIMIT_REASON,
+    );
+    expect(failure_reason(new BackendSpawnFailed(RESUME_OPTION_UNSUPPORTED_REASON))).toBe(
+      RESUME_OPTION_UNSUPPORTED_REASON,
+    );
+    expect(failure_reason(new BackendSpawnFailed('SENSITIVE_MARKER_999 failed'))).toBe(
+      'Cause unknown',
+    );
+    expect(
+      failure_reason(new BackendSpawnFailed(`${OUTPUT_LINE_LIMIT_REASON} SENSITIVE_MARKER_999`)),
+    ).toBe('Cause unknown');
+
+    const produced = error_outcome(
+      f.command,
+      new PromptAttachmentUnsupported('would ignore secret.pdf'),
+    );
+    expect(produced.result.error_type).toBe('PromptWriteRefused');
+    expect(produced.result.refusal_subtype).toBe('attachment_not_supported');
+    // The home reconstructs the subtype and the delivery maps it to the attachment reason.
+    const fate = await f.finish(produced);
+    expect(fate).toBeInstanceOf(PromptDeliveryRefused);
+    expect((fate as PromptDeliveryRefused).refusal_reason).toBe('attachment_not_supported');
+    const rows = f.store.read_events_after('core', 0);
+    for (const row of rows) expect(JSON.stringify(row)).not.toContain('secret.pdf');
+    for (const row of rows.filter((entry) => entry.kind === 'prompt_delivery_refused'))
+      expect((row.payload as { refusal_detail: string | null }).refusal_detail ?? null).toBeNull();
+  } finally {
+    await f.close();
+  }
+
+  // After a home restart the retained write_prompt is still pending. Its late native outcome must
+  // resume through recovery, record the attachment reason once with no detail, and never resend.
+  const save_waiting_command = (h: Awaited<ReturnType<typeof remote_fixture>>) => {
+    const envelope = {
+      command_id: h.command.command_id,
+      command_sequence: 1,
+      created_at_vps_ms: 1,
+      child_command: h.command,
+    };
+    h.database.write((tx) => {
+      tx.run(
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,machine_id) VALUES(?,?,?,?,?,?,?,'waiting',1,?)",
+        [
+          h.command.command_id,
+          h.reference.executor_incarnation,
+          'write_prompt',
+          'core',
+          h.reference.child_id,
+          h.command.turn!.turn_number,
+          JSON.stringify(envelope),
+          ORIGINAL_MAC_MACHINE_ID,
+        ],
+      );
+      tx.run(
+        "INSERT INTO message_commands SELECT ?,message_order,attempt_id FROM messages WHERE conversation_id||':'||message_id=?",
+        [h.command.command_id, 'core:sender'],
+      );
+    });
+  };
+  const g = await remote_fixture('after_stop', content);
+  save_waiting_command(g);
+  void g.sending.catch(() => {});
+  g.offline();
+  const restarted = g.restore();
+  try {
+    await g.proxy.detach();
+    await g.sending.catch(() => {});
+    // No pre-inserted refusal: the late native outcome itself drives the recovered refusal.
+    await g
+      .finish(error_outcome(g.command, new PromptAttachmentUnsupported('would ignore secret.pdf')))
+      .catch(() => {});
+    await vi.waitFor(() =>
+      expect(restarted.core.conversations.get('core')!.reserved_turn).toBeNull(),
+    );
+    const rows = restarted.store.read_events_after('core', 0);
+    const receipts = rows.filter(
+      (event) =>
+        'sender_message_id' in event.payload && event.payload.sender_message_id === 'sender',
+    );
+    // One recipient receipt with the attachment reason and no detail, a refused lifecycle summary,
+    // no leaked synthetic text, and no second prompt on the wire.
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0].kind).toBe('prompt_delivery_refused');
+    expect((receipts[0].payload as { refusal_reason: string }).refusal_reason).toBe(
+      'attachment_not_supported',
+    );
+    // The refused message keeps its image, so Edit can bring it back.
+    expect((receipts[0].payload as { content: MessageContent }).content).toMatchObject(content);
+    expect(
+      (receipts[0].payload as { refusal_detail: string | null }).refusal_detail ?? null,
+    ).toBeNull();
+    for (const row of rows) expect(JSON.stringify(row)).not.toContain('secret.pdf');
+    expect(
+      restarted.store.lifecycle_facts('core').find((fact) => fact.operation === 'prompt')?.status,
+    ).toBe('refused');
+    expect(g.prompts).toHaveLength(1);
+  } finally {
+    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+    await g.close();
+  }
+
+  // The same restart with a fixed cause, by the late native outcome and by the saved one. An unsent
+  // prompt stops the step, but a child that only asks to be replaced does not. Any other text of
+  // the agent stays in the chat, because the Ticket does not show it.
+  const { NeedsRebind, PromptWriteRefused } = await import('../conversation/backends/contracts.ts');
+  const { reconcile_recipient_message } = await import('../message_delivery/recovery.ts');
+  const { OUTPUT_LINE_LIMIT_REASON } = await import('../conversation/backends/safe_failures.ts');
+  for (const saved of [false, true])
+    for (const [ErrorType, refusal_reason, text] of [
+      [PromptWriteRefused, 'backend_did_not_start', OUTPUT_LINE_LIMIT_REASON],
+      [NeedsRebind, 'write_to_backend_failed', OUTPUT_LINE_LIMIT_REASON],
+      ...(saved
+        ? []
+        : ([[PromptWriteRefused, 'write_to_backend_failed', 'The folder is gone']] as const)),
+    ] as const) {
+      const h = await remote_fixture('after_stop');
+      const late = error_outcome(h.command, new ErrorType(text));
+      save_waiting_command(h);
+      void h.sending.catch(() => {});
+      h.offline();
+      if (saved)
+        h.database.write((tx) =>
+          tx.run("UPDATE executor_commands SET state='finished',finished_at_ms=2,outcome_json=?", [
+            JSON.stringify({ child_outcome: late }),
+          ]),
+        );
+      const again = h.restore();
+      try {
+        await h.proxy.detach();
+        await h.sending.catch(() => {});
+        if (saved) await reconcile_recipient_message(again.core, 'core', 'sender');
+        else await h.finish(late).catch(() => {});
+        await vi.waitFor(() =>
+          expect(again.store.sender_message_outcome('core', 'sender')?.payload).toMatchObject({
+            kind: 'prompt_delivery_refused',
+            refusal_reason,
+            refusal_detail: text,
+          }),
+        );
+        expect(h.prompts).toHaveLength(1);
+      } finally {
+        await again.core.shutdown({ deadline: performance.now() / 1000 + 2 });
+        await h.close();
+      }
+    }
+
+  // Uncertain remote outcome with recognized overflow keeps command ID on RemoteCommandUncertain,
+  // stores the fixed reason alone in failure_detail, and never resends. Negative control with a
+  // sensitive marker never leaks into failure_detail.
+  const { PromptWriteFailed } = await import('../conversation/backends/contracts.ts');
+  const u_safe = await remote_fixture();
+  try {
+    const outcome = error_outcome(u_safe.command, new PromptWriteFailed(OUTPUT_LINE_LIMIT_REASON));
+    expect(outcome.disposition).toBe('uncertain');
+    const fate = await u_safe.finish(outcome);
+    expect(fate.constructor.name).toBe('PromptDeliveryUncertain');
+    const uncertain_row = u_safe.store
+      .read_events_after('core', 0)
+      .find((event) => event.kind === 'prompt_delivery_uncertain');
+    expect((uncertain_row?.payload as { failure_detail: string | null }).failure_detail).toBe(
+      OUTPUT_LINE_LIMIT_REASON,
+    );
+    expect(u_safe.prompts).toHaveLength(1);
+  } finally {
+    await u_safe.close();
+  }
+
+  const u_sensitive = await remote_fixture();
+  try {
+    const outcome = error_outcome(
+      u_sensitive.command,
+      new PromptWriteFailed('provider fault SENSITIVE_MARKER_XYZ'),
+    );
+    expect(outcome.disposition).toBe('uncertain');
+    const fate = await u_sensitive.finish(outcome);
+    expect(fate.constructor.name).toBe('PromptDeliveryUncertain');
+    const rows = u_sensitive.store.read_events_after('core', 0);
+    for (const row of rows) expect(JSON.stringify(row)).not.toContain('SENSITIVE_MARKER_XYZ');
+    const uncertain_row = rows.find((event) => event.kind === 'prompt_delivery_uncertain');
+    expect((uncertain_row?.payload as { failure_detail: string | null }).failure_detail).toBe(
+      u_sensitive.command.command_id,
+    );
+    expect(u_sensitive.prompts).toHaveLength(1);
+  } finally {
+    await u_sensitive.close();
   }
 });
 
