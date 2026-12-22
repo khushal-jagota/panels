@@ -25,9 +25,10 @@ let windows: { deliver: (key: string) => void }[];
 let counted: Record<string, unknown>[];
 let receipts: Map<string, unknown>;
 /** What happens to the next POSTs. "lost_before" and "lost_after" are a drop around the save. */
-let fate: (Error | "refused" | "lost_before" | "lost_after" | "hangs")[];
+let fate: (Error | "counts" | "refused" | "lost_before" | "lost_after" | "hangs")[];
 
 function serve(path: string, { method = "GET", body, signal }: FetchOptions = {}): Promise<unknown> {
+  if (path.startsWith("/api/conversation/")) { counted.push(body as Record<string, unknown>); return Promise.resolve({}); }
   const [ticket_id, operation_id] = [path.split("/")[3], path.split("/").at(-1)!];
   if (method === "GET") return Promise.resolve({ receipt_contract: 1, receipt: receipts.get(operation_id) ?? null });
   const next = fate.shift();
@@ -61,10 +62,11 @@ function locks() {
 }
 
 /** Open the app: a fresh page on the same device. */
-async function open(connected: boolean) {
+async function open(connected: boolean, named = connected) {
   vi.resetModules();
   const { connectionStatus } = await import("../src/lib/liveSocket");
   const decisions = await import("../src/lib/review/decision");
+  const { readMarks, readMark } = await import("../src/lib/review/readMarks.svelte");
   const { returnSign } = await import("../src/lib/review/returnSign");
   const sign = returnSign(() => {}, () => {});
   const hears: ((event: { key: string }) => void)[] = [];
@@ -80,11 +82,15 @@ async function open(connected: boolean) {
   windows.push(self);
   vi.stubGlobal("window", page);
   connectionStatus.set(connected ? "connected" : "unreachable");
-  const stop = decisions.startDecisionSending();
+  const stops = [decisions.startDecisionSending(), readMarks.start()];
+  // The sidebar's feed names the server, on a live connection only.
+  const name = (up: boolean) => { if (up) for (const outbox of [decisions.decisions, readMarks]) outbox.sendTo("home"); };
+  name(named);
   return {
     ...decisions,
-    connect: (up: boolean) => connectionStatus.set(up ? "connected" : "unreachable"),
-    close: () => { stop(); windows.splice(windows.indexOf(self), 1); },
+    readMarks, readMark, name,
+    connect: (up: boolean) => { connectionStatus.set(up ? "connected" : "unreachable"); name(up); },
+    close: () => { stops.forEach(stop => stop()); windows.splice(windows.indexOf(self), 1); },
     waiting: () => get(decisions.waitingDecisions),
     returned: () => get(decisions.returnedDecisions),
     dropped: () => sign.dropped(get(decisions.waitingDecisions)),
@@ -107,7 +113,11 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { locks: locks() });
   transport.mockReset().mockImplementation(serve);
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  // Without it, an update keeps a second copy of the work and sends it too.
+  for (const [path, options] of transport.mock.calls) if (options?.method === "POST") expect(options.keptInOutbox, path).toBe(true);
+  vi.useRealTimers(); vi.unstubAllGlobals();
+});
 
 it("counts once with no second press when the drop comes before the press, before the save or after it", async () => {
   for (const drop of ["press", "lost_before", "lost_after", "hangs"] as const) {
@@ -137,15 +147,29 @@ it("counts once after the app closed offline and two windows opened, also when o
   const first = await open(false);
   await first.submitReviewDecision("ticket", "plan", approve());
   first.close();
-  // Written by an older version, which has no record of its sends.
-  const older = JSON.parse(stored.get(`panels:decision-operation:v1:${identity}`)!);
+  // Written by an older version, which has no record of its sends. That version also has a decision
+  // that came back. Beside them are a copy that cannot be read, and a decision for another server.
+  const unnamed = `panels:outbox:decisions::${identity}`;
+  const older = JSON.parse(stored.get(unnamed)!);
   delete older.lastTryAt; delete older.serverErrors;
   stored.set(`panels:decision-operation:v1:${identity}`, JSON.stringify(older));
+  stored.delete(unnamed);
+  const unreadable = `panels:outbox:decisions:home:${identity}`, elsewhere = `panels:outbox:decisions:elsewhere:${JSON.stringify(["far", 2])}`;
+  stored.set(unreadable, "{");
+  stored.set(elsewhere, JSON.stringify({ ...older, ticketId: "far", operationId: "far" }));
+  const back = JSON.stringify(["back", 2]);
+  stored.set(`panels:decision-returned:v1:${back}`, JSON.stringify({ ...older, ticketId: "back", operationId: "back", reason: { code: "validation", message: "Old." } }));
+  // An offline start does not know its server yet, and still shows both.
+  const offline = await open(false);
+  expect([offline.waiting().length, offline.returned().length]).toEqual([2, 1]);
+  offline.close();
   fate = ["hangs"];
   const left = await open(true);
   const right = await open(true);
   await settle();
   expect(counted).toHaveLength(0);
+  // An open window of the older version reads only its own name. If the entry leaves it, its card is free for the opposite choice.
+  expect(stored.has(`panels:decision-operation:v1:${identity}`)).toBe(true);
   // The send of one window is still on its way, and the other's own wait ends. Without the lock, both send.
   await settle(10_000);
   expect(transport.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
@@ -153,7 +177,24 @@ it("counts once after the app closed offline and two windows opened, also when o
   await settle(10_000);
   expect(counted).toHaveLength(1);
   expect(right.waiting()).toEqual([]);
-  expect(stored.size).toBe(0);
+  expect([...stored.keys()].sort()).toEqual([`panels:decision-returned:v1:${back}`, elsewhere, unreadable].sort());
+  expect(right.returned()).toEqual([expect.objectContaining({ ticketId: "back" })]);
+  right.close();
+
+  // Each version saved a choice for one proposal. An entry with a server name waits until the page knows
+  // its server. Both are refused, and both come back.
+  counted = []; receipts.clear(); stored.clear(); transport.mockClear();
+  const saved = (operationId: string) => JSON.stringify({ ...older, operationId });
+  stored.set(`panels:outbox:decisions:home:${identity}`, saved("here"));
+  stored.set(`panels:decision-operation:v1:${identity}`, saved("there"));
+  fate = ["refused", "refused"];
+  const again = await open(true, false);
+  await settle(60_000);
+  expect(transport).not.toHaveBeenCalled();
+  again.name(true);
+  await settle(1);
+  expect(again.waiting()).toEqual([]);
+  expect(again.returned().map(entry => entry.operationId).sort()).toEqual(["here", "there"]);
 });
 
 it("brings back a refused decision and one with five server errors, with note and reason, also after a reload", async () => {
@@ -250,7 +291,7 @@ it("keeps a decision through 'update the app', and sends it after the update", a
   expect(counted).toHaveLength(1);
 });
 
-it("undoes a decision that no send started for, and never one that can be on its way", async () => {
+it("undoes a decision that no send started for, and never swaps or undoes one that waits", async () => {
   const app = await open(false);
   await app.submitReviewDecision("ticket", "plan", approve());
   expect(await app.undoReviewDecision(identity)).toMatchObject({ command: { message: note } });
@@ -261,10 +302,12 @@ it("undoes a decision that no send started for, and never one that can be on its
   // The connection returns as Undo is pressed: the send has the lock first.
   app.connect(false);
   await app.submitReviewDecision("ticket", "plan", approve());
+  await expect(app.submitReviewDecision("ticket", "plan", approve("changed"))).rejects.toThrow("already waits");
+  await expect(app.submitReviewDecision("ticket", "plan", { ...approve(), action: "send_back" })).rejects.toThrow("already waits");
   app.connect(true);
   expect(await app.undoReviewDecision(identity)).toBeNull();
   await settle();
-  expect(counted).toHaveLength(1);
+  expect(counted).toEqual([expect.objectContaining({ message: note })]);
 
   // A send that got no answer can have counted.
   counted = []; receipts.clear(); fate = ["lost_after"];
@@ -290,16 +333,6 @@ it("gives work back only on a clear refusal of our own server", () => {
   expect([0, 1, 2, 3, 4].map(retryDelay)).toEqual([5_000, 5_000, 10_000, 20_000, 30_000]);
 });
 
-it("never swaps the note or the choice of a decision that waits", async () => {
-  const app = await open(false);
-  await app.submitReviewDecision("ticket", "plan", approve());
-  await expect(app.submitReviewDecision("ticket", "plan", approve("changed"))).rejects.toThrow("already waits");
-  await expect(app.submitReviewDecision("ticket", "plan", { ...approve(), action: "send_back" })).rejects.toThrow("already waits");
-  app.connect(true);
-  await settle();
-  expect(counted).toEqual([expect.objectContaining({ message: note })]);
-});
-
 it("does not take an answer for a receipt unless every part names this decision", async () => {
   const app = await open(false);
   await app.submitReviewDecision("ticket", "plan", approve());
@@ -313,6 +346,47 @@ it("does not take an answer for a receipt unless every part names this decision"
     expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: { ...receipt, ...change } }, saved, false)).toThrow("unconfirmed");
   for (const answer of [{}, { receipt_contract: 2, receipt: null }]) expect(() => app.validateDecisionResponse(answer, saved, true)).toThrow("unconfirmed");
   expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: null }, saved, false)).toThrow("unconfirmed");
+});
+
+// Gap: only skips had this proof (#1563). Without it, a handled card counts as new until the next queue read.
+it("hides an accepted decision or read mark until the queue shows it", async () => {
+  const app = await open(true);
+  const { heldByQueue, projectWebReviewQueue } = await import("../src/lib/review/queue");
+  const mark = { proposal: null, messages: {}, asks: {} };
+  const part = { conversation_id: "c", address_id: "a", owner_kind: "manager", owner_id: "m", title: "M", waiting_since: 1, recap: "", skipped: false };
+  const message = { ...part, latest_sequence: 7, owner_read_through_sequence: 0, skip_mark: { ...mark, messages: { c: 7 } } };
+  const proposal = { ticket_id: "ticket", field: "plan", title: "T", waiting_since: 1, proposal_field: "plan", proposal_id: 2, identity: "p", skipped: false, skip_mark: mark };
+  const queue = { available: true, installation_id: "i", scope: "home", entries: [
+    { kind: "ticket", id: "ticket", title: "T", waiting_since: 1, manager_id: null, proposal, messages: [], ask: null, skipped: false, skip_mark: mark },
+    { ...part, kind: "conversation", id: "c", manager_id: null, message, ask: null, skip_mark: mark },
+  ] } as unknown as Parameters<typeof heldByQueue>[0];
+  const cards = () => projectWebReviewQueue(queue, {
+    decidedProposals: get(app.decisions.accepted).has(identity) ? { p: true } : {},
+    answeredAsks: {},
+    readMessages: Object.fromEntries(Object.values(app.readMarks.unseen("home")).map(({ conversationId, through }) => [conversationId, through])),
+    pendingSkips: {},
+  }).cards.map(card => card.item.review_item_type);
+  expect(cards()).toEqual(["ticket", "message"]);
+
+  await app.submitReviewDecision("ticket", "plan", approve());
+  await settle(1);
+  expect(cards()).toEqual(["message"]);
+
+  // A mark that waits hides its message too, and so does one that the server has.
+  app.connect(false);
+  app.readMarks.add("home", "c", app.readMark("c", 7));
+  expect(cards()).toEqual([]);
+  app.connect(true);
+  await settle();
+  expect(app.readMarks.waiting("home")).toEqual({});
+  expect(counted.at(-1)).toEqual({ through_sequence: 7 });
+  expect(cards()).toEqual([]);
+
+  // The queue shows both, and nothing is remembered.
+  const held = heldByQueue({ ...queue, entries: [] });
+  app.decisions.settle(id => held.proposals.has(id));
+  app.readMarks.settle("home", ({ conversationId }) => !held.conversations.has(conversationId));
+  expect(cards()).toEqual(["ticket", "message"]);
 });
 
 it("says so when a decision cannot be saved, sends nothing, and writes nothing after this browser was removed", async () => {
