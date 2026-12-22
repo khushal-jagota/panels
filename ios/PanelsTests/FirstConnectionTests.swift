@@ -179,7 +179,7 @@ final class FirstConnectionTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        session.invalidateAndCancel()
+        // The session stays open: work that a test left behind must not end the process.
         HomesStub.reset()
         DeviceRemoval.startAgain()
         if let savedBefore { SettingsServerAddress.save(savedBefore) } else { SettingsServerAddress.forget() }
@@ -244,6 +244,8 @@ final class FirstConnectionTests: XCTestCase {
 
     func testAHomeThatIsNotReadyLeavesTheOldHomeInPlace() async throws {
         let id = try NativeClientIdentity.deviceID()
+        // Not a Tailscale address, so the answer does not depend on the machine that runs the test.
+        let new = URL(string: "https://oak-home.example:8443")!
         let store = AppStore(baseURL: old, session: session)
         // The same address keeps the open live updates.
         let live = store.client.live
