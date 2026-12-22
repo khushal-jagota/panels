@@ -43,6 +43,13 @@ The phone says why it cannot reach the home, from three facts it can see:
   you when it’s back." Only then, when the home answers, "panels-vps is back." shows
   briefly.
 
+When decisions alone wait to be sent, each banner says what they do in place of its
+sentence about messages: "Your approval goes when you’re back.", "Your note goes when
+it’s back." or "3 decisions go when it’s back on." If a message waits too, the banner
+keeps its own sentence. The Tailscale cover adds "Your approval is saved. It goes when
+it’s back on." `SavedDecisions.swift` holds every one of these words, and nothing about
+decisions shows when the connection returns.
+
 The phone cannot tell Tailscale not installed from Tailscale off, or Tailscale on but
 signed out from on. A Tailscale on the wrong account counts as a home that does not
 answer, and so does a home saved as a raw Tailscale address while Tailscale is off. The
@@ -205,7 +212,14 @@ Each conversation owner (Chief, a Manager, a Ticket), ticket decision, draft and
 point is a lane. One request runs per lane, so an owner's messages and answers go out
 in the order they were saved, from any screen, and at most two run per server.
 
-An item is waiting (it looks done), sent, or failed. A recording is the one item
+An item is waiting (it looks done), sent, or failed. A waiting decision shows on its
+Ticket page as "Approved", "Finished" for the one that ends the Ticket, or "Sent back",
+with its note and files. The line below ends the wait: "Goes when you’re back online", "Goes when it’s back" or "Goes when it’s back on".
+It shows and leaves with the banner for the same cause. Undo takes the decision back
+until its first submit starts, also after a relaunch: the removal and the start of a
+submit are transactions on the same item, and a receipt lookup is not a submit.
+The Ticket's row and open stage show no review mark while its decision waits, and the
+Review summary counts the waiting decisions at the bottom left. A recording is the one item
 that cannot look done: its words come from the server, so it shows "saved" until
 they arrive, and "transcribing" while its request is in flight. A message is sent
 once home accepts it. A later refusal, from its transcript row or receipt, marks it
@@ -222,13 +236,18 @@ and only it offers Try Again:
   refusal, naming the refused row so the view folds it, with its own ID otherwise. The
   resend draws where the server records it, as on the web. A Review reply's Try Again does the
   same; after a refusal it sends the card's corrected words. A refused message puts its draft back in the composer if it has no newer draft.
-- A refused approval or send-back brings its proposal card back to the front of
-  Review with the server's note and the saved note, even when the proposal now
-  waits for someone else.
+- A refused approval or send-back comes back as the next card in Review with its
+  reason, and its note and files are in the note box again. When a newer version replaced
+  the proposal, the first card or Ticket page that opens with that version says so and takes
+  the note, once, if its own box is empty. A refused note that no version can take is a card of
+  its own: see [Review](Review.md). It has no end date. It ends when a version takes it, when
+  the owner sends or dismisses it, or a day after the owner emptied its box. Until then no other
+  box gets a copy of the note, and a version that takes it leaves the old box empty. A refused decision without a note
+  shows only on a proposal that waits.
 - A recording that cannot be transcribed shows a red mark and offers Retry.
 
-Sent items expire after a day, and so do refused decisions, reads and ask answers,
-with their notes. A sent message keeps its day for a late refusal only. It draws in its
+Sent items expire after a day, and so do refused reads and ask answers, and refused
+decisions without a note or with a note that a newer version took. A sent message keeps its day for a late refusal only. It draws in its
 conversation until its row arrives or a receipt says that home recorded it. After that, the
 conversation shows the server's row alone. The phone keeps each such message ID for two
 days, longer than the outbox keeps the message, so a sent message never draws again by itself,

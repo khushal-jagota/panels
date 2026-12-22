@@ -81,7 +81,7 @@ struct TicketStepRow: View {
     }
 
     @ViewBuilder private var mark: some View {
-        let state = complete ? "completed" : current ? presentation.display?.mark ??
+        let state = complete ? "completed" : current && decision.pending ? "current-decided" : current ? presentation.display?.mark ??
             (proposal == nil ? "current-waiting" : "current-awaiting-approval") : "upcoming"
         Group {
             switch state {
@@ -89,6 +89,7 @@ struct TicketStepRow: View {
             case "errored": Circle().fill(PanelsTheme.Web.error).accessibilityLabel("Errored")
             case "current-running": RingSpinner(size: .compact, color: PanelsTheme.Web.accent).accessibilityLabel("Staff active")
             case "current-awaiting-approval": Circle().fill(PanelsTheme.Web.accent).accessibilityLabel("Needs review")
+            case "current-decided": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).accessibilityLabel("Current stage")
             case "upcoming": Circle().strokeBorder(PanelsTheme.Web.tertiary, lineWidth: 2).opacity(0.56).accessibilityLabel("Upcoming")
             default: Circle().strokeBorder(PanelsTheme.Web.accent, lineWidth: 2).accessibilityLabel("Current stage")
             }

@@ -41,10 +41,12 @@ A file from the proposal opens with its note and decisions. Replacement or appro
 Other files keep their usual conversation controls.
 
 Approve keeps all later choices. Review at a later stage skips earlier reviews and sets that stage’s Reviewer.
-The last proposal takes one tap.
+The last proposal takes one tap, and its button says Finish.
 Reviewer edits and approvals carry the original plan so that the server can refuse stale changes.
 One tap also approves when the current plan has no later Reviewer. A plan that is not current opens the sheet.
 Settings require a connection. The protected Outbox preserves decisions and checks their receipts.
+A saved decision takes the place of the note and its buttons: the note as a quote, Approved or Sent back, and Undo until its first submit starts.
+If the decision comes back while a proposal waits, the note box returns with the note, its files and the reason. See [Offline](../../../Offline.md).
 
 ## Focused checks
 

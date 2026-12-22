@@ -48,14 +48,19 @@ struct WorkerRows<T: GroupedWorker>: View {
     let markColour: Color
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppStore.self) private var store
+    @Environment(ReviewSavedWork.self) private var savedWork: ReviewSavedWork?
+    private var decidedTickets: Set<String> {
+        ReviewSavedWork.decidedTickets(in: store.review?.items ?? [], decisions: savedWork?.decisions(LocalStore.server(store.baseURL)) ?? [])
+    }
     var body: some View {
+        let decided = decidedTickets
         VStack(spacing: 0) {
             if tickets.isEmpty {
                 Text("No Tickets").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PanelsTheme.Space.md)
             }
             ForEach(tickets) { ticket in
-                let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth(ticket.machineId))
+                let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth(ticket.machineId), decided: decided.contains(ticket.id))
                 let group = WorkerGroup.classify(ticket).title
                 let repeatsMark = group == mark?.spokenLabel
                 let title = InlineMarkdown.label(ticket.title)

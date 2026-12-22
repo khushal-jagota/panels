@@ -1,0 +1,195 @@
+import Foundation
+
+/// Why saved work waits. It comes from the banner on screen, so a line that names the reason
+/// shows and leaves with that banner.
+enum ConnectionWait: Equatable, Sendable {
+    case network, tailscale, home
+
+    init?(_ banner: ConnectionBannerState?) {
+        switch banner {
+        case .offline: self = .network
+        case .tailscaleOff: self = .tailscale
+        case .homeUnreachable: self = .home
+        case .backOnline, .homeBack, nil: return nil
+        }
+    }
+    /// The end of a sentence: "Your approval goes when you’re back."
+    var ending: String {
+        switch self {
+        case .network: "when you’re back"
+        case .tailscale: "when it’s back on"
+        case .home: "when it’s back"
+        }
+    }
+    /// The same reason on its own, below the thing that waits.
+    var line: String { self == .network ? "Goes when you’re back online" : "Goes \(ending)" }
+}
+
+extension ServerConnection {
+    /// The reason is gone and its banner stays for its last moment. Saved work goes out in this
+    /// time, and the words on screen must not count it down.
+    var bannerLingers: Bool { loss == nil && ConnectionWait(banner) != nil }
+}
+
+/// The decisions on this phone that have not gone yet, in words.
+struct WaitingDecisions: Equatable, Sendable {
+    var approvals = 0
+    var notes = 0
+    /// A message, an answer or a recording waits too. The banner then keeps its own sentence.
+    var messagesWait = false
+
+    init() {}
+    init(kinds: [String]) {
+        for kind in kinds {
+            switch PendingWork.Kind(rawValue: kind) {
+            case .approval: approvals += 1
+            case .sendBack: notes += 1
+            case .message, .askAnswer, .voice: messagesWait = true
+            case .markRead, nil: break
+            }
+        }
+    }
+    private var count: Int { approvals + notes }
+    private var subject: String? {
+        switch count {
+        case 0: nil
+        case 1: approvals == 1 ? "Your approval" : "Your note"
+        default: "\(count) decisions"
+        }
+    }
+    /// "3 decisions go when you’re back." Nil when no decision waits.
+    func goes(_ wait: ConnectionWait) -> String? {
+        subject.map { "\($0) \(count == 1 ? "goes" : "go") \(wait.ending)." }
+    }
+    /// "Your approval is saved. It goes when it’s back on." Nil when no decision waits.
+    func saved(_ wait: ConnectionWait) -> String? {
+        subject.map { "\($0) \(count == 1 ? "is saved. It goes" : "are saved. They go") \(wait.ending)." }
+    }
+}
+
+/// The words for an approval. The one that ends the Ticket says Finish, as on the web.
+/// `ReviewWorkerManifest.isFinalApproval(at:)` holds the rule.
+struct ApprovalWords {
+    let ends: Bool
+    var action: String { ends ? "Finish" : "Approve" }
+    var saving: String { ends ? "Finishing" : "Saving approval" }
+    var done: String { ends ? "Finished" : "Approved" }
+    var returned: String { ends ? "Not finished" : "Not approved" }
+}
+
+/// What stands in place of the note and its buttons after a decision is saved.
+struct SavedDecisionStatus: Equatable, Sendable {
+    let title: String
+    var detail: String?
+}
+
+/// Why a decision came back, for its card and its Ticket page.
+struct ReturnedDecision: Equatable, Sendable {
+    static let newerVersion = "A newer version came in. This is it."
+    static let newerVersionElsewhere = "A newer version came in."
+    static let decided = "The proposal was already decided."
+    static let deleted = "The Ticket was deleted."
+
+    let id: String
+    let draftID: String?
+    let approval: Bool
+    /// The reason as the outbox saved it.
+    let note: String
+    let text: String
+    /// One refusal of one decision.
+    let attempt: String
+    private let gaveUp: Bool
+
+    init(_ saved: OutgoingStore.Summary, text: String? = nil) {
+        id = saved.id; draftID = saved.draftID; note = saved.note; attempt = saved.refusalAttempt; gaveUp = saved.gaveUp
+        approval = saved.kind == PendingWork.Kind.approval.rawValue
+        let reason = saved.note.hasPrefix(Self.prefix) ? String(saved.note.dropFirst(Self.prefix.count)) : saved.note
+        self.text = text ?? (saved.unsettledAttempts >= Outbox.unsettledAttemptBound
+            ? "Regular Staff couldn’t save it. Try again." : reason.prefix(1).uppercased() + reason.dropFirst())
+    }
+    /// The words for a card of its own. The saved reason stays when nothing better is known, when
+    /// the Ticket was deleted, and when home failed: then the decision was not too late.
+    func reason(_ settled: String?) -> String {
+        guard note != Self.deleted, let settled, !(gaveUp && settled == Self.decided) else { return text }
+        return settled
+    }
+    func title(ends: Bool) -> String { approval ? ApprovalWords(ends: ends).returned : "Not sent back" }
+    private static let prefix = "Not sent · "
+}
+
+extension APIError {
+    /// Home does not have the Ticket. A missing file or upload answers 404 too, with other words.
+    var meansTicketDeleted: Bool { status == 404 && message == "ticket not found" }
+}
+
+/// One version of one proposal. A decision, a card and a note belong to exactly one.
+struct ProposalVersion: Hashable, Sendable {
+    let ticketID: String
+    let field: String
+    let createdAt: Double
+    let proposalID: Int
+    /// The note box of this version, the same one in Review and on the Ticket page.
+    var draftID: String { "review:\(ticketID):\(field):\(createdAt):\(proposalID):guidance" }
+    func follows(_ other: ProposalVersion) -> Bool {
+        ticketID == other.ticketID && field == other.field && (createdAt, proposalID) > (other.createdAt, other.proposalID)
+    }
+    /// Why this version does not wait any more. `gate` is the field that the Ticket's Stage fills,
+    /// and `pending` is when its waiting proposal was made. Nil while this proposal still waits,
+    /// also on a Ticket that is blocked, in the backlog or with another Reviewer.
+    func settledReason(gate: String?, pending: Double?) -> String? {
+        guard gate == field, let pending else { return ReturnedDecision.decided }
+        return pending > createdAt ? ReturnedDecision.newerVersionElsewhere : nil
+    }
+}
+
+/// What a note box holds. Nil stands for an empty box, also one that was used and cleared.
+struct SavedNote: Equatable, Sendable {
+    let text: String
+    let files: Data?
+    init?(text: String?, files: Data?) {
+        let files = files.flatMap { $0 == Data("[]".utf8) ? nil : $0 }
+        guard files != nil || text?.contains(where: { !$0.isWhitespace }) == true else { return nil }
+        self.text = text ?? ""; self.files = files
+    }
+}
+
+extension OutgoingStore.Summary {
+    var version: ProposalVersion? {
+        guard let ticketID, let proposalField, let proposalID, let proposalCreatedAt else { return nil }
+        return ProposalVersion(ticketID: ticketID, field: proposalField, createdAt: proposalCreatedAt, proposalID: proposalID)
+    }
+    /// A refused decision that no newer version took yet. One with a note has no end date: it
+    /// ends when a version takes the note, or when the note is sent, dismissed or deleted.
+    var isOpenRefusal: Bool { isDecision && refused && (draftID == nil ? note != ReturnedDecision.newerVersion : expiresAt == nil) }
+    var isDecision: Bool { [PendingWork.Kind.approval.rawValue, PendingWork.Kind.sendBack.rawValue].contains(kind) }
+    /// A receipt lookup comes before each submit and does not count: nothing has gone out yet.
+    var canUndo: Bool { isDecision && state == PendingWork.State.waiting.rawValue && !attempted }
+
+    /// Nil in the first moments, when the pressed button says enough, and after a refusal.
+    func decisionStatus(banner: ConnectionBannerState?, now: Date, ends: Bool) -> SavedDecisionStatus? {
+        guard isDecision, !refused else { return nil }
+        let title = kind == PendingWork.Kind.approval.rawValue ? ApprovalWords(ends: ends).done : "Sent back"
+        let wait = ConnectionWait(banner)
+        guard wait != nil || now >= created.addingTimeInterval(ServerConnectionBannerTiming.show) else { return nil }
+        guard state == PendingWork.State.waiting.rawValue else { return SavedDecisionStatus(title: title) }
+        return SavedDecisionStatus(title: title, detail: wait?.line ?? "Sending…")
+    }
+}
+
+extension [OutgoingStore.Summary] {
+    /// The refused decision that this version shows: its own, or the last open one of an earlier
+    /// version. A note goes only into an empty box, or into one that already holds that note.
+    func returned(to version: ProposalVersion, note: (String) -> SavedNote?) -> OutgoingStore.Summary? {
+        if let own = last(where: { $0.isDecision && $0.version == version }) { return own.refused ? own : nil }
+        return last { saved in
+            guard saved.isOpenRefusal, let earlier = saved.version, version.follows(earlier),
+                  !contains(where: { later in
+                      later.isDecision && !later.refused && later.sequence > saved.sequence
+                          && later.ticketID == saved.ticketID && later.proposalField == saved.proposalField
+                  }) else { return false }
+            guard let draftID = saved.draftID else { return true }
+            guard let returned = note(draftID) else { return false }
+            return note(version.draftID).map { $0 == returned } ?? true
+        }
+    }
+}
