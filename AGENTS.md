@@ -117,6 +117,30 @@ There is no immutable spec. `SPEC.md` was a starting point and has been retired:
   Repository review or merge does not install enforcement into the deployed release.
 - Run `env | rg '^PLAN_(DB_PATH|LOGS_DIR|DISPATCHER_LOCK_PATH|SERVER_CONTROL_SOCKET)='`
   and confirm any printed path resolves to the worktree before using its runtime.
+- A Worker shell also carries `PLAN_WORKER_PROCESS_ROOT`, the running executor's process
+  record folder. To run your own synthetic, record-only script against process supervision
+  outside vitest, save the script at the path below and use this command. Record-only means
+  that the script creates a record, cancels it with `cancel_unspawned()` and starts no process.
+
+  ```sh
+  CHECK_SCRIPT="$TMPDIR/record-check.mjs"
+  (
+    : "${TMPDIR:?}" &&
+      test -f "$CHECK_SCRIPT" &&
+      CHECK_ROOT=$(mktemp -d "$TMPDIR/record-check.XXXXXX") &&
+      mkdir -m 700 "$CHECK_ROOT/home" "$CHECK_ROOT/records" &&
+      env -i PATH="$PATH" HOME="$CHECK_ROOT/home" TMPDIR="$CHECK_ROOT" \
+        PLAN_WORKER_PROCESS_ROOT="$CHECK_ROOT/records" \
+        node "$CHECK_SCRIPT"
+  )
+  ```
+
+  Keep the `&&` chain: a failed step must stop the command before the script starts.
+  Set the private root here, on the process that calls supervision. A driver can filter it
+  out of its child environment, and supervision then uses the calling process's root.
+  An inherited root wins over the database fallback. Without any root, supervision refuses
+  only if the environment passed to it has no `PLAN_DB_PATH` either. This command separates
+  records only. It does not isolate the network, and it does not permit an agent launch.
 - Test databases must sit in a private temporary directory.
 - When testing, browsing, computer use, exploration, or other active work needs
   running services, survey current port use, select available ports, start the
