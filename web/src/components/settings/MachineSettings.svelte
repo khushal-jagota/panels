@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { canShareHomeHere, returnedFromHomeSharing, startHomeSharing } from "../../desktop/homeSharing";
   import { COPIED_MARK_MS } from "../../lib/copiedMark";
   import { createQuery, createQueries } from "@tanstack/svelte-query";
   import { queries } from "../../lib/queryCatalogue";
   import { mutateJson, mutateJsonAndWaitForScreen } from "../../lib/mutate";
-  import { PlannerFetchError } from "../../lib/api";
+  import { fetchJson, PlannerFetchError } from "../../lib/api";
   import { MACHINE_ICONS, MACHINE_COLORS, type Machine, type MachineIcon, type MachineColor } from "../../lib/machines/contracts";
   import MachineStatus from "../machines/MachineStatus.svelte";
   import MachineSymbol from "../machines/MachineSymbol.svelte";
@@ -55,13 +56,23 @@
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let sheet: SettingsSheet;
   let nameField = $state<HTMLInputElement | null>(null);
+  // A machine joins at the home's Tailscale address. The Mac app with the home on this Mac sets it up.
+  let share = $state(false);
 
   async function startAdding() {
-    newName = ""; addError = null; grant = null; copied = null;
+    newName = ""; addError = null; grant = null; copied = null; share = false;
     sheet.open();
     await tick();
     nameField?.focus();
+    try {
+      const { home_address } = await fetchJson<{ home_address: string | null }>("/api/machines/home-address", { cache: "no-store" });
+      share = home_address === null && await canShareHomeHere();
+    } catch { /* The join command says what is wrong. */ }
+    if (!share) return;
+    await tick();
+    sheet.focus();
   }
+  onMount(() => { void returnedFromHomeSharing("computer").then((shared) => { if (shared) void startAdding(); }); });
   async function finishAdding() {
     // The credential goes with the sheet, so it is gone once the sheet has left.
     if (await sheet.close()) { grant = null; copied = null; }
@@ -193,7 +204,13 @@
 {/if}
 
 <SettingsSheet bind:this={sheet} title={grant ? `Join ${newName.trim()} to Regular Staff` : "Add a machine"} wide={!!grant} scrimCancels onCancel={cancelAdding} data-add-machine>
-  {#if !grant}
+  {#if share}
+    <p>Other machines reach this Mac through Tailscale. Regular Staff sets it up for you, and restarts once.</p>
+    <div class="settings-actions">
+      <Button variant="ghost" onclick={() => void finishAdding()}>Cancel</Button>
+      <Button variant="primary" onclick={() => void startHomeSharing("computer")}>Continue</Button>
+    </div>
+  {:else if !grant}
     <form class="settings-form machine-add" onsubmit={(event) => { event.preventDefault(); void createJoinCommand(); }}>
       <label class="settings-field">Name<input class="settings-input" bind:this={nameField} bind:value={newName} required maxlength="80" disabled={creating} placeholder="Second machine" autocomplete="off" /></label>
       {#if addError}<div class="machine-error" role="alert">{addError}</div>{/if}
