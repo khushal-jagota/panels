@@ -45,16 +45,6 @@ export function stringifySkips(list: SkipList): string {
   return JSON.stringify({ version: STORED_VERSION, entries: list });
 }
 
-export function sameSkips(left: SkipList, right: SkipList): boolean {
-  return stringifySkips(left) === stringifySkips(right);
-}
-
-export function skipsToWire(list: SkipList): ReviewSkipEntry[] {
-  return Object.keys(list)
-    .sort()
-    .map((key) => list[key]!);
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

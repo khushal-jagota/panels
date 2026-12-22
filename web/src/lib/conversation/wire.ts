@@ -573,6 +573,8 @@ export type OwnerSendBody = {
   /** A resend of a refused message: that row's sequence, so the refused bubble folds away
    *  once this prompt is recorded. */
   reconciles_sequence?: number;
+  /** The stage whose proposal the person was editing. */
+  proposal_stage?: import("../../../../server/proposal_editor/contracts").ProposalStage;
 } & SenderMintedPromptFields;
 
 /** What a conversation started for an owner right now would run on.

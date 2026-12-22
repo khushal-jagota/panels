@@ -312,10 +312,9 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     );
     if (members.length !== total)
       throw new NavigationUnavailable('navigation ordered projection is incomplete');
-    const installation_id =
-      sql.get<{ installation_id: string }>(
-        'SELECT installation_id FROM navigation_signal_installation WHERE singleton=1',
-      )?.installation_id ?? null;
+    const installation = sql.get<{ installation_id: string; scope: string }>(
+      'SELECT installation_id,scope FROM navigation_signal_installation WHERE singleton=1',
+    );
     const skips = new Map<string, ReviewSkipEntry>(
       read_review_skips(sql).map((skip) => [`${skip.kind}:${skip.id}`, skip]),
     );
@@ -368,7 +367,8 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     }
     return {
       available: true,
-      installation_id,
+      installation_id: installation?.installation_id ?? null,
+      scope: installation?.scope ?? null,
       counts,
       entries,
     };
@@ -382,6 +382,7 @@ export function read_review_queue(sql: ReadSql): ReviewQueueResponse {
     return {
       available: false,
       installation_id: null,
+      scope: null,
       counts: null,
       entries: [],
     };

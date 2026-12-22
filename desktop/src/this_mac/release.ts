@@ -1,13 +1,20 @@
-// The newest trusted home release for an Apple Silicon Mac, found the way
-// scripts/panels_install.py finds it. The desktop build cannot import that script or the
-// server, so this file repeats its checks. A change to the trust rules there must change here.
+// The newest trusted home release for an Apple Silicon Mac. The desktop build cannot import the
+// server's check, server/environments/release/published_releases.ts, so this file repeats it.
+// release.test.cjs runs the cases that the server and scripts/panels_install.py also run.
 
-const REPOSITORY = 'khushal-jagota/panels';
-const PREVIOUS_REPOSITORY = 'khushal-jagota/headroom';
-const PUBLICATION_WORKFLOW = 'publish-typescript-release.yml';
-const ASSET_NAME = 'mac-home.zip';
+export const REPOSITORY = 'khushal-jagota/panels';
+const PUBLICATION_WORKFLOW = '.github/workflows/publish-typescript-release.yml';
+const PACKAGE_FILES = [
+  [null, 'app.zip'],
+  ['mac_home', 'mac-home.zip'],
+  ['mac', 'mac.zip'],
+  ['linux_executor', 'linux-executor.zip'],
+] as const;
+/** ARCHIVE_MAX_* in server/environments/release/configuration.ts. */
+export const MAX_ARCHIVE_BYTES = 4 * 1024 ** 3;
+export const MAX_UNPACKED_BYTES = 8 * 1024 ** 3;
 
-/** The repository ID is the same before and after the rename. */
+/** GitHub keeps the repository ID through a rename. */
 export const REPOSITORY_API = 'https://api.github.com/repositories/1308911820';
 
 /** What the setup needs to download and check one home release. */
@@ -32,108 +39,102 @@ const SHA = /^[0-9a-f]{40}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
 const COUNT = /^[1-9][0-9]*$/;
 
-function refuse(message: string): never {
-  throw new Error(message);
+function refuse(release: Json, reason: string): never {
+  throw new Error(`The release ${String(release.tag_name).slice(0, 16)} failed its trust check: ${reason}.`);
 }
 
-/** A release that can hold a home publication: a published `server-` release with publication.json. */
-export function publicationAssetId(release: unknown): number | null {
-  if (!isObject(release)) return null;
-  const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
-  if (release.draft || release.prerelease || !tag.startsWith('server-')) return null;
-  const asset = assets(release).get('publication.json');
-  return typeof asset?.id === 'number' ? asset.id : null;
+function assets(release: Json): Json[] {
+  return Array.isArray(release.assets) ? release.assets.filter(isObject) : [];
 }
 
-function assets(release: Json): Map<string, Json> {
-  const list = Array.isArray(release.assets) ? release.assets.filter(isObject) : [];
-  return new Map(list.map((item) => [String(item.name), item]));
-}
-
-/**
- * Check a release and its publication.json, and return the home archive it names.
- * Every mismatch refuses: a release that claims to be a publication must be exactly one.
- */
-export function trustedMacHomeRelease(release: Json, publication: unknown): MacHomeRelease {
+/** Check a release and its publication.json. Null when the release has no package for this Mac. */
+function trustedMacHomeRelease(release: Json, publication: unknown): MacHomeRelease | null {
   const original = isObject(publication) ? publication : {};
   const source = isObject(original.source_run) ? original.source_run : {};
-  const tag = String(release.tag_name);
-  const repository = source.repository;
-  const sha = source.source_sha;
-  const runId = source.run_id;
-  const attempt = source.run_attempt;
-  const workflowPath = `.github/workflows/${PUBLICATION_WORKFLOW}`;
+  const { source_sha: sha, run_id: runId, run_attempt: attempt } = source;
   if (
-    (repository !== REPOSITORY && repository !== PREVIOUS_REPOSITORY)
+    source.repository !== REPOSITORY
     || source.event !== 'push'
     || source.ref !== 'refs/heads/main'
-    || source.workflow_path !== workflowPath
-    || source.workflow_ref !== `${String(repository)}/${workflowPath}@refs/heads/main`
+    || source.workflow_path !== PUBLICATION_WORKFLOW
+    || source.workflow_ref !== `${REPOSITORY}/${PUBLICATION_WORKFLOW}@refs/heads/main`
     || !text(sha, SHA)
     || !text(runId, COUNT)
     || !text(attempt, COUNT)
-    || tag !== `server-${sha}-${runId}-${attempt}`
+    || release.tag_name !== `server-${sha}-${runId}-${attempt}`
     || release.target_commitish !== sha
     || original.publication_run_id !== Number(runId)
-    || original.artifact_source !== 'github-release'
-    || !('expires_at' in original)
     || original.expires_at !== null
+    || !isObject(original.manifest)
+    || original.manifest.app_sha !== sha
   )
-    refuse('The release identity differs from its trusted publication.');
-  const selected = isObject(original.mac_home) ? original.mac_home : original;
+    refuse(release, 'its publication does not prove its source');
+  for (const [key, name] of PACKAGE_FILES) {
+    const entry = key === null ? original : (original[key] ?? null);
+    if (entry === null) continue;
+    if (
+      !isObject(entry)
+      || entry.artifact_source !== 'github-release'
+      || !Number.isSafeInteger(entry.artifact_id)
+      || !assets(release).some((asset) => asset.id === entry.artifact_id && asset.name === name)
+      || !text(entry.archive_sha256, DIGEST)
+    )
+      refuse(release, `its publication names another file as ${name}`);
+  }
+  const selected = original.mac_home;
+  if (!isObject(selected)) return null;
   const manifest = isObject(selected.manifest) ? selected.manifest : {};
-  const contract = isObject(manifest.runtime_contract) ? manifest.runtime_contract : {};
-  if (contract.system !== 'darwin' || contract.architecture !== 'arm64')
-    refuse('The release target differs from this Mac.');
-  if (contract.version !== 2) refuse('The release is not a sealed Node home release.');
-  if (contract.role !== 'home') refuse('The release must be a Mac home release.');
-  const revision = manifest.app_sha;
-  if (!text(revision, SHA)) refuse('The publication receipt has no exact application revision.');
-  const digest = selected.archive_sha256;
-  if (!text(digest, DIGEST)) refuse('The publication receipt has no valid archive SHA256.');
-  const asset = assets(release).get(ASSET_NAME);
-  const artifactId = selected.artifact_id;
+  const contract = manifest.runtime_contract ?? null;
+  if (contract === null) return null;
   if (
-    revision !== sha
-    || selected.artifact_source !== 'github-release'
-    || typeof artifactId !== 'number'
-    || !Number.isInteger(artifactId)
-    || artifactId <= 0
-    || artifactId !== asset?.id
+    !isObject(contract)
+    || contract.version !== 2
+    || contract.system !== 'darwin'
+    || contract.architecture !== 'arm64'
+    || contract.role !== 'home'
+    || manifest.app_sha !== sha
   )
-    refuse('The release identity differs from its trusted publication.');
+    refuse(release, 'its server package is for another system or version');
+  const asset = assets(release).find((item) => item.id === selected.artifact_id)!;
   return {
-    assetId: artifactId,
+    assetId: selected.artifact_id as number,
     size: typeof asset.size === 'number' ? asset.size : null,
-    archiveSha256: digest,
-    revision,
+    archiveSha256: selected.archive_sha256 as string,
+    revision: sha,
   };
 }
 
-/**
- * The release choice: of the published `server-` releases with a publication.json, the one
- * published last. GitHub does not list releases strictly by publication time.
- */
-export function newestPublishedRelease(releases: readonly unknown[]): Json | null {
-  const published = (release: Json): number => Date.parse(String(release.published_at ?? release.created_at)) || 0;
-  return releases
-    .filter((release): release is Json => publicationAssetId(release) !== null)
-    .reduce<Json | null>((newest, release) => (newest && published(newest) >= published(release) ? newest : release), null);
-}
-
-/** The newest permanent trusted home release, from every page of GitHub's release list. */
-export async function findMacHomeRelease(read: ReadGitHub): Promise<MacHomeRelease> {
-  const releases: unknown[] = [];
+/** Published server releases, newest first. GitHub's own list order is not that order. */
+async function publishedReleases(read: ReadGitHub): Promise<Json[]> {
+  const found: { release: Json; published: number }[] = [];
   for (let page = 1; ; page++) {
     const listed = await read(`releases?per_page=100&page=${page}`);
-    if (!Array.isArray(listed)) refuse('GitHub answered the release list in an unknown form.');
-    releases.push(...listed);
+    if (!Array.isArray(listed)) throw new Error('GitHub answered the release list in an unknown form.');
+    for (const release of listed) {
+      if (
+        !isObject(release) || release.draft !== false || release.prerelease !== false
+        || typeof release.tag_name !== 'string' || !release.tag_name.startsWith('server-')
+      ) continue;
+      const published = typeof release.published_at === 'string' ? Date.parse(release.published_at) : NaN;
+      if (!Number.isFinite(published)) refuse(release, 'it has no valid publication date');
+      found.push({ release, published });
+    }
     if (listed.length < 100) break;
   }
-  const newest = newestPublishedRelease(releases);
-  if (!newest) refuse('No Regular Staff release for this Mac exists yet.');
-  return trustedMacHomeRelease(
-    newest,
-    await read(`releases/assets/${publicationAssetId(newest)}`, 'application/octet-stream'),
-  );
+  return found.sort((a, b) => b.published - a.published).map(({ release }) => release);
+}
+
+/**
+ * The newest trusted release with a home package for this Mac. A release on the way that fails a
+ * check stops the choice.
+ */
+export async function findMacHomeRelease(read: ReadGitHub): Promise<MacHomeRelease> {
+  for (const release of await publishedReleases(read)) {
+    const proof = assets(release).find((asset) => asset.name === 'publication.json');
+    if (!proof) continue;
+    const publication = await read(`releases/assets/${String(proof.id)}`, 'application/octet-stream');
+    const trusted = trustedMacHomeRelease(release, publication);
+    if (trusted) return trusted;
+  }
+  throw new Error('No Regular Staff release for this Mac exists yet.');
 }

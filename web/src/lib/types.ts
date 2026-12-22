@@ -1,3 +1,4 @@
+import type { ProposalStructure, StageDesign } from "../../../server/tickets/logic/proposal_parts/contracts.ts";
 import type { ReviewChoices } from "../../../server/tickets/logic/review_choices.ts";
 import type { LaunchConfiguration } from "../../../server/drivers/core/launch_configuration.ts";
 import type { ConversationSignal } from "./conversationSignal";
@@ -122,6 +123,9 @@ export type WorkerTypeRecordStage = {
   ownership_mode: StageOwnershipMode | null;
   instructions?: string;
   review_questions?: string[];
+  /** The parts of its proposal, and how the card looks. Absent for free text. */
+  structure?: ProposalStructure;
+  design?: StageDesign;
   /** A command stage's command. Agents declare it at creation; the editor keeps it as it is. */
   command?: CommandStageDeclaration;
 };

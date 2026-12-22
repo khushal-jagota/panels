@@ -10,11 +10,12 @@ import { createReadStream, createWriteStream, lstatSync, readFileSync } from 'no
 import { access, constants, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { homedir, release as kernelRelease, tmpdir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
+import { createGunzip } from 'node:zlib';
 import type { ThisMacSetupView } from '../bridge';
-import { findMacHomeRelease, REPOSITORY_API, type MacHomeRelease } from './release';
+import { findMacHomeRelease, MAX_ARCHIVE_BYTES, MAX_UNPACKED_BYTES, REPOSITORY_API, type MacHomeRelease } from './release';
 
 const DEFAULT_ROOT = join(homedir(), 'Library/Application Support/PanelsHome');
 const DEFAULT_SERVICE = 'com.panels.home';
@@ -148,7 +149,7 @@ export class ThisMacSetup {
       await checkDigest(archive, release.archiveSha256, signal);
       const payload = join(work, 'payload');
       await run('/bin/mkdir', [payload], signal);
-      await run('/usr/bin/tar', ['-xzf', archive, '-C', payload], signal);
+      await unpackPayload(archive, payload, signal);
       const node = join(payload, 'node/bin/node');
       if (!(await lstat(node)).isFile()) throw new Error('The release has no Node of its own.');
       await access(node, constants.X_OK);
@@ -214,7 +215,7 @@ export class ThisMacSetup {
         this.set({ downloaded });
       }
     });
-    await pipeline(body, createWriteStream(destination, { flags: 'wx' }), { signal });
+    await pipeline(body, atMost(MAX_ARCHIVE_BYTES), createWriteStream(destination, { flags: 'wx' }), { signal });
     this.set({ downloaded });
   }
 
@@ -224,7 +225,7 @@ export class ThisMacSetup {
     if (members.length !== 1) throw new Error('The release must contain exactly one sealed archive.');
     const child = spawn('/usr/bin/unzip', ['-p', zip, members[0]!], { stdio: ['ignore', 'pipe', 'ignore'], signal });
     const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
-    await pipeline(child.stdout, createWriteStream(destination, { flags: 'wx' }), { signal });
+    await pipeline(child.stdout, atMost(MAX_ARCHIVE_BYTES), createWriteStream(destination, { flags: 'wx' }), { signal });
     if (await exited !== 0) throw new Error('The release archive could not be read from its ZIP.');
     await rm(zip);
     return destination;
@@ -312,6 +313,36 @@ async function installerEnvironment(signal: AbortSignal): Promise<NodeJS.Process
   return Object.fromEntries(Object.entries(base).filter(([name]) =>
     !name.startsWith('PLAN_') && !name.startsWith('ELECTRON_') && !name.startsWith('DYLD_')
     && name !== 'NODE_OPTIONS' && name !== 'NODE_PATH'));
+}
+
+/** Pass bytes on until the limit of the server's own release checks. */
+function atMost(limit: number): Transform {
+  let passed = 0;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      passed += chunk.length;
+      if (passed > limit) done(new Error('The release is larger than a Regular Staff release can be.'));
+      else done(null, chunk);
+    },
+  });
+}
+
+async function unpackPayload(archive: string, payload: string, signal: AbortSignal): Promise<void> {
+  const child = spawn('/usr/bin/tar', ['-xf', '-', '-C', payload], { stdio: ['pipe', 'ignore', 'pipe'], signal });
+  let errors = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { errors = (errors + chunk).slice(-4096); });
+  const exited = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+  const [fed, code] = await Promise.allSettled([
+    pipeline(createReadStream(archive), createGunzip(), atMost(MAX_UNPACKED_BYTES), child.stdin, { signal }),
+    exited,
+  ]);
+  if (code.status === 'rejected') throw code.reason;
+  // tar can stop reading at the end mark, before the last bytes, and it stops when it fails. Its
+  // exit then says more than the broken pipe.
+  if (fed.status === 'rejected' && !['EPIPE', 'ECONNRESET', 'ERR_STREAM_PREMATURE_CLOSE'].includes(fed.reason?.code))
+    throw fed.reason;
+  if (code.value !== 0)
+    throw new Error(/No space left/i.test(errors) ? 'ENOSPC' : `/usr/bin/tar failed: ${errors.trim() || `exit ${code.value}`}`);
 }
 
 async function checkDigest(path: string, expected: string, signal: AbortSignal): Promise<void> {

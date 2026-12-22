@@ -5,9 +5,6 @@ export const ANSWERING_SENDER_MESSAGE_PREFIX = 'worker_step_';
 export function worker_step_message_id_for_attempt(ticket_id: string, attempt_id: number): string {
   return `${WORKER_STEP_MESSAGE_PREFIX}${ticket_id}:${attempt_id}`;
 }
-export function new_worker_step_message_id(): string {
-  return WORKER_STEP_MESSAGE_PREFIX + randomUUID().replaceAll('-', '');
-}
 export function memory_was_lost_unanswered(options: {
   automatically_compacted_through_sequence: number;
   latest_answering_prompt_sequence: number | null;

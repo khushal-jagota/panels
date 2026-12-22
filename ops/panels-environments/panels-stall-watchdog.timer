@@ -1,5 +1,5 @@
 [Unit]
-Description=Run the Panels stall watchdog every 30 seconds
+Description=Run the Regular Staff stall watchdog every 30 seconds
 
 [Timer]
 OnBootSec=60s

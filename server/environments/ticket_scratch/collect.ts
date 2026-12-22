@@ -6,7 +6,7 @@ import { lstat, stat } from 'node:fs/promises';
 import { constants, homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { stop_one_shot_child } from '../../lifecycle/one_shot_children.ts';
-import { expand_path, resolved_path } from '../paths.ts';
+import { resolved_path } from '../paths.ts';
 import { LEGACY_HOME_FOLDERS, SCRATCH_FOLDERS } from './configuration.ts';
 import type { GitResult, ScratchLayout, ScratchPassOptions } from './contracts.ts';
 
@@ -116,22 +116,4 @@ export async function layout_under(
       ...LEGACY_HOME_FOLDERS.map((name) => join(home, name)),
     ],
   };
-}
-export async function layout_for(
-  root: string | null,
-  database: string | null,
-  db_path: string,
-  home?: string,
-  admit_path?: ScratchPassOptions['admit_path'],
-): Promise<ScratchLayout | null> {
-  if (root === null || database === null) return null;
-  const admitted_database = (path: string) => {
-    const expanded = expand_path(path, home);
-    return resolved_path(admit_path?.(expanded) ?? expanded);
-  };
-  const [configured, actual] = await Promise.all([
-    admitted_database(database),
-    admitted_database(db_path),
-  ]);
-  return configured === actual ? layout_under(root, home, admit_path) : null;
 }

@@ -1,7 +1,8 @@
 import { SvelteMap } from "svelte/reactivity";
 import { PlannerFetchError } from "../api";
 import type { StageOwnershipMode, WorkerTypeRecord, WorkerTypeRecordStage } from "../types";
-import { EVERY_STAGE, applyChange, isTyped, partOf, same, stageOf, type StageField, type WorkflowChange } from "./workflowEdits";
+import { isEmpty, partAt, typedPath, undoPatch, unchangedPieces, valuesAt, withOrderLeft, withRestored, withoutNewer, type ProposalPatch, type StageProposal } from "./proposalEdits";
+import { EVERY_STAGE, applyChange, proposalOf, isTyped, partOf, same, stageOf, type StageField, type WorkflowChange } from "./workflowEdits";
 
 /* The saves of one Worker type's page. Every edit waits in one line. One save goes out at a time,
    on the record that the last answer returned, so quick edits never conflict with each other.
@@ -29,6 +30,8 @@ export type Edit = {
 
 /** A choice that did not save, so the page shows the stored one. */
 export type ChoiceNote = { kind: "failed" } | { kind: "changed" }
+  /** The part of the proposal was removed somewhere else. */
+  | { kind: "partGone" }
   /** The save got no answer, so the page does not know what the server holds. */
   | { kind: "unknown" } | { kind: "error"; error: unknown };
 type KeptStage = { stage: WorkerTypeRecordStage; field: StageField | undefined; before: string };
@@ -39,7 +42,18 @@ export type WorkflowDoor = {
   read: () => Promise<WorkerTypeRecord>;
 };
 
-const partKey = (change: Pick<WorkflowChange, "kind" | "stage">): string => `${change.kind}:${change.stage}`;
+type ProposalChange = Extract<WorkflowChange, { kind: "proposal" }>;
+const partKey = (change: WorkflowChange): string =>
+  `${change.kind}:${change.stage}${change.kind === "proposal" ? `:${typedPath(change.patch)}` : ""}`;
+/** The notes about the proposal of a stage stand under its card, and not under its name. */
+export const proposalNote = (stage: string): string => `proposal:${stage}`;
+const noteKey = ({ kind, stage }: WorkflowChange): string => (kind === "proposal" ? proposalNote(stage) : stage);
+const stageOfNote = (key: string): string => key.replace(/^proposal:/, "");
+/** Two edits of the words of one part as one edit. */
+const joined = (older: ProposalChange, newer: ProposalChange): ProposalChange => {
+  const path = typedPath(newer.patch)!;
+  return { ...newer, patch: { ...newer.patch, set: { [path]: { ...older.patch.set[path], ...newer.patch.set[path] } } } };
+};
 const isCode = (error: unknown, ...codes: string[]): boolean => error instanceof PlannerFetchError && codes.includes(error.code);
 /** A server that failed can hold the save too, as after an answer that got lost. */
 const gaveNoAnswer = (error: unknown): boolean => isCode(error, "timeout", "network", "bad_json")
@@ -91,7 +105,7 @@ export class WorkflowSaves {
   }
 
   hasProblem(stage: string): boolean {
-    return this.notes.has(stage)
+    return this.notes.has(stage) || this.notes.has(proposalNote(stage))
       || this.edits.some((edit) => edit.change.stage === stage && ["failed", "changed", "gone"].includes(edit.state));
   }
 
@@ -110,6 +124,49 @@ export class WorkflowSaves {
       : !same(from, before) || (older?.state === "changed" && !older.showsSaved) ? "changed" : "waiting";
     this.edits = [...this.edits, { change, state }];
     void this.#run();
+  }
+
+  /** Changes the proposal of a stage. `from` is the proposal that the person started from. */
+  propose(stage: string, patch: ProposalPatch, from: StageProposal): void {
+    if (isEmpty(patch)) return;
+    this.notes.delete(proposalNote(stage));
+    const shown = stageOf(this.shown, stage);
+    const unsaved = this.edits.flatMap(({ change: other }) => (other.kind === "proposal" && other.stage === stage ? other.patch.add.map(({ path }) => path) : []));
+    if (shown) patch = withOrderLeft(patch, proposalOf(shown), unsaved);
+    let change: ProposalChange = { kind: "proposal", stage, patch };
+    const now = partOf(this.shown, change);
+    const path = typedPath(patch);
+    if (now === undefined) { this.notes.set(proposalNote(stage), { kind: "partGone" }); return; }
+    const waits = (edit: Edit): edit is Edit & { change: ProposalChange } =>
+      edit.change.kind === "proposal" && edit.change.stage === stage && edit.state !== "sending";
+    let isChanged = path !== null && !same(now, valuesAt(from, patch));
+    if (path !== null) {
+      const older = this.edits.find((edit) => waits(edit) && partKey(edit.change) === partKey(change)) as (Edit & { change: ProposalChange }) | undefined;
+      if (older) {
+        change = joined(older.change, change);
+        isChanged ||= older.state === "changed" && !older.showsSaved;
+        this.#drop(older);
+      }
+    }
+    for (const edit of this.edits.filter(waits)) {
+      change = { ...change, patch: withRestored(change.patch, edit.change.patch) };
+      this.#giveWay(edit, patch);
+    }
+    this.edits = [...this.edits, { change, state: this.isGone(stage) ? "gone" : isChanged ? "changed" : "waiting" }];
+    void this.#run();
+  }
+
+  /** Takes back the change from `was` to `is`. What changed after it stays. */
+  undoProposal(stage: string, was: StageProposal, is: StageProposal): void {
+    const shown = stageOf(this.shown, stage);
+    if (!shown) return;
+    const now = proposalOf(shown);
+    this.propose(stage, undoPatch(was, is, now), now);
+  }
+
+  /** The first edit of the proposal that needs an answer of the person. */
+  proposalProblem(stage: string): Edit | undefined {
+    return this.edits.find(({ change, state }) => change.kind === "proposal" && change.stage === stage && ["failed", "changed", "gone"].includes(state));
   }
 
   own(stage: string, value: StageOwnershipMode): void {
@@ -192,6 +249,10 @@ export class WorkflowSaves {
 
   retry(edit: Edit): void {
     this.#put(edit, { state: "waiting", error: undefined });
+    // The card has one line for all the edits of its proposal.
+    if (edit.change.kind === "proposal")
+      for (const { change, state } of this.edits)
+        if (state === "failed" && change.kind === "proposal" && change.stage === edit.change.stage) this.#put({ change, state }, { state: "waiting", error: undefined });
     void this.#run();
   }
 
@@ -237,8 +298,20 @@ export class WorkflowSaves {
       if (edit.state !== "waiting") return false;
       const { kind, stage } = edit.change;
       // The edits of a new stage wait until the stage itself is there.
-      return kind === "add" || stage === EVERY_STAGE || stageOf(this.saved, stage) !== undefined;
+      if (kind === "add" || stage === EVERY_STAGE) return true;
+      // The words of a new part wait until the part itself is there.
+      if (stageOf(this.saved, stage) === undefined) return false;
+      return edit.change.kind !== "proposal" || (partOf(this.saved, edit.change) !== undefined && !this.#standsBehind(edit));
     });
+  }
+
+  /** An earlier edit still has to add a part, and this one can name it. */
+  #standsBehind(edit: Edit): boolean {
+    return this.edits.slice(0, this.edits.indexOf(edit)).some(({ change, showsSaved }) =>
+      !showsSaved && change.kind === "proposal" && change.stage === edit.change.stage && change.patch.add.some(({ path }) => {
+        const stage = stageOf(this.saved, change.stage);
+        return !stage || !partAt(proposalOf(stage), path);
+      }));
   }
 
   async #run(): Promise<void> {
@@ -293,7 +366,7 @@ export class WorkflowSaves {
     try { stored = await this.#read(); } catch { this.#fail(edit, error, { kind: refused ? "failed" : "unknown" }); return; }
     this.#put(edit, { state: "waiting" });
     this.#adopt(stored);
-    if (saidSaved) this.notes.set(edit.change.stage, { kind: "error", error });
+    if (saidSaved) this.notes.set(noteKey(edit.change), { kind: "error", error });
     const left = this.edits.find((item) => item.change === edit.change);
     if (!left || this.#hasNewer(left) || left.state !== "waiting") return;
     if (applyChange(stored, left.change) === stored) { this.#drop(left); return; }
@@ -322,6 +395,14 @@ export class WorkflowSaves {
       return;
     }
     if (this.#hasNewer(edit)) return;
+    if (change.kind === "proposal") {
+      const at = this.edits.findIndex((item) => item.change === change);
+      let left: Edit | undefined = edit;
+      for (const newer of this.edits.slice(at + 1))
+        if (left && newer.change.kind === "proposal" && newer.change.stage === change.stage) left = this.#giveWay(left, newer.change.patch);
+      if (left) this.#put(left, { state: "failed", error });
+      return;
+    }
     // Long text and a new stage stay on the page with Try again. A choice and a new name go back.
     if (change.kind === "text" || change.kind === "questions" || change.kind === "add") this.#put(edit, { state: "failed", error });
     else this.#giveBack(edit, note);
@@ -331,7 +412,13 @@ export class WorkflowSaves {
   #hasNewer(edit: Edit): boolean {
     const { change } = edit;
     const isSame = (item: Edit) => item.change !== change && partKey(item.change) === partKey(change);
-    if (!isTyped(change) || !this.edits.some(isSame)) return false;
+    if (!isTyped(change)) return false;
+    const newer = this.edits.findLast(isSame);
+    if (!newer) return false;
+    // The newer edit can hold other fields of the same part.
+    if (change.kind === "proposal")
+      this.edits = this.edits.map((item) => (item === newer
+        ? { ...item, change: joined(change, item.change as ProposalChange), state: edit.state === "changed" ? "changed" : item.state } : item));
     this.#drop(edit);
     return true;
   }
@@ -354,7 +441,10 @@ export class WorkflowSaves {
       // Undo already brings the stage back, and the person asked for that.
       if (this.#isComing(stage)) return;
     }
-    this.notes.set(stage, note);
+    this.notes.set(noteKey(edit.change), note);
+    // Words for a part that does not come now have no place.
+    if (kind === "proposal")
+      this.edits = this.edits.filter((item) => item.change.kind !== "proposal" || item.change.stage !== stage || item.state === "sending" || partOf(this.shown, item.change) !== undefined);
   }
 
   /** A stage that this page puts there: a new one, or one that Undo brings back. */
@@ -393,13 +483,25 @@ export class WorkflowSaves {
         else this.#drop(edit);
         continue;
       }
-      if (isDone) { if (edit.state !== "waiting") this.#drop(edit); continue; }
       const now = partOf(record, change);
+      if (change.kind === "proposal" && now === undefined) {
+        // The part is not there. This page can still hold the edit that adds it.
+        if (partOf(was, change) !== undefined && partOf(this.shown, change) === undefined) { this.#drop(edit); this.notes.set(noteKey(change), { kind: "partGone" }); }
+        continue;
+      }
+      if (isDone) { if (edit.state !== "waiting") this.#drop(edit); continue; }
       if (same(now, partOf(was, change)) || this.#unsure.some((sent) => same(partOf(sent, change), now))) continue;
-      if (isTyped(change)) this.#put(edit, { state: "changed" });
-      else this.#giveBack(edit, { kind: "changed" });
+      if (isTyped(change)) { this.#put(edit, { state: "changed" }); continue; }
+      // What does not touch the other change still goes out.
+      const before = stageOf(was, change.stage), after = stageOf(record, change.stage);
+      const patch = change.kind === "proposal" && before && after ? unchangedPieces(change.patch, proposalOf(before), proposalOf(after)) : null;
+      if (change.kind !== "proposal" || !patch || isEmpty(patch)) { this.#giveBack(edit, { kind: "changed" }); continue; }
+      const left: Edit = { ...edit, change: { ...change, patch } };
+      seen.add(left.change);
+      this.edits = this.edits.map((item) => (item.change === change ? left : item));
+      this.notes.set(noteKey(change), { kind: "changed" });
     }
-    this.notes.forEach((_, stage) => { if (!stageOf(this.shown, stage)) this.notes.delete(stage); });
+    this.notes.forEach((_, stage) => { if (!stageOf(this.shown, stageOfNote(stage))) this.notes.delete(stage); });
   }
 
   #withGone(record: WorkerTypeRecord): WorkerTypeRecord {
@@ -410,6 +512,17 @@ export class WorkflowSaves {
   /** Edits are replaced, not changed, so that the page sees each step. */
   #put(edit: Edit, update: Partial<Edit>): Edit {
     const next = { ...edit, ...update };
+    this.edits = this.edits.map((item) => (item.change === edit.change ? next : item));
+    return next;
+  }
+
+  /** Takes out of an unsent edit what a newer one replaces. Without that, it would come back after the newer one. */
+  #giveWay(edit: Edit, newer: ProposalPatch): Edit | undefined {
+    if (edit.change.kind !== "proposal") return edit;
+    const patch = withoutNewer(edit.change.patch, newer);
+    if (same(patch, edit.change.patch)) return edit;
+    if (isEmpty(patch)) { this.#drop(edit); return undefined; }
+    const next: Edit = { ...edit, change: { ...edit.change, patch } };
     this.edits = this.edits.map((item) => (item.change === edit.change ? next : item));
     return next;
   }

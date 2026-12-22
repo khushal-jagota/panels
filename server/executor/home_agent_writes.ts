@@ -56,8 +56,7 @@ import { sent_files } from '../tickets/proposal_files.ts';
 import { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';
 import { current_agent_owner } from './data/child_custody.ts';
 import { InboxStore } from './data/inbox.ts';
-import type { PublishedFiles } from './data/inbox.ts';
-import type { InboxRuns, PublishFiles } from './home_inbox.ts';
+import type { InboxRuns } from './home_inbox.ts';
 import type { WireValue } from './contracts.ts';
 import type { JsonValue } from './wire.generated.ts';
 import { require_current_incarnation_in_transaction } from './home_presence_store.ts';
@@ -336,7 +335,6 @@ export class AgentWrites {
   async accept(
     envelope: WireValue<'QueuedEnvelope'>,
     identity: ExecutorIdentity,
-    publish: PublishFiles,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const write = decode_value(envelope.payload, 'CliWrite');
     if (write.child.conversation_id !== envelope.conversation_id)
@@ -354,7 +352,7 @@ export class AgentWrites {
         'Update the sending machine to send message attachments.',
       );
     if (write.operation === CLI_REQUEST)
-      return this.relay_request(envelope, write, context, identity, await publish());
+      return this.relay_request(envelope, write, context, identity);
     // Its ordinary routes refuse such a write at the HTTP door. These operations refuse it here.
     if (principal.kind === 'unidentified') {
       const refusal = unidentifiedCommandRefusal(
@@ -362,16 +360,15 @@ export class AgentWrites {
       );
       if (refusal !== null) throw refusal;
     }
-    const published = await publish();
     if (write.operation === 'message.send')
-      return this.deliver_message(envelope, write, principal, identity, published);
+      return this.deliver_message(envelope, write, principal, identity);
     const uploads = () =>
       new AttachmentUploadService(this.store.database, this.store.staging.db_path);
     const mutate = (tx: TransactionSql) => {
       require_same_agent_owner(tx, write.child, principal);
       return write_ticket_mutation(tx, write, principal, this.clock, uploads);
     };
-    const options = { identity, published };
+    const options = { identity };
     const chat = context.conversationId;
     // The chat keeps a row for a Ticket it created and a proposal it filed.
     const kept = (tx: TransactionSql, result: Json): ConversationEventPayload => {
@@ -406,7 +403,6 @@ export class AgentWrites {
     write: WireValue<'CliWrite'>,
     principal: Principal,
     identity: ExecutorIdentity,
-    published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const input = write.arguments.body;
     if (!is_json_object(input))
@@ -425,7 +421,7 @@ export class AgentWrites {
     if (recipient.kind === 'owner') {
       if ('attachment_upload_ids' in body)
         throw new PlannerError('validation', 'Files require an agent recipient.');
-      return this.accept_owner_message(envelope, write, principal, identity, published);
+      return this.accept_owner_message(envelope, write, principal, identity);
     }
     const previous = this.store.preflight(envelope, { identity });
     if (previous !== null) return previous;
@@ -489,8 +485,6 @@ export class AgentWrites {
             if (prior !== null)
               throw new PlannerError('retry_later', 'Message position changed before acceptance');
             admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
-            this.store.require_file_owner(tx, envelope);
-            this.store.require_unchanged_files(envelope, published);
             admission?.pin_message_files(tx, conversation_id);
             const accepted: WireValue<'AcceptanceReceipt'> = {
               sender_id: envelope.sender_id,
@@ -573,7 +567,6 @@ export class AgentWrites {
     write: WireValue<'CliWrite'>,
     principal: Principal,
     identity: ExecutorIdentity,
-    published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const previous = this.store.preflight(envelope, { identity });
     if (previous !== null) return previous;
@@ -602,8 +595,6 @@ export class AgentWrites {
         if (this.store.prior_receipt(tx, envelope, identity) !== null)
           throw new PlannerError('retry_later', 'Message position changed before acceptance');
         admitCommand(tx, principal, 'POST', '/api/messages/send', {}, body);
-        this.store.require_file_owner(tx, envelope);
-        this.store.require_unchanged_files(envelope, published);
         const receipt: WireValue<'AcceptanceReceipt'> = {
           sender_id: envelope.sender_id,
           submission_id: envelope.submission_id,
@@ -654,7 +645,6 @@ export class AgentWrites {
     write: WireValue<'CliWrite'>,
     context: RequestContext,
     identity: ExecutorIdentity,
-    published: PublishedFiles | null,
   ): Promise<WireValue<'AcceptanceReceipt'>> {
     const reserved = this.store.database.write((tx) => {
       require_current_incarnation_in_transaction(
@@ -666,8 +656,6 @@ export class AgentWrites {
       if (previous !== null) return { previous, request: null };
       const request = agent_request(write.arguments);
       require_same_agent_owner(tx, write.child, context.principal);
-      this.store.require_file_owner(tx, envelope);
-      this.store.require_unchanged_files(envelope, published);
       const unfinished: WireValue<'AcceptanceReceipt'> = {
         sender_id: envelope.sender_id,
         submission_id: envelope.submission_id,
