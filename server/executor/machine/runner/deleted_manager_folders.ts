@@ -30,6 +30,7 @@ interface ManagerFolder {
 export class DeletedManagerFolders {
   private readonly options: DeletedManagerFoldersOptions;
   private next_question = 0;
+  private readonly warned = new Map<string, string>();
   constructor(options: DeletedManagerFoldersOptions) {
     this.options = options;
   }
@@ -88,11 +89,13 @@ export class DeletedManagerFolders {
         .some(({ owner }) => owner.kind === 'manager' && owner.id === manager_id);
       if (runs_here || this.options.folders_are_served()) return;
       await remove_anchored(path, signal, identity);
+      this.warned.delete(path);
     } catch (error) {
       signal.throwIfAborted();
-      this.options.warn(
-        `Could not remove the folder of a deleted Manager ${path}: ${failure_detail(error)}`,
-      );
+      const reason = failure_detail(error);
+      if (this.warned.get(path) === reason) return;
+      this.warned.set(path, reason);
+      this.options.warn(`Could not remove the folder of a deleted Manager ${path}: ${reason}`);
     }
   }
 }

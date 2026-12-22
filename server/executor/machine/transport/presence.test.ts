@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MachineLeaseLoop, type MachineLeaseOptions } from './presence.ts';
+import { MachineLeaseLoop, MachinePresence, type MachineLeaseOptions } from './presence.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -89,6 +89,48 @@ test('cleanup skips logs-only folders and rereads states once a minute or when t
     expect(cleaned).toHaveLength(5);
   } finally {
     await chmod(join(root, 't_dddddddd'), 0o700).catch(() => {});
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// Risk: no lease starts the Manager cleanup, or its failure stops the Ticket cleanup.
+test('an accepted lease starts the Manager cleanup, and its failure leaves the Ticket cleanup', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'presence-lease-'));
+  try {
+    const manager_cleanup = vi.fn(async () => {
+      throw new Error('Manager folders are unreadable');
+    });
+    const ticket_cleanup = vi.fn(async () => {});
+    const warn = vi.fn();
+    const loop = new MachineLeaseLoop({
+      client: {
+        lease: async () => ({ mailbox_high_sequence: 0, update: { target: null, prefetch: null } }),
+      },
+      workspace_root: root,
+      presence: new MachinePresence({} as never),
+      driver_kinds: [],
+      outbox: {
+        pending_count: () => 0,
+        pending_conversations: () => [],
+        oldest_age_ms: () => null,
+      },
+      journal: { poll_cursor: async () => 0, lower_poll_cursor: async () => false },
+      runner: {
+        working_turns: () => [],
+        cleanup_uncertainties: [],
+        refresh_worker_cleanup: async () => {},
+        cleanup_workspaces: ticket_cleanup,
+      },
+      deleted_manager_folders: { cleanup: manager_cleanup },
+      updates: { offer() {} },
+      warn,
+    } as unknown as MachineLeaseOptions);
+    expect(await loop.lease_once()).toBe(true);
+    await loop.settled();
+    expect(manager_cleanup).toHaveBeenCalledOnce();
+    expect(ticket_cleanup).toHaveBeenCalledOnce();
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('Manager folders are unreadable')]]);
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

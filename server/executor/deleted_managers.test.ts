@@ -1,5 +1,13 @@
 // Risk: a wrong "deleted" destroys the folder of a Manager that exists. No other test covers it.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
@@ -217,4 +225,22 @@ test('a machine removes a folder only on two clear answers and with no process o
   expect(['m_gone', 'm_lives', 'm_runs'].map(has)).toEqual([false, true, false]);
   expect(existsSync(join(outside, 'kept.md'))).toBe(true);
   expect(warnings).toHaveLength(1);
+
+  // A folder that cannot go gives one warning for each reason.
+  folder('m_gone');
+  const locked = join(paths.managers, 'm_gone', 'logs');
+  writeFileSync(join(locked, 'tools.md'), 'locked');
+  chmodSync(locked, 0o500);
+  await pass();
+  await pass();
+  expect(has('m_gone')).toBe(true);
+  expect(warnings).toHaveLength(2);
+  answers = [['m_gone'], new Error('Home unreachable')];
+  await pass();
+  expect(warnings).toHaveLength(3);
+  chmodSync(locked, 0o700);
+  answers = [['m_gone']];
+  await pass();
+  expect(has('m_gone')).toBe(false);
+  expect(warnings).toHaveLength(3);
 });

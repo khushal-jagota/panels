@@ -258,8 +258,8 @@ export function repeat_stop(
   machine_id = ORIGINAL_MAC_MACHINE_ID,
 ): WireValue<'MailboxCommand'> | WireValue<'CommandOutcome'> {
   const ended =
-    "executor_incarnation=? AND child_id=? AND operation='stop' AND state NOT IN ('waiting','delivered')";
-  const parameters = [child.executor_incarnation, child.child_id];
+    "conversation_id=? AND executor_incarnation=? AND child_id=? AND operation='stop' AND state NOT IN ('waiting','delivered')";
+  const parameters = [child.conversation_id, child.executor_incarnation, child.child_id];
   const first = tx.get<{ at: number | null }>(
     `SELECT MIN(created_at_ms) AS at FROM executor_commands WHERE ${ended}`,
     parameters,
