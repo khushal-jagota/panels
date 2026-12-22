@@ -4,8 +4,9 @@ import UIKit
 struct PendingRecap: View {
     let requestedAt: Double?
     var body: some View {
-        if let requestedAt {
-            TimelineView(.explicit([Date.now, Date(timeIntervalSince1970: requestedAt + RecapWait.limit)])) { tick in
+        if let requestedAt, RecapWait.label(requestedAt: requestedAt, now: .now) != nil {
+            let deadline = Date(timeIntervalSince1970: requestedAt + RecapWait.limit)
+            TimelineView(.explicit([Date.now, deadline])) { tick in
                 if let label = RecapWait.label(requestedAt: requestedAt, now: tick.date) {
                     Text(label).foregroundStyle(PanelsTheme.muted)
                 }

@@ -10,7 +10,7 @@ struct HolderContent: View {
     private var documentBlocks: [PageJSON] { (pageSession?.page?["blocks"].array ?? []).filter { $0.type != "tickets" } }
     var body: some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.xl) {
-            HolderTickets(holder: holder)
+            HolderTickets(holder: holder, first: store.resources.handle(ActiveTickets.read(holder)))
             if let session = pageSession {
                 if !documentBlocks.isEmpty {
                     PageBlocks(blocks: documentBlocks, session: session)

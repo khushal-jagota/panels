@@ -2,6 +2,8 @@ import Foundation
 
 // Wire projection of conversation/usage/contracts/usage.py (T3 contract v5).
 struct RecordedUsageSummary: Decodable, Sendable {
+    // The server omits empty hours and does not echo the request bounds.
+    var hourlyStart: Date? = nil
     let contractVersion: Int
     let readAt: String
     let timeZone: String
@@ -19,6 +21,7 @@ struct RecordedUsageSummary: Decodable, Sendable {
     }
     struct Bucket: Decodable, Sendable {
         let day: String
+        let hourStart: String?
         let provider: String
         let totals: Tokens
         let costUsd: Double
@@ -50,18 +53,34 @@ struct UsageSummary: Sendable {
         providers = Set(wire.buckets.map(\.provider)).sorted().map { provider in
             UsageMetrics(wire.buckets.filter { $0.provider == provider }, provider: provider)
         }
-        let format = DateFormatter(); format.locale = Locale(identifier: "en_US_POSIX")
-        var dayCalendar = Calendar(identifier: .gregorian); dayCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        format.calendar = dayCalendar; format.timeZone = dayCalendar.timeZone
-        format.dateFormat = "yyyy-MM-dd"
-        let first = format.date(from: wire.sinceDay)
-        let dates = (0..<max(1, days)).compactMap { offset in
-            first.flatMap { dayCalendar.date(byAdding: .day, value: offset, to: $0) }.map { format.string(from: $0) }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.calendar = Calendar(identifier: .gregorian)
+        let slots: [(start: String, label: String)]
+        if let start = wire.hourlyStart {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            format.timeZone = TimeZone(identifier: wire.timeZone)
+            format.dateFormat = "MMM d, HH:mm"
+            slots = (0..<24).map { offset in
+                let date = start.addingTimeInterval(Double(offset) * 3600)
+                return (iso.string(from: date), format.string(from: date))
+            }
+        } else {
+            format.timeZone = TimeZone(secondsFromGMT: 0)
+            format.dateFormat = "yyyy-MM-dd"
+            let first = format.date(from: wire.sinceDay)
+            slots = (0..<days).compactMap { offset in
+                guard let date = first?.addingTimeInterval(Double(offset) * 86_400) else { return nil }
+                let day = format.string(from: date)
+                return (day, day)
+            }
         }
-        periods = dates.map { day in
-            let buckets = wire.buckets.filter { $0.day == day }
+        let grouped = Dictionary(grouping: wire.buckets) { $0.hourStart ?? $0.day }
+        periods = slots.map { slot in
+            let buckets = grouped[slot.start] ?? []
             let value = UsageMetrics(buckets)
-            return UsagePeriod(start: day, label: day, totalTokens: value.totalTokens, costUsd: value.costUsd,
+            return UsagePeriod(start: slot.start, label: slot.label, totalTokens: value.totalTokens, costUsd: value.costUsd,
                 providers: Set(buckets.map(\.provider)).sorted().map { provider in
                     UsageMetrics(buckets.filter { $0.provider == provider }, provider: provider)
                 })
@@ -163,18 +182,10 @@ struct UsageAccounts: Decodable, Sendable {
 
 extension APIClient {
     func usage(days: Int, now: Date = .now, timeZone: TimeZone = .current) async throws -> UsageSummary {
-        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
-        func day(_ date: Date) -> String {
-            let parts = calendar.dateComponents([.year, .month, .day], from: date)
-            return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
-        }
-        let start = calendar.date(byAdding: .day, value: -(days - 1), to: now)!
-        let wire: RecordedUsageSummary = try await get("/api/conversation/usage/summary", query: [
-            .init(name: "sinceDay", value: day(start)),
-            .init(name: "untilDay", value: day(now)),
-            .init(name: "timeZone", value: timeZone.identifier), .init(name: "resolution", value: "day")])
-        guard wire.contractVersion == 5 else { throw APIError(status: 0, message: "Usage format changed. Update the app to read it.") }
-        return UsageSummary(wire, days: days)
+        let read = await UsageResources.summary(days: days, now: now, timeZone: timeZone)
+        let parts = URLComponents(string: read.key)!
+        let (data, _) = try await responseData(parts.path, query: parts.queryItems ?? [])
+        return try UsageSummary(read.decode(data), days: days)
     }
     func usageAccounts() async throws -> UsageAccounts { try await get("/api/conversation/usage/accounts") }
 }
@@ -215,10 +226,28 @@ enum UsagePresentation {
     static func fraction(_ percent: Double) -> Double { min(1, max(0, percent / 100)) }
     /// The web's warning threshold: 10% or less left.
     static func nearlySpent(_ usedPercent: Double) -> Bool { usedPercent >= 90 }
-    /// "5d 8h", "2h 44m", "44m". Nil when the provider names no reset.
-    static func resetsIn(_ text: String?, now: Date = .now) -> String? {
-        guard let text, let date = date(text) else { return nil }
-        let left = max(0, date.timeIntervalSince(now))
+    struct Limit {
+        let percentLeft: Int?
+        let nearlySpent: Bool
+        let time: String?
+        var fullTime: String? { percentLeft == nil ? "reset" : time.map { "resets \($0)" } }
+        var figure: String { percentLeft.map { "\($0)% left" } ?? "—" }
+        var voiceOver: String {
+            guard percentLeft != nil else { return "This limit has reset. No new reading yet." }
+            return time.map { "\(figure), resets in \($0)" } ?? figure
+        }
+    }
+
+    static func limit(_ window: UsageAccounts.Window, now: Date) -> Limit {
+        let seconds = window.resetsAt.flatMap { date($0) }?.timeIntervalSince(now)
+        if let seconds, seconds <= 0 {
+            return Limit(percentLeft: nil, nearlySpent: false, time: "reset")
+        }
+        return Limit(percentLeft: window.displayedPercentLeft, nearlySpent: nearlySpent(window.usedPercent),
+                     time: seconds.map(countdown))
+    }
+
+    private static func countdown(_ left: TimeInterval) -> String {
         // Round once, then split, so a reset never reads "20h 60m".
         if left >= 86_400 {
             let hours = Int((left / 3_600).rounded())
@@ -279,34 +308,44 @@ enum UsageResources {
     final class CachedSummary {
         let days: Int
         let timeZone: TimeZone
-        let day: DateInterval
+        let validity: DateInterval
         let registration: ResourceRegistration<RecordedUsageSummary>
-        init(days: Int, timeZone: TimeZone, day: DateInterval, registration: ResourceRegistration<RecordedUsageSummary>) {
-            self.days = days; self.timeZone = timeZone; self.day = day; self.registration = registration
+        init(days: Int, timeZone: TimeZone, validity: DateInterval, registration: ResourceRegistration<RecordedUsageSummary>) {
+            self.days = days; self.timeZone = timeZone; self.validity = validity; self.registration = registration
         }
     }
     @MainActor private(set) static var cachedSummary: CachedSummary?
     @MainActor static func summary(days: Int, now: Date = .now, timeZone: TimeZone = .current) -> ResourceRegistration<RecordedUsageSummary> {
         if let cached = cachedSummary, cached.days == days, cached.timeZone == timeZone,
-           now >= cached.day.start, now < cached.day.end { return cached.registration }
+           now >= cached.validity.start, now < cached.validity.end { return cached.registration }
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
         func day(_ date: Date) -> String {
             let parts = calendar.dateComponents([.year, .month, .day], from: date)
             return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
         }
-        let start = calendar.date(byAdding: .day, value: -(days - 1), to: now)!
+        let hourly = days == 1
+        let validity = calendar.dateInterval(of: hourly ? .minute : .day, for: now)!
+        let end = validity.start
+        let start = hourly ? end.addingTimeInterval(-86_400) : calendar.date(byAdding: .day, value: 1 - days, to: end)!
         var parts = URLComponents()
         parts.path = "/api/conversation/usage/summary"
         parts.queryItems = [.init(name: "sinceDay", value: day(start)),
-                            .init(name: "untilDay", value: day(now)),
-                            .init(name: "timeZone", value: timeZone.identifier), .init(name: "resolution", value: "day")]
+                            .init(name: "untilDay", value: day(end)),
+                            .init(name: "timeZone", value: timeZone.identifier), .init(name: "resolution", value: hourly ? "hour" : "day")]
+        if hourly {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            parts.queryItems?.append(URLQueryItem(name: "sinceTime", value: iso.string(from: start)))
+            parts.queryItems?.append(URLQueryItem(name: "untilTime", value: iso.string(from: end)))
+        }
         let registration = ResourceRegistration<RecordedUsageSummary>(key: parts.string!, versioned: false, signalRefreshInterval: ResourceLimits.fallbackSeconds, decode: { data in
-            let wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: data)
+            var wire = try APIClient.decoder().decode(RecordedUsageSummary.self, from: data)
             guard wire.contractVersion == 5 else { throw APIError(status: 0, message: "Usage format changed. Update the app to read it.") }
+            wire.hourlyStart = hourly ? start : nil
             return wire
         })
         cachedSummary = CachedSummary(days: days, timeZone: timeZone,
-                                      day: calendar.dateInterval(of: .day, for: now)!, registration: registration)
+                                      validity: validity, registration: registration)
         return registration
     }
 }

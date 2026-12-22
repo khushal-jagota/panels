@@ -1017,8 +1017,9 @@ an answer saved on VPS, applied on Mac, and application left unconfirmed. Creati
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
 Settings › Updates offers server updates and a single retry for failed machines.
 
-Tokens and Cost combine the home and joined machine summaries for the same date range.
-Each source counts once, even if two machines report it. Source failures, unpriced records and stale prices stay visible.
+At the reset time, the sidebar and Limits show “reset” with an empty bar until the provider supplies a new percentage.
+Tokens and Cost show one bar per hour for the last 24 hours. Longer periods use calendar days.
+Source failures, unpriced records and stale prices stay visible.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
 

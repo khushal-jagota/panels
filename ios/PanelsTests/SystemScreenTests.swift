@@ -29,7 +29,7 @@ final class SystemScreenTests: XCTestCase {
             let start = try date(start), next = try date(next)
             let registration = UsageResources.summary(days: 7, now: start, timeZone: london)
             let cached = try XCTUnwrap(UsageResources.cachedSummary)
-            XCTAssertEqual(cached.day.duration, hours * 3600)
+            XCTAssertEqual(cached.validity.duration, hours * 3600)
             for offset in [1.0, hours * 3600 - 1] {
                 XCTAssertEqual(UsageResources.summary(days: 7, now: start.addingTimeInterval(offset), timeZone: london).key, registration.key)
                 XCTAssertTrue(UsageResources.cachedSummary === cached, "Repeated view reads must reuse the prepared request")
@@ -44,7 +44,7 @@ final class SystemScreenTests: XCTestCase {
             XCTAssertEqual(query.first { $0.name == "sinceDay" }?.value, since)
             let current = try XCTUnwrap(UsageResources.cachedSummary)
             let oneDay = UsageResources.summary(days: 1, now: next, timeZone: london)
-            XCTAssertEqual(URLComponents(string: oneDay.key)?.queryItems?.first { $0.name == "sinceDay" }?.value, until)
+            XCTAssertEqual(URLComponents(string: oneDay.key)?.queryItems?.first { $0.name == "sinceDay" }?.value, hours == 23 ? "2026-03-28" : "2026-10-25")
             XCTAssertFalse(UsageResources.cachedSummary === current, "Range changes replace the single retained request")
             let changedRange = try XCTUnwrap(UsageResources.cachedSummary)
             let utc = TimeZone(secondsFromGMT: 0)!
@@ -54,6 +54,25 @@ final class SystemScreenTests: XCTestCase {
             XCTAssertEqual(URLComponents(string: changedZone.key)?.queryItems?.first { $0.name == "untilDay" }?.value, hours == 23 ? "2026-03-29" : "2026-10-26")
         }
     }
+    @MainActor func testRollingUsageKeepsEmptyHoursAndBothRepeatedHours() throws {
+        let now = try XCTUnwrap(UsagePresentation.date("2026-10-25T23:37:42Z"))
+        let zone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        let read = UsageResources.summary(days: 1, now: now, timeZone: zone)
+        let query = try XCTUnwrap(URLComponents(string: read.key)?.queryItems)
+        XCTAssertEqual(query.first { $0.name == "resolution" }?.value, "hour")
+        XCTAssertEqual(query.first { $0.name == "sinceTime" }?.value, "2026-10-24T23:37:00.000Z")
+        XCTAssertEqual(query.first { $0.name == "untilTime" }?.value, "2026-10-25T23:37:00.000Z")
+        XCTAssertNotEqual(read.key, UsageResources.summary(days: 1, now: now.addingTimeInterval(18), timeZone: zone).key)
+        let json = currentUsageJSON.replacingOccurrences(of: #""day":"2026-10-26""#,
+            with: #""day":"2026-10-25","hourStart":"2026-10-25T01:37:00.000Z""#)
+        let periods = try UsageSummary(read.decode(Data(json.utf8)), days: 1).periods
+        XCTAssertEqual(periods.count, 24)
+        XCTAssertNotEqual(periods[1].start, periods[2].start)
+        XCTAssertEqual(periods[1].totalTokens, 0)
+        XCTAssertEqual(periods[2].totalTokens, 45)
+        XCTAssertEqual(periods[2].costUsd, 1.5)
+    }
+
     func testModelNamesIncludeDisabledRowsAndWorkOffline() throws {
         let json = currentBackendsJSON.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#)
         let catalog = try APIClient.decoder().decode(TicketBackendCatalog.self, from: Data(json.utf8))
@@ -141,6 +160,30 @@ final class SystemScreenTests: XCTestCase {
     }
     // Risk: the phone keeps its own per-machine refresh, or words an account differently from
     // the web: "% left", the reset, a failed refresh with its figures' age, and the run's progress.
+    func testLimitDropsExpiredPercentExactlyAtReset() throws {
+        let reset = "2026-12-22T09:00:00Z"
+        let boundary = try XCTUnwrap(UsagePresentation.date(reset))
+        func limit(_ offset: TimeInterval, at time: String?) -> UsagePresentation.Limit {
+            let window = UsageAccounts.Window(id: "week", label: "Week", usedPercent: 98,
+                                              remainingPercent: 2, resetsAt: time, modelScope: nil)
+            return UsagePresentation.limit(window, now: boundary.addingTimeInterval(offset))
+        }
+        let before = limit(-1, at: reset)
+        XCTAssertEqual(before.percentLeft, 2)
+        XCTAssertTrue(before.nearlySpent)
+        for offset in [0.0, 1.0] {
+            let expired = limit(offset, at: reset)
+            XCTAssertNil(expired.percentLeft)
+            XCTAssertFalse(expired.nearlySpent)
+            XCTAssertEqual(expired.time, "reset")
+            XCTAssertEqual(expired.fullTime, "reset")
+            XCTAssertEqual(expired.figure, "—")
+            XCTAssertEqual(expired.voiceOver, "This limit has reset. No new reading yet.")
+        }
+        XCTAssertNil(limit(1, at: nil).time)
+        XCTAssertEqual(limit(1, at: nil).percentLeft, 2)
+    }
+
     func testLimitsReadAccountsAndStartTheOneRefresh() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MachineContractStub.self]
@@ -155,7 +198,7 @@ final class SystemScreenTests: XCTestCase {
         XCTAssertEqual(claude.plan, "Max")
         XCTAssertEqual(claude.windows[0].remainingPercent, 54)
         XCTAssertEqual(claude.windows[0].displayedPercentLeft, 54)
-        XCTAssertEqual(UsagePresentation.resetsIn(claude.windows[0].resetsAt, now: now), "5d 8h")
+        XCTAssertEqual(UsagePresentation.limit(claude.windows[0], now: now).time, "5d 8h")
         XCTAssertNil(claude.windows[1].remainingPercent)
         XCTAssertEqual(claude.windows[1].displayedPercentLeft, 9)
         XCTAssertTrue(UsagePresentation.nearlySpent(claude.windows[1].usedPercent))

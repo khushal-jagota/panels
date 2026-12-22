@@ -70,8 +70,8 @@ enum HolderTicketResources {
 struct ActiveTickets: Decodable, Sendable {
     struct Page: Sendable {
         let total: Int
-        var tickets: [TicketSummary]
-        var next: String?
+        let tickets: [TicketSummary]
+        let next: String?
     }
     let pages: [WorkerGroup: Page]
 

@@ -49,6 +49,7 @@ struct ChiefView: View {
 
 struct HolderTickets: View {
     let holder: PageHolder
+    let first: ResourceHandle<ActiveTickets>
     @Environment(AppStore.self) private var store
     @State private var through: [String: Int] = [:]
     @State private var loadingMore = false
@@ -73,7 +74,6 @@ struct HolderTickets: View {
     }
 
     @State private var extraPages: [WorkerGroup: Int] = [:]
-    private var first: ResourceHandle<ActiveTickets> { store.resources.handle(ActiveTickets.read(holder)) }
     private func pages(_ group: WorkerGroup) -> [ResourceHandle<ActiveTickets>] {
         var result = [first]
         for _ in 0..<(extraPages[group] ?? 0) {
@@ -140,12 +140,12 @@ struct HolderTickets: View {
                 await action()
             }
         } label: {
-                HStack {
-                    Text("Load more")
-                    if loadingMore { RingSpinner(size: .compact).accessibilityHidden(true) }
-                }.font(PanelsTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
-            }.disabled(loadingMore)
-                .accessibilityValue(loadingMore ? "Loading more Tickets" : "")
+            HStack {
+                Text("Load more")
+                if loadingMore { RingSpinner(size: .compact).accessibilityHidden(true) }
+            }.font(PanelsTheme.TypeScale.small).frame(minHeight: 44).frame(maxWidth: .infinity)
+        }.disabled(loadingMore)
+            .accessibilityValue(loadingMore ? "Loading more Tickets" : "")
     }
 
     private func load() async {
