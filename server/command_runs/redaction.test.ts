@@ -15,27 +15,29 @@ function redacted(values: Record<string, string>, chunks: string[]): string {
   return Buffer.concat(written).toString();
 }
 
-test.each([
-  [
-    'split across chunks',
-    { short: 'abc123', long: 'xx-abc123-yy' },
-    ['one ab', 'c123 two x', 'x-abc1', '23-yy three ', 'end'],
-    'one [redacted:short] two [redacted:long] three end',
-  ],
-  [
-    'a whole shorter key inside a split longer one',
-    { user: 'admin', password: 'admin-pass-123' },
-    ['x admin-pa', 'ss-123 y'],
-    'x [redacted:password] y',
-  ],
-  ['overlapping keys', { a: 'abcd', b: 'cdef' }, ['abcdef'], '[redacted:a]'],
-  [
-    'the start of a key when the output stops',
-    { k: 'SECRETVALUE' },
-    ['out SECRE'],
-    'out [redacted:k]',
-  ],
-  ['a key with a letter of the marker', { d: 'd' }, ['dd'], '[redacted:d]'],
-])('%s is replaced whole', (_case, values, chunks, expected) => {
-  expect(redacted(values, chunks)).toBe(expected);
+test('a key is replaced whole, however its chunks split and whatever other key it overlaps', () => {
+  const cases: [string, Record<string, string>, string[], string][] = [
+    [
+      'split across chunks',
+      { short: 'abc123', long: 'xx-abc123-yy' },
+      ['one ab', 'c123 two x', 'x-abc1', '23-yy three ', 'end'],
+      'one [redacted:short] two [redacted:long] three end',
+    ],
+    [
+      'a whole shorter key inside a split longer one',
+      { user: 'admin', password: 'admin-pass-123' },
+      ['x admin-pa', 'ss-123 y'],
+      'x [redacted:password] y',
+    ],
+    ['overlapping keys', { a: 'abcd', b: 'cdef' }, ['abcdef'], '[redacted:a]'],
+    [
+      'the start of a key when the output stops',
+      { k: 'SECRETVALUE' },
+      ['out SECRE'],
+      'out [redacted:k]',
+    ],
+    ['a key with a letter of the marker', { d: 'd' }, ['dd'], '[redacted:d]'],
+  ];
+  for (const [name, values, chunks, expected] of cases)
+    expect(redacted(values, chunks), name).toBe(expected);
 });
