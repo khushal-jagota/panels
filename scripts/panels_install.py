@@ -183,6 +183,14 @@ REPOSITORY_API = "https://api.github.com/repositories/1308911820"
 PUBLICATION_WORKFLOW = "publish-typescript-release.yml"
 
 
+class DownloadLimit(Exception):
+    """GitHub's hourly limit for one internet address."""
+
+
+# scripts/panels_server_setup.sh tells this end from the others by its exit status.
+DOWNLOAD_LIMIT_STATUS = 75
+
+
 class DownloadRedirect(urllib.request.HTTPRedirectHandler):
     """Release asset redirects must keep HTTPS."""
 
@@ -215,6 +223,13 @@ def _api(
             with destination.open("xb") as stream:
                 shutil.copyfileobj(response, stream, 1024 * 1024)
     except urllib.error.HTTPError as error:
+        # GitHub answers 403 or 429 when one internet address asks too often in an hour.
+        if error.code == 429 or (
+            error.code == 403 and error.headers.get("x-ratelimit-remaining") == "0"
+        ):
+            raise DownloadLimit(
+                "GitHub does not send more downloads to this address now. Try again in an hour."
+            ) from None
         raise ValueError(
             f"GitHub refused the public release request ({error.code})."
         ) from None
@@ -711,6 +726,9 @@ def main() -> None:
                 json.dumps(value),
                 environment,
             )
+    except DownloadLimit as error:
+        print(f"Regular Staff setup refused: {error}", file=sys.stderr)
+        raise SystemExit(DOWNLOAD_LIMIT_STATUS) from None
     except (
         OSError,
         ValueError,

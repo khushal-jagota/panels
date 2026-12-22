@@ -494,7 +494,13 @@ except subprocess.TimeoutExpired:
 sys.exit("Regular Staff setup refused: The install did not end in time.")
 '
     installing=1
-    as_home env TMPDIR="$work" "$python" -c "$install_program" "$INSTALL_SECONDS" "$@"
+    as_home env TMPDIR="$work" "$python" -c "$install_program" "$INSTALL_SECONDS" "$@" || {
+      status=$?
+      # panels_install.py keeps this status for GitHub's hourly limit. No home exists yet.
+      [ "$status" != 75 ] \
+        || fail download-limit "GitHub does not send more downloads to this server's address now. Try again in an hour."
+      exit "$status"
+    }
     note_new_home
     installing=''
   fi
