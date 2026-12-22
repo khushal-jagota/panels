@@ -1,3 +1,5 @@
+/* Khushal chose that a change of color crossfades, and that a Review card that lands pulses in
+ * its color. */
 export type ColourStep = "deep" | "rest" | "lit" | "fill" | "light";
 
 export function colourStep(colour: string, step: ColourStep): string {

@@ -1,4 +1,4 @@
-/** Risk: Queued recovery must remain pending until a committed delivery receipt exists. */
+/** Queued recovery must remain pending until a committed delivery receipt exists. */
 import { expect, test } from 'vitest';
 import { create, fixture } from '../tests/ticket_fixture.ts';
 import { apply } from '../tickets/core/apply.ts';
