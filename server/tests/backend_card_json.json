@@ -1013,8 +1013,8 @@
         "version": "0.150.0",
         "identity": {
           "status": "authenticated",
-          "account_label": "Logged in using ChatGPT",
-          "detail": null,
+          "account_label": null,
+          "detail": "Logged in using ChatGPT",
           "login_command": "codex login"
         },
         "available_models": [
@@ -1072,8 +1072,8 @@
         "version": "0.150.0",
         "identity": {
           "status": "authenticated",
-          "account_label": "Logged in using ChatGPT",
-          "detail": null,
+          "account_label": null,
+          "detail": "Logged in using ChatGPT",
           "login_command": "codex login"
         },
         "available_models": [
@@ -1135,8 +1135,8 @@
         "version": "0.150.0",
         "identity": {
           "status": "authenticated",
-          "account_label": "Logged in using ChatGPT",
-          "detail": null,
+          "account_label": null,
+          "detail": "Logged in using ChatGPT",
           "login_command": "codex login"
         },
         "available_models": [
@@ -1194,8 +1194,8 @@
         "version": "0.150.0",
         "identity": {
           "status": "authenticated",
-          "account_label": "Logged in using ChatGPT",
-          "detail": null,
+          "account_label": null,
+          "detail": "Logged in using ChatGPT",
           "login_command": "codex login"
         },
         "available_models": [
@@ -1260,8 +1260,8 @@
           "version": "0.150.0",
           "identity": {
             "status": "authenticated",
-            "account_label": "Logged in using ChatGPT",
-            "detail": null,
+            "account_label": null,
+            "detail": "Logged in using ChatGPT",
             "login_command": "codex login"
           },
           "available_models": [
@@ -1362,8 +1362,8 @@
           "version": "0.150.0",
           "identity": {
             "status": "authenticated",
-            "account_label": "Logged in using ChatGPT",
-            "detail": null,
+            "account_label": null,
+            "detail": "Logged in using ChatGPT",
             "login_command": "codex login"
           },
           "available_models": [

@@ -426,7 +426,8 @@ import XCTest
         try await until(within: .seconds(5)) { list.value?.backends.first?.choices.first?.name == "refresh.invalid" }
         XCTAssertNil(list.failure)
 
-        store.configure(baseURL: URL(string: "https://other.refresh.invalid")!)
+        let change = await store.changeHome(to: URL(string: "https://other.refresh.invalid")!)
+        XCTAssertEqual(change, .changed)
         let next = store.modelCatalog(machineID: machine)
         XCTAssertNil(next.value, "The last home's models are gone")
         next.acquire(); defer { next.release() }
@@ -922,6 +923,7 @@ private struct RefreshFixture {
                 body = ["backends": cards]; break
             }
             body = ["epoch": epoch, "key": url.path + (machine.map { "?machine_id=" + $0 } ?? ""), "revision": revision, "body": ["backends": cards]] as [String: Any]
+        case "/api/meta": body = [String: Any]()
         case "/api/machines": body = ["machines": [["machine_id": "mac", "name": machineName], ["machine_id": "studio", "name": "Second"]]]
         case "/api/updates": body = ["state": "not_checked", "app_sha": "running", "allowed_actions": [], "machines": [], "available_machines": [], "client_versions": [], "interruption": ["stops_agents": false, "agents": [], "machine_ids": []],
                                  "card": ["title": "Not checked for updates", "tone": "done", "detail": NSNull(), "action": NSNull(), "track": false, "impact": NSNull(), "warnings": [], "machines": []]] as [String: Any]

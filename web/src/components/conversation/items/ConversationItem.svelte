@@ -177,7 +177,7 @@
   /* A touch leaves no hover behind: the fill is for a pointer that hovers. A row that opens its
      details is a disclosure row, and app.css gives it the fill; a link row takes the same fill here. */
   @media (hover: hover) {
-    a.cv-item-row:hover { background: var(--cv-control); }
+    @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { a.cv-item-row:hover { background: var(--cv-control); } }
     :is(button.cv-item-row, a.cv-item-row):hover .cv-item-label { color: var(--cv-ink); }
     :is(button.cv-item-row, a.cv-item-row):hover .cv-item-preview { color: var(--cv-t3); }
   }
@@ -278,7 +278,7 @@
     visibility: hidden;
     transition: opacity var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .cv-item-copy:hover { background: var(--cv-control); color: var(--cv-t1); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-item-copy:hover { background: var(--cv-control); color: var(--cv-t1); } }
   .cv-item-copy:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .cv-note-text { white-space: pre-wrap; }
   .cv-item.has-copy > .cv-item-row { padding-right: 40px; }

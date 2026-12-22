@@ -23,6 +23,17 @@ struct ReviewWorkerManifest: Decodable, Sendable {
         return stages.first { $0.id == next }?.isTerminal ?? (next == "done")
     }
 
+    /// Approve acts at once when no later stage has a Reviewer, so there is nothing to choose.
+    /// The plan must name each unfinished stage and be the server's current answer. Any doubt
+    /// opens the sheet. The final approval has no later stage and needs no plan.
+    func approvesInOneTap(_ ticket: TicketDetail, isCurrent: Bool) -> Bool {
+        if isFinalApproval(at: ticket.stage) { return true }
+        guard isCurrent, let plan = ticket.stageReviewers else { return false }
+        let unfinished = stages.drop { $0.id != ticket.stage }.filter { !($0.isTerminal ?? ($0.id == "done")) }
+        return !unfinished.isEmpty && Set(plan.keys) == Set(unfinished.map(\.id))
+            && plan.allSatisfy { $0.key == ticket.stage || $0.value == nil }
+    }
+
     var approvalBoundaries: [Stage] { stages.filter { ceilingRange.contains($0.id) } }
 
     func reviewStages(from stage: String) -> [Stage] {

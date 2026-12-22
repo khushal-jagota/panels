@@ -174,9 +174,9 @@ An item is waiting (it looks done), sent, or failed. A recording is the one item
 that cannot look done: its words come from the server, so it shows "saved" until
 they arrive, and "transcribing" while its request is in flight. A message is sent
 once home accepts it. A later refusal, from its transcript row or receipt, marks it
-failed, so Try Again works as for a refusal at send. A message
-home answers uncertain, or with an answer this build does not know, is sent and
-never resent, and shows "Delivery unconfirmed". A failed item leaves its lane,
+failed, so Try Again works as for a refusal at send. If the home returns an uncertain or unknown result,
+the outbox records "Delivery unconfirmed" and never resends the message.
+Chat and Review omit that caption. A failed item leaves its lane,
 and only it offers Try Again:
 
 - A failed message gets a red mark in its conversation. Tapping it shows the
