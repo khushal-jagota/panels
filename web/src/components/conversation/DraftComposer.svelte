@@ -7,7 +7,8 @@
    * upload as a file arrives. The caller owns the words and what a send does. */
   import { untrack } from "svelte";
   import Composer from "./Composer.svelte";
-  import { attachmentByteLabel, type ComposerAttachment } from "./composer/attachments";
+  import type { ComposerAttachment } from "./composer/attachments";
+  import { byteSizeText } from "../../lib/byteSize";
   import { attachmentUploadAdapter } from "../../lib/conversation/attachmentUploads/adapter";
   import { attachmentTransfersFor, openAttachmentDraft, liveAttachmentDrafts, publishAttachmentDraft } from "../../lib/conversation/attachmentUploads/uploads";
   import type { PendingAttachment, UploadDestination } from "../../lib/conversation/attachmentUploads/contracts";
@@ -149,7 +150,7 @@
   });
   function uploadProgress(attachment: PendingAttachment): string {
     return attachment.phase === "uploading" ? `Uploading ${Math.floor(attachment.receivedBytes / Math.max(1, attachment.byteCount) * 100)}%`
-      : attachment.phase === "validating" ? "Checking file…" : attachment.phase === "ready" ? attachmentByteLabel(attachment.byteCount)
+      : attachment.phase === "validating" ? "Checking file…" : attachment.phase === "ready" ? byteSizeText(attachment.byteCount)
       : attachment.error || "Select the file again.";
   }
 </script>

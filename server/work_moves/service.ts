@@ -7,6 +7,7 @@ import {
 } from '../message_delivery/data/lifecycles.ts';
 import { release_admission_leases } from '../runtime/admission_locks.ts';
 /** One explicit rule for an individual move and every member of a bulk move. */
+import { setTimeout as pause } from 'node:timers/promises';
 import type { Database } from '../core/database/contracts.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { ConversationSystem } from '../conversation/contracts.ts';
@@ -23,6 +24,8 @@ import {
 } from '../tickets/locale_configuration.ts';
 import * as conversations from '../runtime/conversation_start.ts';
 import { read_ticket, awaited_ticket_files } from '../tickets/data/index.ts';
+import { apply } from '../tickets/core/apply.ts';
+import { command_run_is_live } from '../command_runs/home.ts';
 import { read_manager } from '../managers/data.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type {
@@ -80,6 +83,31 @@ function move_note(source: WorkMoveSource, machine: string): string | undefined 
         'If the work needs one, let the home read it, or add an ordinary copy to the Ticket.',
     );
   return parts.length ? parts.join(' ') : undefined;
+}
+/** A stopped command ends within its machine's own stop budget. */
+const COMMAND_STOP_LIMIT_MS = 30_000;
+/**
+ * A command stops before the Git proof reads its checkout, as the Worker does. The step queues
+ * again first, so the mover stops the run that lost its attempt. No step starts while the move
+ * holds the Ticket. After a move that failed, a second move or a restart lets it start.
+ */
+async function stop_command_run(
+  database: Database,
+  ticket_id: string,
+  machine_id: string,
+  now: () => number,
+): Promise<void> {
+  const is_live = () => database.read((sql) => command_run_is_live(sql, ticket_id, machine_id));
+  if (!is_live()) return;
+  database.write((tx) =>
+    apply(tx, 'worker_restarted', ticket_id, { killed_conversation_id: null, now: now() }),
+  );
+  const limit = AbortSignal.timeout(COMMAND_STOP_LIMIT_MS);
+  while (is_live()) {
+    if (limit.aborted)
+      throw new PlannerError('retry_later', 'The command did not stop, so the work stays here.');
+    await pause(100);
+  }
 }
 export async function move_work(
   services: WorkMoveServices,
@@ -151,6 +179,8 @@ export async function move_work(
               reason: 'work_moved',
               principal: services.principal,
             });
+          if (owner.kind === 'ticket')
+            await stop_command_run(database, owner.id, previous.machine_id, now);
           progress('verifying');
           const source = await registry.work_move_source(previous.machine_id, owner);
           const from = database.read((sql) => read_machine(sql, previous.machine_id).name);

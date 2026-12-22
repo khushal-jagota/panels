@@ -1,10 +1,10 @@
-/** Where a Ticket's code comes from: its Project's repository and the last published work. */
+/** The repository a Ticket's workspace is prepared from, as machine code receives it. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { WireValue } from '../executor/contracts.ts';
 import { readProject } from '../projects/data/index.ts';
 import { read_ticket } from '../tickets/data/index.ts';
 
-export function read_ticket_repository(
+export function read_ticket_workspace_repository(
   sql: ReadSql,
   ticket_id: string,
 ): WireValue<'WorkspaceRepository'> {

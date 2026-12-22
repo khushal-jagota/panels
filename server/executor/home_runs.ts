@@ -33,7 +33,7 @@ import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
 import { awaited_ticket_files } from '../tickets/data/index.ts';
-import { read_ticket_repository } from '../ticket_workspaces/repository.ts';
+import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
 import { now_ms } from './clock.ts';
 import { native_message_content } from './backend_events.ts';
 import { CommandSettlementReason } from './contracts.ts';
@@ -208,7 +208,7 @@ export class MachineRuns {
     const owner = this.require_current_owner(start);
     // Only a Ticket has a workspace repository.
     if (owner.kind !== 'ticket') return null;
-    return this.database.read((sql) => read_ticket_repository(sql, owner.id));
+    return this.database.read((sql) => read_ticket_workspace_repository(sql, owner.id));
   };
   /** After a move, each start brings the files until the machine has them all. */
   private awaited_files = (start: ResolvedConversationStart) => {

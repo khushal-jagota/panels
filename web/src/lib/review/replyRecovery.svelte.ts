@@ -1,23 +1,27 @@
 import { untrack } from 'svelte';
-import { AGENT_DID_NOT_CONFIRM } from '../conversation/sentMessages/fate';
+import { AGENT_DID_NOT_CONFIRM, type SentMessageFate } from '../conversation/sentMessages/fate';
 import { NOT_SENT_UNREACHABLE } from '../connectionSign';
 import type { ReviewReplyComposer } from './replyComposer.svelte';
+
+/** Why a reply came back. */
+export function returnedReplyNote(fate: SentMessageFate): string {
+  if (fate.kind === 'refused') return `Not sent: ${fate.reason}`;
+  const reason = fate.kind === 'uncertain' ? AGENT_DID_NOT_CONFIRM : 'Regular Staff did not confirm the send.';
+  return `May not have arrived: ${reason} Sending it again can deliver it twice.`;
+}
 
 /** Return refused or uncertain replies once, even if Review closed during the send. */
 export function watchReplyRecovery(composer: ReviewReplyComposer): void {
   let returnedText = '';
   $effect(() => {
-    const ended = composer.replies.find(reply => reply.fate.kind === 'refused' || reply.fate.kind === 'no_answer'
-      || reply.fate.kind === 'uncertain');
+    const ended = composer.replies.find(reply => ['refused', 'no_answer', 'uncertain'].includes(reply.fate.kind)
+      && !composer.couldNotReturn(reply));
     if (!ended || composer.submitting || composer.intakeBusy) return;
     untrack(async () => {
       const fate = ended.fate;
       if (!await composer.edit(ended)) return;
       returnedText = composer.text;
-      const reason = fate.kind === 'uncertain' ? AGENT_DID_NOT_CONFIRM : 'Regular Staff did not confirm the send.';
-      composer.returnedNote = fate.kind === 'refused'
-        ? `Not sent: ${fate.reason}`
-        : `May not have arrived: ${reason} Sending it again can deliver it twice.`;
+      composer.returnedNote = returnedReplyNote(fate);
     });
   });
   $effect(() => {
