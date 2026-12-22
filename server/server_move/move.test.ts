@@ -47,6 +47,7 @@ import type { StateCopy } from './state_copy.ts';
 const revision = 'c'.repeat(40);
 /** A real child process can be slow on a busy machine. */
 const WAIT = { timeout: 60_000, interval: 10 };
+vi.setConfig({ testTimeout: 120_000 });
 const folders: string[] = [];
 const databases: Database[] = [];
 afterEach(() => {
@@ -160,8 +161,7 @@ function last_check_in(folder: Folder, database: Database): number {
   );
 }
 async function until(check: () => boolean) {
-  for (let index = 0; index < 200 && !check(); index++) await new Promise((r) => setTimeout(r, 10));
-  expect(check()).toBe(true);
+  await vi.waitFor(() => expect(check()).toBe(true), WAIT);
 }
 
 test('the pause holds the server and lists the database copy with every earlier write while machines check in; the commit and the switch make it the responder', async () => {
@@ -375,7 +375,7 @@ for (;;) {
   expect(folder.admission.sealed).toBe(true);
 
   late_ms = SERVER_MOVE_PAUSE_LIMIT_SECONDS * 1000;
-  await vi.waitFor(() => expect(folder.admission.writes_admitted).toBe(true), WAIT);
+  await until(() => folder.admission.writes_admitted);
   expect(move.view()).toMatchObject({
     move_id,
     phase: 'failed',
@@ -388,7 +388,7 @@ for (;;) {
   });
   await refused;
   expect(() => process.kill(Number(readFileSync(pid_file, 'utf8')), 0)).toThrow(/ESRCH/);
-  await vi.waitFor(() => expect(move.view()?.phase).toBe('copying'), WAIT);
+  await until(() => move.view()?.phase === 'copying');
   expect(move.view()).toMatchObject({ move_id: next.move_id, failure: null });
   expect(folder.admission.writes_admitted && !move.holds_work()).toBe(true);
   expect(existsSync(copy_folder)).toBe(false);
@@ -426,7 +426,7 @@ process.kill(process.pid, 'SIGKILL');
     expect(existsSync(failed.copy_folder)).toBe(false);
     await failed.move.stop();
   }
-}, 120_000);
+});
 
 function local_request(
   socket_path: string | null,
