@@ -118,6 +118,8 @@ test('a notice whose start is refused waits, then reaches its holder once', asyn
   await world.settle();
   world.take();
   await world.work(parked);
+  // Without its program, the Manager needs a start for the notice.
+  await world.restart();
   // A new Ticket's step starts in the same pass, and the start pacing refuses the notice.
   const starting = await world.create({
     supervisor: { manager },

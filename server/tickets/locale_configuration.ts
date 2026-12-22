@@ -13,6 +13,10 @@ export const HOME_LABEL_RETRY_MS = 600_000;
 export function machine_is_present(sql: ReadSql, now_ms: number, machine_id: string): boolean {
   return judge_presence(read_presence(sql, machine_id), now_ms).presence === 'present';
 }
+/** Work that is older than the machine's present stay waited for the machine to come back. */
+export function machine_was_away_since(sql: ReadSql, at_ms: number, machine_id: string): boolean {
+  return (read_presence(sql, machine_id)?.continuous_since_ms ?? -Infinity) > at_ms;
+}
 function render_refusal(name: string, refusal: ExecutorRefusal): string {
   const server = refusal.server_identity;
   const server_text = `server ${server.application_revision} (protocol ${server.protocol_version}, outbox ${server.spool_format_version})`;
