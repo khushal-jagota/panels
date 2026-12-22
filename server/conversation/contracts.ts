@@ -324,11 +324,6 @@ export interface NativeMessageOperation {
 export interface NativeMessageAdmission {
   readonly fate: PromptDeliveryFate;
 }
-/** A message of a person that waited at the server when its machine was removed. */
-export interface WaitingMessage {
-  readonly content: MessageContent;
-  readonly sender_label: string;
-}
 export interface SendOptions {
   /** Preserve the original reply policy during durable recipient recovery. */
   acknowledge_owner_on_failure?: boolean;
@@ -453,13 +448,10 @@ export interface ConversationSystem {
    */
   close_after_stop(conversation_id: string, options: { for_good: boolean }): void;
   /**
-   * The machine of this conversation was removed, so no process proves its end. Ends the turn,
-   * discards what waits and returns the messages of a person among it.
+   * The machine of this conversation was removed, so no process proves its end. Ends the turn and
+   * discards what waits.
    */
-  leave_removed_machine(
-    conversation_id: string,
-    options: { for_good: boolean },
-  ): Promise<readonly WaitingMessage[]>;
+  leave_removed_machine(conversation_id: string, options: { for_good: boolean }): Promise<void>;
   is_running(conversation_id: string): Promise<boolean>;
   /** The agent's program is there, also between turns. A message to it starts nothing. */
   agent_program_runs(conversation_id: string): Promise<boolean>;

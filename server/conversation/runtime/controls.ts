@@ -47,7 +47,7 @@ import {
   PromptDeliveryUncertain,
   PromptQueueReason,
 } from '../contracts.ts';
-import type { HeldPromptPromotionMode, PromptDeliveryFate, WaitingMessage } from '../contracts.ts';
+import type { HeldPromptPromotionMode, PromptDeliveryFate } from '../contracts.ts';
 import { MessageText } from '../message_content.ts';
 import type { LifecycleFact } from '../record/lifecycle.ts';
 import { ConversationRecord } from '../record/contracts.ts';
@@ -434,24 +434,16 @@ function recover_retained_child(
 }
 /**
  * End what a removed machine ran for this conversation. The removal closed the run and settled
- * its commands already, so no proof can come. Returns the messages of a person that never left
- * the server. A message that possibly arrived keeps its own sign.
+ * its commands already, so no proof can come. What waits is discarded here. The removal saved the
+ * messages of a person before. A message that possibly arrived keeps its own sign.
  */
 export async function leave_removed_machine(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   for_good: boolean,
-): Promise<readonly WaitingMessage[]> {
+): Promise<void> {
   const lease = await host.acquire_settled(state);
-  let waiting: Message[];
   try {
-    waiting = state.held_prompts.filter(
-      (message) =>
-        message.sender?.kind === 'owner' &&
-        !message.delivery_uncertain &&
-        !message.system_generated &&
-        !is_task_notice(message),
-    );
     await discard_all(host, state);
     if (for_good) state.restart_retired = true;
   } finally {
@@ -459,7 +451,6 @@ export async function leave_removed_machine(
   }
   const reference = state.retained_child_reference;
   if (reference !== null) await confirm_remote_child_termination(host, reference);
-  return waiting.map(({ content, sender_label }) => ({ content, sender_label }));
 }
 /**
  * End the process of a conversation that a delete or an archive stops. A turn is not asked to end

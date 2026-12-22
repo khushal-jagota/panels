@@ -10,12 +10,12 @@ import {
   finish_recipient_lifecycle,
 } from '../message_delivery/data/lifecycles.ts';
 import { read_ticket_workspace_repository } from '../ticket_workspaces/repository.ts';
-import { read_work, unfinished_work, write_work_destination } from './data.ts';
+import { save_messages_never_fetched } from './moved_messages.ts';
+import { owner_key, read_work, unfinished_work, write_work_destination } from './data.ts';
 import { CHIEF_HOME, read_awaited_home } from './homes_data.ts';
 import type { WorkMoveOwner, WorkMoveProof } from './contracts.ts';
 
 const ORIGIN_LIMIT_MS = 20_000;
-type TicketBranch = { ticket_id: string; repository_url: string; branch: string };
 
 /** Open Tickets, every Manager that was not deleted, also an archived one, and The Boss. */
 export function work_on_machine(sql: ReadSql, machine_id: string): WorkMoveOwner[] {
@@ -30,24 +30,40 @@ export function work_on_machine(sql: ReadSql, machine_id: string): WorkMoveOwner
         : agent_machine_id(sql, owner)) === machine_id,
   );
 }
-/** The branch of the last checkout, whose name comes from the checkout that the home registered. */
-function last_branch(sql: ReadSql, ticket_id: string): TicketBranch | null {
+/** What origin has of one Ticket. `start` is null when nobody can tell which branch is the last. */
+export interface PushedWork {
+  readonly start: WorkMoveProof | null;
+  readonly branches: readonly string[];
+}
+interface TicketBranches {
+  readonly ticket_id: string;
+  readonly repository_url: string;
+  /** The branch of the last move, then the first name of the last checkout. */
+  readonly known: readonly string[];
+}
+function known_branches(sql: ReadSql, ticket_id: string): TicketBranches | null {
   const { repository_url, published_branch } = read_ticket_workspace_repository(sql, ticket_id);
   if (repository_url === null) return null;
   const workspace = sql.get<{ workspace_id: string }>(
     'SELECT workspace_id FROM ticket_workspace_conversations WHERE ticket_id=? ORDER BY rowid DESC LIMIT 1',
     [ticket_id],
   );
-  const branch =
-    published_branch ??
-    (workspace ? `ticket/${ticket_id}-workspace-${workspace.workspace_id.slice(0, 12)}` : null);
-  return branch === null ? null : { ticket_id, repository_url, branch };
+  return {
+    ticket_id,
+    repository_url,
+    known: [
+      ...(published_branch ? [published_branch] : []),
+      ...(workspace
+        ? [`ticket/${ticket_id}-workspace-${workspace.workspace_id.slice(0, 12)}`]
+        : []),
+    ],
+  };
 }
-function origin_heads(repository_url: string, branches: readonly string[]) {
+function origin_heads(repository_url: string, names: readonly string[]) {
   return new Promise<ReadonlyMap<string, string>>((resolve) => {
     execFile(
       'git',
-      ['ls-remote', '--', repository_url, ...branches.map((branch) => `refs/heads/${branch}`)],
+      ['ls-remote', '--', repository_url, ...names.map((name) => `refs/heads/${name}`)],
       { timeout: ORIGIN_LIMIT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
       (error, stdout) => {
         if (error) console.warn('Cannot read the pushed branches of a lost machine', error.message);
@@ -65,48 +81,68 @@ function origin_heads(repository_url: string, branches: readonly string[]) {
 export async function pushed_branches(
   database: Database,
   owners: readonly WorkMoveOwner[],
-): Promise<{ branches: ReadonlyMap<string, WorkMoveProof> }> {
-  const known = database.read((sql) =>
-    owners.flatMap((owner) => {
-      const branch = owner.kind === 'ticket' ? last_branch(sql, owner.id) : null;
-      return branch === null ? [] : [branch];
-    }),
+): Promise<ReadonlyMap<string, PushedWork>> {
+  const tickets = database.read((sql) =>
+    owners.flatMap((owner) =>
+      owner.kind === 'ticket' ? (known_branches(sql, owner.id) ?? []) : [],
+    ),
   );
-  const branches = new Map<string, WorkMoveProof>();
+  const pushed = new Map<string, PushedWork>();
   await Promise.all(
-    [...Map.groupBy(known, ({ repository_url }) => repository_url)].map(async ([url, tickets]) => {
+    [...Map.groupBy(tickets, ({ repository_url }) => repository_url)].map(async ([url, group]) => {
       const heads = await origin_heads(
         url,
-        tickets.map(({ branch }) => branch),
+        group.flatMap(({ ticket_id, known }) => [`ticket/${ticket_id}*`, ...known]),
       );
-      for (const { ticket_id, branch } of tickets) {
-        const published_revision = heads.get(branch);
-        if (published_revision !== undefined)
-          branches.set(ticket_id, { published_branch: branch, published_revision });
+      for (const { ticket_id, known } of group) {
+        const branches = [...heads.keys()].filter(
+          (name) =>
+            known.includes(name) || new RegExp(`^ticket/${ticket_id}(?![0-9a-z])`).test(name),
+        );
+        const branch =
+          known.find((name) => heads.has(name)) ?? (branches.length === 1 ? branches[0]! : null);
+        pushed.set(ticket_id, {
+          start:
+            branch === null
+              ? null
+              : { published_branch: branch, published_revision: heads.get(branch)! },
+          branches,
+        });
       }
     }),
   );
-  return { branches };
+  return pushed;
 }
 /** The new machine and the end of the old rights, in the caller's one write. */
 export function leave_removed_machine(
   tx: TransactionSql,
   owner: WorkMoveOwner,
   machine_id: string,
-  branches: ReadonlyMap<string, WorkMoveProof>,
+  pushed: ReadonlyMap<string, PushedWork>,
   now: number,
 ): void {
   const target: Principal = owner.kind === 'chief' ? { kind: 'chief', id: 'chief' } : owner;
   const work = read_work(tx, owner);
   const from = read_machine(tx, work.machine_id).name;
-  const proof = (owner.kind === 'ticket' ? branches.get(owner.id) : undefined) ?? {
-    published_branch: null,
-    published_revision: null,
-  };
-  const start =
-    proof.published_branch === null
-      ? 'The server found no pushed branch of it. Look on origin for branches of this Ticket before you start again.'
-      : `The checkout starts from branch ${proof.published_branch} at commit ${proof.published_revision}, as origin has it now.`;
+  const { start = null, branches = [] } =
+    (owner.kind === 'ticket' ? pushed.get(owner.id) : undefined) ?? {};
+  const words = [
+    `${from}, the old machine, is gone. Work of this Ticket that was not pushed is lost.`,
+    start === null
+      ? 'The checkout starts new.'
+      : `The checkout starts from branch ${start.published_branch} at commit ${start.published_revision}, as origin has it now.`,
+    ...(branches.length > 1 || (start === null && branches.length)
+      ? [
+          `Origin has these branches of this Ticket: ${branches.join(', ')}. Check which one has the last work.`,
+        ]
+      : start === null
+        ? [
+            'The server found no branch of this Ticket on origin. Look there before you start again.',
+          ]
+        : []),
+  ];
+  if (work.conversation_id !== null)
+    save_messages_never_fetched(tx, work.conversation_id, owner_key(owner));
   if (owner.kind !== 'chief')
     revoke_agents(tx, { ...owner, conversation_id: work.conversation_id }, now);
   write_work_destination(
@@ -114,9 +150,9 @@ export function leave_removed_machine(
     owner,
     work,
     machine_id,
-    proof,
+    start ?? { published_branch: null, published_revision: null },
     now,
-    `${from}, the old machine, is gone. Work of this Ticket that was not pushed is lost. ${start}`,
+    words.join(' '),
     // A home that never reached the lost machine is still complete at the server.
     owner.kind === 'ticket'
       ? null

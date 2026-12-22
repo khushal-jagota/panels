@@ -1,11 +1,16 @@
 import type { FastifyRequest, FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
-import { PlannerError } from '../core/contracts.ts';
+import { OWNER, PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { WorkMoveOwner, WorkMoveRequest } from './contracts.ts';
 import { work_move_status } from './data.ts';
 import { move_work, move_everything } from './service.ts';
-import { create_operation, visible_operations, work_move_runtime } from './operations.ts';
+import {
+  create_operation,
+  resume_moved_messages,
+  visible_operations,
+  work_move_runtime,
+} from './operations.ts';
 
 function machine_input(input: unknown): string {
   if (!is_record(input) || typeof input.machine_id !== 'string' || !input.machine_id)
@@ -39,6 +44,17 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   });
   app.addHook('onClose', async () => {
     await runtime.settled();
+  });
+  // The server stopped before each message of a person reached the new conversation.
+  app.addHook('onReady', async () => {
+    const { conversationSystem: system, database } = services;
+    const registry = app.executor_registry;
+    if (!system || !registry) return;
+    for (const operation of resume_moved_messages(database))
+      runtime.submit(
+        { database, system, registry, now: () => services.clock.nowUnix(), principal: OWNER },
+        operation,
+      );
   });
   const move_services = (request: FastifyRequest) => {
     if (!services.conversationSystem || !app.executor_registry)

@@ -1329,6 +1329,11 @@ export function settle_commands_of_removed_machine(
         waited ? 'refused' : 'uncertain',
         'executor_process_replaced',
       );
+      if (waited && outcome.child_outcome)
+        Object.assign(outcome.child_outcome.result, {
+          error_type: 'PromptWriteRefused',
+          error_message: 'Its machine was removed before it got this message.',
+        });
       tx.run(
         'UPDATE executor_commands SET state=?,outcome_json=?,finished_at_ms=? WHERE command_id=?',
         [waited ? 'withdrawn' : 'expired', outcome_json(outcome), now, command.command_id],

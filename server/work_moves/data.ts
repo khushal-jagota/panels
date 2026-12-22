@@ -5,7 +5,7 @@ import { apply } from '../tickets/core/apply.ts';
 import { read_manager } from '../managers/data.ts';
 import { read_chief_settings, CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
 import { agent_machine_id } from '../machines/conversation_machine.ts';
-import { ticket_locale } from '../machines/data.ts';
+import { read_present_machine, ticket_locale } from '../machines/data.ts';
 import { read_server_location } from '../server_link/data.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
@@ -81,6 +81,8 @@ export function write_work_destination(
   /** The home that the new machine must bring first. */
   home: AwaitedHome | null = null,
 ): void {
+  // The machine can be removed while the source proves its stop.
+  read_present_machine(tx, machine_id);
   const current = read_work(tx, owner);
   if (
     current.machine_id !== expected.machine_id ||

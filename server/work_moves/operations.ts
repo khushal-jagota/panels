@@ -9,6 +9,7 @@ import { read_present_machine } from '../machines/data.ts';
 import { PlannerError, type Principal } from '../core/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner, WorkMovePhase } from './contracts.ts';
 import { owner_key, read_work, unfinished_work, work_move_status } from './data.ts';
+import { owners_with_moved_messages } from './moved_messages.ts';
 import { move_work } from './service.ts';
 import type { WorkMoveServices } from './service.ts';
 
@@ -148,6 +149,24 @@ export function write_new_operation(
   };
   write_operation(tx, operation);
   return operation;
+}
+/** One operation for each agent that still has messages. An archived one waits for its restore. */
+export function resume_moved_messages(database: Database): WorkMoveOperation[] {
+  return database.write((tx) =>
+    owners_with_moved_messages(tx).flatMap((key) => {
+      const [kind, id] = key.split(':');
+      const owner = (kind === 'chief' ? { kind } : { kind, id }) as WorkMoveOwner;
+      try {
+        const { machine_id, record } = read_work(tx, owner);
+        if ((record as { archived_at?: number | null }).archived_at != null) return [];
+        return [write_new_operation(tx, machine_id, [owner], false)];
+      } catch {
+        // The Ticket or the Manager is deleted.
+        tx.run('DELETE FROM moved_messages WHERE owner_key=?', [key]);
+        return [];
+      }
+    }),
+  );
 }
 /** Setup reports carry the destination's actual recovery/start boundary. */
 export function report_move_setup(
