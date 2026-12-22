@@ -113,7 +113,7 @@ test('a reload mid-upload resumes it', async ({ signalServer, newContext }) => {
   const buffer = Buffer.from('Keep every byte.');
   await page.locator('[data-conversation-file-input]').setInputFiles({ name: 'map.txt', mimeType: 'text/plain', buffer });
   delayTranscript = true;
-  await page.route('**/api/chief/conversation/send', async route => {
+  await page.route('**/api/managers/chief/conversation/send', async route => {
     await opening.opened;
     await route.continue();
   }, { times: 1 });

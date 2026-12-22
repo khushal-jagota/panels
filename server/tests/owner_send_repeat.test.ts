@@ -163,7 +163,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
       {
         kind: 'chief',
         id: 'chief',
-        base: '/chief/conversation',
+        base: '/managers/chief/conversation',
         link: () =>
           database.read(
             (sql) =>
@@ -245,7 +245,11 @@ test('a repeated first message reaches each owner once and the repeat is answere
       });
       first_bodies.set(owner.kind, body);
       const send = () => call('POST', owner.base + '/send', body);
-      const concurrent = await Promise.all([send(), send()]);
+      // An offline phone can still send to the old address while the web retries.
+      const concurrent = await Promise.all([
+        owner.kind === 'chief' ? call('POST', '/chief/conversation/send', body) : send(),
+        send(),
+      ]);
       for (const reply of concurrent) expect(reply, owner.kind).toMatchObject({ status: 200 });
       const id = concurrent[0].body.conversation_id;
       expect(typeof id, owner.kind).toBe('string');
@@ -546,7 +550,7 @@ test('a repeated first message reaches each owner once and the repeat is answere
     const chief = owners[0];
     const first = chief.link()!;
     expect((await call('POST', '/chief/conversation/reset')).status).toBe(200);
-    const repeated = await call('POST', chief.base + '/send', first_bodies.get('chief'));
+    const repeated = await call('POST', '/chief/conversation/send', first_bodies.get('chief'));
     expect(repeated).toEqual({ status: 200, body: { conversation_id: first, fate: 'started' } });
     expect(chief.link()).toBeNull();
     expect(prompts('repeat-chief')).toEqual([{ conversation_id: first, kind: 'prompt' }]);

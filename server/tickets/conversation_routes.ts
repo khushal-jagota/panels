@@ -179,21 +179,27 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
     );
     return { ok: true, ...deleted };
   });
-  app.get('/chief/conversation', async () => ({
-    conversation_id: conversation_start.read_agent_conversation(services.database, CHIEF_AGENT_KEY),
-  }));
-  app.get('/chief/conversation/start-values', async () =>
-    start_values_json(conversation_start.agent_resolve(services.database)),
-  );
-  app.post('/chief/conversation/reset', async (request) => {
-    await conversation_start.reset_agent_conversation(
-      conversations(services),
-      services.database,
-      CHIEF_AGENT_KEY,
-      services.identity(request).principal,
+  const chiefChats = ['/managers/chief/conversation', '/chief/conversation'];
+  for (const chat of chiefChats) {
+    app.get(chat, async () => ({
+      conversation_id: conversation_start.read_agent_conversation(
+        services.database,
+        CHIEF_AGENT_KEY,
+      ),
+    }));
+    app.get(chat + '/start-values', async () =>
+      start_values_json(conversation_start.agent_resolve(services.database)),
     );
-    return { conversation_id: null };
-  });
+    app.post(chat + '/reset', async (request) => {
+      await conversation_start.reset_agent_conversation(
+        conversations(services),
+        services.database,
+        CHIEF_AGENT_KEY,
+        services.identity(request).principal,
+      );
+      return { conversation_id: null };
+    });
+  }
   app.get<{
     Params: {
       ticket_id: string;
@@ -219,9 +225,10 @@ export const conversation_routes: FastifyPluginAsync<AreaServices> = async (app,
       ticket_json(data.read_ticket(sql, request.params.ticket_id), now),
     );
   });
-  for (const kind of ['chief', 'ticket'] as const) {
-    const path =
-      kind === 'chief' ? '/chief/conversation/send' : '/tickets/:ticket_id/conversation/send';
+  for (const { kind, path } of [
+    ...chiefChats.map((chat) => ({ kind: 'chief' as const, path: chat + '/send' })),
+    { kind: 'ticket' as const, path: '/tickets/:ticket_id/conversation/send' },
+  ]) {
     app.post<{
       Params: {
         ticket_id?: string;

@@ -116,7 +116,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/launch-defaults', async (request) =>
     database.read((sql) =>
       launch_configuration_json(
-        data.read_manager(sql, request.params.item_id).item.manager_launch_configuration,
+        data.read_supervisor(sql, request.params.item_id).manager_launch_configuration,
       ),
     ),
   );
@@ -576,12 +576,9 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       if (!request.headers['content-type']) pageParser(request, body, done);
       else done(null, body);
     });
-    for (const kind of ['chief', 'manager'] as const) {
-      const path = kind === 'chief' ? '/chief/page' : '/managers/:item_id/page';
+    for (const path of ['/managers/:item_id/page', '/managers/chief/page', '/chief/page']) {
       pageApp.get<{ Params: { item_id?: string } }>(path, async (request) =>
-        database.read((sql) =>
-          read_page(sql, kind === 'chief' ? CHIEF_ID : request.params.item_id!),
-        ),
+        database.read((sql) => read_page(sql, request.params.item_id ?? CHIEF_ID)),
       );
       pageApp.patch<{ Params: { item_id?: string } }>(path, async (request, reply) => {
         if (request.body instanceof JsonNumber) {
@@ -600,7 +597,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         return database.write((tx) =>
           write_page(
             tx,
-            kind === 'chief' ? CHIEF_ID : request.params.item_id!,
+            request.params.item_id ?? CHIEF_ID,
             request.body as Record<string, unknown>,
           ),
         );
@@ -612,7 +609,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
         database.read((sql) =>
           page_readings_snapshot(
             sql,
-            kind === 'chief' ? CHIEF_ID : request.params.item_id!,
+            request.params.item_id ?? CHIEF_ID,
             calendar_now(clock),
             clock instanceof TestClock ? clock.isoformat() : undefined,
             request.server.server,

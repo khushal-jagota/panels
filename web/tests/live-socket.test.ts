@@ -118,7 +118,7 @@ describe("live socket", () => {
     const { handler, socket } = await open();
     socket.open();
     socket.serve(null, "ready", { requests: true });
-    const path = "/api/chief/conversation/send";
+    const path = "/api/managers/chief/conversation/send";
     const write = clientFetch(path, { method: "POST", body: "{}" });
     expect(socket.sent.at(-1)).toMatchObject({ op: "request", path });
     const two = subscriber();

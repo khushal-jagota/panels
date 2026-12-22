@@ -146,11 +146,8 @@ test('an accepted ask is recorded until the next recap, and a clear by hand is n
   const chief_revision = () =>
     db.read(
       (sql) =>
-        new ChiefResources().capture(
-          sql,
-          {} as FastifyRequest,
-          '/api/workers/chief-of-staff/settings',
-        )!.revision,
+        new ChiefResources().capture(sql, {} as FastifyRequest, '/api/managers/chief/settings')!
+          .revision,
     );
   expect(asked()).toEqual([null, null, null]);
   const before = chief_revision();
