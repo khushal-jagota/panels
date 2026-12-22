@@ -37,15 +37,13 @@ function account() {
   };
 }
 
-test('finds a CLI that a version manager installed, preferring the newest nvm version', () => {
-  const { install, find } = account();
-  install('.nvm/versions/node/v20.9.0/bin');
-  const newest = install('.nvm/versions/node/v22.11.0/bin');
-  install('.nvm/versions/node/v9.0.0/bin');
-  expect(find()).toBe(newest);
-});
+test('finds nvm (the newest version), fnm, volta, bun and a custom npm prefix and selects the updater for the resolved target', async () => {
+  const nvm = account();
+  nvm.install('.nvm/versions/node/v20.9.0/bin');
+  const newest = nvm.install('.nvm/versions/node/v22.11.0/bin');
+  nvm.install('.nvm/versions/node/v9.0.0/bin');
+  expect(nvm.find()).toBe(newest);
 
-test('finds fnm, volta, bun and a custom npm prefix and selects the updater for the resolved target', async () => {
   const fnm = account();
   expect(fnm.install('.local/share/fnm/node-versions/v22.1.0/installation/bin')).toBe(fnm.find());
   const volta = account();
@@ -177,7 +175,7 @@ test('PATH wins over the folder scan and only a verified upgrade replaces a bund
   }
 });
 
-test('a first install is the last choice, and only a right program counts as found', async () => {
+test('a first install is the last choice, only a right program counts as found, and an archive is checked', async () => {
   const { home, install, find } = account();
   const environment = new RecordingBackendProbeEnvironment();
   environment.user_local_npm_prefix = () => join(home, '.local');
@@ -231,21 +229,20 @@ test('a first install is the last choice, and only a right program counts as fou
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
-});
 
-test('an archive installs only whole, over HTTPS and with the published checksum', async () => {
-  const { home, install } = account();
-  const environment = new RecordingBackendProbeEnvironment();
-  environment.user_local_npm_prefix = () => join(home, '.local');
-  environment.run = async () => ({
+  // An archive installs only whole, over HTTPS and with the published checksum.
+  const packed = account();
+  const machine = new RecordingBackendProbeEnvironment();
+  machine.user_local_npm_prefix = () => join(packed.home, '.local');
+  machine.run = async () => ({
     exit_code: 0,
     standard_output: '0.1.0',
     standard_error: '',
   });
-  install('packed', 'tool');
-  const archive = join(home, 'tool.tar.gz');
-  await create({ gzip: true, file: archive, cwd: join(home, 'packed') }, ['tool']);
-  const bytes = readFileSync(archive);
+  packed.install('packed', 'tool');
+  const file = join(packed.home, 'tool.tar.gz');
+  await create({ gzip: true, file, cwd: join(packed.home, 'packed') }, ['tool']);
+  const bytes = readFileSync(file);
   const digest = createHash('sha256').update(bytes).digest('hex');
   let list = '';
   let answer = () => new Response(bytes);
@@ -257,7 +254,7 @@ test('an archive installs only whole, over HTTPS and with the published checksum
   });
   const publish = () =>
     install_bundled(
-      environment,
+      machine,
       'tool',
       {
         kind: 'archive',
@@ -270,7 +267,7 @@ test('an archive installs only whole, over HTTPS and with the published checksum
       null,
       { timeout_seconds: 1 },
     );
-  const root = join(home, '.local/share/panels/backends/tool');
+  const tool_root = join(packed.home, '.local/share/panels/backends/tool');
   try {
     await expect(publish()).rejects.toThrow('no checksum');
     expect(asked.some((url) => url.endsWith('.tar.gz'))).toBe(false);
@@ -283,12 +280,12 @@ test('an archive installs only whole, over HTTPS and with the published checksum
     answer = () =>
       new Response(bytes.subarray(0, 40), { headers: { 'content-length': String(bytes.length) } });
     await expect(publish()).rejects.toThrow('before its end');
-    expect(readdirSync(root)).toEqual([]);
+    expect(readdirSync(tool_root)).toEqual([]);
     answer = () => new Response(bytes);
     expect((await publish()).exit_code).toBe(0);
-    expect(readFileSync(join(root, 'current/bin/tool'), 'utf8')).toBe('#!/bin/sh\n');
+    expect(readFileSync(join(tool_root, 'current/bin/tool'), 'utf8')).toBe('#!/bin/sh\n');
   } finally {
     vi.unstubAllGlobals();
-    rmSync(home, { recursive: true, force: true });
+    rmSync(packed.home, { recursive: true, force: true });
   }
 });
