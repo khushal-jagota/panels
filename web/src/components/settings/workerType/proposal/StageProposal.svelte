@@ -217,6 +217,8 @@
    *  then they cannot take the focus. */
   export function openNew(path: string, x?: number): void {
     flushSync();
+    // On the shape, a key that comes before the details are open would add the part again.
+    nodes(path)[0]?.focus({ preventScroll: true });
     const from = performance.now();
     let last = NaN, since = from;
     const look = () => {
