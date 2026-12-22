@@ -194,7 +194,7 @@ test('the demo has no Apple keys or machine credentials and serves offline machi
   }
 });
 
-test('the iPhone Manager screen can read its page and workspace', async () => {
+test('the iPhone Manager screen can read its page and workspace, and a chat can read names', async () => {
   const managers = await request('GET', '/api/managers?detail=summary');
   const managerID = (await managers.json()).managers[0].id;
   for (const path of [
@@ -202,6 +202,8 @@ test('the iPhone Manager screen can read its page and workspace', async () => {
     `/api/managers/${managerID}/page/readings?part=0&chart_ranges=%7B%7D`,
     `/api/managers/${managerID}/workspace`,
     `/api/managers/${managerID}/workspace-content`,
+    `/api/resource-body?key=${encodeURIComponent(`/api/managers/${managerID}/title`)}`,
+    `/api/resource-body?key=${encodeURIComponent(`/api/tickets/${ticketID}/title`)}`,
     // The Manager page's Ticket lists, read as resources.
     ...['is_backlogged=false', 'include_terminal=true&stage=done'].map(
       (filter) =>
