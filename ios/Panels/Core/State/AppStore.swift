@@ -150,6 +150,10 @@ import SwiftUI
     /// The same selected origin is available before SwiftUI creates a scene.
     nonisolated static var configuredBaseURL: URL? {
 #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--conversation-smoke"),
+           let text = ProcessInfo.processInfo.environment["HARBOR_ORIGIN"],
+           let url = URL(string: text), url.scheme == "http", (url.port ?? 0) > 10240,
+           url.host?.hasPrefix("100.") == true || url.host == "127.0.0.1" { return url }
         if let at = ProcessInfo.processInfo.arguments.firstIndex(of: "--conversation-stub"), ProcessInfo.processInfo.arguments.indices.contains(at + 1),
            let local = SettingsServerAddress.fixtureOrigin(ProcessInfo.processInfo.arguments[at + 1]) {
             // A SpringBoard notification response does not retain XCTest's

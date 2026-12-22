@@ -131,6 +131,7 @@ struct ConversationNavigation: ViewModifier {
     }
 
     private func open() {
+        HarborTrace.trace.begin("open", model.lens.rawValue)
         openRoute(.conversation(owner: owner, id: conversationID, linked: false))
     }
 }
@@ -171,19 +172,12 @@ struct ConversationScreen: View {
                 .toolbar {
                     // Focus, Team and Full are in ⋯. Team shows only when this home serves it.
                     ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Conversation lens", selection: Binding(get: { model.lens }, set: { model.selectLens($0) })) {
-                                ForEach(model.lenses, id: \.self) { lens in
-                                    Text(lens.rawValue.capitalized).tag(lens)
-                                }
-                            }
-                            .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
-                            if let id = model.conversationID, !linked || store.currentConversationID(owner) == .some(id) {
-                                Button("New conversation") { resetID = id }.disabled(resetting)
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                        }
+                        Button {
+                            let choice: ConversationLens = model.lens == .focus ? .team : model.lens == .team ? .full : .focus
+                            HarborTrace.trace.begin("switch", choice.rawValue)
+                            model.selectLens(choice)
+                        } label: { Image(systemName: "ellipsis") }
+                        .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
                         .accessibilityLabel("Conversation actions")
                         .accessibilityIdentifier("conversation-actions")
                         .accessibilityValue(model.lens.rawValue.capitalized)
@@ -392,6 +386,7 @@ private struct ConversationSurface: View {
             guard active, scenePhase == .active, let id = model.conversationID else { return }
             var misses = 0
             while !Task.isCancelled {
+                if isPage { HarborTrace.trace.note("request " + model.lens.rawValue) }
                 let after = model.tailAfterSequence(transcript: isPage)
                 let generation = model.beginTail(resuming: after != nil)
                 defer { model.endTail(generation: generation) }
@@ -406,10 +401,12 @@ private struct ConversationSurface: View {
                 defer { fallback.cancel() }
                 do {
                     for try await frame in await store.client.conversationTail(id, lens: model.lens, transcript: isPage, ranges: model.retainedRanges, after: after) {
+                        if isPage { HarborTrace.trace.note("decoded " + model.lens.rawValue) }
                         let before = configurationFacts
                         guard await model.applyTail(frame, transcript: isPage, generation: generation, using: store.client) else {
                             break
                         }
+                        if isPage { HarborTrace.trace.note("admitted \(model.lens.rawValue) \(model.items.count)") }
                         // Held prompts, the read boundary and the running model change with a
                         // new owner message, a turn edge or a held prompt's arrival, and are
                         // read once per connection.
@@ -884,7 +881,9 @@ struct ConversationThread: View {
         }
         .task(id: request) {
             guard model.lens == .focus else { replies = FocusReplyLayouts(); return }
+            HarborTrace.trace.note("prepare \(request.sources.count)")
             if let result = await replies.prepare(request, layout: current), !Task.isCancelled {
+                HarborTrace.trace.note("prepared \(result.documents.count)")
                 replies = result
             }
         }
@@ -1238,6 +1237,14 @@ struct ConversationDetailSmokeView: View {
 }
 
 struct ConversationSmokeView: View {
+    private let harborID = ProcessInfo.processInfo.environment["HARBOR_ID"] ?? "stub"
+    init() {
+        if let stop = ProcessInfo.processInfo.environment["HARBOR_MODE"], let url = AppStore.configuredBaseURL {
+            let server = LocalStore.server(url)
+            UserDefaults.standard.set(["focus", "team", "full"], forKey: "panels.conversation.lenses.\(server)")
+            UserDefaults.standard.set(stop, forKey: "panels.conversation.lens.\(server)|\(harborID)")
+        }
+    }
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var refreshError: String?
@@ -1256,7 +1263,7 @@ struct ConversationSmokeView: View {
                             .panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Worker details")
                     }
                 }.padding(.horizontal, 20)
-            }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)
+            }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: harborID, refreshError: refreshError, retry: refresh)
                 .screenLoadState("The Boss", hasContent: true, error: refreshError, retry: refresh)
                 .task {
                     while !Task.isCancelled {

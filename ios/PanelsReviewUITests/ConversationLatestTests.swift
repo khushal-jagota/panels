@@ -7,10 +7,45 @@ final class ConversationLatestTests: XCTestCase {
     @MainActor func testLatestAgainstStreamingStub() async throws {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_CONVERSATION_STUB_URL"])
-        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         let baseline = ProcessInfo.processInfo.environment["PANELS_LATEST_BASELINE"] == "1"
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-smoke", "--conversation-stub", base, "--connection-test-hooks"]
+        if let host = ProcessInfo.processInfo.environment["HARBOR_HOST"] {
+            let url = try XCTUnwrap(URL(string: base))
+            XCTAssertEqual(url.scheme, "http")
+            XCTAssertEqual(url.host, host)
+            XCTAssertTrue(host.hasPrefix("100.") || host == "127.0.0.1")
+            XCTAssertGreaterThan(try XCTUnwrap(url.port), 10240)
+            XCTAssertTrue(url.path.isEmpty)
+            app.launchArguments = ["--conversation-smoke"]
+            for size in [60,57000] {
+                for (mode,next) in [("focus","Team"),("team","Full"),("full","Focus")] {
+                    let id = "harbor\(size)\(mode)"
+                    app.launchEnvironment = ["HARBOR_ID": id, "HARBOR_MODE": mode, "HARBOR_ORIGIN": base]
+                    app.launch()
+                    let dock = app.buttons["conversation-line"]
+                    let actions = app.buttons["conversation-actions"]
+                    for phase in ["first", "repeat", "switch"] {
+                        XCTAssertEqual(app.state, .runningForeground)
+                        if phase == "switch" {
+                            actions.tap()
+                        } else {
+                            if phase == "repeat" { app.backButton.tap() }
+                            XCTAssertTrue(dock.waitForExistence(timeout: 8))
+                            dock.tap()
+                        }
+                        XCTAssertTrue(actions.waitForExistence(timeout: 5))
+                        try await Task.sleep(for: .milliseconds(2400))
+                        XCTAssertEqual(app.state, .runningForeground)
+                        print("HARBOR", id, phase, actions.value ?? "nil")
+                        XCTAssertEqual(actions.value as? String, phase == "switch" ? next : mode.capitalized)
+                    }
+                    app.terminate()
+                }
+            }
+            return
+        }
+        XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
         app.launch()
         let line = app.buttons["conversation-line"]
         XCTAssertTrue(line.waitForExistence(timeout: 8))
