@@ -28,11 +28,15 @@
 </script>
 
 {#key key}
-  <div class="deck-item" data-deck-item in:deckItemIn out:deckItemOut={{ deck }}>
-    <div class="review-character" aria-hidden="true">{@render character()}</div>
-    <div class="review-scroll" data-deck-scroll data-page-scroll>
-      <div class="review-screen" class:review-screen--final={final}>
-        {#if final}<div class="final-column">{@render children()}</div>{:else}{@render children()}{/if}
+  <!-- The item arrives, and its place leaves. An item that leaves before it has arrived adds the
+       two moves up, so neither has to start again halfway. -->
+  <div class="deck-place">
+    <div class="deck-item" data-deck-item in:deckItemIn out:deckItemOut={{ deck }}>
+      <div class="review-character" aria-hidden="true">{@render character()}</div>
+      <div class="review-scroll" data-deck-scroll data-page-scroll>
+        <div class="review-screen" class:review-screen--final={final}>
+          {#if final}<div class="final-column">{@render children()}</div>{:else}{@render children()}{/if}
+        </div>
       </div>
     </div>
   </div>
@@ -40,7 +44,8 @@
 
 <style>
   /* The page swipe's own look: an opaque page with a shadow, which the pane cuts at rest. */
-  .deck-item { position:absolute; inset:0; isolation:isolate; display:flex; flex-direction:column; overflow:clip; background:var(--surface-1); box-shadow:var(--page-swipe-shadow); }
+  .deck-place { position:absolute; inset:0; pointer-events:none; }
+  .deck-item { position:absolute; inset:0; pointer-events:auto; isolation:isolate; display:flex; flex-direction:column; overflow:clip; background:var(--surface-1); box-shadow:var(--page-swipe-shadow); }
   .deck-item > :global(.page-swipe-shade) { z-index:2; }
   .review-scroll { flex:1; min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
   .review-scroll:has(:global([data-review-empty])) { container-type:size; }

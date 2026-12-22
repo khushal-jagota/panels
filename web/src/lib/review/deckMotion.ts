@@ -12,8 +12,8 @@ import { depth } from "../pageSwipe/logic/depth";
  * On a phone the artifact is a layer on the vertical axis: it rises to open and drops to close.
  * Wider, it fades.
  *
- * Every move runs on the move timing (lib/motion). A move that starts while another is under way
- * starts from where the page is, so nothing waits and nothing jumps.
+ * Every move runs on the move timing (lib/motion), from the press. Nothing waits for the last
+ * page to arrive.
  */
 
 /** The key a page gives its deck under, so the cards inside it can take part in its moves. */
@@ -90,14 +90,14 @@ function leaves(node: HTMLElement): void {
   node.style.pointerEvents = "none";
 }
 
-/** The page goes under the one that covers it. */
-function goUnder(node: HTMLElement): TransitionConfig {
-  const end = depth(1, node.clientWidth);
+/** The page goes under the one that covers it. `moved` is the page, or what holds its place. */
+function goUnder(page: HTMLElement, moved: HTMLElement): TransitionConfig {
+  const end = depth(1, page.clientWidth);
   const shade = document.createElement("div");
   shade.className = "page-swipe-shade";
-  node.append(shade);
+  page.append(shade);
   move(shade, { opacity: end.shade }, "move", { from: { opacity: 0 }, hold: true });
-  return { duration: move(node, { x: end.under }, "move", { hold: true }).duration };
+  return { duration: move(moved, { x: end.under }, "move", { hold: true }).duration };
 }
 
 /** What the page and the moves of its deck both know. */
@@ -110,13 +110,14 @@ export class Deck {
 
 type DeckParams = { deck: Deck };
 
-/** An item leaves: it goes under the next one, scrolled as it was. */
+/** An item leaves: it goes under the next one, scrolled as it was. Its place moves (ReviewDeck), so
+ *  an arrival that still runs goes on to its end. */
 export function deckItemOut(node: HTMLElement, { deck }: DeckParams): TransitionConfig {
   leaves(node);
   // Under an artifact the old card is never seen again, only the artifact leaving.
   if (deck.covering) node.style.visibility = "hidden";
   if (reducedMotion()) return { duration: readDeckTokens(node).fade, css: (t) => `opacity:${t}` };
-  return goUnder(node);
+  return goUnder(node, node.parentElement!);
 }
 
 /** The next item covers it. The title and every ready part show at once, and a slower part
@@ -193,7 +194,7 @@ export function deckLayerOut(node: HTMLElement, { deck }: DeckParams): Transitio
   if (reducedMotion()) return { duration: tokens.fade, css: (t) => `opacity:${t}` };
   if (under) {
     node.style.zIndex = "-1";
-    return goUnder(node);
+    return goUnder(node, node);
   }
   return { duration: move(node, { y: tokens.layerRise, opacity: 0 }, "move", { hold: true }).duration };
 }
