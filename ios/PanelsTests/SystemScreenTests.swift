@@ -5,8 +5,8 @@ final class SystemScreenTests: XCTestCase {
     // Risk: an age takes another rule than the web's, or rounds up at a limit.
     func testAgesFollowTheWebsRuleAtEachLimit() {
         let now = Date(timeIntervalSince1970: 1_783_162_800)
-        for (seconds, text) in [(-30.0, "just now"), (59, "just now"), (60, "1 min ago"), (3599, "59 min ago"), (3600, "1 h ago"),
-                                (86_399, "23 h ago"), (86_400, "1 d ago"), (172_799, "1 d ago"), (172_800, "2 d ago")] {
+        for (seconds, text) in [(-30.0, "just now"), (59, "just now"), (60, "1 min ago"), (3540, "59 min ago"), (3599, "59 min ago"), (3600, "1 h ago"),
+                                (86_340, "23 h ago"), (86_399, "23 h ago"), (86_400, "1 d ago"), (108_000, "1 d ago"), (169_200, "1 d ago"), (172_799, "1 d ago"), (172_800, "2 d ago")] {
             XCTAssertEqual(AgeText.ago(now.addingTimeInterval(-seconds), now: now), text)
         }
     }

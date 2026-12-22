@@ -264,11 +264,7 @@ enum UsagePresentation {
     /// "just now", "12 min ago", "3 h ago", "2 d ago".
     static func ago(_ text: String, now: Date = .now) -> String {
         guard let date = date(text) else { return "" }
-        let minutes = Int((now.timeIntervalSince(date) / 60).rounded())
-        if minutes < 1 { return "just now" }
-        if minutes < 60 { return "\(minutes) min ago" }
-        let hours = Int((Double(minutes) / 60).rounded())
-        return hours < 48 ? "\(hours) h ago" : "\(Int((Double(hours) / 24).rounded())) d ago"
+        return AgeText.ago(date, now: now)
     }
     /// "Couldn’t refresh · figures from 3 h ago", or the reason when there are no figures.
     static func failureNote(_ account: UsageAccounts.Account, now: Date = .now) -> String? {
