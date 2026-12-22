@@ -24,9 +24,7 @@
       return part.kind === "items" ? (value as CardValues[]).flatMap((item) => linksOf(part.parts, item)) : [];
     });
   }
-  const links = new Set(linksOf(shown.structure, shown.values));
-  const edited = shown.edited_at !== null;
-  setCardContext({ links, edited });
+  setCardContext({ edited: shown.edited_at !== null });
   const design = shown.design && "html" in shown.design ? shown.design.html : null;
 </script>
 
@@ -46,7 +44,7 @@
 
 <div class="sp-box" data-proposal-card>
   {#if design}
-    <SealedFrame id={design} title="Proposal" read={() => designSource(shown, design)} {links}>
+    <SealedFrame id={design} title="Proposal" read={() => designSource(shown, design)} files={new Set(linksOf(shown.structure, shown.values))}>
       {#snippet instead()}{@render standard()}{/snippet}
     </SealedFrame>
   {:else}{@render standard()}{/if}

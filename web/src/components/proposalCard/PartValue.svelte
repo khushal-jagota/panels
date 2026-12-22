@@ -105,7 +105,7 @@
   {#if card.still}
     <iframe data-panels-frame title={part.label} sandbox={FRAME_SEAL} srcdoc={card.still.page(address)}></iframe>
   {:else}
-    <SealedFrame bind:this={frame} id={address} title={part.label} read={() => filedHtml(address)} links={card.links} part />
+    <SealedFrame bind:this={frame} id={address} title={part.label} read={() => filedHtml(address)} part />
   {/if}
 {:else if part.kind === "items"}
   {@const items = value as readonly CardValues[]}

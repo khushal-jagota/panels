@@ -28,11 +28,16 @@ describe("a card", () => {
   });
 
   // Risk: HTML of an agent opens a page of Panels, where a press could act for the person.
-  it("lets HTML open other sites, and only the Panels files that the text names", () => {
-    const own = { origins: ["https://panels.test"], links: new Set(["/files/tickets/t_1/artifacts/a.html"]) };
-    const open = (href: string) => frameLink(href, own)?.kind ?? null;
-    expect(["https://example.com/a", "/files/tickets/t_1/artifacts/a.html"].map(open)).toEqual(["outside", "file"]);
-    expect(["/files/tickets/t_2/artifacts/a.html", "https://panels.test/#/review", "javascript:alert(1)", "//panels.test/", "panels://x"].map(open))
-      .toEqual([null, null, null, null, null]);
+  it("lets HTML open only other sites, and a design also the files that its card names", () => {
+    const file = "/files/tickets/t_1/artifacts/a.html";
+    const refused = ["/files/tickets/t_2/artifacts/a.html", "https://panels.test/#/review", "//panels.test/", "javascript:alert(1)",
+      "data:text/html,x", "panels://x", "/files/../#/review", "/api/tickets/t_1"];
+    const site = "https://example.com/a";
+    // The card names all of these. Only the file can open.
+    const design = new Set([file, site, ...refused.slice(1)]);
+    const open = (files: Set<string>) => (href: string) => frameLink(href, { origins: ["https://panels.test"], files })?.kind ?? null;
+    expect([site, file].map(open(new Set()))).toEqual(["outside", null]);
+    expect([site, file].map(open(design))).toEqual(["outside", "file"]);
+    for (const files of [new Set<string>(), design]) expect(refused.map(open(files))).toEqual(refused.map(() => null));
   });
 });

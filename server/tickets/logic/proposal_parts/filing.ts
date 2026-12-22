@@ -243,11 +243,11 @@ const LAST_LINES = {
 };
 function refusal_text(problems: readonly PartProblem[], filing: keyof typeof LAST_LINES): string {
   const count = new Set(problems.map(([where]) => where)).size;
-  return [
-    `Not ${filing === 'edit' ? 'saved' : 'filed'}. ${count} part${count === 1 ? ' needs' : 's need'} a change:`,
-    problem_lines(problems),
-    LAST_LINES[filing],
-  ].join('\n');
+  const start = `Not ${filing === 'edit' ? 'saved' : 'filed'}. ${count} part${count === 1 ? ' needs' : 's need'} a change:`;
+  // A person reads the refusal of an edit in the app, where columns of spaces do not line up.
+  return filing === 'edit'
+    ? [start, ...problems.map((problem) => problem.join(': ')), LAST_LINES.edit].join('\n\n')
+    : [start, problem_lines(problems), LAST_LINES[filing]].join('\n');
 }
 
 /**

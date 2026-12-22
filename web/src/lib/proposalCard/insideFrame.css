@@ -9,6 +9,8 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 body {
+  /* The margin of the last element counts in the height. */
+  display: flow-root;
   margin: 0;
   background: transparent;
   color: var(--text);

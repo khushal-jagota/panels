@@ -8,7 +8,7 @@ import { PlannerError } from '../../core/contracts.ts';
 import { workflow_from_row } from '../../worker_types/store.ts';
 import * as data from '../data/index.ts';
 import { blocker_summary } from '../data/blocks.ts';
-import { filed_card } from '../data/filed_texts.ts';
+import { filed_card, filed_text_sha256 } from '../data/filed_texts.ts';
 import { broken_ticket, blocker_summary_json, ticket_json } from '../views.ts';
 import * as step_attempts from '../data/step_attempts.ts';
 import { actor_name } from '../../agent_identity/data.ts';
@@ -108,12 +108,14 @@ export function field_revision(sql: ReadSql, ticket_id: string, field: string): 
     ])
   )
     throw new PlannerError('not_found', 'Ticket field not found', { field });
-  return String(
+  const { revision = 0 } =
     sql.get<{ revision: number }>(
       'SELECT revision FROM ticket_workspace_fields WHERE ticket_id=? AND field=?',
       [ticket_id, field],
-    )?.revision ?? 0,
-  );
+    ) ?? {};
+  // The parts can change when the plain text does not: 1250 and 1,250 read the same.
+  const parts = filed_text_sha256(sql, ticket_id, field);
+  return parts ? `${revision}-${parts}` : String(revision);
 }
 export function workspace_field(
   sql: ReadSql,

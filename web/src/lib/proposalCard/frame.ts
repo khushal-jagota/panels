@@ -4,6 +4,8 @@ import baseCss from "./insideFrame.css?raw";
 import script from "./insideFrame.js?raw";
 
 export const FRAME_SEAL = "allow-scripts allow-forms";
+/** HTML on a card loads only from https, and it sends no form. */
+const FRAME_POLICY = "default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: wss: data: blob:; form-action 'none'";
 export const FRAME_HEIGHT_LIMIT = 20_000;
 
 const TOKENS = {
@@ -23,7 +25,7 @@ export function frameThemeCss(theme: "light" | "dark", root: Element = document.
 }
 
 export function frameDocument(html: string, themeCss: string, holds: "part" | "design"): string {
-  return `<!doctype html><html${holds === "design" ? " data-panels-design" : ""}><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+  return `<!doctype html><html${holds === "design" ? " data-panels-design" : ""}><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><meta name="viewport" content="width=device-width">` +
     `<style id="panels-theme">${themeCss}</style><style>@layer panels{${baseCss}}</style><script>${script}</script>${html}`;
 }
 
@@ -42,15 +44,23 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
   return null;
 }
 
-/** What a press on a link in a frame opens. HTML can lead to other sites. A file of Panels opens
- *  only if the text of the proposal has the same link, because a file is not always sealed. */
-export function frameLink(href: string, own: { origins: readonly string[]; links: ReadonlySet<string> }):
+/** What the page hears when a person presses in a frame. Only our own script in the frame says it. */
+export type FramePress = {
+  /** The link under the press. */
+  href?: string;
+  /** In a design: the press was in HTML of an agent, inside a part. */
+  inPart?: boolean;
+};
+
+/** What a press on a link in a frame opens. HTML of an agent leads only to other sites. An author's
+ *  design stands in place of the whole card, so it also opens the files that the card names. */
+export function frameLink(href: string, own: { origins: readonly string[]; files: ReadonlySet<string> }):
   { kind: "outside" | "file"; href: string } | null {
-  if (own.links.has(href)) return { kind: "file", href };
   let url: URL;
-  try { url = new URL(href); } catch { return null; }
-  if (!["http:", "https:"].includes(url.protocol) || own.origins.includes(url.origin)) return null;
-  return { kind: "outside", href: url.href };
+  try { url = new URL(href, own.origins[0]); } catch { return null; }
+  if (own.origins.includes(url.origin))
+    return url.pathname.startsWith("/files/") && own.files.has(href) ? { kind: "file", href: url.pathname + url.search + url.hash } : null;
+  return ["http:", "https:"].includes(url.protocol) ? { kind: "outside", href: url.href } : null;
 }
 
 let interFont: Promise<ArrayBuffer | null> | null = null;

@@ -86,6 +86,15 @@ function is_current(ticket: Ticket, field: string, filed: FiledText): boolean {
   return plain == null || sha256(plain) === filed.plain_sha256;
 }
 
+/** Names the filed text of a result with parts, so that a page can see each change of it. */
+export function filed_text_sha256(sql: ReadSql, ticket_id: string, field: string): string | null {
+  const filed = sql.get<{ text: string }>(
+    'SELECT filed_text AS text FROM ticket_filed_texts WHERE ticket_id=? AND field=?',
+    [ticket_id, field],
+  );
+  return filed ? sha256(filed.text) : null;
+}
+
 /** True when Panels holds the parts of a result: settled, waiting, or returned by Send back. */
 export function has_current_filed_text(
   sql: ReadSql,

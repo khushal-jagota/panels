@@ -51,5 +51,6 @@
   .refusal { margin-top:var(--space-2); }
   /* The refusal has one line for each part. */
   .refusal :global(.error-message) { white-space:pre-wrap; }
+  .refusal :global(.error-line::before) { align-self:flex-start; margin-top:calc((1lh - 6px) / 2); }
   .actions { display:flex; justify-content:flex-end; gap:var(--space-2); margin-top:var(--space-3); }
 </style>

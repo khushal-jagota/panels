@@ -10,8 +10,9 @@
   const style = document.getElementById("panels-theme");
   let font = null;
 
-  // Only this script can say that a person pressed a link. It runs first, so it gives the page the
-  // one end of a channel before the writer's code starts, and keeps the other end to itself.
+  // Only this script can say that a person pressed here, and on which link. It runs first, so it
+  // gives the page the one end of a channel before the writer's code starts, and keeps the other
+  // end to itself.
   const presses = new MessageChannel();
   const sayPressed = presses.port1.postMessage.bind(presses.port1);
   parent.postMessage({ panels: "start" }, "*", [presses.port2]);
@@ -35,6 +36,8 @@
     send({ panels: "height", height });
   };
   for (const type of ["pointerdown", "keydown", "input"]) addEventListener(type, () => { changes = 0; }, true);
+  for (const type of ["pointerdown", "pointerup"])
+    addEventListener(type, (event) => { if (event.isTrusted) sayPressed({}); }, true);
   addEventListener("DOMContentLoaded", () => {
     send({ panels: "ready" });
     measure();
@@ -60,7 +63,7 @@
     if (data.panels === "close") send(data);
     if (data.panels === "start" && ports[0] && !started.has(source)) {
       started.add(source);
-      ports[0].onmessage = (press) => { if (isPressed()) sayPressed(press.data); };
+      ports[0].onmessage = (press) => { if (isPressed()) sayPressed({ href: press.data.href, inPart: true }); };
     }
   });
 
@@ -71,7 +74,7 @@
     event.preventDefault();
     const href = link.getAttribute("href");
     if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
-    else if (event.isTrusted) sayPressed(href);
+    else if (event.isTrusted) sayPressed({ href });
   });
   addEventListener("submit", (event) => event.preventDefault());
   addEventListener("keydown", (event) => {

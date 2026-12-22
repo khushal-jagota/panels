@@ -5,17 +5,18 @@
   import { appearance } from "../../lib/appearance.svelte";
   import { panelsOrigin } from "../../lib/appPreview";
   import { registerEscapeCloser } from "../../lib/keyboard/layer.svelte";
-  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, readFrameMessage } from "../../lib/proposalCard/frame";
+  import { FRAME_HEIGHT_LIMIT, FRAME_SEAL, frameDocument, frameFont, frameLink, frameThemeCss, readFrameMessage, type FramePress } from "../../lib/proposalCard/frame";
   import { markRunning, stoppedThePage } from "../../lib/proposalCard/runMark";
   import Button from "../Button.svelte";
   import ErrorLine from "../ErrorLine.svelte";
 
-  let { id, title, read, links, part = false, instead }: {
+  let { id, title, read, files = new Set(), part = false, instead }: {
     /** Names this HTML. The same HTML always has the same name. */
     id: string;
     title: string;
     read: () => Promise<string>;
-    links: ReadonlySet<string>;
+    /** The files that a link in a design can open. */
+    files?: ReadonlySet<string>;
     /** HTML in a part has a limit to its height. A design is the whole card. */
     part?: boolean;
     /** Shown in place of HTML that cannot run. */
@@ -30,7 +31,8 @@
 
   let page = $state.raw<string | null>(null);
   let failure = $state<unknown>(null);
-  let stopped = $state(false);
+  /** Why the HTML does not run. */
+  let stopped = $state("");
   let height = $state<number | null>(null);
   let whole = $state(false);
   let full = $state(false);
@@ -43,8 +45,8 @@
 
   let gone = false;
   let answered = false;
-  /** Says which link a person pressed. The first one is from our own script in the frame, which
-   *  runs before the HTML of the writer, so the writer cannot speak through it. */
+  /** Says that a person pressed in the frame. The first one is from our own script in the frame,
+   *  which runs before the HTML of the writer, so the writer cannot speak through it. */
   let presses: MessagePort | null = null;
   let endRun = () => {};
   function stop(): void {
@@ -58,7 +60,7 @@
     presses = null;
   }
   async function run(): Promise<void> {
-    stopped = false;
+    stopped = "";
     failure = null;
     try {
       const html = await read();
@@ -68,7 +70,7 @@
       if (gone) return;
       page = frameDocument(html, frameThemeCss(appearance.theme), part ? "part" : "design");
       // In Chrome, an endless loop stops only the frame. Without this it would run on.
-      const wait = setTimeout(() => { if (!answered) { stop(); stopped = true; } }, ANSWER_MS);
+      const wait = setTimeout(() => { if (!answered) { stop(); stopped = "did not answer"; } }, ANSWER_MS);
       const end = endRun;
       endRun = () => { clearTimeout(wait); end(); };
     } catch (error) {
@@ -77,7 +79,7 @@
   }
   untrack(() => void stoppedThePage(id).then((didStop) => {
     if (gone) return;
-    if (didStop) stopped = true;
+    if (didStop) stopped = "did not answer";
     else void run();
   }));
   onDestroy(() => { gone = true; endRun(); });
@@ -95,22 +97,44 @@
     if (message.kind === "start") {
       if (presses || !event.ports[0]) return;
       presses = event.ports[0];
-      presses.onmessage = ({ data }) => { if (typeof data === "string" && navigator.userActivation?.isActive !== false) follow(data); };
+      presses.onmessage = ({ data }: MessageEvent<FramePress>) => {
+        if (navigator.userActivation?.isActive === false) return;
+        pressedAt = performance.now();
+        if (data.href !== undefined) follow(data.href, data.inPart ? new Set() : files);
+      };
     } else if (message.kind === "ready") {
       answered = true;
       void frameFont().then((bytes) => { if (bytes) say({ panels: "font", bytes }); });
     } else if (message.kind === "height") height = message.height;
     else closeFull();
   }
-  function follow(href: string): void {
-    const target = frameLink(href, { origins: [location.origin, panelsOrigin()], links });
+  function follow(href: string, files: ReadonlySet<string>): void {
+    const target = frameLink(href, { origins: [location.origin, panelsOrigin()], files });
     if (!target || !link) return;
-    // The page opens it like a link in its own text.
     link.href = target.href;
     if (target.kind === "outside") link.target = "_blank";
     else link.removeAttribute("target");
     closeFull();
     link.click();
+  }
+
+  /** HTML can take the focus by itself. A person goes there with a press or with Tab. In all other
+   *  cases the focus goes back, and HTML that takes it again and again leaves the card. */
+  let pressedAt = -Infinity;
+  let tabbedAt = -Infinity;
+  let left: { from: HTMLElement; at: number } | null = null;
+  let taken = 0;
+  const within = (ms: number, at: number) => performance.now() - at < ms;
+  function onBlur(): void {
+    if (document.activeElement !== frame || within(1000, tabbedAt)) return;
+    const from = left && within(50, left.at) ? left.from : null;
+    // A press says so a moment after it moved the focus.
+    setTimeout(() => {
+      if (!frame || document.activeElement !== frame || within(1000, pressedAt)) return;
+      frame.blur();
+      from?.focus({ preventScroll: true });
+      if (++taken === 5) { taken = 0; stop(); stopped = "took the keyboard"; }
+    }, 50);
   }
 
   let stopEscape = () => {};
@@ -143,12 +167,13 @@
   }
 </script>
 
-<svelte:window onmessage={hear} />
+<svelte:window onmessage={hear} onblur={onBlur} onfocusout={(event) => { left = { from: event.target as HTMLElement, at: performance.now() }; }}
+  onkeydowncapture={(event) => { if (event.key === "Tab") tabbedAt = performance.now(); }} />
 
 {#if stopped || failure}
   <div class="sp-stopped" data-frame-stopped>
   {#if stopped}
-    <p class="sp-note"><span>{part ? "This HTML" : "The design"} did not answer.</span>
+    <p class="sp-note"><span>{part ? "This HTML" : "The design"} {stopped}.</span>
       <Button variant="ghost" onclick={() => void run()}>Run it</Button></p>
   {:else}<ErrorLine error={failure} />{/if}
   </div>

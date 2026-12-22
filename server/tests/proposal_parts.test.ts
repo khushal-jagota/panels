@@ -21,6 +21,7 @@ import {
   stored_proposal_files,
 } from '../tickets/proposal_files.ts';
 import { ticket_json } from '../tickets/views.ts';
+import { field_revision } from '../tickets/workspace/views.ts';
 import { keep_stage_designs, remove_unused_stage_designs } from '../worker_types/stage_designs.ts';
 import { create, edit, fixture, fixture_path, now, read, worker } from './ticket_fixture.ts';
 
@@ -29,6 +30,7 @@ const structure: ProposalStructure = [
   { id: 'screens', kind: 'images', label: 'Screens', guidance: 'In order.', min: 1 },
   { id: 'demo', kind: 'html', label: 'Try it', guidance: 'One interaction.' },
   { id: 'question', kind: 'text', label: 'Question', guidance: 'Only if needed.', optional: true },
+  { id: 'cost', kind: 'number', label: 'Cost', guidance: 'Per year.', optional: true },
 ];
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -182,6 +184,18 @@ test('a proposal in parts keeps its own files, and later filings change only wha
   expect(after.field_approvals[field]).toMatchObject({ method: 'unknown', principal: null });
   const values = { ...drawn.values, idea: 'Two days at a time.' };
   expect(card().card).toEqual({ ...drawn, edited_at: now, values });
+  // An open page must read the parts again, also when an edit leaves the plain text as it was.
+  const cost = (text: string) => {
+    const { editable_text } = card();
+    save(`${editable_text.split('\n=== cost')[0]}\n=== cost\n${text}`, editable_text);
+    return {
+      plain: read(database, other).field_values[field],
+      revision: database.read((sql) => field_revision(sql, other, field)),
+    };
+  };
+  const [first, second] = [cost('1250'), cost('1,250')];
+  expect(second.plain).toBe(first.plain);
+  expect(second.revision).not.toBe(first.revision);
 
   // The HTML of a design stays while a Ticket or a schedule names it.
   const designs = () => database.read((sql) => sql.all('SELECT html FROM stage_designs')).length;
