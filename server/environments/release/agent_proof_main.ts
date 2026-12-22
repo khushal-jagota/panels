@@ -26,6 +26,9 @@ const { create_machine_adapter_host, load_executor_drivers } = await sealed<
 const { create_worker_supervision_runtime } = await sealed<
   typeof import('../../worker_supervision/composition.ts')
 >('worker_supervision/composition.ts');
+const { RECORD_ROOT_ENV } = await sealed<typeof import('../../worker_supervision/config.ts')>(
+  'worker_supervision/config.ts',
+);
 const { ChildProcesses } = await sealed<typeof import('../../lifecycle/owned_processes.ts')>(
   'lifecycle/owned_processes.ts',
 );
@@ -42,6 +45,8 @@ console.debug = console.info = console.log = console.error;
 const account = realpathSync(process.cwd());
 // As in an installed home, the release's own Node is the only one.
 process.env.PATH = [join(root, 'node/bin'), process.env.PATH].join(delimiter);
+// The app records each agent process here, so that a restart can stop it.
+process.env[RECORD_ROOT_ENV] = join(account, 'worker-processes');
 const processes = new ChildProcesses();
 const one_shot_children = new OneShotChildren(processes);
 const machine = new SubprocessBackendProbeEnvironment(one_shot_children);
