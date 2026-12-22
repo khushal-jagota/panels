@@ -664,14 +664,14 @@ export async function mutateCredentialRequest(
   catch { throw new CredentialRequestWireError('The result could not be read. Check the conversation before another attempt.', false); }
 }
 
-async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, limitMs?: number): Promise<T> {
   if (init?.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
     init = { ...init, headers: await mutationHeaders(init.headers) };
   }
   let response: Response;
   let raw: string;
   try {
-    response = await clientFetch(`${CONVERSATION_BASE}${path}`, init, limitMs);
+    response = await clientFetch(path.startsWith("/api/") ? path : `${CONVERSATION_BASE}${path}`, init, limitMs);
     raw = await response.text();
   } catch (error) {
     if (error instanceof RequestLimitError) throw new ConversationWireError(error.message, 0);

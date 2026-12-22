@@ -6,7 +6,7 @@
  * for the same install and starts no second one.
  */
 
-import { ConversationWireError, installBackend, type BackendUpdateResult, type ConversationBackendKey } from "./wire";
+import { ConversationWireError, type BackendUpdateResult } from "./wire";
 import { QUEUED_BACKEND_UPDATE_LIMIT_MS } from "../requestLimit/config";
 
 const ASK_AGAIN_MS = 3000;
@@ -21,8 +21,8 @@ const LONGEST_TURN_MS = QUEUED_BACKEND_UPDATE_LIMIT_MS + ASK_AGAIN_MS;
  * a sentence that says what to do next.
  */
 export async function installAgent(
-  key: ConversationBackendKey, machineId: string, installId: string,
-  wait: (ms: number) => Promise<void>, left: () => boolean
+  ask: () => Promise<BackendUpdateResult>, left: () => boolean,
+  wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 ): Promise<void> {
   let first = true;
   let unanswered = 0;
@@ -30,7 +30,7 @@ export async function installAgent(
     const asked = performance.now();
     let answer: BackendUpdateResult | null = null;
     try {
-      answer = await installBackend(key, machineId, installId);
+      answer = await ask();
     } catch (problem) {
       if (refuses(problem, first)) throw problem;
     }

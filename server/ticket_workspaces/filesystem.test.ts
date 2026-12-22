@@ -996,6 +996,30 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         options,
       ),
     ).rejects.toThrow('Cannot clone the Project repository');
+    const explain_refused_clone = vi
+      .fn()
+      .mockResolvedValueOnce('retry')
+      .mockResolvedValueOnce({ sentence: 'GitHub is not connected on this machine.' });
+    const repository = { repository_url: join(root, 'missing.git') };
+    await expect(
+      prepare_workspace(path, ticket, repository, {
+        ...options,
+        git_execution: {
+          children: new OneShotChildren(),
+          environment: process.env,
+          explain_refused_clone,
+        },
+      }),
+    ).rejects.toThrow(/^GitHub is not connected on this machine\.$/);
+    expect(explain_refused_clone).toHaveBeenCalledTimes(2);
+    vi.stubEnv('PATH', join(root, 'no-programs'));
+    try {
+      await expect(prepare_workspace(path, ticket, repository, options)).rejects.toThrow(
+        'Git is missing on this machine.',
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(existsSync(join(path, 'worktree'))).toBe(false);
     expect(readdirSync(path).filter((name) => name.startsWith('.clone-'))).toEqual([]);
   },

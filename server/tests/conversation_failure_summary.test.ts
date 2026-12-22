@@ -42,4 +42,7 @@ test('a cut recorded failure detail keeps the start and the end', () => {
   expect(recorded).toContain('a … b');
   expect(recorded.endsWith('bbb cause: rate limit reached')).toBe(true);
   expect(recorded_failure_detail('short failure')).toBe('short failure');
+  expect(recorded_failure_detail('Cannot clone https://x:token-1@github.com/a/b.git')).toBe(
+    'Cannot clone https://[redacted]@github.com/a/b.git',
+  );
 });

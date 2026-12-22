@@ -128,11 +128,26 @@ async function fill(
     return result;
   }
   let result = done;
-  if (source.kind === 'archive') await install_archive(source, prefix, options.signal);
+  let program = source.program;
+  if (source.kind === 'archive')
+    program = await install_archive(
+      source,
+      prefix,
+      async (path, inside) => {
+        // The `tar` of macOS reads ZIP too.
+        const unpacked = await environment.run(
+          ['/usr/bin/tar', '-xf', path, '-C', prefix, inside],
+          options,
+        );
+        if (unpacked.exit_code !== 0)
+          throw new AccountInstallStopped('The download could not be unpacked. Try again.');
+      },
+      options.signal,
+    );
   else result = await run_script(environment, source, prefix, options);
   if (result.exit_code !== 0) return result;
   await mkdir(join(prefix, 'bin'), { recursive: true });
-  await symlink(join('..', source.program), join(prefix, 'bin', name));
+  await symlink(join('..', program), join(prefix, 'bin', name));
   return result;
 }
 

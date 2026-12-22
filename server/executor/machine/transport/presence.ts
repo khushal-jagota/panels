@@ -230,6 +230,7 @@ export class MachineLeaseLoop {
       backend_controls: true,
       backend_installs: true,
       recorded_usage: true,
+      github: true,
       ticket_previews: true,
       command_runs: true,
       prepare_steer_files: true,

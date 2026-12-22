@@ -10,6 +10,7 @@
   import MachineSettings from "../components/settings/MachineSettings.svelte";
   import DeviceSettings from "../components/settings/DeviceSettings.svelte";
   import BackendSettings from "../components/settings/BackendSettings.svelte";
+  import GitHubSettings from "../components/settings/GitHubSettings.svelte";
   import DiagnosticsSettings from "../components/settings/DiagnosticsSettings.svelte";
   import { parseUsageSelection } from "../lib/usageAddress";
 
@@ -28,6 +29,7 @@
   {:else if section === "devices"}<DeviceSettings {detail} />
   {:else if section === "machines"}<MachineSettings />
   {:else if section === "backends"}<BackendSettings />
+  {:else if section === "github"}<GitHubSettings />
   {:else}<DiagnosticsSettings />{/if}
 </div>
 
