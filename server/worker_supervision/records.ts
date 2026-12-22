@@ -32,6 +32,7 @@ export async function read_for_cleanup(
     runtime.record_tickets.set(path, record.ticket_id);
     return ticket_id === undefined || record.ticket_id === ticket_id ? record : null;
   } catch (error) {
+    if (is_missing(error)) return null;
     const reason = `Cannot read Worker process record ${path}`;
     console.warn(reason);
     if (ticket_id !== undefined && owner !== undefined && owner !== ticket_id) return null;
@@ -254,6 +255,10 @@ export async function write(path: string, record: WorkerProcessRecord): Promise<
 
 const lock_path = (path: string): string => path.slice(0, -5) + '.lock';
 
+/** Another program deleted this record after the folder was listed. */
+export function is_missing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
 /** Removes a record and its lock. The caller holds the record lock. */
 export async function remove(path: string): Promise<void> {
   for (const file of [path, lock_path(path)])

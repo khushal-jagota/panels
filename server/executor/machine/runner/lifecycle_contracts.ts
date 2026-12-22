@@ -113,7 +113,10 @@ export interface MachineRunnerContract
   readonly legacy_cleanup_notice: string | null;
   /** The host calls this again and again. Only cleanups that are due do any work. */
   repeat_open_cleanups(): Promise<void>;
-  refresh_worker_cleanup(options?: { ticket_id?: string; revoke_pending?: boolean }): Promise<void>;
+  refresh_worker_cleanup(options?: {
+    ticket_id?: string;
+    revoke_pending?: boolean;
+  }): Promise<import('../cleanup_contracts.ts').ExecutorCleanupSnapshot>;
   /** Unjournaled exact stop with durable FIFO publication before custody release.
    * Concurrent calls for the same source join its settled outcome or receive a refusal.
    * Publication failures can retry the same ID. Permanent runner shutdown refuses new calls. */
