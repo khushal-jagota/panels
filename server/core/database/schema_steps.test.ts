@@ -17,6 +17,11 @@ import { application_schema_seed } from './admission.ts';
 import { SCHEMA_STEPS, link_schema_steps } from './schema_steps/contracts.ts';
 import { machine_names_step } from './schema_steps/ts_0025_machine_names.ts';
 import { worker_type_names_step } from './schema_steps/ts_20270204_worker_type_names.ts';
+import { render_worker_guide, render_workflow_guide } from '../../worker_types/guidance.ts';
+import { read_definition, workflow_from_preset } from '../../worker_types/store.ts';
+import { save_worker_type_definition } from '../../worker_settings/service.ts';
+import { read_skill } from '../../skills/service.ts';
+import { stale_references } from '../../skills/staleness.ts';
 import {
   LIVE_NAVIGATION_VIEW_ORDERED_TABLE,
   LIVE_SIGNAL_SOURCE_AGENTS_TRIGGERS,
@@ -980,19 +985,19 @@ it('the machine names and worker type name steps rewrite only old defaults and k
     const ins_skill = home.prepare('INSERT INTO managed_skills VALUES (?, ?, 0)');
     ins_skill.run(
       'panels-worker-new-worker',
-      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nCustom User prose stays.\n',
+      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nStage: `needs_brief`. Owner: worker (display name Staff owned). Result: `brief`.\nCustom User prose stays.\n',
     );
     ins_skill.run(
       'panels-worker-initiative-planning',
-      '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nCustom User prose stays.\nProposed Tickets -> Done.\n',
+      '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nStage: `needs_brief`. Owner: worker (display name Staff owned). Result: `brief`.\nCustom User prose stays.\nProposed Tickets -> Done.\n',
     );
     ins_skill.run(
       'panels-worker-planner',
-      '---\nname: panels-worker-planner\ndescription: d\n---\n\n# Planner\n## Proposed Tickets\nPackage instructions.\n',
+      '---\nname: panels-worker-planner\ndescription: d\n---\n\n# Planner\n## Proposed Tickets\nStage: `needs_proposed_tickets`. Owner: worker (display name Staff owned). Result: `proposed_tickets`.\nPackage instructions.\n',
     );
     ins_skill.run(
       'panels-worker-custom-plan',
-      '---\nname: panels-worker-custom-plan\ndescription: d\n---\n\nKeep Proposed Tickets untouched.\n',
+      '---\nname: panels-worker-custom-plan\ndescription: d\n---\n\nStage: `needs_brief`. Owner: worker (display name Staff owned). Result: `brief`.\nKeep Proposed Tickets and plain Staff owned prose untouched.\n',
     );
 
     run_names_step(home);
@@ -1005,7 +1010,7 @@ it('the machine names and worker type name steps rewrite only old defaults and k
           }
         ).definition_json,
       );
-    const read_skill = (name: string) =>
+    const read_skill_row = (name: string) =>
       (
         home.prepare('SELECT source_text FROM managed_skills WHERE skill_name=?').get(name) as {
           source_text: string;
@@ -1014,8 +1019,8 @@ it('the machine names and worker type name steps rewrite only old defaults and k
 
     assert.equal(read_type('new_worker').label, 'New Worker type');
     assert.equal(
-      read_skill('panels-worker-new-worker'),
-      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker type\nCustom User prose stays.\n',
+      read_skill_row('panels-worker-new-worker'),
+      '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker type\nStage: `needs_brief`. Owner: worker (display name Worker owned). Result: `brief`.\nCustom User prose stays.\n',
     );
     assert.equal(read_type('initiative_planning').stages[1].label, 'Proposed Workers');
     assert.equal(read_type('initiative_planning').fields[1].label, 'Proposed Workers');
@@ -1025,20 +1030,20 @@ it('the machine names and worker type name steps rewrite only old defaults and k
       'A good Proposed Workers field.',
     );
     assert.equal(
-      read_skill('panels-worker-initiative-planning'),
-      '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nCustom User prose stays.\nProposed Workers -> Done.\n',
+      read_skill_row('panels-worker-initiative-planning'),
+      '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nStage: `needs_brief`. Owner: worker (display name Worker owned). Result: `brief`.\nCustom User prose stays.\nProposed Workers -> Done.\n',
     );
     assert.equal(read_type('planner').stages[1].label, 'Proposed Workers');
     assert.equal(read_type('planner').fields[1].label, 'Proposed Workers');
     assert.equal(
-      read_skill('panels-worker-planner'),
-      '---\nname: panels-worker-planner\ndescription: d\n---\n\n# Planner\n## Proposed Workers\nPackage instructions.\n',
+      read_skill_row('panels-worker-planner'),
+      '---\nname: panels-worker-planner\ndescription: d\n---\n\n# Planner\n## Proposed Workers\nStage: `needs_proposed_tickets`. Owner: worker (display name Worker owned). Result: `proposed_tickets`.\nPackage instructions.\n',
     );
     assert.equal(read_type('custom_plan').stages[1].label, 'Planned Work');
     assert.equal(read_type('custom_plan').guidance, 'Do not touch Proposed Tickets here.');
     assert.equal(
-      read_skill('panels-worker-custom-plan'),
-      '---\nname: panels-worker-custom-plan\ndescription: d\n---\n\nKeep Proposed Tickets untouched.\n',
+      read_skill_row('panels-worker-custom-plan'),
+      '---\nname: panels-worker-custom-plan\ndescription: d\n---\n\nStage: `needs_brief`. Owner: worker (display name Worker owned). Result: `brief`.\nKeep Proposed Tickets and plain Staff owned prose untouched.\n',
     );
     assert.equal(
       (
@@ -1089,5 +1094,98 @@ it('the machine names and worker type name steps rewrite only old defaults and k
     );
   } finally {
     edited.close();
+  }
+
+  // Case 4: after a real upgrade, every Worker type saves cleanly with no conflict or stale skill.
+  const upgraded_root = mkdtempSync(join(tmpdir(), 'panels-worker-names-'));
+  roots.push(upgraded_root);
+  const upgraded_path = join(upgraded_root, 'planner.db');
+  createDatabaseFromSeed(upgraded_path, application_schema_seed, () => {}).close();
+  const before_names = SCHEMA_STEPS.slice(0, -1);
+  const seed_old = new BetterSqlite3(upgraded_path);
+  try {
+    seed_old.prepare('UPDATE alembic_version SET version_num=?').run(before_names.at(-1)!.revision);
+    seed_old.prepare("INSERT INTO machines VALUES ('home','Home','server','jade',1)").run();
+    const coding_def = JSON.parse(
+      mk_type('coding', 'Coding', 'Implementation', 'panels-worker-coding', 'Follow the Brief.'),
+    );
+    coding_def.stages[1].id = 'needs_implementation';
+    coding_def.stages[1].gating_field = 'implementation';
+    coding_def.fields[1].id = 'implementation';
+    const plan_def = JSON.parse(
+      mk_type(
+        'initiative_planning',
+        'Initiative Planning',
+        'Proposed Tickets',
+        'panels-worker-initiative-planning',
+        'Sequence: **Brief → Proposed Tickets → Done**.',
+      ),
+    );
+    const old_body = (def: typeof coding_def) =>
+      render_workflow_guide({ ...def, worker_profile: def.profile }).replaceAll(
+        '(display name Worker owned)',
+        '(display name Staff owned)',
+      );
+    seed_old
+      .prepare('INSERT INTO worker_types VALUES (?, ?, ?, 0)')
+      .run('coding', 0, JSON.stringify(coding_def));
+    seed_old
+      .prepare('INSERT INTO worker_types VALUES (?, ?, ?, 0)')
+      .run('initiative_planning', 1, JSON.stringify(plan_def));
+    seed_old
+      .prepare('INSERT INTO managed_skills VALUES (?, ?, 0)')
+      .run(
+        'panels-worker-coding',
+        `---\nname: "panels-worker-coding"\ndescription: "Coding"\n---\n\n${old_body(coding_def)}`,
+      );
+    seed_old
+      .prepare('INSERT INTO managed_skills VALUES (?, ?, 0)')
+      .run(
+        'panels-worker-initiative-planning',
+        `---\nname: "panels-worker-initiative-planning"\ndescription: "Planning"\n---\n\n${old_body(plan_def)}`,
+      );
+  } finally {
+    seed_old.close();
+  }
+  applySchemaSteps(upgraded_path, SCHEMA_STEPS, {
+    head_revision: application_schema_seed.alembicRevision,
+    expected_statements: null,
+    refuse_pending: false,
+    baseline: BASELINE_SEED,
+  });
+  const upgraded_db = createDatabase(upgraded_path);
+  try {
+    assert.deepEqual(upgraded_db.read(stale_references), []);
+    for (const type_id of ['coding', 'initiative_planning']) {
+      const loaded = upgraded_db.read((sql) => read_definition(sql, type_id));
+      const skill = upgraded_db.read((sql) =>
+        read_skill(sql, loaded.worker_profile.specialist_skill),
+      );
+      assert.equal(skill.source_text.includes('(display name Staff owned)'), false);
+      assert.equal(skill.source_text.includes('(display name Worker owned)'), true);
+      assert.equal(
+        render_worker_guide(workflow_from_preset(loaded), skill.source_text).includes(
+          'The specialist text above supplies the saved instructions.',
+        ),
+        true,
+      );
+      const next = { ...loaded, guidance: `${loaded.guidance}\nUpdated after upgrade.` };
+      const saved = save_worker_type_definition(
+        upgraded_db,
+        next,
+        null,
+        { now: 100, database_parent: upgraded_root },
+        loaded,
+      );
+      assert.equal(saved.guidance, next.guidance);
+      const published = readFileSync(
+        join(upgraded_root, 'skills', loaded.worker_profile.specialist_skill, 'SKILL.md'),
+        'utf8',
+      );
+      assert.equal(published.includes('(display name Worker owned)'), true);
+      assert.equal(published.includes('Updated after upgrade.'), true);
+    }
+  } finally {
+    upgraded_db.close();
   }
 });

@@ -59,7 +59,7 @@ function rename_definition(
   return { json: JSON.stringify(def), skill, new_worker, proposed_tickets };
 }
 
-/** Rename default "New Worker" and "Proposed Tickets" labels while preserving User edits. */
+/** Rename default "New Worker" and "Proposed Tickets" labels and the generated owner display name while preserving User edits. */
 export const worker_type_names_step: SchemaStepBody = {
   revision: 'ts_20270204_worker_type_names',
   apply(tx: SchemaTransaction, data?: SchemaDataAccess) {
@@ -79,27 +79,30 @@ export const worker_type_names_step: SchemaStepBody = {
         skills.set(next.skill, flags);
       }
     }
-    if (!types.size) return;
-    data.text_function('worker_type_renamed_json', (id) => types.get(id) ?? '');
-    tx.run(
-      "UPDATE worker_types SET definition_json=worker_type_renamed_json(worker_type) WHERE worker_type_renamed_json(worker_type)<>''",
-    );
-    if (!skills.size) return;
+    if (types.size) {
+      data.text_function('worker_type_renamed_json', (id) => types.get(id) ?? '');
+      tx.run(
+        "UPDATE worker_types SET definition_json=worker_type_renamed_json(worker_type) WHERE worker_type_renamed_json(worker_type)<>''",
+      );
+    }
     const updated_skills = new Map<string, string>();
     for (const row of data.all<{ skill_name: string; source_text: string }>(
       'SELECT skill_name, source_text FROM managed_skills',
     )) {
       const flags = skills.get(row.skill_name);
-      if (!flags) continue;
-      let text = row.source_text;
-      if (flags.new_worker) text = text.replace(/^# New Worker(?=\r?$)/m, '# New Worker type');
-      if (flags.proposed_tickets) text = text.replaceAll('Proposed Tickets', 'Proposed Workers');
+      let text = row.source_text.replaceAll(
+        '(display name Staff owned)',
+        '(display name Worker owned)',
+      );
+      if (flags?.new_worker) text = text.replace(/^# New Worker(?=\r?$)/m, '# New Worker type');
+      if (flags?.proposed_tickets) text = text.replaceAll('Proposed Tickets', 'Proposed Workers');
       if (text !== row.source_text) updated_skills.set(row.skill_name, text);
     }
-    if (!updated_skills.size) return;
-    data.text_function('worker_type_renamed_skill', (name) => updated_skills.get(name) ?? '');
-    tx.run(
-      "UPDATE managed_skills SET source_text=worker_type_renamed_skill(skill_name) WHERE worker_type_renamed_skill(skill_name)<>''",
-    );
+    if (updated_skills.size) {
+      data.text_function('worker_type_renamed_skill', (name) => updated_skills.get(name) ?? '');
+      tx.run(
+        "UPDATE managed_skills SET source_text=worker_type_renamed_skill(skill_name) WHERE worker_type_renamed_skill(skill_name)<>''",
+      );
+    }
   },
 };

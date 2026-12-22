@@ -685,9 +685,9 @@ const assertions: Record<string, UpgradeAssertion> = {
     );
     tx.run(
       `INSERT INTO managed_skills(skill_name,source_text,updated_at) VALUES
-        ('panels-worker-new-worker','---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nUser note.\n',0),
-        ('panels-worker-initiative-planning','---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nUser note about Proposed Tickets.\n',0),
-        ('panels-worker-edited-plan','---\nname: panels-worker-edited-plan\ndescription: d\n---\n\nUser note about Proposed Tickets.\n',0)
+        ('panels-worker-new-worker','---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker\nStage: \`needs_brief\`. Owner: worker (display name Staff owned). Result: \`brief\`.\nUser note.\n',0),
+        ('panels-worker-initiative-planning','---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nStage: \`needs_brief\`. Owner: worker (display name Staff owned). Result: \`brief\`.\nUser note about Proposed Tickets.\n',0),
+        ('panels-worker-edited-plan','---\nname: panels-worker-edited-plan\ndescription: d\n---\n\nStage: \`needs_brief\`. Owner: worker (display name Staff owned). Result: \`brief\`.\nUser note about Proposed Tickets.\n',0)
        ON CONFLICT(skill_name) DO UPDATE SET source_text=excluded.source_text`,
     );
     return {
@@ -738,17 +738,17 @@ const assertions: Record<string, UpgradeAssertion> = {
           {
             skill_name: 'panels-worker-edited-plan',
             source_text:
-              '---\nname: panels-worker-edited-plan\ndescription: d\n---\n\nUser note about Proposed Tickets.\n',
+              '---\nname: panels-worker-edited-plan\ndescription: d\n---\n\nStage: `needs_brief`. Owner: worker (display name Worker owned). Result: `brief`.\nUser note about Proposed Tickets.\n',
           },
           {
             skill_name: 'panels-worker-initiative-planning',
             source_text:
-              '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nUser note about Proposed Workers.\n',
+              '---\nname: panels-worker-initiative-planning\ndescription: d\n---\n\nStage: `needs_brief`. Owner: worker (display name Worker owned). Result: `brief`.\nUser note about Proposed Workers.\n',
           },
           {
             skill_name: 'panels-worker-new-worker',
             source_text:
-              '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker type\nUser note.\n',
+              '---\nname: panels-worker-new-worker\ndescription: d\n---\n\n# New Worker type\nStage: `needs_brief`. Owner: worker (display name Worker owned). Result: `brief`.\nUser note.\n',
           },
         ],
       },
