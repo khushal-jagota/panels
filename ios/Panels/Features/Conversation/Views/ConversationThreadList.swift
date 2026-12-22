@@ -76,7 +76,15 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
     /// A change draws every row again.
     let drawing: AnyHashable
     @ViewBuilder let cell: (Entry) -> Cell
-    @Environment(\.self) private var environment
+    // What the rows use from the page. A hosted row gets the system's own values, such as the text
+    // size, from its cell. A copy of the page's whole environment hides from VoiceOver that a button is disabled.
+    @Environment(AppStore.self) private var store: AppStore?
+    @Environment(\.openURL) private var openURL
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.screenTextEntry) private var textEntry
+    @Environment(\.focusDocuments) private var focusDocuments
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -111,11 +119,17 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         if view.contentInset.top != topInset || view.contentInset.bottom != bottomInset {
             view.contentInset = UIEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
         }
-        let environment = self.environment
-        coordinator.content = { entry in AnyView(cell(entry).id(entry.id).environment(\.self, environment)) }
+        coordinator.content = { [store, openURL, openRoute, textEntry, focusDocuments] entry in
+            AnyView(cell(entry).id(entry.id)
+                .environment(store)
+                .environment(\.openURL, openURL)
+                .environment(\.openRoute, openRoute)
+                .environment(\.screenTextEntry, textEntry)
+                .environment(\.focusDocuments, focusDocuments))
+        }
         if coordinator.scroll !== scroll { coordinator.scroll = scroll; scroll.list = coordinator }
         coordinator.apply(entries, animated: animatesInserts,
-                          drawing: [drawing, AnyHashable(environment.colorScheme), AnyHashable(environment.dynamicTypeSize)])
+                          drawing: [drawing, AnyHashable(colorScheme), AnyHashable(dynamicTypeSize)])
     }
 
     static func dismantleUIView(_ view: ConversationThreadCollectionView, coordinator: Coordinator) {
