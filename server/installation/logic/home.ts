@@ -58,19 +58,13 @@ export function home_install_request(value: unknown): HomeInstallSubmission {
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
       : request_text(value, 'owner_time_zone'),
   );
-  const request = {
+  return {
     ...release_install_fields(value),
     owner_time_zone,
     skip_command_link: value.skip_command_link ?? false,
     isolated_providers: value.isolated_providers,
     ...(value.remove_unfinished === true && { remove_unfinished: true }),
   };
-  if (value.update_token === undefined) return request;
-  // Earlier bootstraps supplied a credential. The message never repeats it.
-  const update_token = request_text(value, 'update_token');
-  if (!/^[\x21-\x7e]+$/.test(update_token))
-    throw new Error('The update token must be printable text without spaces');
-  return { ...request, update_token };
 }
 export function validate_home_host(
   request: Pick<HomeInstallRequest, 'service'>,

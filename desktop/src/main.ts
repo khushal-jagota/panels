@@ -47,6 +47,7 @@ import { checkServer, checkServerAddress, isLoopbackAddress, loadStoredServerAdd
 import { BLOCKED_RETRY_MS, DESKTOP_UPDATE_URL } from './updates/configuration';
 import { focusWindow, handleWindowActivation, openFirstWindow, showWhenReady } from './window_activation';
 import { rememberWindowPlace, savedWindowBounds } from './window_place';
+import { holdOfficePicture, showScreensAppearanceInSetup } from './held_picture';
 import { ConfirmedSave } from './updates/failures';
 import { SETUP_RUNNING, startShellUpdates } from './updates';
 import { updateStore } from './updates/store';
@@ -182,6 +183,7 @@ function createWindow(resume?: () => void): BrowserWindow {
   rememberLastScreen(window);
   sendLinksToTheBrowser(window);
   observeScreenStart(window, screens, app.getPath('logs'));
+  window.webContents.on('did-navigate', (_event, url) => { if (isScreensDocument(url)) nativeTheme.themeSource = 'system'; });
   sendWindowState(window);
   sendScrollEnds(window.webContents);
   window.on('closed', () => {
@@ -235,6 +237,8 @@ async function openScreensWindow(screen: () => string, reconnect = false): Promi
     if (reconnect) await screens.connect();
     else await screens.prepare();
     if (window.isDestroyed() || modal || changingServer()) return null;
+    const release = await holdOfficePicture(window);
+    if (window.isDestroyed() || modal || changingServer()) { release(); return null; }
     void window.loadURL(recoveryUrl ?? screen());
     return window;
   } finally { preparingScreens--; }
@@ -623,8 +627,11 @@ function answerBridgeCalls(): void {
     if (!fromAddressPage(event)) throw new Error('Only setup can return to the server.');
     if (changingServer()) return;
     sharingPurpose = null;
-    void openingPage(lastScreenUrl).then((page) => {
-      if (!event.sender.isDestroyed() && !changingServer()) void event.sender.loadURL(page);
+    void openingPage(lastScreenUrl).then(async (page) => {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      const release = window && await holdOfficePicture(window);
+      if (event.sender.isDestroyed() || changingServer()) release?.();
+      else void event.sender.loadURL(page);
     });
   });
   ipcMain.handle(bridgeChannel('tailscaleIsOn'), (event) => {
@@ -641,13 +648,17 @@ function answerBridgeCalls(): void {
   });
   // The workspace may only send the person to setup's sharing steps, after a click. Setup runs
   // them, so no workspace page, and no artifact in it, reads Tailscale or changes the server.
-  ipcMain.handle(bridgeChannel('openHomeSharing'), (event, purpose: unknown) => {
+  ipcMain.handle(bridgeChannel('openHomeSharing'), async (event, purpose: unknown) => {
     if (!fromAppOrAddressPage(event) || new URL(event.senderFrame!.url).host !== SCREENS_HOST)
       throw new Error('Only the app can open sharing.');
     if (purpose !== 'iphone' && purpose !== 'computer') throw new Error('Unknown sharing purpose.');
     if (!userJustActed(lastUserAction.get(event.sender) ?? 0, Date.now())) return false;
     if (modal || updateRun.current() || changingServer() || !isLoopbackAddress(serverAddress())) return false;
     sharingPurpose = purpose;
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window) await showScreensAppearanceInSetup(window);
+    const release = window && await holdOfficePicture(window);
+    if (event.sender.isDestroyed() || modal || changingServer()) { release?.(); sharingPurpose = null; return false; }
     void event.sender.loadURL(ADDRESS_PAGE_URL);
     return true;
   });

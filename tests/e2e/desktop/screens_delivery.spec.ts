@@ -77,6 +77,7 @@ test('server screens swap fixed-name assets and recover from an unready copy', a
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.fill('#address', `http://127.0.0.1:${port}`);
     await page.click('#connect');
+    await page.waitForURL('panels://app/**');
     await expect(page.locator('h1')).toHaveText('Screen A', { timeout: 30_000 });
     await expect(page.locator('#script')).toHaveText('Script A');
     await expect.poll(() => downloads.some((entry) => entry.digest === copies.B.digest), { timeout: 30_000 }).toBe(true);
