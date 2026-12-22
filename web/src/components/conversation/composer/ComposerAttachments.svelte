@@ -137,7 +137,7 @@
     z-index: 1;
     transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .chat-att-x:hover:not(:disabled) { background: rgb(36 36 36 / 92%); color: #ffffff; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-att-x:hover:not(:disabled) { background: rgb(36 36 36 / 92%); color: #ffffff; } }
   .chat-att-x svg { display: block; width: 20px; height: 20px; padding: 5px; box-sizing: border-box; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
   .chat-att-x:disabled { color: var(--cv-t3); cursor: default; }
   .chat-att.file > .chat-att-x { top: 5px; right: 5px; }

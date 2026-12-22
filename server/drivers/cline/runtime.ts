@@ -78,7 +78,7 @@ function child_factory(host: Omit<ExecutorDriverHost, 'home'>, root?: string): B
             throw new BackendSpawnFailed(
               `Cline could not select ${selected}. Refresh Backends and choose an available model.`,
             );
-          return { current: models.currentModelId, ids: [models.currentModelId] };
+          return { current: models.currentModelId, fixed: true };
         },
         launch() {
           const overrides = configuration(host.environment);

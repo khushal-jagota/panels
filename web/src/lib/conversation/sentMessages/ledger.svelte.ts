@@ -137,7 +137,10 @@ export class SentMessageLedger {
     return this.#state.messages.filter(message => !message.fromServer && message.fate.kind !== "delivered");
   }
 
-  save(): Promise<boolean> {
+  /** Save what the ledger holds. The saved copy is read first: a list that has not read it
+   *  would replace it and lose the messages in it. */
+  async save(): Promise<boolean> {
+    await this.load();
     return saveSentMessages(this.key, () => this.#localMessages());
   }
 

@@ -212,13 +212,9 @@
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
   .chat-qrow-more svg { width: 16px; height: 16px; fill: currentColor; }
-  .chat-qrow-more:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-ink); }
-  .chat-qrow-more[aria-expanded="true"], .chat-qrow-more[aria-expanded="true"]:hover:not(:disabled) {
-    position: relative;
-    z-index: 31;
-    background: var(--cv-control-edge);
-    color: var(--cv-t1);
-  }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-more:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-ink); } }
+  .chat-qrow-more[aria-expanded="true"] { position: relative; z-index: 31; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-more[aria-expanded="true"], .chat-qrow-more[aria-expanded="true"]:hover:not(:disabled) { background: var(--cv-control-edge); color: var(--cv-t1); } }
   .chat-qrow-more:disabled { cursor: default; }
   .chat-qrow-more:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: 2px; }
   .chat-qrow-menu[hidden] { display: none; }
@@ -248,7 +244,8 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .chat-qrow-item:hover:not(:disabled), .chat-qrow-item:focus-visible { background: var(--cv-control); outline: none; }
+  .chat-qrow-item:focus-visible { background: var(--cv-control); outline: none; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-item:hover:not(:disabled) { background: var(--cv-control); outline: none; } }
   .chat-qrow-item:disabled { color: var(--cv-t3); cursor: default; }
   .chat-qrow-error { color: var(--cv-t2); }
   @media (prefers-reduced-motion: reduce) {

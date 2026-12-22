@@ -16,7 +16,10 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { create, fixture } from './ticket_fixture.ts';
 import { OWNER } from '../core/contracts.ts';
 import { TestClock } from '../core/clock.ts';
-import { configure_conversation_start } from '../runtime/conversation_start.ts';
+import {
+  configure_conversation_start,
+  replace_saved_model,
+} from '../runtime/conversation_start.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { create_manager } from '../managers/data.ts';
 import { ConversationStore } from '../conversation/record/data/store.ts';
@@ -69,9 +72,94 @@ import {
 import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 
+/**
+ * Risk: the tool drops a model and every agent on it stops, or goes down to an older one, or
+ * tries for ever. The core, its held line and the saved list together decide this.
+ */
+async function check_replaced_model(): Promise<void> {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const on_model_replaced = vi.fn();
+  const f = setup({ core: { on_model_replaced } });
+  const source = new TicketModelSnapshots();
+  source.models = ['south-2-2', 'south', 'southern-3', 'south-2-9'];
+  const card = await source.snapshot(parse_backend_instance_id('codex'));
+  f.database.write((tx) => {
+    save_machine_model_list(tx, HOME_MACHINE_ID, {
+      ...card,
+      available_models: card.available_models.map((m) =>
+        m.model_id === 'south' ? { ...m, resolved_model_id: 'south-2-4' } : m,
+      ),
+    });
+    write_model_enablement(tx, parse_backend_instance_id('codex'), 'south-2-9', false);
+  });
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'core',
+      // A release date and a variant do not hide the newer model.
+      model: 'south-2-3-20260101[1m]',
+      workspace_folder: '/workspace',
+    }),
+  );
+  expect(await f.send('do the work', 'first')).toBeInstanceOf(PromptDeliveryStarted);
+  expect(await f.send('and this', 'waiting')).toBeInstanceOf(PromptDeliveryQueued);
+  const refuse = async () => {
+    const child = f.children.at(-1)!;
+    await child.emit(new TurnEnded({ ending: 'failed', model_not_found: true }));
+    await child.flush_events();
+    await f.core.wait_until_quiescent();
+  };
+  await refuse();
+  await vi.waitFor(() => expect(f.store.read_conversation('core')?.model).toBe('south'));
+  const rows = () => f.store.read_events_after('core', 0);
+  expect(rows().map((row) => row.kind)).toEqual([
+    'prompt',
+    'turn_ended',
+    'model_changed',
+    'prompt',
+    'prompt',
+  ]);
+  expect(JSON.stringify(rows()[1]!.payload)).toContain('The agent continues with');
+  const { calls } = await f.children.at(-1)!.inspect();
+  expect(JSON.stringify(calls.filter((call) => call.command === 'write_prompt').at(-1))).toMatch(
+    /You now run on .*and this/,
+  );
+  expect(on_model_replaced).toHaveBeenCalledExactlyOnceWith('core', 'south-2-3-20260101[1m]', {
+    model: 'south',
+    reasoning_effort: null,
+  });
+  // The replacement states no version, so nobody guesses. One clear message, and no new try.
+  await refuse();
+  expect(rows()).toHaveLength(6);
+  expect(JSON.stringify(rows()[5]!.payload)).toContain('Choose another model.');
+  expect(on_model_replaced).toHaveBeenCalledOnce();
+  expect(await f.core.is_running('core')).toBe(false);
+  // An agent that is stopped at that moment does not go on, and its turn does not say so.
+  await f.core.start_conversation(
+    new ConversationStartRequest({
+      conversation_id: 'stopped',
+      model: 'south-2-3',
+      workspace_folder: '/workspace',
+    }),
+  );
+  await f.core.send('stopped', text_message_content('work'), { sender_label: 'Owner' });
+  f.core.conversations.get('stopped')!.restart_retired = true;
+  await f.children
+    .at(-1)!
+    .emit(new TurnEnded({ ending: 'failed', error_summary: 'gone', model_not_found: true }));
+  await f.children.at(-1)!.flush_events();
+  await f.core.wait_until_quiescent();
+  expect(f.store.read_events_after('stopped', 0).at(-1)!.payload).toMatchObject({
+    error_summary: 'gone',
+  });
+  expect(on_model_replaced).toHaveBeenCalledOnce();
+  await f.core.shutdown({ deadline: performance.now() / 1000 + SHUTDOWN_GRACE_SECONDS });
+  vi.restoreAllMocks();
+}
+
 // Inventory #8: the provider reports news while its prompt receipt is still withheld.
 // The real scripted process and real record together prove the provider/core/store boundary.
-test('launch checks the Claude alias and the session default before the first prompt', async () => {
+test('launch checks switched-off models, and a model that its tool drops gets a newer one', async () => {
+  await check_replaced_model();
   const f = setup({
     behavior: { events: [{ event: { kind: 'TurnEnded', values: { ending: 'completed' } } }] },
   });
@@ -178,6 +266,22 @@ test('launch checks the Claude alias and the session default before the first pr
     expect(f.store.read_conversation(sent.conversation_id!)?.model).toBe('session-default');
     const { calls } = await f.children.at(-1)!.inspect();
     expect(calls.filter((call) => call.command === 'write_prompt')).toHaveLength(1);
+    // A replacement becomes the saved choice of each kind of agent, but only over the old model.
+    replace_saved_model(db, sent.conversation_id!, '', { model: 'new', reasoning_effort: null }, 1);
+    replace_saved_model(
+      db,
+      sent.conversation_id!,
+      '',
+      { model: 'late', reasoning_effort: null },
+      1,
+    );
+    const [table, column] = {
+      ticket: ['tickets', 'employee_launch_model'],
+      manager: ['managers', 'manager_model'],
+      chief: ['chief_settings', 'employee_launch_model'],
+    }[recipient.kind]!;
+    const rows = db.read((sql) => sql.all<{ m: string }>(`SELECT ${column} m FROM ${table}`));
+    expect(rows).toContainEqual({ m: recipient.kind === 'ticket' ? 'late' : 'new' });
   }
   expect(probe).not.toHaveBeenCalled();
   db.write((tx) => write_model_enablement(tx, parse_backend_instance_id('codex'), 'alias', false));
