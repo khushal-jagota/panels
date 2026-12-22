@@ -67,20 +67,15 @@ extension MessageTransport {
         var request = URLRequest(url: target)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(NativeBuildGate.build, forHTTPHeaderField: "X-Panels-iOS-Build")
-        request.setValue(try NativeClientIdentity.header(), forHTTPHeaderField: "X-Panels-Client")
+        request.setValue(try NativeClientIdentity.header(), forHTTPHeaderField: NativeClientIdentity.headerField)
         return request
     }
 
     static func validate(_ response: URLResponse, data: Data = Data()) throws {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if http.statusCode == 426 {
-            let code = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.code
-            // Streaming transports have no error body until after headers. 426 is reserved
-            // for the native gate on this server, including stream admission.
-            if code == "ios_update_required" || data.isEmpty {
-                if let url = http.url { NativeBuildGate.requireUpdate(url) }
-                throw APIError(status: 426, message: NativeBuildGate.message)
-            }
+        if NativeBuildGate.isRefusal(http, data: data) {
+            if let url = http.url { NativeBuildGate.requireUpdate(url) }
+            throw APIError(status: 426, message: NativeBuildGate.message)
         }
         // The transport that sent the request has already told the app; see APIClient.data(for:).
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
@@ -173,6 +168,12 @@ enum NativeBuildGate {
     static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
     private static func key(_ url: URL) -> String {
         "panels.updateRequired.\(build).\(url.scheme ?? "https")://\(url.host ?? ""):\(url.port ?? (url.scheme == "http" ? 80 : 443))"
+    }
+    /// The home needs a newer app. Streaming transports have no error body until after headers.
+    /// 426 is reserved for the native gate on this server, including stream admission.
+    static func isRefusal(_ response: URLResponse, data: Data) -> Bool {
+        guard (response as? HTTPURLResponse)?.statusCode == 426 else { return false }
+        return data.isEmpty || (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.code == "ios_update_required"
     }
     static func requiresUpdate(_ url: URL) -> Bool { UserDefaults.standard.bool(forKey: key(url)) }
     static func requireUpdate(_ url: URL) { UserDefaults.standard.set(true, forKey: key(url)) }
@@ -290,6 +291,7 @@ enum NativeClientIdentity {
     }
 
     static let legacyKey = "panels.client.deviceID"
+    static let headerField = "X-Panels-Client"
     private static let keychainKey = "clientDeviceID"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: String?
@@ -313,6 +315,19 @@ enum NativeClientIdentity {
             cached = id
             return id
         }
+    }
+
+    /// The ID that this iPhone has now, or nil when it has none or cannot read it. It never
+    /// makes one, so after an erase a late answer cannot bring an ID back.
+    static func current() -> String? {
+        lock.withLock { cached ?? ((try? keychain.read()) ?? nil).map { String(decoding: $0, as: UTF8.self) } }
+    }
+
+    /// The ID that a request carries.
+    static func deviceID(in request: URLRequest) -> String? {
+        struct Sent: Decodable { let device_id: String }
+        guard let header = request.value(forHTTPHeaderField: headerField) else { return nil }
+        return (try? JSONDecoder().decode(Sent.self, from: Data(header.utf8)))?.device_id
     }
 
     static func resolve(keychain: Keychain, defaults: UserDefaults, inExtension: Bool) throws -> String {
@@ -339,6 +354,14 @@ enum NativeClientIdentity {
             UserDefaults.standard.removeObject(forKey: legacyKey)
             cached = id
         }
+        DeviceRemoval.startAgain()
+    }
+
+    /// iOS can keep the share sheet's process after the app took a new ID. Each sheet reads the
+    /// ID again, and a home that refused the old one is asked again.
+    static func readAgain() {
+        lock.withLock { cached = nil }
+        DeviceRemoval.startAgain()
     }
 
     /// After Remove: the next request comes from a new installation. Throws while the id stays.

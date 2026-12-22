@@ -36,6 +36,8 @@ import WebKit
                       defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier,
                       temporary: URL = FileManager.default.temporaryDirectory) -> [DeviceErasePlan.Step] { [
         .init(name: "address and id") {
+            // First, so that no registration makes a new ID after this step.
+            NotificationController.shared.forgetHomes()
             // Every forget runs, so a refused one never keeps the others; the first failure fails the step.
             SettingsServerAddress.forget(in: defaults)
             let address = Result { try SharedServerAddress.forget() }

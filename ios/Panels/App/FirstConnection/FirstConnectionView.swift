@@ -156,13 +156,15 @@ private struct WaitingScreen: View {
         case .offline: "This iPhone is offline"
         case .refused: "This iPhone was not accepted"
         case .unreachable: "Your Regular Staff does not answer"
+        case .updateNeeded: NativeBuildGate.message
         }
     }
-    private var detail: String {
+    private var detail: String? {
         switch problem {
         case .tailscaleOff: "This iPhone reaches your Regular Staff through Tailscale, as your Mac does. Get it and sign in with the account on your Mac. It will ask to add a VPN: that is how Tailscale links your devices. Tap Allow."
         case .offline: "Connect it to Wi-Fi or mobile data."
         case .refused, .unreachable: problem.text(for: home)
+        case .updateNeeded: nil
         }
     }
 
@@ -170,15 +172,20 @@ private struct WaitingScreen: View {
         VStack(spacing: 16) {
             Spacer(minLength: 0)
             Text(title).font(.title2.weight(.semibold))
-            Text(detail)
-                .foregroundStyle(PanelsTheme.muted)
-            HStack(spacing: 8) {
-                ProgressView()
-                Text("Regular Staff is waiting, and carries on by itself \(problem == .tailscaleOff ? "when Tailscale is on" : "when it can connect").")
-                    .font(.footnote)
+            if let detail {
+                Text(detail)
                     .foregroundStyle(PanelsTheme.muted)
             }
-            .accessibilityElement(children: .combine)
+            // An update opens a new launch, so nothing waits here.
+            if problem != .updateNeeded {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Regular Staff is waiting, and carries on by itself \(problem == .tailscaleOff ? "when Tailscale is on" : "when it can connect").")
+                        .font(.footnote)
+                        .foregroundStyle(PanelsTheme.muted)
+                }
+                .accessibilityElement(children: .combine)
+            }
             Spacer(minLength: 0)
             if problem == .tailscaleOff {
                 Link(destination: Self.appStore) {
@@ -194,10 +201,19 @@ private struct WaitingScreen: View {
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(PanelsTheme.ink)
                 .accessibilityIdentifier("first-connection.open-tailscale")
+            } else if problem == .updateNeeded {
+                Link(destination: URL(string: "itms-beta://")!) {
+                    Text("Open TestFlight").frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(PanelsTheme.ink)
+                .accessibilityIdentifier("first-connection.open-testflight")
             }
-            Text("Waiting for \(HomeCheck.name(home))")
-                .font(.footnote)
-                .foregroundStyle(PanelsTheme.muted)
+            if problem != .updateNeeded {
+                Text("Waiting for \(HomeCheck.name(home))")
+                    .font(.footnote)
+                    .foregroundStyle(PanelsTheme.muted)
+            }
             // Side by side, or one below the other when the text is large.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 24) { otherWays }
