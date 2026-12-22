@@ -76,7 +76,10 @@ enum TicketRowMark: String {
     case errored = "Errored"
     case agentReview = "Awaiting an agent's approval"
     case working = "Working"
+    case runningCommand = "Running command"
     case settingUp = "Setting up"
+
+    static let runningCommandState = "running_command"
 
     var spokenLabel: String {
         switch self {
@@ -101,6 +104,10 @@ enum TicketRowMark: String {
         if ticket.awaitingAgentApproval && !working { return .agentReview }
         guard ticket.stage != "done", !TicketMachine.activityUnknown(ticket.locale, health: health) else { return nil }
         if working { return .working }
-        return ticket.agentState == "setting_up" ? .settingUp : nil
+        switch ticket.agentState {
+        case runningCommandState: return .runningCommand
+        case "setting_up": return .settingUp
+        default: return nil
+        }
     }
 }

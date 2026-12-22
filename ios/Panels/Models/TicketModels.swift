@@ -70,9 +70,16 @@ struct TicketProposal: Codable, Sendable, Hashable {
 
     let field: String; let body: String; let proposedBy: String; let createdAt: Double; let proposalID: Int
     let usesProposalRevision: Bool
+    /// Set when a command wrote this proposal.
+    var commandRun: CommandRun? = nil
+    struct CommandRun: Codable, Sendable, Hashable {
+        let runRecord: String
+        let checkoutChanged: Bool
+        func recordPath(ticketID: String) -> String { "/files/tickets/\(ticketID)/artifacts/\(runRecord)/run.json" }
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case field, body, proposedBy, createdAt, revision
+        case field, body, proposedBy, createdAt, revision, commandRun
         case proposalID = "proposalId"
     }
 
@@ -87,6 +94,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
         body = try values.decode(String.self, forKey: .body)
         proposedBy = try values.decode(String.self, forKey: .proposedBy)
         createdAt = try values.decode(Double.self, forKey: .createdAt)
+        commandRun = try values.decodeIfPresent(CommandRun.self, forKey: .commandRun)
         let id = try values.decodeIfPresent(Int.self, forKey: .proposalID)
         usesProposalRevision = id == nil
         proposalID = try id ?? values.decode(Int.self, forKey: .revision)
@@ -99,6 +107,7 @@ struct TicketProposal: Codable, Sendable, Hashable {
         try values.encode(proposedBy, forKey: .proposedBy)
         try values.encode(createdAt, forKey: .createdAt)
         try values.encode(proposalID, forKey: usesProposalRevision ? .revision : .proposalID)
+        try values.encodeIfPresent(commandRun, forKey: .commandRun)
     }
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }

@@ -44,8 +44,9 @@ extension APIClient {
         _ = try await ticketWrite("/api/tickets/\(id)/employee-configuration", method: "PUT", body: body)
     }
 
-    func restartWorker(_ id: String) async throws {
-        _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: [String: String]())
+    /// `rerun` names a command, so a late press cannot restart the Worker of the next stage.
+    func restartWorker(_ id: String, rerun: Bool = false) async throws {
+        _ = try await ticketWrite("/api/tickets/\(id)/restart-worker", method: "POST", body: rerun ? ["rerun_command": true] : [:])
     }
 
     func removeBlocker(_ blockerID: String, from ticketID: String) async throws {

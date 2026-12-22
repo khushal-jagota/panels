@@ -15,6 +15,23 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertTrue(lost.uncertain)
     }
 
+    /// Risk: a failed command hides its log, or a reason in a form the app does not know.
+    func testCommandErrorShowsTheLogAndLinksItsFile() {
+        let path = "/files/tickets/t_1/artifacts/command-runs/2/"
+        let logged = CommandErrorPresentation(reason: "the command exited with status 3. Its log ends:\nsum.test.js: expected 3, got 4\n3 checks fail\nLog: \(path)log.txt")
+        XCTAssertEqual(logged.line, "The command failed.")
+        XCTAssertEqual(logged.explanation, "The command exited with status 3.")
+        XCTAssertEqual(logged.ends, "sum.test.js: expected 3, got 4\n3 checks fail")
+        XCTAssertEqual(logged.file, .init(label: "Log", href: path + "log.txt"))
+        let bare = CommandErrorPresentation(reason: "the command ran past its time limit. Run record: \(path)run.json")
+        XCTAssertEqual(bare.explanation, "The command ran past its time limit.")
+        XCTAssertNil(bare.ends)
+        XCTAssertEqual(bare.file, .init(label: "Run record", href: path + "run.json"))
+        let other = CommandErrorPresentation(reason: "the machine went away. It said:\nno space left")
+        XCTAssertEqual(other.explanation, "The machine went away. It said:\nno space left.")
+        XCTAssertNil(other.file)
+    }
+
     /// The server names phases, not steps. A wrong step would tell the User to fix the wrong thing.
     func testMoveMarksTheStepThatFailedAndTheStepThatWaitsAtTheDestination() throws {
         func progress(_ item: String, finished: String) throws -> WorkMoveProgress {
@@ -94,6 +111,12 @@ final class WorkerScreenTests: XCTestCase {
         XCTAssertNil(mark())
         row.locale = "vps"
         XCTAssertEqual(mark(), .settingUp)
+        row.agentState = "running_command"
+        XCTAssertEqual(mark(), .runningCommand)
+        XCTAssertEqual(mark()?.spokenLabel, "Running command")
+        row.agentState = "a_state_from_a_newer_home"
+        XCTAssertNil(mark())
+        row.agentState = "running_command"
         row.stage = "done"
         XCTAssertNil(mark())
     }

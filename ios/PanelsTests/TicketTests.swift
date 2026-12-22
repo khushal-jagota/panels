@@ -4,13 +4,16 @@ import UniformTypeIdentifiers
 @testable import Panels
 
 final class TicketTests: XCTestCase {
-    private func ticket() throws -> TicketDetail {
+    private func fixtureData() throws -> Data {
         #if SWIFT_PACKAGE
         let url = try XCTUnwrap(Bundle.module.url(forResource: "ticket-full", withExtension: "json", subdirectory: "Fixtures"))
         #else
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ticket-full", withExtension: "json"))
         #endif
-        return try APIClient.decoder().decode(TicketDetail.self, from: Data(contentsOf: url))
+        return try Data(contentsOf: url)
+    }
+    private func ticket() throws -> TicketDetail {
+        try APIClient.decoder().decode(TicketDetail.self, from: fixtureData())
     }
 
     func testManifestControlsCompletionAndApprovalFloor() throws {
@@ -67,6 +70,55 @@ final class TicketTests: XCTestCase {
             "DELETE \(path)?confirmation=idle", "GET \(path)/deletion",
             "DELETE \(path)?confirmation=active&force=true", "GET \(path)/deletion", "GET \(path)/deletion"
         ])
+    }
+
+    /// Risk: a late Rerun restarts the Worker of the next stage, or a Worker restart changes its request.
+    func testRerunNamesTheCommandAndShowsTheRefusalOfALatePress() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [TicketStubProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let worker = APIClient(baseURL: URL(string: "https://restart-stub.invalid")!, session: session)
+        try await worker.restartWorker("t_1")
+        let command = APIClient(baseURL: URL(string: "https://rerun-stub.invalid")!, session: session)
+        do { try await command.restartWorker("t_1", rerun: true); XCTFail("The stage has no command any more") }
+        catch { XCTAssertEqual(ServerActionFailure.message(error), "This Stage has no command to rerun") }
+    }
+
+    private func commandTicket(mode: String = "command", stage: String = "needs_wireframe", conversation: String? = nil,
+                               reason: String? = nil) throws -> TicketDetail {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: fixtureData()) as? [String: Any])
+        object["stage"] = stage
+        object["conversation_id"] = conversation
+        object["worker_error_reason"] = reason
+        object["workflow"] = ["label": "Checks", "fields": [["id": "wireframe", "label": "Checks"]], "stages": [
+            ["id": "needs_wireframe", "label": "Checks", "gating_field": "wireframe", "is_terminal": false, "ownership_mode": mode],
+            ["id": "next", "label": "Next", "is_terminal": false, "ownership_mode": "worker"]]]
+        return try APIClient.decoder().decode(TicketDetail.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    /// Risk: a command stage with no conversation cannot be sent back, or a lost answer runs a command twice.
+    func testCommandStageTakesASendBackAndKnowsItsOwnRerun() throws {
+        XCTAssertTrue(try commandTicket().canSendBack)
+        XCTAssertFalse(try commandTicket(mode: "worker").canSendBack)
+        XCTAssertFalse(try commandTicket(stage: "next").canSendBack, "Only the current stage counts")
+        XCTAssertTrue(try commandTicket(mode: "worker", conversation: "conv_1").canSendBack)
+        XCTAssertFalse(try ticket().isCommandStage, "An older home sends no workflow")
+
+        let failed = try commandTicket(reason: "run 1")
+        XCTAssertFalse(try commandTicket(reason: "run 1").restarted(since: failed, rerun: true))
+        XCTAssertTrue(try commandTicket(reason: "run 2").restarted(since: failed, rerun: true), "The rerun failed too")
+        XCTAssertTrue(try commandTicket().restarted(since: failed, rerun: true))
+        XCTAssertFalse(try commandTicket(reason: "run 2").restarted(since: failed, rerun: false), "A Worker restart is known by its conversation")
+    }
+
+    /// Risk: the saved copy of a Ticket loses that a command wrote its proposal.
+    func testProposalKeepsItsCommandRun() throws {
+        let proposal = try APIClient.decoder().decode(TicketProposal.self, from: Data(#"""
+        {"field":"checks","body":"All pass","proposed_by":"command","created_at":1,"proposal_id":4,"command_run":{"run_record":"command-runs/2","checkout_changed":true}}
+        """#.utf8))
+        XCTAssertEqual(proposal.commandRun?.recordPath(ticketID: "t_1"), "/files/tickets/t_1/artifacts/command-runs/2/run.json")
+        XCTAssertEqual(try JSONDecoder().decode(TicketProposal.self, from: JSONEncoder().encode(proposal)), proposal)
     }
 
     func testConsequencesRemainsAReviewBoundary() throws {
@@ -254,6 +306,15 @@ private final class TicketStubProtocol: URLProtocol, @unchecked Sendable {
                     let id = step == 4 ? "other" : "t_02zd37tz"
                     response = #"{"error":{"code":"not_found","message":"Ticket missing","detail":{"ticket_id":"\#(id)"}}}"#
                 default: XCTFail("Unexpected request after deletion")
+                }
+            } else if url.host == "restart-stub.invalid" || url.host == "rerun-stub.invalid" {
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(url.path, "/api/tickets/t_1/restart-worker")
+                if url.host == "restart-stub.invalid" { XCTAssertTrue(body.isEmpty) }
+                else {
+                    XCTAssertEqual(body as? [String: Bool], ["rerun_command": true])
+                    status = 400
+                    response = #"{"error":{"code":"validation","message":"This Stage has no command to rerun"}}"#
                 }
             } else if url.host == "refusal-stub.invalid" {
                 status = 409

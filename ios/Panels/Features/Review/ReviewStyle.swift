@@ -167,6 +167,23 @@ struct ProposalText: View {
     }
 }
 
+/// Says that a command wrote the proposal, with its run record.
+struct CommandRunLine: View {
+    let proposal: TicketProposal
+    let ticketID: String
+    var body: some View {
+        if let run = proposal.commandRun {
+            VStack(alignment: .leading, spacing: 4) {
+                let words = "Proposed by the command · [Run record](\(run.recordPath(ticketID: ticketID)))"
+                Text(LocalizedStringKey(words))
+                if run.checkoutChanged { Text("Checkout changed during the run") }
+            }
+            .panelsScaledFont(size: 12.5).foregroundStyle(PanelsTheme.Web.tertiary)
+            .accessibilityIdentifier("proposal.commandRun")
+        }
+    }
+}
+
 /// A note and two explicit decisions. Files can carry the entire revision request.
 struct DecisionNoteActions: View {
     @Binding var note: String
@@ -185,6 +202,8 @@ struct DecisionNoteActions: View {
     var attachments: ConversationModel? = nil
     /// False while the note on screen belongs to an old proposal: a new file would go to that draft.
     var takesFiles = true
+    /// A command takes text only. A file that the note already holds stays until the person removes it.
+    var isCommandStage = false
     var focusRequest = 0
     var blurRequest = 0
     let onApprove: () -> Void
@@ -195,6 +214,10 @@ struct DecisionNoteActions: View {
     @State private var picking = AttachmentPicking()
     private var empty: Bool {
         note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (attachments?.attachments.isEmpty ?? true)
+    }
+    private var holdsRefusedFiles: Bool {
+        guard isCommandStage, let attachments else { return false }
+        return !attachments.attachments.isEmpty || attachments.preparingPhoto
     }
     private var focused: Bool { textEntry?.focus.wrappedValue == inputID }
     var body: some View {
@@ -210,11 +233,15 @@ struct DecisionNoteActions: View {
                         } : nil)
                         .padding(.top, 6)
                 }
+                if holdsRefusedFiles {
+                    ComposerReason(text: "A command gets only the text, not files. Remove the files first.")
+                        .accessibilityIdentifier("review.filesRefused")
+                }
                 if let error = attachments?.composerError {
                     ComposerReason(text: error)
                 }
                 HStack(alignment: .bottom, spacing: 4) {
-                    if let attachments {
+                    if let attachments, !isCommandStage {
                         AttachmentMenu(model: attachments, picking: $picking) {
                             Image(systemName: "plus").font(.system(size: 16, weight: .medium)).frame(width: 40, height: 40).contentShape(Rectangle())
                         }
@@ -226,7 +253,7 @@ struct DecisionNoteActions: View {
                     noteField
                     if let accessory { accessory }
                 }
-            }.padding(.leading, attachments == nil ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
+            }.padding(.leading, attachments == nil || isCommandStage ? 12 : 2).padding(.trailing, 4).padding(.vertical, 1)
                 .background(PanelsTheme.Web.composer, in: RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused || (requestedNote && empty) ? PanelsTheme.Web.accent.opacity(0.6) : PanelsTheme.cardEdge, lineWidth: 1))
             ReviewButtonRow {
@@ -236,12 +263,12 @@ struct DecisionNoteActions: View {
                         else { textEntry?.endEditing(); onSendBack() }
                     } label: { actionLabel("Send back", systemImage: "arrow.uturn.backward", active: busyAction == "back") }
                         .buttonStyle(ReviewButtonStyle())
-                        .disabled(!ready || !canReturn || !noteEnabled || busyAction != nil)
+                        .disabled(!ready || !canReturn || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                         .accessibilityIdentifier("review.sendBack")
                 }
                 Button { onApprove(); textEntry?.focus.wrappedValue = nil } label: { actionLabel(ApprovalWords(ends: ends).action, systemImage: "checkmark", active: busyAction == "approve") }
                     .buttonStyle(ReviewButtonStyle())
-                    .disabled(!ready || approvalOff || !noteEnabled || busyAction != nil)
+                    .disabled(!ready || approvalOff || !noteEnabled || holdsRefusedFiles || busyAction != nil)
                     .accessibilityLabel(busyAction == "approve" ? ApprovalWords(ends: ends).saving : ApprovalWords(ends: ends).action)
                     .accessibilityIdentifier("review.approve")
             }
@@ -270,7 +297,7 @@ struct DecisionNoteActions: View {
             .frame(minHeight: 32).padding(.vertical, 5)
             .disabled(!noteEnabled || busyAction != nil)
             .accessibilityIdentifier("review.revision")
-            .modifier(NotePaste(model: attachments, enabled: takesFiles))
+            .modifier(NotePaste(model: attachments, enabled: takesFiles && !isCommandStage))
             .screenTextInput(inputID)
     }
     /// The decision's mark, a return arrow or a tick, before its word, in the word's font and colour.

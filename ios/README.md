@@ -444,7 +444,8 @@ screens.
 Orchestrator and Chief pages show expandable recaps and grouped workers, with
 one Ticket mark per row. An unread message takes priority over your approval,
 your answer, Paired, and Errored, in that order. The gray agent approval icon
-yields to active work. Working and Setting up share a synchronized spinner.
+yields to active work. Working, Running command and Setting up share a
+synchronized spinner.
 VoiceOver reads the visible mark by its web name. Active groups start open; Backlogged
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
@@ -874,6 +875,8 @@ If it has no decisions, its brief gives the failure context. Copy error retains
 the technical detail. Try again and the Ticket card's Restart and retry both
 restart the Worker while the Ticket reports an error. The card names the decision
 and warns about a possible duplicate only when delivery is uncertain.
+On a command stage the card gives the command's own reason and log, and Rerun replaces
+both buttons. Its request names the command, so a late press cannot restart a Worker.
 
 Full reads the turn and tool-run scopes and preserves narration and system history.
 Every item that is not a message is one 32-point row, drawn as the web draws it: a
