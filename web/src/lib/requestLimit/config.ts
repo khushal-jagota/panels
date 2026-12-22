@@ -9,6 +9,8 @@ export const SEND_SOCKET_WAIT_MS = 750;
  * The server answers within 20 s.
  */
 export const BACKEND_READ_LIMIT_MS = 25_000;
+/** Checks or cancels an update that waits for Workers. The server waits up to 60 s for the machine. */
+export const QUEUED_BACKEND_UPDATE_LIMIT_MS = 100_000;
 /** The server runs the CLI update inside the request and allows it 600 s. */
 export const BACKEND_UPDATE_LIMIT_MS = 660_000;
 /** The server allows two 20 s probes and a 60 s exchange for a sign-in step. */
