@@ -58,7 +58,7 @@ export function require_restartable(
   ) {
     throw new PlannerError(
       'validation',
-      'Only a Stage with Staff owned or a command has a step to restart',
+      'Only a Stage with Worker owned or a command has a step to restart',
       {
         ticket_id,
         stage: ticket.stage,
@@ -71,7 +71,7 @@ export function require_restartable(
       'validation',
       ownership === 'command'
         ? `Waiting for ${destination.name}: rerun the command once it is back`
-        : `Waiting for ${destination.name}: restart this Ticket once it is back`,
+        : `Waiting for ${destination.name}: restart this Worker once it is back`,
       {
         ticket_id,
       },

@@ -125,7 +125,7 @@ export function delete_manager(
       if (tickets.confirmation != null && tickets.confirmation !== confirmation)
         throw new PlannerError(
           'revision_conflict',
-          "The Manager's Tickets changed, so nothing was deleted. Check the new numbers and try again.",
+          "The Manager's Workers changed, so nothing was deleted. Check the new numbers and try again.",
           { manager_id: id },
         );
       return [
