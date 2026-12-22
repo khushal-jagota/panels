@@ -473,10 +473,11 @@
     const id = openedId;
     const local = reader;
     const target = ledger;
-    // The row of a refused first message goes with its conversation, so the ledger keeps its copy.
+    // The row of a refused first message goes with its conversation, so the ledger keeps its copy
+    // until home answers.
     const drawn = new Set([...admittedMessageIds].filter(messageId => {
       const message = refusedRowIds.has(messageId) ? untrack(() => target.find(messageId)) : undefined;
-      return message === undefined || !madeItsConversation(message);
+      return message === undefined || !madeItsConversation(message) || message.fate.kind === "refused";
     }));
     if (id === null || local === null || local.id !== id) return;
     const transcript = local.transcript;
