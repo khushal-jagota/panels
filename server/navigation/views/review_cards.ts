@@ -1,8 +1,5 @@
 import type { ReadSql } from '../../core/database/contracts.ts';
-import type {
-  PendingAsk,
-  ViewContentReference,
-} from '../../../web/src/lib/navigation/contracts.ts';
+import type { PendingAsk } from '../../../web/src/lib/navigation/contracts.ts';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../review_skips/contracts.ts';
 import { read_review_skips } from '../../review_skips/data.ts';
 import { merge_marks, shows_newer } from '../../review_skips/logic/marks.ts';
@@ -80,15 +77,6 @@ function combinedMark(parts: readonly ReviewSkipMarks[]): ReviewSkipMarks {
   return parts.reduce((acc, part) => merge_marks(acc, part), EMPTY_MARKS);
 }
 
-function ownerRecap(
-  kind: 'ticket' | 'manager' | 'chief',
-  id: string,
-  owner: Fact,
-): { recap: string; recap_reference: ViewContentReference | null } {
-  if (kind === 'chief') return { recap: '', recap_reference: null };
-  return projectRecap(kind, id, owner);
-}
-
 function buildEntry(
   sql: ReadSql,
   kind: string,
@@ -102,7 +90,7 @@ function buildEntry(
   if (kind === 'ticket') {
     const skip = skips.get(`ticket:${id}`);
     const title = String(value.title ?? '');
-    const ticketRecap = ownerRecap('ticket', id, value);
+    const recap = projectRecap(value);
     let proposal: ReviewQueueProposal | null = null;
     if (!('integrity_error' in value) && eligibleForOwnerReview(value)) {
       const revision = typeof value.proposal_id === 'number' ? value.proposal_id : 0;
@@ -148,8 +136,7 @@ function buildEntry(
         waiting_since: item.waiting_since,
         owner_read_through_sequence: Number(conversation.owner_read_through_sequence ?? 0),
         latest_sequence,
-        recap: ticketRecap.recap,
-        recap_reference: ticketRecap.recap_reference,
+        recap,
         skipped: isPartSkipped(skip, skip_mark),
         skip_mark,
       });
@@ -168,8 +155,7 @@ function buildEntry(
         owner_id: id,
         title,
         waiting_since: askWaiting,
-        recap: ticketRecap.recap,
-        recap_reference: ticketRecap.recap_reference,
+        recap,
         pending_ask: (conversation?.pending_ask ?? null) as PendingAsk | null,
         skipped: isPartSkipped(skip, skip_mark),
         skip_mark,
@@ -216,7 +202,7 @@ function buildEntry(
   if (owner === null || conversation === null)
     throw new NavigationUnavailable('review member owner is absent');
   const title = String(owner.title ?? owner.label ?? '');
-  const { recap, recap_reference } = ownerRecap(ownerKind, ownerId, owner);
+  const recap = ownerKind === 'chief' ? '' : projectRecap(owner);
   const skip = skips.get(`conversation:${conversationId}`);
 
   let message: ReviewQueueMessage | null = null;
@@ -242,7 +228,6 @@ function buildEntry(
       owner_read_through_sequence: Number(conversation.owner_read_through_sequence ?? 0),
       latest_sequence,
       recap,
-      recap_reference,
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
     };
@@ -260,7 +245,6 @@ function buildEntry(
       title,
       waiting_since: askWaiting,
       recap,
-      recap_reference,
       pending_ask: (conversation.pending_ask ?? null) as PendingAsk | null,
       skipped: isPartSkipped(skip, skip_mark),
       skip_mark,
