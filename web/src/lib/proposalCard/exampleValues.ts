@@ -1,16 +1,23 @@
 /** What the card of a stage shows while a person edits its parts: the words of the last approved
  *  result, and the sample of `panels structure preview` for each part that this result cannot fill. */
+import type { StageExample } from "../../../../server/proposal_editor/contracts.ts";
 import { card_values } from "../../../../server/tickets/logic/proposal_parts/card.ts";
 import type { ProposalStructure } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
 import { filed_values, send_html_apart } from "../../../../server/tickets/logic/proposal_parts/filing.ts";
 import { sample_filing } from "../../../../server/tickets/logic/proposal_parts/sample.ts";
-import type { CardValues, ProposalCard, ProposalPart } from "./layout";
+import type { CardValues, ProposalPart } from "./layout";
 
-export type StageExample = { card: ProposalCard | null; text: string | null };
 /** The part that keeps the free text of a stage when it gets its first other part. */
 export const SUMMARY = "summary";
 
-function sampleValues(structure: ProposalStructure): CardValues {
+const MOST_SAMPLES = 12;
+
+function sampleValues(full: ProposalStructure): CardValues {
+  // A person can type any number for "At least", and the card draws at each key.
+  const few = <Part extends ProposalPart>(part: Part): Part => ({
+    ...part, ...("min" in part && part.min ? { min: Math.min(part.min, MOST_SAMPLES) } : {}), ...(part.kind === "items" ? { parts: part.parts.map(few) } : {})
+  });
+  const structure = full.map(few);
   const sample = sample_filing(structure);
   const { text, html } = send_html_apart(structure, sample.text);
   const files = new Map([...sample.files, ...html]);

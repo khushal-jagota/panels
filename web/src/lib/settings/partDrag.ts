@@ -191,7 +191,8 @@ export function startPartDrag(event: PointerEvent, source: HTMLElement, host: Dr
     copy.style.transform = "";
     void move(copy, { x: home.left - 16, y: home.top - 14 }, "move", { from: place, hold: true }).finished.then(() => {
       copy.remove();
-      host.lifted(null);
+      // The person can hold the next part already.
+      if (document.body.dataset.partDrag === undefined) host.lifted(null);
       host.landed(made);
     });
   }

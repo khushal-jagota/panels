@@ -35,14 +35,16 @@ const summary = { id: SUMMARY, kind: "text", label: "Summary", guidance: STARTER
 
 export const canAdd = (proposal: StageProposal, kind: PartKind, into: string): boolean => htmlOf(proposal) === null && !(into && kind === "items");
 
-/** Adds a new part at the end, or beside `target`. `into` names the items that get it. */
-export function addShape(proposal: StageProposal, kind: PartKind, into = "", target?: string, side: Side = "after"): { proposal: StageProposal; path: string } {
+/** Adds a new part at the end, or beside `target`. `into` names the items that get it. A part does not take the
+ *  ID of one that this page removed (`used`): with the same ID it would look like Undo of that removal. */
+export function addShape(proposal: StageProposal, kind: PartKind, used: ReadonlySet<string>, into = "", target?: string, side: Side = "after"): { proposal: StageProposal; path: string } {
   const start: StageProposal = proposal.structure ? proposal : { structure: [summary] };
   const taken = new Set(listOf(start, into).map((part) => part.id));
+  const pathOf = (name: string) => (into ? `${into}.${name}` : name);
   let id: string = kind;
-  for (let number = 2; taken.has(id); number += 1) id = `${kind}${number}`;
+  for (let number = 2; taken.has(id) || used.has(pathOf(id)); number += 1) id = `${kind}${number}`;
   const part = { id, kind, label: KIND_NAMES[kind], guidance: STARTER_GUIDANCE[kind], ...STARTER_FIELDS[kind] } as ProposalPart;
-  const path = into ? `${into}.${id}` : id;
+  const path = pathOf(id);
   return { proposal: insert(start, path, part, target, side), path };
 }
 

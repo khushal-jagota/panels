@@ -22,7 +22,6 @@ export type ProposalPatch = {
 };
 /** A place beside a part. `row` means above or below its whole row, also when that row has columns. */
 type Anchor = { readonly target?: string; readonly side: Side; readonly row?: boolean };
-type Place = { readonly columns?: LayoutPart[][]; readonly item: LayoutItem };
 
 export const parentOf = (path: string): string => path.split(".").slice(0, -1).join(".");
 const nameOf = (path: string): string => path.split(".").at(-1)!;
@@ -62,7 +61,6 @@ const columnsOf = (item: LayoutItem): LayoutPart[][] | null =>
 const partsOf = (item: LayoutItem): readonly LayoutPart[] =>
   columnsOf(item)?.flat() ?? (typeof item === "object" && "fold" in item ? item.parts : [item as LayoutPart]);
 const idsIn = (layout: readonly LayoutItem[]): string[] => layout.flatMap(partsOf).map(idOf);
-const placeOf = (item: LayoutItem): Place => ({ item, columns: columnsOf(item) ?? undefined });
 
 /** Every part in its place, also the ones that the layout does not name. They follow the others. */
 function fullLayout(proposal: StageProposal): LayoutItem[] {
@@ -73,7 +71,7 @@ function fullLayout(proposal: StageProposal): LayoutItem[] {
 
 function withoutParts(layout: readonly LayoutItem[], gone: (id: string) => boolean): LayoutItem[] {
   return layout.flatMap((item): LayoutItem[] => {
-    const { columns } = placeOf(item);
+    const columns = columnsOf(item);
     if (columns) {
       const left = columns.map((column) => column.filter((part) => !gone(idOf(part)))).filter((column) => column.length);
       if (same(left, columns)) return [item];
@@ -93,7 +91,7 @@ function placeInLayout(layout: readonly LayoutItem[], moved: LayoutPart, target:
   const item = layout[at];
   if (item === undefined) return [...layout, moved];
   const put = (...next: LayoutItem[]) => [...layout.slice(0, at), ...next, ...layout.slice(at + 1)];
-  const { columns } = placeOf(item);
+  const columns = columnsOf(item);
   const beside = side === "left" || side === "right";
   const into = <Item>(list: readonly Item[], index: number, added: Item): Item[] => [...list.slice(0, index), added, ...list.slice(index)];
   const later = Number(side === "after" || side === "right");
@@ -116,7 +114,7 @@ const MOST_COLUMNS = 3;
 
 /** A column of one part has two spellings, and they must not look like a change. */
 const tidy = (layout: readonly LayoutItem[]): LayoutItem[] => layout.map((item) => {
-  const { columns } = placeOf(item);
+  const columns = columnsOf(item);
   return columns ? { columns: columns.map((column) => (column.length === 1 ? column[0]! : column)) } : item;
 });
 
@@ -201,7 +199,7 @@ function anchor(proposal: StageProposal, path: string, there: (id: string) => bo
   const layout = fullLayout(proposal);
   const rowAt = layout.findIndex((one) => partsOf(one).some((part) => idOf(part) === id));
   const item = layout[rowAt];
-  const columns = item === undefined ? undefined : placeOf(item).columns?.map((column) => column.map(idOf));
+  const columns = item === undefined ? undefined : columnsOf(item)?.map((column) => column.map(idOf));
   if (columns) {
     const own = columns.findIndex((column) => column.includes(id));
     const inColumn = near(columns[own]!);
@@ -300,7 +298,11 @@ function reorder(proposal: StageProposal, parent: string, ids: readonly string[]
   let next = base;
   for (const id of others) {
     const at = anchor(proposal, id, (other) => idsIn(next).includes(other));
-    next = at.target === undefined ? [...next, looks.get(id)!] : placeInLayout(next, looks.get(id)!, at.target, at.side, at.row);
+    if (at.target === undefined) { next = [...next, looks.get(id)!]; continue; }
+    // A place beside a part that now stands in a fold is a row of its own, or the fold would go.
+    const inFold = next.some((item) => typeof item === "object" && "fold" in item && partsOf(item).some((part) => idOf(part) === at.target));
+    const isRow = at.row || (inFold && (at.side === "left" || at.side === "right"));
+    next = placeInLayout(next, looks.get(id)!, at.target, isRow && at.side === "left" ? "before" : at.side, isRow);
   }
   return arranged(proposal, next);
 }

@@ -50,10 +50,12 @@
   const messages = createQuery(() => queries.proposalMessages(type));
   const talk = new ProposalTalk(type, editor, () => messages.data?.messages ?? []);
   editor.beforeStep = () => talk.beforeStep();
-  /** A new stage without a name, a command and a stage that somebody removed have no proposal. */
+  /** A new stage without a name and a command have no proposal. A stage that somebody removed keeps it only
+   *  while the person types in it, or while it holds a change that did not save. */
   const hasProposal = (id: string): boolean => {
     const stage = stages.find((item) => item.id === id);
-    return stage !== undefined && !stage.is_terminal && !stage.command && fresh?.stage.id !== id && !saves.isGone(id);
+    if (stage === undefined || stage.is_terminal || stage.command || fresh?.stage.id === id) return false;
+    return !saves.isGone(id) || (editor.stage === id && editor.details !== null) || saves.proposalProblem(id) !== undefined;
   };
   const proposalStage = $derived(hasProposal(selected) ? selected : null);
   $effect.pre(() => {

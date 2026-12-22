@@ -69,7 +69,7 @@ export class ProposalTalk {
     const lines = rows.flatMap((row): TalkLine[] => {
       if (row.state === "answered") return [];
       const failed = row.state === "not_sent" || local.some((message) => message.messageId === row.message_id && message.fate.kind === "refused");
-      return [{ id: row.message_id, words: row.words, sentAt: row.sent_at, state: failed ? "failed" : row.state === "no_answer" ? "no_answer" : "waiting" }];
+      return [{ id: row.message_id, words: row.words || "Attachment", sentAt: row.sent_at, state: failed ? "failed" : row.state === "no_answer" ? "no_answer" : "waiting" }];
     });
     for (const message of local) {
       if (known.has(message.messageId)) continue;
@@ -125,8 +125,8 @@ export class ProposalTalk {
 
   async again(line: TalkLine): Promise<void> {
     const message = this.#ledger.find(line.id);
-    // Home refused this message ID for good, so the same words go out with a new one.
-    if (message && (message.fate.kind !== "refused" || message.fate.local)) { if (!await this.#ledger.retry(line.id)) await this.edit(line); return; }
+    // Home refused this message ID for good, or never saw it, so the same words go out with a new one.
+    if (message && (message.fate.kind === "waiting" || (message.fate.kind === "refused" && message.fate.local))) { if (!await this.#ledger.retry(line.id)) await this.edit(line); return; }
     const uploads = message ? [...messageUploads(message)] : [];
     const content = (message?.content.filter((part) => part.piece === "text") ?? [{ piece: "text", text: line.words }]) as SentMessagePiece[];
     if (!await this.#send([...content, ...pendingUploadsAsPieces(uploads)], uploads)) await this.#forget(line.id);

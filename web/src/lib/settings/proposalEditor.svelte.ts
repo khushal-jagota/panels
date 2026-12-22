@@ -1,4 +1,4 @@
-import { diff, drop, parentOf, partAt, place, readingOrder, same, setFields, shift, type Side, type StageProposal } from "./proposalEdits";
+import { diff, drop, listOf, parentOf, partAt, place, readingOrder, same, setFields, shift, type Side, type StageProposal } from "./proposalEdits";
 import { addShape, goodFields, type PartFields, type PartKind } from "./proposalShapes";
 import { proposalOf, stageOf } from "./workflowEdits";
 import type { WorkflowSaves } from "./workflowSaves.svelte";
@@ -18,6 +18,8 @@ export class ProposalEditor {
   /** Runs before a change by hand becomes the newest step. */
   beforeStep: () => void = () => {};
   #steps = $state.raw<readonly Step[]>([]);
+  /** The path of every part that this page changed or saw go. */
+  #used = new Set<string>();
   #saves: WorkflowSaves;
 
   constructor(saves: WorkflowSaves) {
@@ -58,7 +60,7 @@ export class ProposalEditor {
 
   add(kind: PartKind, into?: string, target?: string, side?: Side): string {
     let path = "";
-    this.#change((was) => { const added = addShape(was, kind, into, target, side); path = added.path; return added.proposal; });
+    this.#change((was) => { const added = addShape(was, kind, this.#used, into, target, side); path = added.path; return added.proposal; });
     this.changed = { paths: [path] };
     return path;
   }
@@ -86,6 +88,9 @@ export class ProposalEditor {
   #save(stage: string, was: StageProposal, is: StageProposal): void {
     if (same(was, is)) return;
     this.beforeStep();
+    for (const parent of ["", ...(was.structure ?? []).map(({ id }) => id)])
+      for (const { id } of listOf(was, parent)) this.#used.add(parent ? `${parent}.${id}` : id);
+    for (const { path } of diff(was, is).add) this.#used.add(path);
     this.#steps = [...this.#steps, { stage, was, is }];
     this.#saves.propose(stage, diff(was, is), was);
   }
