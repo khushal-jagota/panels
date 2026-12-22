@@ -201,28 +201,85 @@ try {
 
   // The machine takes itself off, as after Remove in Settings. Only a real launchd proves the end.
   await run(['launchctl', 'kickstart', `${domain}/${paths.job}`]);
-  const { registry } = server;
+  const { registry, context } = server;
   const wait_for = async (what: string, ready: () => Promise<boolean> | boolean) => {
     const signal = AbortSignal.timeout(120_000);
     while (!(await ready())) await pause(500, undefined, { signal }).catch(() => assert.fail(what));
   };
-  await wait_for('The machine did not return', () => registry.is_present(grant.machine_id));
   const own_file = join(account, 'Library/LaunchAgents/com.example.mine.plist');
   await writeFile(own_file, 'the person made this');
+  const loaded = async () =>
+    (await run(['launchctl', 'print', `${domain}/${paths.job}`], process.env, true)).code === 0;
+  const all_gone = async () => {
+    await wait_for('The job is still loaded', async () => !(await loaded()));
+    joined = false;
+    // No job comes back, and no program of the machine goes on.
+    await pause(20_000);
+    assert.equal(await loaded(), false);
+    const running = await run(['/bin/ps', '-axo', 'args']);
+    assert.ok(!running.stdout.includes(paths.app), 'A program of the removed machine still runs');
+    for (const path of [paths.install, paths.app, paths.plist, paths.state])
+      await assert.rejects(lstat(path), { code: 'ENOENT' }, path);
+    assert.equal(await readFile(own_file, 'utf8'), 'the person made this');
+  };
+  await wait_for('The machine did not return', () => registry.is_present(grant.machine_id));
   const removal = await fetch(new URL(`/api/machines/${grant.machine_id}/remove`, server.address), {
     method: 'POST',
     headers: { 'tailscale-user-login': login },
   });
   assert.equal(removal.status, 202, await removal.clone().text());
-  await wait_for(
-    'The job is still loaded',
-    async () =>
-      (await run(['launchctl', 'print', `${domain}/${paths.job}`], process.env, true)).code !== 0,
+  await all_gone();
+
+  // The same Mac joins again. Its deletion fails, stops half way, and ends after the cause is gone.
+  const again = (await (
+    await fetch(new URL('/api/machines/join-command', server.address), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'tailscale-user-login': login },
+      body: JSON.stringify({ name: 'The same Mac' }),
+    })
+  ).json()) as typeof grant;
+  const rejoined = await bootstrap(again.command + local_release, again.credential, 'rejoin.log');
+  assert.equal(rejoined.code, 0, rejoined.output);
+  joined = true;
+  await run(['launchctl', 'bootout', `${domain}/${paths.job}`]);
+  const blocker = join(root, 'server-without-database');
+  await mkdir(join(blocker, 'data'), { recursive: true });
+  await writeFile(join(blocker, 'data/files'), 'whose is it?');
+  const { server_id } = JSON.parse(await readFile(join(paths.state, 'server-link.json'), 'utf8'));
+  await writeFile(
+    join(paths.state, 'removal.json'),
+    JSON.stringify({
+      server_id,
+      erasing: {
+        start_file: paths.plist,
+        start_file_target: null,
+        servers: [{ root: blocker, service: null }],
+        scratch: [],
+        programs: [paths.app, paths.install, join(paths.state, 'updates')],
+      },
+    }),
   );
-  joined = false;
-  for (const path of [paths.install, paths.app, paths.plist, paths.state])
-    await assert.rejects(lstat(path), { code: 'ENOENT' }, path);
-  assert.equal(await readFile(own_file, 'utf8'), 'the person made this');
+  context.database.write((tx) =>
+    tx.run('UPDATE machines SET removed_at_ms=1 WHERE machine_id=?', [again.machine_id]),
+  );
+  const problem = () =>
+    context.database.read((sql) =>
+      sql.get<{ report: string | null }>(
+        'SELECT kept_work_json AS report FROM machines WHERE machine_id=?',
+        [again.machine_id],
+      ),
+    )?.report;
+  await run(['launchctl', 'bootstrap', domain, paths.plist]);
+  await wait_for(
+    'The failed deletion was not reported',
+    () => problem()?.includes(blocker) === true,
+  );
+  assert.ok(await loaded());
+  await lstat(paths.plist);
+  await rm(blocker, { recursive: true });
+  await run(['launchctl', 'kickstart', '-k', `${domain}/${paths.job}`]);
+  await all_gone();
+  assert.equal(problem(), null);
   await rm(own_file);
   steps.removal = 'passed';
   steps.passed = true;
