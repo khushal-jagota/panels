@@ -91,6 +91,20 @@ struct RouteDestination: View {
         case .updates: UpdatesView()
         case .devices: DevicesView()
         case .settings: SettingsView()
+        case .settingsPage(let page): settingsPage(page)
+        }
+    }
+
+    @ViewBuilder private func settingsPage(_ page: SettingsPage) -> some View {
+        switch page {
+        case .appearance: AppearanceSettingsView()
+        case .notifications: NotificationSettingsView()
+        case .staff: StaffView()
+        case .staffMember(let member): StaffMemberView(member: member)
+        case .workerTypes: WorkerTypesView()
+        case .workerType(let type): WorkerTypeDetailView(workerType: type)
+        case .skill(let name): SettingsSkillView(name: name)
+        case .machines: MachinesView()
         }
     }
 }

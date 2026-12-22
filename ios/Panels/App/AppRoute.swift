@@ -9,6 +9,18 @@ enum ArtifactDock: Hashable {
     case reviewMessage(itemID: String)
 }
 
+/// The pages behind the Settings list that have no route of their own above it.
+enum SettingsPage: Hashable {
+    case appearance, notifications, staff, workerTypes, machines
+    case staffMember(StaffMember)
+    /// One Worker type, by its key.
+    case workerType(String)
+    /// The text of one skill, by its name.
+    case skill(String)
+}
+
+enum StaffMember: Hashable { case boss, manager, workerSkill }
+
 enum AppRoute: Hashable {
     case chief
     case review
@@ -19,6 +31,7 @@ enum AppRoute: Hashable {
     case ticket(String)
     case artifact(owner: ArtifactOwner, path: String, title: String, dock: ArtifactDock)
     case usage, vps, settings, updates, devices
+    case settingsPage(SettingsPage)
 
     static func artifact(_ target: ArtifactTarget, dock: ArtifactDock) -> AppRoute {
         .artifact(owner: target.owner, path: target.path, title: target.title, dock: dock)
