@@ -56,7 +56,7 @@
   import { mintSentMessageId } from "../../lib/conversation/outgoing";
   import { isMessageOutcomeRowKind, isWaitingOnTheRecord, madeItsConversation } from "../../lib/conversation/sentMessages/fate";
   import { messageUploads, requestContent } from "../../lib/conversation/sentMessages/parts";
-  import { sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
+  import { ASK_FIRST_WAIT_MILLISECONDS, sentMessageLedger, sentMessageLedgerKey, type SentMessageLedger } from "../../lib/conversation/sentMessages/ledger.svelte";
   import {
     liveAskFrom,
     liveUserInputFrom
@@ -492,6 +492,16 @@
     if (openedId === null && conversationId === null && message.request?.conversation_id === null) awaitingConversation = id;
   }));
 
+  // Home removes the conversation of a first message that no agent took, so no row answers for it.
+  const firstMessageIsUnanswered = $derived(awaitingConversation !== null && ledger.messages.some(message =>
+    message.conversationId === awaitingConversation && madeItsConversation(message) && isWaitingOnTheRecord(message)));
+  $effect(() => {
+    if (!firstMessageIsUnanswered) return;
+    const target = ledger;
+    const asking = setInterval(() => void target.check(), ASK_FIRST_WAIT_MILLISECONDS);
+    return () => clearInterval(asking);
+  });
+
   // A queued note describes traffic that a turn ending settles. A refusal or uncertainty
   // survives unrelated endings. Its own later receipt settles it.
   $effect(() => {
@@ -553,6 +563,10 @@
     if (wanted === untrack(() => openedId)) return;
     if (wanted === null) {
       closeStream();
+      untrack(() => {
+        if (ledger.messages.some(message => message.conversationId === openedId && madeItsConversation(message) && isWaitingOnTheRecord(message)))
+          awaitingConversation = openedId;
+      });
       selectConversation(null);
       opening = false;
       view = null;

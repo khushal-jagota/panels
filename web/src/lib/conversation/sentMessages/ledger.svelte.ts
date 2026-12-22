@@ -15,7 +15,7 @@ import { attachmentUploadAdapter } from "../attachmentUploads/adapter";
 import type { AttachmentUploadAdapter, PendingAttachment } from "../attachmentUploads/contracts";
 import type { DeliveredMessage, OwnerSendBody } from "../wire";
 import { importLegacySentMessages } from "./legacy";
-import { holdsTheLine, madeItsConversation, nextSendDeadline, reduceSentMessages, type SentMessage, type SentMessageFate, type SentMessageInput,
+import { holdsTheLine, nextSendDeadline, reduceSentMessages, type SentMessage, type SentMessageFate, type SentMessageInput,
   type SentMessageState } from "./fate";
 import { recallSentMessages, saveSentMessages } from "./store";
 
@@ -397,12 +397,10 @@ export class SentMessageLedger {
   }
 
   /** Ask home again, after a wait, about messages whose arrival is unknown, until it answers.
-   *  A message that made its conversation is asked about until it settles.
    *  This only asks. It never sends the message again. */
   #scheduleAsk(): void {
     const unknown = () => this.#state.messages.filter(message => !message.fromServer && message.request
-      && (message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)
-        || (message.fate.kind === "accepted" && madeItsConversation(message))))
+      && (message.fate.kind === "checking" || (message.fate.kind === "no_answer" && !message.fate.neverArrived)))
       .map(message => message.messageId);
     if (!this.owner || unknown().length === 0) {
       clearTimeout(this.#nextAsk);
