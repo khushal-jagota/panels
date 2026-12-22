@@ -54,6 +54,13 @@ export interface OutboxSenderOptions {
 }
 class RetryLater extends Error {}
 
+/**
+ * A home that is closed for an update accepts leases but refuses the whole request, before it
+ * reads an item. An item that must wait gets its `retry_later` inside an accepted reply.
+ */
+function home_takes_no_items(error: unknown): boolean {
+  return error instanceof ExecutorHttpError && error.status === 503 && error.code === 'retry_later';
+}
 function reset(state: ConversationSending): void {
   state.delay = OUTBOX_RETRY_INITIAL_SECONDS;
   state.retry_at = 0;
@@ -236,10 +243,6 @@ export class MachineOutboxSender {
     const pending = this.batch(conversation_id, true)?.items[0]?.envelope;
     if (!pending) return;
     const reason = diagnostic(error);
-    if (error instanceof ExecutorHttpError && error.status === 404) {
-      await this.settle_failure(pending, state, reason, 'refused');
-      return;
-    }
     const contact = this.options.contact_ms();
     if (state.front !== pending.submission_id) {
       // A receipted prefix advanced the front. Its successor starts with its own time.
@@ -248,11 +251,11 @@ export class MachineOutboxSender {
     }
     const used = this.options.store.spend_delivery_contact(
       pending.submission_id,
-      contact - state.contact_counted_ms,
+      home_takes_no_items(error) ? 0 : contact - state.contact_counted_ms,
     );
     state.contact_counted_ms = contact;
     const left_ms = OUTBOX_ITEM_DELIVERY_SECONDS * 1000 - used;
-    if (left_ms <= 0) {
+    if (left_ms <= 0 && !home_takes_no_items(error)) {
       await this.set_aside(
         pending,
         state,

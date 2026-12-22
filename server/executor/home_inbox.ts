@@ -30,6 +30,7 @@ import { InboxStore, MissingFiles } from './data/inbox.ts';
 import type { PublishedFiles } from './data/inbox.ts';
 import {
   AgentTurnStarted,
+  BackendStreamEnded,
   SystemNoticeReported,
   TurnEnded,
 } from '../conversation/backends/contracts.ts';
@@ -76,7 +77,7 @@ export interface InboxRuns {
   validate_stop(outcome: WireValue<'CommandOutcome'>): void | Promise<void>;
   accept_stop_receipt(outcome: WireValue<'CommandOutcome'>, receipt: Receipt): Promise<void>;
 }
-/** Events that leave no row of their own, so nothing visible is missing without them. */
+/** Transient progress, usage counts and session data. A reader misses no output without them. */
 const EVENTS_WITHOUT_OUTPUT: ReadonlySet<BackendEventMethod> = new Set([
   'agent_message_delta',
   'model_thinking_happened',
@@ -85,13 +86,37 @@ const EVENTS_WITHOUT_OUTPUT: ReadonlySet<BackendEventMethod> = new Set([
   'vendor_session_cursor_rebound',
   'composer_catalog_reported',
   'native_timers_reported',
-  'backend_stream_ended',
 ]);
 /** The delivery that reserved a definitely refused prompt must not hold its synthetic ending. */
 function refused_prompt(event: WireValue<'BackendEvent'>) {
   return event.method === 'turn_ended' && event.arguments.synthetic_prompt_failure === 'refused'
     ? { refused_prompt_child: event.child }
     : {};
+}
+/** What the home records in the place of an item that did not arrive. */
+function missing_output(method: BackendEventMethod | undefined) {
+  switch (method) {
+    case 'turn_ended':
+      return new TurnEnded({
+        ending: 'failed',
+        error_summary:
+          "The end of this turn did not arrive from the agent's machine. Some output can be missing.",
+      });
+    case 'backend_stream_ended':
+      // It carries no content, so the home can record the fact itself. Its tasks end here.
+      return new BackendStreamEnded();
+    case 'permission_ask_raised':
+    case 'user_input_requested':
+      return new SystemNoticeReported({
+        notice_text:
+          "The agent asked something, but its question did not arrive from the agent's machine. The agent can still wait for an answer. Stop it or send it a message.",
+      });
+    default:
+      return new SystemNoticeReported({
+        notice_text:
+          "Some output of this agent is missing. It did not arrive from the agent's machine.",
+      });
+  }
 }
 function storage_error(error: unknown): boolean {
   if (is_os_error(error)) return true;
@@ -402,19 +427,10 @@ export class MachineInbox {
       envelope.kind === 'backend_event' ? decode_value(envelope.payload, 'BackendEvent') : null;
     if (event === null ? envelope.kind !== 'cli_write' : EVENTS_WITHOUT_OUTPUT.has(event.method))
       return this.record_refusal(envelope, identity, refusal);
-    const ended = event?.method === 'turn_ended';
+    if (event !== null) await this.fence_replaced_child(event, identity, deadline);
     const accepted = await this.conversations.take_backend_event(
-      ended ? event.turn : null,
-      ended
-        ? new TurnEnded({
-            ending: 'failed',
-            error_summary:
-              "The end of this turn did not arrive from the agent's machine. Some output can be missing.",
-          })
-        : new SystemNoticeReported({
-            notice_text:
-              "Some output of this agent is missing. It did not arrive from the agent's machine.",
-          }),
+      event?.method === 'turn_ended' ? event.turn : null,
+      missing_output(event?.method),
       {
         in_commit: (tx, take) => {
           const recorded = this.store.prior_receipt(tx, envelope, identity);
@@ -581,6 +597,17 @@ export class MachineInbox {
     );
     return { result: as_object(receipt, 'AcceptanceReceipt'), taken, written: [] };
   }
+  /** Before a turn ends: a child of a replaced machine process must get no queued message. */
+  private async fence_replaced_child(
+    event: WireValue<'BackendEvent'>,
+    identity: ExecutorIdentity,
+    deadline: number,
+  ): Promise<void> {
+    if (event.child.executor_incarnation !== identity.executor_incarnation)
+      await this.conversations.fence_replaced_remote_child(event.child, {
+        retry_later_at: deadline,
+      });
+  }
   private async apply_event(
     envelope: Envelope,
     identity: ExecutorIdentity,
@@ -591,10 +618,7 @@ export class MachineInbox {
     await this.runs.authority(event.child);
     if (event.child.conversation_id !== envelope.conversation_id)
       throw new ExecutorValidationError('event conversation conflicts with envelope');
-    if (event.child.executor_incarnation !== identity.executor_incarnation)
-      await this.conversations.fence_replaced_remote_child(event.child, {
-        retry_later_at: deadline,
-      });
+    await this.fence_replaced_child(event, identity, deadline);
     const decoded = decode_event_arguments(event);
     const published = await publish();
     const accepted = await this.conversations.take_backend_event(event.turn, decoded, {

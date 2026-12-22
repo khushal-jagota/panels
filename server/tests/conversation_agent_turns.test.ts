@@ -350,12 +350,13 @@ test('output that a machine gave up on leaves a notice, and a lost turn end ends
       payload: { child: reference, turn, method, arguments: { ...args } },
       file_dependencies: [],
     });
+    let machine = identity;
     const give_up = async (envelope: ReturnType<typeof item>) =>
       (
         await inbox.accept_batch(
           'core',
           { sender_id: 'native-sender', items: [{ envelope, sender_refusal: 'No receipt' }] },
-          identity,
+          machine,
         )
       ).receipts[0]!.disposition;
     const shown = () =>
@@ -375,6 +376,22 @@ test('output that a machine gave up on leaves a notice, and a lost turn end ends
     expect(await give_up(lost)).toBe('refused');
     expect(shown()).toEqual(['agent_message', 'system_notice']);
     expect(state.phase).toBe('running');
+    // The machine code restarts, so this turn's agent is gone. A queued message must not go to it.
+    state.retained_child_reference = reference;
+    await f.core.send('core', text_message_content('queued'), {
+      sender_label: 'Owner',
+      sender_message_id: 'queued',
+      mode: 'queue',
+    });
+    machine = { ...identity, executor_incarnation: 'restarted' };
+    f.database.write((tx) => {
+      tx.run(
+        "INSERT INTO executor_incarnations(executor_incarnation,first_leased_at_ms,machine_id) SELECT 'restarted',1,machine_id FROM machine_presence WHERE executor_incarnation='native'",
+      );
+      tx.run(
+        "UPDATE machine_presence SET executor_incarnation='restarted' WHERE executor_incarnation='native'",
+      );
+    });
     expect(await give_up(item(4, 'turn_ended', { ending: 'completed' }))).toBe('refused');
     expect(shown()).toEqual(['agent_message', 'system_notice', 'turn_ended']);
     expect(f.store.read_events_after('core', 0).at(-1)!.payload).toMatchObject({
@@ -382,6 +399,10 @@ test('output that a machine gave up on leaves a notice, and a lost turn end ends
       error_summary: expect.stringContaining('did not arrive'),
     });
     expect(state.phase).toBe('idle');
+    await f.core.drain_held_prompts(state);
+    expect((await f.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual([
+      'queued',
+    ]);
   } finally {
     await inbox.stop({ deadline: performance.now() / 1000 + 10 });
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });

@@ -147,27 +147,6 @@ test('a committed append wakes an idle sender and shutdown retains a transient i
   expect(f.warnings[0]).toContain('sequence=2 attempt=1 retry_in=1s: Error: offline');
 });
 
-test('HTTP404 settles the head with a local refusal before the later message and turn end', async () => {
-  const f = fixture(async (_, batch) => {
-    if (batch.items[0]!.envelope.submission_id === 'deleted')
-      throw new ExecutorHttpError(404, 'not_found', 'conversation was deleted');
-    return accepted(batch);
-  });
-  const first = row('deleted', 1);
-  first.kind = 'cli_write';
-  f.rows.push(first, row('message', 2), row('turn_end', 3));
-  f.sender.start();
-  await flush();
-  expect(f.receipts.map((r) => r.id)).toEqual(['deleted', 'message', 'turn_end']);
-  expect(f.receipts[0]!.result).toMatchObject({
-    local_delivery_failure: true,
-    delivery_outcome: 'refused',
-    error: { message: 'HTTP 404 not_found: conversation was deleted' },
-  });
-  expect(f.rows[0]!.receipt_json?.toString()).toContain('"accepted_at_vps_ms":0');
-  await f.stop();
-});
-
 test('transient HTTP and retry_later failures keep bounded backoff and real diagnostics', async () => {
   fake_time();
   let calls = 0;
