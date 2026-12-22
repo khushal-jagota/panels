@@ -1,4 +1,8 @@
-import { is_private_chief_name, is_private_ticket_name } from '../logic/paths.ts';
+import {
+  is_private_chief_name,
+  is_private_manager_name,
+  is_private_ticket_name,
+} from '../logic/paths.ts';
 import MarkdownIt, { type Token } from 'markdown-it';
 import type { TransactionSql } from '../../core/database/contracts.ts';
 import type { TicketChange } from '../../tickets/core/apply.ts';
@@ -122,6 +126,7 @@ export function managed_href(href: string, origin: string): string | null {
   )
     return null;
   if (kind === 'tickets' && is_private_ticket_name(path.split('/')[0]!)) return null;
+  if (kind === 'managers' && is_private_manager_name(path.split('/')[0]!)) return null;
   if (kind === 'chief' && is_private_chief_name(path.split('/')[0]!)) return null;
   return (
     `/files/${kind}/${owner ? owner + '/' : ''}` + path.split('/').map(encodeURIComponent).join('/')

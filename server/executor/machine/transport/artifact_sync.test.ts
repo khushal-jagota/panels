@@ -30,17 +30,23 @@ import {
   MAX_ARTIFACT_UPLOADS,
   TICKET_FILES_MAX_ATTEMPTS,
 } from '../configuration.ts';
+import { check_home_arrivals } from '../../testing/home_arrivals.ts';
 import { read_arrival_notice } from './ticket_file_arrival.ts';
 
 /** Null uses the real disk. */
-const disk = vi.hoisted((): { free: number | null; link_refused: string | null } => ({
-  free: null,
-  link_refused: null,
-}));
+const disk = vi.hoisted(
+  (): { free: number | null; link_refused: string | null; mac: string | null } => ({
+    free: null,
+    link_refused: null,
+    mac: null,
+  }),
+);
 vi.mock('node:fs/promises', async (original) => {
   const real = await original<typeof import('node:fs/promises')>();
+  const { mac_names } = await import('../../testing/mac_names.ts');
   return {
     ...real,
+    ...mac_names(real, () => disk.mac),
     statfs: async (path: string) =>
       disk.free === null ? real.statfs(path) : { bavail: disk.free, bsize: 1 },
     link: async (from: string, to: string) => {
@@ -98,6 +104,10 @@ async function fixture(
     },
     async download_ticket_file() {},
     async confirm_ticket_files() {},
+    async list_served_artifacts() {
+      return { files: [], unsent: [] };
+    },
+    async confirm_home() {},
     ...transfer,
   };
   const sync = new MachineArtifactSync({
@@ -697,4 +707,7 @@ test("a Manager's artifacts use its current identity after it binds its existing
   ]);
   expect(f.store.home_files('ticket', 'manager')).toEqual([]);
   expect(f.store.home_files('manager', 'm_new')).toEqual([]);
+
+  // The whole home of a moved Manager arrives over what this machine already has.
+  await check_home_arrivals(f.root, (folder) => (disk.mac = folder));
 });

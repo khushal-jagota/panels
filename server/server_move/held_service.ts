@@ -17,7 +17,7 @@ import type {
 import { SERVER_MOVE_HELD_FILE } from './contracts.ts';
 import { SERVER_MOVE_KEPT_PROBE_JOBS } from './configuration.ts';
 import { read_held_marker } from './hold.ts';
-import { held_commit_state, old_command_note } from './logic/run.ts';
+import { held_commit_state, left_out_note, old_command_note, parse_left_out } from './logic/run.ts';
 
 export interface HeldServerMoveOptions {
   readonly database: Database;
@@ -27,11 +27,7 @@ export interface HeldServerMoveOptions {
   readonly port: number;
 }
 
-function finished_view(
-  marker: ServerMoveHeldMarker,
-  port: number,
-  command: string,
-): ServerMoveView {
+function finished_view(marker: ServerMoveHeldMarker, port: number, note: string): ServerMoveView {
   const now = now_ms();
   return {
     move_id: marker.move_id,
@@ -40,7 +36,7 @@ function finished_view(
     port,
     phase: 'moved',
     failure: null,
-    note: old_command_note(command),
+    note,
     started_at_ms: now,
     updated_at_ms: now,
   };
@@ -157,9 +153,16 @@ export class HeldServerMove {
       return read_server_location(tx)!;
     });
     this.release(marker);
-    const command = (body as { old_command?: unknown }).old_command;
-    if (typeof command === 'string')
-      this.finished = finished_view(marker, this.options.port, command);
+    const { old_command: command, left_out: sent } = body as {
+      old_command?: unknown;
+      left_out?: unknown;
+    };
+    const left_out = parse_left_out(sent);
+    const notes = [
+      ...(typeof command === 'string' ? [old_command_note(command)] : []),
+      ...(left_out === undefined ? [] : [left_out_note(left_out)]),
+    ];
+    if (notes.length) this.finished = finished_view(marker, this.options.port, notes.join(' '));
     return { server_id: next.server_id, move_number: next.move_number };
   }
 
