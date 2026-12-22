@@ -47,7 +47,7 @@ Other creators can leave the Brief blank for the Worker to draft. They can set a
 
 A Manager or The Boss gets the stage’s review questions with the proposal notice, even after a transfer. They require no answers. User Review omits them. When the User moves a waiting review to a Manager or The Boss, a note can go with it. Each line of the note joins those questions as “(from the User)”. The Worker does not see it. The note stays when that Reviewer sends the work back, and ends when the review moves or the stage is approved. It is part of the Ticket's own copy of the workflow.
 
-Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request.
+Every stage, including a collaborative one, settles through a Worker proposal. A conversation reply never decides it. With **Send back**, a file alone can explain what to change. The Worker receives the file with the revision request. A [command stage](worker-steps.md#command-stages) takes text only and refuses files.
 
 The browser, iPhone and CLI use `decide` for approval and send-back. It rejects stale proposal IDs. Each proposal gets a new ID, which changes once per handoff, even an automatic one. If Brief approval includes a new title, Regular Staff saves both changes together or leaves the title and proposal unchanged.
 
