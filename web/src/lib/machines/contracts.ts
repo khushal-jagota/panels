@@ -10,6 +10,7 @@ export interface Machine {
   color: MachineColor;
   is_home: boolean;
   joined: boolean;
+  removal_problem?: string | null;
   available: boolean;
   running_workers: number | null;
   waiting_tickets: number;

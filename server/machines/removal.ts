@@ -3,14 +3,14 @@ import { now_ms } from '../executor/clock.ts';
 import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { MailboxSettlements, WireValue } from '../executor/contracts.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
-import type { ConversationSystem, WaitingMessage } from '../conversation/contracts.ts';
+import type { ConversationSystem } from '../conversation/contracts.ts';
 import type { WorkMoveOperation, WorkMoveOwner } from '../work_moves/contracts.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { settle_commands_of_removed_machine } from '../executor/data/mailbox.ts';
 import { read_presence } from '../executor/home_presence_store.ts';
 import { machine_can_run, machine_driver_kinds } from '../executor/machine_drivers.ts';
 import { machine_is_present } from '../tickets/locale_configuration.ts';
-import { owner_key, read_work } from '../work_moves/data.ts';
+import { read_work } from '../work_moves/data.ts';
 import { CHIEF_HOME, read_awaited_home } from '../work_moves/homes_data.ts';
 import { write_new_operation } from '../work_moves/operations.ts';
 import {
@@ -26,6 +26,7 @@ import type {
   RemovedMachineWithWork,
 } from './contracts.ts';
 import { conversation_machine_id } from './conversation_machine.ts';
+import { move_schedules, schedules_on_machine } from '../schedules/machines.ts';
 import { list_machines, machine_is_removed, read_machine, read_present_machine } from './data.ts';
 import { executor_platform } from './executor_credentials.ts';
 
@@ -71,7 +72,10 @@ function machine_work(sql: ReadSql, owner: WorkMoveOwner): MachineWork {
 }
 /** The machine cannot do or report anything from this write on. Its row stays for the history. */
 function write_removal(tx: TransactionSql, machine_id: string, now: number): MailboxSettlements {
-  tx.run('UPDATE machines SET removed_at_ms=? WHERE machine_id=?', [now, machine_id]);
+  tx.run('UPDATE machines SET removed_at_ms=?,kept_work_json=NULL WHERE machine_id=?', [
+    now,
+    machine_id,
+  ]);
   const settled = settle_commands_of_removed_machine(tx, machine_id, now);
   tx.run(
     'UPDATE executor_child_assignments SET closed_at_ms=? WHERE closed_at_ms IS NULL AND executor_incarnation IN (SELECT executor_incarnation FROM executor_incarnations WHERE machine_id=?)',
@@ -109,7 +113,17 @@ export class MachineRemovals {
       const machine = read_machine(sql, machine_id);
       if (machine_is_removed(sql, machine_id)) return null;
       const presence = read_presence(sql, machine_id);
-      const work = work_on_machine(sql, machine_id).map((owner) => machine_work(sql, owner));
+      const work = [
+        ...work_on_machine(sql, machine_id).map((owner) => machine_work(sql, owner)),
+        ...schedules_on_machine(sql, machine_id).map(({ id, name }) => ({
+          kind: 'schedule' as const,
+          id,
+          title: name,
+          note: null,
+          home: null,
+          backend: null,
+        })),
+      ];
       return {
         machine_id,
         name: machine.name,
@@ -131,7 +145,9 @@ export class MachineRemovals {
               name: other.name,
               available: machine_is_present(sql, now_ms(), other.machine_id),
               cannot_run: work
-                .filter(({ backend }) => !machine_can_run(kinds, backend as never))
+                .filter(
+                  ({ backend }) => backend !== null && !machine_can_run(kinds, backend as never),
+                )
                 .map(({ title }) => title),
             };
           }),
@@ -149,10 +165,13 @@ export class MachineRemovals {
     return machine;
   }
   private require_no_work(sql: ReadSql, machine_id: string, name: string): void {
-    const work = work_on_machine(sql, machine_id);
-    if (work.length)
+    const titles = [
+      ...work_on_machine(sql, machine_id).map((owner) => read_work(sql, owner).title),
+      ...schedules_on_machine(sql, machine_id).map((schedule) => `schedule ${schedule.name}`),
+    ];
+    if (titles.length)
       throw refused(
-        `${name} still has open work: ${work.map((owner) => read_work(sql, owner).title).join(', ')}. Move it to another machine first.`,
+        `${name} still has open work: ${titles.join(', ')}. Move it to another machine first.`,
       );
   }
   /**
@@ -203,7 +222,7 @@ export class MachineRemovals {
       return this.end_runs(tx, machine_id);
     });
     this.checks.delete(machine_id);
-    await this.end_conversations(machine_id, settled, new Map());
+    await this.end_conversations(machine_id, settled, new Set());
   }
   private end_runs(tx: TransactionSql, machine_id: string) {
     const conversations = tx
@@ -222,35 +241,34 @@ export class MachineRemovals {
     conversations.push(...waiting);
     return { conversations, settled: write_removal(tx, machine_id, now_ms()) };
   }
+  /** The removal is saved, so a failure here must not stop the start of the work elsewhere. */
   private async end_conversations(
     machine_id: string,
     { conversations, settled }: ReturnType<MachineRemovals['end_runs']>,
-    moved: ReadonlyMap<string, string>,
-  ): Promise<Map<string, readonly WaitingMessage[]>> {
+    moved: ReadonlySet<string>,
+  ): Promise<void> {
     const { registry, system } = this.services;
-    await registry.get(machine_id)?.machine_removed(settled);
-    const waiting = new Map<string, readonly WaitingMessage[]>();
+    const failed = (error: unknown) =>
+      console.error(`Could not end a conversation of the removed machine ${machine_id}`, error);
+    await registry.get(machine_id)?.machine_removed(settled).catch(failed);
     await Promise.all(
-      [...new Set([...conversations, ...moved.keys()])].map(async (id) => {
-        const owner = moved.get(id);
-        const messages = await system.leave_removed_machine(id, { for_good: owner !== undefined });
-        if (owner !== undefined) waiting.set(owner, messages);
-      }),
+      [...new Set([...conversations, ...moved])].map((id) =>
+        system.leave_removed_machine(id, { for_good: moved.has(id) }).catch(failed),
+      ),
     );
-    return waiting;
   }
   /**
    * One write records the new machine of all work and closes the lost machine, so no moment has
    * two machines at work on one Ticket. The caller runs the operation, which starts the work.
    */
-  async gone(machine_id: string, destination_id: string | null) {
+  async gone(machine_id: string, destination_id: string | null): Promise<WorkMoveOperation | null> {
     const { database, now } = this.services;
     const check = (sql: ReadSql) => {
       const { name } = this.removable(sql, machine_id);
       if (machine_is_present(sql, now_ms(), machine_id))
         throw refused(`${name} answers again. Use Remove.`);
       const owners = work_on_machine(sql, machine_id);
-      if (owners.length) {
+      if (owners.length || schedules_on_machine(sql, machine_id).length) {
         if (destination_id === null) throw refused('Choose a machine for the work.');
         if (destination_id === machine_id) throw refused('Choose another machine for the work.');
         const destination = read_present_machine(sql, destination_id);
@@ -259,15 +277,16 @@ export class MachineRemovals {
       }
       return owners;
     };
-    const { branches } = await pushed_branches(database, database.read(check));
+    const pushed = await pushed_branches(database, database.read(check));
     const { operation, moved, ended } = database.write((tx) => {
       const owners = check(tx);
-      const moved = new Map<string, string>();
+      const moved = new Set<string>();
       for (const owner of owners) {
         const { conversation_id } = read_work(tx, owner);
-        if (conversation_id !== null) moved.set(conversation_id, owner_key(owner));
-        leave_removed_machine(tx, owner, destination_id!, branches, now());
+        if (conversation_id !== null) moved.add(conversation_id);
+        leave_removed_machine(tx, owner, destination_id!, pushed, now());
       }
+      if (destination_id !== null) move_schedules(tx, machine_id, destination_id);
       const ended = this.end_runs(tx, machine_id);
       // An archived Manager starts only after a restore.
       const starting = owners.filter((owner) => machine_work(tx, owner).note !== 'Archived');
@@ -277,38 +296,46 @@ export class MachineRemovals {
       return { operation, moved, ended };
     });
     this.checks.delete(machine_id);
-    const waiting = await this.end_conversations(machine_id, ended, moved);
-    return {
-      operation,
-      left_removed_machine: new Map(
-        (operation?.items ?? []).map(({ owner }) => [
-          owner_key(owner),
-          waiting.get(owner_key(owner)) ?? [],
-        ]),
-      ),
-    };
+    await this.end_conversations(machine_id, ended, moved);
+    return operation;
   }
 }
-/** The only thing that the server takes from a removed machine. An empty report ends the notice. */
+/**
+ * The only thing that the server takes from a removed machine. An empty report ends the notice.
+ * A restored home can list the machine again. Then only its half-done removal is kept.
+ */
 export function record_kept_work(tx: TransactionSql, machine_id: string, kept: KeptWork): void {
-  tx.run('UPDATE machines SET kept_work_json=? WHERE machine_id=? AND removed_at_ms IS NOT NULL', [
-    kept.count ? JSON.stringify(kept) : null,
+  if (!machine_is_removed(tx, machine_id) && kept.erase_error === undefined) return;
+  tx.run('UPDATE machines SET kept_work_json=? WHERE machine_id=?', [
+    kept.count || kept.erase_error !== undefined ? JSON.stringify(kept) : null,
     machine_id,
   ]);
+}
+/** For each machine on the list that a restored home does not know as removed. */
+export function removal_problems(sql: ReadSql): ReadonlyMap<string, string> {
+  return new Map(
+    sql
+      .all<{ machine_id: string; problem: string }>(
+        "SELECT machine_id,json_extract(kept_work_json,'$.erase_error') AS problem FROM machines WHERE removed_at_ms IS NULL AND kept_work_json IS NOT NULL",
+      )
+      .map((row) => [row.machine_id, row.problem]),
+  );
 }
 export function removed_machines_with_work(sql: ReadSql): RemovedMachineWithWork[] {
   return sql
     .all<{ machine_id: string; kept_work_json: string }>(
-      'SELECT machine_id,kept_work_json FROM machines WHERE kept_work_json IS NOT NULL ORDER BY name,machine_id',
+      'SELECT machine_id,kept_work_json FROM machines WHERE removed_at_ms IS NOT NULL AND kept_work_json IS NOT NULL ORDER BY name,machine_id',
     )
     .map(({ machine_id, kept_work_json }) => {
       const { name, icon, color } = read_machine(sql, machine_id);
+      const report = JSON.parse(kept_work_json) as KeptWork;
       return {
         machine_id,
         name,
         icon,
         color,
-        ...named_kept_work(sql, JSON.parse(kept_work_json) as KeptWork),
+        ...named_kept_work(sql, report),
+        erase_error: report.erase_error ?? null,
       };
     });
 }

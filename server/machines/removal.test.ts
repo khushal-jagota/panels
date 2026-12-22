@@ -1,5 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -46,10 +56,17 @@ import { agent_machine_id } from './conversation_machine.ts';
 import { list_machines } from './data.ts';
 import { register_machine } from './executor_credentials.ts';
 import { machine_lease_request, seed_machine_lease } from './fixture.ts';
-import { MachineRemovals, removed_machines_with_work } from './removal.ts';
+import { MachineRemovals, removal_problems, removed_machines_with_work } from './removal.ts';
+import { read_work, write_work_destination } from '../work_moves/data.ts';
+import { awaited_ticket_files } from '../tickets/data/index.ts';
 import { read_awaited_home, write_awaited_home } from '../work_moves/homes_data.ts';
 import { move_work } from '../work_moves/service.ts';
-import { read_active_operations, run_operation } from '../work_moves/operations.ts';
+import {
+  interrupt_operations,
+  read_active_operations,
+  resume_moved_messages,
+  run_operation,
+} from '../work_moves/operations.ts';
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -121,6 +138,7 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   const s = setup();
   const { database, system, machine_id } = s;
   s.lease(0);
+  const database_resumes = () => resume_moved_messages(database);
   const ticket = create(database);
   const agents = { waits: manager(database, 'Billing'), lost: manager(database, 'Website') };
   const list = { sha256: 'a'.repeat(64), byte_count: 1 };
@@ -148,6 +166,8 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   git(repositories, 'clone', origin, pushed);
   git(pushed, 'commit', '--allow-empty', '-m', 'base');
   git(pushed, 'push', 'origin', `HEAD:refs/heads/${published_branch}`);
+  git(pushed, 'push', 'origin', `HEAD:refs/heads/ticket/${ticket.id}-second`);
+  git(pushed, 'push', 'origin', `HEAD:refs/heads/ticket/${ticket.id}0-other`);
   const published_revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: pushed })
     .toString()
     .trim();
@@ -164,7 +184,7 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   const say = (text: string, sender: Principal | null) =>
     system.send(old, text_message_content(text), { sender_label: 'x', sender, mode: 'queue' });
   await say('The first task', null);
-  expect(await say('Use the blue one', OWNER)).toBeInstanceOf(PromptDeliveryQueued);
+  expect(await say('Three', OWNER)).toBeInstanceOf(PromptDeliveryQueued);
   issue_launch_token(database, old);
   database.write((tx) => {
     tx.run('INSERT INTO executor_incarnations VALUES(?,1,NULL,?,NULL)', [LOST, machine_id]);
@@ -176,7 +196,7 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     ]);
     for (const state of ['waiting', 'delivered'])
       tx.run(
-        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) VALUES(?,?,'read_model_list',?,?,1,?)",
+        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,command_json,state,created_at_ms,machine_id) VALUES(?,?,'write_prompt',?,?,1,?)",
         [
           state,
           LOST,
@@ -192,12 +212,33 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
         ],
       );
   });
+  // A person wrote three messages. The machine took only the second one.
+  database.write((tx) => {
+    for (const [text, state, command] of [
+      ['One', 'dispatching', 'waiting'],
+      ['Two', 'dispatching', 'delivered'],
+      ['Three', 'held', null],
+    ] as const) {
+      const payload = { text, sender: OWNER, sender_label: 'x', system_generated: false };
+      tx.run(
+        "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}',?,?,?)",
+        [text, ticket.id, old, JSON.stringify(payload), state, text],
+      );
+      if (command)
+        tx.run('INSERT INTO recipient_delivery_commands VALUES(?,?,?)', [command, text, text]);
+    }
+    tx.run(
+      "INSERT INTO manager_schedules(id,actor_kind,actor_id,name,timing,ticket,next_at) VALUES('s','chief','chief','Water','{}',?,1)",
+      [JSON.stringify({ input: { machine_id }, machine: 'Studio Mac' })],
+    );
+  });
   expect(s.removals.view(machine_id)).toMatchObject({
     available: false,
     work: [
       { id: ticket.id, home: null },
       { title: 'Billing', home: 'server' },
       { title: 'Website', home: 'machine' },
+      { kind: 'schedule', title: 'Water' },
     ],
   });
   await expect(s.removals.gone(machine_id, null)).rejects.toThrow('Choose a machine');
@@ -205,7 +246,10 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   await expect(s.removals.gone(machine_id, HOME_MACHINE_ID)).rejects.toThrow('answers again');
   s.lease(0);
 
-  const { operation, left_removed_machine } = await s.removals.gone(machine_id, HOME_MACHINE_ID);
+  // A failure after the write must not hold the work back.
+  vi.spyOn(system, 'leave_removed_machine').mockRejectedValueOnce(new Error('no answer'));
+  const operation = await s.removals.gone(machine_id, HOME_MACHINE_ID);
+  expect(operation!.items).toHaveLength(3);
   expect(s.listed()).not.toContain('Studio Mac');
   expect(read(database, ticket.id)).toMatchObject({
     machine_id: HOME_MACHINE_ID,
@@ -215,6 +259,14 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     expect(
       sql.get('SELECT published_branch,published_revision FROM tickets WHERE id=?', [ticket.id]),
     ).toEqual({ published_branch, published_revision });
+    const { move_note } = awaited_ticket_files(sql, ticket.id)!;
+    expect(move_note).toContain(`ticket/${ticket.id}-second, ${published_branch}`);
+    expect(move_note).not.toContain('0-other');
+    expect(
+      sql.get(
+        "SELECT json_extract(ticket,'$.input.machine_id') AS machine_id FROM manager_schedules",
+      ),
+    ).toEqual({ machine_id: HOME_MACHINE_ID });
     for (const id of Object.values(agents))
       expect(agent_machine_id(sql, { kind: 'manager', id })).toBe(HOME_MACHINE_ID);
     expect(read_awaited_home(sql, agents.waits)).toMatchObject({ list });
@@ -232,13 +284,29 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     expect(sql.get('SELECT stop_state FROM machine_runs')).toEqual({ stop_state: 'closed' });
     expect(sql.get('SELECT 1 FROM agent_launch_tokens')).toBeUndefined();
   });
-  await run_operation({ ...s, now: () => now, principal: OWNER, left_removed_machine }, operation!);
+  // The server stops before the work starts. The next start sends each message one time, in order.
+  interrupt_operations({ database });
+  const services = { ...s, now: () => now, principal: OWNER };
+  for (const resumed of database_resumes()) await run_operation(services, resumed);
+  // It stopped again between a send and its record.
+  database.write((tx) => {
+    const sent_to = read(database, ticket.id).conversation_id!;
+    tx.run(
+      "INSERT INTO moved_messages(owner_key,message_id,sender_label,text,sent_to) VALUES(?,'sent','x','One',?)",
+      [`ticket:${ticket.id}`, sent_to],
+    );
+    tx.run(
+      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES(?,'ticket',?,?,'{}','{}','delivered','a')",
+      [`${sent_to}:sent`, ticket.id, sent_to],
+    );
+  });
+  for (const resumed of database_resumes()) await run_operation(services, resumed);
+  expect(database_resumes()).toEqual([]);
   const fresh = read(database, ticket.id).conversation_id!;
   system.complete_running_turn(fresh);
   const said = system.observations(fresh).map(({ text }) => text);
   expect(said.join('\n')).toContain('This is a fresh conversation');
-  expect(said).toContain('Use the blue one');
-  expect(system.observations(old).map(({ kind }) => kind)).toContain('prompt_discarded');
+  expect(said.filter((text) => /^(?:One|Two|Three)$/.test(text ?? ''))).toEqual(['One', 'Three']);
   expect(database.read(read_active_operations)).toEqual([]);
 
   // The machine comes back, with one commit that it never pushed.
@@ -334,6 +402,18 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   mkdirSync(skills, { recursive: true });
   symlinkSync(join(paths.skills, 'x'), join(skills, 'ours'));
   writeFileSync(join(skills, 'mine'), 'the person made it');
+  const programs = join(home, '.local/bin');
+  mkdirSync(programs, { recursive: true });
+  writeFileSync(join(programs, 'systemctl'), `#!/bin/sh\necho "$@" >> ${home}/systemctl.log\n`, {
+    mode: 0o755,
+  });
+  const start_file = join(home, '.config/systemd/user/ours.service');
+  mkdirSync(dirname(start_file), { recursive: true });
+  writeFileSync(start_file, `[Service]\nEnvironment="PLAN_EXECUTOR_ROOT=${paths.root}"\n`);
+  // Another installation of the account uses the same scratch root.
+  const scratch = (name: string) => join(home, '.pw', name);
+  for (const name of [`${ticket.id}-0a1b2c`, 't_zzzzzzzz-0a1b2c'])
+    mkdirSync(scratch(name), { recursive: true });
   const remove = () =>
     remove_once(
       {
@@ -341,7 +421,7 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
         executor_id: machine_id,
         revision: 'b'.repeat(40),
         panels_server_url: socket,
-        environment: { PATH: process.env.PATH, HOME: home },
+        environment: { PATH: `${programs}:${process.env.PATH}`, HOME: home },
       },
       new AbortController().signal,
     );
@@ -351,7 +431,9 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
     {
       name: 'Studio Mac',
       count: 1,
-      kept: [{ title: ticket.title, reason: 'work that is not pushed' }],
+      kept: [
+        { title: ticket.title, reason: expect.stringContaining('commits that are not pushed') },
+      ],
     },
   ]);
   git(checkout, 'push', 'origin', 'HEAD');
@@ -361,13 +443,58 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
   expect(existsSync(join(skills, 'mine'))).toBe(true);
   expect(database.read(removed_machines_with_work)).toEqual([]);
 
-  // A stop in the middle of a deletion goes on, although a broken checkout cannot be judged.
+  expect(existsSync(scratch(`${ticket.id}-0a1b2c`))).toBe(false);
+  expect(existsSync(scratch('t_zzzzzzzz-0a1b2c'))).toBe(true);
+  if (PLATFORM === 'linux') {
+    expect(existsSync(start_file)).toBe(false);
+    expect(readFileSync(join(home, 'systemctl.log'), 'utf8')).toBe(
+      '--user disable ours.service\n--user daemon-reload\n',
+    );
+  }
+
+  // A deletion fails, stops and starts again. A broken checkout cannot be judged any more.
+  const stranger = join(home, 'no-database');
+  const person = join(home, 'person');
+  mkdirSync(join(stranger, 'data'), { recursive: true });
+  mkdirSync(person, { mode: 0o500 });
+  symlinkSync(person, scratch('link'));
   mkdirSync(join(checkout, '.git'), { recursive: true });
   await write_credential(credential_path(paths.root), s.grant.credential);
   await new MachineServerLink(paths.root, socket).prepare(identify);
-  await order_removal(paths, { server_id: server_id!, erasing: true });
+  await order_removal(paths, {
+    server_id: server_id!,
+    erasing: {
+      start_file: null,
+      start_file_target: null,
+      servers: [{ root: stranger, service: null }],
+      scratch: [scratch('link')],
+      programs: [],
+    },
+  });
+  writeFileSync(join(stranger, 'data/files'), 'whose is it?');
+  expect(await remove()).toBe('failed');
+  expect(statSync(person).mode & 0o777).toBe(0o500);
+  expect(existsSync(scratch('link'))).toBe(false);
+  expect(database.read(removed_machines_with_work)).toMatchObject([
+    { name: 'Studio Mac', erase_error: expect.stringContaining(stranger) },
+  ]);
+  // A restored home lists the machine again. It must not work with folders missing.
+  const removed_at = (at: number | null) =>
+    database.write((tx) =>
+      tx.run('UPDATE machines SET removed_at_ms=?,kept_work_json=NULL WHERE machine_id=?', [
+        at,
+        machine_id,
+      ]),
+    );
+  removed_at(null);
+  expect(await remove()).toBe('failed');
+  expect(await removal_order(paths)).toMatchObject({ erasing: {} });
+  expect(database.read(removal_problems).get(machine_id)).toContain('Folders are missing');
+  removed_at(1);
+  rmSync(stranger, { recursive: true });
   expect(await remove()).toBe('removed');
   expect(existsSync(paths.root)).toBe(false);
+  expect(database.read(removed_machines_with_work)).toEqual([]);
 }, 60_000);
 
 // Risk: a wrong address erased an app before. A machine erases itself only for its own server.
@@ -449,8 +576,106 @@ async function check_old_server_folders() {
   }
 }
 
+/** Each row is one thing that a removal would lose, and that a push of one branch does not show. */
+async function check_work_only_here() {
+  const home = folder();
+  const paths = new ExecutorPaths(join(home, 'data'));
+  const ticket = join(paths.ticket_folders, 't_fern0000');
+  const checkout = join(ticket, 'worktree');
+  const none = { only_here: async () => [] };
+  const reasons = async () => {
+    const search = new KeptWorkSearch({
+      paths,
+      home,
+      tickets: none,
+      managers: none,
+      departures: { has_departed: async () => false },
+      git: undefined,
+      server: () => ({ server_id: 'own', highest_move_number: 2, server_url: '/s' }),
+    });
+    return (await search.find(new AbortController().signal)).items.map(({ reason }) => reason);
+  };
+  const clone = (path: string) => {
+    const origin = join(home, `${path.split('/').at(-1)}.git`);
+    git(home, 'init', '--bare', origin);
+    git(home, 'clone', origin, path);
+    writeFileSync(join(path, '.gitignore'), 'node_modules\n.env\n');
+    git(path, 'add', '.');
+    git(path, 'commit', '-m', 'base');
+    git(path, 'push', 'origin', 'HEAD');
+  };
+  mkdirSync(ticket, { recursive: true });
+  clone(checkout);
+  mkdirSync(join(checkout, 'node_modules/x'), { recursive: true });
+  writeFileSync(join(checkout, 'node_modules/x/a.js'), '');
+  for (const name of ['CLAUDE.md', 'AGENTS.md']) writeFileSync(join(ticket, name), '');
+  expect(await reasons()).toEqual([]);
+  const other = join(ticket, 'worktree/other');
+  const rows: [string, () => void, () => void][] = [
+    [
+      'not pushed: side',
+      () => {
+        git(checkout, 'checkout', '-b', 'side');
+        git(checkout, 'commit', '--allow-empty', '-m', 'side');
+        git(checkout, 'checkout', '-');
+      },
+      () => git(checkout, 'branch', '-D', 'side'),
+    ],
+    [
+      'a stash',
+      () => {
+        writeFileSync(join(checkout, '.gitignore'), 'node_modules\n.env\nother\n');
+        git(checkout, 'stash');
+      },
+      () => git(checkout, 'stash', 'drop'),
+    ],
+    [
+      'ignores: .env',
+      () => writeFileSync(join(checkout, '.env'), 'A=1'),
+      () => rmSync(join(checkout, '.env')),
+    ],
+    [
+      'beside the checkout',
+      () => writeFileSync(join(ticket, 'NOTE.md'), 'x'),
+      () => rmSync(join(ticket, 'NOTE.md')),
+    ],
+    [
+      'beside the Tickets',
+      () => mkdirSync(join(paths.ticket_folders, 'research')),
+      () => rmSync(join(paths.ticket_folders, 'research'), { recursive: true }),
+    ],
+    [
+      'its home',
+      () => mkdirSync(join(paths.chief_home, 'artifacts'), { recursive: true }),
+      () => rmSync(paths.chief_home, { recursive: true }),
+    ],
+    [
+      // Its main checkout has everything on origin.
+      'not pushed: ',
+      () => {
+        writeFileSync(join(checkout, '.git/info/exclude'), 'other\n');
+        clone(other);
+        git(other, 'commit', '--allow-empty', '-m', 'only here');
+      },
+      () => rmSync(other, { recursive: true }),
+    ],
+    [
+      'without Git',
+      () => renameSync(join(checkout, '.git'), join(home, 'git')),
+      () => renameSync(join(home, 'git'), join(checkout, '.git')),
+    ],
+  ];
+  for (const [reason, make, undo] of rows) {
+    make();
+    expect((await reasons()).join('\n'), reason).toContain(reason);
+    undo();
+    expect(await reasons(), `${reason} is gone`).toEqual([]);
+  }
+}
+
 // Risk: Remove deletes the only copy of some work, or takes the home or a machine with open work.
 test('Remove names open work and work that only the machine has, and then takes the machine off the list', async () => {
+  await check_work_only_here();
   const s = setup();
   const { database, machine_id } = s;
   const remove = async (id = machine_id) => (await s.removals.remove(id)).finished;
@@ -497,7 +722,20 @@ test('Remove names open work and work that only the machine has, and then takes 
     moved: false,
     error: 'Studio Mac was removed. Choose another machine.',
   });
+  // The machine was removed while the old one proved its stop.
+  expect(() =>
+    database.write((tx) =>
+      write_work_destination(
+        tx,
+        owner,
+        read_work(tx, owner),
+        machine_id,
+        { published_branch: null, published_revision: null },
+        now,
+      ),
+    ),
+  ).toThrow('was removed');
   const unfinished = database.write((tx) => register_machine(tx, 'New Mac'));
   await remove(unfinished.machine_id);
   expect(s.listed()).not.toContain('New Mac');
-});
+}, 60_000);

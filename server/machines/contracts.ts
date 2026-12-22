@@ -29,6 +29,8 @@ export interface KeptWorkView {
 export interface MachineView extends Machine {
   /** False for an "Add a machine" that nobody finished. */
   joined: boolean;
+  /** Set when a restored home lists a machine that already deleted a part of Regular Staff. */
+  removal_problem: string | null;
   available: boolean;
   running_workers: number | null;
   waiting_tickets: number;
@@ -42,14 +44,15 @@ export interface MachineCredentialGrant {
 }
 /** Work that a person must move before Remove, and that goes along when the machine is gone. */
 export interface MachineWork {
-  kind: 'ticket' | 'manager' | 'chief';
+  kind: 'ticket' | 'manager' | 'chief' | 'schedule';
   id: string;
   title: string;
   /** Such as "Backlog" or "Archived". */
   note: string | null;
   /** For an agent: its complete home still waits at the server, or only this machine has it. */
   home: 'server' | 'machine' | null;
-  backend: string;
+  /** Null for a schedule, which starts nothing itself. */
+  backend: string | null;
 }
 export type MachineRemovalCheck =
   | { state: 'checking' }
@@ -78,4 +81,6 @@ export interface RemovedMachineWithWork {
   color: MachineColor;
   kept: KeptWorkView[];
   count: number;
+  /** Regular Staff stopped there, but could not delete everything. It tries again. */
+  erase_error: string | null;
 }

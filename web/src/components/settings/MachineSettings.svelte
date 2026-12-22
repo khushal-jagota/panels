@@ -193,6 +193,7 @@
                 {#if error}<div class="machine-error" role="alert">{error}</div>{/if}
               </form>
             {:else}
+              {#if machine.removal_problem}<p class="machine-error" role="alert">{machine.removal_problem}</p>{/if}
               {#if move?.target_machine_id === machine.machine_id}
                 <div class="machine-move" class:machine-move--failed={move.phase === "failed"} role="status"
                   data-server-move-phase={move.phase} aria-busy={serverMoveActive(move)}>{serverMovePhaseText(move)}</div>
@@ -212,13 +213,18 @@
     </SettingsSection>
     {#if removedMachineName()}<p class="settings-note machine-removed" role="status">{removedMachineName()} removed</p>{/if}
     {#if machines.data?.removed_with_work.length}
-      <SettingsSection title="Removed, but holds work">
+      <SettingsSection title="Removed, but not finished">
         {#each machines.data.removed_with_work as machine (machine.machine_id)}
-          <SettingsRow label={machine.name} rowId={`machines:removed:${machine.machine_id}`} description="It came back and does no work. This is only there:">
+          <SettingsRow label={machine.name} rowId={`machines:removed:${machine.machine_id}`} description={machine.erase_error ? "Regular Staff stopped there, but could not delete everything." : "It came back and does no work. This is only there:"}>
             {#snippet lead()}<span class="machine-mark" data-machine-color={machine.color}><MachineSymbol icon={machine.icon} /></span>{/snippet}
             {#snippet after()}
-              <KeptWorkList kept={machine.kept} count={machine.count} />
-              <p class="settings-note">Push or copy it, or delete it on {machine.name}. Then {machine.name} removes the rest itself, and this row goes.</p>
+              {#if machine.erase_error}
+                <p class="machine-error" role="alert">{machine.erase_error}</p>
+                <p class="settings-note">Correct this on {machine.name}. It tries again every ten minutes, and then this row goes.</p>
+              {:else}
+                <KeptWorkList kept={machine.kept} count={machine.count} />
+                <p class="settings-note">Push or copy it, or delete it on {machine.name}. Then {machine.name} removes the rest itself, and this row goes.</p>
+              {/if}
             {/snippet}
           </SettingsRow>
         {/each}
@@ -279,7 +285,7 @@
   .machine-address summary { cursor:pointer; }
   .machine-address p { margin:var(--space-2) 0; }
   .machine-move--failed, .machine-error { color:var(--accent-error); }
-  .machine-error { font-size:var(--type-small); line-height:1.45; }
+  .machine-error { margin:0; font-size:var(--type-small); line-height:1.45; }
   .machine-edit { max-width:360px; }
   .machine-add { gap:var(--space-4); }
   .machine-swatches { display:flex; flex-wrap:wrap; gap:var(--space-1); margin-left:-7px; }

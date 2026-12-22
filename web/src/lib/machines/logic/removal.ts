@@ -11,11 +11,13 @@ const count = (number: number, one: string) => `${number} ${one}${number === 1 ?
 export function machineRemovalText(machine: MachineRemovalView, destination: Destination | null): { remove: string; gone: GoneLine[] } {
   const { name, work } = machine;
   const tickets = work.filter(item => item.kind === "ticket");
-  const agents = work.filter(item => item.kind !== "ticket");
+  const agents = work.filter(item => item.kind === "manager" || item.kind === "chief");
+  const schedules = work.filter(item => item.kind === "schedule");
   const parts = [
     ...(tickets.length ? [count(tickets.length, "open Ticket")] : []),
     ...(agents.some(item => item.kind === "manager") ? [count(agents.filter(item => item.kind === "manager").length, "Manager")] : []),
-    ...(agents.some(item => item.kind === "chief") ? ["The Boss"] : [])
+    ...(agents.some(item => item.kind === "chief") ? ["The Boss"] : []),
+    ...(schedules.length ? [count(schedules.length, "schedule")] : [])
   ];
   const remove = machine.is_home ? "Your Regular Staff lives here, so this machine cannot be removed."
     : !machine.joined ? "Nobody finished adding this machine. Its join command stops working."
@@ -29,7 +31,8 @@ export function machineRemovalText(machine: MachineRemovalView, destination: Des
   const cannotRun = destination?.cannot_run ?? [];
   const gone: GoneLine[] = [
     ...(tickets.length ? [{ lead: `${count(tickets.length, "open Ticket")} ${tickets.length === 1 ? "starts" : "start"} new on ${target}`,
-      rest: `, from the last work that ${tickets.length === 1 ? "it" : "they"} pushed: ${tickets.map(item => item.title).join(", ")}.` }] : []),
+      rest: `: ${tickets.map(item => item.title).join(", ")}. ${tickets.length === 1 ? "It starts from its" : "Each starts from its"} pushed branch, if Regular Staff can tell which one is the last.` }] : []),
+    ...(schedules.length ? [{ lead: `${count(schedules.length, "schedule")} ${schedules.length === 1 ? "goes" : "go"} to ${target}`, rest: `: ${schedules.map(item => item.title).join(", ")}.` }] : []),
     { lead: `All work that ${name} did not push is lost.`, rest: " Files that Regular Staff already shows stay." },
     ...(lost.length ? [{ lead: lost.length === 1 ? `The home of ${lost[0]} was only on ${name} and is lost` : `The homes of ${list(lost)} were only on ${name} and are lost`,
       rest: `: notes, rules, logs, ideas and scripts. ${lost.length === 1 ? "This agent starts with a new home." : "These agents start with new homes."}` }] : []),

@@ -1,5 +1,5 @@
 /** Machine settings and one-time credential grants use the ordinary owner boundary. */
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
@@ -13,7 +13,12 @@ import { add_work_attention } from '../work_attention.ts';
 import { server_address_command } from './address_command.ts';
 import { work_move_runtime } from '../work_moves/operations.ts';
 import type { MachineView, RemovedMachineWithWork } from './contracts.ts';
-import { MachineRemovals, machine_joined, removed_machines_with_work } from './removal.ts';
+import {
+  MachineRemovals,
+  machine_joined,
+  removal_problems,
+  removed_machines_with_work,
+} from './removal.ts';
 import { edit_machine, list_machines } from './data.ts';
 import { home_address_settings, write_home_address } from './home_sharing.ts';
 import { register_machine, replace_credential } from './executor_credentials.ts';
@@ -21,7 +26,7 @@ import { register_machine, replace_credential } from './executor_credentials.ts'
 async function machine_views(
   services: AreaServices,
 ): Promise<{ machines: MachineView[]; removed_with_work: RemovedMachineWithWork[] }> {
-  const { records, present, joined, tickets, platforms, removed_with_work } =
+  const { problems, records, present, joined, tickets, platforms, removed_with_work } =
     services.database.read((sql) => {
       const records = list_machines(sql);
       const present = new Set(
@@ -47,6 +52,7 @@ async function machine_views(
         records.map(({ machine_id }) => machine_id).filter((id) => machine_joined(sql, id)),
       );
       return {
+        problems: removal_problems(sql),
         records,
         present,
         joined,
@@ -77,6 +83,7 @@ async function machine_views(
       return {
         ...machine,
         joined: machine.is_home || joined.has(machine.machine_id),
+        removal_problem: problems.get(machine.machine_id) ?? null,
         available,
         running_workers: available ? running : null,
         waiting_tickets: available ? 0 : rows.filter((row) => row.group === 'agent').length,
@@ -106,16 +113,23 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       now: () => services.clock.nowUnix(),
     }));
   };
+  /** No agent removes a machine, also not The Boss's. */
+  const require_person = (request: FastifyRequest) => {
+    if (services.identity(request).principal.kind !== 'owner')
+      throw new PlannerError('agent_forbidden', 'Only a person can remove a machine.');
+  };
   type MachineParams = { Params: { machine_id: string } };
   app.get<MachineParams>('/machines/:machine_id/removal', (request) => ({
     machine: machine_removals().view(request.params.machine_id),
   }));
   /* The machine can need minutes to look for work that only it has. The page reads the result. */
   app.post<MachineParams>('/machines/:machine_id/remove', async (request, reply) => {
+    require_person(request);
     await machine_removals().remove(request.params.machine_id);
     return reply.code(202).send({ accepted: true });
   });
   app.post<MachineParams>('/machines/:machine_id/gone', async (request) => {
+    require_person(request);
     const body = request.body;
     if (
       !is_record(body) ||
@@ -125,7 +139,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
       throw new PlannerError('validation', 'Choose a machine for the work.');
     const runtime = work_move_runtime(services.database);
     runtime.assert_open();
-    const { operation, left_removed_machine } = await machine_removals().gone(
+    const operation = await machine_removals().gone(
       request.params.machine_id,
       body.destination_machine_id,
     );
@@ -137,7 +151,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
           registry: app.executor_registry!,
           now: () => services.clock.nowUnix(),
           principal: services.identity(request).principal,
-          left_removed_machine,
+          left_removed_machine: true,
         },
         operation,
       );
