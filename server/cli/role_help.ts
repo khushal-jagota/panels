@@ -1,4 +1,3 @@
-/** `panels --help` for an agent: the commands of its role, grouped by job. */
 import { find_command, type CliCommand } from './declarations.ts';
 
 type Card = readonly (readonly [job: string, paths: readonly string[]])[];
@@ -45,7 +44,6 @@ const STEER = [
   'ticket rerun',
   'ticket request-recap',
 ];
-/** A Manager acts on its own record and on the Tickets assigned to it. */
 const MANAGER_CARD: Card = [
   ['Diagnostics', ['conversation cancellations']],
   READS,
@@ -56,7 +54,6 @@ const MANAGER_CARD: Card = [
   ['Turn yourself into a package', ['package guide', 'package draft']],
   ['Talk', ['send-message', 'message status', 'file get']],
 ];
-/** The Chief also creates, asks, archives, and deletes Managers. */
 const CHIEF_CARD: Card = [
   READS,
   ['Diagnostics', ['conversation cancellations']],

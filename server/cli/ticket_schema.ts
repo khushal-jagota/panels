@@ -1,4 +1,3 @@
-/** `panels ticket schema`: the keys the Ticket create and edit routes accept, offline. */
 import {
   TICKET_CREATE_KEYS,
   TICKET_EDIT_KEYS,

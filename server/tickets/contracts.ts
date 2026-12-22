@@ -12,7 +12,6 @@ export class StoredTicketIntegrityError extends PlannerError {
 }
 export type ProposalId = number | bigint;
 export type DecisionHolder = Principal & { kind: 'owner' | 'chief' | 'manager' };
-/** Keys are the unfinished, nonterminal stages in the saved workflow. */
 export type StageReviewers = Record<string, Principal | null>;
 export interface DecisionCommand {
   expected_stage_reviewers?: StageReviewers;
@@ -23,7 +22,6 @@ export interface DecisionCommand {
   message?: string | null;
   next_ceiling?: string | null;
   next_holder?: DecisionHolder | null;
-  /** Pictures and files sent with the note, as conversation message pieces. */
   attachments?: readonly Record<string, unknown>[];
 }
 export interface DecisionTransition {
@@ -50,7 +48,6 @@ export interface DecisionOperationResponse {
   receipt: NumericJSON<DecisionReceipt> | null;
 }
 export type NextCeiling = string;
-/** Where a Ticket runs, derived from its `machine_id`: the home, or an external machine. */
 export type TicketLocale = 'vps' | 'external';
 /**
  * A Step Attempt is one try at the work of a Ticket's stage. Each entry into a stage opens one.
@@ -70,7 +67,6 @@ export type TicketStatus = 'empty' | 'blocked' | 'agent_owned' | 'awaiting_appro
 /** What a Ticket needs next, and from whom. The order is the list sort order. */
 export const TICKET_NEEDS = Object.values(NEED_BY_GROUP);
 export type TicketNeed = (typeof TICKET_NEEDS)[number];
-/** The Ticket list's scope: `live` is neither backlogged nor terminal. */
 export const TICKET_LIST_SCOPES = ['live', 'backlog', 'done', 'all'] as const;
 export type TicketListScope = (typeof TICKET_LIST_SCOPES)[number];
 export type TicketApprovalMethod = 'explicit_accept' | 'auto_accept' | 'unknown';
@@ -121,7 +117,6 @@ export interface Ticket extends EmployeeLaunchConfiguration {
   ceiling: string;
   ceiling_holder: Principal;
   ticket_status: TicketStatus;
-  /** The open Step Attempt, or null when no step is open. */
   step_attempt: StepAttempt | null;
   conversation_id: string | null;
   field_values: TicketFieldValues;
@@ -158,7 +153,6 @@ export interface TicketEdit {
   manager?: Principal;
   recap?: string;
   field_values?: TicketFieldValues;
-  /** For each edited field, the settled text the edit replaces. */
   replaced_field_values?: TicketFieldValues;
   /** The same for a settled result with parts. The text does not hold its HTML parts. */
   filed_texts?: TicketFieldValues;

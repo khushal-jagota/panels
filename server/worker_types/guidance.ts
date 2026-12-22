@@ -14,7 +14,6 @@ export function stage_owner_label(mode: StageOwnershipMode | null): string {
   if (mode === 'paired') return 'paired (saved mode)';
   return mode ?? 'terminal';
 }
-/** Only these parts go to the Worker through the guide, specialist skill and Ticket reads. */
 export function worker_stage({
   id,
   label,
