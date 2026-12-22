@@ -99,6 +99,7 @@
     runningBackendKey = $bindable(),
     conversationState = $bindable(null),
     waitingOnPage = null,
+    answerShowsOnPage = false,
     composerPlaceholder,
     emptyState,
     sendMessage,
@@ -148,6 +149,8 @@
     conversationState?: ConversationState | null;
     /** A proposal on the page awaits the person's approval (see ConversationPane). */
     waitingOnPage?: "approval" | null;
+    /** A sent message leaves the page in view (see ConversationPane). */
+    answerShowsOnPage?: boolean;
     composerPlaceholder?: string;
     emptyState?: Snippet;
     /** Hand a message to whoever owns this conversation, and say what became of it. A
@@ -1113,6 +1116,7 @@
   startsOnReasoningEffort={startValues?.reasoning_effort ?? null}
   bind:conversationState
   {waitingOnPage}
+  {answerShowsOnPage}
   fateNote={visibleFateNote}
   errorNote={errorNote ?? pickerReadError}
   {connectionTrouble}

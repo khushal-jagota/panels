@@ -11,7 +11,8 @@
      A row saves when the person leaves it. */
   let { questions, onSave }: {
     questions: readonly string[];
-    onSave: (next: string[], from: readonly string[]) => void;
+    /** Absent when nobody can edit them. */
+    onSave?: (next: string[], from: readonly string[]) => void;
   } = $props();
 
   type Row = { key: number; text: string; open: boolean; gone: boolean };
@@ -21,7 +22,7 @@
   let from = untrack(() => questions);
   let rows = $state<Row[]>(untrack(() => questions.map((text) => row(text))));
   let adding = $state("");
-  let list: HTMLElement;
+  let list = $state<HTMLElement>();
 
   const live = (): string[] => rows.filter((item) => !item.gone).map((item) => item.text.trim()).filter(Boolean);
   const numbers = $derived(new Map(rows.filter((item) => !item.gone).map((item, index) => [item.key, index + 1])));
@@ -39,7 +40,7 @@
     if (same(next, from)) return;
     const before = from;
     from = next;
-    onSave(next, before);
+    onSave?.(next, before);
   }
 
   async function open(added: Row[]): Promise<void> {
@@ -83,7 +84,7 @@
   }
   function forget(item: Row): void { rows = rows.filter((one) => one.key !== item.key); }
 
-  function fields(): HTMLTextAreaElement[] { return Array.from(list.querySelectorAll("textarea")); }
+  function fields(): HTMLTextAreaElement[] { return Array.from(list?.querySelectorAll("textarea") ?? []); }
   function key(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }, item: Row | null): void {
     const field = event.currentTarget;
     if (event.isComposing) return;
@@ -119,6 +120,13 @@
   onDestroy(() => { if (adding.trim()) add(); else save(); });
 </script>
 
+{#if !onSave}
+<ol class="questions" data-review-questions>
+  {#each questions as question, index (index)}
+    <li class="question question--read"><div class="question-in"><span class="question-number">{index + 1}</span><p>{question}</p></div></li>
+  {/each}
+</ol>
+{:else}
 <ol class="questions" bind:this={list} data-review-questions onfocusout={() => queueMicrotask(follow)}>
   {#each rows as item (item.key)}
     {@const number = numbers.get(item.key)}
@@ -151,8 +159,11 @@
     </div>
   </li>
 </ol>
+{/if}
 
 <style>
+  .question--read { cursor:auto; }
+  .question--read p { flex:1; min-width:0; margin:0; color:var(--tone-primary); font-size:var(--type-body); line-height:22px; overflow-wrap:anywhere; }
   .questions { margin:0; padding:0; list-style:none; background:var(--page-card-fill); box-shadow:var(--page-card-lift); border-radius:var(--page-card-radius); overflow:clip; }
   .question { position:relative; overflow:hidden; cursor:text; }
   .question + .question::before { content:""; position:absolute; z-index:1; top:0; left:40px; right:var(--page-card-pad); border-top:var(--border-hairline) solid var(--border-color); }
@@ -168,7 +179,7 @@
   .question-remove svg { width:14px; height:14px; }
   .question:is(:hover, :focus-within) .question-remove { opacity:1; }
   @media (hover:hover) {
-    .question:hover:not(:focus-within) .question-in { background:var(--wash-context); }
+    .question:hover:not(:focus-within, .question--read) .question-in { background:var(--wash-context); }
   }
   @media (hover:hover) { @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .question-remove:hover { background:var(--state-step); color:var(--tone-strong); } } }
   @media (hover:none) { .question-remove { opacity:1; } }

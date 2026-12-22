@@ -182,6 +182,17 @@ export const queries = {
   supportedWorkerTypeManifests: () => versionedJsonQuery<WorkerTypesResponse>(["worker-types", "supported"], "/api/worker-types?supported=true"),
   workerTypeRecord: (workerType: string) =>
     jsonQuery<import("./types").WorkerTypeRecord>(["worker-type-record", workerType], `/api/worker-types/${encodeURIComponent(workerType)}`),
+  // The list of other people comes from the internet, so it does not follow each change here.
+  packages: () => ({
+    ...jsonQuery<import("../../../server/packages/contracts").PackageListResponse>(["packages", "list"], "/api/packages"),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnMount: "always" as const, retry: false
+  }),
+  package: (id: string) => ({
+    ...jsonQuery<import("../../../server/packages/contracts").PackageResponse>(["packages", "one", id], `/api/packages/${encodeURIComponent(id)}`),
+    meta: { resourceBody: true, followsChangeStream: false }, refetchOnMount: "always" as const, retry: false
+  }),
+  managerPackage: (managerId: string) =>
+    versionedJsonQuery<import("../../../server/packages/contracts").ManagerPackageResponse>(["manager", managerId, "package"], `/api/managers/${encodeURIComponent(managerId)}/package`),
   // The end of a turn of The Boss is an event of a conversation, and it announces no change. So a
   // message that still waits is asked about again.
   proposalMessages: (workerType: string) => ({
@@ -212,10 +223,6 @@ export const queries = {
   homeSetup: () => queryOptions({
     queryKey: ["home-setup"], queryFn: () => fetchJson<import("../../../server/home_setup/contracts").HomeSetup>("/api/home-setup"),
     staleTime: Infinity, retry: false, meta: { followsChangeStream: false }
-  }),
-  packages: () => queryOptions({
-    queryKey: ["packages"], queryFn: () => fetchJson<import("../../../server/packages/contracts").PackageListResponse>("/api/packages"),
-    retry: false, meta: { followsChangeStream: false }
   }),
   firstTask: () => queryOptions({
     queryKey: ["first-task"], queryFn: () => fetchJson<{ first_task: import("../../../server/home_setup/contracts").FirstTask | null }>("/api/home-setup/first-task"),

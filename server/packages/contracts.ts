@@ -56,6 +56,8 @@ export interface PackageListResponse {
 export interface PackageResponse extends PackageHere {
   id: string;
   official: boolean;
+  /** Add sends it back, so that it installs what the person read. */
+  content_hash: string;
   package: Package;
 }
 export interface ManagerPackageResponse {

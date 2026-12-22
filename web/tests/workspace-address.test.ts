@@ -46,6 +46,9 @@ it("decodes old Item links and emits canonical Manager paths", () => {
   const old = parseWorkspaceAddress("#/workspace/item/si_existing/t_existing?view=items");
   expect(old?.selection).toEqual({kind:"ticket",id:"t_existing",openedFromManagerId:"si_existing"});
   expect(workspaceAddress(old!.selection)).toBe("#/workspace/manager/si_existing/t_existing");
+  const draft = parseWorkspaceAddress("#/workspace/manager/m_existing?page=package")!;
+  expect(draft.selection).toEqual({kind:"manager",id:"m_existing",page:"package"});
+  expect(workspaceAddress(draft.selection)).toBe("#/workspace/manager/m_existing?page=package");
 });
 
 it("keeps the exact conversation when review opens a historical message", () => {
