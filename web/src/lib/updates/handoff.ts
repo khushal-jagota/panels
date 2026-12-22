@@ -1,3 +1,4 @@
+import { PRIVATE_PLACES } from '../privatePlaces';
 import { get, writable } from 'svelte/store';
 import { clientIdentityHeaders, isSignInWrite, randomClientId } from '../clientIdentity';
 import { signalWithLimit } from '../requestLimit/limit';
@@ -178,7 +179,7 @@ export function startUpdateHandoff(): () => void {
   };
   const save = (event: Event): void => {
     const element = event.target;
-    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], [data-credential-request], [data-backend-sign-in-return], .private-input')) return;
+    if (!(element instanceof HTMLElement) || element.closest('[data-update-recovered-drafts], [data-composer-draft], ' + PRIVATE_PLACES)) return;
     if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || element.isContentEditable)) return;
     if (element instanceof HTMLInputElement && ['password', 'file', 'hidden'].includes(element.type)) return;
     const selector = locator(element);

@@ -60,7 +60,7 @@
   /* The link covers its row, and the buttons stand above it. */
   .archived-open { display:flex; flex:none; }
   .archived-open::after { content:""; position:absolute; inset:2px calc(-1 * var(--page-row-outset)); border-radius:var(--radius-md); }
-  .archived-open:hover::after { background:var(--wash-context); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .archived-open:hover::after { background:var(--wash-context); } }
   .archived-open:focus-visible { outline:0; }
   .archived-open:focus-visible::after { outline:var(--focus-width) solid var(--focus-ring); }
   .archived-actions { position:relative; z-index:1; display:flex; gap:var(--space-2); }
