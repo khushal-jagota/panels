@@ -13,7 +13,8 @@ const CREATE: Record<TicketCreateKey, string> = {
     'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
   workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal.`,
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
-  employee_launch_model: 'Model on that backend.',
+  employee_launch_model:
+    'Model on that backend, for example the one that you run on. A workflow without a Worker type needs a backend and a model.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
   machine_id: 'Destination from panels machine list. Default: the home.',
   title: 'Required. A short title.',
@@ -55,18 +56,19 @@ const EDIT: Record<TicketEditKey, string> = {
     'Only the User. Goes with a move of the waiting review to The Boss or a Manager. Each line is one more review question.',
 };
 const PRESET_EXAMPLE = {
-  worker_type: 'coding',
+  worker_type: 'ID from panels worker-type list',
   title: 'Export the report',
   brief: 'Export all 12 rows of the sample report to CSV. Keep the column names.',
   manager: { kind: 'chief', id: 'chief' },
   ceiling_holder: { kind: 'chief', id: 'chief' },
   stage_review_questions: {
-    needs_implementation: ['Do the column names match the report?'],
+    needs_brief: ['Does it name every column of the report?'],
   },
 };
 const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
   create: {
-    worker_type: 'coding',
+    employee_backend: 'BACKEND KEY',
+    employee_launch_model: 'MODEL ID',
     title: 'Add the export button',
     brief: 'Add an export button to the report page.',
     manager: { kind: 'chief', id: 'chief' },

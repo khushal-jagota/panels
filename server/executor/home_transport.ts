@@ -9,7 +9,7 @@ import type { Clock } from '../core/clock.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
 import type { ChangeSignal } from '../core/changes/index.ts';
 import { PlannerError } from '../core/contracts.ts';
-import { ORIGINAL_MAC_MACHINE_ID, type ExecutorIdentity } from '../execution_identity.ts';
+import type { ExecutorIdentity } from '../execution_identity.ts';
 import { ConversationMessageFiles } from '../conversation/record/message_files.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { BackendEventValue } from '../conversation/backends/contracts.ts';
@@ -75,7 +75,7 @@ export interface HomeExecutorOptions {
   readonly changes: ChangeSignal;
   readonly media_signal: AbortSignal;
   readonly application_revision?: string;
-  readonly machine_id?: string;
+  readonly machine_id: string;
 }
 /** The supplied database and every child-process owner belong to the server invocation. */
 export class HomeExecutor {
@@ -107,7 +107,7 @@ export class HomeExecutor {
   constructor(database: Database, clock: Clock, options: HomeExecutorOptions) {
     this.database = database;
     this.clock = clock;
-    this.machine_id = options.machine_id ?? ORIGINAL_MAC_MACHINE_ID;
+    this.machine_id = options.machine_id;
     this.db_path = options.db_path;
     this.application_revision = options.application_revision ?? 'unknown';
     this.mailbox = new SqliteCommandMailbox(database, { machine_id: this.machine_id });
