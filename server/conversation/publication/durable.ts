@@ -1,4 +1,3 @@
-/** Canonical durable attention, read in the caller's source transaction. */
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { SignalDurableFacts } from '../contracts.ts';
 import { model_notice_is_held } from '../record/data/model_notice.ts';
@@ -13,10 +12,6 @@ interface DurableRow {
   continues_on_newer_model: number;
 }
 
-/**
- * Each conversation row carries large text columns, so its read-through mark is read
- * only when the conversation has an owner message to compare it with.
- */
 const durable_facts_sql = (conversations: string) =>
   'SELECT f.conversation_id,f.latest_owner_message,f.latest_turn_ending,f.has_live_background_task,f.turn_starting,f.continues_on_newer_model,' +
   'CASE WHEN f.latest_owner_message IS NULL THEN NULL ELSE (SELECT o.owner_read_through_sequence ' +
@@ -56,14 +51,12 @@ function durable_facts(
   }));
 }
 
-/** Read durable facts in batches over the complete source. */
 export function readAllDurableFacts(
   sql: ReadSql,
 ): { conversation_id: string; durable: SignalDurableFacts }[] {
   return durable_facts(sql.all<DurableRow>(durable_facts_sql('')));
 }
 
-/** Read durable facts for only the named conversations; unknown ids are omitted. */
 export function readDurableFactsFor(
   sql: ReadSql,
   conversation_ids: Iterable<string>,

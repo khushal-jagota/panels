@@ -1,4 +1,3 @@
-/** Plan-limit policy over an injected read of the Claude CLI's own `get_usage` answer. */
 import { parse_backend_instance_id } from '../../core/identity.ts';
 import type {
   BackendUsageAdapter,
@@ -13,7 +12,6 @@ import {
   usage_window,
 } from '../../../conversation/backend_usage/logic/windows.ts';
 
-/** The CLI's raw `get_usage` answer. The source owns the short-lived SDK session. */
 export interface ClaudeUsageSource {
   (options: { signal?: AbortSignal }): Promise<unknown>;
 }
@@ -49,14 +47,11 @@ export class ClaudeUsageAdapter implements BackendUsageAdapter {
         'failed',
         'Claude returned usage in a format Regular Staff does not understand.',
       );
-    // The CLI reports no plan limits without a claude.ai login: none at all, an API key, a cloud
-    // provider, or a login that predates the profile scope. `claude auth login` fixes each.
     if (!answer.rate_limits_available)
       return result(
         'unauthenticated',
         'Claude is not logged in to a Claude plan. Run `claude auth login` and try again.',
       );
-    // Available but null: the CLI could not reach its usage endpoint this time.
     if (!object(answer.rate_limits))
       return result('failed', 'Claude could not refresh its usage. Try again.');
     const windows = claude_usage_windows(answer.rate_limits);
@@ -75,8 +70,6 @@ export class ClaudeUsageAdapter implements BackendUsageAdapter {
   }
 }
 
-/** One entry of the usage endpoint's `limits` list: a session or weekly window, or a weekly
- * window scoped to the model it names. */
 function claude_limit_entry(value: unknown): BackendUsageWindow | null {
   if (!object(value)) return null;
   const used_percent = percentage(value.percent) ?? percentage(value.utilization);
@@ -103,12 +96,8 @@ function claude_limit_entry(value: unknown): BackendUsageWindow | null {
 }
 
 /**
- * The CLI passes the usage endpoint's unfiltered `limits` list through, and that list is read
- * first. Without it, `five_hour` and `seven_day` are the account windows, and each
- * `model_scoped` entry is a weekly window for the model it names: `{ display_name: 'Fable' }` is
- * `seven_day_fable`, scoped to Fable. The CLI filters `model_scoped` and leaves it out of a
- * cached answer, so it is the fallback. Windows without a usage percentage or reset time are
- * left out. Ids are unique within an observation: the first window with an id wins.
+ * The CLI filters model_scoped entries out of a cached usage answer, so the unfiltered limits
+ * list is read first.
  */
 function claude_usage_windows(rate_limits: Record<string, unknown>): readonly BackendUsageWindow[] {
   const windows = new Map<string, BackendUsageWindow>();

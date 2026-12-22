@@ -1,5 +1,4 @@
 import { encode_safety_refusal } from '../../../conversation/safety_refusal.ts';
-/** Mapper risks are below the SDK/core connection already covered by the direct driver. */
 import { expect, it } from 'vitest';
 import * as B from '../../../conversation/backends/contracts.ts';
 import { ClaudeEvents, validate_message } from './events.ts';
@@ -55,7 +54,6 @@ it('keeps parent text order around tools while dropping thought text and nested 
   });
   expect(events[4].event).toMatchObject({ content: [{ text: 'after' }] });
 });
-// An unlisted tool, an MCP tool among them, is `other`; the row keeps the name Claude gave it.
 it('maps an MCP tool to other and keeps the raw tool name as the title', async () => {
   const { mapper, turn, events } = fixture();
   await mapper.assistant_message(turn, {

@@ -1,4 +1,3 @@
-/** Private real TypeScript home for the hosted Darwin package rehearsal. */
 import { parse_backend_instance_id } from '../../../drivers/core/identity.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -37,7 +36,6 @@ import { MessageText, text_message_content } from '../../../conversation/message
 import type { MessageContent } from '../../../conversation/message_content.ts';
 import { apply } from '../../../tickets/core/apply.ts';
 
-/** One deadline bounds a fixture observation. Production owns every operation and process. */
 async function wait_until<T>(
   read: () => T | Promise<T>,
   accepted: (value: T) => boolean,

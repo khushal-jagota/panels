@@ -1,4 +1,3 @@
-/** Remote counters share the native safe-integer contract with the conversation core. */
 import type { RetainedBackendRun, TurnToken } from '../backends/contracts.ts';
 export class RemoteTurnRejected extends TypeError {}
 

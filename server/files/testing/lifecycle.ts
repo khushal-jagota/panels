@@ -1,4 +1,3 @@
-/** Direct comparison of real filesystem boundaries; no server or provider is constructed. */
 import {
   existsSync,
   lstatSync,

@@ -1,4 +1,3 @@
-/** Runtime predictions and their rollback belong to one synchronous store attempt. */
 import type { RuntimeMutation, SaveAttempt } from './contracts.ts';
 
 /** Cancel runtime predictions inside a refused participant, before commit steps run. */

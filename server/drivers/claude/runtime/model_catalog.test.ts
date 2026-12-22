@@ -1,4 +1,3 @@
-/** Startup catalog probes never submit a user prompt or select another executable. */
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, expect, it, vi } from 'vitest';

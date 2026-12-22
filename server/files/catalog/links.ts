@@ -52,7 +52,6 @@ export function canonical_origin(value: string, default_scheme = ''): string | n
   const scheme = p.scheme || default_scheme;
   return `${scheme ? scheme + ':' : ''}//${host}${port !== null && !((scheme === 'http' && port === 80) || (scheme === 'https' && port === 443)) ? ':' + port : ''}`;
 }
-/** The file path inside a canonical managed address. A Chief address has no owner ID. */
 export function managed_target_path(target: string): string {
   const parts = target.split('/');
   return decodeURIComponent(parts.slice(parts[2] === 'chief' ? 3 : 4).join('/'));
@@ -128,11 +127,6 @@ export function managed_href(href: string, origin: string): string | null {
     `/files/${kind}/${owner ? owner + '/' : ''}` + path.split('/').map(encodeURIComponent).join('/')
   );
 }
-/**
- * The `apply()` observer that queues the Ticket fields whose links must be read again: every field
- * of a new Ticket, each field whose value changed or went, and the proposal when it changed. The
- * `finalize` commit step reads the queue.
- */
 export function observe_ticket_artifact_links(tx: TransactionSql, change: TicketChange): void {
   for (const { ticket_id, before, after } of change.tickets) {
     if (after === null) continue;

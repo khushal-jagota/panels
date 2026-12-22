@@ -12,8 +12,6 @@ export function reviewMessageHref(item: ReviewMessageItem): string {
   const owner = item.owner_kind === 'chief' ? {kind:'chief' as const} : {kind:item.owner_kind,id:item.owner_id};
   return workspaceAddress(owner,undefined,undefined,item.conversation_id);
 }
-// Review drafts keep their files in the sent-message store, under their own keys. They never
-// become sends; they survive a card unmount, Skip, and a page reload.
 export const draftStorageKey = (id:string) => `review-draft:${id}`;
 export const attemptStorageKey = (id:string) => `review-reply:${id}`;
 export async function readReviewDraft(id:string) { return readDraftPieces(draftStorageKey(id)); }

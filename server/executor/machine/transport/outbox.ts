@@ -1,4 +1,3 @@
-/** Ordered durable delivery with bounded attempts and fair conversation rotation. */
 import {
   observe_shutdown,
   is_shutdown_business_cancellation,
@@ -132,7 +131,7 @@ export class MachineOutboxSender {
       sender_id: envelope.sender_id,
       submission_id: envelope.submission_id,
       disposition: 'refused',
-      accepted_at_vps_ms: 0, // This is a local receipt, not a VPS acceptance timestamp.
+      accepted_at_vps_ms: 0,
       result: {
         local_delivery_failure: true,
         delivery_outcome: outcome,
@@ -175,7 +174,6 @@ export class MachineOutboxSender {
     if (!envelope || envelope.sequence !== stop.sequence)
       throw new Error('Outbox stop is outside this batch.');
     if (stop.reason === 'retry_later') throw new RetryLater(stop.message);
-    // Items carry no files, so the home has nothing to request from this sender.
     throw new Error('Outbox stop requests files that no item carries.');
   }
   private async post(conversation_id: string, batch: ItemBatch): Promise<ItemBatchReply> {

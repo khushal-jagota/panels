@@ -14,7 +14,6 @@ export type ChecklistDeadlineDraft = {
 export type ManualWriteCommand = ManualWriteBody & { preflight?: true };
 export type RequestReceipt<C> = { command: C; status: 'pending' | 'failed'; error?: unknown };
 
-/** A command receipt outlives a control. It never owns accepted server values. */
 export class RequestSession<C> {
   current: RequestReceipt<C> | undefined;
   private pending: Promise<unknown> | undefined;
@@ -51,7 +50,6 @@ export class RequestSession<C> {
   discard() { if (!this.pending) { this.current = undefined; this.notify(); } }
 }
 
-/** Native validation can fail before a request exists. Keep that draft with its owner. */
 export class ChecklistDeadlineSession extends RequestSession<ChecklistDeadlineCommand> {
   draft: ChecklistDeadlineDraft | undefined;
   override get retained() { return super.retained || Boolean(this.draft?.dirty || this.draft?.error); }
@@ -100,8 +98,8 @@ export function createPageRequestSessions(limit = sessionLimit) {
       if (sessions.get(key)?.retained || !makeRoom()) throw new Error('Resolve or discard an existing page change before another edit.');
       sessions.set(key, session);
     });
-    // Idle handles can be reclaimed. A mounted handle must regain admission on run.
-    // At capacity an unregistered handle still renders normal Retry/Discard controls.
+    // Idle handles can be reclaimed, so a mounted handle must regain admission on run; at
+    // capacity an unregistered handle still renders Retry/Discard controls.
     if (makeRoom()) sessions.set(key, session);
     return session;
   }

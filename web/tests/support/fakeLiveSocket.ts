@@ -1,11 +1,6 @@
 import { vi } from "vitest";
 import type { LiveClientFrame } from "../../../server/live_updates/contracts";
 
-/**
- * A stand-in for the browser's WebSocket that speaks the server's envelope. A test drives it:
- * `ready()` opens it and sends the ready frame, `serve` sends one frame with the next sequence
- * number, and `drop` closes it as the network would.
- */
 export class FakeWebSocket {
   static readonly OPEN = 1;
   static all: FakeWebSocket[] = [];
@@ -29,11 +24,9 @@ export class FakeWebSocket {
   change() { this.serve(null, "change"); }
   heartbeat() { this.serve(null, "heartbeat", "now"); }
   drop(code = 1006) { this.readyState = 3; this.onclose?.({ code }); }
-  /** The subscribe frames that this socket has received, in order. */
   subscribes() { return this.sent.filter((frame) => frame.op === "subscribe"); }
 }
 
-/** The browser globals that the socket owner reads, as a plain page and not the desktop app. */
 export function stubPage(): void {
   vi.stubGlobal("WebSocket", FakeWebSocket);
   vi.stubGlobal("location", { href: "https://panels.test/board" });
@@ -48,6 +41,5 @@ export function stubPageDocument(extra: object = {}) {
     querySelector: () => null,
     documentElement: { hasAttribute: () => false },
   };
-  // Descriptors keep a getter live, which a spread would read once and freeze.
   return Object.defineProperties(page, Object.getOwnPropertyDescriptors(extra));
 }

@@ -1,4 +1,3 @@
-/** Fixed authenticated stop entry. Its deadline includes address/config resolution. */
 import {
   lifecycle_launch_root,
   private_runtime_argument,

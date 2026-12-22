@@ -1,4 +1,3 @@
-/** Permission and question conversion without wire or record ownership. */
 import {
   PermissionAskOption,
   UserInputOption,

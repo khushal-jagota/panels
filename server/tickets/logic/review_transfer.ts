@@ -14,7 +14,6 @@ export function same_principal(a: Principal, b: Principal): boolean {
   return a.kind === b.kind && a.id === b.id;
 }
 
-/** A review can move before a proposal arrives. A decision ends the old review. */
 export function review_handoff(
   before: TicketImage | null,
   after: TicketImage | null,
@@ -25,7 +24,6 @@ export function review_handoff(
     before === null ||
     after === null ||
     before.pending_proposal !== after.pending_proposal ||
-    // Adding an earlier review or advancing automatically does not transfer this one.
     before.ceiling !== after.ceiling ||
     before.ceiling_holder === after.ceiling_holder
   )

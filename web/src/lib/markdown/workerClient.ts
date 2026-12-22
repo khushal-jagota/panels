@@ -46,7 +46,6 @@ function startNext(): void {
   }
 }
 
-/** FIFO ownership, one parser scratch heap, and actual cancellation of obsolete work. */
 function parse(source: string, signal: AbortSignal, kind: MarkdownParseRequest['kind']): Promise<Result> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }

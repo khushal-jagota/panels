@@ -4,13 +4,11 @@ import { uploadPiece } from "../attachmentUploads/pieces";
 import type { SentMessage } from "./fate";
 
 type StoredFile = Exclude<MessagePiece, { piece: "text" }>;
-/** A file stays in its original slot as the transfer completes and the server names its copy. */
 export type MessagePart = (MessagePiece | SentMessagePiece) & {
   transfer?: PendingAttachment;
   stored?: StoredFile;
 };
 
-/** Admit current composer handles and the split records saved by earlier builds. */
 export function completeMessage(message: SentMessage): SentMessage {
   const { uploads, ...rest } = message;
   if (!uploads?.length) return message;
@@ -56,7 +54,6 @@ export function mergeStoredFiles(message: SentMessage, record: readonly MessageP
     const stored = files[index++];
     return stored ? { ...part, stored } : part;
   });
-  // Some earlier records retained only the caption.
   return { ...message, content: [...content, ...files.slice(index)] };
 }
 

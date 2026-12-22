@@ -136,7 +136,6 @@ function search_hits(
   const visible = searchScope(caller);
   const scope = scope_sql(visible);
   let match = query.match.expression;
-  // Workers have a narrow scope. Intersect its postings before visiting the matches.
   if (visible.ticket !== null) {
     const keys = database
       .prepare<unknown[], { key: string }>(
@@ -175,8 +174,8 @@ function search_hits(
     : ([EXACT_MESSAGE_INDEX] as const);
   let after: { score: number; index: SearchIndex } | undefined;
   if (query.cursor !== null) {
-    // Recompute the anchor in this read snapshot to use the current BM25 statistics.
-    // The cursor carries an event reference, so it never supplies a score or scope.
+    // Recompute the anchor in this read snapshot to use current BM25 statistics; the cursor never
+    // supplies a score or scope.
     for (const index of indexes) {
       const row = database
         .prepare<unknown[], RankedHit>(ranked_sql(scope, filters, index, 'anchor'))
@@ -258,7 +257,7 @@ function search_page(
 }
 
 function snippet_sql(index: SearchIndex): string {
-  // The driver binds JS numbers as REAL. FTS5 only applies integer rowid constraints.
+  // The driver binds JS numbers as REAL, and FTS5 only applies integer rowid constraints.
   return `SELECT rowid,snippet(${index},0,'${excerpt_before}','${excerpt_after}','…',26) AS excerpt
     FROM ${index} WHERE ${index} MATCH ? AND rowid=CAST(? AS INTEGER)`;
 }

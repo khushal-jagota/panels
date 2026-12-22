@@ -1,4 +1,3 @@
-/** The real Node parser and resolver prove package containment without an application host. */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';

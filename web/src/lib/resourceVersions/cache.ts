@@ -1,7 +1,6 @@
 import type { QueryClient, Query } from '@tanstack/svelte-query';
 import { INACTIVE_QUERY_MAX_BYTES, INACTIVE_QUERY_MAX_ENTRIES } from './config';
 
-/** Only decoded server responses enter this budget. Drafts and outgoing messages do not. */
 export function boundInactiveQueries(client: QueryClient, limits = {
   entries: INACTIVE_QUERY_MAX_ENTRIES, bytes: INACTIVE_QUERY_MAX_BYTES
 }): () => void {
@@ -15,7 +14,6 @@ export function boundInactiveQueries(client: QueryClient, limits = {
   return client.getQueryCache().subscribe(event => {
     const query = event.query;
     if (event.type === 'removed') { forget(query); return; }
-    // Unknown imperative caches do not acquire an assumed size or eviction policy.
     if (query.meta?.resourceBody !== true) return;
     forget(query);
     if (query.getObserversCount() > 0 || query.state.data === undefined) return;

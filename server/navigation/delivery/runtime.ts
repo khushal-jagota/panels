@@ -1,4 +1,3 @@
-/** Scoped wire-3 delivery over the committed navigation projection. */
 import type { AreaServices } from '../../core/authority/register.ts';
 import type { Database, ReadSql } from '../../core/database/contracts.ts';
 import type {
@@ -66,7 +65,6 @@ function notice(sql: ReadSql, previous: Coverage | null): Notice {
   }
   return result;
 }
-/** A rescope answers a scope change on the same subscription: only the rows the client lacks. */
 export function difference(
   previous: CurrentViewSnapshot,
   current: CurrentViewSnapshot,
@@ -91,7 +89,6 @@ export function difference(
     counts: content.counts,
   };
 }
-/** A rescope sends only the windows the client lacks, and the order of all of them. */
 function changedWindows(
   previous: CurrentViewSnapshot,
   current: CurrentViewSnapshot,
@@ -101,7 +98,6 @@ function changedWindows(
   const held = new Map(
     previous.content.windows.map((window) => [window.window_id, compact(window)]),
   );
-  // Identities must be unique on both sides, or the client could not rebuild the list.
   if (new Set(order).size !== order.length || held.size !== previous.content.windows.length)
     return { windows };
   return {
@@ -171,7 +167,6 @@ class ScopedStream {
   private scope(request: ViewRequest): void {
     this.sections = new Set(request.windows.map(windowKey));
   }
-  /** The client changed its scope. The next send compares the new view with what this stream sent. */
   rescope(request: ViewRequest, snapshot: () => CurrentViewSnapshot): void {
     if (this.closed) return;
     this.nextScope = { request, snapshot };
@@ -280,7 +275,6 @@ class ScopedStream {
     return this.closed;
   }
 }
-/** One notice cursor serves all subscriptions. Content reads happen only for affected views. */
 export class ScopedDelivery {
   private readonly lifetime: HttpRequestScope;
   private previous: Coverage | null = null;

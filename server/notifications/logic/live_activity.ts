@@ -8,7 +8,7 @@ import type {
 } from '../contracts.ts';
 import { LIVE_ACTIVITY_LIFETIME_SECONDS, LIVE_ACTIVITY_RETRY_SECONDS } from '../config.ts';
 
-/** Callback order never establishes which activity is newer. Legacy IDs provide a stable tie break. */
+/** Callback order never establishes which activity is newer. */
 export function newest_review_activity(
   activities: readonly PhoneReviewActivity[],
 ): PhoneReviewActivity | null {
@@ -22,15 +22,10 @@ export function newest_review_activity(
     : null;
 }
 
-/**
- * What the activity last showed of a card: its key, marked when it was skipped. A skip or a
- * newer part changes it, so the activity updates though the same cards wait.
- */
 export function shown_card(card: ReviewCardSummary): string {
   return card.skipped ? `${card.key}:skipped` : card.key;
 }
 
-/** An unknown queue is handled by the caller. An empty known queue always ends. */
 export function plan_live_activity(
   device: ActivityDeviceState,
   cards: readonly ReviewCardSummary[],
@@ -58,7 +53,6 @@ export function plan_live_activity(
       shown.every((key) => known.includes(key))
     )
       return null;
-    // A card that turned new again shows something that just arrived. A skipped one never does.
     const added =
       known === null ? [] : cards.filter((card) => !card.skipped && !known.includes(card.key));
     const arrived = added.at(-1);

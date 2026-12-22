@@ -129,8 +129,6 @@ async function loopback_certificate(root: string) {
   return { key: await readFile(key), cert: await readFile(cert) };
 }
 
-// The former service-only Manager check could not prove joined credentials, transfer, or legacy
-// routing. Use one TLS listener with the real app, transport and stopped-schema fixture.
 test('a joined machine syncs and reads Manager artifacts across the ID cutover', async () => {
   const start = performance.now();
   const root = await mkdtemp(join(await realpath(tmpdir()), 'manager-artifact-sync-'));

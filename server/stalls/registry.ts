@@ -1,7 +1,6 @@
 import { finding_key } from './contracts.ts';
 import type { TrackedWait, TrackedWaitHandle, TrackedWaitKind, WaitRegistry } from './contracts.ts';
 
-/** Scoped process-local waits. Call close in finally, including failed save attempts. */
 export class ProcessWaitRegistry implements WaitRegistry {
   private readonly entries = new Map<number, TrackedWait>();
   private next_id = 1;

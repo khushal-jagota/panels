@@ -27,9 +27,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-// Gap: nothing proves that a Worker's `npm ci` reaches the wrapper, that a second checkout with the
-// same npm inputs gets the first checkout's files by hard link, or that other npm commands and
-// changed inputs still reach the real npm. A stand-in npm records its calls, so no network is used.
 test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   'the Worker npm wrapper shares one node_modules between checkouts and leaves other commands alone',
   async () => {
@@ -42,7 +39,6 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
         `echo "$*" >> ${calls}\n` +
         '[ "$1" = --version ] && { echo 10.0.0; exit 0; }\n' +
         'dir=$PWD; [ "$1" = --prefix ] && dir=$2\n' +
-        // Like the real `npm ci`, replace the whole tree.
         'rm -rf "$dir/node_modules"\n' +
         'mkdir -p "$dir/node_modules/pkg" "$dir/node_modules/.bin"\n' +
         'echo "module.exports = 1" > "$dir/node_modules/pkg/index.js"\n' +
@@ -88,7 +84,6 @@ test.skipIf(!['linux', 'darwin'].includes(process.platform))(
   },
 );
 
-// Gap: nothing proves that cleanup removes stale entries and orphaned partials but keeps a fresh one.
 test('npm dependency cache cleanup removes entries unused for 30 days and orphaned partials', async () => {
   const cache = npm_dependency_cache_root(root),
     now = Date.now() / 1000,

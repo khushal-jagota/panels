@@ -6,10 +6,6 @@ import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { AntigravityModelCatalog } from './catalog.ts';
 
-/**
- * A stand-in for `agy`: `--version`, then ACP over stdio as agy 1.5.10 answers it. It keeps the
- * session's files where agy does, and is signed out when its home holds `signed_out`.
- */
 const FAKE_AGY = `#!/usr/bin/env node
 const { mkdirSync, writeFileSync, existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -63,8 +59,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-// Risk: the only path from a live agy to the card — its process, stdio and cleanup — breaks or
-// leaves a throwaway session and directory behind, or a signed-out agy reads as a failure.
+// Risk: the path from a live agy to the card breaks or leaves a throwaway session behind, or a
+// signed-out agy reads as a failure.
 test('the catalog reads each model from a throwaway session it then removes', async () => {
   const read = await catalog().read(agy);
   if (!read.signed_in) throw new Error('the fake agy is signed in');

@@ -1,4 +1,3 @@
-/** Preview limits, in bytes, seconds, or counts as named. */
 export const HTTP_GLOBAL = 32;
 export const HTTP_PER_PREVIEW = 16;
 export const WEBSOCKET_GLOBAL = 8;

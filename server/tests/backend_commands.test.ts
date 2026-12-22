@@ -1,4 +1,3 @@
-/** A real scripted process group proves cleanup that recording commands cannot show. */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,7 +32,6 @@ async function within<T>(operation: Promise<T>, milliseconds: number): Promise<T
 function stopped(pid: number): boolean {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    // Zombies and the transient dead states cannot retain pipes or execute.
     const state = stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3);
     return ['Z', 'X', 'x'].includes(state);
   } catch (error) {
@@ -67,13 +65,11 @@ async function group_stopped(owned: OwnedProcesses): Promise<void> {
     if (!parent_stopped) parent_stopped = stopped(owned.parent);
     if (!descendant_stopped) descendant_stopped = stopped(owned.descendant);
   }
-  // Keep the terminal sample instead of reopening /proc during its removal.
   expect(parent_stopped).toBe(true);
   expect(descendant_stopped).toBe(true);
 }
 
-// Distinct risk: a child can hold pipes through a grandchild after its own exit.
-// Reuse Node itself, without a listener, provider CLI, database, or another test host.
+// Risk: a child can hold pipes through a grandchild after its own exit.
 test.skipIf(process.platform !== 'linux')(
   'commands join cancellation and shutdown, and close inherited pipes after normal parent exit',
   async () => {
@@ -119,7 +115,6 @@ test.skipIf(process.platform !== 'linux')(
         const controller = new AbortController();
         const marker = join(root, `${mode}.json`);
         const first_signal = signals.mock.calls.length;
-        // Observe rejection immediately: request abort and shutdown intentionally reject.
         const operation = commands
           .run([process.execPath, script, marker, mode], {
             timeout_seconds: 10,
@@ -136,8 +131,6 @@ test.skipIf(process.platform !== 'linux')(
           controller.abort(reason);
           expect(await within(operation, 2000)).toEqual({ error: reason });
         } else if (mode === 'shutdown') {
-          // All three adapters share the SAME actual-close owner. `ps` resolves
-          // only to our private Node script, never a host metrics command.
           const version_marker = probe + '.json';
           const status_marker = join(root, 'status.json');
           process.env.PATH = bin + ':' + prior.PATH;
@@ -164,20 +157,18 @@ test.skipIf(process.platform !== 'linux')(
           if ('error' in settled)
             expect((settled.error as Error).message).toBe('Backend commands stopped at shutdown');
         } else {
-          // The ten-second command timer must not be needed to release the held pipes.
           const settled = await within(operation, 2000);
           expect('value' in settled && settled.value.exit_code).toBe(0);
-          // This mode never requests a stop. Exit cleanup must not signal the
-          // retired leader's PGID, even though the finite descendant holds pipes.
+          // Exit cleanup must not signal the retired leader's PGID, even though the finite
+          // descendant holds pipes.
           expect(signals.mock.calls.slice(first_signal)).toEqual([]);
         }
-        // run/shutdown settled only after the owned parent exited.
         expect(stopped(owned.parent)).toBe(true);
         await group_stopped(owned);
       }
     } finally {
-      // Owners can stop live leaders. Finite descendants exit themselves after
-      // parent exit, so cleanup never signals a retired or reused numeric group.
+      // Finite descendants exit themselves after parent exit, so cleanup never signals a retired
+      // or reused numeric group.
       await within(Promise.allSettled(owners.map((owner) => owner.shutdown())), 3000);
       for (const owned of owned_groups) await group_stopped(owned);
       signals.mockRestore();
@@ -191,8 +182,6 @@ test.skipIf(process.platform !== 'linux')(
   15_000,
 );
 
-// Exit can precede delivery of bytes already in a native command's pipes.
-// A controlled child reproduces that boundary deterministically without another process host.
 test('commands retain bytes delivered after exit and settle only after pipe close', async () => {
   const { EventEmitter } = await import('node:events');
   const { PassThrough } = await import('node:stream');
@@ -256,7 +245,6 @@ test('deadline and abort close inherited pipes before or after leader exit witho
       const first_signal = signal.mock.calls.length;
       if (mode.endsWith('before-exit')) {
         if (mode.startsWith('abort')) controller.abort(new Error('stop exited command'));
-        // The deadline fires on its own timer; wait for its signal to the process group.
         else
           await vi.waitFor(() => expect(signal.mock.calls.length - first_signal).toBe(1), {
             interval: 1,

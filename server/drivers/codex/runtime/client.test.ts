@@ -161,7 +161,6 @@ test('a retired watcher and queued notification cannot reach a restarted wire', 
     cleanup_count += 1;
     if (cleanup_count > 1) await gate;
   });
-  // This notification waits behind a handler that stop invalidates before dispatch.
   wire.child.stdout.write(
     '{"method":"item/agentMessage/delta","params":{"threadId":"old","turnId":"old","itemId":"m","delta":"stale"}}\n',
   );
@@ -195,7 +194,6 @@ test('shutdown joins a pending version probe and prevents a later app-server lau
     (_backend, _executable, options) =>
       new Promise((_resolve, reject) => {
         probe_signal = options!.signal!;
-        // A killed probe reads no version, which the real check reports as unreadable.
         probe_signal.addEventListener('abort', () =>
           reject(new Error('Cannot read the Codex version at /synthetic/codex.')),
         );
@@ -394,7 +392,6 @@ test('explicit Worker admission reports custody before success and retains incom
     expect(f.scratch.close).not.toHaveBeenCalled();
     await expect(f.client.start(f.options)).rejects.toThrow('cleanup handles');
     f.prove();
-    // Native exit can precede both pipe EOF and the watcher's captured cleanup.
     f.wire.owned.stop.mockImplementation(async () => {
       f.wire.finish();
     });
@@ -476,7 +473,7 @@ test('a conversation launch without supervision never starts even a version prob
   expect(spawn_owned_process).not.toHaveBeenCalled();
 });
 
-// Risk (review B1): a Mac runner sink has only `report`, and its launch must still start.
+// Risk: a Mac runner sink has only `report`, and its launch must still start.
 test('a supervised launch whose sink has no reporters still starts under supervision', async () => {
   const f = await supervised_client();
   const { supervision_reporter: _record, custody_reporter: _custody, ...options } = f.options;
@@ -494,8 +491,7 @@ test('a supervised launch whose sink has no reporters still starts under supervi
   }
 });
 
-// Risk: a non-Worker launch escapes custody or takes the Worker settings. A real record and a
-// real supervised child prove what the Chief's custody row will name.
+// Risk: a non-Worker launch escapes custody or takes the Worker settings.
 test('a Chief launch is supervised by its conversation, never by an inherited Ticket', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'codex-chief-'));
   const child_processes = new ChildProcesses();

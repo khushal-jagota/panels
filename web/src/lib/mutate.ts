@@ -29,10 +29,6 @@ export async function mutateJson<T = unknown>(
   return result;
 }
 
-/**
- * For a control that closes on save and then shows the saved value from a read.
- * It waits a short, limited time for the refresh, so the old value does not flash.
- */
 export async function mutateJsonAndWaitForScreen<T = unknown>(
   path: string,
   options: FetchOptions = {}
@@ -42,16 +38,10 @@ export async function mutateJsonAndWaitForScreen<T = unknown>(
   return result;
 }
 
-/** The refresh that the last own write started, or the wait limit, whichever is first. */
 export function screenShowsOwnWrite(): Promise<void> {
   return withinScreenWait(ownWriteRefresh);
 }
 
-/**
- * A read that shows the result of an own write, or the wait limit, whichever is first.
- * For a control that would show the old state for a moment if it did not wait at all.
- * A read that fails ends the wait too: the write is already answered.
- */
 export function withinScreenWait(read: Promise<unknown>): Promise<void> {
   let timer: ReturnType<typeof setTimeout>;
   const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, SCREEN_REFRESH_WAIT_MS); });

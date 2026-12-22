@@ -4,7 +4,6 @@ import type { BackendModel, BackendSnapshot } from "../src/lib/conversation/wire
 import type { ProviderOptionDescriptor } from "../src/lib/usage/contracts/model";
 import { DRIVERS } from "./support/drivers";
 
-/** The descriptor the server builds from a model's own effort list. */
 function reasoning(efforts: string[]): ProviderOptionDescriptor[] {
   return efforts.length ? [{
     type: "select", id: "reasoning_effort", label: "Reasoning", role: "reasoning",
@@ -15,8 +14,6 @@ function reasoning(efforts: string[]): ProviderOptionDescriptor[] {
 function picker(models: BackendModel[], model = "north-star") {
   return resolveModelPicker({
     backendKey: "codex", model, reasoningEffort: "medium", backends: [], drivers: DRIVERS,
-    // Deliberate fixture shape: models carry the server's option_descriptors. These label
-    // fixtures declare known support; unknown support is tested below.
     models: models.map((entry) => ({
       ...entry,
       option_descriptors: entry.option_descriptors ?? reasoning(["medium"])

@@ -8,7 +8,6 @@ interface Stage {
   failure?: ShutdownFailure;
 }
 export interface ShutdownStages {
-  /** Reserve ownership before an operation can reenter shutdown. */
   own(name: string, operation: () => unknown | Promise<unknown>): Promise<void>;
 }
 export interface ShutdownComposition {
@@ -17,12 +16,10 @@ export interface ShutdownComposition {
   /** All fences and independent stops begin before any wait. */
   begin(stages: ShutdownStages, options: StopOptions): void;
   grace_expired(stages: ShutdownStages): void;
-  /** Terminal synchronous log/force/exit. No destructive finalizers run here. */
   hard_stop(state: ShutdownState, force_deadline: number): never;
   finalize: readonly { name: string; run(): unknown | Promise<unknown> }[];
 }
 
-/** Grace limits ordinary work; actual settlement, rather than timeout, permits disposal. */
 export class ShutdownCoordinator implements ShutdownOwner, ShutdownStages {
   readonly #composition: ShutdownComposition;
   readonly #stages: Stage[] = [];
@@ -109,7 +106,6 @@ export class ShutdownCoordinator implements ShutdownOwner, ShutdownStages {
   }
   #hard(): never {
     this.#hard_started = true;
-    // The control attempt is capped at the ORIGINAL hard trigger plus ten seconds.
     return this.#composition.hard_stop(
       this.shutdown_state,
       this.#hard_deadline + CONTROL_TIMEOUT_SECONDS,
@@ -141,7 +137,6 @@ export class ShutdownCoordinator implements ShutdownOwner, ShutdownStages {
     for (const finalizer of this.#composition.finalize) {
       this.#check_time();
       this.own(finalizer.name, () => finalizer.run());
-      // A settled failure is recorded; later safe finalizers still run.
       await this.#drain();
     }
     this.#check_time();
