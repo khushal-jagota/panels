@@ -1436,6 +1436,7 @@ import UniformTypeIdentifiers
         model.endTail(generation: generation)
         XCTAssertEqual(model.status?.authority, "stale")
         XCTAssertEqual(model.lastKnownStatus?.activity, .working)
+        XCTAssertEqual(model.queueSteer, .enabled)
         XCTAssertNil(model.error)
         model.selectConversation("conv_2")
         XCTAssertNil(model.lastKnownStatus, "Another chat starts with nothing known")

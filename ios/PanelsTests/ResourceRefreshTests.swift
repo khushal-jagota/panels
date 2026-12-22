@@ -231,6 +231,33 @@ import XCTest
         at(500)
         XCTAssertNil(connection.banner, "The new home never reads as back")
 
+        // The home answers but its live updates stay away: a short stop says nothing, a long one
+        // has the banner, and the return clears it with no note. After an outage the wait starts
+        // again, so the banner does not flash while the socket opens.
+        let live = ServerConnection(server: home, now: { time }, tunnelUp: { tunnel })
+        func liveAt(_ next: TimeInterval) { time = next; live.settleBanner() }
+        live.begin()
+        time = 1000; live.liveUpdates(arriving: false)
+        liveAt(1019)
+        live.answered(try XCTUnwrap(live.attempt(server: home)))
+        XCTAssertNil(live.banner)
+        liveAt(1020); liveAt(1021.5)
+        XCTAssertEqual(live.banner, .liveStopped)
+        live.liveUpdates(arriving: true)
+        liveAt(1024.5)
+        XCTAssertNil(live.banner)
+        live.liveUpdates(arriving: false)
+        live.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(live.attempt(server: home)))
+        time = 1040
+        live.failed(URLError(.cannotConnectToHost), attempt: try XCTUnwrap(live.attempt(server: home)))
+        liveAt(1050)
+        XCTAssertEqual(live.banner, .homeUnreachable)
+        live.answered(try XCTUnwrap(live.attempt(server: home)))
+        liveAt(1051.5)
+        XCTAssertEqual(live.banner, .homeUnreachable)
+        liveAt(1053)
+        XCTAssertNil(live.banner)
+
         // Tailscale put aside: a banner after Continue offline, then "Back online.".
         let tailnet = URL(string: "https://home.example-tailnet.ts.net")!
         let away = ServerConnection(server: tailnet, now: { time }, tunnelUp: { tunnel })
@@ -260,7 +287,7 @@ import XCTest
         let connection = ServerConnection(server: url, now: { time })
         connection.begin()
         let old = try XCTUnwrap(connection.attempt(server: url))
-        let response = HTTPURLResponse(url: url, statusCode: 503, httpVersion: nil, headerFields: nil)!
+        let response = HTTPURLResponse(url: url, statusCode: 503, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         connection.answered(old, response: response)
         time = 10
         connection.failed(URLError(.cannotConnectToHost), attempt: old)
@@ -341,6 +368,43 @@ import XCTest
         XCTAssertFalse(ServerReadFailure(NSError(domain: NSPOSIXErrorDomain, code: URLError.cannotFindHost.rawValue)).isServerUnreachable)
     }
 
+    /// Risk: Tailscale Serve answers 502 while the home restarts. The page showed the raw HTTP
+    /// text, the banner took it as contact, and a second press sent the action again. The other
+    /// tests know only network errors and the home's own errors.
+    @MainActor func testAnAnswerFromTheProxyIsALossAndTheHomesOwnErrorIsNot() throws {
+        let url = URL(string: "https://refresh.invalid")!
+        func response(_ status: Int, _ headers: [String: String] = [:]) -> HTTPURLResponse {
+            HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
+        }
+        func error(_ response: HTTPURLResponse, _ body: String = "") -> (any Error)? {
+            do { try APIClient.validate(response, data: Data(body.utf8)); return nil } catch { return error }
+        }
+        var time: TimeInterval = 0
+        let connection = ServerConnection(server: url, now: { time })
+        connection.begin()
+        for status in [502, 503, 504] {
+            let lost = try XCTUnwrap(error(response(status)))
+            XCTAssertNil(ServerReadFailure.note(lost), "\(status)")
+            XCTAssertEqual(ServerActionFailure.message(lost), "Not confirmed. It may be done.")
+            XCTAssertFalse(ServerReadFailure.isPassing(lost), "The outbox's resend rule does not change")
+            let contact = connection.contact
+            connection.answered(connection.attempt(server: url), response: response(status))
+            XCTAssertEqual(connection.contact, contact, "The proxy is not contact with the home")
+            connection.failed(lost, attempt: connection.attempt(server: url))
+            time += 8
+        }
+        XCTAssertEqual(connection.loss, .homeUnreachable)
+
+        let json = ["Content-Type": "application/json; charset=utf-8"]
+        let voice = try XCTUnwrap(error(response(504, json), #"{"error":{"message":"The transcription took too long."}}"#))
+        XCTAssertEqual(ServerReadFailure.note(voice), "The transcription took too long.")
+        XCTAssertEqual(ServerActionFailure.message(voice), "The transcription took too long.")
+        XCTAssertFalse(response(503, ["Cache-Control": "no-store"]).homeDidNotAnswer, "The busy answer for a chat preview")
+        XCTAssertFalse(response(500).homeDidNotAnswer)
+        connection.answered(connection.attempt(server: url), response: response(504, json))
+        XCTAssertNil(connection.loss, "The home's own error is contact")
+    }
+
     /// Risk: a second press after a lost answer restarts a Worker twice, or ends the new
     /// conversation. No other test covers a press that waits for what the home recorded.
     @MainActor func testAPressAfterALostAnswerReadsFirstAndNeverSendsTwice() async throws {
@@ -362,8 +426,8 @@ import XCTest
         let recorded = await press()
         XCTAssertNil(recorded)
         XCTAssertEqual([checks, sends], [2, 1], "The home already did it")
-        // A change that never left the phone needs no check, also after a time-out.
-        send = .failure(ServerActionFailure.unsent(URLError(.timedOut)))
+        // A change that never left the phone needs no check.
+        send = .failure(URLError(.cannotConnectToHost))
         let unsent = await press()
         XCTAssertEqual(unsent, "Not done: can't reach Regular Staff.")
         send = .success(())

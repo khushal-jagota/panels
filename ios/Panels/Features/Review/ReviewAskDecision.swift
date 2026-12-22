@@ -144,6 +144,7 @@ extension APIClient {
             if stateKnownAt.map({ $0 < raised }) ?? true { accept(windowAsk, knownAt: raised, api: api); windowFreshAt = viewFreshAt }
         }
         loading = true; defer { loading = false }
+        readLost = false
         do {
             let read = try await api.reviewAsk(id)
             guard !Task.isCancelled else { return }

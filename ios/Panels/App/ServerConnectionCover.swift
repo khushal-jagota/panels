@@ -316,6 +316,9 @@ struct ServerConnectionBanner: View {
                             .accessibilityIdentifier("connection-banner.tell-me")
                     }
                 }
+            case .liveStopped:
+                row("arrow.triangle.2.circlepath", "Live updates do not arrive. What you see can be out of date. The app tries again.",
+                    id: "connection-banner.live")
             case .backOnline:
                 row("checkmark.circle", "Back online.", id: "connection-banner.back", good: true)
             case .homeBack:

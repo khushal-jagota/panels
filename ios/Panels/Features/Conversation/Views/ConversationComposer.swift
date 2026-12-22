@@ -46,7 +46,7 @@ struct ConversationComposer: View {
     @State private var commandRequest = 0
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
-    private var canStop: Bool { (waiting || turn?.status?.turnRunning == true) && !capturingSpeech }
+    private var canStop: Bool { (waiting || turn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
     private var stopsTurn: Bool { canStop && !card }
     private var card: Bool { waiting || ConversationLayout.usesCard(model, speech) }
     private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
@@ -652,9 +652,9 @@ struct ConversationCommands: View {
             let safeTop = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
             room = top - safeTop - 52
         }
-        .task(id: id) {
-            do { commands = try await store.client.commands(id) }
-            catch { if !Task.isCancelled { failure = error.localizedDescription } }
+        .task(id: "\(id)|\(store.connectionSession)") {
+            do { commands = try await store.client.commands(id); failure = nil }
+            catch { if !Task.isCancelled { failure = ServerReadFailure.note(error) ?? "This list did not load." } }
         }
     }
 }

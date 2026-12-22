@@ -839,8 +839,9 @@ struct ConversationThread: View {
         readOnly ? [] : model.pendingRequests
     }
 
+    /// A lost connection keeps the last status, as the dock does; the banner says what is wrong.
     private var activityUnknown: Bool {
-        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
+        model.lastKnownStatus == nil || (model.error != nil && store.followsChanges) || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
     }
     private var reading: Bool { active && appeared && !store.contentCovered }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
@@ -891,7 +892,7 @@ struct ConversationThread: View {
         let requests = self.requests
         let unknown = activityUnknown
         var entries: [ThreadEntry] = []
-        if model.status?.diagnosticsExpired == true { entries.append(.init(id: "~diagnostics", content: .diagnosticsExpired)) }
+        if (model.lastKnownStatus ?? model.status)?.diagnosticsExpired == true { entries.append(.init(id: "~diagnostics", content: .diagnosticsExpired)) }
         if model.older != nil { entries.append(.init(id: "~earlier", content: .earlier(loading: model.loadingOlder))) }
         // Until the server's rows arrive, the chat says so. It never passes off the
         // phone's own unsent messages as the whole conversation.

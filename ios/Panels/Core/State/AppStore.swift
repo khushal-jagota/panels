@@ -91,7 +91,9 @@ import SwiftUI
     var isLoading = false
     /// The view stream's health: "Following changes" once the current stream delivered
     /// its snapshot, "Reconnecting" after a failure until the next snapshot.
-    var connection = "Connecting"
+    var connection = "Connecting" {
+        didSet { serverConnection.liveUpdates(arriving: followsChanges) }
+    }
     /// Live updates arrive now. Without them a failed read waits for the connection and
     /// offers no Try again of its own.
     var followsChanges: Bool { connection == "Following changes" }

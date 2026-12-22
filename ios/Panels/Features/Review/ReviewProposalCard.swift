@@ -179,20 +179,30 @@ struct ReviewProposalDock: View {
                 // The card is busy while the change saves, so a swiped-away sheet cannot
                 // open Approve on a proposal that is about to move.
                 busyAction = "reviewer"
-                let current: TicketDetail
+                let current: TicketDetail?
                 do { current = try await decision.scopeChange.save(api: api, ticket: ticket, holder: holder) }
                 catch { busyAction = nil; throw error }
-                decision.acceptScopeRead(current)
-                // Moved to someone else here: the card is held so the move reads as
-                // the owner's, not as a notice, and leaves once the sheet closes. The stream
-                // can close the sheet first, so a save that finds it closed leaves now.
-                // Leaving clears the busy state.
-                if holder.kind != "owner" { onHold(); if exit.saved(sheetOpen: sheet != nil) { leave() } }
-                else { busyAction = nil }
-                // The change is saved, so the sheet closes now. The refresh can take a
-                // slow connection's full timeout, and it finishes in the background.
-                Task { await store.refresh() }
-            })
+                reviewerSaved(current, ticketID: ticket.id, holder: holder)
+            },
+            reviewerFound: { reviewerSaved($0, ticketID: $0.id, holder: $1) })
+    }
+
+    /// The home holds the new Reviewer, from this save or as a check found it. `current` is nil
+    /// when the read after the save failed.
+    private func reviewerSaved(_ current: TicketDetail?, ticketID: String, holder: Principal) {
+        if let current { decision.acceptScopeRead(current) }
+        // Moved to someone else here: the card is held so the move reads as
+        // the owner's, not as a notice, and leaves once the sheet closes. The stream
+        // can close the sheet first, so a save that finds it closed leaves now.
+        // Leaving clears the busy state.
+        if holder.kind != "owner" { onHold(); if exit.saved(sheetOpen: sheet != nil) { leave() } }
+        else { busyAction = nil }
+        // The change is saved, so the sheet closes now. The refresh can take a
+        // slow connection's full timeout, and it finishes in the background.
+        Task {
+            await store.refresh()
+            if current == nil, holder.kind == "owner", let fresh = try? await api.ticket(ticketID) { decision.acceptScopeRead(fresh) }
+        }
     }
 
     private func approvalSheetDismissed() {

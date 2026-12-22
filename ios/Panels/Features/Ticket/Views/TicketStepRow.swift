@@ -45,10 +45,10 @@ struct TicketStepRow: View {
                                 name: reviewer.map(ticket.reviewerRole) ?? "None") { editReviewer = true }
                         .disabled(decision.pending || decision.busyAction != nil)
                         .sheet(isPresented: $editReviewer) {
-                            StageReviewerSheet(ticket: ticket, stage: stage) { original, person in
+                            StageReviewerSheet(ticket: ticket, stage: stage, save: { original, person in
                                 try await store.client.setReviewer(original, stage: stage, reviewer: person)
                                 await refresh()
-                            }
+                            }, found: { _, _ in await refresh() })
                         }
                 }
             }

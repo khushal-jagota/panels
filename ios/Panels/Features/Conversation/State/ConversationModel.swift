@@ -657,9 +657,13 @@ import UniformTypeIdentifiers
         if !transcript, previous != pendingRequests { saveDisplay(force: true, withoutRows: true) }
     }
 
-    /// The last status that the home knew, kept while the live stream is down, so the dock
-    /// keeps its words. A saved display never fills it.
-    private(set) var lastKnownStatus: ConversationStatus?
+    /// The last status that the home knew, kept while the live stream is down, so the dock and
+    /// the thread keep their words and Stop keeps its place. A saved display never fills it.
+    private(set) var lastKnownStatus: ConversationStatus? {
+        // Requests and connection state update their controls directly.
+        // Only a change to the background turn moves rows in the layout.
+        didSet { if backgroundTurnKey(oldValue) != backgroundTurnKey(lastKnownStatus) { projectionRevision += 1 } }
+    }
     /// The home answers but keeps ending this chat's stream with no status in it.
     func forgetLastKnownStatus() { lastKnownStatus = nil }
 
@@ -669,9 +673,6 @@ import UniformTypeIdentifiers
                 lastKnownStatus = status
                 retainRequests(status?.requests ?? [])
             }
-            // Requests and connection state update their controls directly.
-            // Only a change to the background turn moves rows in the layout.
-            if backgroundTurnKey(oldValue) != backgroundTurnKey(status) { projectionRevision += 1 }
         }
     }
     var hasUnread = false
@@ -727,7 +728,7 @@ import UniformTypeIdentifiers
     enum QueueSteer { case hidden, disabled, enabled }
     var queueSteer: QueueSteer {
         guard supportsSteer else { return .hidden }
-        return status?.turnRunning == true ? .enabled : .disabled
+        return lastKnownStatus?.turnRunning == true ? .enabled : .disabled
     }
     var attachments: [ConversationSend.Piece] = [] {
         didSet {
@@ -980,7 +981,7 @@ import UniformTypeIdentifiers
             if let sequence = item.order?.sequence ?? item.sourceSequence { openedTurns[sequence] = item.key }
         }
         projectedLayout = ConversationThreadLayout(rows: projectedRows, lens: lens, openedTurns: openedTurns,
-                                                   backgroundKey: backgroundTurnKey(status))
+                                                   backgroundKey: backgroundTurnKey(lastKnownStatus))
         var names: [String: String] = [:], durations: [String: Double] = [:]
         var lastCommand: String?
         for item in items {

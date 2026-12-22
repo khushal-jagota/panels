@@ -7,6 +7,8 @@ import Observation
 struct APIError: LocalizedError, Sendable {
     let status: Int
     let message: String
+    /// The proxy before the home answered, so the home did not. It is a lost connection.
+    var homeDidNotAnswer = false
     var isUpdateRequired: Bool {
         status == 426 && (message == NativeBuildGate.message || message == HomeCompatibility.message)
     }
@@ -14,6 +16,16 @@ struct APIError: LocalizedError, Sendable {
         status == 400 && message.hasPrefix("the visible proposal changed; read it again before ")
     }
     var errorDescription: String? { isChangedProposal ? "This changed, review again" : message }
+}
+
+extension HTTPURLResponse {
+    /// Tailscale Serve stands before the home. While the home restarts, it answers 502, 503 or
+    /// 504 itself. The home writes its own errors as JSON, and its one empty 503 has a
+    /// Cache-Control header. The headers alone tell, so uploads, downloads and streams can ask too.
+    var homeDidNotAnswer: Bool {
+        guard [502, 503, 504].contains(statusCode), value(forHTTPHeaderField: "Cache-Control") == nil else { return false }
+        return value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("json") != true
+    }
 }
 
 /// What a message send needs from a connection to the server.
@@ -86,7 +98,8 @@ extension MessageTransport {
         if DeviceRemoval.isRefusal(http, data: data) { throw APIError(status: 410, message: DeviceRemoval.message) }
         guard (200..<300).contains(http.statusCode) else {
             let message = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data))?.error.message
-            throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).")
+            throw APIError(status: http.statusCode, message: message ?? "Server returned HTTP \(http.statusCode).",
+                           homeDidNotAnswer: message == nil && http.homeDidNotAnswer)
         }
     }
 

@@ -67,27 +67,37 @@ loss of server contact. Definite network, host, and DNS failures need two attemp
 eight foreground seconds after the first failure. Timeouts and lost connections need
 three attempts and at least 45 foreground seconds from the first attempt. Existing
 request timeouts can extend that wait. Background time does not establish an outage.
-HTTP responses, including errors, and live heartbeats clear it. TLS and decode errors
+The home's HTTP responses, including its errors, and live heartbeats clear it. A 502, 503
+or 504 that the home did not write comes from Tailscale Serve, which stands before the home:
+it counts as a failure, like a refused connection. The home writes its errors as JSON, so
+the headers tell the two apart (`homeDidNotAnswer`). TLS and decode errors
 retain their ordinary handling. Every failure looks at the phone's addresses again.
 Failures while the phone has no network do not count. A short flap keeps the count, so a
 home that is really down is still named. After an offline spell of 1.5 seconds or more,
 an unconfirmed count starts afresh, because those failures were the network dropping.
 
+Live updates can stop while the home still answers requests. After 20 seconds a banner says
+"Live updates do not arrive. What you see can be out of date. The app tries again." It
+leaves when they return. After an outage the 20 seconds start again.
+
 A read that a lost connection failed says nothing on its own page: the banner gives the
 reason. `ServerReadFailure` holds this one rule for every screen. It covers a dropped live
-socket and a close by the home, for example at its restart, as well as a failed web
-request. A bad certificate still shows. The rule covers notes only, not the evidence above
+socket, a close by the home, for example at its restart, and an answer from the proxy, as
+well as a failed web request. A bad certificate still shows: the socket and the web request
+both give it as a certificate error, not as a drop. The rule covers notes only, not the evidence above
 or what the outbox sends again. The page keeps its content, offers no second Try again, and
 reads what failed again when the connection returns. A part that the person opened in a
 chat says in plain words that it did not load. The line above the composer keeps the last
-words that the home sent, and its clock continues. It stays blank if the home has said
-nothing yet. "Current activity is unknown" is for a home that answers but does not know.
+words that the home sent, and its clock continues. The full chat keeps the same status, its
+ring and Stop. The line stays blank if the home has said nothing yet. "Current activity is unknown" is for a home that answers but does not know.
 
 Under a banner the person keeps reading and writing. Saved Review cards, artifacts and
 drafts stay, and reads earn credit as usual. Writes that the outbox cannot hold fail one
 by one under the banner. Each error stays beside its control, in the same words
 everywhere (`ServerActionFailure`): "Not done: can't reach Regular Staff." if the change
-never left the phone, and "Not confirmed. It may be done." if its answer got lost. Nothing
+never left the phone, and "Not confirmed. It may be done." if its answer got lost or the
+proxy answered in place of the home. Only the change itself decides this, never the read
+after it. Nothing
 sends by itself again. Continue offline on the Tailscale cover restores the same route and any open sheet. That choice lasts for the outage, including
 a background return in the same app session. A real server response, a new server
 address, or a fresh launch resets it. Reconnect attempts and outbox replay continue

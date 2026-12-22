@@ -5,6 +5,8 @@ struct StageReviewerSheet: View {
     @State var ticket: TicketDetail
     let stage: String
     let save: (TicketDetail, Principal?) async throws -> Void
+    /// After a lost answer, the check found this choice saved.
+    let found: (TicketDetail, Principal?) async -> Void
     @State private var action = SheetAction()
     /// The last choice sent, as `.some(nil)` for None.
     @State private var submitted: Principal??
@@ -37,7 +39,7 @@ struct StageReviewerSheet: View {
             // The home holds the last choice. Another choice changes the plan that it holds now.
             ticket = fresh
             guard reviewer == submitted else { return false }
-            await store.resources.handle(TicketResources.detail(ticket.id)).refresh()
+            await found(fresh, reviewer)
             return true
         }, {
             submitted = .some(reviewer)

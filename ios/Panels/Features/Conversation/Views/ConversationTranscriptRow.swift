@@ -227,14 +227,14 @@ struct ConversationTranscriptRow: View {
                 }
             }
             .accessibilityIdentifier("conversation-tool-disclosure")
-            .task(id: "\(open)|\(row.item?.body?.reference?.version ?? "")|\(row.body?.toolCallId ?? "")|\(model.status?.liveToolProgress?.version ?? "")") {
+            .task(id: "\(open)|\(row.item?.body?.reference?.version ?? "")|\(row.body?.toolCallId ?? "")|\(model.lastKnownStatus?.liveToolProgress?.version ?? "")|\(store.connectionSession)") {
                 guard open else { progress = nil; return }
                 if let item = row.item, item.body?.reference != nil, model.expandedBodies[item.key] == nil {
                     await model.loadBody(item, using: store.client)
                     return
                 }
                 guard let id = model.conversationID, let toolID = row.body?.toolCallId,
-                      model.status?.liveToolKey == toolID, let reference = model.status?.liveToolProgress else { progress = nil; return }
+                      model.lastKnownStatus?.liveToolKey == toolID, let reference = model.lastKnownStatus?.liveToolProgress else { progress = nil; return }
                 do {
                     let value = try await store.client.conversationLiveText(id, reference: reference)
                     try Task.checkCancellation()
@@ -277,8 +277,9 @@ struct ConversationTranscriptRow: View {
         if let body = row.body {
             switch body.kind {
             case "background_task_started", "background_task_ended":
-                let gone = body.kind == "background_task_started" && body.taskStatus == nil && model.status != nil
-                    && !(model.status?.backgroundTasks ?? []).contains { $0.taskId == body.taskId }
+                let status = model.lastKnownStatus ?? model.status
+                let gone = body.kind == "background_task_started" && body.taskStatus == nil && status != nil
+                    && !(status?.backgroundTasks ?? []).contains { $0.taskId == body.taskId }
                 ConversationItemRow(line: ConversationItemPresentation.backgroundTask(body, gone: gone),
                                     focusBubble: model.lens == .focus && !nested, turning: !activityUnknown,
                                     nested: nested, opens: !steps.isEmpty, open: $open) {
@@ -667,10 +668,10 @@ struct ConversationTurnClock: View {
     let activityUnknown: Bool
 
     private var work: ConversationStatus.BackgroundWork? { model.status?.rest.backgroundWork.flatMap { $0.key == key ? $0 : nil } }
-    private var live: Bool { !settled || (model.status?.activity == .background && work != nil) }
+    private var live: Bool { !settled || (model.lastKnownStatus?.activity == .background && work != nil) }
     private var waitingFor: String? {
-        guard live, model.status?.activity == .waitingForYou else { return nil }
-        return model.status?.waitingWords
+        guard live, model.lastKnownStatus?.activity == .waitingForYou else { return nil }
+        return model.lastKnownStatus?.waitingWords
     }
     var head: ConversationStatusLine {
         ConversationItemPresentation.turnHead(settled: !live, durationSeconds: work?.durationSeconds ?? duration,

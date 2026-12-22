@@ -130,10 +130,6 @@ import Observation
         await retry()
     }
     private func submitPending() async throws {
-        if pendingPatch == nil, let preparePatch {
-            do { pendingPatch = try await preparePatch() } catch { throw ServerActionFailure.unsent(error) }
-            self.preparePatch = nil
-        }
         guard let patch = pendingPatch else { return }
         await showSaved(try await api.saveHolderPage(holder, patch: patch))
     }
@@ -154,6 +150,11 @@ import Observation
     }
     func retry() async {
         guard !busy else { return }; busy = true; defer { busy = false }
+        if pendingPatch == nil, let preparePatch {
+            // This only reads the page, so a lost answer here saved nothing.
+            do { pendingPatch = try await preparePatch() } catch { saveError = ServerActionFailure.readMessage(error); return }
+            self.preparePatch = nil
+        }
         do { _ = try await saveAction.run(recorded: recorded, send: submitPending) } catch { saveError = ServerActionFailure.message(error) }
     }
     func discard() async { guard !busy else { return }; pendingPatch = nil; preparePatch = nil; saveError = nil; saveAction = ConfirmedAction(); await refresh() }
