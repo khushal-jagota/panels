@@ -344,6 +344,18 @@ test('managed Mac launch starts in the Ticket folder and names its prepared chec
         throw error;
       },
     });
+    // After Done, a reopen and a move here, the logs can hold the checkout record of another
+    // machine, which older machine code sent to the home. It is not about this workspace.
+    mkdirSync(join(paths.ticket_folders, 't_one/logs'), { recursive: true });
+    writeFileSync(
+      join(paths.ticket_folders, 't_one/logs/.panels-checkout.json'),
+      JSON.stringify({
+        ticket_id: 't_one',
+        machine_id: 'another-machine',
+        branch: 'ticket/t_one-work',
+        revision: 'a'.repeat(40),
+      }),
+    );
     const localized = await localize_start(
       {
         canonical_skill_snapshot: { required_skill_names: [], sources: [] },
@@ -504,8 +516,16 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       expect(await readFile(join(worktree, 'README.md'), 'utf8')).toBe('hello\n');
       events.push('registered');
     });
+    const bring = vi.fn(async (_ticket_id: string) => {});
+    const reported: unknown[] = [];
     const owner = new MachineNativeChildren({
       ...options,
+      bring_ticket_files: bring,
+      event_sink: () => ({
+        async report(_turn, event) {
+          reported.push(event);
+        },
+      }),
       register_workspace: register,
       factory: () =>
         Object.assign(
@@ -556,13 +576,55 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       await expect(owner.start(reference, retired, invoke)).rejects.toThrow('retiring');
       expect(events.splice(0)).toEqual(['transport', 'retired', 'stop']);
     }
-    const child = await owner.start(reference, managed_start, invoke);
+    // A moved Ticket: a failure names its reason and starts no process, and the next start
+    // tries again. The Worker and the person then hear the words that the arrival left.
+    const moved_start = { ...managed_start, bring_ticket_files: true, move_id: 'move-1' };
+    const ticket_home = join(paths.ticket_folders, ticket_id);
+    bring.mockRejectedValueOnce(new Error('"artifacts/plan.html": home is away'));
+    await expect(owner.start(reference, moved_start, invoke)).rejects.toThrow(
+      /files did not arrive.*Restart the Ticket to try again.*plan\.html.*home is away/,
+    );
+    expect(events).toEqual([]);
+    expect(existsSync(worktree)).toBe(false);
+    bring.mockImplementationOnce(async () => {
+      mkdirSync(join(ticket_home, 'artifacts'), { recursive: true });
+      writeFileSync(join(ticket_home, 'artifacts/plan.html'), 'plan');
+      writeFileSync(join(ticket_home, '.arrival-notice'), 'Look in earlier-files.');
+    });
+    const child = await owner.start(reference, moved_start, invoke);
+    expect(await readFile(join(ticket_home, 'artifacts/plan.html'), 'utf8')).toBe('plan');
+    expect(child.notice!.text).toBe('Look in earlier-files.');
+    child.notice!.delivered();
+    await vi.waitFor(() => expect(existsSync(join(ticket_home, '.arrival-notice'))).toBe(false));
+    expect(reported).toEqual([{ notice_text: 'Look in earlier-files.' }]);
     const cloned = child.localized_start;
     expect(events).toEqual(
       process.platform === 'linux'
         ? ['transport', 'registered', 'admitted', 'thread']
         : ['registered', 'admitted', 'transport', 'thread'],
     );
+    await owner.stop_child(reference, () => {});
+    expect(bring.mock.calls.map(([id]) => id)).toEqual([ticket_id, ticket_id]);
+    owner.retire(reference);
+    // Nobody could check the starting branch before the move, and it is gone. A moved Ticket
+    // starts from the default branch, and its Worker hears that after the other words.
+    const elsewhere = start_for('t_c1aned03');
+    bring.mockImplementationOnce(async (id) => {
+      const home = join(paths.ticket_folders, id);
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, '.arrival-notice'), 'Nobody could check them.');
+    });
+    const on_default = await owner.start(
+      reference,
+      {
+        ...elsewhere,
+        bring_ticket_files: true,
+        move_id: 'move-1',
+        workspace_repository: { ...elsewhere.workspace_repository!, starting_branch: 'gone' },
+      },
+      invoke,
+    );
+    expect(on_default.notice!.text).toMatch(/^Nobody could check them\.\n\nBranch gone is not on/);
     await owner.stop_child(reference, () => {});
     expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_c1aned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
@@ -627,7 +689,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
     await children.settled();
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 15_000);
 
 // Gap: every earlier start carries a Ticket identity. A Chief or Manager start must find its own
 // home, on the server's folders or the machine's, without any Ticket step or Worker setting.

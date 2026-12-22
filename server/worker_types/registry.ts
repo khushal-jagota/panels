@@ -28,7 +28,7 @@ export function validate_definition(
       worker_type,
       toolset_profile: profile.toolset_profile,
     });
-  // A saved default may name a backend this build lacks. A Ticket created from it is refused.
+  // A saved default may name a backend this build lacks.
   parse_backend_instance_id(profile.default_backend);
   if (
     typeof profile.default_model !== 'string' ||
@@ -85,7 +85,6 @@ export class WorkerTypeRegistry {
           worker_type: definition.worker_type,
         });
       validate_definition(definition, 'saved', known_skills, known_toolset_profiles);
-      // The configured registry is immutable, just like Python's frozen declarations.
       const value = structuredClone(definition);
       value.stages.forEach(Object.freeze);
       value.fields.forEach(Object.freeze);

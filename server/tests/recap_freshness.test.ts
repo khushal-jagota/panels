@@ -20,8 +20,6 @@ const clock: Clock = {
   isoformat: () => new Date(now * 1000).toISOString(),
 };
 
-// Existing Ticket writes do not distinguish recap age from record age, or two
-// transitions in one second. Reuse the same database and canonical write doors.
 test('recap age survives unrelated edits and same-second stage decisions until its next write', () => {
   const db = fixture();
   let ticket = create(db, { settle_kickoff: false });
@@ -40,7 +38,6 @@ test('recap age survives unrelated edits and same-second stage decisions until i
   update({ recap: 'Manager scope' }, now);
   expect(update({ title: 'Changed title' }, now + 10).recap_updated_at).toBe(now);
   expect(update({ recap: '' }, now + 20).recap_updated_at).toBeNull();
-  // Gap: transport tests cannot prove all three canonical writers refuse atomically.
   for (const recap of [
     '🧭'.repeat(81),
     'Review t_01234567',
@@ -81,8 +78,6 @@ test('recap age survives unrelated edits and same-second stage decisions until i
   });
 });
 
-// HTTP parity proves delivered prompt content. This direct seam also proves that
-// non-HTTP callers cannot bypass admission, and refusal cannot clear the recap.
 test('recap admission precedes clearing and sends the requester through the ordinary door', async () => {
   const db = fixture();
   const own = manager(db, 'Own scope'),
@@ -126,9 +121,6 @@ test('recap admission precedes clearing and sends the requester through the ordi
   ]);
 });
 
-// The recap tests above prove that an ask clears. They do not prove what a page reads to
-// say that a recap is awaited: an ask by any owner of a recap, never a clear by hand, and
-// a Chief page that hears of an ask even when its recap was already empty.
 test('an accepted ask is recorded until the next recap, and a clear by hand is not an ask', async () => {
   const db = fixture();
   const own = manager(db, 'Awaited scope');

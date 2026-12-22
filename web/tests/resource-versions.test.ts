@@ -48,8 +48,8 @@ describe('resource version reconciliation', () => {
     unsubscribes.forEach(stop => stop()); coordinator.stop();
   });
 
-  // Risk: a read that failed while the connection was down kept its error after the return,
-  // because the revision had not changed. Lost connection Ticket, fault 3.
+  // Risk: A read that failed while the connection was down kept its error after the return,
+  // because the revision had not changed.
   it('reads a body again after its last read failed, even when the revision is unchanged', async () => {
     const qc = client();
     let reachable = true;
@@ -119,8 +119,8 @@ describe('resource version reconciliation', () => {
     stop(); coordinator.stop();
   });
 
-  // Risk: a round waited for each body that it read, so one body with no answer stopped
-  // every later round, and live updates stopped for the whole page.
+  // Risk: A round waited for each body it read, so one body with no answer stopped every later
+  // round and live updates for the whole page.
   it('keeps other bodies current while one body never answers, and reads that body once', async () => {
     const qc = client(); const stuck = deferred<Response>(); let a = '1'; let b = '1'; let readsOfA = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
@@ -142,9 +142,7 @@ describe('resource version reconciliation', () => {
     await vi.waitFor(() => expect(readsOfA).toBe(2));
     a = '3'; b = '2'; void coordinator.refresh();
     await vi.waitFor(() => expect(second.getCurrentResult().data).toBe('2'));
-    // The later round left the read in flight alone.
     expect(readsOfA).toBe(2);
-    // That read lands with a body older than the later round saw, so one more read follows.
     stuck.resolve(response({ epoch: 'e', key: '/api/a', revision: '2', body: '2' }));
     await vi.waitFor(() => expect(first.getCurrentResult().data).toBe('3'));
     expect(readsOfA).toBe(3);
@@ -154,7 +152,6 @@ describe('resource version reconciliation', () => {
   // Risk: a read that a round left in flight is read once more when it lands. If that
   // follow-up could start a round, three bodies with no revision would read without end.
   it('reads each body at most once more after a round found it in flight', async () => {
-    // A loop of reads fails here rather than running on.
     vi.useFakeTimers({ loopLimit: 100 });
     const qc = client(); let reads = 0;
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
@@ -170,11 +167,9 @@ describe('resource version reconciliation', () => {
     void coordinator.refresh();
     await vi.advanceTimersByTimeAsync(0);
     expect(reads).toBe(6);
-    // A second round arrives while all three reads are in flight.
     const second = coordinator.refresh();
     await vi.runAllTimersAsync(); await second;
     expect(reads).toBe(9);
-    // Every timer a further read could wait on has run: there is none, and no tenth read.
     await vi.runAllTimersAsync();
     expect(vi.getTimerCount()).toBe(0);
     expect(reads).toBe(9);
@@ -219,8 +214,8 @@ it('evicts inactive decoded bodies by both count and bytes without evicting acti
 });
 
 describe('one read per click', () => {
-  // Distinct risk: the shared mount rule either sends a read again for each part of a screen
-  // that shows it, or stops a screen that opens from reading at all.
+  // Risk: The shared mount rule can send a read again for each part of a screen, or stop a screen
+  // from reading at all.
   it('reads on the first mount and not again when a second part of the screen mounts it', async () => {
     const { queryClient } = await import('../src/lib/queryClient');
     const calls: string[] = [];
@@ -233,7 +228,6 @@ describe('one read per click', () => {
     await Promise.resolve();
     expect(calls).toEqual(['/api/mount-rule']);
     stopFirst(); stopSecond();
-    // Nothing shows it now, so the next screen that opens it reads it again.
     const third = new QueryObserver(queryClient, resourceQuery(['mount-rule'], '/api/mount-rule'));
     const stopThird = third.subscribe(() => {});
     await vi.waitFor(() => expect(third.getCurrentResult().data).toEqual({ n: 2 }));

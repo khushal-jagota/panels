@@ -59,7 +59,6 @@
     if (pending === null || facts === null) void closeDialog(dialog, { away: POP_AWAY });
   }
 
-  /** The Manager and who can take its Tickets. False when the Manager no longer exists. */
   async function read(): Promise<boolean> {
     try {
       const [own, all, deletion] = await Promise.all([

@@ -206,7 +206,7 @@ test('registered area applies rank admission for owner, Worker, Manager, and Chi
       updated_at: null,
     });
     db.write((tx) => tx.run("UPDATE tickets SET manager_id='m' WHERE id='t'"));
-    // Risk: Credential  rotation must revoke, and current associations must govern authority.
+    // Credential rotation must revoke, and current associations must govern authority.
     const original = chiefHeaders.authorization.slice('Bearer '.length);
     expect(
       db.read((sql) =>

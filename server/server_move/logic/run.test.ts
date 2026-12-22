@@ -1,7 +1,4 @@
-/**
- * New rules, no existing coverage: which moves may start, when the old server commits, and
- * what a restart does. A wrong answer here moves a server that should not move, or splits it.
- */
+/** Risk: a wrong answer here moves a server that should not move, or splits it. */
 import { expect, test } from 'vitest';
 import { validate_server_address } from '../../server_link/logic.ts';
 import {

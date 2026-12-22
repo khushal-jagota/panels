@@ -1,4 +1,5 @@
 <script lang="ts">
+  // Mechanical View-to-div translation of T3 mobile UsageDailyChart.tsx.
   import type { DailyTotals } from "../../lib/usage/usageTotals";
   import { buildChartDays, type UsageChartMetric } from "../../lib/usage/usageChartData";
   import { usageSourceColor, usageSourceLabel, usageSourceOrder } from "../../lib/usage/usageProviders";

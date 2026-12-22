@@ -68,6 +68,7 @@
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
   import {
     createVoiceCapture,
+    joinSpokenWords,
     voiceCaptureAvailable,
     voiceCaptureSupported,
     type VoiceCapture,
@@ -959,8 +960,7 @@
   async function landTranscript(transcript: string): Promise<void> {
     if (transcript === "") return;
     recordDraftChange();
-    const settled = text.trim();
-    setText(settled === "" ? transcript : `${settled}\n\n${transcript}`);
+    setText(joinSpokenWords(text, transcript));
     await tick();
     const input = inputElement;
     if (input === null) return;

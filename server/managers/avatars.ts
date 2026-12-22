@@ -102,6 +102,15 @@ export function set_chief_avatar(
   return read_chief_avatar(tx);
 }
 
+export function read_manager_avatar(
+  sql: ReadSql,
+  id: string,
+): { avatar: Avatar; colour: ManagerColour } {
+  const entry = read_avatars(sql).managers.find((manager) => manager.id === id);
+  if (!entry) throw new PlannerError('not_found', 'manager not found', { id });
+  return { avatar: entry.avatar, colour: entry.colour as ManagerColour };
+}
+
 export function read_avatars(sql: ReadSql): AvatarsResponse {
   const rows = sql.all<{
     id: string;

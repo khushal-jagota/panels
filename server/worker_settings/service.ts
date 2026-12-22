@@ -59,7 +59,6 @@ export const CHIEF_SKILL_NAME = 'panels-chief-of-staff';
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
   throw new PlannerError('validation', message, detail);
 };
-/** The model is checked on `machine_id`: the Chief's machine for the Chief, else the home. */
 export function resolve_launch_defaults(
   sql: ReadSql,
   raw: unknown,
@@ -132,7 +131,6 @@ export function update_worker_launch_defaults(
     read_worker_settings(sql, configured_worker_type_registry(), worker_type),
   );
 }
-/** `GET /api/workers`: the supported Workers and the Chief with its conversation signals. */
 export function read_worker_roster(sql: ReadSql) {
   return {
     workers: read_worker_management_index(configured_worker_type_registry()),

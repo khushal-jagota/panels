@@ -12,8 +12,6 @@ import { InMemoryConversationSystem } from '../conversation/in_memory_conversati
 import { text_message_content } from '../conversation/message_content.ts';
 import { Deferred } from '../core/deferred.ts';
 import { TicketModelSnapshots } from '../conversation/snapshot/testing/ticket_models.ts';
-// Ports the 12 existing Python rule tests. Real SQLite through the shared write door
-// protects stage/attempt ordering and atomic row updates that pure decision tests omit.
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { expect, test, vi, afterEach } from 'vitest';
 import type { FastifyRequest } from 'fastify';
@@ -72,8 +70,8 @@ test('Ticket titles allow at most six space-separated words without blocking leg
   expect(edit(db, ticket, { title: seven, recap: 'Another recap.' }).title).toBe(seven);
   expect(edit(db, ticket, { title: six }).title).toBe(six);
 });
-// Earlier coverage checked the branch alone. An edit near the top of the Brief
-// can also be lost before Implementation, even when the last line stays the same.
+// Risk: an edit near the top of the Brief is lost before Implementation, even when the last line
+// stays the same.
 test('the Worker prompt keeps the starting branch and reads the entire current Brief', () => {
   const db = fixture();
   let ticket = create(db, { starting_branch: 'feature/shared' });
@@ -125,7 +123,7 @@ test('a saved workflow without Brief stays readable but cannot start a new Ticke
     'Re-read your Ticket with panels ticket show workflow',
   );
 });
-// Risk: after an auto-accept, a proposal landed in the next Stage and a Ticket skipped its work.
+// Risk: After an auto-accept, a proposal landed in the next Stage and a Ticket skipped its work.
 test('a proposal for a Stage the Ticket has left is refused and files nothing', () => {
   const db = fixture();
   const t = create(db);
@@ -265,7 +263,6 @@ test('a36_onward_scope', () => {
   t = propose(db, t, 'x');
   expect(t.stage).toBe('needs_implementation');
   expect(t.ticket_status).toBe('awaiting_approval');
-  // Exercise the same onward choices with a User review after a different Reviewer.
   const boss = { kind: 'chief', id: 'chief' } as const;
   const plan = {
     needs_brief: null,
@@ -294,7 +291,6 @@ test('a36_onward_scope', () => {
   t2 = propose(db, t2, 'draft');
   expect(t2.pending_proposal).not.toBeNull();
   expect(t2.stage).toBe('needs_implementation');
-  // Editing only a future row leaves this proposal valid, but invalidates a stale shortcut.
   let planned = propose(db, make(plan), 'Change');
   expect(() => edit(db, planned, { stage_reviewers: { needs_what_changes: null } })).toThrow(
     /pending/,
@@ -489,8 +485,6 @@ test('an_unsent_opener_does_not_end_a_newer_attempt', () => {
   expect(read(db, t.id).step_attempt).toEqual(reclaimed.step_attempt);
   expect(read(db, t.id).ticket_status).toBe('agent_owned');
 });
-// Gap: the settled-field edit guard. An edit must name the text it replaces, and a stale text
-// is refused with nothing written.
 test('auto_approval_old_data_and_multi_field_edit', () => {
   const db = fixture();
   let t = create(db, { stated_ceiling: 'needs_implementation', settle_kickoff: false });
@@ -596,8 +590,6 @@ async function check_scheduled_model(db: ReturnType<typeof fixture>) {
   expect(notice?.message).toContain('is disabled.');
 }
 
-// Gap: original-Mac comparisons cannot prove that runtime overrides use another
-// destination's complete catalogue. Reuse the ordinary Ticket database without a host.
 test('only a switch-off refuses a model, and only a default asks the destination for its list', async () => {
   const db = fixture();
   await check_scheduled_model(db);
@@ -708,7 +700,6 @@ test('only a switch-off refuses a model, and only a default asks the destination
       employee_backend: backend,
       employee_launch_model: 'other',
     });
-    // Seed the saved value directly so creation cannot fill the default or refuse a disabled model.
     db.write((tx) =>
       tx.run('UPDATE tickets SET employee_launch_model=? WHERE id=?', [saved, t.id]),
     );
@@ -795,7 +786,6 @@ test('an approval without a Reviewer keeps the planned one at each stage, and re
   const manager_id = manager(db, 'Reports');
   const supervisor = { kind: 'manager', id: manager_id } as const;
   let ticket!: Ticket;
-  // Approvals go through decide. A replayed operation answers with its saved receipt.
   const decide = (operation_id: string, command: Record<string, unknown>) =>
     db.write((tx) =>
       apply(
@@ -879,8 +869,7 @@ test('an approval without a Reviewer keeps the planned one at each stage, and re
   expect(create(db, { workflow }).stage).toBe('needs_consequences');
 });
 
-// Gap: an opener's outcome can arrive after a newer attempt started, and an uncertain note
-// must produce a matching workspace body and version without a Ticket edit, naming its decider.
+// Risk: an opener's outcome arrives after a newer attempt started.
 test('a late opener outcome changes only its own attempt and versions unresolved feedback', () => {
   const db = fixture();
   const ticket = create(db);
@@ -906,8 +895,6 @@ test('a late opener outcome changes only its own attempt and versions unresolved
       };
     });
   const before = capture();
-  // The note travelled in the newer opener, whose outcome the ledger holds as uncertain, and the
-  // attempt errored.
   const opener = db.read(
     (sql) =>
       sql.get<{ opener_message_id: string }>(
@@ -946,7 +933,6 @@ test('a late opener outcome changes only its own attempt and versions unresolved
   expect(resolved.body.unresolved_decision_feedback).toEqual([]);
 });
 
-// Without a Consequences gate, final approval must persist the result and finish the Ticket.
 test('a workflow without Consequences completes on final approval', () => {
   const db = fixture();
   const base = create(db).workflow;
@@ -962,9 +948,8 @@ test('a workflow without Consequences completes on final approval', () => {
   ticket = accept(db, ticket, 'implementation');
   expect(ticket).toMatchObject({ stage: 'done', field_values: { implementation: 'Complete' } });
 });
-// Risk: the startup audit records a saved Ticket that no longer loads through `apply()`, and an
-// observer that parses the broken values throws, so the server never starts. Nothing else runs
-// the audit against stored values that do not parse.
+// An observer that parses broken saved Ticket values throws during the startup audit, so the
+// server never starts.
 test('the startup audit records Tickets whose saved values no longer parse', () => {
   const db = fixture();
   const workflow = create(db).id;
