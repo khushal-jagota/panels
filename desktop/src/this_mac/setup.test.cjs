@@ -135,5 +135,14 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
   mac.refuse(work);
   assert.equal((await mac.setup.start()).problem, work);
   assert.equal(mac.installed().remove_unfinished, true, 'the installer decides and removes');
+  // The offer was for that press only.
+  assert.equal((await mac.setup.start()).problem, offer.problem);
+
+  // The app was closed while its installer went on: there is nothing to remove yet.
+  writeFileSync(join(mac.root, MARK), JSON.stringify({ installer_pid: process.pid }));
+  const before = mac.requests();
+  for (let press = 0; press < 2; press++)
+    assert.equal((await mac.setup.start()).problem, 'The last setup is still running. Wait for it to finish, then try again.');
+  assert.equal(mac.requests(), before);
   assert.deepEqual(readdirSync(mac.root).sort(), [MARK, 'work'].sort(), 'the app itself removes nothing');
 });

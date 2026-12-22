@@ -6,9 +6,9 @@
 // home under launchd. The home keeps running when the app quits.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, lstatSync } from 'node:fs';
+import { createReadStream, createWriteStream, lstatSync, readFileSync } from 'node:fs';
 import { access, constants, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { homedir, release as kernelRelease, tmpdir } from 'node:os';
+import { homedir, release as kernelRelease, tmpdir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
@@ -67,7 +67,7 @@ export class ThisMacSetup {
   private running: Promise<void> | null = null;
   private abort: AbortController | null = null;
   private installer: ChildProcess | null = null;
-  /** The person has read that the next try removes what an unfinished setup left. */
+  /** The last run told the person that the next try removes what an unfinished setup left. */
   private removalOffered = false;
 
   constructor(private readonly host: ThisMacSetupHost) {}
@@ -106,6 +106,9 @@ export class ThisMacSetup {
   }
 
   private async run(signal: AbortSignal): Promise<void> {
+    // An offer holds for the next press only: after that, the folder can be another one.
+    const offered = this.removalOffered;
+    this.removalOffered = false;
     this.state = { ...idle(), phase: 'running' };
     this.set({});
     const address = new URL(this.host.localAddress()).origin;
@@ -122,7 +125,9 @@ export class ThisMacSetup {
       if (!target.test && present(JOINED_MACHINE_ROOT))
         throw new Error('This Mac already does work for another Regular Staff home. One macOS account can serve one home. Use another macOS account for this one.');
       const unfinished = holdsUnfinishedSetup(target.root);
-      if (unfinished && !this.removalOffered) {
+      if (unfinished && installerRuns(target.root))
+        throw new Error('The last setup is still running. Wait for it to finish, then try again.');
+      if (unfinished && !offered) {
         this.removalOffered = true;
         throw new Error('The last setup did not finish. Try again to remove what it left and start again.');
       }
@@ -256,6 +261,29 @@ export class ThisMacSetup {
 /** True for a real folder with the installer's own mark in it. No link counts as either. */
 function holdsUnfinishedSetup(root: string): boolean {
   try { return lstatSync(root).isDirectory() && lstatSync(join(root, UNFINISHED_FILE)).isFile(); } catch { return false; }
+}
+
+/**
+ * True while the installer that wrote the mark still works. The app can go while it goes on. A mark
+ * from before this start of the Mac has none. The same rule as `installer_runs` in
+ * server/installation/unfinished.ts, which checks again.
+ */
+function installerRuns(root: string): boolean {
+  const mark = join(root, UNFINISHED_FILE);
+  let installer: number;
+  try {
+    if (lstatSync(mark).mtimeMs < Date.now() - uptime() * 1000) return false;
+    installer = Number((JSON.parse(readFileSync(mark, 'utf8')) as { installer_pid?: unknown } | null)?.installer_pid);
+  } catch {
+    return false;
+  }
+  if (!Number.isSafeInteger(installer) || installer <= 0) return false;
+  try {
+    process.kill(installer, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
 }
 
 /** True for any entry at the path, a broken link included. */
