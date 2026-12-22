@@ -414,7 +414,34 @@ const assertions: Record<string, UpgradeAssertion> = {
       },
     };
   },
-  ts_20270109_structured_proposals(tx) {
+  ts_20270109_ticket_list_index(tx) {
+    // The index is new and every Ticket survives. A list reads the index and never the Ticket row.
+    tx.run(`INSERT INTO tickets (id,title,employee_backend,stage,ceiling,field_values,created_at,updated_at,workflow_json)
+      SELECT key,key,'codex',value,'none','{}',1,30,
+      '{"stages":[{"id":"last","gating_field":"report"},{"id":"done"}]}'
+      FROM json_each('{"larch":"needs_brief","sorrel":"done"}')`);
+    return {
+      read: (sql) => ({
+        tickets: sql.all(
+          "SELECT id,title,stage,updated_at FROM tickets WHERE id IN ('larch','sorrel') ORDER BY id",
+        ),
+        plan: sql
+          .all<{ detail: string }>(
+            'EXPLAIN QUERY PLAN SELECT id,stage,is_backlogged,manager_kind,integrity_error_reason FROM tickets WHERE manager_id=? ORDER BY done_at,created_at',
+            ['fern'],
+          )
+          .map((row) => row.detail)[0],
+      }),
+      expected: {
+        tickets: [
+          { id: 'larch', title: 'larch', stage: 'needs_brief', updated_at: 30 },
+          { id: 'sorrel', title: 'sorrel', stage: 'done', updated_at: 30 },
+        ],
+        plan: 'SEARCH tickets USING COVERING INDEX idx_tickets_list (manager_id=?)',
+      },
+    };
+  },
+  ts_20270110_structured_proposals(tx) {
     // Settled text and a waiting proposal stay in the Ticket. No Ticket gets a filed text.
     const workflow = JSON.stringify({ stages: ['a', 'b', 'done'].map((id) => ({ id })) });
     const settled = '{"a":"Plant ferns"}';
