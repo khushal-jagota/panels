@@ -97,7 +97,7 @@ export interface ManagerValue {
   recap_preview: string;
   recap_updated_at: number | null;
   created_at: number;
-  project_id: string;
+  project_id: string | null;
   settled: boolean;
   archived_at?: number;
   conversation_id: string | null;
@@ -467,7 +467,7 @@ export interface ViewManagerValue {
   recap_preview: string;
   recap_updated_at: number | null;
   created_at: number;
-  project_id: string;
+  project_id: string | null;
   settled: boolean;
   archived_at?: number;
   conversation_id: string | null;

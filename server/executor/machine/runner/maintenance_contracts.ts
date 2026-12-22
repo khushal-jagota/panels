@@ -1,4 +1,4 @@
-import type { Quiescence, WorkingTurn } from '../../wire.generated.ts';
+import type { ChildReference, Quiescence, WorkingTurn } from '../../wire.generated.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import type { MachineCommandServiceContract } from './command_contracts.ts';
 import type {
@@ -13,6 +13,8 @@ export interface MachineMaintenanceDependencies extends MachineRetirementDepende
   readonly outbox: Pick<OutboxStore, 'pending_count'>;
   /** A running command keeps an update waiting, as an agent turn does. */
   readonly command_runs: { running(): number };
+  /** Repeats a stop whose kill could not be sent, and tells the home when it is done. */
+  readonly finish_stop: (child: ChildReference) => void;
   permanently_stopped(): boolean;
 }
 export interface MachineMaintenanceContract {

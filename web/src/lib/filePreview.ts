@@ -4,10 +4,15 @@ import {
   isSafeConversationFileName
 } from "./conversation/pendingFiles";
 import type { AppPreview } from "./appPreview";
-import { byteSizeText } from "./byteSize";
+import { fileOpening, type FileOpening } from "./fileTypes";
 import { isTicketId } from "./ticketId";
 
-export type ViewerTarget = ManagedFileTarget | AppPreview;
+export type ConversationViewerTarget = Extract<FilePreviewTarget, { kind: "conversation-file" }> & { fileName: string };
+
+/** A file that a #/preview address can name. */
+export type ViewerFile = ManagedFileTarget | ConversationViewerTarget;
+
+export type ViewerTarget = ViewerFile | AppPreview;
 
 export type FilePreviewTarget =
   | { kind: "ticket-file"; ticketId: string; path: string; htmlSearch?: string; htmlHash?: string }
@@ -25,16 +30,7 @@ export function isManagedFile(target: FilePreviewTarget): target is ManagedFileT
   return target.kind !== "external-link" && target.kind !== "conversation-file";
 }
 
-export type FilePreviewKind =
-  | "markdown"
-  | "image"
-  | "video"
-  | "audio"
-  | "html"
-  | "pdf"
-  | "text"
-  | "download"
-  | "external";
+export type FilePreviewKind = FileOpening | "external";
 
 export type ResolvedPreview = {
   kind: FilePreviewKind;
@@ -45,45 +41,8 @@ export type ResolvedPreview = {
   displayHref?: string;
 };
 
-export const MAX_CONVERSATION_TEXT_PREVIEW_BYTES = 256 * 1024;
+export const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
 
-const KIND_BY_EXTENSION = new Map<string, FilePreviewKind>([
-  ["md", "markdown"],
-  ["markdown", "markdown"],
-  ["htm", "html"],
-  ["html", "html"],
-  ["avif", "image"],
-  ["bmp", "image"],
-  ["gif", "image"],
-  ["jpeg", "image"],
-  ["jpg", "image"],
-  ["png", "image"],
-  ["svg", "image"],
-  ["webp", "image"],
-  ["m4v", "video"],
-  ["mov", "video"],
-  ["mp4", "video"],
-  ["ogv", "video"],
-  ["webm", "video"],
-  ["aac", "audio"],
-  ["flac", "audio"],
-  ["m4a", "audio"],
-  ["mp3", "audio"],
-  ["oga", "audio"],
-  ["ogg", "audio"],
-  ["opus", "audio"],
-  ["wav", "audio"]
-]);
-const CONVERSATION_KIND_BY_EXTENSION = new Map<string, FilePreviewKind>([
-  ["md", "markdown"],
-  ["markdown", "markdown"],
-  ["pdf", "pdf"],
-  ["txt", "text"],
-  ["csv", "text"],
-  ["tsv", "text"],
-  ["json", "text"],
-  ["jsonl", "text"]
-]);
 const KINDS_RENDERED_FROM_URL = new Set<FilePreviewKind>(["image", "video", "audio"]);
 const RESIDUAL_UNSAFE_RE = /%(?:25|2e|2f|5c)/i;
 const MAX_MARKDOWN_EMBED_DEPTH = 2;
@@ -91,8 +50,8 @@ const MAX_MARKDOWN_EMBED_DEPTH = 2;
 export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
   if (target.kind === "external-link") {
     const label = target.label || target.href;
-    const kind = KIND_BY_EXTENSION.get(extensionFor(rawPathnameFromHref(target.href)));
-    if (kind && KINDS_RENDERED_FROM_URL.has(kind)) {
+    const kind = fileOpening(filenameLabel(rawPathnameFromHref(target.href)));
+    if (KINDS_RENDERED_FROM_URL.has(kind)) {
       return { kind, target, href: target.href, label };
     }
     return {
@@ -112,8 +71,7 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
       return { kind: target.mediaKind ?? "download", target, href: target.href, label: "Conversation file" };
     }
     return {
-      kind: CONVERSATION_KIND_BY_EXTENSION.get(extensionFor(target.fileName))
-        || conversationMediaKind(target.fileName),
+      kind: conversationFileOpening(target.fileName),
       target,
       href: target.href,
       label: filenameLabel(target.fileName)
@@ -133,7 +91,7 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
     throw new Error("Unsafe file target for The Boss");
   }
   return {
-    kind: KIND_BY_EXTENSION.get(extensionFor(target.path)) || "download",
+    kind: openingHere(fileOpening(filenameLabel(target.path))),
     target,
     href: managedFileHref(target) + (target.htmlSearch || "") + (target.htmlHash || ""),
     label: filenameLabel(target.path),
@@ -141,18 +99,38 @@ export function resolvePreview(target: FilePreviewTarget): ResolvedPreview {
   };
 }
 
-function conversationMediaKind(fileName: string): FilePreviewKind {
-  const kind = KIND_BY_EXTENSION.get(extensionFor(fileName));
-  return kind === "image" || kind === "video" ? kind : "download";
+/** A browser with no PDF viewer, such as the Mac app, can only download a PDF. */
+function openingHere(opens: FileOpening): FileOpening {
+  return opens === "pdf" && navigator.pdfViewerEnabled === false ? "download" : opens;
 }
 
-export function boundedConversationTextPreview(text: string): string {
-  const encoded = new TextEncoder().encode(text);
-  if (encoded.byteLength <= MAX_CONVERSATION_TEXT_PREVIEW_BYTES) return text;
-  const visible = new TextDecoder().decode(
-    encoded.subarray(0, MAX_CONVERSATION_TEXT_PREVIEW_BYTES)
-  );
-  return `${visible}\n\n[Preview truncated after ${byteSizeText(MAX_CONVERSATION_TEXT_PREVIEW_BYTES)}. Download the file to read the rest.]`;
+/**
+ * A page from chat shows its source, so its scripts never run. The server sends a sound from chat
+ * only as a download.
+ */
+function conversationFileOpening(fileName: string): FileOpening {
+  const opens = openingHere(fileOpening(fileName));
+  return opens === "html" ? "text" : opens === "audio" ? "download" : opens;
+}
+
+/** Reads no more than the limit, so a very large file never fills the memory of the tab. */
+export async function readTextPreview(response: Response): Promise<{ text: string; cut: boolean }> {
+  const reader = response.body?.getReader();
+  if (!reader) return { text: "", cut: false };
+  const kept = new Uint8Array(MAX_TEXT_PREVIEW_BYTES);
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return { text: new TextDecoder().decode(kept.subarray(0, size)), cut: false };
+    const room = kept.length - size;
+    kept.set(value.subarray(0, room), size);
+    if (value.length > room) {
+      void reader.cancel().catch(() => undefined);
+      // The decoder holds back a character that the limit cuts in two.
+      return { text: new TextDecoder().decode(kept, { stream: true }), cut: true };
+    }
+    size += value.length;
+  }
 }
 
 export function conversationFileTarget(
@@ -229,6 +207,9 @@ export function chiefFileTarget(
 
 export function previewQuery(target: ViewerTarget): string {
   if (target.kind === "app-preview") return `source=app&url=${encodeURIComponent(target.href)}`;
+  if (target.kind === "conversation-file") {
+    return `source=conversation&href=${encodeURIComponent(target.href)}&name=${encodeURIComponent(target.fileName)}`;
+  }
   const suffix = (target.htmlSearch ? `&htmlSearch=${encodeURIComponent(target.htmlSearch)}` : "") +
     (target.htmlHash ? `&htmlHash=${encodeURIComponent(target.htmlHash)}` : "");
   if (target.kind === "chief-file") {
@@ -248,7 +229,13 @@ export function previewQuery(target: ViewerTarget): string {
   );
 }
 
-export function targetFromPreviewQuery(params: URLSearchParams): ManagedFileTarget | null {
+export function targetFromPreviewQuery(params: URLSearchParams): ViewerFile | null {
+  if (params.get("source") === "conversation") {
+    const href = params.get("href") || "", fileName = params.get("name") || "";
+    if (href.startsWith("data:")) return null;
+    const file = conversationFileTarget(href, fileName);
+    return file && { ...file, fileName };
+  }
   const target = baseTargetFromPreviewQuery(params);
   if (!target || !/\.html?$/i.test(target.path)) return target;
   const search = params.get("htmlSearch") || "";
@@ -282,7 +269,7 @@ export function previewHashHref(target: ViewerTarget): string {
  * The server also builds #/preview hrefs, so this vocabulary must change together with the
  * server.
  */
-export function targetFromPreviewHref(href: string | null | undefined): ManagedFileTarget | null {
+export function targetFromPreviewHref(href: string | null | undefined): ViewerFile | null {
   if (!href) return null;
   // The server builds both `#/preview…` and `/#/preview…`.
   const hash = href.startsWith("/#") ? href.slice(1) : href;
@@ -370,12 +357,6 @@ function rawPathnameFromHref(href: string): string {
     return pathStart < 0 ? "/" : withoutQuery.slice(pathStart);
   }
   return withoutQuery;
-}
-
-function extensionFor(path: string): string {
-  const label = filenameLabel(path);
-  const dot = label.lastIndexOf(".");
-  return dot < 0 ? "" : label.slice(dot + 1).toLowerCase();
 }
 
 function filenameLabel(path: string): string {

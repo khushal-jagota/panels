@@ -54,3 +54,41 @@ export interface FiledParts {
   readonly kept: readonly string[];
 }
 export const HTML_PART_LIMIT_BYTES = 1024 * 1024;
+
+/** One part in a layout: its id, or its id with another arrangement or label. */
+export type LayoutPart =
+  | string
+  | {
+      readonly part: string;
+      readonly as?: 'strip' | 'grid' | 'stack';
+      /** False hides the label. */
+      readonly label?: string | false;
+    };
+export type LayoutItem =
+  | LayoutPart
+  | { readonly columns: readonly (LayoutPart | readonly LayoutPart[])[] }
+  | { readonly fold: string; readonly parts: readonly LayoutPart[] };
+/** How the card looks. A saved stage names the HTML of its design by its SHA-256. */
+export type StageDesign = { readonly layout: readonly LayoutItem[] } | { readonly html: string };
+export const DESIGN_LIMIT_BYTES = 100 * 1024;
+
+/** A value on the card. Files and HTML have the address that opens them. */
+export type CardValue =
+  | string
+  | readonly { readonly caption: string; readonly address: string }[]
+  | readonly (readonly string[])[]
+  | { readonly address: string }
+  | { readonly address: string; readonly name: string; readonly byte_count: number }
+  | readonly CardValues[];
+export interface CardValues {
+  readonly [part_id: string]: CardValue;
+}
+/** All that a card draws, on web and phone. The HTML itself comes from its address. */
+export interface ProposalCard {
+  readonly structure: ProposalStructure;
+  /** Null for the standard look. `html` is an address. */
+  readonly design: StageDesign | null;
+  readonly values: CardValues;
+  /** After an edit, the HTML parts are from before it. */
+  readonly edited_at: number | null;
+}

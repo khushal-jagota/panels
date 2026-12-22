@@ -1,5 +1,3 @@
-import { TICKET_PROJECT_ID } from '../tickets/data/project.ts';
-
 export function activity_roles(scope: 'all' | 'starts') {
   return `
   identities AS MATERIALIZED (
@@ -22,10 +20,9 @@ export function activity_roles(scope: 'all' | 'starts') {
     SELECT c.conversation_id, c.backend_key, c.worker,
       CASE WHEN worker IS NOT NULL THEN 'worker:'||worker
            WHEN manager IS NOT NULL THEN 'manager:'||manager ELSE 'chief' END AS agent,
-      CASE WHEN worker IS NOT NULL THEN ${TICKET_PROJECT_ID} ELSE supervisor.project_id END AS project_id
+      CASE WHEN worker IS NOT NULL THEN t.project_id ELSE supervisor.project_id END AS project_id
     FROM ownership c
     LEFT JOIN tickets t ON t.id=c.worker
-    LEFT JOIN managers m ON m.id=t.manager_id
     LEFT JOIN managers supervisor ON supervisor.id=c.manager
     WHERE worker IS NOT NULL OR manager IS NOT NULL OR role='chief' OR current_agent='chief_of_staff'
   )`;

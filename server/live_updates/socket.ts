@@ -265,7 +265,7 @@ class LiveSession {
     };
     try {
       subscription.handle = await opener(
-        { id, conversation_id: frame.conversation_id ?? null, params },
+        { id, conversation_id: frame.conversation_id ?? null, params, client: this.#client! },
         sink,
       );
     } catch (error) {
