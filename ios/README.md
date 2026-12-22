@@ -397,8 +397,7 @@ Move machine. `PageAction` holds the actions, and the long-press menus take thei
 
 A long press on a Ticket row, a Manager card, The Boss card or a Settled row opens the iOS
 context menu with the actions that a right-click has on the web. Copy is first. Delete ticket is
-last, in red, in its own group. The store owns `RowActions`, which runs the actions, and the shell
-shows their sheets. So an answer still comes after the User leaves the page or closes the Sidebar.
+last, in red, in its own group. The shell owns `RowActions`, which runs the actions, and shows their sheets. So an answer still comes after the User leaves the page or closes the Sidebar.
 A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
 as on the web. Failures, the cleanup answer and the Delete question name their row and show one
 after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
