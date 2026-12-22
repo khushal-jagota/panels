@@ -112,6 +112,8 @@ export function event_effect(payload: ConversationEventPayload, subagent = false
       return effect('system_notice');
     case 'ticket_created':
       return effect('ticket_created', true);
+    case 'package_drafted':
+      return effect('package_drafted', true);
     case 'proposal_filed':
     case 'proposal_decided':
       return effect(payload.kind);

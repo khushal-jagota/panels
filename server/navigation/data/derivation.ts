@@ -1,3 +1,8 @@
+import {
+  CHIEF_AGENT_KEY,
+  manager_agent_key,
+  supervisor_of_agent_key,
+} from '../../managers/supervisors.ts';
 import { read_worker_setup } from '../../ticket_workspaces/worker_setup.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import type { NavigationKey, NavigationRecord } from '../contracts.ts';
@@ -52,7 +57,7 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       for (const root of newRoots(sql, ['tickets', ticket.id])) add(...root);
     const agent = sql.get<{ conversation_id: string | null }>(
       'SELECT conversation_id FROM agents WHERE agent_key=? AND conversation_id IS NOT NULL',
-      ['manager_' + id],
+      [manager_agent_key(id)],
     );
     if (agent?.conversation_id) add('conversation', agent.conversation_id);
   } else if (table === 'projects') add('project', id);
@@ -64,8 +69,8 @@ export function newRoots(sql: ReadSql, [table, id]: NavigationKey): NavigationKe
       add('ticket', ticket.id);
   else if (table === 'chief_settings') add('chief', 'chief');
   else if (table === 'agents') {
-    if (id === 'chief_of_staff') add('chief', 'chief');
-    else if (id.startsWith('manager_')) add('manager', id.slice('manager_'.length));
+    const supervisor = supervisor_of_agent_key(id);
+    if (supervisor) add(supervisor.kind, supervisor.id);
     const agent = sql.get<{ conversation_id: string | null }>(
       'SELECT conversation_id FROM agents WHERE agent_key=? AND conversation_id IS NOT NULL',
       [id],
@@ -254,7 +259,7 @@ export function derive(
       dep('managers', id);
       const t = sql.get<Row>('SELECT * FROM managers WHERE id=?', [id]);
       if (!t) return result();
-      key = 'manager_' + id;
+      key = manager_agent_key(id);
       value = {
         title: t.title,
         project_id: t.project_id,
@@ -275,7 +280,7 @@ export function derive(
       }
       if (version >= 11) value.recap_updated_at = t.recap_updated_at;
     } else {
-      key = 'chief_of_staff';
+      key = CHIEF_AGENT_KEY;
       dep('chief_settings', key);
       value = {
         label:
@@ -378,15 +383,13 @@ export function derive(
     )) {
       const agentKey = a.agent_key;
       dep('agents', agentKey);
-      let owner: string | undefined;
-      if (agentKey === 'chief_of_staff') owner = 'chief';
-      else if (agentKey.startsWith('manager_')) {
-        owner = agentKey.slice('manager_'.length);
-        dep('managers', owner);
-        if (!sql.get('SELECT 1 FROM managers WHERE id=?', [owner])) continue;
+      const owner = supervisor_of_agent_key(agentKey);
+      if (owner?.kind === 'manager') {
+        dep('managers', owner.id);
+        if (!sql.get('SELECT 1 FROM managers WHERE id=?', [owner.id])) continue;
       }
-      if (owner !== undefined) {
-        const key: NavigationKey = [agentKey === 'chief_of_staff' ? 'chief' : 'manager', owner];
+      if (owner) {
+        const key: NavigationKey = [owner.kind, owner.id];
         addresses.set(compact(key), {
           key,
           value: {

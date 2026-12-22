@@ -19,7 +19,7 @@ import {
 } from '../../message_delivery/data/agent_receipts.ts';
 import type { Principal } from '../../core/contracts.ts';
 import { is_record as is_json_object } from '../../core/records.ts';
-import { manager_agent_key } from '../../managers/data.ts';
+import { manager_agent_key } from '../../managers/supervisors.ts';
 import { conversation_machine_id } from '../../machines/conversation_machine.ts';
 
 /** Between a reset and the next conversation no machine runs the Manager, so its file waits. */

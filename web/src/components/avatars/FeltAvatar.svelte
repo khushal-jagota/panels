@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AvatarCharacter } from "../../../../server/managers/logic/avatar";
+  import type { Avatar, AvatarCharacter } from "../../../../server/managers/logic/avatar";
   import { createQuery } from "@tanstack/svelte-query";
   import { onDestroy } from "svelte";
   import { queries } from "../../lib/queryCatalogue";
@@ -7,8 +7,10 @@
   import { canvasPixels, feltLook, loadFelt, type AvatarRole, type FeltLook } from "../../lib/avatars/felt";
   import { changeLook, registerAvatar, releaseAvatar, type AvatarMotion } from "../../lib/avatars/motion";
 
-  let { owner, size, role, markStep, class: className = "", changeMode = "quiet", onMotion, onPaint }: {
-    owner: AvatarOwner;
+  let { owner, look: given, size, role, markStep, class: className = "", changeMode = "quiet", onMotion, onPaint }: {
+    owner?: AvatarOwner;
+    /** The look of a character that belongs to nobody here, such as the one of a package. */
+    look?: { avatar: Avatar; colour: string };
     size: number;
     role: AvatarRole;
     markStep?: FeltLook["markStep"];
@@ -18,8 +20,8 @@
     onMotion?: (motion: AvatarMotion) => void;
   } = $props();
 
-  const source = createQuery(() => queries.avatars());
-  let shown = $derived(shownAvatar(source.data, owner));
+  const source = createQuery(() => ({ ...queries.avatars(), enabled: owner !== undefined }));
+  let shown = $derived(owner ? shownAvatar(source.data, owner) : given);
   let canvas = $state<HTMLCanvasElement>();
   let motion: AvatarMotion | null = null;
   let latest: FeltLook | null = null;

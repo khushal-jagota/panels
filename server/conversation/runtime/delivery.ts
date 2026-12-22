@@ -6,6 +6,8 @@ import {
   drop_note,
   message_attempts,
   message_is_settled,
+  message_left,
+  message_row,
   with_message_attempts,
 } from '../../message_delivery/data/messages.ts';
 import { is_memory_notice_sender_message_id } from '../../runtime/worker_memory.ts';
@@ -1139,7 +1141,17 @@ async function deliver_and_record(
   }
   reservation.automatic_notice = delivery.automatic_notice;
   reservation.memory_notice_only = delivery.memory_notice_only;
-  const survivors = delivery.messages.length > 0 ? delivery.messages : batch;
+  const taken = host.options.store.start_admission_database.read((sql) =>
+    batch.filter((message) =>
+      message_left(
+        message_row(sql, state.record.conversation_id, message.sender_message_id),
+        message,
+      ),
+    ),
+  );
+  const survivors = (delivery.messages.length > 0 ? delivery.messages : batch).filter(
+    (message) => !taken.includes(message),
+  );
   // A drain credits only the successful admission envelopes returned by delivery.
   // A definite refusal returns none. The remaining refused rows never carry read credit.
   const drain_bounds = delivery.messages
@@ -1166,9 +1178,8 @@ async function deliver_and_record(
           prompt_fact(reservation.token, S.refused),
         ];
         if (
-          delivery.record_refusal ||
-          queued ||
-          survivors.some((message) => message.record_refusal)
+          survivors.length > 0 &&
+          (delivery.record_refusal || queued || survivors.some((message) => message.record_refusal))
         ) {
           for (let index = 0; index < survivors.length; index += 1) {
             const message = survivors[index];

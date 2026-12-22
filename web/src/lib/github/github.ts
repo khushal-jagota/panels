@@ -10,6 +10,7 @@ export type GitHubStatus = {
   git_installed: boolean;
   /** GitHub's own tool, which keeps the sign-in. */
   gh_installed: boolean;
+  apple_tools?: true;
   /** "unknown": GitHub did not answer. */
   state: "connected" | "not_connected" | "unknown";
   account: string | null;
@@ -50,6 +51,10 @@ export async function addProjects(chosen: readonly GitHubRepository[]): Promise<
     method: "POST",
     body: { repositories: chosen.map(({ full_name, default_branch }) => ({ full_name, default_branch })) }
   });
+}
+/** Opens Apple's window on that Mac. The person agrees there. */
+export async function installGit(machineId: string): Promise<void> {
+  await mutateJson(on("/git/install", machineId), { method: "POST", body: {}, limitMs: MACHINE_LIMIT_MS });
 }
 export async function useForGit(machineId: string): Promise<void> {
   await mutateJson(on("/git", machineId), { method: "POST", body: {}, limitMs: MACHINE_LIMIT_MS });

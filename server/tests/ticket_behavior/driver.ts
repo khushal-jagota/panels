@@ -49,7 +49,7 @@ import { AutomaticStartAdmission } from '../../conversation/start_admission/inde
 import { NOTICE_SUBMISSION_PREFIX } from '../../needs/contracts.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
 import { seed_machine_lease } from '../../machines/fixture.ts';
-import { manager_agent_key } from '../../managers/data.ts';
+import { manager_agent_key } from '../../managers/supervisors.ts';
 import { createReadAccess, type ReadAccess } from '../../core/database/index.ts';
 import type { TestClock } from '../../core/clock.ts';
 import { fixture, fixture_path } from '../ticket_fixture.ts';

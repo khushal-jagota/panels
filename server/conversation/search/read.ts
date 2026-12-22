@@ -1,3 +1,4 @@
+import { CHIEF_AGENT_KEY } from '../../managers/supervisors.ts';
 import { senderName } from '../logic/sender_name.ts';
 import { searchScope } from '../../core/authority/logic.ts';
 import BetterSqlite3 from 'better-sqlite3';
@@ -26,7 +27,7 @@ interface IndexedHit extends Hit {
 
 const CHIEF_CONVERSATIONS = `
   SELECT conversation_id, 'chief', 'chief', 'The Boss' FROM agents
-    WHERE agent_key='chief_of_staff' AND conversation_id IS NOT NULL
+    WHERE agent_key='${CHIEF_AGENT_KEY}' AND conversation_id IS NOT NULL
   UNION
   SELECT conversation_id, 'chief', 'chief', 'The Boss' FROM conversations
     WHERE EXISTS (

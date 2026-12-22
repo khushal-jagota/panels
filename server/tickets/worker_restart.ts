@@ -1,3 +1,4 @@
+import { end_messages_without_conversation } from '../message_delivery/data/messages.ts';
 import {
   begin_recipient_lifecycle,
   finish_recipient_lifecycle,
@@ -231,6 +232,7 @@ export function _unlink_give_back_the_claim_and_write_configuration(
     recover_after_failure?: boolean;
   },
 ): void {
+  end_messages_without_conversation(sql, { kind: 'ticket', id: ticket_id }, 'discarded');
   const ticket = tickets_data.read_ticket(sql, ticket_id);
   if (
     options.recover_after_failure === false &&

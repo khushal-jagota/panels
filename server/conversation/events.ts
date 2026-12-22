@@ -40,6 +40,7 @@ export const ConversationEventKind = {
   safety_check_refused: 'safety_check_refused',
   system_notice: 'system_notice',
   ticket_created: 'ticket_created',
+  package_drafted: 'package_drafted',
   proposal_filed: 'proposal_filed',
   proposal_decided: 'proposal_decided',
   turn_ended: 'turn_ended',
@@ -748,6 +749,17 @@ export class TicketCreatedEventPayload {
   }
 }
 
+/** The Manager in this chat drafted its package. The iPhone app shows only the title. */
+export class PackageDraftedEventPayload {
+  readonly kind = ConversationEventKind.package_drafted;
+  readonly manager_id: string;
+  readonly title: string;
+  constructor(values: { manager_id: string; title: string }) {
+    this.manager_id = values.manager_id;
+    this.title = values.title;
+  }
+}
+
 /** The agent in this chat filed a proposal on a Ticket. Names are the ones at filing. */
 export class ProposalFiledEventPayload {
   readonly kind = ConversationEventKind.proposal_filed;
@@ -839,6 +851,7 @@ export type ConversationEventPayload =
   | SafetyCheckRefusedEventPayload
   | MessageToAgentEventPayload
   | TicketCreatedEventPayload
+  | PackageDraftedEventPayload
   | ProposalFiledEventPayload
   | ProposalDecidedEventPayload
   | TurnEndedEventPayload;

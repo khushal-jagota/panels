@@ -1,3 +1,4 @@
+import { moves_with_its_recipient } from '../../message_delivery/data/moved_messages.ts';
 import type { CancellationAttempt, CancellationOrigin } from '../cancellations.ts';
 import {
   begin_cancellation,
@@ -1000,13 +1001,20 @@ export async function kill_initial_delivery(
     set_phase(state, 'ending');
     await discard();
     const { discarded_row, uncertain_row } = await import('./messages.ts');
-    const payloads = reservation.messages
-      .filter(
-        (message) =>
-          !host.options.store.start_admission_database.read((sql) =>
-            message_has_outcome(sql, state.record.conversation_id, message.sender_message_id),
-          ),
-      )
+    const unsettled = reservation.messages.filter(
+      (message) =>
+        !host.options.store.start_admission_database.read((sql) =>
+          message_has_outcome(sql, state.record.conversation_id, message.sender_message_id),
+        ),
+    );
+    // No agent has these, so they move with their recipient.
+    const kept =
+      suppressed && state.moving
+        ? unsettled.filter((message) => moves_with_its_recipient(message))
+        : [];
+    for (const message of kept) host.hold_prompt(state, message);
+    const payloads = unsettled
+      .filter((message) => !kept.includes(message))
       .map((message) =>
         suppressed
           ? discarded_row(message, 'conversation_killed')
@@ -1037,10 +1045,13 @@ export async function kill_initial_delivery(
         }),
       ),
     );
-    const { PromptDeliverySuppressed, PromptDeliveryUncertain } = await import('../contracts.ts');
-    reservation.shutdown_fate = suppressed
-      ? new PromptDeliverySuppressed({ reason: 'conversation_killed' })
-      : new PromptDeliveryUncertain();
+    const { PromptDeliveryQueued, PromptDeliverySuppressed, PromptDeliveryUncertain } =
+      await import('../contracts.ts');
+    reservation.shutdown_fate = kept.length
+      ? new PromptDeliveryQueued({ queue_position: 1 })
+      : suppressed
+        ? new PromptDeliverySuppressed({ reason: 'conversation_killed' })
+        : new PromptDeliveryUncertain();
     state.last_ended_turn_token = reservation.token;
     state.reserved_turn = null;
     set_phase(state, 'idle');
