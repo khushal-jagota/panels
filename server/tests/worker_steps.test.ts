@@ -506,7 +506,8 @@ test('an explicit restart recovers an archived send-back with no receipt evidenc
   expect(() => propose(db, read(db, ticket.id), 'Too early.')).toThrow(
     'Delivery of the send-back reason is unconfirmed',
   );
-  expect((await start_ready_worker_step(ticket.id, files)).started).toBe(false);
+  // The running turn holds the opener, which has no note to give.
+  expect((await start_ready_worker_step(ticket.id, files)).delivery_fate).toBe('queued');
   expect(system.backend_prompt_writes(id)).toHaveLength(1);
   await restart_worker(system, db, OWNER, ticket.id, { now: options.now });
   await start_ready_worker_step(ticket.id, files);

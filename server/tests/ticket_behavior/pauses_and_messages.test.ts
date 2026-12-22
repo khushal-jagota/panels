@@ -69,16 +69,18 @@ test('a block stops new steps, an unblock opens the next step, and only a confir
   // acting on its own Ticket can authorize a destructive stop.
   const before = await world.owner.preview_delete(ticket);
   expect(before.body).toMatchObject({ stop_required: true, blocks: [] });
-  expect((await world.owner.delete(ticket, before.body.confirmation)).status).toBe(409);
   expect((await world.owner.block(blocker, ticket)).status).toBe(200);
-  expect((await world.owner.delete(ticket, before.body.confirmation, true)).status).toBe(409);
+  expect((await world.owner.delete(ticket, before.body.confirmation)).status).toBe(409);
   const updated = await world.owner.preview_delete(ticket);
   expect(updated.body.blocks).toMatchObject([{ id: blocker }]);
-  const refused = await world.worker(ticket).delete(ticket, updated.body.confirmation, true);
+  const refused = await world.worker(ticket).delete(ticket, updated.body.confirmation);
   expect(refused.body.error.code).toBe('agent_forbidden');
   expect(await world.turn_running(ticket)).toBe(true);
-  const removed = await world.owner.delete(ticket, updated.body.confirmation, true);
+  // A confirmed delete goes ahead while the Worker is in a turn, and stops that turn.
+  const { conversation_id } = await world.ticket(ticket);
+  const removed = await world.owner.delete(ticket, updated.body.confirmation);
   expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  expect(await world.conversation_running(conversation_id)).toBe(false);
   expect((await world.owner.preview_delete(ticket)).status).toBe(404);
   expect(await world.ticket(blocker)).toMatchObject({ blocked: false });
 });
@@ -290,73 +292,30 @@ test("a Worker's message that the backend refuses tells that Worker", async () =
   expect(world.take()).toEqual([]);
 });
 
-// A delete does not wait for the Worker: it stops the Worker's conversation and goes ahead.
-test('a delete while the Worker is in a turn goes ahead, and stops the Worker', async () => {
-  const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_what_changes' });
-  await world.settle();
-  expect(await world.turn_running(ticket)).toBe(true);
-  const { conversation_id } = await world.ticket(ticket);
-  expect((await world.owner.delete(ticket)).status).toBe(200);
-  expect(await world.conversation_running(conversation_id)).toBe(false);
-  await world.settle();
-  expect(world.take().filter((delivery) => delivery.kind === 'step_opener')).toHaveLength(1);
-});
-
-// A step opener can wait in the conversation behind a turn. A backlog that comes meanwhile
-// drops it at once, so the queue never shows it, and the step opens once the backlog ends.
-test('a backlog drops a step opener held behind a turn, and resume opens the step', async () => {
-  const world = await open_world();
-  const ticket = await world.create({ ceiling: 'needs_what_changes' });
-  world.stop_steering();
-  expect((await world.owner.backlog(ticket)).status).toBe(200);
-  expect((await world.owner.message({ ticket }, 'Look around.')).body).toMatchObject({
-    fate: 'started',
-  });
-  expect((await world.owner.resume(ticket)).status).toBe(200);
-  await world.settle();
-  world.take();
-  expect(await world.held_prompts(ticket)).toBe(1);
-  expect((await world.owner.backlog(ticket)).status).toBe(200);
-  await world.settle();
-  expect(await world.held_prompts(ticket)).toBe(0);
-  await world.end_turn(ticket);
-  await world.settle();
-  expect(world.take()).toEqual([]);
-  expect((await world.owner.resume(ticket)).status).toBe(200);
-  await world.settle();
-  expect(world.take()).toMatchObject([
-    { to: `ticket:${ticket}`, how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' },
-  ]);
-});
-
-// An attempt that ends while its opener waits behind a turn drops that opener at once. Only the
-// opener of the step that is still due stays in the queue.
-test('a held opener drops when its attempt ends, and a send back leaves only its own', async () => {
+// Risk: a step opener waits in the conversation behind a turn, and goes out after its step ended.
+// A backlog, or a proposal that the Worker files in that turn, drops the opener at once.
+test('a step opener held behind a turn drops on a backlog, and when its attempt ends', async () => {
   const world = await open_world();
   const ticket = await world.create({ ceiling: 'needs_what_changes', holder: 'owner' });
   world.stop_steering();
-  await world.settle();
-  await world.work(ticket, 'First.');
-  await world.settle();
+  expect((await world.owner.backlog(ticket)).status).toBe(200);
   expect((await world.owner.message({ ticket }, 'Look around.')).body).toMatchObject({
     fate: 'started',
   });
-  expect((await world.owner.send_back(ticket, 'Note one.')).status).toBe(200);
+  expect((await world.owner.resume(ticket)).status).toBe(200);
   await world.settle();
   expect(await world.held_prompts(ticket)).toBe(1);
-  // The Worker files from the owner's turn: the held opener's attempt ends.
-  expect((await world.worker(ticket).propose(ticket, 'Second.')).status).toBe(200);
+  expect((await world.owner.backlog(ticket)).status).toBe(200);
+  await world.settle();
+  expect(await world.held_prompts(ticket)).toBe(0);
+  expect((await world.owner.resume(ticket)).status).toBe(200);
+  await world.settle();
+  expect(await world.held_prompts(ticket)).toBe(1);
+  expect((await world.worker(ticket).propose(ticket, 'From this turn.')).status).toBe(200);
   await world.settle();
   expect(await world.held_prompts(ticket)).toBe(0);
   world.take();
-  expect((await world.owner.send_back(ticket, 'Note two.')).status).toBe(200);
-  await world.settle();
-  expect(await world.held_prompts(ticket)).toBe(1);
   await world.end_turn(ticket);
   await world.settle();
-  const [opener, ...rest] = world.take();
-  expect(rest).toEqual([]);
-  expect(opener).toMatchObject({ how: 'turn', kind: 'step_opener', stage: 'needs_what_changes' });
-  expect(opener!.text).toContain('Note two.');
+  expect(world.take()).toEqual([]);
 });

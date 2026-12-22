@@ -128,7 +128,7 @@ export interface Actor {
   resume(ticket: string): Promise<Response>;
   preview_delete(ticket: string): Promise<Response>;
   /** `panels ticket delete`. */
-  delete(ticket: string, confirmation?: string, force?: boolean): Promise<Response>;
+  delete(ticket: string, confirmation?: string): Promise<Response>;
   restart_worker(ticket: string): Promise<Response>;
   /** Clear the Ticket's conversation, as the workspace's reset does. */
   reset_conversation(ticket: string): Promise<Response>;
@@ -602,11 +602,11 @@ export async function open_world(): Promise<World> {
       backlog: (ticket) => as('POST', `/tickets/${ticket}/backlog`, {}),
       resume: (ticket) => as('POST', `/tickets/${ticket}/resume`, {}),
       preview_delete: (ticket) => as('GET', `/tickets/${ticket}/deletion`),
-      delete: (ticket, confirmation, force = false) =>
+      delete: (ticket, confirmation) =>
         as(
           'DELETE',
           `/tickets/${ticket}` +
-            (confirmation === undefined ? '' : `?confirmation=${confirmation}&force=${force}`),
+            (confirmation === undefined ? '' : `?confirmation=${confirmation}`),
         ),
       restart_worker: (ticket) => as('POST', `/tickets/${ticket}/restart-worker`, {}),
       reset_conversation: (ticket) => as('POST', `/tickets/${ticket}/conversation/reset`, {}),

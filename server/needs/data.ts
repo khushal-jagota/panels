@@ -517,10 +517,10 @@ export function drop_notices_to_manager(tx: TransactionSql, manager_id: string):
   ]);
 }
 
-/** A Done Ticket's Worker no longer hears its open notices. */
+/** A Done Ticket's Worker no longer hears of its undelivered messages. */
 function drop_notices_to_done_tickets(tx: TransactionSql): void {
   tx.run(
-    `DELETE FROM needs WHERE kind='delivery_failure_notice' AND state='open' AND recipient_kind='ticket' ` +
+    "DELETE FROM needs WHERE kind='delivery_failure_notice' AND state='open' AND recipient_kind='ticket' " +
       "AND EXISTS (SELECT 1 FROM tickets t WHERE t.id=needs.recipient_id AND t.stage='done')",
   );
 }
