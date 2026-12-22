@@ -57,6 +57,7 @@ struct HolderTickets: View {
     @Environment(AppStore.self) private var store
     @State private var through: [String: Int] = [:]
     @State private var loadingMore = false
+    @State private var actions = RowActions()
     private func handles(_ filter: TicketFilter) -> [ResourceHandle<TicketsResponse>] {
         stride(from: 0, through: through[filter.rawValue] ?? 0, by: 30).map {
             store.resources.handle(HolderTicketResources.page(holder, filter: filter, offset: $0))
@@ -100,7 +101,7 @@ struct HolderTickets: View {
             WorkerDisclosure(group: group, count: page.total,
                              unreadCount: rows.filter { $0.conversationSignal?.messageForOwner == true }.count,
                              initiallyExpanded: group.initiallyExpanded) {
-                WorkerRows(tickets: WorkerGroup.ordered(rows), markColour: markColour)
+                WorkerRows(tickets: WorkerGroup.ordered(rows), markColour: markColour, actions: actions, refresh: refresh)
                 if let next = loaded.last?.next, handles.count == loaded.count {
                     moreButton {
                         extraPages[group] = loaded.count
@@ -122,14 +123,15 @@ struct HolderTickets: View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
             ForEach(WorkerGroup.active) { group in activeSection(group) }
             WorkerDisclosure(group: .backlogged, count: backlogged?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(backlogged?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
-                WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(backlogged?.tickets ?? [])), markColour: markColour)
+                WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(backlogged?.tickets ?? [])), markColour: markColour, actions: actions, refresh: refresh)
                 if let page = backlogged?.page { loadMoreButton(page: page, filter: .backlogged) }
             }
             WorkerDisclosure(group: .done, count: done?.page.matchCount ?? 0, unreadCount: store.withLiveMarks(done?.tickets ?? []).filter { $0.conversationSignal?.messageForOwner == true }.count) {
-                WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(done?.tickets ?? [])), markColour: markColour)
+                WorkerRows(tickets: WorkerGroup.ordered(store.withLiveMarks(done?.tickets ?? [])), markColour: markColour, actions: actions, refresh: refresh)
                 if let page = done?.page { loadMoreButton(page: page, filter: .done) }
             }
         }
+        .modifier(RowActionsHost(actions: actions, refresh: refresh))
         .resourceDemand(avatars)
         .resourceDemand(allHandles)
         // HolderFirstReads keeps the first page mounted across anchor changes.
@@ -166,6 +168,8 @@ struct HolderTickets: View {
             for handle in activeHandles { group.addTask { await handle.refresh() } }
         }
     }
+
+    private func refresh() async { await load(); await store.refresh() }
 
     private func revalidate() async {
         await withTaskGroup(of: Void.self) { group in

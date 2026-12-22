@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// The rare Ticket actions.
 struct TicketActionsSheet: View {
@@ -10,8 +9,7 @@ struct TicketActionsSheet: View {
     let refresh: () async -> Void
     @State private var action = SheetAction()
     @State private var running: String?
-    @State private var deletion: TicketDeletion?
-    @State private var progress: String?
+    @State private var deletion = TicketDeletionRun()
     @State private var opened: PageAction?
     @State private var moveStarted = false
     /// The last recheck's answer. The sheet stays open to show it, and stays usable while the check runs.
@@ -27,22 +25,25 @@ struct TicketActionsSheet: View {
             Section {
                 if canChange {
                     row("Ask for a recap", systemImage: "arrow.clockwise", id: "recap", work: askForRecap)
-                    row(ticket.isBacklogged ? "Resume ticket" : "Backlog ticket", systemImage: ticket.isBacklogged ? "play" : "pause", id: "backlog", work: setBacklog)
                 }
-                ForEach(PageAction.ticket(canChange: canChange)) { pageAction($0) }
-                Button { copyLink() } label: { Label("Copy link", systemImage: "doc.on.doc") }
+                ForEach(PageAction.ticket(canChange: canChange, backlogged: ticket.isBacklogged).flatMap { $0 }) { item in
+                    if item == .backlog || item == .resume {
+                        row(item.title, systemImage: item.systemImage, id: "backlog", work: setBacklog)
+                    } else { pageAction(item) }
+                }
+                Button { copyLink() } label: { Label(PageAction.copyLink.title, systemImage: PageAction.copyLink.systemImage) }
                     .foregroundStyle(.primary).accessibilityIdentifier("ticket-action-copy-link")
             } footer: {
                 if let cleanup { Text(cleanup).textSelection(.enabled).foregroundStyle(cleanupFailed ? PanelsTheme.error : PanelsTheme.muted).accessibilityIdentifier("ticket-cleanup-result") }
             }
             Section {
                 Button(role: .destructive) {
-                    perform("Checking Ticket…") { await client.previewDeletion(ticket.id) }
+                    deletion.start(ticket.id, client: client, onDeleted: onDeleted)
                 } label: {
-                    if let progress {
+                    if let progress = deletion.progress {
                         HStack { ProgressView(); Text(progress) }
                     } else {
-                        Label("Delete ticket", systemImage: "trash")
+                        Label(PageAction.delete.title, systemImage: PageAction.delete.systemImage)
                     }
                 }
                 .tint(PanelsTheme.error)
@@ -62,39 +63,9 @@ struct TicketActionsSheet: View {
                 }
             }
         }
-        .disabled(progress != nil)
-        .interactiveDismissDisabled(progress != nil || action.busy)
-        .alert(deletion?.title ?? "", isPresented: Binding(
-            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
-        ), presenting: deletion) { result in
-            switch result {
-            case .confirm(let preview, _):
-                Button("Cancel", role: .cancel) {}
-                Button(preview.stopRequired ? "Stop and delete" : "Delete", role: .destructive) {
-                    perform(preview.stopRequired ? "Stopping Worker and deleting Ticket…" : "Deleting Ticket…") {
-                        await client.deleteTicket(ticket.id, confirmed: preview)
-                    }
-                }
-            case .unknown:
-                Button("Cancel", role: .cancel) {}
-                Button("Check again") {
-                    perform("Checking Ticket…") { await client.previewDeletion(ticket.id, reason: .check) }
-                }
-            case .refused, .deleted:
-                Button("Close", role: .cancel) {}
-            }
-        } message: { result in Text(result.message) }
-    }
-
-    private func perform(_ label: String, work: @escaping @MainActor () async -> TicketDeletion) {
-        guard progress == nil else { return }
-        progress = label
-        Task {
-            let result = await work()
-            progress = nil
-            if case .deleted = result { onDeleted() }
-            else { deletion = result }
-        }
+        .disabled(deletion.progress != nil)
+        .interactiveDismissDisabled(deletion.progress != nil || action.busy)
+        .modifier(TicketDeletionAlert(run: deletion))
     }
 
     private func row(_ title: String, systemImage: String, id: String, work: @escaping () async throws -> Void) -> some View {
@@ -118,6 +89,7 @@ struct TicketActionsSheet: View {
                 case .moveMachine: value(TicketMachine.name(ticket.locale, machineId: ticket.machineId, machines: store.machines))
                 case .startingBranch: value(ticket.startingBranch ?? "Project default")
                 case .recheckCleanup: if rechecking { ProgressView() }
+                default: EmptyView()
                 }
             }.contentShape(Rectangle())
         }.disabled(item == .recheckCleanup && rechecking).foregroundStyle(.primary).accessibilityIdentifier("ticket-action-\(item.id)")
@@ -152,10 +124,66 @@ struct TicketActionsSheet: View {
     }
 
     private func copyLink() {
-        var components = URLComponents(url: client.baseURL, resolvingAgainstBaseURL: false)
-        components?.fragment = "/workspace/\(ticket.id)"
-        UIPasteboard.general.url = components?.url
-        Haptics.play(.success); dismiss()
+        PageAction.copyLink(to: Principal(kind: "ticket", id: ticket.id), baseURL: client.baseURL)
+        dismiss()
+    }
+}
+
+/// Deletes a Ticket: check, ask, delete. The ••• sheet and the long-press menu share it.
+@MainActor @Observable final class TicketDeletionRun {
+    /// What runs now. Nil while the question waits for an answer.
+    private(set) var progress: String?
+    fileprivate var result: TicketDeletion?
+    private var request: (id: String, client: APIClient, onDeleted: () -> Void)?
+
+    /// The Ticket that a check or a delete runs for.
+    var ticketID: String? { progress == nil ? nil : request?.id }
+
+    func start(_ id: String, client: APIClient, onDeleted: @escaping () -> Void) {
+        guard progress == nil else { return }
+        request = (id, client, onDeleted)
+        check(.initial)
+    }
+
+    fileprivate func check(_ reason: APIClient.DeletionRead) {
+        perform("Checking Ticket…") { await $1.previewDeletion($0, reason: reason) }
+    }
+
+    fileprivate func delete(_ preview: TicketDeletionPreview) {
+        perform(preview.stopRequired ? "Stopping Worker and deleting Ticket…" : "Deleting Ticket…") {
+            await $1.deleteTicket($0, confirmed: preview)
+        }
+    }
+
+    private func perform(_ label: String, work: @escaping @MainActor (String, APIClient) async -> TicketDeletion) {
+        guard progress == nil, let request else { return }
+        progress = label
+        Task {
+            let result = await work(request.id, request.client)
+            progress = nil
+            if case .deleted = result { request.onDeleted() }
+            else { self.result = result }
+        }
+    }
+}
+
+struct TicketDeletionAlert: ViewModifier {
+    let run: TicketDeletionRun
+    func body(content: Content) -> some View {
+        content.alert(run.result?.title ?? "", isPresented: Binding(
+            get: { run.result != nil }, set: { if !$0 { run.result = nil } }
+        ), presenting: run.result) { result in
+            switch result {
+            case .confirm(let preview, _):
+                Button("Cancel", role: .cancel) {}
+                Button(preview.stopRequired ? "Stop and delete" : "Delete", role: .destructive) { run.delete(preview) }
+            case .unknown:
+                Button("Cancel", role: .cancel) {}
+                Button("Check again") { run.check(.check) }
+            case .refused, .deleted:
+                Button("Close", role: .cancel) {}
+            }
+        } message: { result in Text(result.message) }
     }
 }
 

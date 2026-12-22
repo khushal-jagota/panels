@@ -5,8 +5,8 @@ worker-type manifest. The workflow supplies stage names, completion states,
 and the next stage. The parent name precedes the read-only title.
 The recap shows three lines, with Show more and Show less. The action menu includes
 recap, backlog/resume, Move machine, Starting branch, Recheck Worker cleanup, Copy link
-and Delete ticket. Completed Tickets keep all except the first three. The sheet stays open
-to show the cleanup result. An empty starting branch selects the Project default.
+and Delete ticket. Completed Tickets keep all except the first three. A long press on a
+Ticket row has the same actions, without the recap. The sheet stays open to show the cleanup result. An empty starting branch selects the Project default.
 
 Move machine shows the same five steps as the web. The server runs the move and keeps its
 record, so the User can close the sheet. The page shows one line while a move runs or needs

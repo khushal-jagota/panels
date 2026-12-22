@@ -386,7 +386,13 @@ pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
 machine and Copy link. Managers also offer Settle or Reopen, and a settled Manager has no
-Move machine. `PageAction` holds the page actions, so that a second menu can offer the same ones.
+Move machine. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
+
+A long press on a Ticket row, a Manager card, The Boss card or a Settled row opens the iOS
+context menu with the actions that a right-click has on the web. Copy is first. Delete ticket is
+last, in red, in its own group. `RowActions` runs the actions, and the list owns it, because an
+action can move or remove its row. The row is dim while its action runs. A failure and the
+cleanup answer show in an alert. A Ticket under Blocked by offers Copy and Remove blocker.
 A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
 Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
@@ -557,7 +563,7 @@ The Manager list is always in the navigation view scope through a permanent dema
 so opening the Sidebar does not change the stream. Opening the Settled card adds its window
 while it is open. The whole card opens the holder's page.
 A card or a Settled row shows its pressed look while the finger is down, as a normal
-button does. A long press on it opens Copy for its title and does not open the page.
+button does. A long press on it opens its menu and does not open the page.
 
 A Ticket link, from a notification, from `/#/review?ticket=…` or from
 Review's Open ticket, opens on top of Review, and Back returns to Review. A Chief or

@@ -46,6 +46,8 @@ struct WorkerDisclosure<Content: View>: View {
 struct WorkerRows<T: GroupedWorker>: View {
     let tickets: [T]
     let markColour: Color
+    let actions: RowActions
+    let refresh: () async -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppStore.self) private var store
     var body: some View {
@@ -56,10 +58,10 @@ struct WorkerRows<T: GroupedWorker>: View {
             }
             ForEach(tickets) { ticket in
                 let mark = TicketRowMark.visible(for: ticket, health: store.executorHealth(ticket.machineId))
-                let group = WorkerGroup.classify(ticket).title
-                let repeatsMark = group == mark?.spokenLabel
+                let group = WorkerGroup.classify(ticket)
+                let repeatsMark = group.title == mark?.spokenLabel
                 let title = InlineMarkdown.label(ticket.title)
-                let spoken = repeatsMark ? title : "\(title), \(group)"
+                let spoken = repeatsMark ? title : "\(title), \(group.title)"
                 NavigationLink(value: AppRoute.ticket(ticket.id)) {
                     HStack(alignment: .center, spacing: PanelsTheme.Space.md) {
                         TicketMachineLabel(locale: ticket.locale, machineId: ticket.machineId)
@@ -69,10 +71,15 @@ struct WorkerRows<T: GroupedWorker>: View {
                         TicketActivityMark(mark: mark, colour: markColour)
                     }.padding(.horizontal, AgentPageLayout.rowInset).padding(.vertical, PanelsTheme.Space.sm)
                         .frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain).systemCopyText(title).accessibilityIdentifier("worker-\(ticket.id)")
+                }.buttonStyle(.plain)
+                    .opacity(actions.isBusy(ticket.id) ? 0.45 : 1).disabled(actions.isBusy(ticket.id))
+                    .accessibilityIdentifier("worker-\(ticket.id)")
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(TicketMachine.accessibilityLabel(spoken, locale: ticket.locale, machineId: ticket.machineId, machines: store.machines, health: store.executorHealth(ticket.machineId)))
                     .accessibilityValue(mark?.spokenLabel ?? "")
+                    .pageActionMenu(PageAction.ticketMenu(group)) {
+                        actions.run($0, on: Principal(kind: "ticket", id: ticket.id), title: title, machineID: ticket.machineId, store: store, refresh: refresh)
+                    }
             }
         }
     }
