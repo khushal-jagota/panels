@@ -460,11 +460,13 @@ private struct ConversationSurface: View {
         }
     }
 
+    private var showsMachineLines: Bool { isPage && TicketMachine.isExternal(model.machineLocale) }
+
     private func conversation(height: CGFloat) -> some View {
         VStack(spacing: 0) {
             if !isPage { PanelsTheme.border.frame(height: 1) }
             header
-            if isPage, TicketMachine.isExternal(model.machineLocale) {
+            if showsMachineLines {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
                     if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
@@ -474,7 +476,6 @@ private struct ConversationSurface: View {
                 }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { machineLinesHeight = $0 }
-                    .onDisappear { machineLinesHeight = 0 }
             }
             if isPage {
                 // Messages fade into the page at the thread's top: under the bar, or under the
@@ -491,7 +492,7 @@ private struct ConversationSurface: View {
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
-                                     keyboardUp: keyboardUp, viewportHeight: height - machineLinesHeight)
+                                     keyboardUp: keyboardUp, viewportHeight: height - (showsMachineLines ? machineLinesHeight : 0))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -628,7 +629,7 @@ private struct ConversationControls: View {
     // tray and editor, the card insets and either the picker or the measured permission buttons.
     // At accessibility sizes the whole request scrolls, so its tall buttons leave the text its room.
     private var questionHeight: CGFloat {
-        let actions: CGFloat = decision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : permissionButtonsHeight + 4
+        let actions: CGFloat = decision?.permission == nil ? 0 : typeSize.isAccessibilitySize ? 50 : max(46, permissionButtonsHeight) + 4
         let picker: CGFloat = (decision?.userInput?.questions.count ?? 0) > 1 ? 36 : 0
         let send: CGFloat = question?.takesWords == false ? 50 : 0
         guard composerHeight > 0 else { return 48 }
