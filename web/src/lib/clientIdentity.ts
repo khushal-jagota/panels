@@ -7,6 +7,7 @@ import { signalWithLimit } from './requestLimit/limit';
 import { get } from 'svelte/store';
 import { noteUpdateRefusal, updatePause, updateRefusal, waitForUpdateWrites } from './updates/writePause';
 import { isUpdateScreenReplacement, retainRefusedWrite, settleRefusedWrite } from './updates/handoff';
+import { deviceRemoved, isDeviceRemoved, isRemovedHere, removedAnswer } from './deviceRemoval';
 
 export type RequestTransport = "auto" | "http" | "identified-send";
 
@@ -30,12 +31,28 @@ function deviceId(): string {
   }
 }
 
+/** After Remove: the next identity is a new installation. */
+export function forgetClientDeviceId(): void {
+  transientDeviceId = randomClientId();
+  try { localStorage.removeItem(DEVICE_KEY); } catch { /* storage can be disabled */ }
+}
+
+/** What the Devices list calls this browser, such as "Safari on Mac". */
+export function browserName(agent: string): string {
+  const browser = /Edg\//.test(agent) ? 'Edge' : /Firefox\//.test(agent) ? 'Firefox'
+    : /Chrome\//.test(agent) ? 'Chrome' : /Safari\//.test(agent) ? 'Safari' : 'A browser';
+  const platform = /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android'
+    : /Mac OS X|Macintosh/.test(agent) ? 'Mac' : /Windows/.test(agent) ? 'Windows' : /Linux/.test(agent) ? 'Linux' : null;
+  return platform ? `${browser} on ${platform}` : browser;
+}
+
 /** These facts describe the loaded screens, not a later server release. */
 export function browserClientIdentity(): ClientIdentity {
   const version = typeof document === 'undefined'
     ? 'development'
     : document.querySelector<HTMLMetaElement>('meta[name="panels-app-sha"]')?.content.trim() || 'development';
-  return { kind: 'browser', device_id: deviceId(), version };
+  const name = typeof navigator === 'undefined' ? null : browserName(navigator.userAgent);
+  return { kind: 'browser', device_id: deviceId(), version, ...(name ? { name } : {}) };
 }
 
 export function clientIdentityHeaders(headers?: HeadersInit): Record<string, string> {
@@ -62,7 +79,7 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
     } catch { return false; }
   })();
   const local = relative || sameServer;
-  return withUpdateWritePause(input, init, () => {
+  const response = withUpdateWritePause(input, init, () => {
     const signal = signalWithLimit(limitMs, init.signal);
     const http = () => fetch(input, {
       ...init, signal,
@@ -74,6 +91,11 @@ export async function clientFetch(input: string, init: RequestInit = {}, limitMs
     });
     if (transport === "http") return http();
     return liveRequest(input, init, signal, transport === "identified-send" ? http : undefined) ?? http();
+  });
+  if (!local) return response;
+  return response.then(async (answer) => {
+    if (await isDeviceRemoved(answer)) deviceRemoved();
+    return answer;
   });
 }
 
@@ -89,6 +111,8 @@ export async function withUpdateWritePause(input: string, init: RequestInit, dis
       local = url.origin === location.origin && /^\/(api|files)(\/|$)/.test(path);
     } catch { /* External requests do not wait on Panels admission. */ }
   }
+  // After this browser erased itself, nothing more reaches the home, uploads included.
+  if (local && isRemovedHere()) return removedAnswer();
   const updateWrite = local && !["GET", "HEAD", "OPTIONS"].includes(method)
     && !is_body_read(method, path.split("?")[0])
     && !path.startsWith("/api/updates") && !path.startsWith("/api/executor/");

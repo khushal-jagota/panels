@@ -19,6 +19,8 @@ export type DriverPresentation = {
   accent_color: string;
   /** Panels reads this backend's latest version and can run its updater. */
   checks_for_updates: boolean;
+  /** Regular Staff can sign this backend out on a machine. */
+  signs_out?: boolean;
 };
 
 export type DriversResponse = {

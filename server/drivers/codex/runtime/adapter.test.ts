@@ -26,9 +26,11 @@ async function setup(
   message_files = {} as ConversationMessageFiles,
   start_agent_turn?: B.BackendEventSink['start_agent_turn'],
   started: {
+    model?: string;
     reasoning_effort?: string | null;
     vendor_session_cursor?: string | null;
     worker?: boolean;
+    notice?: B.SessionNotice;
     before_thread?: (methods: string[]) => Promise<void>;
   } = {},
 ) {
@@ -48,7 +50,7 @@ async function setup(
         await handler.on_notification('thread/started', {
           thread: { id: 'thread', parentThreadId: null },
         });
-        return { thread: { id: 'thread', ephemeral: false } };
+        return { thread: { id: 'thread', ephemeral: false }, model: 'server-choice' };
       }
       if (method === 'skills/list') return { data: [] };
       if (method === 'plugin/installed') return { marketplaces: [] };
@@ -76,7 +78,7 @@ async function setup(
   const start = new ResolvedConversationStart({
     conversation_id: 'conversation',
     backend_key: parse_backend_instance_id('codex'),
-    model: 'test-model',
+    model: started.model ?? 'test-model',
     reasoning_effort: started.reasoning_effort === undefined ? 'low' : started.reasoning_effort,
     workspace_folder: '/tmp',
     access: ConversationAccess.full,
@@ -103,6 +105,7 @@ async function setup(
   });
   await child.start(start, {
     vendor_session_cursor: started.vendor_session_cursor ?? null,
+    notice: started.notice,
     ...(started.before_thread
       ? { before_thread: () => started.before_thread!(calls.map(([method]) => method)) }
       : {}),
@@ -168,13 +171,18 @@ test.each([
   '%s starts with its chosen reasoning effort, and none when none is chosen',
   async (_name, cursor, method) => {
     for (const reasoning_effort of ['low', null]) {
+      const use_default = !cursor && reasoning_effort === null;
       const state = await setup(undefined, undefined, {
+        model: use_default ? '' : 'test-model',
         reasoning_effort,
         vendor_session_cursor: cursor,
       });
       const [, params] = state.calls.find(([called]) => called === method)!;
+      if (use_default) {
+        expect(params).not.toHaveProperty('model');
+        expect(state.child.default_model_ids).toEqual(['server-choice']);
+      } else expect(params).toHaveProperty('model', 'test-model');
       expect(params).toMatchObject({
-        model: 'test-model',
         approvalPolicy: 'never',
         approvalsReviewer: 'user',
         sandbox: 'danger-full-access',
@@ -183,6 +191,11 @@ test.each([
       await Promise.resolve();
       state.reply(1, { turn: { id: 'native', status: 'inProgress' } });
       await writing;
+      if (use_default)
+        expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toHaveProperty(
+          'model',
+          'server-choice',
+        );
       expect(state.calls.find(([called]) => called === 'turn/start')?.[1]).toMatchObject({
         approvalPolicy: 'never',
         approvalsReviewer: 'user',
@@ -734,8 +747,13 @@ test('admits a native root turn and records its output and ending under its core
   const gate = vi.fn(async (methods: string[]) => {
     expect(methods).toEqual(['initialize']);
   });
-  const state = await setup(undefined, admit, { before_thread: gate });
+  const notice = { text: 'Fresh checkout', delivered: vi.fn() };
+  const state = await setup(undefined, admit, { before_thread: gate, notice });
   expect(gate).toHaveBeenCalledOnce();
+  expect(state.calls.find(([method]) => method === 'thread/start')?.[1]).toMatchObject({
+    developerInstructions: notice.text,
+  });
+  expect(notice.delivered).toHaveBeenCalledOnce();
   try {
     await state.handler.on_notification('turn/started', {
       threadId: 'thread',

@@ -3,6 +3,11 @@ import type { ClientIdentity, ClientKind } from './contracts.ts';
 const kinds = new Set<ClientKind>(['ios', 'desktop', 'browser', 'machine', 'cli']);
 const numeric_fields = ['build', 'bridge_version', 'protocol_version', 'outbox_format'] as const;
 
+/** The middleware already checked the header. It names the caller and grants nothing. */
+export function declared_client(header: string | string[] | undefined): ClientIdentity | null {
+  return header === undefined ? null : parse_client_identity([header].flat());
+}
+
 export function parse_client_identity(
   headers: readonly string[] | undefined,
 ): ClientIdentity | null {
@@ -27,6 +32,9 @@ export function parse_client_identity(
     identity.version.length > 128
   )
     throw new Error('Client identity requires kind, device_id, and version.');
+  const name = typeof identity.name === 'string' ? identity.name.trim() : undefined;
+  if (identity.name !== undefined && (!name || Array.from(name).length > 80))
+    throw new Error('Client identity name must contain 1 to 80 characters.');
   for (const field of numeric_fields) {
     const number = identity[field];
     if (number !== undefined && (!Number.isSafeInteger(number) || (number as number) < 0))
@@ -37,6 +45,7 @@ export function parse_client_identity(
     kind: identity.kind as ClientKind,
     device_id: identity.device_id,
     version: identity.version,
+    ...(name === undefined ? {} : { name }),
     ...Object.fromEntries(
       numeric_fields
         .filter((field) => identity[field] !== undefined)

@@ -39,6 +39,7 @@ export interface Message {
   readonly queue_reason: PromptQueueReason;
   readonly delivery_uncertain: boolean;
   readonly system_generated: boolean;
+  readonly internal_task_notice?: true;
   readonly dispatch_memory_note?: boolean;
   /** The earlier row this message resends; carried onto its prompt row. */
   readonly reconciles_sequence?: number | null;

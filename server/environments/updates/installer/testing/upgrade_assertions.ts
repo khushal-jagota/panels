@@ -363,6 +363,70 @@ const assertions: Record<string, UpgradeAssertion> = {
       ],
     };
   },
+  ts_20270103_device_records(tx) {
+    // An existing app keeps its row, is added at its last use, and is not removed.
+    // A release from before the table records no app.
+    const identity_json = '{"kind":"ios","device_id":"fern-phone","version":"9"}';
+    const has_table = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='client_versions'");
+    if (has_table)
+      tx.run(
+        `INSERT INTO client_versions(kind,device_id,identity_json,last_seen_at)
+        VALUES('ios','fern-phone',?,50)`,
+        [identity_json],
+      );
+    return {
+      read: (sql) =>
+        sql.all(
+          "SELECT kind,device_id,identity_json,first_seen_at,last_seen_at,removed_at FROM client_versions WHERE device_id='fern-phone'",
+        ),
+      expected: has_table
+        ? [
+            {
+              kind: 'ios',
+              device_id: 'fern-phone',
+              identity_json,
+              first_seen_at: 50,
+              last_seen_at: 50,
+              removed_at: null,
+            },
+          ]
+        : [],
+    };
+  },
+  ts_20270104_device_notifications(tx) {
+    // Existing tokens keep every fact and name no app until that app registers again.
+    const has = (table: string) => !!tx.get('SELECT 1 FROM sqlite_schema WHERE name=?', [table]);
+    const apns = has('notification_apns_devices');
+    if (apns)
+      tx.run(`INSERT INTO notification_apns_devices
+        (device_id,owner_id,device_token,bundle_id,environment,registration_version,created_at,updated_at)
+        VALUES('fern-token-row','owner','fern-token','app.example','production',3,10,20)`);
+    tx.run(`INSERT INTO notification_push_subscriptions(subscription_id,endpoint,p256dh,auth,created_at,updated_at)
+      VALUES('birch-sub','https://push.example/birch','p256dh-key','auth-key',10,20)`);
+    return {
+      read: (sql) => ({
+        apns: sql.all(
+          "SELECT device_token,registration_version,updated_at,client_device_id FROM notification_apns_devices WHERE device_id='fern-token-row'",
+        ),
+        web: sql.all(
+          "SELECT endpoint,updated_at,client_device_id FROM notification_push_subscriptions WHERE subscription_id='birch-sub'",
+        ),
+      }),
+      expected: {
+        apns: apns
+          ? [
+              {
+                device_token: 'fern-token',
+                registration_version: 3,
+                updated_at: 20,
+                client_device_id: null,
+              },
+            ]
+          : [],
+        web: [{ endpoint: 'https://push.example/birch', updated_at: 20, client_device_id: null }],
+      },
+    };
+  },
 };
 
 function pending(revision: string) {

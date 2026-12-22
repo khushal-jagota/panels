@@ -29,6 +29,13 @@ export const vibe_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Mistral Vibe on the machine that runs it.',
     },
+    // vibe-acp hands the device link and code to a client that offers this method.
+    sign_in: {
+      kind: 'acp_delegated',
+      arguments: [],
+      method_id: 'browser-auth-delegated',
+    },
+    sign_out: { kind: 'acp', arguments: [] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

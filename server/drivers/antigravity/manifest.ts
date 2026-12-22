@@ -21,4 +21,18 @@ export const antigravity_manifest: DriverManifest = {
     native_update_command: null,
     manual_only_detail: 'Regular Staff does not update `agy`; update this installation manually.',
   },
+  // agy 1.5.10 refuses ACP `authenticate` with no graphical display. `acp --login` prints a
+  // Google link that returns to agy's hosted page, then reads that page's address from stdin.
+  sign_in: {
+    kind: 'command',
+    arguments: ['acp', '--gemini-dir', '{home}', '--disable-telemetry', '--login'],
+    environment: { BROWSER: 'false' },
+    link: /https:\/\/accounts\.google\.com\/o\/oauth2\/(?:v2\/)?auth\?\S+/,
+    paste: {
+      kind: 'address',
+      return_address: 'https://antigravity.google/oauth-callback',
+      state_parameter: 'state',
+    },
+  },
+  sign_out: { kind: 'acp', arguments: ['acp', '--gemini-dir', '{home}', '--disable-telemetry'] },
 };

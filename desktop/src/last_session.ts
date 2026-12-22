@@ -3,7 +3,7 @@
 // one server, which is kept with the screen.
 import { session, type BrowserWindow } from 'electron';
 import { SCREENS_HOST, SCREENS_URL } from './app_scheme';
-import { readJson, writeJson } from './stored_json';
+import { readJson, removeJson, writeJson } from './stored_json';
 
 type LastSession = { server: string; hash: string };
 
@@ -31,6 +31,12 @@ export function rememberLastScreen(window: BrowserWindow): void {
   window.on('close', () => {
     if (last) writeJson('last_session.json', last);
   });
+}
+
+/** After Remove: no server, and no screen to return to. */
+export function forgetLastSession(): void {
+  last = { server: '', hash: '' };
+  removeJson('last_session.json');
 }
 
 /**

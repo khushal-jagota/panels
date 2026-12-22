@@ -30,6 +30,20 @@ export const oh_my_pi_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Oh My Pi on the machine that runs it.',
     },
+    // The menu number moves between versions, so the answer reads it off the menu.
+    // omp has no logout command, and its login store is encrypted.
+    sign_in: {
+      kind: 'command',
+      arguments: ['login'],
+      answers: [
+        {
+          prompt: /(\d+)\. ChatGPT Plus\/Pro \(Codex, headless\/device\)[\s\S]*?Enter number/,
+          send: '$1',
+        },
+      ],
+      link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
+      code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

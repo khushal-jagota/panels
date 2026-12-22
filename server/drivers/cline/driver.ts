@@ -29,6 +29,13 @@ export const cline_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update Cline on the machine that runs it.',
     },
+    // Cline has no logout command and no ACP logout.
+    sign_in: {
+      kind: 'command',
+      arguments: ['auth', '-p', 'cline'],
+      link: /https:\/\/authkit\.cline\.bot\/device\S*/,
+      code: /code in your browser: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: {

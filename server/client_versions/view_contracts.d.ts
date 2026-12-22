@@ -3,6 +3,8 @@ export interface ClientIdentity {
   kind: ClientKind;
   device_id: string;
   version: string;
+  /** What the Devices list calls this installation, such as "iPhone 15 Pro". */
+  name?: string;
   build?: number;
   bridge_version?: number;
   protocol_version?: number;

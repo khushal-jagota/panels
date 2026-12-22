@@ -491,15 +491,12 @@
   // The tail carries rows and delivery outcomes. Only the record carries queue
   // contents, the model at turn start and the details of an ask outside the window.
   let previousStatus: ConversationViewStatus | null = null;
-  function followRecord(status: ConversationViewStatus, coverage: number): void {
+  function followRecord(status: ConversationViewStatus, firstFrame: boolean): void {
     const previous = previousStatus;
     previousStatus = status;
-    // A write can land between the initial record read and the first tail frame.
-    if (!previous) {
-      if (view && coverage > view.latest_sequence) void refreshView();
-      return;
-    }
-    if (previous.runtime_epoch !== status.runtime_epoch
+    // The last unsubscribe can reset the queue revision without a new row.
+    // Read the record once the subscription is live. Compare revisions only within it.
+    if (firstFrame || !previous || previous.runtime_epoch !== status.runtime_epoch
       || previous.waiting_messages_revision !== status.waiting_messages_revision
       || (status.turn_key !== null && previous.turn_key !== status.turn_key)
       || previous.pending_permission?.source_sequence !== status.pending_permission?.source_sequence
@@ -597,13 +594,13 @@
     replacedReader=reader===null?null:{id:reader.id,status:statusForAsks(reader,replacedReader)};
     closeStream();
     let lastCoverage=-1;
-    const local=new ConversationViewReader(id,lens,transcript,()=>{
+    const local=new ConversationViewReader(id,lens,transcript,frame=>{
       if(reader!==local)return;
       // The kept window could not be brought up to date: read it again from nothing.
       if(local.keptWindowRefused){const next=attachReader(id,local.transcript);void next.connect().catch(()=>{if(reader===next)connectionTrouble=true;});return;}
       connectionTrouble=local.trouble;
       if(!local.trouble&&openAwaitingTail===id)finishOpen(local);
-      if(local.status && !local.loading && !local.trouble)followRecord(local.status, local.coverage);
+      if(local.status && frame)followRecord(local.status, frame === "first");
       if(local.coverage!==lastCoverage){
         lastCoverage=local.coverage;
         void reconcileReceipts(local).catch(()=>undefined);
@@ -634,28 +631,28 @@
   async function openConversation(id: string): Promise<void> {
     if(openedId!==id)return;
     opening=true;
+    // The record supplies the queue and controls even if the socket never opens.
+    // It has no revision shared with the feed, so the first frame still checks the gap.
+    await refreshView(id);
+    if(openedId!==id)return;
+    const local=attachReader(id);
     try{
-      const snapshot=await readConversation(id);
-      if(openedId!==id)return;
-      view=snapshot;
-      void refreshComposerCatalog(id);
-      const local=attachReader(id);
-      // A failed tail shows the reader's own trouble mark, and the reader tries again by itself.
       try{await local.connect();}
-      catch{openAwaitingTail=id;return;}
+      catch{if(reader===local)openAwaitingTail=id;return;}
       if(reader!==local)return;
       await reconcileReceipts(local);
       if (reader !== local) return;
       theRecordHasBeenRead();
       connectionTrouble=false;
     }catch(error){
-      if(openedId!==id)return;
-      if(error instanceof ConversationWireError&&error.status===404)theRecordHasBeenRead();
-      // A read that never reached the server is a lost connection. While the socket is down the
-      // connection card reports it, and the return opens the conversation again.
-      else if(error instanceof ConversationWireError&&error.status===0)connectionTrouble=get(connectionStatus)==="connected";
-      else{errorNote=sentenceFor(error);connectionTrouble=true;}
+      if(reader===local)reportOpenError(error);
     }finally{if(openedId===id)opening=false;}
+  }
+
+  function reportOpenError(error: unknown): void {
+    if(error instanceof ConversationWireError&&error.status===404)theRecordHasBeenRead();
+    else if(error instanceof ConversationWireError&&error.status===0)connectionTrouble=get(connectionStatus)==="connected";
+    else{errorNote=sentenceFor(error);connectionTrouble=true;}
   }
 
   /** The record has answered, so the messages brought back from before the page reloaded
@@ -685,9 +682,12 @@
           if (openedId === requestedId) {
             // An acknowledgement can overtake this read.
             refreshed.owner_read_through_sequence = Math.max(refreshed.owner_read_through_sequence, readThrough);
+            if (view === null) void refreshComposerCatalog(requestedId);
             view = refreshed;
           }
-        } catch {}
+        } catch (error) {
+          if (openedId === requestedId && view === null) reportOpenError(error);
+        }
       }while(viewReadDirty&&openedId===requestedId);
     };
     const entry={conversationId:requestedId,done:read()};viewBeingRead=entry;
@@ -959,17 +959,16 @@
   function readTheRecordAgain(): void {
     const reconnectingStream = reader;
     const reconnectingId = openedId;
-    if (reconnectingId === null) return;
+    if (reconnectingId === null || opening) return;
     if (reconnectingStream === null) {
       // The first read never got through, so there is no reader here to reconnect. Opening
       // is that same read from the start, and it is the one path for coming back to a
       // conversation — including a tab that came back before the server did.
-      if (!opening) void openConversation(reconnectingId);
+      void openConversation(reconnectingId);
       return;
     }
     const stillTheCurrentReader = (): boolean =>
       reader === reconnectingStream && openedId === reconnectingId;
-    void refreshView(reconnectingId);
     reconnectingStream.connect().then(
       async () => {
         if (!stillTheCurrentReader()) return;
@@ -1025,6 +1024,7 @@
   roleLabel={historyOwner?.kind === "manager" ? "Manager" : label === "The Boss" ? "Chief" : label === "Manager" ? "Manager" : "Worker"}
   conversationId={openedId ?? ""}
   {backendKey}
+  machineId={destinationMachineId ?? null}
   conversationExists={started}
   backends={pickerBackends}
   workspaceFolder={view?.workspace_path_policy === "executor_default"

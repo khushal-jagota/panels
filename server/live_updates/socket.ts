@@ -17,7 +17,7 @@ import {
   type StreamCloseSink,
   type StreamClosedBy,
 } from '../core/http/live_streams/records.ts';
-import { remember_client_version } from '../client_versions/data.ts';
+import { client_removed, remember_client_version } from '../client_versions/data.ts';
 import type { ClientIdentity } from '../client_versions/contracts.ts';
 import { parse_client_identity } from '../client_versions/identity.ts';
 import { client_update_required } from '../client_versions/policy.ts';
@@ -189,6 +189,8 @@ class LiveSession {
     if (client === null) return this.#close(LIVE_CLOSE_CODES.bad_first_frame, 'bad first frame');
     clearTimeout(this.#first_frame);
     this.#client = client;
+    if (this.#services.database.read((sql) => client_removed(sql, client)))
+      return this.#close(LIVE_CLOSE_CODES.device_removed, 'device removed');
     remember_client_version(this.#services.database, client, this.#services.clock.nowUnix());
     if (client_update_required(client))
       return this.#close(LIVE_CLOSE_CODES.update_needed, 'update needed');
@@ -202,6 +204,11 @@ class LiveSession {
       }),
     );
     this.#pings = coalesced_change_pings(this.#services.changes, () => {
+      // Remove commits, and the signal reaches every open socket. The removed one closes at once.
+      if (this.#services.database.read((sql) => client_removed(sql, client))) {
+        this.#close(LIVE_CLOSE_CODES.device_removed, 'device removed');
+        return true;
+      }
       this.#send(null, 'change');
       return true;
     });

@@ -39,12 +39,13 @@ let changes: ChangeSignal;
 let navigation: ReturnType<typeof createSignalNavigationRuntime>;
 let producer: SignalPublicationCoordinator;
 let address: string;
+let database: ReturnType<typeof fixture>;
 const closes: StreamCloseRecord[] = [];
 
 beforeEach(async () => {
   closes.length = 0;
   let attached = false;
-  const database = fixture({
+  database = fixture({
     commitSteps: [
       (tx) => producer?.finalize_signal(tx),
       (tx) => {
@@ -194,7 +195,7 @@ test('compression is offered to a client that asks, and a client that does not a
   plain.close();
 });
 
-test('the first frame refuses invalid identities and outdated desktop and iPhone clients', async () => {
+test('the first frame refuses invalid identities, outdated clients and a removed device', async () => {
   const bad = connect();
   await once(bad.socket, 'open');
   bad.socket.send('{"op":"subscribe"}');
@@ -217,8 +218,17 @@ test('the first frame refuses invalid identities and outdated desktop and iPhone
   const supported = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
   await supported.hello();
   expect((await supported.next(0)).kind).toBe('ready');
-  supported.socket.close();
-  await supported.closed;
+
+  // Removed on another device: the open socket closes at the next change, and a new one is refused.
+  database.write((tx) =>
+    tx.run("UPDATE client_versions SET removed_at=1 WHERE kind='ios' AND device_id='phone'"),
+  );
+  changes.emit();
+  expect(await supported.closed).toBe(4004);
+  const removed = connect(headers(), { ...iphone, build: MINIMUM_SUPPORTED_BUILD });
+  await removed.hello();
+  expect(await removed.closed).toBe(4004);
+  expect(removed.frames).toEqual([]);
 });
 
 test('a subscription carries the snapshot, a failed one leaves the socket open, and the close is recorded', async () => {

@@ -29,6 +29,13 @@ export const opencode_driver: AgentDriver<null> = {
       native_update_command: null,
       manual_only_detail: 'Update OpenCode on the machine that runs it.',
     },
+    sign_in: {
+      kind: 'command',
+      arguments: ['auth', 'login', '-p', 'openai', '-m', 'ChatGPT Pro/Plus (headless)'],
+      link: /https:\/\/auth\.openai\.com\/codex\/device\b/,
+      code: /Enter code: ([A-Z0-9]{4,5}-[A-Z0-9]{4,5})/,
+    },
+    sign_out: { kind: 'command', arguments: ['auth', 'logout', 'openai'] },
   },
   home_instructions_file: 'AGENTS.md',
   capabilities: ACP_CHILD_CAPABILITIES,

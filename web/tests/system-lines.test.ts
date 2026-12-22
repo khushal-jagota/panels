@@ -39,6 +39,8 @@ describe("what a status says", () => {
     expect(turnFailureSentence("something nobody has seen")).toBe("The turn stopped because of an error.");
     expect(turnEndingStatus("failed", "something nobody has seen")?.detailOpen).toBe(true);
     expect(turnEndingStatus("failed", "429 Too Many Requests")?.next).toBe("Send a message once the limit resets, or choose another model.");
+    // A signed-out agent's failure offers Sign in, which opens the sign-in sheet for its machine.
+    expect(turnEndingStatus("failed", "Kimi Code is not signed in. Or sign in from Settings → Backends in Regular Staff.")?.action).toBe("sign-in");
   });
 
   it("says an interrupted turn and a turn with no ending the same way", () => {
@@ -61,6 +63,8 @@ describe("a turn's status line", () => {
     // The real next step stands under the line.
     expect(html.indexOf("data-conversation-status-choose-model")).toBeGreaterThan(html.indexOf("data-conversation-status-details"));
     expect(html).not.toMatch(/callout|cv-button/);
+    const signedOut = render(TranscriptStatusRow, { props: { status: turnEndingStatus("failed", "401 Unauthorized")! } }).body;
+    expect(signedOut).toMatch(/data-conversation-status-sign-in[^>]*>Sign in</);
   });
 
   it("opens the backend's words at once when they are the only explanation", () => {

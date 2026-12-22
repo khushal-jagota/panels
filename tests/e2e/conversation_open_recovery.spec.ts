@@ -18,12 +18,28 @@ test('a refused open leaves no note and its mark goes when it recovers, but a la
 
   const page = await context.newPage();
   let refusing = true;
-  await refuseLiveSubscriptions(page, 'conversation_view', () => refusing);
+  const release = Promise.withResolvers<void>();
+  let waiting = false;
+  let recordReads = 0;
+  page.on('request', request => {
+    if (request.url().endsWith('/api/conversation/conversations/' + id)) recordReads++;
+  });
+  await refuseLiveSubscriptions(page, 'conversation_view', async () => {
+    waiting = true;
+    await release.promise;
+    return refusing;
+  });
   await page.route('**/interrupt', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"The stop was refused."}' }));
   await page.goto(`${signalServer.base}/#/workspace/${ticket}`);
   await page.waitForSelector(`[data-screen="ticket"][data-ticket-id="${ticket}"]`, { timeout: WAIT_MS });
   await openConversationLayer(page);
 
+  // No conversation frame or refusal can tell the pane that the turn is running yet.
+  try {
+    await expect.poll(() => waiting, { timeout: WAIT_MS }).toBe(true);
+    await expect(page.locator('[data-conversation-stop]')).toBeVisible({ timeout: WAIT_MS });
+    expect(recordReads, 'one direct read before the conversation feed answers').toBe(1);
+  } finally { release.resolve(); }
   const note = page.locator('[data-conversation-error]');
   await expect(page.locator('[data-conversation-connection]')).toHaveCount(1, { timeout: WAIT_MS });
   await expect(note).toHaveCount(0);
