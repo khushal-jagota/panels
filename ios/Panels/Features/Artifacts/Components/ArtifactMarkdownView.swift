@@ -593,6 +593,7 @@ private struct ArtifactInlineMediaPreview: View {
             } else if let document, video {
                 ArtifactMediaView(url: document.localURL)
                     .frame(height: limit)
+                    .modifier(ReviewStrip(always: true))
                     .accessibilityLabel(target.title)
                     .accessibilityIdentifier("inline-artifact-video")
             } else if let error {

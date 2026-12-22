@@ -326,24 +326,28 @@ extension EnvironmentValues {
     @Entry var reviewWebTouch: UUID? = nil
 }
 
-/// Only overflowing strips in a Review card need to report their viewport.
+/// A player always owns its scrubber. A horizontal scroll view needs room to scroll.
 struct ReviewStrip: ViewModifier {
+    var always = false
     @Environment(\.inReviewCard) private var inCard
     @State private var overflows = false
+
     func body(content: Content) -> some View {
-        if inCard {
+        if !inCard { content }
+        else if always { content.background { region } }
+        else {
             content
-                .onScrollGeometryChange(for: Bool.self) { $0.contentSize.width > $0.containerSize.width }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentSize.width > $0.containerSize.width + 1 }
                     action: { _, wide in overflows = wide }
-                .background {
-                    if overflows {
-                        GeometryReader { proxy in
-                            Color.clear.preference(key: ReviewSwipeRegions.self,
-                                value: [.strip(proxy.frame(in: .named("review-card")))])
-                        }
-                    }
-                }
-        } else { content }
+                .background { if overflows { region } }
+        }
+    }
+
+    private var region: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: ReviewSwipeRegions.self,
+                value: [.strip(proxy.frame(in: .named("review-card")))])
+        }
     }
 }
 
@@ -442,13 +446,16 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                         } else { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { motion.drag = 0 } }
                         motion.crossedThreshold = false
                     })
+                .coordinateSpace(name: "review-card")
             }
-            .coordinateSpace(name: "review-card")
             .onChange(of: dragging) { _, active in
                 // A cancelled gesture never calls onEnded.
                 if !active, swipe != nil {
                     swipe = nil
-                    if !motion.leaving { motion.drag = 0; motion.crossedThreshold = false }
+                    if !motion.leaving {
+                        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { motion.drag = 0 }
+                        motion.crossedThreshold = false
+                    }
                 }
             }
             .accessibilityIdentifier("review-content")

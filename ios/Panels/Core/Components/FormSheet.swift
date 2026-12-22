@@ -58,7 +58,7 @@ struct SheetForm<Content: View>: View {
                         else { dismiss() }
                     }
                     .disabled(action.busy)
-                    .confirmationDialog("Discard edit?", isPresented: $confirmDiscard) {
+                    .alert("Discard edit?", isPresented: $confirmDiscard) {
                         Button("Discard edit", role: .destructive) { dismiss() }
                         Button("Keep editing", role: .cancel) {}
                     }

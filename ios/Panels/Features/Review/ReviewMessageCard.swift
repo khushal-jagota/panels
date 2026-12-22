@@ -201,11 +201,12 @@ private struct ReviewAttachment: View {
     let piece: ReviewMessageEvent.Piece
     @Environment(AppStore.self) private var store
     @State private var showing = false
+    @State private var retry = 0
     private var isImage: Bool { piece.piece == "image" || piece.mediaType?.hasPrefix("image/") == true }
     private var name: String { piece.fileName ?? (isImage ? "Message image" : "File") }
 
     var body: some View {
-        Button { showing = true } label: {
+        Group {
             if isImage {
                 AsyncImage(url: try? store.client.conversationFileURL(conversationID, storedFileID: id)) { phase in
                     switch phase {
@@ -213,12 +214,22 @@ private struct ReviewAttachment: View {
                     case .success(let image):
                         image.resizable().scaledToFit()
                             .accessibilityLabel("Open \(name) full screen")
-                    case .failure: Label("Image unavailable", systemImage: "photo")
+                    case .failure:
+                        Label("Image unavailable", systemImage: "photo")
+                            .onChange(of: store.connectionSession) { _, session in retry = session }
                     @unknown default: EmptyView()
                     }
                 }
+                .id(retry)
+                // A button can still fire when the finger ends inside a wide picture.
+                // A tap gesture fails as soon as the finger drags the card.
+                .onTapGesture { showing = true }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { showing = true }
             } else {
-                Text(name).accessibilityLabel("Open \(name)").systemCopyText(piece.fileName ?? id)
+                Button { showing = true } label: {
+                    Text(name).accessibilityLabel("Open \(name)").systemCopyText(piece.fileName ?? id)
+                }
             }
         }
         .fullScreenCover(isPresented: $showing) {

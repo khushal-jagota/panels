@@ -188,7 +188,6 @@ struct DecisionNoteActions: View {
                             guard attachments.attachments.indices.contains(index) else { return }
                             attachments.attachments.remove(at: index)
                         } : nil)
-                        .modifier(ReviewStrip())
                         .padding(.top, 6)
                 }
                 if let error = attachments?.error {
