@@ -91,6 +91,9 @@ jobs:
           umask 077
           private="$RUNNER_TEMP/panels-publication"
           mkdir -p "$private"/{home/.codex,home/.claude,config,cache,data/files,logs,backups,workspace,scratch,runtime,tmp}
+          # The build starts and stops real agents. That needs a delegated cgroup, because the runner
+          # service cgroup is not writable.
+          systemd-run --user --scope --quiet -p Delegate=yes -- \
           env -i PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
             GITHUB_SHA="$GITHUB_SHA" GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_EVENT_PATH="$GITHUB_EVENT_PATH" \

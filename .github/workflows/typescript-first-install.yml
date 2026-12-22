@@ -154,7 +154,11 @@ jobs:
           set -euo pipefail
           umask 077
           build_started=$SECONDS
-          env -i PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+          # The Linux build starts and stops real agents. That needs a delegated cgroup, because the
+          # runner service cgroup is not writable.
+          scope=()
+          if [ "$RUNNER_OS" = Linux ]; then scope=(systemd-run --user --scope --quiet -p Delegate=yes --); fi
+          ${scope[@]+"${scope[@]}"} env -i PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
             HOME="$FIRST_INSTALL_ROOT/build-home" TMPDIR="$TMPDIR" \
             GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
             GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_SHA="$GITHUB_SHA" \
