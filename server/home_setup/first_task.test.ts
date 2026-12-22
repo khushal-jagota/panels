@@ -115,7 +115,7 @@ test('a Stop ends the task', async () => {
   await vi.waitFor(() => expect(h.sent()).toEqual([['first_task', 'waiting']]));
   const { conversation_id } = h.database.read((sql) =>
     sql.get<{ conversation_id: string }>(
-      "SELECT conversation_id FROM agents WHERE agent_key='chief_of_staff'",
+      "SELECT conversation_id FROM agents WHERE agent_key='manager_chief'",
     )!,
   );
   await h.core.interrupt(conversation_id, {
