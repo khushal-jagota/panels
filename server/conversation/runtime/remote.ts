@@ -8,6 +8,8 @@ import {
 import { reconcile_recipient_native_result } from '../../message_delivery/recovery.ts';
 import {
   drop_note,
+  message_has_outcome,
+  message_is_settled,
   messages_of_command,
   return_undispatched_messages,
 } from '../../message_delivery/data/messages.ts';
@@ -553,20 +555,12 @@ function resume_pending_admission(
           );
         for (const message of never_taken ? [] : recipient_messages) {
           if (refused && message.dispatch_note) continue;
-          const previous = host.options.store.sender_message_outcome(
-            state.record.conversation_id,
-            message.sender_message_id!,
-          );
-          const kind =
-            accepted !== null
-              ? 'prompt'
-              : refused
-                ? 'prompt_delivery_refused'
-                : 'prompt_delivery_uncertain';
+          // Proof settles an uncertain message. Another doubt adds nothing to it.
+          const answered = accepted !== null || refused ? message_is_settled : message_has_outcome;
           if (
-            previous?.payload.kind === 'prompt' ||
-            previous?.payload.kind === kind ||
-            (accepted === null && previous && previous.payload.kind !== 'prompt_delivery_uncertain')
+            host.options.store.start_admission_database.read((sql) =>
+              answered(sql, state.record.conversation_id, message.sender_message_id),
+            )
           )
             continue;
           const rows = await host.persist(state, () =>
@@ -981,11 +975,9 @@ export async function kill_initial_delivery(
     const payloads = reservation.messages
       .filter(
         (message) =>
-          message.sender_message_id === null ||
-          host.options.store.sender_message_outcome(
-            state.record.conversation_id,
-            message.sender_message_id,
-          ) === null,
+          !host.options.store.start_admission_database.read((sql) =>
+            message_has_outcome(sql, state.record.conversation_id, message.sender_message_id),
+          ),
       )
       .map((message) =>
         suppressed

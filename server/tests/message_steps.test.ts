@@ -723,44 +723,66 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
       expect([b.home.status('stopped'), b.home.status('next')]).toEqual(['refused', 'delivered']);
     });
     expect([linked(), b.machine.received]).toEqual([started, [expect.stringMatching(/next$/)]]);
-
-    // The stopped prompt opens a Worker's step. Its next message brings the opener with it.
-    const { id } = create(b.database);
-    b.database.write((tx) => {
-      tx.run('UPDATE tickets SET machine_id=?', [b.home.endpoint.machine_id]);
-      tx.run("UPDATE ticket_step_attempts SET decision_notes='[]'");
-    });
-    void start_ready_worker_step(id, {
-      connect_database: () => b.database,
-      conversation_system: b.home.core,
-      worker_type_registry: configured_worker_type_registry(),
-      now: () => now,
-    });
-    await until(() => expect(b.home.commands('write_prompt')).toBe(3));
-    await b.home.core.interrupt(read(b.database, id).conversation_id!, {
-      reason: 'explicit_interrupt',
-    });
-    await b.home.work();
-    await quiet();
-    b.machine.received.length = 0;
-    for (const text of ['go on', 'last']) {
-      void send_message(
-        b.home.core,
-        b.database,
-        new RealClock(),
-        { principal: OWNER, conversationId: null },
-        { kind: 'ticket', id },
-        text,
-        'queue',
-      );
-      await until(async () => {
-        await b.home.work();
-        await b.home.end();
-        expect(b.machine.received.at(-1)).toMatch(new RegExp(`${text}$`));
-      });
-    }
-    expect(b.machine.received).toEqual([expect.stringMatching(/Work ticket .*go on$/s), 'last']);
   });
+  // The stopped prompt opens a Worker's step. Its next message brings the opener with it, and both
+  // get the same outcome.
+  for (const then of ['the agent takes both', 'a restart and a refusal', 'a kill'] as const)
+    await bench(async (b) => {
+      configure_conversation_start(b.database, {
+        db_path: fixture_path(b.database),
+        workspace_root: dirname(fixture_path(b.database)),
+      });
+      const { id } = create(b.database);
+      b.database.write((tx) => {
+        tx.run('UPDATE tickets SET machine_id=?', [b.home.endpoint.machine_id]);
+        tx.run("UPDATE ticket_step_attempts SET decision_notes='[]'");
+      });
+      void start_ready_worker_step(id, {
+        connect_database: () => b.database,
+        conversation_system: b.home.core,
+        worker_type_registry: configured_worker_type_registry(),
+        now: () => now,
+      });
+      await until(() => expect(b.home.commands('write_prompt')).toBe(1));
+      const conversation_id = read(b.database, id).conversation_id!;
+      await b.home.core.interrupt(conversation_id, { reason: 'explicit_interrupt' });
+      await b.home.work();
+      await quiet();
+      const send = (text: string) =>
+        void send_message(
+          b.home.core,
+          b.database,
+          new RealClock(),
+          { principal: OWNER, conversationId: null },
+          { kind: 'ticket', id },
+          text,
+          'queue',
+        ).catch(() => {});
+      send('go on');
+      const prompt = await b.home.take('write_prompt');
+      if (then === 'a restart and a refusal') {
+        await b.restart('crash');
+        await b.home.answer(
+          prompt,
+          { error_type: 'BackendPromptRejected', error_message: 'Too long' },
+          'refused',
+        );
+      } else if (then === 'a kill') {
+        void b.home.core.kill(conversation_id).catch(() => {});
+      } else await b.home.accept(prompt);
+      const state = { 'a restart and a refusal': 'refused', 'a kill': 'uncertain' }[then as string];
+      await vi.waitFor(() =>
+        expect(
+          b.database.read((sql) => sql.all('SELECT state FROM messages')),
+          then,
+        ).toEqual(Array(2).fill({ state: state ?? 'delivered' })),
+      );
+      if (state !== undefined) return;
+      await b.home.end();
+      send('last');
+      await b.home.take('write_prompt');
+      expect(b.machine.received).toEqual([expect.stringMatching(/Work ticket .*go on$/s), 'last']);
+    });
   // The saved session is lost, and a new agent has none of the history. The User hears the reason.
   await bench(async (b) => {
     await first_turn(b);
