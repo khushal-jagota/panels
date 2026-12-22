@@ -7,10 +7,12 @@
   import { cachedImport } from "./lib/lazyViews";
   import ErrorLine from "./components/ErrorLine.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
+  import { decisions as decisionOutbox, returnedDecisions, returnedTicket, startDecisionSending, waitingDecisions } from "./lib/review/decision";
   import { waitingLine } from "./lib/review/decisionWords";
   import { returnSign } from "./lib/review/returnSign";
   import { reviewSkips } from "./lib/review/skipStore.svelte";
+  import { readMarks } from "./lib/review/readMarks.svelte";
+  import { answers } from "./lib/conversation/answers";
   import { provideNavigationApplication } from "./lib/navigation/application.svelte";
   import { startChangeStream, stopChangeStream } from "./lib/changeStream";
   import { connectionStatus } from "./lib/liveSocket";
@@ -70,7 +72,8 @@
   $effect(() => { const view = navigation.selectors.effective; if (view) displayed = view; });
   $effect(() => {
     const view = navigation.selectors.effective;
-    if (view?.runtimeCurrent) reviewSkips.sendTo(view.publication.authority.permit.scope);
+    if (!view?.runtimeCurrent) return;
+    for (const outbox of [decisionOutbox, answers, readMarks, reviewSkips]) outbox.sendTo(view.publication.authority.permit.scope);
   });
   const presented = $derived(displayed ? navigation.presentationFor(displayed) : null);
   // The server's Review count, less the cards that left with a decision the server does not have yet.
@@ -365,8 +368,7 @@
       readMacOffer();
       macOfferTimer = window.setInterval(readMacOffer, 2_000);
     }
-    const stopDecisions = startDecisionSending();
-    const stopSkips = reviewSkips.start();
+    const stopOutbox = [startDecisionSending(), answers.start(0), readMarks.start(), reviewSkips.start()];
     const media = window.matchMedia(COMPACT_LAYOUT_MEDIA_QUERY);
     const syncCompact = () => {
       const activeElement = document.activeElement as HTMLElement | null;
@@ -404,8 +406,7 @@
     return () => {
       window.clearInterval(macOfferTimer);
       stopHandoff();
-      stopDecisions();
-      stopSkips();
+      for (const stop of stopOutbox) stop();
       media.removeEventListener("change", syncCompact);
       window.removeEventListener("hashchange", onHash);
       stopChangeStream();

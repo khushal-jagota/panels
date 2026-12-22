@@ -25,9 +25,11 @@
   import { reviewMessageHref } from "../lib/review/messages";
   import { reviewAskHref } from "../lib/review/asks";
   import { NEW_RETURN_LABEL, SKIPPED_RETURN_LABEL } from "../lib/review/return";
-  import { askKey, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
-  import { decisionIdentity, returnedDecisions, waitingDecisions } from "../lib/review/decision";
+  import { askKey, heldByQueue, itemKey, projectWebReviewQueue, skipShownByQueue, skipTargetShown, type WebReviewCard } from "../lib/review/queue";
+  import { decisionIdentity, decisions, identityOf, returnedDecisions, waitingDecisions } from "../lib/review/decision";
   import { reviewSkips, skipCard } from "../lib/review/skipStore.svelte";
+  import { readMark, readMarks } from "../lib/review/readMarks.svelte";
+  import { answers } from "../lib/conversation/answers";
   import { reviewMessages, reviewQuestion } from "../lib/review/prepare";
   import { queries } from "../lib/queryCatalogue";
   import { isBrokenTicket } from "../lib/ticketIntegrity";
@@ -63,10 +65,6 @@
   let pass = $state<'new' | 'skipped'>('new');
   let passKeys = $state<ReadonlySet<string>>(new Set());
 
-  // Local optimistic masks so handled items leave at once while the server refresh catches up.
-  let decidedProposals = $state<Record<string, boolean>>({});
-  let answeredAsks = $state<Record<string, boolean>>({});
-  let readMessages = $state<Record<string, number>>({});
   let busyConversations = $state<Record<string, boolean>>({});
   // The newest message each message card on screen showed. Skip and the bar under a file act
   // only on what the card showed, though the queue can already hold a newer message.
@@ -84,19 +82,30 @@
 
   const skipScope = $derived(reviewQueueQuery.data?.available ? reviewQueueQuery.data.scope : null);
   const pendingSkips = $derived(reviewSkips.unseen(skipScope));
+  // The outbox hides handled work, and forgets it once the server's queue shows it.
+  const readMessages = $derived(Object.fromEntries(Object.entries(readMarks.unseen(skipScope)).map(([id, { through }]) => [id, through])));
+  const acceptedDecisions = decisions.accepted, acceptedAnswers = answers.accepted;
+  const answeredAsks = $derived(Object.fromEntries([...$acceptedAnswers].map((key) => [key, true])));
   $effect(() => {
     const queue = reviewQueueQuery.data;
-    if (skipScope !== null && queue?.available)
-      untrack(() => reviewSkips.settle(skipScope, (skip) => skipShownByQueue(queue, skip)));
+    if (skipScope === null || !queue?.available) return;
+    const held = heldByQueue(queue);
+    untrack(() => {
+      reviewSkips.settle(skipScope, (skip) => skipShownByQueue(queue, skip));
+      readMarks.settle(skipScope, ({ conversationId }) => !held.conversations.has(conversationId));
+      decisions.settle((identity) => held.proposals.has(identity));
+      answers.settle((ask) => held.asks.has(ask));
+      // The question is gone, so nothing can take its answer again.
+      answers.forget(({ entry }) => !entry.reviewAsk || !held.asks.has(entry.reviewAsk));
+    });
   });
 
   /** A decision that waits for the server hides its card too, from whichever screen it was made. */
-  const waitingProposals = $derived(new Set($waitingDecisions.map(({ ticketId, command }) => decisionIdentity(ticketId, command.proposal_id))));
+  const waitingProposals = $derived(new Set([...$acceptedDecisions, ...$waitingDecisions.map(identityOf)]));
   function decidedIn(queue: typeof reviewQueueQuery.data): Record<string, boolean> {
-    const waiting = queue?.available ? queue.entries.flatMap((entry) =>
+    return Object.fromEntries(queue?.available ? queue.entries.flatMap((entry) =>
       entry.kind === 'ticket' && entry.proposal && waitingProposals.has(decisionIdentity(entry.id, entry.proposal.proposal_id))
-        ? [[entry.proposal.identity, true] as const] : []) : [];
-    return { ...decidedProposals, ...Object.fromEntries(waiting) };
+        ? [[entry.proposal.identity, true] as const] : []) : []);
   }
   const projected = $derived(
     projectWebReviewQueue(reviewQueueQuery.data, {
@@ -337,7 +346,7 @@
           : reviewMessageHref(item);
   }
 
-  function messageResolved(conversationId: string, through: number): void {
+  function messageResolved(conversationId: string, through: number, marked = false): void {
     const item = currentItem;
     const leaves =
       item?.review_item_type === 'message'
@@ -348,39 +357,13 @@
           item.messages.every((message) => message.conversation_id === conversationId);
     void afterTheFile(() => {
       keysOn = null;
-      readMessages = { ...readMessages, [conversationId]: Math.max(through, readMessages[conversationId] ?? 0) };
+      // A reply marks its messages as read on the server.
+      if (skipScope !== null) readMarks[marked ? "add" : "accept"](skipScope, conversationId, readMark(conversationId, through));
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [conversationId]: false };
       void reviewQueueQuery.refetch();
     }, leaves ? 'under' : 'drop');
   }
-
-  // Drop local optimistic masks once the server queue no longer holds the covered item.
-  $effect(() => {
-    const entries = reviewQueueQuery.data?.available ? reviewQueueQuery.data.entries : null;
-    if (!entries) return;
-    const heldMessages = new Set<string>();
-    const heldAsks = new Set<string>();
-    const heldProposals = new Set<string>();
-    for (const entry of entries) {
-      if (entry.kind === 'ticket') {
-        if (entry.proposal) heldProposals.add(entry.proposal.identity);
-        for (const message of entry.messages) heldMessages.add(message.conversation_id);
-        if (entry.ask) heldAsks.add(askKey(entry.ask));
-      } else {
-        if (entry.message) heldMessages.add(entry.message.conversation_id);
-        if (entry.ask) heldAsks.add(askKey(entry.ask));
-      }
-    }
-    untrack(() => {
-      if (Object.keys(readMessages).some((id) => !heldMessages.has(id)))
-        readMessages = Object.fromEntries(Object.entries(readMessages).filter(([id]) => heldMessages.has(id)));
-      if (Object.keys(answeredAsks).some((id) => !heldAsks.has(id)))
-        answeredAsks = Object.fromEntries(Object.entries(answeredAsks).filter(([id]) => heldAsks.has(id)));
-      if (Object.keys(decidedProposals).some((id) => !heldProposals.has(id)))
-        decidedProposals = Object.fromEntries(Object.entries(decidedProposals).filter(([id]) => heldProposals.has(id)));
-    });
-  });
 
   function askResolved(ask: ReviewAskItem): void {
     const item = currentItem;
@@ -394,7 +377,7 @@
           askKey(item.ask) === askKey(ask);
     void afterTheFile(() => {
       keysOn = null;
-      answeredAsks = { ...answeredAsks, [askKey(ask)]: true };
+      answers.accept(askKey(ask));
       if (item && leaves) chooseNext(itemKey(item));
       busyConversations = { ...busyConversations, [ask.conversation_id]: false };
       void reviewQueueQuery.refetch();
@@ -410,8 +393,6 @@
     const item = currentItem;
     void afterTheFile(() => {
       keysOn = null;
-      // One that waits hides its card by itself, and shows it again if it comes back.
-      if (!waits) decidedProposals = { ...decidedProposals, [identity]: true };
       if (
         item?.review_item_type === 'ticket' &&
         item.proposal &&
@@ -661,7 +642,7 @@
     {@const message = barMessage}
     {#key message.conversation_id}
       <ReviewMessageCard item={message} embedded replyOnly shownThrough={shownThrough[message.conversation_id]} onSkip={() => { if (currentItem) skip(currentItem); }}
-        onResolved={through=>messageResolved(message.conversation_id,through)} onBusy={messageBusyChanged}/>
+        onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}/>
     {/key}
   {:else if currentItem?.review_item_type === "ticket" && currentItem.proposal}
     {@render proposalCard(currentItem.proposal, true)}
@@ -692,7 +673,7 @@
             {#if currentItem.review_item_type === "message"}
               {@const message = currentItem}
               {#key itemKey(message)}
-                <ReviewMessageCard item={message} onSkip={()=>skip(message)} onResolved={through=>messageResolved(message.conversation_id,through)}
+                <ReviewMessageCard item={message} onSkip={()=>skip(message)} onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)}
                   onShown={through=>messageShown(message.conversation_id,through)}
                   onBusy={messageBusyChanged} footer={messageKeys}/>
               {/key}
@@ -722,7 +703,7 @@
                   {#each ticket.messages as message (`${message.conversation_id}:${readMessages[message.conversation_id] ?? ""}`)}
                     <div data-deck-part out:deckPartOut={{ deck }}>
                       <ReviewMessageCard item={message} embedded onSkip={()=>skip(ticket)} onShown={through=>messageShown(message.conversation_id,through)}
-                        onResolved={through=>messageResolved(message.conversation_id,through)} onBusy={messageBusyChanged}/>
+                        onResolved={(through, marked)=>messageResolved(message.conversation_id,through,marked)} onBusy={messageBusyChanged}/>
                     </div>
                   {/each}
                   {#if ticket.proposal}{@render proposalKeys(ticket.proposal.field)}{:else if ticket.messages.length}{@render messageKeys()}{:else}{@render askKeys()}{/if}

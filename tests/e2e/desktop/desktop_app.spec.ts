@@ -150,7 +150,7 @@ async function keepDecision(page: Page, ticketId: string): Promise<string[]> {
     const saved = JSON.stringify({ version: 1, ticketId: id, operationId: 'old-decision',
       command: { decision: 'approve', field: 'brief', proposal_id: 7 },
       reason: { code: 'validation', message: 'The visible proposal changed.' } });
-    const places = [`panels:decision-operation:v1:${identity}`, `panels:decision-returned:v1:${identity}`];
+    const places = [`panels:outbox:decisions:old:${identity}`, `panels:outbox:decisions-returned:old:${identity}`];
     for (const place of places) localStorage.setItem(place, saved);
     const putBack = `panels:decision-put-back:${identity}`;
     sessionStorage.setItem(putBack, saved);

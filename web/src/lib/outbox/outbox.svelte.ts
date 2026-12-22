@@ -5,6 +5,7 @@ import { createSender, SEND_LIMIT_MS, type Connection } from "./sender";
 // The outbox holds work on this device until the server has it. Each entry belongs to one server
 // and one target. It is in local storage before it goes, which a reload, an update and a restart
 // of the Mac app all keep, so none of them has to copy it. The removal of this device clears it.
+// `Outbox` holds work that is safe to repeat. `countedOutbox.ts` holds work that must count once.
 
 export type Entries<Entry> = Record<string, Entry>;
 
@@ -13,7 +14,7 @@ export interface OutboxKind<Entry extends { at: number }> {
   /** Every storage name of this kind starts with it. The server's lasting name and the target follow. */
   prefix: string;
   /** Names of older builds. Their entries are taken over, whatever server name they have. */
-  olderPrefix: string;
+  olderPrefix?: string;
   read(saved: string | null): Entries<Entry>;
   write(entries: Entries<Entry>): string;
   /** Two entries of one target become one, in either order. */
@@ -93,6 +94,12 @@ export class Outbox<Entry extends { at: number }> {
     const waiting = this.waiting(server);
     const accepted = server === null ? undefined : this.#accepted.get(server);
     return accepted ? this.#merged(accepted, waiting) : waiting;
+  }
+
+  /** The server has this from another request, and the screen does not show it yet. */
+  accept(server: string, target: string, entry: Entry): void {
+    this.#accepted.set(server, this.#merged(this.#accepted.get(server) ?? NONE, { [target]: entry }));
+    this.#version += 1;
   }
 
   /** Forget the accepted entries that the screen shows now. */
@@ -236,7 +243,7 @@ export class Outbox<Entry extends { at: number }> {
       for (const { newest, names } of others.values())
         if (Date.now() - newest > ABANDONED_MS) for (const name of names) storage.removeItem(name);
       for (const name of names) {
-        if (!name.startsWith(olderPrefix)) continue;
+        if (olderPrefix === undefined || !name.startsWith(olderPrefix)) continue;
         for (const [target, entry] of Object.entries(read(storage.getItem(name)))) {
           entries[target] = entries[target] ? merge(entries[target], entry) : entry;
           this.#save(server, target, entry);

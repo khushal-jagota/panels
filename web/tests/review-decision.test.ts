@@ -25,9 +25,10 @@ let windows: { deliver: (key: string) => void }[];
 let counted: Record<string, unknown>[];
 let receipts: Map<string, unknown>;
 /** What happens to the next POSTs. "lost_before" and "lost_after" are a drop around the save. */
-let fate: (Error | "refused" | "lost_before" | "lost_after" | "hangs")[];
+let fate: (Error | "counts" | "refused" | "lost_before" | "lost_after" | "hangs")[];
 
 function serve(path: string, { method = "GET", body, signal }: FetchOptions = {}): Promise<unknown> {
+  if (path.startsWith("/api/conversation/")) return serveConversation(path, method, body as Record<string, unknown>);
   const [ticket_id, operation_id] = [path.split("/")[3], path.split("/").at(-1)!];
   if (method === "GET") return Promise.resolve({ receipt_contract: 1, receipt: receipts.get(operation_id) ?? null });
   const next = fate.shift();
@@ -48,6 +49,15 @@ function serve(path: string, { method = "GET", body, signal }: FetchOptions = {}
   return next === "lost_after" ? Promise.reject(network()) : Promise.resolve({ receipt_contract: 1, receipt: receipts.get(operation_id) });
 }
 
+function serveConversation(path: string, method: string, body: Record<string, unknown>): Promise<unknown> {
+  if (method === "GET") return Promise.resolve({ receipt: receipts.get(path.split("/").at(-1)!) ?? null });
+  const next = fate.shift();
+  if (next instanceof Error) return Promise.reject(next);
+  counted.push(body);
+  if (body.operation_id) receipts.set(String(body.operation_id), { fate: "applied" });
+  return next === "lost_after" ? Promise.reject(network()) : Promise.resolve({ fate: "applied" });
+}
+
 /** Real lock order, shared by all windows. */
 function locks() {
   const tails = new Map<string, Promise<unknown>>();
@@ -65,6 +75,8 @@ async function open(connected: boolean) {
   vi.resetModules();
   const { connectionStatus } = await import("../src/lib/liveSocket");
   const decisions = await import("../src/lib/review/decision");
+  const { answers, submitAnswer } = await import("../src/lib/conversation/answers");
+  const { readMarks, readMark } = await import("../src/lib/review/readMarks.svelte");
   const { returnSign } = await import("../src/lib/review/returnSign");
   const sign = returnSign(() => {}, () => {});
   const hears: ((event: { key: string }) => void)[] = [];
@@ -80,11 +92,15 @@ async function open(connected: boolean) {
   windows.push(self);
   vi.stubGlobal("window", page);
   connectionStatus.set(connected ? "connected" : "unreachable");
-  const stop = decisions.startDecisionSending();
+  const stops = [decisions.startDecisionSending(), answers.start(0), readMarks.start()];
+  // The sidebar's feed names the server, on a live connection only.
+  const name = (up: boolean) => { if (up) for (const outbox of [decisions.decisions, answers, readMarks]) outbox.sendTo("home"); };
+  name(connected);
   return {
     ...decisions,
-    connect: (up: boolean) => connectionStatus.set(up ? "connected" : "unreachable"),
-    close: () => { stop(); windows.splice(windows.indexOf(self), 1); },
+    answers, submitAnswer, readMarks, readMark,
+    connect: (up: boolean) => { connectionStatus.set(up ? "connected" : "unreachable"); name(up); },
+    close: () => { stops.forEach(stop => stop()); windows.splice(windows.indexOf(self), 1); },
     waiting: () => get(decisions.waitingDecisions),
     returned: () => get(decisions.returnedDecisions),
     dropped: () => sign.dropped(get(decisions.waitingDecisions)),
@@ -137,10 +153,20 @@ it("counts once after the app closed offline and two windows opened, also when o
   const first = await open(false);
   await first.submitReviewDecision("ticket", "plan", approve());
   first.close();
-  // Written by an older version, which has no record of its sends.
-  const older = JSON.parse(stored.get(`panels:decision-operation:v1:${identity}`)!);
+  // Written by an older version, which has no record of its sends. A stop in the middle of the move
+  // left a second copy, and that version also has a decision that came back.
+  const unnamed = `panels:outbox:decisions::${identity}`;
+  const older = JSON.parse(stored.get(unnamed)!);
   delete older.lastTryAt; delete older.serverErrors;
   stored.set(`panels:decision-operation:v1:${identity}`, JSON.stringify(older));
+  stored.set(`panels:outbox:decisions:home:${identity}`, JSON.stringify(older));
+  stored.delete(unnamed);
+  const back = JSON.stringify(["back", 2]);
+  stored.set(`panels:decision-returned:v1:${back}`, JSON.stringify({ ...older, ticketId: "back", operationId: "back", reason: { code: "validation", message: "Old." } }));
+  // An offline start does not know its server yet, and still shows both.
+  const offline = await open(false);
+  expect([offline.waiting().length, offline.returned().length]).toEqual([1, 1]);
+  offline.close();
   fate = ["hangs"];
   const left = await open(true);
   const right = await open(true);
@@ -153,7 +179,20 @@ it("counts once after the app closed offline and two windows opened, also when o
   await settle(10_000);
   expect(counted).toHaveLength(1);
   expect(right.waiting()).toEqual([]);
-  expect(stored.size).toBe(0);
+  expect([...stored.keys()]).toEqual([`panels:outbox:decisions-returned:home:${back}`]);
+  expect(right.returned()).toEqual([expect.objectContaining({ ticketId: "back" })]);
+  right.close();
+
+  // The older version was opened again and saved another choice, while the first one waited here.
+  counted = []; receipts.clear(); stored.clear();
+  const saved = (operationId: string, decision: string) => JSON.stringify({ ...older, operationId, command: { ...older.command, decision } });
+  stored.set(`panels:outbox:decisions:home:${identity}`, saved("here", "approve"));
+  stored.set(`panels:decision-operation:v1:${identity}`, saved("there", "approve"));
+  fate = ["counts", "refused"];
+  const again = await open(true);
+  await settle(1);
+  expect(counted).toHaveLength(1);
+  expect(again.returned()).toEqual([expect.objectContaining({ operationId: "there" })]);
 });
 
 it("brings back a refused decision and one with five server errors, with note and reason, also after a reload", async () => {
@@ -250,7 +289,7 @@ it("keeps a decision through 'update the app', and sends it after the update", a
   expect(counted).toHaveLength(1);
 });
 
-it("undoes a decision that no send started for, and never one that can be on its way", async () => {
+it("undoes a decision that no send started for, and never swaps or undoes one that waits", async () => {
   const app = await open(false);
   await app.submitReviewDecision("ticket", "plan", approve());
   expect(await app.undoReviewDecision(identity)).toMatchObject({ command: { message: note } });
@@ -261,10 +300,12 @@ it("undoes a decision that no send started for, and never one that can be on its
   // The connection returns as Undo is pressed: the send has the lock first.
   app.connect(false);
   await app.submitReviewDecision("ticket", "plan", approve());
+  await expect(app.submitReviewDecision("ticket", "plan", approve("changed"))).rejects.toThrow("already waits");
+  await expect(app.submitReviewDecision("ticket", "plan", { ...approve(), action: "send_back" })).rejects.toThrow("already waits");
   app.connect(true);
   expect(await app.undoReviewDecision(identity)).toBeNull();
   await settle();
-  expect(counted).toHaveLength(1);
+  expect(counted).toEqual([expect.objectContaining({ message: note })]);
 
   // A send that got no answer can have counted.
   counted = []; receipts.clear(); fate = ["lost_after"];
@@ -290,16 +331,6 @@ it("gives work back only on a clear refusal of our own server", () => {
   expect([0, 1, 2, 3, 4].map(retryDelay)).toEqual([5_000, 5_000, 10_000, 20_000, 30_000]);
 });
 
-it("never swaps the note or the choice of a decision that waits", async () => {
-  const app = await open(false);
-  await app.submitReviewDecision("ticket", "plan", approve());
-  await expect(app.submitReviewDecision("ticket", "plan", approve("changed"))).rejects.toThrow("already waits");
-  await expect(app.submitReviewDecision("ticket", "plan", { ...approve(), action: "send_back" })).rejects.toThrow("already waits");
-  app.connect(true);
-  await settle();
-  expect(counted).toEqual([expect.objectContaining({ message: note })]);
-});
-
 it("does not take an answer for a receipt unless every part names this decision", async () => {
   const app = await open(false);
   await app.submitReviewDecision("ticket", "plan", approve());
@@ -313,6 +344,65 @@ it("does not take an answer for a receipt unless every part names this decision"
     expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: { ...receipt, ...change } }, saved, false)).toThrow("unconfirmed");
   for (const answer of [{}, { receipt_contract: 2, receipt: null }]) expect(() => app.validateDecisionResponse(answer, saved, true)).toThrow("unconfirmed");
   expect(() => app.validateDecisionResponse({ receipt_contract: 1, receipt: null }, saved, false)).toThrow("unconfirmed");
+});
+
+// Gap: only skips had this proof (#1563). Without it, a handled card counts as new until the next queue read.
+it("hides an accepted decision, answer or read mark until the queue shows it, and sends a lost answer once", async () => {
+  const app = await open(true);
+  const { askKey, heldByQueue, projectWebReviewQueue } = await import("../src/lib/review/queue");
+  const mark = { proposal: null, messages: {}, asks: {} };
+  const part = { conversation_id: "c", address_id: "a", owner_kind: "manager", owner_id: "m", title: "M", waiting_since: 1, recap: "", recap_reference: null, skipped: false };
+  const ask = { ...part, pending_ask: null, skip_mark: { ...mark, asks: { asked: 1 } } };
+  const message = { ...part, latest_sequence: 7, owner_read_through_sequence: 0, skip_mark: { ...mark, messages: { c: 7 } } };
+  const proposal = { ticket_id: "ticket", field: "plan", title: "T", waiting_since: 1, proposal_field: "plan", proposal_id: 2, identity: "p", skipped: false, skip_mark: mark };
+  const queue = { available: true, installation_id: "i", scope: "home", entries: [
+    { kind: "ticket", id: "ticket", title: "T", waiting_since: 1, manager_id: null, proposal, messages: [], ask: null, skipped: false, skip_mark: mark },
+    { ...part, kind: "conversation", id: "c", manager_id: null, message, ask, skip_mark: mark },
+  ] } as unknown as Parameters<typeof heldByQueue>[0];
+  const cards = () => projectWebReviewQueue(queue, {
+    decidedProposals: get(app.decisions.accepted).has(identity) ? { p: true } : {},
+    answeredAsks: Object.fromEntries([...get(app.answers.accepted)].map(key => [key, true])),
+    readMessages: Object.fromEntries(Object.values(app.readMarks.unseen("home")).map(({ conversationId, through }) => [conversationId, through])),
+    pendingSkips: {},
+  }).cards.map(card => card.item.review_item_type);
+  expect(cards()).toHaveLength(3);
+
+  await app.submitReviewDecision("ticket", "plan", approve());
+  await settle(1);
+  expect(cards()).toEqual(expect.not.arrayContaining(["ticket"]));
+
+  // The reply to an answer is lost. No other answer can go, and the receipt settles this one.
+  fate = ["lost_after"];
+  const key = askKey(ask as unknown as Parameters<typeof askKey>[0]);
+  expect(await app.submitAnswer("c", "ask", { optionId: "once" }, key)).toBe("waiting");
+  await expect(app.submitAnswer("c", "ask", { optionId: "deny" }, key)).rejects.toThrow("already waits");
+  expect(cards()).toHaveLength(2);
+  await settle(5_000);
+  expect(counted.filter(body => body.option_id)).toHaveLength(1);
+  expect(cards()).toEqual(["message"]);
+
+  // A mark that waits hides its message too, and so does one that the server has.
+  app.connect(false);
+  app.readMarks.add("home", "c", app.readMark("c", 7));
+  expect(cards()).toEqual([]);
+  app.connect(true);
+  await settle();
+  expect(app.readMarks.waiting("home")).toEqual({});
+  expect(counted.at(-1)).toEqual({ through_sequence: 7 });
+  expect(cards()).toEqual([]);
+
+  // The queue shows all three, and nothing is remembered.
+  const held = heldByQueue({ ...queue, entries: [] });
+  app.decisions.settle(id => held.proposals.has(id));
+  app.answers.settle(id => held.asks.has(id));
+  app.readMarks.settle("home", ({ conversationId }) => !held.conversations.has(conversationId));
+  expect(cards()).toHaveLength(3);
+
+  // The server's own refusal of an answer shows at once, and the next answer is new work.
+  fate = [new PlannerFetchError("The answer was refused.", "http_error", { status: 422 })];
+  await expect(app.submitAnswer("c", "next", { optionId: "once" })).rejects.toThrow("The answer was refused.");
+  expect(await app.submitAnswer("c", "next", { optionId: "deny" })).toBe("applied");
+  expect(stored.size).toBe(0);
 });
 
 it("says so when a decision cannot be saved, sends nothing, and writes nothing after this browser was removed", async () => {

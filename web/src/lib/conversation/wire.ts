@@ -798,32 +798,6 @@ export async function interruptConversation(conversationId: string): Promise<voi
   );
 }
 
-export function answerPermissionAsk(
-  conversationId: string,
-  askId: string,
-  optionId: string
-): Promise<{ fate: AnswerFate }> {
-  return request<{ fate: AnswerFate }>(
-    `/conversations/${encodeURIComponent(conversationId)}/permission-answers`,
-    postJson({ ask_id: askId, option_id: optionId })
-  );
-}
-
-export async function answerUserInput(
-  conversationId: string,
-  requestId: string,
-  answers: UserInputAnswers
-): Promise<{ fate: AnswerFate }> {
-  // The same answer draft keeps its identity across a lost response and retry.
-  const identity = JSON.stringify([conversationId, requestId, Object.entries(answers).sort(([left], [right]) => left.localeCompare(right))]);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
-  const operationId = `answer-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-  return request<{ fate: AnswerFate }>(
-    `/conversations/${encodeURIComponent(conversationId)}/user-input-answers`,
-    postJson({ request_id: requestId, answers, operation_id: operationId })
-  );
-}
-
 /** Throw away one message that is waiting, by the name this browser gave it.
  *
  * A false is an ordinary answer: a held message runs the moment the agent frees up, so

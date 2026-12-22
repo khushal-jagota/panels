@@ -34,9 +34,9 @@
   import { queryClient } from "../lib/queryClient";
   import { reviewQuestion } from "../lib/review/prepare";
   import { reviewAskHref, shownAsk } from "../lib/review/asks";
+  import { askKey } from "../lib/review/queue";
+  import { ANSWER_WAITS, answers as answerOutbox, submitAnswer } from "../lib/conversation/answers";
   import {
-    answerPermissionAsk,
-    answerUserInput,
     readConversation,
     type ConversationView,
     type UserInputAnswers
@@ -101,8 +101,16 @@
   let userInput = $derived(shown.userInput);
   let credentialRequest = $derived(item.pending_ask?.kind === "credential_request" ? item.pending_ask.request : null);
   let from = $derived(item.owner_kind === "ticket" ? "the Worker" : item.owner_kind === "manager" ? "the Manager" : "the Boss");
+  const waitingAnswers = answerOutbox.waiting, returnedAnswers = answerOutbox.returned;
+  const isShownAsk = (answer: { conversationId: string; askId: string }) =>
+    answer.conversationId === conversationId && answer.askId === (permission?.ask_id ?? userInput?.request_id);
+  /** The answer went, and no reply came. It goes again by itself, so no other answer can go. */
+  let waits = $derived(!busy && $waitingAnswers.some(isShownAsk));
+  /** It did not count, after this card showed it as waiting. The words are still in the box. */
+  let cameBack = $derived($returnedAnswers.find(isShownAsk));
+  let problem = $derived(waits ? new Error(ANSWER_WAITS) : error ?? (cameBack ? new Error(cameBack.reason.message) : null));
   let available = $derived(
-    permission
+    waits ? false : permission
       ? executorAnswerAvailable(view, "permission", permission.ask_id)
       : userInput
         ? executorAnswerAvailable(view, "user_input", userInput.request_id)
@@ -176,7 +184,8 @@
       await reachPanels(NOT_DONE_UNREACHABLE);
       // An answer that waited goes only to the ask it was pressed on, and only while this card shows it.
       if (destroyed || conversationId !== pressedIn || permission?.ask_id !== ask.ask_id) return;
-      const { fate } = await answerPermissionAsk(conversationId, ask.ask_id, optionId);
+      const fate = await submitAnswer(conversationId, ask.ask_id, { optionId }, askKey(item));
+      if (fate === "waiting") return;
       if (fate !== "refused") answered = ask.ask_id;
       note = sentence(fate, "The backend did not take that answer. Open the conversation to stop the turn.");
       // The card leaves when the conversation is read again. Review waits for that only
@@ -204,7 +213,8 @@
       // Answers that waited go only to the question they were given for, and only while this card shows it.
       if (destroyed || conversationId !== pressedIn || userInput?.request_id !== request.request_id) return;
       const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
-      const { fate } = await answerUserInput(conversationId, request.request_id, submitted);
+      const fate = await submitAnswer(conversationId, request.request_id, { answers: submitted }, askKey(item));
+      if (fate === "waiting") return;
       if (fate !== "refused") answered = request.request_id;
       note = sentence(fate, "The backend did not take those answers. Try again.");
       if (fate === "refused") return;
@@ -291,7 +301,7 @@
           </div>
         {/if}
         {#if displayedNote}<p class="ask-note" data-review-ask-note>{displayedNote}</p>{/if}
-        {#if error}<ErrorLine {error} />{/if}
+        {#if problem}<ErrorLine error={problem} />{/if}
       </section>
     {:else if credentialRequest}
       <!-- The form the conversation shows, with its own plane. Saving or declining it settles the
