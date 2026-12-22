@@ -145,4 +145,12 @@ test('setup offers to remove only a folder with the mark of an unfinished setup,
     assert.equal((await mac.setup.start()).problem, 'The last setup is still running. Wait for it to finish, then try again.');
   assert.equal(mac.requests(), before);
   assert.deepEqual(readdirSync(mac.root).sort(), [MARK, 'work'].sort(), 'the app itself removes nothing');
+
+  // The power went before the mark, and the Finder added its own file.
+  const empty = fixture(t);
+  mkdirSync(empty.root);
+  writeFileSync(join(empty.root, '.DS_Store'), '');
+  assert.equal((await empty.setup.start()).problem, offer.problem);
+  await empty.setup.start();
+  assert.equal(empty.installed().remove_unfinished, true);
 });

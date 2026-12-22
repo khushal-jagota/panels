@@ -6,7 +6,7 @@
 // home under launchd. The home keeps running when the app quits.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, lstatSync, readFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { access, constants, lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { homedir, release as kernelRelease, tmpdir, uptime } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -260,9 +260,16 @@ export class ThisMacSetup {
   }
 }
 
-/** True for a real folder with the installer's own mark in it. No link counts as either. */
+/**
+ * True for a real folder with the installer's own mark in it, or with nothing yet: a power loss can
+ * come before the mark. No link counts as either. `server/installation/unfinished.ts` checks again.
+ */
 function holdsUnfinishedSetup(root: string): boolean {
-  try { return lstatSync(root).isDirectory() && lstatSync(join(root, UNFINISHED_FILE)).isFile(); } catch { return false; }
+  try {
+    if (!lstatSync(root).isDirectory()) return false;
+    if (readdirSync(root).every((name) => name === `${UNFINISHED_FILE}.new` || name === '.DS_Store')) return true;
+    return lstatSync(join(root, UNFINISHED_FILE)).isFile();
+  } catch { return false; }
 }
 
 /**
