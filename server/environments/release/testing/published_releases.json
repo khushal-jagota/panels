@@ -157,7 +157,7 @@
       }
     },
     {
-      "name": "a draft, a test release, another product and a release without a publication do not count",
+      "name": "a draft, a test release, the files for first installs, another product and a release without a publication do not count",
       "releases": [
         {
           "number": 3,
@@ -171,6 +171,20 @@
           "published_at": "2026-12-25T00:00:00Z",
           "release": {
             "prerelease": true
+          }
+        },
+        {
+          "number": 7,
+          "published_at": "2026-12-25T00:00:00Z",
+          "release": {
+            "tag_name": "installation-files",
+            "prerelease": true,
+            "assets": [
+              {
+                "id": 70,
+                "name": "newest.json"
+              }
+            ]
           }
         },
         {
