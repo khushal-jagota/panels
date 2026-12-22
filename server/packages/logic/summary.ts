@@ -1,11 +1,14 @@
 /** Shared by Panels and the list service, so it imports no server code. */
 import type { PackageSummary } from '../contracts.ts';
-import { PACKAGE_MAX_TICKET_TYPES, TEXT_LIMITS } from './limits.ts';
+import { is_plain_line, PACKAGE_MAX_TICKET_TYPES, TEXT_LIMITS } from './limits.ts';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const short = (value: unknown, limit: number): value is string =>
-  typeof value === 'string' && value.trim() !== '' && [...value].length <= limit;
+  typeof value === 'string' &&
+  value.trim() !== '' &&
+  [...value].length <= limit &&
+  is_plain_line(value);
 
 /** The card of a package, or null if the value cannot be shown as one. */
 export function package_summary(value: unknown): PackageSummary | null {

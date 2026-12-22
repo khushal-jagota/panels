@@ -110,7 +110,8 @@ async function with_usable_model(
   }
   return database.read((sql) => {
     const own = read_launch_defaults(sql);
-    // The save refuses a disabled model too. Here nothing is saved yet.
+    // The save refuses these too. Here nothing is saved yet.
+    require_conversation_backend_key(own.employee_backend);
     require_usable_model(sql, own.employee_backend, own.employee_launch_model, HOME_MACHINE_ID);
     return {
       ...definition,

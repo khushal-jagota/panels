@@ -6,7 +6,7 @@ import { limited_text, PACKAGE_MAX_BYTES } from './logic/limits.ts';
 import { package_summary } from './logic/summary.ts';
 
 const REQUEST_LIMIT_MS = 10_000;
-/** More than the service can send: 1,000 cards, or one package. */
+/** The service sends at most 1,000 cards. With its text limits, a card has less than 5,000 bytes. */
 const LIST_MAX_BYTES = 5 * 1024 * 1024;
 const ANSWER_MAX_BYTES = 2 * PACKAGE_MAX_BYTES;
 /** An open page reads often. The service hears of it once in this time. */

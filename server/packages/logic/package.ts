@@ -10,6 +10,7 @@ import type { Package, PackageText, PackageTicketType, PackageWorkerType } from 
 import { SETUP_FILE } from './home.ts';
 import {
   is_nested_too_deep,
+  is_plain_line,
   NAME_MAX_LENGTH,
   PACKAGE_MAX_BYTES,
   PACKAGE_MAX_TICKET_TYPES,
@@ -26,6 +27,19 @@ const TEXT_KEYS = [
   'questions',
   'ticket_types',
 ] as const;
+/**
+ * A package carries exactly these parts of a stage. Another part can do something on this machine,
+ * as a command does, so it needs its own place in Add before it can join this list.
+ */
+const STAGE_PARTS: readonly string[] = [
+  'id',
+  'label',
+  'gating_field',
+  'is_terminal',
+  'ownership_mode',
+  'instructions',
+  'review_questions',
+];
 // Lowercase names in two folders cannot replace the files that Panels writes in a home.
 const INSTRUCTION_PATH = /^(?:rules|howto)\/([a-z0-9][a-z0-9-]*)\.md$/;
 
@@ -50,7 +64,8 @@ function text(value: unknown, place: string, limit?: number): string {
   if (limit !== undefined && length > limit)
     fail(`${place} has ${length} characters. The limit is ${limit}.`);
   // A text with a limit stands in one row on a card or in the first lines of a skill.
-  if (limit !== undefined && /[\r\n]/.test(clean)) fail(`${place} must be one line.`);
+  if (limit !== undefined && !is_plain_line(clean))
+    fail(`${place} must be one line without control characters.`);
   return clean;
 }
 function list(value: unknown, place: string): unknown[] {
@@ -61,9 +76,12 @@ function list(value: unknown, place: string): unknown[] {
 function worker_type(raw: unknown): PackageWorkerType {
   const label = is_record(raw) && typeof raw.label === 'string' ? raw.label : 'without a label';
   const place = `the type of Ticket "${label}"`;
+  if (is_record(raw) && Array.isArray(raw.stages))
+    for (const part of raw.stages.flatMap((stage) => (is_record(stage) ? Object.keys(stage) : [])))
+      if (!STAGE_PARTS.includes(part)) unknown_part(part, place);
   let definition: WorkerTypeDefinition;
   try {
-    definition = definition_from_json(JSON.stringify(raw) ?? 'null');
+    definition = definition_from_json(JSON.stringify(raw) ?? 'null', false);
     // The save checks the same things. Its skill does not exist yet, so it counts as known here.
     validate_definition(definition, 'new', new Set([definition.worker_profile.specialist_skill]));
   } catch (error) {

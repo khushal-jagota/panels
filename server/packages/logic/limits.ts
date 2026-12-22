@@ -29,6 +29,13 @@ export function is_nested_too_deep(value: unknown): boolean {
   }
   return false;
 }
+/**
+ * One line that a card can show. A control character or half a character takes six bytes in JSON,
+ * so this also keeps the size of the list within what its limits promise.
+ */
+export function is_plain_line(value: string): boolean {
+  return !/[\p{Cc}\u2028\u2029]/u.test(value) && value.isWellFormed();
+}
 /** The text of a body, or null if it is larger than the limit, whatever its header says. */
 export async function limited_text(
   body: ReadableStream<Uint8Array> | null,

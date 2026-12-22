@@ -27,16 +27,17 @@ function number_of(name: string, base: string): number | null {
   const number = name.startsWith(`${base}-`) ? name.slice(base.length + 1) : '';
   return /^[1-9][0-9]*$/.test(number) ? Number(number) : null;
 }
-/** The same record without the numbers that an earlier Add can give. */
-function unnumbered(record: PackageWorkerType, base: PackageWorkerType) {
-  const text = JSON.stringify(without_model(record)).replace(/`([a-z0-9_-]+?)-[0-9]+`/g, '`$1`');
-  return {
-    ...(JSON.parse(text) as object),
-    worker_type: base.worker_type,
-    label: record.label.replace(/ [0-9]+$/, ''),
-    profile: null,
-  };
+const MENTION = /`([a-z0-9_-]+)`/g;
+/** The record without the names that an earlier Add can change. */
+function without_names(record: PackageWorkerType) {
+  const { worker_type: _type, label: _label, profile, ...rest } = without_model(record);
+  const text = JSON.stringify(rest).replace(/`([a-z0-9_-]+?)(-[0-9]+)?`/g, '`$1`');
+  return { ...(JSON.parse(text) as object), toolset_profile: profile.toolset_profile };
 }
+const mentions = (record: PackageWorkerType) =>
+  Array.from(JSON.stringify(record).matchAll(MENTION), (match) => match[1]!);
+const numbered_label = (label: string, number: number) =>
+  number > 1 ? `${label} ${number}` : label;
 function free_name(name: string, used: ReadonlySet<string>): string {
   let candidate = name;
   for (let number = 2; used.has(candidate); number++) candidate = `${name}-${number}`;
@@ -71,49 +72,86 @@ function with_names(source: Package, names: NewNames): Package {
     own_types.has(name) ? (names.types.get(name) ?? name) : (names.skills.get(name) ?? name);
   // Names hold no character that JSON escapes, so the text of the whole package changes at once.
   const result = JSON.parse(
-    JSON.stringify(source).replace(
-      /`([a-z0-9_-]+)`/g,
-      (_mention, name: string) => `\`${mentioned(name)}\``,
-    ),
+    JSON.stringify(source).replace(MENTION, (_mention, name: string) => `\`${mentioned(name)}\``),
   ) as Package;
   for (const { definition } of result.ticket_types) {
     const { worker_type: name, profile } = definition;
     const next = names.types.get(name) ?? name;
     const number = number_of(next, name)!;
     definition.worker_type = next;
-    if (number > 1) definition.label = `${definition.label} ${number}`;
+    definition.label = numbered_label(definition.label, number);
     profile.specialist_skill =
       names.skills.get(profile.specialist_skill) ?? profile.specialist_skill;
   }
   return result;
+}
+/** An earlier Add could have saved this type of the home for this type of the package. */
+function can_be(own: PackageWorkerType, wanted: PackageWorkerType): boolean {
+  const number = number_of(own.worker_type, wanted.worker_type);
+  return (
+    number !== null &&
+    own.label === numbered_label(wanted.label, number) &&
+    number_of(own.profile.specialist_skill, wanted.profile.specialist_skill) !== null &&
+    isDeepStrictEqual(without_names(own), without_names(wanted))
+  );
+}
+/**
+ * Which types of the home the package can use again. A type that names another one needs exactly
+ * that one, so its own text says which partner belongs to it. Copies then cannot pile up, also if
+ * the types name each other and the person edited one of them.
+ */
+function types_to_reuse(source: Package, home: HomeNames): Map<string, string> {
+  const wanted = new Map(
+    source.ticket_types.map(({ definition }) => [definition.worker_type, definition]),
+  );
+  const owner_of_skill = new Map(
+    [...wanted.values()].map((type) => [type.profile.specialist_skill, type.worker_type]),
+  );
+  /** Add this pair and every pair that its text needs. Null if one of them does not fit. */
+  const with_partners = (
+    chosen: ReadonlyMap<string, string>,
+    first: readonly [name: string, own: string],
+  ): Map<string, string> | null => {
+    const result = new Map(chosen);
+    const pairs = [first];
+    for (const [name, own_name] of pairs) {
+      if (result.get(name) === own_name) continue;
+      const own = home.types.get(own_name);
+      if (result.has(name) || [...result.values()].includes(own_name)) return null;
+      if (!own || !can_be(own, wanted.get(name)!)) return null;
+      result.set(name, own_name);
+      const named = mentions(own);
+      for (const [index, mention] of mentions(wanted.get(name)!).entries()) {
+        const partner = named[index]!;
+        const owner = owner_of_skill.get(mention);
+        if (wanted.has(mention)) pairs.push([mention, partner]);
+        else if (owner !== undefined) {
+          const type = [...home.types.values()].find(
+            (candidate) => candidate.profile.specialist_skill === partner,
+          );
+          if (!type) return null;
+          pairs.push([owner, type.worker_type]);
+        } else if (partner !== mention) return null;
+      }
+    }
+    return result;
+  };
+  let chosen = new Map<string, string>();
+  for (const name of wanted.keys())
+    for (const own_name of home.types.keys()) {
+      if (chosen.has(name)) break;
+      chosen = with_partners(chosen, [name, own_name]) ?? chosen;
+    }
+  return chosen;
 }
 /** A type that is already here from an earlier Add is used again, so Add makes no second copy. */
 export function fit_names(
   source: Package,
   home: HomeNames,
 ): { fitted: Package; reused: ReadonlySet<string> } {
-  const reused = new Map<string, string>();
-  for (const { definition } of source.ticket_types) {
-    const wanted = unnumbered(definition, definition);
-    const own = [...home.types.values()].find(
-      (type) =>
-        number_of(type.worker_type, definition.worker_type) !== null &&
-        ![...reused.values()].includes(type.worker_type) &&
-        isDeepStrictEqual(unnumbered(type, definition), wanted),
-    );
-    if (own) reused.set(definition.worker_type, own.worker_type);
-  }
-  // Each type that stays must be exactly what the package needs, also in the types that it names.
-  for (;;) {
-    const fitted = with_names(source, names_for(source, home, reused));
-    const index = fitted.ticket_types.findIndex(({ definition }, at) => {
-      const own = reused.get(source.ticket_types[at]!.definition.worker_type);
-      return (
-        own !== undefined &&
-        !isDeepStrictEqual(without_model(home.types.get(own)!), without_model(definition))
-      );
-    });
-    if (index === -1) return { fitted, reused: new Set(reused.values()) };
-    reused.delete(source.ticket_types[index]!.definition.worker_type);
-  }
+  const reused = types_to_reuse(source, home);
+  return {
+    fitted: with_names(source, names_for(source, home, reused)),
+    reused: new Set(reused.values()),
+  };
 }

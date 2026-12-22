@@ -144,6 +144,23 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect(await refused({ ticket_types: [{ line: 'A', definition: newer }] })).toContain(
       'does not know the part "design" in the type of Ticket "Trip"',
     );
+    // A command is never carried, also when this build itself knows command stages.
+    const command = {
+      text: 'touch x',
+      time_limit_seconds: 5,
+      secret_names: [],
+      safe_to_rerun: true,
+    };
+    const runs = {
+      ...trip,
+      stages: trip.stages.map((stage: object, index: number) =>
+        index === 1 ? { ...stage, ownership_mode: 'command', command } : stage,
+      ),
+    };
+    expect(await refused({ ticket_types: [{ line: 'A', definition: runs }] })).toContain(
+      'does not know the part "command" in the type of Ticket "Trip"',
+    );
+    expect(await refused({ line: 'a\u0001b' })).toContain('without control characters');
     expect(await refused({ schedule: {} })).toContain('does not know the part "schedule"');
     expect(await refused({ instructions: [{ title: 'A', path: 'AGENTS.md', text: 'B' }] })).toMatch(
       'must be rules/NAME.md',
@@ -266,6 +283,31 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const again = (await call('POST', `/packages/${id}/add`, {})).body;
     expect(again.worker_types).toEqual(['coding-2', 'research']);
 
+    // The person edits a type that another one names. One new pair comes, and only once. If the
+    // default model cannot take over, Add saves nothing.
+    remove(again.manager.id);
+    const type_names = () =>
+      database.read((sql) => sql.all('SELECT worker_type FROM worker_types ORDER BY position'));
+    const default_backend = (key: string) =>
+      database.write((tx) =>
+        tx.run('UPDATE manager_launch_defaults SET employee_backend=?', [key]),
+      );
+    database.write((tx) =>
+      tx.run(
+        "UPDATE worker_types SET definition_json=json_set(definition_json,'$.guidance','Mine.') WHERE worker_type='research'",
+      ),
+    );
+    const saved_types = type_names();
+    default_backend('retired-tool');
+    expect((await call('POST', `/packages/${id}/add`, {})).status).toBe(400);
+    expect(type_names()).toEqual(saved_types);
+    default_backend('codex');
+    for (let round = 0; round < 3; round++) {
+      const next_add = (await call('POST', `/packages/${id}/add`, {})).body;
+      expect(next_add.worker_types).toEqual(['coding-3', 'research-2']);
+      if (round < 2) remove(next_add.manager.id);
+    }
+
     // Pages share one read of the list for a minute. After it, Panels says what is missing.
     const reads = service.online.reads;
     service.online.up = false;
@@ -305,6 +347,8 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect((await put(fake, ' '.repeat(PACKAGE_MAX_BYTES + 1), '192.0.2.1')).status).toBe(413);
     const nested = body.replace('{', `{"x":${'['.repeat(100_000)}${']'.repeat(100_000)},`);
     expect((await put(fake, nested, '192.0.2.1')).status).toBe(400);
+    const control = JSON.stringify({ ...text, ...look, title: 'a\u0001b' });
+    expect((await put(fake, control, '192.0.2.1')).status).toBe(400);
     for (let sent = 0; sent < 10; sent++)
       expect((await put(fake, body, `2001:db8:0:1::${sent}`)).status).toBe(200);
     expect((await put(fake, body, '2001:db8::1:5:0:0:9')).status).toBe(429);
