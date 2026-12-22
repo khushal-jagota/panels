@@ -8,7 +8,7 @@ import { loadConfig } from '../core/config.ts';
 import { registerArea } from '../core/authority/register.ts';
 import { installCompatibility } from '../core/http/compatibility.ts';
 import { routes } from '../managers/routes.ts';
-import { create_manager, set_manager_settled } from '../managers/data.ts';
+import { create_manager, update_manager, set_manager_settled } from '../managers/data.ts';
 import { order_manager, read_manager_order } from '../managers/order.ts';
 import { SignalPublicationCoordinator } from '../conversation/publication/coordinator.ts';
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
@@ -34,9 +34,18 @@ test('one committed Manager order survives reopen and owns the navigation window
   });
   const create = (title: string) =>
     database.write((tx) => create_manager(tx, { title, project_id: 'project_vylo', clock })).id;
+  const old = 'One two three four five';
+  expect(() => create(old)).toThrow('A Manager title must have at most 4 words.');
   const a = create('A'),
     b = create('B'),
     c = create('C');
+  database.write((tx) => tx.run('UPDATE managers SET title=? WHERE id=?', [old, a]));
+  const rename = (title: string) =>
+    database.write((tx) => update_manager(tx, a, { edits: { title }, clock })).title;
+  expect(rename(old)).toBe(old);
+  expect(() => rename('One two three four six')).toThrow('at most 4 words');
+  expect(rename('One two three four')).toBe('One two three four');
+  rename('A');
   database.write((tx) => {
     tx.run('INSERT INTO manager_id_replacements VALUES (?,?), (?,?)', ['si_a', a, 'si_c', c]);
   });

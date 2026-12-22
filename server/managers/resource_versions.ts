@@ -35,7 +35,7 @@ export class ManagerDocumentResources implements ResourceProvider {
       const row = sql.get<{ page_revision: number }>(
         'SELECT page_revision FROM chief_page WHERE singleton=1',
       );
-      if (!row) throw new Error('Chief page singleton is missing');
+      if (!row) throw new Error('The Boss page singleton is missing');
       return { revision: String(row.page_revision), read: () => read_page(sql, null) };
     }
     const readings = /^\/api\/(?:chief|managers\/([^/?]+))\/page\/readings(?:\?(.*))?$/.exec(key),
