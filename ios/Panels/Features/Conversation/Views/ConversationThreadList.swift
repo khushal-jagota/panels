@@ -314,9 +314,13 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             defer { owns -= 1 }
             if animated && structural && !history && view.window != nil && layout.followsBottom() {
                 arrivalEnds = CACurrentMediaTime() + PanelsTiming.move.duration
+                var covers: [(UICollectionViewCell, UIView)] = []
                 UIView.animate(withDuration: PanelsTiming.move.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                     self.dataSource.apply(snapshot, animatingDifferences: true)
                     place()
+                    covers = self.uncover(inserted)
+                } completion: { _ in
+                    for (cell, cover) in covers where cell.mask === cover { cell.mask = nil }
                 }
             } else {
                 UIView.performWithoutAnimation {
@@ -326,6 +330,33 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
             }
             layout.endUpdate()
             if !isMoving { publishVisibleRows() }
+        }
+
+        /// New rows above a row that stays, such as an answer above the Working line, come from behind
+        /// that row. Each shows only its part above the row, so no words are drawn over others.
+        private func uncover(_ inserted: Set<String>) -> [(UICollectionViewCell, UIView)] {
+            var covers: [(UICollectionViewCell, UIView)] = []
+            var first = 0
+            while first < order.count {
+                guard inserted.contains(order[first]) else { first += 1; continue }
+                let next = order[first...].firstIndex { !inserted.contains($0) } ?? order.count
+                if next < order.count, let top = layout.frame(of: order[first])?.minY, let end = layout.frame(of: order[next])?.minY {
+                    for item in first..<next {
+                        guard let row = layout.frame(of: order[item]),
+                              let cell = view.cellForItem(at: IndexPath(item: item, section: 0)) else { continue }
+                        let shown = UIView()
+                        shown.backgroundColor = .black
+                        UIView.performWithoutAnimation {
+                            shown.frame = CGRect(x: 0, y: top - row.minY, width: row.width, height: 0)
+                            cell.mask = shown
+                        }
+                        shown.frame.size.height = end - top
+                        covers.append((cell, shown))
+                    }
+                }
+                first = next
+            }
+            return covers
         }
 
         /// When the current row arrival's motion ends.
@@ -596,6 +627,11 @@ final class ConversationThreadCell: UICollectionViewCell {
     struct Shows: Equatable { let id: String; let revision: Int }
     /// The row and revision this cell's content shows.
     var shows: Shows?
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        mask = nil
+    }
 
     override func preferredLayoutAttributesFitting(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
         let fitted = attributes.copy() as! UICollectionViewLayoutAttributes

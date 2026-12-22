@@ -447,6 +447,28 @@ import XCTest
         XCTAssertEqual(ends.last!, 0, accuracy: 0.5)
     }
 
+    // Risk: an answer that arrives above the Working line slides over its words.
+    func testAnAnswerComesFromBehindTheRowBelowIt() async throws {
+        let thread = try await thread(rows("r", 20), bottomAligned: true)
+        thread.rows.animates = true
+        try await settle(thread.view)
+        thread.rows.rows.insert(contentsOf: [Row(id: "answer", height: 100, gap: 12), Row(id: "more", height: 60, gap: 12)], at: 19)
+        var seen = 0
+        for _ in 0..<30 {
+            try await Task.sleep(for: .milliseconds(16))
+            guard let below = thread.view.cellForItem(at: IndexPath(item: 21, section: 0))?.layer.presentation() else { continue }
+            for item in [19, 20] {
+                guard let cell = thread.view.cellForItem(at: IndexPath(item: item, section: 0)), let row = cell.layer.presentation(),
+                      let shown = cell.mask?.layer.presentation() else { continue }
+                seen += 1
+                XCTAssertLessThanOrEqual(row.frame.minY + shown.frame.maxY, below.frame.minY + 2)
+            }
+        }
+        XCTAssertGreaterThan(seen, 4, "The rows are uncovered while they move")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(thread.view.visibleCells.allSatisfy { $0.mask == nil }, "Nothing stays covered")
+    }
+
     // Item 4 of "Fix iPhone chat thread faults". Risk: a row that was measured at another text size
     // or width comes back from above the screen, and its new height moves what the reader reads.
     func testRowsMeasuredBeforeAChangeOfTextSizeOrWidthDoNotMoveTheReader() async throws {
