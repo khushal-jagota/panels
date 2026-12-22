@@ -220,7 +220,10 @@ fails. A message with a video or photo whose connection drops or times out also 
 after five attempts ("the upload kept dropping"). An unreadable reply fails at once. Activation, a new item and a network
 change wake it. After a failed attempt an item
 waits 5 seconds, doubling up to 30; that delay lives only in memory, so a relaunch or
-a regained network tries again at once. Outside the foreground nothing is sent,
+a regained network tries again at once. While the connection is lost, an item that did
+not reach the server has no clock of its own: it goes when the server answers one of the
+connection's tries, and that wait counts as no attempt. An item that the server answered
+without settling keeps its own wait and its count. Outside the foreground nothing is sent,
 except the one short attempt a [notification reply](NOTIFICATIONS.md) gets.
 
 Each conversation owner (Chief, a Manager, a Ticket), ticket decision, draft and read

@@ -375,6 +375,8 @@ import XCTest
         XCTAssertEqual(replaced, 0)
         connection.networkAvailable = true
         XCTAssertEqual(replaced, 1)
+        connection.networkAvailable = true
+        XCTAssertEqual(replaced, 1, "Another path with a network, such as Wi-Fi to cellular, changes nothing")
         XCTAssertEqual(connection.state, .lost)
         XCTAssertNil(connection.nextTryAt)
         // The app left the screen offline and returned with a network. iOS says so a moment later,
