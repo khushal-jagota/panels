@@ -271,14 +271,18 @@ test('four active senders rotate after one batch before a busy conversation gets
   await f.stop();
 });
 
-test('a machine that was away for an hour delivers everything in order', async () => {
+// A home that is closed for an update still accepts leases, so contact alone does not show that an
+// item had its chance.
+test('a home that is closed for writes and an hour away use no item time, and everything arrives in order', async () => {
   fake_time();
   let away = false,
+    closed = false,
     recovered = false;
   const delivered: string[] = [];
   const f = fixture(async (_, batch) => {
     if (away) throw new Error('offline');
-    // The returned home refuses one try, so the sender must count the contact time again.
+    if (closed) throw new ExecutorHttpError(503, 'retry_later', 'home is closed for an update');
+    // One ordinary refusal after the wait sets the item aside if either wait was counted.
     if (!recovered) {
       recovered = true;
       throw new ExecutorHttpError(503, 'unavailable', 'home is starting');
@@ -289,44 +293,20 @@ test('a machine that was away for an hour delivers everything in order', async (
   });
   f.sender.start();
   await pass(f, 30, true);
-  away = true;
+  closed = true;
   f.rows.push(row('message', 1), row('answer', 2), row('turn_end', 3));
   f.events.emit('pending');
+  await pass(f, 600, true);
+  expect(f.pending()).toHaveLength(3);
+  closed = false;
+  // The absence comes last: a try at a closed home would drop a wrongly counted hour.
+  away = true;
   await pass(f, 3600, false);
   expect(f.pending()).toHaveLength(3);
   away = false;
   await pass(f, 121, true);
   expect(delivered).toEqual(['message', 'answer', 'turn_end']);
   expect(f.receipts.map((receipt) => receipt.result)).toEqual([{}, {}, {}]);
-  await f.stop();
-});
-
-// Gap: a home that is closed for an update still accepts leases, so contact alone does not show
-// that an item had its chance.
-test('while the home is closed for writes, an item waits and does not use its time limit', async () => {
-  fake_time();
-  let closed = true,
-    recovered = false;
-  const delivered: string[] = [];
-  const f = fixture(async (_, batch) => {
-    if (closed) throw new ExecutorHttpError(503, 'retry_later', 'home is closed for an update');
-    // One ordinary refusal after the wait sets the item aside if the closed time was counted.
-    if (!recovered) {
-      recovered = true;
-      throw new ExecutorHttpError(500, 'broken', 'cannot save this item');
-    }
-    for (const { envelope, sender_refusal } of batch.items)
-      delivered.push(sender_refusal == null ? envelope.submission_id : 'set aside');
-    return accepted(batch);
-  });
-  f.rows.push(row('message', 1), row('turn_end', 2));
-  f.sender.start();
-  await pass(f, 600, true);
-  expect(f.pending()).toHaveLength(2);
-  closed = false;
-  await pass(f, 121, true);
-  expect(delivered).toEqual(['message', 'turn_end']);
-  expect(f.receipts.map((receipt) => receipt.result)).toEqual([{}, {}]);
   await f.stop();
 });
 
