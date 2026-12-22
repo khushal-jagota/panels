@@ -104,7 +104,7 @@ struct SidebarView: View {
         }
         let busy = actions.isBusy(target.id)
         return Button { select(destination) } label: { Text(title) }
-            .buttonStyle(SidebarPortraitStyle(width: width, title: title, look: look, signal: signal))
+            .buttonStyle(SidebarPortraitStyle(width: width, cardId: target.id, title: title, look: look, signal: signal))
             .accessibilityLabel(title)
             .accessibilityValue(signal?.spokenState ?? "")
             .accessibilityIdentifier(identifier)
@@ -535,6 +535,7 @@ private struct SidebarTitleSize: PreferenceKey {
 private struct SidebarPortraitStyle: ButtonStyle {
     typealias Rail = PanelsTheme.Web.Rail
     let width: CGFloat
+    let cardId: String
     let title: String
     let look: AvatarLook?
     let signal: ConversationSignal?
@@ -548,6 +549,7 @@ private struct SidebarPortraitStyle: ButtonStyle {
     private var colours: ColourSteps {
         PanelsTheme.PageKit.avatarColours[FeltPainter.Look.colourIndex(look?.colour ?? "colour-steel")]
     }
+    private var place: ScenePlace { ScenePlace(card: cardId, light: scheme == .light) }
     private var day: SceneByDay? { scheme == .light ? SceneByDay(fill: colours.css[3]) : nil }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -606,9 +608,10 @@ private struct SidebarPortraitStyle: ButtonStyle {
                 let print = StoryPrint(character: look?.avatar.character, colours: colours.css, day: day,
                                        scale: scale, card: card.size, stacked: stacked, label: label,
                                        leading: leading, lineHeight: lineHeight, direction: direction)
-                SidebarScene(print: print)
+                let ground = day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)
+                SidebarScene(place: place, ground: look == nil ? .clear : ground, print: print)
                     .overlay(alignment: .topLeading) {
-                        speech(label).fade(day.map { Color(css: $0.sky) } ?? colours.lit.opacity(0.64)).opacity(visible ? 1 : 0)
+                        speech(label).fade(ground).opacity(visible ? 1 : 0)
                             .animation(still ? nil : PanelsTiming.state.animation, value: visible)
                             .allowsHitTesting(false)
                     }
@@ -634,11 +637,40 @@ private struct SidebarPortraitStyle: ButtonStyle {
 
     private func portrait(size: CGFloat) -> some View {
         ZStack {
-            if let look {
-                FeltImage(look: .init(look, markStep: .lit), size: size, role: .mini)
-                    .id(look.avatar.character)
-            }
+            if let look { SidebarCharacter(place: place, look: look, size: size) }
         }.frame(width: size, height: size)
+    }
+}
+
+/// The card's character. It never shows before the card's picture. When both must still be
+/// made, they fade in together.
+private struct SidebarCharacter: View {
+    let place: ScenePlace
+    let look: AvatarLook
+    let size: CGFloat
+    @State private var painted = false
+    @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let felt = FeltPainter.Look(look, markStep: .lit)
+        let ready = ScenePictures.shared.picture(place) != nil
+            && (painted || FeltPainter.shared.cached(felt, points: size, scale: scale, role: .mini) != nil)
+        ZStack {
+            if ready {
+                FeltImage(look: felt, size: size, role: .mini)
+                    .id(look.avatar.character)
+                    .transition(.opacity)
+            }
+        }
+        .animation(still ? nil : PanelsTiming.state.animation, value: ready)
+        .task {
+            let (size, scale) = (size, scale)
+            await Task.detached(priority: .userInitiated) {
+                _ = try? FeltPainter.shared.image(felt, points: size, scale: scale, role: .mini)
+            }.value
+            painted = true
+        }
     }
 }
 
