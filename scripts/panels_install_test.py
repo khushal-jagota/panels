@@ -280,8 +280,13 @@ class PermanentReleaseSource(unittest.TestCase):
         with zipfile.ZipFile(destination, "w") as zipped:
             zipped.writestr("panels-app.tar.gz", b"archive")
 
+    def get(self, address, destination=None, accept="application/octet-stream", limit=0):
+        return self.api(
+            address.removeprefix(panels_install.REPOSITORY_API + "/"), destination, accept, limit
+        )
+
     def test_downloads_all_roles_without_actions_metadata(self) -> None:
-        with patch.object(panels_install, "_api", self.api):
+        with patch.object(panels_install, "_get", self.get):
             for target, command, identifier in [
                 ("linux", "home", 11), ("darwin", "home", 12),
                 ("darwin", "join", 13), ("linux", "join", 14),
@@ -311,6 +316,45 @@ class PermanentReleaseSource(unittest.TestCase):
                         panels_install.find_release("linux", "home", None)
                 self.receipt = original
                 self.release["target_commitish"] = target
+
+    def test_a_first_install_needs_the_list_only_when_github_gives_nothing(self) -> None:
+        """A busy network gets no list. A refused file must not lead to the list."""
+        fixed = panels_install.RELEASE_FILES
+        app = f"{fixed}/server-{self.sha}-123-2/app.zip"
+        given: dict[str, bytes] = {}
+
+        def respond(_opener, request, timeout):
+            address = request.full_url
+            self.requests.append(address)
+            if address in given:
+                return io.BytesIO(given[address])
+            raise urllib.error.HTTPError(address, 429, "Too Many Requests", {}, None)
+
+        package = io.BytesIO()
+        with zipfile.ZipFile(package, "w") as zipped:
+            zipped.writestr("panels-app.tar.gz", b"archive")
+        proof = json.dumps(self.receipt).encode()
+        with patch.object(urllib.request.OpenerDirector, "open", respond):
+            for name, revision in [("newest", None), (self.sha, self.sha)]:
+                given = {f"{fixed}/installation-files/{name}.json": proof, app: package.getvalue()}
+                with tempfile.TemporaryDirectory() as temporary:
+                    archive, receipt = panels_install.fetch_newest_release(
+                        "linux", "home", revision, Path(temporary)
+                    )
+                    self.assertEqual(archive.read_bytes(), b"archive")
+                    self.assertEqual(receipt["revision"], self.sha)
+            self.assertFalse([item for item in self.requests if "api.github.com" in item])
+            newest = f"{fixed}/installation-files/newest.json"
+            for given, message, uses_list in [
+                ({}, "Try again in an hour", True),
+                ({newest: proof}, "Try again in an hour", True),
+                ({newest: b"{"}, "failed its trust check", False),
+            ]:
+                self.requests.clear()
+                with tempfile.TemporaryDirectory() as temporary:
+                    with self.assertRaisesRegex(ValueError, message):
+                        panels_install.fetch_newest_release("linux", "home", None, Path(temporary))
+                self.assertEqual(any("api.github.com" in item for item in self.requests), uses_list)
 
     def test_a_redirect_to_http_is_refused(self) -> None:
         request = urllib.request.Request("https://api.github.com/release")
@@ -361,6 +405,19 @@ def changed(base, change):
     return {**base, **{key: changed(base.get(key), value) for key, value in change.items()}}
 
 
+def fictional_release(shared, entry):
+    number = str(entry["number"])
+    filled = json.dumps([shared["release"], shared["publication"]])
+    filled = filled.replace("@sha", number * 40).replace("@run", number + "9")
+    filled = re.sub(r'"@n(\d)"', number + r"\1", filled)
+    release, publication = json.loads(re.sub(r"@n(\d)", number + r"\1", filled))
+    release["published_at"] = entry.get("published_at")
+    return (
+        changed(release, entry.get("release", {})),
+        changed(publication, entry.get("publication", {})),
+    )
+
+
 class SharedReleaseCases(unittest.TestCase):
     """The server and the Mac app answer the same cases in their own tests."""
 
@@ -369,21 +426,13 @@ class SharedReleaseCases(unittest.TestCase):
             Path(__file__).parents[1]
             / "server/environments/release/testing/published_releases.json"
         ).read_text())
-        template = json.dumps([shared["release"], shared["publication"]])
         for case in shared["cases"]:
             listed = [{"tag_name": "desktop-v1.0.0"}] * case.get("padding", 0)
             proofs = {}
             for entry in case["releases"]:
-                number = str(entry["number"])
-                filled = template.replace("@sha", number * 40).replace("@run", number + "9")
-                filled = re.sub(r'"@n(\d)"', number + r"\1", filled)
-                filled = re.sub(r"@n(\d)", number + r"\1", filled)
-                release, publication = json.loads(filled)
-                release["published_at"] = entry["published_at"]
-                listed.append(changed(release, entry.get("release", {})))
-                proofs[f"releases/assets/{number}0"] = changed(
-                    publication, entry.get("publication", {})
-                )
+                release, publication = fictional_release(shared, entry)
+                listed.append(release)
+                proofs[f"releases/assets/{entry['number']}0"] = publication
 
             def api(path, **_kwargs):
                 page = re.fullmatch(r"releases\?per_page=100&page=(\d+)", path)
@@ -401,6 +450,29 @@ class SharedReleaseCases(unittest.TestCase):
                         )["artifact_id"]
                     except ValueError as error:
                         answer = "refused" if "failed its trust check" in str(error) else "none"
+                    self.assertEqual(answer, expected)
+
+        for case in shared["fixed_address_cases"]:
+            file = case["file"]
+            text = json.dumps(fictional_release(shared, file)[1]) if isinstance(file, dict) else file
+
+            def get(_address):
+                if text is None:
+                    raise panels_install.NotGiven("GitHub gave nothing.")
+                return json.loads(text)
+
+            for name, expected in case["answers"].items():
+                target, role = name.split("_")
+                with self.subTest(case=case["name"], package=name), \
+                     patch.object(panels_install, "_get", get):
+                    try:
+                        receipt = panels_install.find_fixed_release(
+                            target, "home" if role == "home" else "join", case.get("revision")
+                        )
+                        answer = "list" if receipt is None else receipt["artifact_id"]
+                    except ValueError as error:
+                        self.assertIn("failed its trust check", str(error))
+                        answer = "refused"
                     self.assertEqual(answer, expected)
 
 
