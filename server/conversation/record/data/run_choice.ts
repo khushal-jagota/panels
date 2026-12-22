@@ -59,7 +59,7 @@ export function read_next_run_choice(sql: ReadSql, conversation_id: string): Run
   const running = read_conversation_run_choice(sql, conversation_id);
   if (running === null) return null;
   const held = sql.all<{ payload: string }>(
-    'SELECT payload FROM conversation_held_prompts WHERE conversation_id=? ORDER BY position DESC',
+    "SELECT payload FROM messages WHERE conversation_id=? AND state='waiting' AND queue_order IS NOT NULL ORDER BY queue_order DESC",
     [conversation_id],
   );
   for (const row of held) {

@@ -129,12 +129,13 @@ export function account_install_platform(): AccountInstallPlatform {
     throw new AccountInstallStopped('This kind of machine has no download for this agent.');
   return platform;
 }
-/** Puts the checked program at `<prefix>/<program>`. */
+/** Returns the place of the checked program below `prefix`. */
 export async function install_archive(
   source: ArchiveAccountInstall,
   prefix: string,
+  unzip: (path: string, program: string) => Promise<void>,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<string> {
   const version = source.version.pattern.exec(
     await download_text(source.version.address, signal),
   )?.[1];
@@ -157,7 +158,10 @@ export async function install_archive(
       `${file} does not match the vendor's checksum, so it was not installed. Try again later.`,
     );
   // Only the program leaves the archive. Everything else in it stays packed.
-  await extract({ file: path, cwd: prefix, strict: true }, [source.program]);
+  const program = source.program.replaceAll('{name}', file.replace(/\.(?:tar\.gz|tgz|zip)$/, ''));
+  if (file.endsWith('.zip')) await unzip(path, program);
+  else await extract({ file: path, cwd: prefix, strict: true }, [program]);
   await rm(path);
-  await chmod(join(prefix, source.program), 0o755);
+  await chmod(join(prefix, program), 0o755);
+  return program;
 }

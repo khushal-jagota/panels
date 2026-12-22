@@ -7,6 +7,11 @@ export const hermes_agent_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('hermes_agent'),
   client: {
     label: 'Hermes Agent',
+    account_name: 'Nous Research',
+    installed_by_person: {
+      how: 'Install it in a terminal on {machine}. On its page, use “Without Hermes Desktop”.',
+      page: 'https://hermes-agent.nousresearch.com',
+    },
     icon: { file: new URL('./icon.svg', import.meta.url), monochrome: true },
     accent_color: '#aa6026',
   },

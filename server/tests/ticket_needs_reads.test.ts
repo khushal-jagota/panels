@@ -277,21 +277,30 @@ test('the live list orders by need, pages after need filtering, and counts what 
     for (const scope of ['live', 'all'] as const)
       for (const manager of [null, { kind: 'manager', id: f.held } as const]) {
         const filters = { manager, scope, machine_id: null, unblocked: false, needs: [] };
-        const rest = { stages: [], excluded_stages: [], worker_types: [], search: null };
-        const steps = f.database.read((sql) =>
-          plans(sql, (seen) => list_ticket_summaries(seen, { ...filters, ...rest }, null, null)),
+        const rest = { stages: [], excluded_stages: [], worker_types: [] };
+        const planned = (search: string | null) =>
+          f.database.read((sql) =>
+            plans(sql, (seen) =>
+              list_ticket_summaries(seen, { ...filters, ...rest, search }, null, null),
+            ),
+          );
+        const steps = [...planned(null), ...planned('agreed')];
+        // In the index, a long search with repeated words held the server for up to 27 seconds.
+        expect(planned('the '.repeat(51)).join()).not.toContain('ticket_search');
+        const reads = steps.filter(
+          (step) => !/^(USE TEMP B-TREE|LIST SUBQUERY|CREATE BLOOM FILTER)/.test(step),
         );
-        const reads = steps.filter((step) => !step.startsWith('USE TEMP B-TREE'));
-        expect(reads.length).toBeGreaterThan(3);
+        expect(reads.filter((step) => step.startsWith('SCAN ticket_search '))).toHaveLength(1);
         for (const step of reads)
           expect(step).toMatch(
-            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_/,
+            /^(SCAN|SEARCH) t USING COVERING INDEX idx_tickets_list|^SEARCH [rmp] USING INDEX sqlite_autoindex_|^SCAN ticket_search VIRTUAL TABLE|^SEARCH ticket_search_documents USING INTEGER PRIMARY KEY/,
           );
       }
 
     add_awkward_tickets(f);
     const read = (scope: string) => f.get(`/tickets?detail=summary&limit=100&scope=${scope}`);
     const every: Placed[] = (await read('all')).tickets;
+    expect(every.slice(0, 2)).toMatchObject([{ needs: 'owner_approval' }, { needs: 'errored' }]);
     expect(every).toHaveLength(24);
     for (const [holder, holds] of holders(f.held)) {
       const all = every.filter(holds);
@@ -312,6 +321,70 @@ test('the live list orders by need, pages after need filtering, and counts what 
           done: shown('done').length,
         });
       }
+    }
+
+    // Distinct risk: a write leaves the text index unlike the Ticket, and a search then misses the
+    // Ticket without an error. So each search must equal a plain read of the stored text.
+    const long = 'the plot and '.repeat(20);
+    f.database.write((tx) => {
+      const set = (name: string, column: string, value: string) =>
+        tx.run(`UPDATE tickets SET ${column}=? WHERE id=?`, [value, f.ids[name]!]);
+      set('approve', 'recap', 'Fähre "nine" 40% \\ row');
+      set(
+        'working',
+        'pending_proposal',
+        JSON.stringify({
+          field: 'what_changes',
+          body: 'Zinnia\nplan',
+          proposed_by: 'x',
+          created_at: 1,
+        }),
+      );
+      set('done', 'recap', long.toUpperCase());
+      set('ready_old', 'field_values', JSON.stringify({ brief: 'Larch', what_changes: 'Ash' }));
+      set('ready_new', 'title', 'Zinnia bed');
+      tx.run(
+        "UPDATE navigation_records SET value=json_set(value,'$.title','Zinnia bed') WHERE id=?",
+        [f.ids.ready_new!],
+      );
+      set('true,done,true,true', 'field_values', '{"brief":');
+      tx.run('DELETE FROM tickets WHERE id=?', [f.ids['false,done,false,false']!]);
+    });
+    // SQLite gives a new Ticket the index place of the deleted one.
+    f.ids.after = create(f.database, { title: 'after' }).id;
+    f.database.write((tx) =>
+      tx.run("INSERT INTO navigation_records VALUES ('ticket',?,?)", [
+        f.ids.after!,
+        JSON.stringify({ title: 'after', worker_type: 'coding', stage: 'needs_what_changes' }),
+      ]),
+    );
+    type Stored = Record<'id' | 'title' | 'recap' | 'field_values' | 'pending_proposal', string>;
+    const stored = f.database.read((sql) =>
+      sql.all<Stored>('SELECT * FROM tickets WHERE integrity_error_reason IS NULL'),
+    );
+    const texts = new Map(
+      stored.map((row) => [
+        row.id,
+        [
+          row.title,
+          row.recap,
+          ...Object.values(JSON.parse(row.field_values)),
+          JSON.parse(row.pending_proposal ?? '{"body":""}').body,
+        ].join('\n'),
+      ]),
+    );
+    const all: Placed[] = (await read('all')).tickets;
+    const stale = 'false,done,false,false';
+    const searches = ['FÄHRE "Nine" 40% \\', 'zinnia', 'innia\nPlan', 'agreed brief', 'integrity'];
+    // The index does not answer a search that is short, long, or holds a line break.
+    for (const search of [...searches, '"brief"', stale, 'ag', 'Z', 'larch\nash', long]) {
+      const found: Placed[] = (await read(`all&search=${encodeURIComponent(search)}`)).tickets;
+      expect(found, search).toEqual(
+        all.filter((row) =>
+          (texts.get(row.id) ?? JSON.stringify(row)).toLowerCase().includes(search.toLowerCase()),
+        ),
+      );
+      expect(found.length > 0, search).toBe(!['"brief"', stale].includes(search));
     }
 
     // The line drops a read whose caller left. A stop refuses each read that waits, so it takes as
@@ -368,6 +441,16 @@ test('the iPhone and older CLI list requests without scope or needs keep the fla
     const done = await f.get(`${base}&include_terminal=true&stage=done&${holder}`);
     expect(f.names(done)).toEqual(['both:done', 'done:done']);
     expect(done.tickets.map((row: { activity_at: number }) => row.activity_at)).toEqual([550, 500]);
+    // Older callers do not search the text of a stage that the workflow no longer declares.
+    f.database.write((tx) =>
+      tx.run('UPDATE tickets SET field_values=? WHERE id=?', [
+        JSON.stringify({ brief: 'Larch', old_stage: 'Firethorn' }),
+        f.ids.ready_old!,
+      ]),
+    );
+    const searched = async (text: string) => f.names(await f.get(`${base}&search=${text}`));
+    expect(await searched('larc')).toEqual(['ready_old:ready']);
+    expect(await searched('firethorn')).toEqual([]);
     // An older panels CLI sends these.
     expect(f.names(await f.get(`${base}&active=true`))).toEqual([
       'approve:owner_approval',

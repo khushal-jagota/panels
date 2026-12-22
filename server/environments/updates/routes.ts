@@ -133,11 +133,5 @@ export function create_update_routes(service: UpdateService): FastifyPluginAsync
         }
       },
     );
-    app.post<{ Params: { attempt_id: string } }>(
-      '/updates/attempts/:attempt_id/retry-mac',
-      async (request) => {
-        return act(() => service.retry_mac(request.params.attempt_id));
-      },
-    );
   };
 }

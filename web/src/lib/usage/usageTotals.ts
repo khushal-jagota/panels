@@ -39,8 +39,6 @@ export interface HourlyTotals {
 }
 
 export interface CostQuality {
-  readonly providerReportedShare: number;
-  readonly modelPricedShare: number;
   readonly unpricedShare: number;
   readonly cacheSavingsUsd: number;
 }
@@ -251,10 +249,7 @@ export function calculateUsageTotals(summary: UsageSummary): UsageTotals {
     daily,
     hourly,
     costQuality: {
-      providerReportedShare: records === 0 ? 0 : providerReportedRecords / records,
       unpricedShare: records === 0 ? 0 : unpricedRecords / records,
-      modelPricedShare:
-        records === 0 ? 0 : (records - providerReportedRecords - unpricedRecords) / records,
       cacheSavingsUsd,
     },
   };

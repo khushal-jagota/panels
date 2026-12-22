@@ -3,6 +3,7 @@
   import type { DailyTotals } from "../../lib/usage/usageTotals";
   import { buildChartDays, type UsageChartMetric } from "../../lib/usage/usageChartData";
   import { usageSourceColor, usageSourceLabel, usageSourceOrder } from "../../lib/usage/usageProviders";
+  import { calendarDayText } from "../../lib/calendarDay";
   import type { DriverPresentation } from "../../lib/drivers/contracts";
   import { formatTokens, formatUsd, formatDateTimeShort } from "../../lib/usage/usageFormat";
   let { days, daily, metric, height = 180, timeZone, drivers }: {
@@ -17,7 +18,7 @@
   <div class="plot">
     <div class="grid" aria-hidden="true">{#each ticks as _}<span></span>{/each}</div>
   {#each chartDays as day (day.day)}
-    <div class="column" title={`${day.day.includes("T") ? formatDateTimeShort(day.day, timeZone) : day.day}: ${metric === "cost" ? formatUsd(day.total) : formatTokens(day.total)}`} data-usage-period={day.day} data-usage-value={day.total}>
+    <div class="column" title={`${day.day.includes("T") ? formatDateTimeShort(day.day, timeZone) : calendarDayText(day.day)}: ${metric === "cost" ? formatUsd(day.total) : formatTokens(day.total)}`} data-usage-period={day.day} data-usage-value={day.total}>
       {#each day.values as entry (entry.provider)}
         <div class="segment" style:height={`${max === 0 ? 0 : (entry.value / max) * height}px`} style:background={usageSourceColor(entry.provider, drivers)}
           title={`${usageSourceLabel(entry.provider, drivers)}: ${metric === "cost" ? formatUsd(entry.value) : formatTokens(entry.value)}`}></div>

@@ -14,6 +14,7 @@ import {
 import { send_message } from '../message_delivery/service.ts';
 import { owner_send_outcome, run_owner_send } from '../message_delivery/owner_sends.ts';
 import { delivery_fate_json } from '../conversation/http.ts';
+import { read_conversation_state } from '../conversation/reads.ts';
 import { OWNER, PlannerError } from '../core/contracts.ts';
 import { buildClock, type Clock } from '../core/clock.ts';
 import { loadConfig } from '../core/config.ts';
@@ -21,20 +22,24 @@ import {
   ConversationStartRequest,
   PromptDeliveryQueued,
   PromptDispatchDecision,
-  PromptQueueReason,
 } from '../conversation/contracts.ts';
 import { MessageFile, text_message_content } from '../conversation/message_content.ts';
-import { resume_recipient_deliveries } from '../message_delivery/recovery.ts';
 import {
-  decode_recipient_message,
-  mark_recipient_attempt,
-  finish_recipient_delivery,
-  link_recipient_command,
-  with_recipient_attempts,
-  recipient_command_is_current,
-  prune_finished_recipient_deliveries,
-  hold_recipient_delivery,
-} from '../message_delivery/data/recipient_deliveries.ts';
+  reconcile_recipient_message,
+  resume_recipient_deliveries,
+} from '../message_delivery/recovery.ts';
+import {
+  begin_message_attempt,
+  decode_message,
+  accepted_unplaced_messages,
+  drop_settled_words,
+  link_message_command,
+  message_attempts,
+  message_command_is_current,
+  message_row,
+  queue_message,
+  with_message_attempts,
+} from '../message_delivery/data/messages.ts';
 import { fixture } from './ticket_fixture.ts';
 import {
   BackendSteerAccepted,
@@ -42,6 +47,7 @@ import {
   BackgroundTaskEnded,
   TurnEnded,
   type BackendChild,
+  VendorSessionCursorRebound,
 } from '../conversation/backends/contracts.ts';
 import { createDatabase } from '../core/database/index.ts';
 
@@ -113,15 +119,15 @@ async function complete_background_run(fixture: ReturnType<typeof setup>, run_id
     state.record.backend_key,
   ).capabilities.turns.wakesOnBackgroundCompletion = false;
   const task = { task_id: 'agent:shared', run_id };
-  await fixture.core.take_local_backend_event(
-    state,
+  await fixture.core.take_backend_event(
     null,
     new BackgroundTaskStarted({ ...task, task_description: 'Check' }),
+    { conversation_id: 'core' },
   );
-  await fixture.core.take_local_backend_event(
-    state,
+  await fixture.core.take_backend_event(
     null,
     new BackgroundTaskEnded({ ...task, task_status: 'completed' }),
+    { conversation_id: 'core' },
   );
 }
 
@@ -251,12 +257,10 @@ test('durable admission releases two senders and another recipient before a nati
     expect(
       f.database
         .read((sql) =>
-          sql.all<{ submission_id: string }>(
-            'SELECT submission_id FROM recipient_deliveries ORDER BY delivery_order',
-          ),
+          sql.all<{ message_id: string }>('SELECT message_id FROM messages ORDER BY message_order'),
         )
-        .map((row) => row.submission_id),
-    ).toEqual(['core:first', 'core:second']);
+        .map((row) => row.message_id),
+    ).toEqual(['first', 'second']);
     await f.core.start_conversation(
       new ConversationStartRequest({
         conversation_id: 'other',
@@ -287,27 +291,23 @@ test('restart restores held prompts in order and delivers their real content onc
   const f = setup();
   await f.start();
   await f.send('running');
+  await (
+    await f.child
+  ).emit(new VendorSessionCursorRebound({ vendor_session_cursor: 'saved' }), null);
   await f.send('pending earlier', 'earlier');
   await f.send('held one', 'one');
   // Pre-upgrade notices have no internal flag. They must survive, outside the User queue.
   await f.core.send('core', text_message_content('older notice'), {
     sender_message_id: 'completed-background:core:earlier',
     sender_label: 'Background task completed',
+    mode: 'queue',
   });
   await complete_background_run(f, 'first');
   expect(await f.send('held two', 'two')).toMatchObject({ queue_position: 3 });
   await complete_background_run(f, 'second');
   f.database.write((tx) => {
-    tx.run(
-      "DELETE FROM conversation_held_prompts WHERE json_extract(payload,'$.sender_message_id')='earlier'",
-    );
-    tx.run("UPDATE recipient_deliveries SET state='pending' WHERE submission_id='core:earlier'");
-    tx.run(
-      "UPDATE recipient_deliveries SET state='dispatching',native_transport='mailbox' WHERE submission_id='core:one'",
-    );
-    tx.run(
-      "UPDATE conversation_held_prompts SET dispatching=1,dispatch_turn=2 WHERE json_extract(payload,'$.sender_message_id')='one'",
-    );
+    tx.run("UPDATE messages SET queue_order=NULL WHERE message_id='earlier'");
+    tx.run("UPDATE messages SET state='sending' WHERE message_id='one'");
   });
   await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   const restarted = setup({ restart_of: f.database, behavior: { barrier: 'notice' } });
@@ -315,6 +315,17 @@ test('restart restores held prompts in order and delivers their real content onc
     expect((await restarted.core.held_prompts('core')).map((row) => row.sender_message_id)).toEqual(
       ['one', 'two'],
     );
+    // The apps read this one. Three notices wait in the queue too, and none of them shows.
+    const shown = f.database.read((sql) =>
+      read_conversation_state(sql, {
+        conversation_id: 'core',
+        is_running: false,
+        steering_backends: [],
+        now_ms: 0,
+      }),
+    )!;
+    expect(shown.held_prompts.map((row) => row.sender_message_id)).toEqual(['one', 'two']);
+    expect(shown.pending_messages.map((row) => row.sender_message_id)).toEqual(['earlier']);
     resume_recipient_deliveries(restarted.core);
     const child = await restarted.child;
     await child.wait_for_barrier('notice');
@@ -344,31 +355,15 @@ test('restart restores held prompts in order and delivers their real content onc
     );
     await vi.waitFor(() =>
       expect(
-        restarted.database.read((sql) => sql.all('SELECT * FROM conversation_held_prompts')),
+        restarted.database.read((sql) =>
+          sql.all("SELECT * FROM messages WHERE state IN ('waiting','sending')"),
+        ),
       ).toEqual([]),
     );
     resume_recipient_deliveries(restarted.core);
     expect((await child.inspect()).delivered_text).toHaveLength(2);
-    // Simulate process loss after a local write started. Recovery cannot infer non-delivery.
-    await complete_background_run(restarted, 'unknown');
-    const state = restarted.core.conversations.get('core')!;
-    mark_recipient_attempt(f.database, 'core', state.held_prompts, 4, 'local');
   } finally {
     await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  }
-  const recovered = setup({ restart_of: f.database });
-  try {
-    resume_recipient_deliveries(recovered.core);
-    await vi.waitFor(() =>
-      expect(recovered.store.read_events_after('core', 0).at(-1)?.kind).toBe(
-        'prompt_delivery_uncertain',
-      ),
-    );
-    await recovered.core.drain_held_prompts(recovered.core.conversations.get('core')!);
-    expect(recovered.children).toHaveLength(0);
-    expect(await recovered.core.held_prompts('core')).toEqual([]);
-  } finally {
-    await recovered.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
 
@@ -430,57 +425,6 @@ test('an absent machine holds every mode in order through a restart and delivers
   }
 });
 
-// Gap: a message held for workspace cleanup has no conversation queue entry, so held-prompt
-// restore cannot settle it. Restart must give it one terminal refusal, not a delivery.
-test('restart refuses a message held for interrupted workspace cleanup exactly once', async () => {
-  const f = setup();
-  await f.start();
-  const recipient = { kind: 'ticket', id: 't_cleanup' } as const;
-  f.database.write((tx) => {
-    tx.run("INSERT INTO recipient_lifecycles VALUES('ticket','t_cleanup',1,1)");
-    tx.run(
-      "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) VALUES('fresh-core:held','ticket','t_cleanup','fresh-core',?,?,'awaiting_lifecycle','legacy-attempt')",
-      [
-        JSON.stringify({ lifecycle_generation: 1, retired_conversation_id: 'core' }),
-        JSON.stringify({
-          requested_mode: 'queue',
-          text: 'held correction',
-          sender_label: 'Chief',
-          sender: { kind: 'chief', id: 'chief' },
-          recipient,
-          sender_message_id: 'held',
-          recovery_references: [],
-        }),
-      ],
-    );
-  });
-  await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  const restarted = setup({ restart_of: f.database });
-  const refusals = () =>
-    restarted.store
-      .read_events_after('core', 0)
-      .filter((row) => row.kind === 'prompt_delivery_refused');
-  try {
-    resume_recipient_deliveries(restarted.core);
-    await vi.waitFor(() => expect(refusals()).toHaveLength(1));
-    expect(refusals()[0].payload).toMatchObject({ sender_message_id: 'held' });
-    resume_recipient_deliveries(restarted.core);
-    expect(
-      restarted.database.read((sql) =>
-        sql.get<{ state: string }>(
-          "SELECT state FROM recipient_deliveries WHERE submission_id='fresh-core:held'",
-        ),
-      ),
-    ).toEqual({ state: 'refused' });
-    expect(refusals()).toHaveLength(1);
-    expect(
-      restarted.store.read_events_after('core', 0).filter((row) => row.kind === 'prompt'),
-    ).toEqual([]);
-  } finally {
-    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  }
-});
-
 // A replacement after local admission must never receive the old recipient's input.
 test.each(['conversation', 'generation'] as const)(
   'a replaced recipient %s is refused before its prompt reaches a backend',
@@ -516,10 +460,7 @@ test.each(['conversation', 'generation'] as const)(
       expect(fate).toMatchObject({ refusal_reason: 'no_such_conversation' });
       expect(
         f.database.read((sql) =>
-          sql.get<{ state: string }>(
-            'SELECT state FROM recipient_deliveries WHERE submission_id=?',
-            ['core:stale'],
-          ),
+          sql.get<{ state: string }>('SELECT state FROM messages WHERE message_id=?', ['stale']),
         )?.state,
       ).toBe('refused');
       for (const child of f.children) expect((await child.inspect()).delivered_text).toEqual([]);
@@ -593,7 +534,7 @@ test('a recovered pending attachment steer reuses preparation for its exact acti
         ],
       );
       tx.run(
-        "INSERT INTO recipient_delivery_commands SELECT 'preparation',submission_id,attempt_id FROM recipient_deliveries WHERE submission_id='core:resume-files'",
+        "INSERT INTO message_commands SELECT 'preparation',message_order,attempt_id FROM messages WHERE message_id='resume-files'",
       );
     });
     resume_recipient_deliveries(f.core);
@@ -614,81 +555,70 @@ test('a recovered pending attachment steer reuses preparation for its exact acti
 
 // Crash snapshots distinguish resumable work, known non-arrival, and a possible native effect.
 // They reuse the same record and process fixture rather than create another host.
-test.each([
-  'pending',
-  'dispatching',
-  'steer_refused',
-  'local_failure',
-  'mailbox_unattempted',
-] as const)('restart reconciles the %s dispatch boundary without guessing', async (state) => {
-  const f = setup();
-  await f.start();
-  await expect(
-    f.core.send('core', text_message_content('surviving input'), {
-      sender_label: 'Owner',
-      sender_message_id: 'crash-boundary',
-      mode: state === 'steer_refused' ? 'steer' : 'queue',
-      recording_receipt: {
-        sender_id: '',
-        submission_id: 'crash-boundary',
-        admitted: () => {
-          if (state === 'local_failure') throw new Error('crash after commit');
-          throw new DOMException('crash after commit', 'AbortError');
+test.each(['pending', 'steer_refused', 'local_failure', 'mailbox_unattempted'] as const)(
+  'restart reconciles the %s dispatch boundary without guessing',
+  async (state) => {
+    const f = setup();
+    await f.start();
+    await expect(
+      f.core.send('core', text_message_content('surviving input'), {
+        sender_label: 'Owner',
+        sender_message_id: 'crash-boundary',
+        mode: state === 'steer_refused' ? 'steer' : 'queue',
+        recording_receipt: {
+          sender_id: '',
+          submission_id: 'crash-boundary',
+          admitted: () => {
+            if (state === 'local_failure') throw new Error('crash after commit');
+            throw new DOMException('crash after commit', 'AbortError');
+          },
         },
-      },
-    }),
-  ).rejects.toThrow('crash after commit');
-  if (state === 'dispatching' || state === 'steer_refused' || state === 'mailbox_unattempted')
-    f.database.write((tx) =>
-      tx.run(
-        "UPDATE recipient_deliveries SET state='dispatching' WHERE submission_id='core:crash-boundary'",
-      ),
-    );
-  if (state === 'mailbox_unattempted')
-    f.database.write((tx) =>
-      tx.run(
-        "UPDATE recipient_deliveries SET native_transport='mailbox' WHERE submission_id='core:crash-boundary'",
-      ),
-    );
-  if (state === 'steer_refused')
-    f.database.write((tx) => {
-      tx.run(
-        "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,outcome_json) VALUES('refused-steer','old','steer','core','child',1,'{}','finished',1,?)",
-        [
-          JSON.stringify({
-            child_outcome: { disposition: 'succeeded', result: { kind: 'steer_refused' } },
-          }),
-        ],
+      }),
+    ).rejects.toThrow('crash after commit');
+    if (state === 'steer_refused' || state === 'mailbox_unattempted')
+      f.database.write((tx) =>
+        tx.run("UPDATE messages SET state='sending' WHERE message_id='crash-boundary'"),
       );
-      tx.run(
-        "INSERT INTO recipient_delivery_commands SELECT 'refused-steer',submission_id,attempt_id FROM recipient_deliveries WHERE submission_id='core:crash-boundary'",
+    if (state === 'steer_refused')
+      f.database.write((tx) => {
+        tx.run(
+          "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms,outcome_json) VALUES('refused-steer','old','steer','core','child',1,'{}','finished',1,?)",
+          [
+            JSON.stringify({
+              child_outcome: { disposition: 'succeeded', result: { kind: 'steer_refused' } },
+            }),
+          ],
+        );
+        tx.run(
+          "INSERT INTO message_commands SELECT 'refused-steer',message_order,attempt_id FROM messages WHERE message_id='crash-boundary'",
+        );
+      });
+    await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
+    const restarted = setup({ restart_of: f.database });
+    try {
+      resume_recipient_deliveries(restarted.core);
+      if (state === 'pending' || state === 'steer_refused' || state === 'mailbox_unattempted') {
+        const child = await restarted.child;
+        await vi.waitFor(async () =>
+          expect((await child.inspect()).delivered_text).toEqual(['Role\n\nsurviving input']),
+        );
+      } else {
+        expect(restarted.children).toHaveLength(0);
+        await vi.waitFor(() =>
+          expect(restarted.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
+            'prompt_delivery_refused',
+          ]),
+        );
+      }
+      resume_recipient_deliveries(restarted.core);
+      expect(restarted.children).toHaveLength(
+        state === 'pending' || state === 'steer_refused' || state === 'mailbox_unattempted' ? 1 : 0,
       );
-    });
-  await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  const restarted = setup({ restart_of: f.database });
-  try {
-    resume_recipient_deliveries(restarted.core);
-    if (state === 'pending' || state === 'steer_refused' || state === 'mailbox_unattempted') {
-      const child = await restarted.child;
-      await vi.waitFor(async () =>
-        expect((await child.inspect()).delivered_text).toEqual(['Role\n\nsurviving input']),
-      );
-    } else {
-      expect(restarted.children).toHaveLength(0);
-      await vi.waitFor(() =>
-        expect(restarted.store.read_events_after('core', 0).map((row) => row.kind)).toEqual([
-          state === 'local_failure' ? 'prompt_delivery_refused' : 'prompt_delivery_uncertain',
-        ]),
-      );
+    } finally {
+      await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
     }
-    resume_recipient_deliveries(restarted.core);
-    expect(restarted.children).toHaveLength(
-      state === 'pending' || state === 'steer_refused' || state === 'mailbox_unattempted' ? 1 : 0,
-    );
-  } finally {
-    await restarted.core.shutdown({ deadline: performance.now() / 1000 + 10 });
-  }
-});
+  },
+);
 
 // A failed delivery commit must not leave a cleared recap without its obligation.
 test('recap clearing and recipient custody commit or roll back together', async () => {
@@ -716,7 +646,7 @@ test('recap clearing and recipient custody commit or roll back together', async 
     ).rejects.toThrow('commit failed');
     f.database.write((tx) => tx.run('DROP TRIGGER IF EXISTS reject_recap'));
     expect(f.database.read((sql) => read_chief_settings(sql)).recap).toBe('Keep this recap');
-    expect(f.database.read((sql) => sql.all('SELECT * FROM recipient_deliveries'))).toEqual([]);
+    expect(f.database.read((sql) => sql.all('SELECT * FROM messages'))).toEqual([]);
     const admitted = await request_recap(
       f.core,
       f.database,
@@ -726,7 +656,7 @@ test('recap clearing and recipient custody commit or roll back together', async 
     );
     expect(admitted.conversation_id).toBe('core');
     expect(f.database.read((sql) => read_chief_settings(sql)).recap).toBe('');
-    expect(f.database.read((sql) => sql.all('SELECT * FROM recipient_deliveries'))).toHaveLength(1);
+    expect(f.database.read((sql) => sql.all('SELECT * FROM messages'))).toHaveLength(1);
   } finally {
     f.database.write((tx) => tx.run('DROP TRIGGER IF EXISTS reject_recap'));
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
@@ -775,119 +705,109 @@ test('shutdown retains the admitted delivery and its original conversation link'
   await f.core.settled();
 });
 
-// A queued result can return after the drain starts. It cannot replace that native attempt.
-test('a delayed queued result and an obsolete command cannot replace a newer attempt', async () => {
+test('an obsolete command cannot deliver or replace a newer attempt', async () => {
   const f = setup();
   await f.start();
   await f.send('running');
   await f.send('held', 'held');
   try {
-    const held = f.database.read((sql) =>
-      sql.get<{ submission_id: string; attempt_id: string; payload: string }>(
-        "SELECT submission_id,attempt_id,payload FROM recipient_deliveries WHERE submission_id='core:held'",
-      ),
-    )!;
-    const message = f.database.read((sql) => decode_recipient_message(sql, 'core', held.payload));
-    await with_recipient_attempts([held], async () =>
+    const message = f.database.read((sql) =>
+      decode_message(sql, 'core', message_row(sql, 'core', 'held')!.payload!),
+    );
+    const current = (command: string) =>
+      f.database.read((sql) => message_command_is_current(sql, command));
+    await with_message_attempts(message_attempts(f.database, 'core', [message]), async () =>
       f.database.write((tx) => {
         tx.run(
           "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,command_json,state,created_at_ms) VALUES('waiting-start','old','start','core','child','{}','waiting',1)",
         );
-        link_recipient_command(tx, 'waiting-start', 'start');
+        link_message_command(tx, 'waiting-start', 'start');
         tx.run(
-          "INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id) SELECT 'core:suppressed',recipient_kind,recipient_id,conversation_id,generation,payload,'discarded','suppressed' FROM recipient_deliveries WHERE submission_id='core:held'",
+          "INSERT INTO messages(message_id,recipient_kind,recipient_id,conversation_id,target,payload,state,attempt_id) SELECT 'suppressed',recipient_kind,recipient_id,conversation_id,target,payload,'discarded','suppressed' FROM messages WHERE message_id='held'",
         );
         tx.run(
-          "INSERT INTO recipient_delivery_commands VALUES('waiting-start','core:suppressed','suppressed')",
+          "INSERT INTO message_commands SELECT 'waiting-start',message_order,'suppressed' FROM messages WHERE message_id='suppressed'",
         );
       }),
     );
-    const [dispatch] = mark_recipient_attempt(f.database, 'core', [message], 2, 'mailbox');
-    finish_recipient_delivery(f.database, held, new PromptDeliveryQueued({ queue_position: 1 }));
-    expect(
-      f.database.read((sql) =>
-        sql.get<{ state: string }>(
-          "SELECT state FROM recipient_deliveries WHERE submission_id='core:held'",
-        ),
-      )?.state,
-    ).toBe('dispatching');
-    await with_recipient_attempts([dispatch], async () =>
+    const [dispatch] = begin_message_attempt(f.database, 'core', [message]);
+    await with_message_attempts([dispatch], async () =>
       f.database.write((tx) => {
         tx.run(
           "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms) VALUES('old-attempt','old','write_prompt','core','child',2,'{}','waiting',1)",
         );
-        link_recipient_command(tx, 'old-attempt', 'write_prompt');
+        link_message_command(tx, 'old-attempt', 'write_prompt');
       }),
     );
-    expect(f.database.read((sql) => recipient_command_is_current(sql, 'old-attempt'))).toBe(true);
-    expect(f.database.read((sql) => recipient_command_is_current(sql, 'waiting-start'))).toBe(true);
-    f.database.write((tx) => hold_recipient_delivery(tx, 'core', message.sender_message_id));
-    expect(f.database.read((sql) => recipient_command_is_current(sql, 'waiting-start'))).toBe(
-      false,
+    expect([current('old-attempt'), current('waiting-start')]).toEqual([true, true]);
+    // A recovery of the old try waits for the lock while the new try begins.
+    f.database.write((tx) =>
+      tx.run(
+        "UPDATE executor_commands SET state='finished',outcome_json=? WHERE command_id='old-attempt'",
+        [JSON.stringify({ child_outcome: { disposition: 'uncertain', result: {} } })],
+      ),
     );
-    expect(f.database.read((sql) => recipient_command_is_current(sql, 'old-attempt'))).toBe(false);
-    const [next] = mark_recipient_attempt(f.database, 'core', [message], 3, 'mailbox');
+    const release = await f.core.conversation_state('core')!.lock.acquire();
+    const late = reconcile_recipient_message(f.core, 'core', 'held');
+    f.database.write((tx) => queue_message(tx, 'core', message));
+    expect([current('old-attempt'), current('waiting-start')]).toEqual([false, false]);
+    const [next] = begin_message_attempt(f.database, 'core', [message]);
+    release();
+    await late;
+    expect(f.database.read((sql) => message_row(sql, 'core', 'held'))).toMatchObject({
+      state: 'sending',
+      attempt_id: next.attempt_id,
+    });
     expect(next.attempt_id).not.toBe(dispatch.attempt_id);
-    expect(f.database.read((sql) => recipient_command_is_current(sql, 'waiting-start'))).toBe(
-      false,
-    );
-    expect(f.database.read((sql) => recipient_command_is_current(sql, 'old-attempt'))).toBe(false);
+    expect([current('old-attempt'), current('waiting-start')]).toEqual([false, false]);
   } finally {
     await f.core.shutdown({ deadline: performance.now() / 1000 + 10 });
   }
 });
 
-// Retention must release old payloads without dropping the fence for an unresolved native input.
-test('terminal retention removes settled payloads but retains unresolved command fences', () => {
+// Risk: the words of an old message go although nothing else holds them, or while a machine can
+// still take it, or a repeated send is new again after its row went.
+test('an old settled message drops only words that the chat has, and keeps its answer', () => {
   const database = fixture();
+  const old = Date.now() - 8 * 24 * 60 * 60 * 1000;
   database.write((tx) => {
-    for (const [id, state] of [
-      ['settled', 'delivered'],
-      ['waiting', 'refused'],
-      ['unknown', 'uncertain'],
-    ])
+    tx.run(`INSERT INTO conversations(conversation_id,backend_key,workspace_folder,access,latest_sequence,
+      identity_environment_variables,created_at) VALUES('core','codex','garden','full',9,'[]',1)`);
+    for (const [index, [id, state, sender, chat, command]] of [
+      ['said', 'delivered', 'owner', 'said', 'finished'],
+      ['notice', 'delivered', null, 'notice', 'finished'],
+      ['other words', 'refused', 'owner', 'something else', 'finished'],
+      ['open command', 'refused', 'owner', 'open command', 'waiting'],
+      ['unknown', 'uncertain', 'owner', 'unknown', 'finished'],
+    ].entries()) {
       tx.run(
-        'INSERT INTO recipient_deliveries(submission_id,recipient_kind,recipient_id,conversation_id,generation,payload,state,attempt_id,settled_at) VALUES(?,?,?,?,?,?,?,?,?)',
-        [
-          id,
-          'conversation',
-          'core',
-          'core',
-          '{}',
-          '{"text":"retained content"}',
-          state,
-          id,
-          Date.now() - 8 * 24 * 60 * 60 * 1000,
-        ],
+        "INSERT INTO messages(message_order,message_id,recipient_kind,recipient_id,sender_kind,sender_id,conversation_id,target,payload,state,attempt_id,settled_at,outcome) VALUES(?,?,'conversation','core',?,?,'core','{}',?,?,'a',?,'{}')",
+        [index + 1, id, sender, sender, JSON.stringify({ text: id }), state, old],
       );
-    for (const [id, state] of [
-      ['settled', 'finished'],
-      ['waiting', 'waiting'],
-    ]) {
+      tx.run(
+        "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('core',?,'prompt',?,1)",
+        [index + 1, JSON.stringify({ text: chat, sender_message_id: id })],
+      );
       tx.run(
         "INSERT INTO executor_commands(command_id,executor_incarnation,operation,conversation_id,child_id,turn_number,command_json,state,created_at_ms) VALUES(?,'old','write_prompt','core','child',1,'{}',?,1)",
-        [id, state],
+        [id, command],
       );
-      tx.run('INSERT INTO recipient_delivery_commands VALUES(?,?,?)', [id, id, id]);
+      tx.run("INSERT INTO message_commands VALUES(?,?,'a')", [id, index + 1]);
     }
-    prune_finished_recipient_deliveries(tx);
+    drop_settled_words(tx);
   });
   expect(
-    database
-      .read((sql) =>
-        sql.all<{ submission_id: string }>(
-          'SELECT submission_id FROM recipient_deliveries ORDER BY submission_id',
-        ),
-      )
-      .map((row) => row.submission_id),
-  ).toEqual(['unknown', 'waiting']);
-  expect(
-    database
-      .read((sql) =>
-        sql.all<{ command_id: string }>('SELECT command_id FROM recipient_delivery_commands'),
-      )
-      .map((row) => row.command_id),
-  ).toEqual(['waiting']);
+    database.read((sql) =>
+      sql.all(
+        'SELECT message_id AS id,state,payload IS NOT NULL AS words,(SELECT COUNT(*) FROM message_commands c WHERE c.message_order=m.message_order) AS commands FROM messages m ORDER BY 1',
+      ),
+    ),
+  ).toEqual([
+    { id: 'open command', state: 'refused', words: 1, commands: 1 },
+    { id: 'other words', state: 'refused', words: 1, commands: 1 },
+    { id: 'said', state: 'delivered', words: 0, commands: 0 },
+    { id: 'unknown', state: 'uncertain', words: 1, commands: 1 },
+  ]);
 });
 
 /** One owner composer send through the owner-send door, as the Chief's route makes it. */
@@ -922,14 +842,14 @@ function owner_sender(
         reconciles_sequence: null,
         provided_fields: new Set(),
       },
-      async (body, remember_destination, recording_receipt) => {
+      async (body, recording_receipt) => {
         const delivered = await send_message(
           f.core,
           f.database,
           clock,
           { principal: OWNER, conversationId: null },
           target,
-          remember_destination(text_message_content(id)),
+          text_message_content(id),
           body.mode,
           {
             conversation_id: body.conversation_id,
@@ -978,10 +898,8 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
   const stored_answer = (id: string) =>
     f.database.read(
       (sql) =>
-        sql.get<{ response: string | null }>(
-          'SELECT response FROM owner_send_receipts WHERE message_id=?',
-          [id],
-        )?.response,
+        sql.get<{ outcome: string | null }>('SELECT outcome FROM messages WHERE message_id=?', [id])
+          ?.outcome,
     );
   const outcome = (id: string) => owner_send_outcome(f.database, target, id);
   const accepted = (id: string) => ({
@@ -993,7 +911,6 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
   const child = await f.child;
   await child.wait_for_barrier('native');
   try {
-    // Previous code reads a stored answer as final, so nothing is stored before it is.
     expect(stored_answer('first')).toBeNull();
     expect(outcome('first')).toMatchObject({ conversation_id: 'new-chief', outcome: 'pending' });
     expect(await owner_send('first')).toEqual(accepted('first'));
@@ -1021,9 +938,7 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
       }),
     );
     await vi.waitFor(() =>
-      expect(stored_answer('first')).toBe(
-        JSON.stringify({ conversation_id: 'new-chief', fate: 'started' }),
-      ),
+      expect(stored_answer('first')).toBe(JSON.stringify({ fate: 'started' })),
     );
     await child.finish();
     await vi.waitFor(() =>
@@ -1049,8 +964,6 @@ test('an owner send answers at acceptance and its outcome settles from stored ro
 // prompt, so a reader shows nothing for an accepted message. Gap: the conversation read listed
 // only held prompts. This reuses the scripted core, held at its first native prompt.
 test('an accepted steer is listed as pending until its prompt row lands', async () => {
-  const { accepted_unplaced_messages } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
   const { Deferred } = await import('../core/deferred.ts');
   const f = setup({ behavior: { barrier: 'native' } });
   await f.start();
@@ -1058,14 +971,7 @@ test('an accepted steer is listed as pending until its prompt row lands', async 
   const child = await f.child;
   await child.wait_for_barrier('native');
   const pending = async () => {
-    const held = await f.core.held_prompts('core');
-    return f.database.read((sql) =>
-      accepted_unplaced_messages(
-        sql,
-        'core',
-        new Set(held.flatMap((row) => row.sender_message_id ?? [])),
-      ),
-    );
+    return f.database.read((sql) => accepted_unplaced_messages(sql, 'core'));
   };
   try {
     const accepted = new Deferred<void>();
@@ -1117,19 +1023,9 @@ test('an accepted steer is listed as pending until its prompt row lands', async 
 // prompt must not come back. Gap: the test above covers messages that never waited in the queue.
 // The model check runs between the two moments. Reuses the scripted core.
 test('a message taken from the queue stays listed until it settles', async () => {
-  const { accepted_unplaced_messages } =
-    await import('../message_delivery/data/recipient_deliveries.ts');
   const listed = () =>
     f.database.read((sql) =>
-      accepted_unplaced_messages(
-        sql,
-        'core',
-        new Set(
-          f.core
-            .conversation_state('core')!
-            .held_prompts.flatMap((held) => held.sender_message_id ?? []),
-        ),
-      ).map((message) => message.sender_message_id),
+      accepted_unplaced_messages(sql, 'core').map((message) => message.sender_message_id),
     );
   const taken: unknown[][] = [];
   let refusal: string | null = null;
@@ -1241,7 +1137,7 @@ test('the Chief door makes each app body whole against what runs', async () => {
   const { read_chief_settings } = await import('../worker_settings/service.ts');
   const { read_conversation_run_choice } =
     await import('../conversation/record/data/run_choice.ts');
-  const f = setup();
+  const f = setup({ binds_session_cursor: true });
   configure_conversation_start(f.database, {
     db_path: f.database_path,
     workspace_root: f.database_path,
@@ -1327,11 +1223,10 @@ test('a message saved by an earlier build reads back with a whole change', async
     const decode = (rewrite: (stored: Record<string, unknown>) => Record<string, unknown>) =>
       f.database.read((sql) => {
         const { payload } = sql.get<{ payload: string }>(
-          "SELECT payload FROM recipient_deliveries WHERE submission_id='core:held'",
+          "SELECT payload FROM messages WHERE message_id='held'",
         )!;
         const { selection_change: _new, ...older } = JSON.parse(payload);
-        return decode_recipient_message(sql, 'core', JSON.stringify(rewrite(older)))
-          .selection_change;
+        return decode_message(sql, 'core', JSON.stringify(rewrite(older))).selection_change;
       });
     expect(
       decode((older) => ({

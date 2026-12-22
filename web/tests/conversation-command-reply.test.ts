@@ -14,8 +14,6 @@ describe("command reply", () => {
     );
     const html = render(ConversationTranscript, {
       props: {
-        rows: [],
-        visibleRows: [],
         lens: "focus",
         conversationId: "c",
         commandName: "/goal",
@@ -44,8 +42,6 @@ it("draws a system notice as a Model row of its own identity", () => {
   });
   const html = render(ConversationTranscript, {
     props: {
-      rows: [],
-      visibleRows: [],
       lens: "focus",
       conversationId: "c",
       projectedItems: [
@@ -83,8 +79,6 @@ it("draws a background task as one row that runs, then completes", () => {
   ];
   const html = render(ConversationTranscript, {
     props: {
-      rows: [],
-      visibleRows: [],
       lens: "full",
       conversationId: "c",
       projectedItems: rows.map((row) => ({
@@ -101,8 +95,6 @@ it("draws a background task as one row that runs, then completes", () => {
   expect(html).not.toContain("Background task started");
   const gone = render(ConversationTranscript, {
     props: {
-      rows: [],
-      visibleRows: [],
       lens: "full",
       conversationId: "c",
       taskGone: true,
@@ -153,8 +145,6 @@ describe("structured answer attachment", () => {
     );
     const html = render(ConversationTranscript, {
       props: {
-        rows: [],
-        visibleRows: [],
         lens: "focus",
         conversationId: "question-conversation",
         projectedItems: [
@@ -176,7 +166,7 @@ it("draws safety refusals as Safety check blocked rows, with any reason visible 
     rowForBody({ key: "b", source_sequence: 2, created_at: 2 }, { kind: "safety_check_refused", tool_call_id: "b", tool_name: "Read", reason: null }),
   ];
   const html = render(ConversationTranscript, { props: {
-    rows: [], visibleRows: [], lens: "full", conversationId: "c",
+    lens: "full", conversationId: "c",
     projectedItems: rows.map(row => ({ kind: "row" as const, key: row.key, row, behindTheFoldOf: null })),
   } }).body;
   expect(html.match(/>Safety check blocked<\/span>/g)).toHaveLength(2);

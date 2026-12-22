@@ -144,6 +144,8 @@ export class ReviewReplyComposer {
       && !this.replies.some(reply => reply.fate.kind === 'waiting' || reply.fate.kind === 'sending')));
   }
   get #transfers() { return attachmentTransfersFor(this.draftKey, attachmentUploadAdapter); }
+  /** The draft that this reply shares with the conversation, so a voice note is shared too. */
+  get textKey() { return messageDraftKey(this.#options.owner); }
   get text() { return this.#draft.text; }
   set text(value: string) {
     this.#draft.text = value;

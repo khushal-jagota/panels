@@ -20,6 +20,8 @@ import { register_subscription } from '../notifications/data.ts';
 import { desktop_notification_streams } from '../notifications/desktop_streams.ts';
 import type { NotificationIntent } from '../notifications/contracts.ts';
 import { routes as notification_routes } from '../notifications/routes.ts';
+import { initialize_server_location } from '../server_link/data.ts';
+import { remember_client_version } from '../client_versions/data.ts';
 import { routes } from './routes.ts';
 
 test('the list shows apps only, and a removed app is refused and not recorded again', async () => {
@@ -116,6 +118,8 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
     apns: [{ device_token: 'willow-token' }],
     web: [{ endpoint: 'https://push.example/ash' }],
   });
+  // Only a browser keeps copies of files that its page cannot clear.
+  expect((await call(identity('browser', 'birch-tab'))).headers['clear-site-data']).toBe('"cache"');
   const refused = await call(phone);
   expect(refused.statusCode).toBe(410);
   expect(refused.json().error.code).toBe('device_removed');
@@ -133,6 +137,8 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
       .devices.map((d: { device_id: string }) => d.device_id)
       .sort(),
   ).toEqual(['fern-phone', 'oak-mac']);
+  // An answer that was on its way when the owner removed the phone.
+  remember_client_version(database, JSON.parse(phone), clock.nowUnix() + 61);
   // The refusal did not record the phone again, and a second Remove finds nothing.
   expect(
     database.read((sql) =>
@@ -153,5 +159,16 @@ test('the list shows apps only, and a removed app is refused and not recorded ag
   expect((await call(mac, 'DELETE', '/api/devices/desktop/elm-mac')).statusCode).toBe(200);
   streams.send({ title: 'Fictional', body: 'b', route: '/', tag: 't' } as NotificationIntent);
   expect((await stream).body).not.toContain('Fictional');
+  expect(streams.listening).toBe(false);
+
+  // The same stream ends on a server that moved. Its app would else wait there for nothing.
+  initialize_server_location(database);
+  const last = call(mac, 'GET', '/api/notifications/desktop');
+  await vi.waitFor(() => expect(streams.listening).toBe(true));
+  database.write((tx) =>
+    tx.run("UPDATE server_link SET state='moved', server_url='https://new.example'"),
+  );
+  streams.send({ title: 'Fictional', body: 'b', route: '/', tag: 't' } as NotificationIntent);
+  expect((await last).body).not.toContain('Fictional');
   expect(streams.listening).toBe(false);
 });

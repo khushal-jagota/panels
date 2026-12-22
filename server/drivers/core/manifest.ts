@@ -33,11 +33,8 @@ export interface DriverManifest {
     readonly isolated_directory_name: string;
     /** A relative path inside the home, one or more components. Default 'skills'. */
     readonly skills_directory?: string;
-    /**
-     * A macOS executor leaves the variable unset when the owner left it unset: any set value,
-     * even the default, makes the provider read a different Keychain login.
-     */
-    readonly leave_unset_on_macos?: boolean;
+    /** The provider behaves differently when the variable names the default path than when unset. */
+    readonly leave_default_unset?: boolean;
   };
   /** Further variables the installed launcher passes to the server for this driver. */
   readonly launcher_environment_names: readonly string[];

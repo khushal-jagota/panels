@@ -2,6 +2,7 @@
  * Keep the rendered text nodes unchanged, since text locations, selection copy and restoration
  * address them; replacing them breaks all three.
  */
+import { copyToClipboard } from "../clipboard";
 import "./codeBlocks.css";
 import { COPIED_MARK_MS } from "../copiedMark";
 
@@ -180,6 +181,9 @@ const LANGUAGE_NAMES: Record<string, string> = {
   md: "Markdown", markdown: "Markdown", text: "Text", txt: "Text", plaintext: "Text", graphql: "GraphQL", gql: "GraphQL",
 };
 
+/** The page names or colours these. It drops any other word after a fence. */
+export const isKnownCodeLanguage = (name: string): boolean => Object.hasOwn(FAMILIES, name) || Object.hasOwn(LANGUAGE_NAMES, name);
+
 export function codeLanguageName(language: string | null): string {
   if (language === null) return "";
   return LANGUAGE_NAMES[language] ?? language;
@@ -247,8 +251,10 @@ export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: 
       const range = doc.createRange(); range.selectNodeContents(code ?? pre);
       selection.removeAllRanges(); selection.addRange(range);
     };
-    if (!clipboard?.writeText) { selectCode(); settle("Selected"); return; }
-    clipboard.writeText(text).then(() => settle("Copied"), () => { selectCode(); settle("Selected"); });
+    void copyToClipboard(text, clipboard).then((ok) => {
+      if (ok) settle("Copied");
+      else { selectCode(); settle("Selected"); }
+    });
   };
   copy.addEventListener("click", onCopy);
   const unhighlight = code ? highlightCode(code, language) : () => {};

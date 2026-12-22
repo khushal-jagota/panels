@@ -13,7 +13,6 @@ export function accepted_lease(
     status.identity.application_revision === revision &&
     status.identity.protocol_version === protocol_version &&
     status.last_lease_failure == null &&
-    status.going_to_sleep === false &&
     status.admission_stopped === false &&
     Number.isSafeInteger(status.lease_accepted_at_mac_ms) &&
     (status.lease_accepted_at_mac_ms as number) >= started_ms &&

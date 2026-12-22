@@ -25,6 +25,7 @@ export async function relative_manifest(
       const info = await lstat(path);
       if (info.isDirectory()) await walk(path, relative + '/');
       else if (info.isFile()) manifest[relative] = await sha256_file(path);
+      else if (options.leave_out) options.leave_out(relative);
       else if (options.strict) throw new Error(`Server state is not a regular file: ${path}`);
     }
   }

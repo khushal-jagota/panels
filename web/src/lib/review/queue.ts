@@ -6,6 +6,7 @@ import type {
   ReviewQueueProposal,
   ReviewQueueResponse,
 } from '../../../../server/navigation/views/review_queue_contracts.ts';
+import { decisionIdentity } from './decision';
 import type { ReviewSkipEntry, ReviewSkipMarks } from '../../../../server/review_skips/contracts.ts';
 import type {
   NavigationReviewItem,
@@ -92,7 +93,6 @@ function toMessageItem(message: ReviewQueueMessage): ReviewMessageItem {
     latest_sequence: message.latest_sequence,
     owner_read_through_sequence: message.owner_read_through_sequence,
     recap: message.recap,
-    recap_reference: message.recap_reference,
   };
 }
 
@@ -106,7 +106,6 @@ function toAskItem(ask: ReviewQueueAsk): ReviewAskItem {
     title: ask.title,
     waiting_since: ask.waiting_since,
     recap: ask.recap,
-    recap_reference: ask.recap_reference,
     pending_ask: ask.pending_ask,
     request_identity: Object.keys(ask.skip_mark.asks)[0],
   };
@@ -144,6 +143,18 @@ function pendingCovers(pending: ReviewSkipEntry | undefined, marks: ReviewSkipMa
       return false;
   }
   return true;
+}
+
+/** What the server's queue still holds, so that the outbox can forget the rest. */
+export function heldByQueue({ entries }: Extract<ReviewQueueResponse, { available: true }>) {
+  const proposals = new Set<string>(), asks = new Set<string>(), conversations = new Set<string>();
+  for (const entry of entries) {
+    const messages = entry.kind === 'ticket' ? entry.messages : entry.message ? [entry.message] : [];
+    if (entry.kind === 'ticket' && entry.proposal) proposals.add(decisionIdentity(entry.id, entry.proposal.proposal_id));
+    for (const { conversation_id } of messages) conversations.add(conversation_id);
+    if (entry.ask) asks.add(askKey(entry.ask));
+  }
+  return { proposals, asks, conversations };
 }
 
 export function skipShownByQueue(

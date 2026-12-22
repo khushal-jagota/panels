@@ -334,77 +334,21 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  machine-compatibility:
-    name: Historical machine compatibility (${{ matrix.platform }})
-    needs: [inventory, mac, linux-executor]
+  machine-compatibility-linux:
+    needs: [inventory, linux-executor]
     if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'machine-compatibility')
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux
-            runner: ubuntu-24.04
-          - platform: darwin
-            runner: macos-15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
-      - name: Prepare Linux native tools
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y patchelf binutils libicu-dev pkg-config
-          selected_node=$(node -p 'require("node:fs").realpathSync(process.execPath)')
-          if [ "$selected_node" != /usr/local/bin/node ]; then sudo ln -sfn "$selected_node" /usr/local/bin/node; fi
-      - name: Prepare Darwin native tools
-        if: matrix.platform == 'darwin'
-        run: brew install icu4c pkgconf
-      - name: Download the candidate and prove historical compatibility
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_TOKEN: ${{ github.token }}
-          CANDIDATE_ARTIFACT_ID: ${{ matrix.platform == 'linux' && needs.linux-executor.outputs.artifact_id || needs.mac.outputs.artifact_id }}
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$RUNNER_TEMP/machine-compatibility/tmp"
-          export TMPDIR="$RUNNER_TEMP/machine-compatibility/tmp"
-          npm ci --prefix server
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$CANDIDATE_ARTIFACT_ID/zip" > "$RUNNER_TEMP/machine-compatibility/candidate.zip"
-          node --input-type=module <<'REQUEST'
-          import { writeFileSync } from 'node:fs';
-          const root = process.env.RUNNER_TEMP;
-          writeFileSync(root + '/machine-compatibility/request.json', JSON.stringify({candidate_zip:root + '/machine-compatibility/candidate.zip', output_directory:root + '/machine-compatibility/tmp/proof'}));
-          REQUEST
-          if [ "$RUNNER_OS" = Linux ]; then
-            systemd-run --user --scope --quiet -p Delegate=yes -- \
-              node server/environments/release/machine_compatibility_main.ts "$RUNNER_TEMP/machine-compatibility/request.json"
-          else
-            node server/environments/release/machine_compatibility_main.ts "$RUNNER_TEMP/machine-compatibility/request.json"
-          fi
-      - name: Preserve compatibility evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: panels-machine-compatibility-${{ matrix.platform }}
-          path: |
-            ${{ runner.temp }}/machine-compatibility/tmp/proof/machine-compatibility-*.json
-            ${{ runner.temp }}/machine-compatibility/tmp/proof/failure.txt
-            ${{ runner.temp }}/machine-compatibility/tmp/proof/server-failure.json
-            ${{ runner.temp }}/machine-compatibility/tmp/proof/*-stdout.log
-            ${{ runner.temp }}/machine-compatibility/tmp/proof/*-stderr.log
-            ${{ runner.temp }}/machine-compatibility/tmp/proof/*-codex.jsonl
-            ${{ runner.temp }}/machine-compatibility/tmp/proof/*-claude.jsonl
-          if-no-files-found: error
-          retention-days: 30
+    uses: ./.github/workflows/historical-machine-compatibility.yml
+    with:
+      system: linux
+      candidate_artifact_id: ${{ needs.linux-executor.outputs.artifact_id }}
+
+  machine-compatibility-darwin:
+    needs: [inventory, mac]
+    if: contains(fromJSON(needs.inventory.outputs.checks || '[]'), 'machine-compatibility')
+    uses: ./.github/workflows/historical-machine-compatibility.yml
+    with:
+      system: darwin
+      candidate_artifact_id: ${{ needs.mac.outputs.artifact_id }}
 
   linux-upgrade:
     needs: [inventory, linux, linux-executor]
@@ -452,7 +396,7 @@ jobs:
 
   release-gate:
     name: Release qualification
-    needs: [inventory, linux, mac, linux-executor, machine-compatibility, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-join, first-install]
+    needs: [inventory, linux, mac, linux-executor, machine-compatibility-linux, machine-compatibility-darwin, linux-upgrade, mac-upgrade, server-suite, web-suite, mac-join, first-install]
     if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     steps:
@@ -579,6 +523,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+    outputs:
+      release_tag: ${{ steps.publish.outputs.release_tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -610,6 +556,33 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish the same checked ZIPs
+        id: publish
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node server/environments/release/github_publication_main.ts "$RUNNER_TEMP/panels-publication"
+        run: |
+          url=$(node server/environments/release/github_publication_main.ts "$RUNNER_TEMP/panels-publication")
+          echo "$url"
+          echo "release_tag=${url##*/}" >> "$GITHUB_OUTPUT"
+
+  installation-files:
+    name: Write the files for first installs (the release is already public)
+    needs: receipt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Two runs at once could each read the old file and leave the older release as the newest.
+    concurrency:
+      group: installation-files
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.receipt.outputs.release_tag }}
+        run: node server/environments/release/installation_files_main.ts "$RELEASE_TAG"

@@ -92,19 +92,6 @@ export function validate_state(
         Number.isInteger(proposal.created_at),
     );
 }
-export function field_value(
-  values: TicketFieldValues,
-  field: string,
-  {
-    worker_type_definition: d,
-  }: {
-    worker_type_definition: WorkflowDefinition;
-  },
-): string | null {
-  if (!d.fields.some((f) => f.id === field))
-    throw new PlannerError('validation', 'unknown ticket field', { field });
-  return values[field] ?? null;
-}
 export function approvals_to_json(approvals: TicketFieldApprovals): string {
   return JSON.stringify(approvals);
 }

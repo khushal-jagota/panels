@@ -60,7 +60,7 @@ it("keeps its totals and recovers through failed opens, failed refreshes and a s
     await coordinator.refresh();
   };
   const total = () => document.querySelector("[data-usage-total]")?.textContent ?? null;
-  const said = () => [...document.querySelectorAll("[data-screen=usage] > p")].map(line => line.textContent);
+  const said = () => [...document.querySelectorAll("[data-screen=usage] > p, [data-screen=usage] .settings-row-title")].map(line => line.textContent?.trim());
   const button = (name: string) => [...document.querySelectorAll("button")].find(item => item.textContent?.trim() === name)!;
   const refresh = async () => {
     await expect.poll(() => button("Refresh").disabled).toBe(false);

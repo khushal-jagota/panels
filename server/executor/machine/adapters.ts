@@ -1,3 +1,6 @@
+import { homedir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
+import { managed_root } from '../../conversation/snapshot/bundled.ts';
 import { BackendSpawnFailed } from '../../conversation/backends/contracts.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import type { ResolvedConversationStart } from '../../conversation/contracts.ts';
@@ -11,6 +14,8 @@ import type { ExecutorDriver, ExecutorDriverHost } from '../../drivers/core/exec
 import { default_instance_id_for_driver } from '../../drivers/core/identity.ts';
 import type { BackendInstanceId, DriverKind } from '../../drivers/core/identity.ts';
 import type { DriverManifest } from '../../drivers/core/manifest.ts';
+import { home_stays_unset } from '../../drivers/core/paths.ts';
+import { resolve_native_skill_path } from '../../skills/native_publication.ts';
 import type { OwnedChildProcesses, OwnedOneShotChildren } from '../../lifecycle/contracts.ts';
 import type { AccountSkillHome } from './skills/legacy_server_links.ts';
 import type { WorkerSupervisionRuntime } from '../../worker_supervision/runtime.ts';
@@ -64,16 +69,31 @@ function cannot_run(backend: string): BackendSpawnFailed {
 }
 export function create_machine_adapter_host(options: MachineAdapterOptions): MachineAdapterHost {
   const environment: NodeJS.ProcessEnv = { ...(options.environment ?? process.env) };
+  // Last, so a Worker finds the `gh` that Regular Staff installed only if there is no other.
+  const own_gh = join(
+    managed_root(join(environment.HOME ?? homedir(), '.local'), 'gh'),
+    'current/bin',
+  );
+  environment.PATH = environment.PATH ? `${environment.PATH}${delimiter}${own_gh}` : own_gh;
   const expand = (path: string) => expand_executor_path(path, environment);
-  const macos = (options.platform ?? process.platform) === 'darwin';
+  const system = options.platform ?? process.platform;
   const drivers: MachineDriver[] = options.drivers.map((driver) => {
     const { executable, home } = driver.manifest;
     const override = executable_override(executable, environment, expand);
     if (override !== undefined) environment[executable.override_environment_name!] = override;
     let home_path: string | null = null;
     if (home !== undefined) {
-      home_path = expand(environment[home.environment_name] || home.default_path);
-      if (macos && home.leave_unset_on_macos && !environment[home.environment_name])
+      const configured = environment[home.environment_name];
+      home_path = expand(configured || home.default_path);
+      const real_path = (path: string) => resolve_native_skill_path(resolve(path));
+      if (
+        home_stays_unset(
+          home,
+          system,
+          configured ? real_path(home_path) : null,
+          real_path(expand(home.default_path)),
+        )
+      )
         delete environment[home.environment_name];
       else environment[home.environment_name] = home_path;
     }

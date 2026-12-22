@@ -58,8 +58,12 @@ if (spec.scope_only) {
 } else {
   const now = spec.now;
   const database = createDatabase(spec.path),
-    mailbox = new SqliteCommandMailbox(database, { clock: () => now });
+    mailbox = new SqliteCommandMailbox(database, {
+      clock: () => now,
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+    });
   const presence = new MachinePresenceService(database, mailbox, {
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
     changes: new ChangeSignal(),
     clock: () => now,
   });

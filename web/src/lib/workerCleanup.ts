@@ -11,5 +11,5 @@ export function recheckWorkerCleanup(ticketId: string): Promise<WorkerCleanupRes
 }
 
 export function workerCleanupMessage(result: WorkerCleanupResult): string {
-  return `Worker cleanup ${result.complete ? "complete" : "not proven"}. ${result.reason}`;
+  return `Cleanup ${result.complete ? "complete" : "not proven"}. ${result.reason}`;
 }

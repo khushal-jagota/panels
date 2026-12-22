@@ -22,7 +22,7 @@ function execution_refusal(database: Database, id: string) {
 }
 export const RECOVERY_PROMPT =
   'Inspect the interrupted work and continue the current authorized step. ' +
-  'For direct Panels API calls, use `panels api METHOD PATH --input-json - --json`. ' +
+  'For direct Regular Staff API calls, use `panels api METHOD PATH --input-json - --json`. ' +
   "The command sends this conversation's credential automatically. " +
   'Do not use X-Plan-* identity headers. ' +
   'To write a recap, use `panels recap`.';
@@ -76,11 +76,14 @@ export async function recover_conversations(
       starts?.finish_unbound(identity);
       return true;
     }
-    if (starts && request && !starts.try_start(request)) return false;
+    if (starts && request) {
+      if (await system.agent_program_runs(conversation_id)) starts.register_queued(request);
+      else if (!starts.try_start(request)) return false;
+    }
     let offered = false;
     try {
       const fate = await system.send(conversation_id, text_message_content(RECOVERY_PROMPT), {
-        sender_label: 'Panels deployment recovery',
+        sender_label: 'Regular Staff deployment recovery',
         mode: options.mode ?? PromptDeliveryMode.queue,
         sender_message_id: identity,
         record_refusal: true,
@@ -157,7 +160,10 @@ export async function recover_conversations(
     }
     if (pending.length) {
       try {
-        await pause(delay * 1000, undefined, { signal: options.signal });
+        // A recovery that waits for a start place keeps its turn only while it still asks.
+        await pause((system.start_admission?.poll_delay(delay) ?? delay) * 1000, undefined, {
+          signal: options.signal,
+        });
       } catch (error) {
         if (options.signal?.aborted)
           throw new DOMException('The operation was aborted', 'AbortError');
@@ -211,7 +217,7 @@ export async function record_unknown_recovery_deliveries(
       payloads: [
         new PromptDeliveryUncertainEventPayload({
           content: text_message_content(RECOVERY_PROMPT),
-          sender_label: 'Panels deployment recovery',
+          sender_label: 'Regular Staff deployment recovery',
           mode: PromptDeliveryMode.queue,
           sender_message_id: group.identity,
           recovery_references: group.references,

@@ -1,3 +1,4 @@
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { CHIEF, PlannerError, type Principal } from '../core/contracts.ts';
 import type { Database, ReadSql } from '../core/database/contracts.ts';
@@ -6,7 +7,7 @@ import type { AgentIdentity } from './contracts.ts';
 
 export function actor_name(sql: ReadSql, principal: Principal): string {
   if (principal.kind === 'owner') return 'User';
-  if (principal.kind === 'chief') return 'Chief';
+  if (principal.kind === 'chief') return 'The Boss';
   if (principal.kind === 'manager') {
     const row = sql.get<{ title: string }>('SELECT title FROM managers WHERE id=?', [principal.id]);
     return row ? `Manager ${row.title}` : 'Manager';
@@ -21,7 +22,8 @@ export function canonical_principal(sql: ReadSql, conversation_id: string): Prin
   ]);
   if (ticket) return { kind: 'ticket', id: ticket.id };
   if (
-    sql.get("SELECT 1 FROM agents WHERE agent_key='chief_of_staff' AND conversation_id=?", [
+    sql.get('SELECT 1 FROM agents WHERE agent_key=? AND conversation_id=?', [
+      CHIEF_AGENT_KEY,
       conversation_id,
     ])
   )

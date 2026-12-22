@@ -133,7 +133,7 @@
         {/if}
       </div>
       {#if expanded}
-        <div use:reveal class="artifact-catalog-children well" class:prose={resolvePreview(target).kind === "markdown" || item.kind.toLowerCase() === "csv"}>
+        <div use:reveal class="artifact-catalog-children well" class:prose={["markdown", "table", "text"].includes(resolvePreview(target).kind)}>
           <FileDocument inline {target} />
         </div>
       {/if}

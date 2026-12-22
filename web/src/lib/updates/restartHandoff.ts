@@ -1,6 +1,6 @@
 /**
  * Restart copies hold drafts and saved fields, never credentials; the field capture skips
- * passwords and credential requests.
+ * passwords and credential requests. The outbox is not here: its storage survives a restart.
  */
 const KEPT_PREFIXES = [
   "panels:composer-draft:",
