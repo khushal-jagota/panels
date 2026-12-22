@@ -234,12 +234,12 @@ private struct ServerMoveSheet: View {
                 Text("The server pauses while it copies its state to \(machine.name). Work on the machines continues. Afterward, this server answers with the new address.")
                     .foregroundStyle(PanelsTheme.muted)
             }
-            Section("New server address") {
+            Section(quiet: "New server address") {
                 TextField("https://panels.example.com", text: $address)
                     .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .accessibilityLabel("New server address").accessibilityIdentifier("server-move.address")
             }
-            Section("Port on \(machine.name)") {
+            Section(quiet: "Port on \(machine.name)") {
                 TextField("8767", text: $port).keyboardType(.numberPad).accessibilityLabel("Port on \(machine.name)")
             }
         }

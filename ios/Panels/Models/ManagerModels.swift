@@ -16,7 +16,7 @@ struct ManagerDetail: Codable, Identifiable, Sendable {
     let conversationHistory: [ConversationHistoryEntry]
 }
 struct ManagerAgent: Codable, Sendable { let agentKey: String; let conversationId: String?; let launchConfiguration: EmployeeConfiguration }
-struct EmployeeConfiguration: Codable, Sendable { let employeeBackend: String; let employeeLaunchModel: String?; let employeeLaunchReasoningEffort: String? }
+struct EmployeeConfiguration: Codable, Equatable, Sendable { let employeeBackend: String; let employeeLaunchModel: String?; let employeeLaunchReasoningEffort: String? }
 struct ConversationHistoryEntry: Codable, Sendable { let conversationId: String; let createdAt: Double }
 struct ManagerTicket: Codable, Identifiable, Sendable {
     var integrityError: TicketIntegrityIssue? = nil

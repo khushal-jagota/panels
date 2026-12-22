@@ -83,10 +83,10 @@ struct WorkMoveEverythingSheet: View {
     }
 
     @ViewBuilder private var idle: some View {
-        Section("From") { Label("Other machines", systemImage: "server.rack") }
+        Section(quiet: "From") { Label("Other machines", systemImage: "server.rack") }
         Section {
             Label(machine.name, systemImage: TicketMachine.symbol(icon: machine.icon))
-        } header: { Text("To") } footer: {
+        } header: { PanelsSectionTitle("To") } footer: {
             VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                 Text("Unfinished Tickets, active Managers and the Boss start new conversations from their records. Push work before the move.")
                 if lookup.resource.value == nil, let error = lookup.resource.error {
