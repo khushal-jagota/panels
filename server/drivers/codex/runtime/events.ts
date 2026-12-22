@@ -4,6 +4,7 @@ import {
   numeric_value,
 } from '../../../core/http/numeric_json.ts';
 import { PlanEntry, PlanEntryStatus, ToolCallStatus } from '../../../conversation/events.ts';
+import { without_known_keys } from '../../../conversation/backends/known_keys.ts';
 import type * as P from './protocol.ts';
 import {
   TOOL_CALL_DETAIL_MAXIMUM_CHARACTERS,
@@ -11,7 +12,7 @@ import {
 } from './adapter_configuration.ts';
 
 export function shortened(text: string, limit: number): string {
-  const collapsed = text.trim();
+  const collapsed = without_known_keys(text).trim();
   const chars = Array.from(collapsed);
   return chars.length <= limit ? collapsed : chars.slice(0, limit).join('') + '…';
 }
@@ -90,7 +91,10 @@ export function normalized_failure_summary(
   http_status: number | null = null,
 ): string {
   if (http_status === 401) return 'authentication was rejected (HTTP 401)';
-  let text = (detail ?? '').split(/\s+/).filter(Boolean).join(' ');
+  let text = without_known_keys(detail ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ');
   text = text.replace(SECRET_ASSIGNMENT, '$1[redacted]').replace(BEARER_VALUE, 'Bearer [redacted]');
   if (!text)
     return http_status === null

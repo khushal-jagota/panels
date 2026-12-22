@@ -46,10 +46,24 @@ The call goes to the command's machine code, which sends it to the home as "the 
 
 Otherwise the command gets the reason, for example "This command stage does not declare the credential". An agent that runs the command gets a refusal: agents use names only. Machine code writes `[redacted:NAME]` in place of each value that the command read, in its output and log, so a printed key never reaches the proposal body or the run record. It matches the exact value, with or without the newlines at its end: a key that the command encodes first, for example in base64, is not found. The machine check is where sending declared keys to another machine for one run would go, if the owner chooses it.
 
+## Keys that an agent prints
+
+Machine code replaces a key with `[redacted]` in every event of every agent, before the event leaves the machine. So the notebook, the live view and the search get the clean text. It knows these forms: GitHub, Anthropic, OpenAI, Slack (`xox…`) and AWS (`AKIA…`) keys, and private key blocks. A form needs its prefix and enough of the key, so a short example such as `gho_…` stays. It also writes `[redacted:PLAN_EXECUTOR_CAPABILITY]` in place of the value that Regular Staff gives each agent process. The text of a failed delivery gets the check for the forms too.
+
+These stay as they are:
+
+- a key with no form in the list, such as a password;
+- a key that arrives in two pieces in the live view. The finished message is one text, and it is clean;
+- a piece of a key that an agent adapter cut before the check, such as the end of a long error text;
+- the agent's own files on the machine;
+- text that is saved already;
+- text that an agent sends with a `panels` command, such as a proposal or a message.
+
 ## Code
 
 - `server/credentials/`: the store, cipher, resolver, routes and CLI.
 - `server/credentials/requests/`: requests and result delivery.
 - `server/command_runs/home.ts`: the home's checks for a command run's key read. `server/command_runs/redaction.ts`: the redaction of read values.
+- `server/conversation/backends/known_keys.ts`: the key forms. `server/executor/machine/runner/logic/key_redaction.ts`: the redaction of agent events.
 - `web/src/components/conversation/ConversationCredentialRequestCard.svelte`: the web card.
 - `ios/Panels/Features/Conversation/Views/ConversationCredentialCard.swift` and `ios/Panels/Features/Conversation/Logic/CredentialRequestEntry.swift`: the iPhone card.
