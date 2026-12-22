@@ -335,9 +335,10 @@ struct ConversationThreadList<Entry: Identifiable & Equatable, Cell: View>: UIVi
         private var heightChanged: CFTimeInterval = 0
 
         /// The visible height changed. While the reader follows, the newest line stays at the
-        /// bottom. One step during a row's arrival joins that motion: one move from where the thread
-        /// is on screen to the new bottom. The message box opens and closes in many small steps, one
-        /// for each frame, and the thread takes each of them at once under the row's own motion.
+        /// bottom. One step during a row's arrival, such as the composer emptying after Send, joins
+        /// that motion: one move from where the thread is on screen to the new bottom. A message box
+        /// that opens or closes by itself changes the height at each frame, and the thread takes each
+        /// of those steps at once.
         func visibleHeightChanged() {
             let now = CACurrentMediaTime()
             let runs = now - heightChanged < 0.05
