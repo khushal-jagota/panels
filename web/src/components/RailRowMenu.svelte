@@ -25,7 +25,7 @@
   let error = $state<unknown>(null);
   let note = $state<string | null>(null);
 
-  const ticket = createQuery(() => ({ ...queries.ticket(target.kind === "ticket" ? target.id : ""), enabled: target.kind === "ticket" }));
+  const ticket = createQuery(() => ({ ...queries.workspaceTicket(target.kind === "ticket" ? target.id : ""), enabled: target.kind === "ticket" }));
   const manager = createQuery(() => ({ ...queries.managerWorkspaceContent(target.kind === "manager" ? target.id : ""), enabled: target.kind === "manager" }));
   const chief = createQuery(() => ({ ...queries.chiefSettings(), enabled: target.kind === "chief" }));
   $effect(() => { if (ticket.error || manager.error || chief.error) { error = ticket.error ?? manager.error ?? chief.error; onclose(false); } });
