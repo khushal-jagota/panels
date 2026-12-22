@@ -14,7 +14,7 @@ import { packages_here } from '../packages/data.ts';
 import { CHIEF_SETTINGS_KEY, read_chief_settings } from '../worker_settings/service.ts';
 import type { FirstTask } from './contracts.ts';
 import {
-  hold_first_task,
+  hold_first_task_again,
   read_note,
   remove_home_setup,
   type HeldTask,
@@ -23,6 +23,7 @@ import {
 import { agent_is_ready } from './ready_agent.ts';
 
 const TRY_AGAIN_MS = 30_000;
+const MOST_STARTS = 3;
 
 /** Holds the first task until the agent of The Boss can answer and Coding has its code, and sends it once. */
 export class FirstTaskSender {
@@ -48,6 +49,14 @@ export class FirstTaskSender {
     this.not_before = 0;
     this.note = read_note(this.services.config.db_path);
     this.wake();
+  }
+  /** Another agent gets its own tries, and a refused message was a try of the last one. */
+  agent_changed(): void {
+    const { config, database } = this.services;
+    const task = read_note(config.db_path)?.first_task;
+    if (task && database.read((sql) => recorded_send(sql, task))?.state === 'refused')
+      hold_first_task_again(config.db_path, task.text, 0);
+    this.begin();
   }
   /** Each change of the home can be the one that the task waits for. */
   wake(): void {
@@ -75,9 +84,10 @@ export class FirstTaskSender {
     // The record holds each message before an agent gets it. So a server that stopped between the
     // send and the end of the note finds the message here, and does not send it again.
     const recorded = database.read((sql) => recorded_send(sql, task));
-    if (recorded?.state === 'refused' && !stopped_by_person(recorded.outcome)) {
+    const last_try = task.failed_starts + 1 >= MOST_STARTS;
+    if (recorded?.state === 'refused' && !stopped_by_person(recorded.outcome) && !last_try) {
       // The start failed and the message never arrived, so the task goes again as a new message.
-      hold_first_task(config.db_path, task.text);
+      hold_first_task_again(config.db_path, task.text, task.failed_starts + 1);
       return this.settle();
     }
     if (recorded === undefined) {
@@ -90,10 +100,15 @@ export class FirstTaskSender {
         CHIEF,
         task.text,
         undefined,
-        { sender_message_id: task.message_id },
+        {
+          sender_message_id: task.message_id,
+          // The person sees the last refused message in the conversation.
+          retain_created_conversation: last_try,
+        },
       );
       if (
         fate instanceof PromptDeliveryRefused &&
+        !last_try &&
         fate.refusal_reason !== PromptDeliveryRefusalReason.stopped_before_delivery
       )
         throw new Error('The Boss did not take it: ' + fate.refusal_reason);

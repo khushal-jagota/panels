@@ -81,6 +81,8 @@ Only a pending proposal requests review. The User sees it in [Review](review.md)
 
 ## How status is read
 
+The Needs User answer group includes tool requests. For a tool request, the Ticket, sidebar and alert say Needs User permission. The server uses the question that the conversation shows. A Worker at rest says Idle. The sidebar and Manager page say Errored. Only a failed turn in chat says Turn failed.
+
 The server puts Errored after all groups waiting on the User, then Needs Manager review, Staff owned, Empty, Blocked, Backlogged and Done. The CLI sorts before it divides the list into pages. Lists default to 30 rows.
 
 Saved approvals and sender labels keep their original values. Screens and search show User and The Boss. Completion and failed delivery notices quote up to 160 characters, including the final ellipsis.

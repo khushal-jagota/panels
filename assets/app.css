@@ -4838,7 +4838,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
       .page-actions-trigger, .request-recap-action, .pv-act, .ticket-artifact-step, .media-viewer-button, .avatar-editor-tool, .avatar-editor-pick, .avatar-editor .swatch,
       .button:is(.button--secondary, .button--quiet, .button--outline, .button--ghost, .button--pill):not([data-accept], [data-send-back], [data-review-move-save]),
       /* conversation */
-      a.cv-item-row, .cv-item-copy, .markdown-code-copy, .message-action, .cv-message-menu-more, .cv-icon-button, .cv-jump, .chat-head-collapse, .cv-ask-row, .cv-ask-stop,
+      a.cv-item-row, .cv-item-copy, .markdown-code-copy, .message-action, .cv-message-menu-more, .cv-icon-button, .cv-jump, .chat-head-collapse, .cv-ask-row, .cv-ask-stop, [data-user-input-decline],
       .cv-file-preview, .cv-file-download, .c2-failed-copy, .c2-failed-next > button, .c2-undelivered-act, .k-reveal, .k-btn.second,
       .cv-button:is(.cv-button--secondary, .cv-button--ghost, .cv-button--outline), .cv-btn:is(.cv-btn--secondary, .cv-btn--ghost),
       .chat-add-btn, .chat-voice-mic:not(.has-ask.is-compact *), .chat-foot .listbox-picker-trigger, .chat-att-x, .chat-qrow-act, .chat-qrow-more, .chat-qrow-x,
@@ -4868,7 +4868,7 @@ details:not([open]) > summary > .manager-workspace-chevron {
 
   /* On a raised surface, or over a fill of its own, the step is smaller. */
   :is(#key, .chat-overflow-item, .command-row, .package-card,
-    .button--secondary, .button--quiet, .button--outline, .cv-button--secondary, .cv-btn--secondary, .chat-foot .listbox-picker-trigger, .cv-ask-stop, .k-btn.second, .c2-failed-next > button) { --key-step:var(--key-step-raised); --key-step-press:var(--key-step-raised-press); }
+    .button--secondary, .button--quiet, .button--outline, .cv-button--secondary, .cv-btn--secondary, .chat-foot .listbox-picker-trigger, .cv-ask-stop, [data-user-input-decline], .k-btn.second, .c2-failed-next > button) { --key-step:var(--key-step-raised); --key-step-press:var(--key-step-raised-press); }
   /* These stand on a picture, so they are the same in both themes. */
   :is(#key, .chat-att-x, .media-viewer-button) { --key-step:rgb(255 255 255 / 8%); --key-step-press:rgb(255 255 255 / 4%); --key-press-fill:transparent; }
   /* The keyboard's mark steps aside for the key while the pointer is on the same line. */

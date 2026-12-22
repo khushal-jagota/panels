@@ -1,9 +1,9 @@
-import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import { ConversationAccess } from '../../../conversation/contracts.ts';
 import { ensure_cli_compatible } from '../../../conversation/backends/cli_compatibility.ts';
 import type { OwnedOneShotChildren } from '../../../lifecycle/contracts.ts';
 import { worker_process_root_environment } from '../../../worker_supervision/config.ts';
 import type { AcpFlavor, AcpLaunch } from '../../acp/flavor.ts';
+import { is_sign_in_error } from '../../acp/sign_in_error.ts';
 import { acp_child_environment } from '../../acp/environment.ts';
 import { antigravity_driver } from '../driver.ts';
 import {
@@ -19,7 +19,6 @@ import {
 
 export const ANTIGRAVITY_SIGN_IN_REQUIRED =
   'Antigravity is not signed in. Sign in to Antigravity from Regular Staff.';
-const AUTH_REQUIRED_CODE = -32000;
 
 export interface AntigravityLaunchOptions {
   readonly executable: string;
@@ -50,9 +49,7 @@ export function antigravity_probe_environment(launch: AcpLaunch) {
   );
 }
 export function antigravity_requires_sign_in(error: unknown): string | null {
-  return error instanceof RequestError && error.code === AUTH_REQUIRED_CODE
-    ? ANTIGRAVITY_SIGN_IN_REQUIRED
-    : null;
+  return is_sign_in_error(error) ? ANTIGRAVITY_SIGN_IN_REQUIRED : null;
 }
 export function create_antigravity_flavor(
   options: AntigravityLaunchOptions,

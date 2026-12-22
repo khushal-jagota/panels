@@ -12,6 +12,7 @@ import {
 } from '../conversation/contracts.ts';
 import type { ConversationEventPayload } from '../conversation/events.ts';
 import { recorded_failure_detail } from '../conversation/logic/backend_events.ts';
+import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import type { Message } from '../conversation/runtime/contracts.ts';
 import { settle_cancelled_steers } from '../conversation/runtime/interrupted_steers.ts';
 import { prompt_row, refused_row, uncertain_row } from '../conversation/runtime/messages.ts';
@@ -37,9 +38,16 @@ type OpenMessage = MessageRow & { conversation_id: string; payload: string };
 
 /** What the commands of the current try prove. Elapsed time and equal words prove nothing. */
 type Proof =
-  | { readonly kind: 'none' | 'unfinished' | 'unknown' }
+  | { readonly kind: 'none' | 'unfinished' }
+  | { readonly kind: 'unknown'; readonly safe_reason: string | null }
   | { readonly kind: 'accepted'; readonly mode: PromptDeliveryMode }
-  | { readonly kind: 'never_arrived'; readonly steer: boolean };
+  | {
+      readonly kind: 'never_arrived';
+      readonly steer: boolean;
+      readonly safe_reason: string | null;
+      /** A child that asks to be replaced has not failed to start. */
+      readonly asked_for_new_child: boolean;
+    };
 function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessage): Proof {
   const commands = host.options.store.start_admission_database.read((sql) =>
     sql.all<{ operation: string; state: string; command_json: string; outcome_json: string }>(
@@ -71,9 +79,20 @@ function proof_of_delivery(host: SqliteProcessConversationSystem, row: OpenMessa
           : PromptDeliveryMode.steer,
     };
   }
+  const safe_reason =
+    outcomes
+      .map(({ outcome }) => read_safe_backend_failure(outcome?.result.error_message))
+      .find((known) => known !== null)?.sentence ?? null;
   return outcomes.every(({ outcome }) => steer_never_arrived(outcome ?? null))
-    ? { kind: 'never_arrived', steer: commands.every(({ operation }) => operation === 'steer') }
-    : { kind: 'unknown' };
+    ? {
+        kind: 'never_arrived',
+        steer: commands.every(({ operation }) => operation === 'steer'),
+        safe_reason,
+        asked_for_new_child: outcomes.some(
+          ({ outcome }) => outcome?.result.error_type === 'NeedsRebind',
+        ),
+      }
+    : { kind: 'unknown', safe_reason };
 }
 
 /** Write the outcome in the chat, unless another try or a stronger proof came first. */
@@ -127,8 +146,19 @@ async function recover(host: SqliteProcessConversationSystem, row: OpenMessage):
       row,
       message,
       proof.kind === 'never_arrived'
-        ? refused_row(message, mode, R.write_to_backend_failed)
-        : uncertain_row(message, mode, 'delivery uncertain'),
+        ? refused_row(
+            message,
+            mode,
+            proof.safe_reason !== null && !proof.asked_for_new_child
+              ? R.backend_did_not_start
+              : R.write_to_backend_failed,
+            proof.safe_reason,
+          )
+        : uncertain_row(
+            message,
+            mode,
+            (proof.kind === 'unknown' ? proof.safe_reason : null) ?? 'delivery uncertain',
+          ),
     );
   const file_failure = row.state === 'waiting' ? failed_file_preparation(host, row) : null;
   if (file_failure !== null)

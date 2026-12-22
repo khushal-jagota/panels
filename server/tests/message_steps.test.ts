@@ -25,6 +25,7 @@ import type { WorkMoveSource } from '../work_moves/contracts.ts';
 import { resume_moves_with_messages, run_operation } from '../work_moves/operations.ts';
 import { move_work, type WorkMoveServices } from '../work_moves/service.ts';
 import { RealClock } from '../core/clock.ts';
+import { owner_send_outcome } from '../message_delivery/owner_sends.ts';
 import { send_message } from '../message_delivery/service.ts';
 import { start_ready_worker_step } from '../runtime/worker_step_start.ts';
 import { configured_worker_type_registry } from '../worker_types/configuration.ts';
@@ -38,6 +39,7 @@ import {
   reset_agent_conversation,
 } from '../runtime/conversation_start.ts';
 
+const CHIEF = { kind: 'chief', id: 'chief' } as const;
 const until = <T>(read: () => T | Promise<T>) =>
   vi.waitFor(read, { timeout: 10_000, interval: 20 });
 const PROMPT_ACCEPTED = {
@@ -378,9 +380,15 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     const early = b.home.core.interrupt('core', { reason: 'explicit_interrupt' });
     await quiet(30);
     await b.home.answer(prompt, PROMPT_ACCEPTED);
+    await until(() => expect(b.home.status('three')).toBe('delivered'));
+    // The Stop still owns the end of the turn, so Send now waits for it and asks for no second one.
+    expect(b.home.core.conversations.get('core')!.phase).toBe('ending');
+    await b.home.send('urgent', 'send_now');
+    await quiet();
     await b.home.answer(await b.home.take('cancel_running_turn'), { unread_steers: [] });
     await early;
     await b.settle();
+    expect(b.home.commands('cancel_running_turn')).toBe(2);
     // The same, and the agent refuses the prompt.
     await b.home.send('four');
     const refused = await b.home.take('write_prompt');
@@ -393,7 +401,7 @@ const BUSY: Record<string, (b: Bench) => Promise<void>> = {
     );
     await without_turn;
     await b.settle();
-    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'four']);
+    expect(b.machine.received).toEqual(['hello', 'two', 'three', 'urgent', 'four']);
     expect(b.home.chat()[1]).toBe('turn interrupted');
     expect(await b.home.cancellations()).toEqual(['succeeded', 'succeeded', 'succeeded']);
   },
@@ -1170,7 +1178,43 @@ test('a replaced machine gets a prompt again only if the old one never fetched i
     await until(() => expect(b.home.status('never fetched')).toBe('refused'));
     await b.home.work();
     expect(b.machine.received).toEqual(['hello']);
+    // Clients read the cause by type, and no turn stays open. The next message gets the same answer.
+    await b.home.send('next');
+    await until(() => expect(b.home.status('next')).toBe('refused'));
+    for (const id of ['never fetched', 'next'])
+      expect(owner_send_outcome(b.database, CHIEF, id)).toMatchObject({
+        saved_session_missing: true,
+      });
+    await b.home.work();
+    expect([b.machine.received, b.home.turn_is_open(), await b.home.waiting()]).toEqual([
+      ['hello'],
+      false,
+      [],
+    ]);
   });
+  // The first prompt of a conversation has no session to lose. It goes out one time, and so does
+  // the next one.
+  for (const restart of [false, true])
+    await bench(async (b) => {
+      await b.home.send('first');
+      await until(() => expect(b.home.commands('write_prompt')).toBe(1));
+      b.machine.replace();
+      const crashed = await crash_after_answer(b.home, b.database, () => b.home.lease());
+      if (restart) {
+        await b.restart('crash', crashed);
+        await b.home.lease();
+      }
+      await b.settle();
+      await b.home.send('second');
+      await b.settle();
+      expect(b.machine.received).toEqual(['first', 'second']);
+      expect(b.home.chat()).toEqual([
+        'first delivered',
+        'turn completed',
+        'second delivered',
+        'turn completed',
+      ]);
+    });
   for (const restart of [true, false])
     for (const stop of ['none', 'before', 'after'] as const)
       await bench(async (b) => {

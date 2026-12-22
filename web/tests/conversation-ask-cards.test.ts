@@ -266,7 +266,7 @@ describe("an own answer written in the composer", () => {
   const multi = { ...single, question_id: "tone", multi_select: true };
 
   it("clears an offered message only when the answer actually sent those words", async () => {
-    const { initialUserInputDraft, rememberUserInputDraft, finishUserInputDraft, recallUserInputDraft } = await import("../src/lib/conversation/userInput");
+    const { initialUserInputDraft, rememberUserInputDraft, finishUserInputDraft, recallUserInputDraft, declineLosesAnswer, emptyUserInputDraft, toggleUserInputChoice, withOwnAnswer } = await import("../src/lib/conversation/userInput");
     const { textDraft } = await import("../src/lib/conversation/composerDraft");
     stubDraftStorage();
     const message = textDraft("reply");
@@ -275,6 +275,31 @@ describe("an own answer written in the composer", () => {
     const offered = initialUserInputDraft(request, null, message.text, []);
     rememberUserInputDraft("chat", offered);
     finishUserInputDraft("chat", request, { style: { answers: ["Ink"] } }, "reply");
+    expect(message.text).toBe("Check on mobile");
+    expect(recallUserInputDraft("chat", request)).toBeNull();
+
+    // Decline asks first only when it throws an answer away. The offered message is not one.
+    const later = { ...single, question_id: "later" };
+    const loses = (draft: typeof offered.draft, files: Parameters<typeof declineLosesAnswer>[2] = [], borrowed: Parameters<typeof declineLosesAnswer>[3]["files"] = []) =>
+      declineLosesAnswer([single, later], draft, files, { words: offered.inheritedText, files: borrowed });
+    expect(loses(emptyUserInputDraft())).toBe(false);
+    expect(loses(offered.draft)).toBe(false);
+    expect(loses(withOwnAnswer(offered.draft, single, "  "))).toBe(false);
+    expect(loses(withOwnAnswer(offered.draft, single, "Check on mobile and desktop"))).toBe(true);
+    expect(loses(withOwnAnswer(offered.draft, later, "Check on mobile"))).toBe(true);
+    expect(loses(toggleUserInputChoice(offered.draft, later, "Soft shapes"))).toBe(true);
+    // The box holds a borrowed file as an upload. The answer names it as a piece once it is ready.
+    const held = { id: 1, fileKey: "held-file", uploadId: "follow-up", fileName: "notes.txt", byteCount: 5, mediaType: "text/plain", destination: { kind: "conversation" as const, id: "chat", expected_conversation_id: "chat" }, phase: "ready" as const, receivedBytes: 5 };
+    const piece = { piece: "attachment_upload" as const, upload_id: "follow-up" };
+    expect(loses(offered.draft, [piece], [held])).toBe(false);
+    expect(loses(offered.draft, [{ ...held, uploadId: undefined, phase: "uploading" }], [held])).toBe(false);
+    expect(loses(offered.draft, [piece, { ...piece, upload_id: "answer" }], [held])).toBe(true);
+    expect(loses(offered.draft, [{ ...held, fileKey: "other-file", uploadId: "answer" }], [held])).toBe(true);
+    expect(loses(offered.draft, [{ piece: "file", data: "bm90ZXM=", file_name: "notes.txt", media_type: "text/plain" }], [held])).toBe(true);
+
+    // A decline sends no words, so the offered message stays and the question's draft goes.
+    rememberUserInputDraft("chat", offered);
+    finishUserInputDraft("chat", request, {}, "reply");
     expect(message.text).toBe("Check on mobile");
     expect(recallUserInputDraft("chat", request)).toBeNull();
 
@@ -299,6 +324,12 @@ describe("an own answer written in the composer", () => {
   });
 
   it("keeps attachment-only answers with their question and refuses files for an exact-choice question", async () => {
+    // A late reply takes only the answer's own files out of a box that holds the next draft.
+    const { filesNotInAnswer } = await import("../src/lib/conversation/userInput");
+    const upload = (id: number, uploadId?: string) => ({ id, uploadId, fileName: `${id}.png`, byteCount: 1, mediaType: "image/png", destination: { kind: "conversation" as const, id: "c", expected_conversation_id: "c" }, phase: "ready" as const, receivedBytes: 1 });
+    const next = [upload(1, "sent"), upload(2, "next"), upload(3)];
+    expect(filesNotInAnswer({ style: { answers: [], attachments: [{ piece: "attachment_upload", upload_id: "sent" }] } }, [], [], next).uploads).toEqual(next.slice(1));
+    expect(filesNotInAnswer({}, [], [], next).uploads).toEqual(next);
     const { completeUserInputAnswers, emptyUserInputDraft, toggleUserInputChoice } = await import("../src/lib/conversation/userInput");
     const file = { piece: "file" as const, data: "bm90ZXM=", file_name: "notes.txt", media_type: "text/plain" };
     const second = { ...single, question_id: "proof" };
@@ -336,6 +367,10 @@ it("restores later-question file references to their own question and refuses a 
   const fresh = initialUserInputDraft({...request, requestId:"fresh"}, null, "Keep my current draft", [{piece:"attachment_upload",upload_id:"current-file"}]);
   expect(fresh.draft.other.first).toBe("Keep my current draft");
   expect(fresh.attachmentsByQuestion.first).toEqual([{piece:"attachment_upload",upload_id:"current-file"}]);
+  // A question that takes words only never borrows the follow-up's file, or the person must remove it.
+  const wordsOnly = initialUserInputDraft({requestId:"words", questions:[{...question, text_only:true as const}]}, null, "Keep my current draft", [{piece:"attachment_upload",upload_id:"current-file"}]);
+  expect(wordsOnly.draft.other.first).toBe("Keep my current draft");
+  expect(wordsOnly.attachmentsByQuestion).toEqual({});
   const { rememberDraftUploads, recallDraftUploads } = await import("../src/lib/conversation/attachmentUploads/localSends");
   const { restoredPendingUploads } = await import("../src/lib/conversation/attachmentUploads/pieces");
   const destination = {kind:"conversation" as const,id:"conversation-one",expected_conversation_id:"conversation-one"};
@@ -350,6 +385,38 @@ it("restores later-question file references to their own question and refuses a 
   expect(restored.attachmentsByQuestion.first).toEqual([]);
   expect(restored.attachmentsByQuestion.later).toEqual([{piece:"attachment_upload",upload_id:"later-file"}]);
   expect(restored.draft.other.later).toBe("Use this binary");
+  // The first question on its own is empty, but a decline would still lose the later one's words and file.
+  const { declineLosesAnswer, emptyUserInputDraft, reviewUploadDraftKey, savedAnswerFiles } = await import("../src/lib/conversation/userInput");
+  const nothingBorrowed = { words: restored.inheritedText, files: [] };
+  expect(declineLosesAnswer(request.questions, restored.draft, [], nothingBorrowed)).toBe(true);
+  expect(declineLosesAnswer(request.questions, emptyUserInputDraft(), Object.values(restored.attachmentsByQuestion).flat(), nothingBorrowed)).toBe(true);
+  // Chat and Review each find a file that only the other one saved for this answer.
+  const savedFor = (requestId: string) => savedAnswerFiles("composer", "conversation-one", { ...request, requestId });
+  expect(savedFor(request.requestId).map((file) => file.fileName)).toEqual(["interrupted-later.bin"]);
+  rememberDraftUploads(reviewUploadDraftKey("conversation-one", "in-review", "later"), [{id:3,fileKey:"review-file",fileName:"review.txt",byteCount:5,mediaType:"text/plain",destination,phase:"ready",receivedBytes:5,uploadId:"from-review"}]);
+  expect(savedFor("in-review").map((file) => file.uploadId)).toEqual(["from-review"]);
+  expect(declineLosesAnswer(request.questions, emptyUserInputDraft(), savedFor("in-review"), nothingBorrowed)).toBe(true);
+  expect(savedFor("nothing-saved")).toEqual([]);
+  // A words-only question takes the unsent message's files from that message's own draft. Edit can have
+  // restored one after a reload, when an earlier hold of the question knew only the first.
+  const { filesNotInAnswer, withMissingUploads } = await import("../src/lib/conversation/userInput");
+  const draftFile = (id: number, name: string) => ({id,fileKey:"key-"+name,fileName:name,byteCount:5,mediaType:"text/plain",destination,phase:"ready" as const,receivedBytes:5,uploadId:"upload-"+name});
+  const names = (files: readonly { fileName: string }[]) => files.map((file) => file.fileName);
+  const drafted = (...files: ReturnType<typeof draftFile>[]) => { rememberDraftUploads("composer", files); return recallDraftUploads("composer"); };
+  const unsent = draftFile(1, "unsent.txt"), edited = draftFile(1, "edited.txt");
+  const taken = withMissingUploads([unsent], drafted(unsent, edited));
+  expect(names(taken)).toEqual(["unsent.txt", "edited.txt"]);
+  // Both had the local number 1. Each keeps its own upload, and the recalled one still waits for its check.
+  expect(new Set(taken.map((file) => file.id)).size).toBe(2);
+  expect(taken[0]).toBe(unsent);
+  expect(taken[1]).toMatchObject({uploadId:"upload-edited.txt",phase:"validating"});
+  // The same draft again adds nothing, and neither does one that lost the file to a removal or a send.
+  expect(withMissingUploads(taken, drafted(unsent, edited))).toBe(taken);
+  const before = [unsent];
+  expect(withMissingUploads(before, drafted(unsent))).toBe(before);
+  expect(withMissingUploads([], drafted())).toEqual([]);
+  expect(names(filesNotInAnswer({first:{answers:[],attachments:[{piece:"attachment_upload",upload_id:"upload-edited.txt"}]}}, [], [], taken).uploads)).toEqual(["unsent.txt"]);
+  rememberDraftUploads("composer", []);
   expect([...stored.values()].join("")).not.toContain("legacy-bytes");
   expect(recallUserInputDraft("conversation-one", {...request, requestId:"replacement"})).toBeNull();
   expect(recallUserInputDraft("replacement-conversation", request)).toBeNull();
