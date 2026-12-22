@@ -7,7 +7,7 @@ const { test, after, beforeEach } = require('node:test');
 const { once } = require('node:events');
 const { createServer } = require('node:http');
 const Module = require('node:module');
-const { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
@@ -94,6 +94,7 @@ async function home({ id, trusts = null, onSettings } = {}) {
     const refuse = (code, message) => answer(400, { error: { code, message } });
     if (request.url === '/api/meta') return answer(200, { app_sha: 'a'.repeat(40) });
     if (request.url === '/api/messages') { if (request.method === 'POST') state.messages.push(text); return answer(200, {}); }
+    if (request.url === '/api/server-link') await state.held;
     if (request.url === '/api/server-link' && state.linkStatus !== 200) return answer(state.linkStatus, { error: { code: 'other', message: 'Update the app.' } });
     if (request.url === '/api/server-link') return state.id ? answer(200, { server_id: state.id, state: 'active' }) : answer(404, {});
     const owner = !state.trusts || request.headers['tailscale-user-login'] === state.trusts.login;
@@ -337,14 +338,48 @@ test('a message never goes to a server that took over the address or did not say
   tailnet.clear();
   assert.equal(await liveServerAddress(host), null, 'nothing answers');
 
+  // An answer from before a sleep says nothing of the server that answers after it.
+  const next = await home({ id: 'another home' });
+  const asleep = async () => {
+    tailnet.set(SHARED, mac.address);
+    await switchServer(SHARED, host);
+    let answer;
+    mac.state.held = new Promise((resolve) => { answer = resolve; });
+    serverLost();
+    const early = [send('waiting'), liveServerAddress(host)];
+    serverLost();
+    return async () => { answer(); return (await Promise.all(early)).map((result) => result?.type ?? result); };
+  };
+  let late = await asleep();
+  tailnet.set(SHARED, next.address);
+  assert.deepEqual(await late(), ['error', null]);
+  // A request that still hangs does not hold the new connection.
+  late = await asleep();
+  const back = await home({ id: 'home' });
+  tailnet.set(SHARED, back.address);
+  assert.equal(await liveServerAddress(host), SHARED);
+  serverLost();
+  tailnet.set(SHARED, next.address);
+  assert.equal(await compareServer(host), 'replaced');
+  assert.deepEqual(await late(), ['error', null], 'the session that wrote it is deleted');
+  assert.deepEqual(next.state.messages, []);
+  tailnet.set(SHARED, mac.address);
+  await switchServer(SHARED, host);
+
   // A server that answers without its identity can be another one. Reads still show its answer.
+  // One that needs a newer app (426) refuses the live connection itself, which shows the update
+  // prompt, and it decides on each update action. The stand-in home has none, so it answers 404.
+  const update = new URL('panels://app/api/updates/attempts/one/machines/two/retry');
   const silent = await home({ id: 'another home' });
-  silent.state.linkStatus = 426;
   tailnet.set(SHARED, silent.address);
-  assert.equal(await liveServerAddress(host), null);
-  assert.equal((await send('waiting')).type, 'error');
-  assert.equal((await read()).status, 200);
-  assert.deepEqual(silent.state.messages, []);
+  for (const [status, live, action] of [[500, null, 0], [426, SHARED, 404]]) {
+    silent.state.linkStatus = status;
+    assert.equal(await liveServerAddress(host), live);
+    assert.equal((await forward(new Request(update, { method: 'POST' }), update)).status, action);
+    assert.equal((await send('waiting')).type, 'error');
+    assert.equal((await read()).status, 200);
+    assert.deepEqual(silent.state.messages, []);
+  }
 
   tailnet.set(SHARED, mac.address);
   assert.equal((await send('waiting')).status, 200);
@@ -354,6 +389,27 @@ test('a message never goes to a server that took over the address or did not say
   const nothing = await home();
   tailnet.set(SHARED, nothing.address);
   assert.equal(await liveServerAddress(host), null);
+  // Only the person can choose it. Then it is another server, and it works as each other one.
+  cleared.length = 0;
+  assert.equal((await switchServer(SHARED, host)).ok, true);
+  assert.equal(cleared.length, 1);
+  assert.equal(await liveServerAddress(host), SHARED);
+
+  // An update gives an old home its identity. A full disk cannot keep it, and stops nothing.
+  forgetLastSession();
+  const updated = await home();
+  tailnet.set(SHARED, updated.address);
+  await switchServer(SHARED, host);
+  updated.state.id = 'home';
+  mkdirSync(join(folder, 'last_session.json.next'));
+  try {
+    serverLost();
+    assert.equal(await compareServer(host), 'same');
+    assert.equal((await send('waiting')).status, 200);
+    tailnet.set(SHARED, silent.address);
+    silent.state.linkStatus = 200;
+    assert.equal(await liveServerAddress(host), null, 'the app still knows whose session it is');
+  } finally { rmSync(join(folder, 'last_session.json.next'), { recursive: true }); }
 });
 
 test('a change to a server that does not say who it is keeps the session', async () => {

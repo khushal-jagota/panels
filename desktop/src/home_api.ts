@@ -41,11 +41,12 @@ export async function sharedAddress(address: string): Promise<string | null> {
 /**
  * Which server answers at an address. `none`: a home from before servers had an identity.
  * `unknown`: something answered, but not with an identity, such as Tailscale for a home that is
- * down, or a home that needs a newer app. `problem` tells the person. `away`: nothing answered.
+ * down. `update_needed`: a home that answers only a newer app. `problem` tells the person.
+ * `away`: nothing answered.
  */
 export type ServerIdentity =
   | { kind: 'known'; id: string }
-  | { kind: 'unknown'; problem: string }
+  | { kind: 'unknown' | 'update_needed'; problem: string }
   | { kind: 'none' | 'away' };
 
 export async function serverIdentity(address: string): Promise<ServerIdentity> {
@@ -56,7 +57,7 @@ export async function serverIdentity(address: string): Promise<ServerIdentity> {
   const body = await response.json().catch(() => null) as { server_id?: unknown; error?: { message?: unknown } } | null;
   if (response.ok && typeof body?.server_id === 'string' && body.server_id) return { kind: 'known', id: body.server_id };
   // A home that needs a newer app says so itself.
-  if (response.status === 426 && typeof body?.error?.message === 'string') return { kind: 'unknown', problem: body.error.message };
+  if (response.status === 426 && typeof body?.error?.message === 'string') return { kind: 'update_needed', problem: body.error.message };
   return { kind: 'unknown', problem: 'The server did not say which one it is. Try again.' };
 }
 

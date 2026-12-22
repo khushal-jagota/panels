@@ -53,10 +53,13 @@ export function lastSessionIdentity(): string | null {
   return lastSession().id ?? null;
 }
 
-/** Whether the last session belongs to this server. Without both identities, the address decides. */
+/**
+ * Whether the last session belongs to this server. The address decides only for a session whose
+ * server never gave an identity. A server keeps its identity, so one without it is another server.
+ */
 export function lastSessionIsFor(server: string, id: string | null): boolean {
   const kept = lastSession();
-  return kept.id && id ? kept.id === id : kept.server === server;
+  return kept.id ? kept.id === id : kept.server === server;
 }
 
 /** The file first. If the write fails, the session still names the old server here too. */
@@ -85,6 +88,17 @@ export async function keepLastSessionFor(server: string, id: string | null): Pro
   forgetNotifications();
   storeLastSession({ server, id, hash: '' });
   return false;
+}
+
+/**
+ * The last session's own server answered at this address, with this identity. A full disk must not
+ * stop the app here: until the next start the identity stays known without the file.
+ */
+export function noteLastSessionServer(server: string, id: string | null): void {
+  const kept = lastSession();
+  if (kept.server === server && (kept.id ?? null) === id) return;
+  last = { ...kept, server, id };
+  try { writeJson('last_session.json', last); } catch { /* The next start compares again. */ }
 }
 
 /** The same server now answers at another address, so its session moves there whole. */

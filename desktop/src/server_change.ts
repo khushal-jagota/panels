@@ -4,7 +4,7 @@
 import { ownerAnswer, sameServerAt, serverIdentity, sharedAddress } from './home_api';
 import type { SharingPlan } from './home_sharing';
 import { forgetHomeSharing, rememberHomeSharing, sharingFromThisMac } from './home_sharing_mac';
-import { lastSessionIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, storeNextServer } from './last_session';
+import { lastSessionIdentity, lastSessionNamesServer, keepLastSessionFor, lastSessionIsFor, moveLastSession, noteLastSessionServer, storeNextServer } from './last_session';
 import { checkServerAddress, isLoopbackAddress, serverAddress } from './server_address';
 import type { ServerAddressResult } from './bridge';
 
@@ -38,11 +38,14 @@ export function countServerChange(by: 1 | -1, host: ServerChangeHost): void {
   host.changeCounted();
 }
 
+/** How many sessions were deleted. A request from before the last one belongs to a deleted session. */
+let deletedSessions = 0;
+
 /** Leave the screens, then make the session belong to the server. False when the delete failed. */
 async function changeSession(address: string, id: string | null, host: ServerChangeHost): Promise<boolean> {
   try {
     await host.leaveScreens();
-    await keepLastSessionFor(address, id);
+    if (!await keepLastSessionFor(address, id)) deletedSessions += 1;
     return true;
   } catch {
     return false;
@@ -83,10 +86,11 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     if (!found.ok && !(plan && continueSharing))
       return { ok: false, problem: found.problem, ...(plan && { canContinueSharing: true }) };
     const address = found.ok ? found.address : answered.address;
+    const before = losses;
     const identity = await serverIdentity(address);
     // It answered a moment ago. Nothing says yet whether the kept session is its own.
     if (identity.kind === 'away') return { ok: false, problem: 'No Regular Staff server answered. Try again.' };
-    if (identity.kind === 'unknown') return { ok: false, problem: identity.problem };
+    if (identity.kind === 'unknown' || identity.kind === 'update_needed') return { ok: false, problem: identity.problem };
     const previousId = lastSessionIdentity();
     if (!await changeSession(address, identity.kind === 'known' ? identity.id : null, host))
       return { ok: false, problem: 'The app could not clear the data it kept for the last server.' };
@@ -94,7 +98,7 @@ export async function switchServer(typed: string, host: ServerChangeHost, contin
     if (plan) rememberHomeSharing({ ...plan, home: address, purpose: 'computer' });
     storeNextServer(address, previousId);
     if (!plan) forgetHomeSharing();
-    compared = address;
+    if (losses === before) compared = address;
     host.changed();
     return { ok: true, address };
   } finally { countServerChange(-1, host); }
@@ -116,13 +120,18 @@ let losses = 0;
 
 /**
  * What the comparison found. `unknown`: something answers there, but it does not say who it is.
- * `replaced`: another server answers there now, and the session is deleted.
+ * `update_needed`: a home answers there, but only a newer app. `replaced`: another server answers
+ * there now, and the session is deleted.
  */
-export type Comparison = 'same' | 'unknown' | 'away' | 'replaced';
+export type Comparison = 'same' | 'unknown' | 'update_needed' | 'away' | 'replaced';
 
-/** The server stopped answering, or the Mac slept. Another server can answer next, so compare again first. */
+/**
+ * The server stopped answering, or the Mac slept. Another server can answer next, so compare again
+ * first. Do not wait for a comparison that runs: its request can hang.
+ */
 export function serverLost(): void {
   compared = null;
+  comparing = null;
   losses += 1;
 }
 
@@ -134,31 +143,43 @@ export function serverLost(): void {
 export function compareServer(host: ServerChangeHost): Promise<Comparison> {
   const address = serverAddress();
   if (!address || compared === address) return Promise.resolve('same');
-  comparing ??= compare(address, host).finally(() => { comparing = null; });
-  return comparing;
+  if (comparing) return comparing;
+  const run = compare(address, host).finally(() => { if (comparing === run) comparing = null; });
+  comparing = run;
+  return run;
 }
 
 /**
  * The address for a new live connection, or null while the session's own server does not answer
  * there. The page sends waiting messages over it, and opens it again after each loss and each
- * sleep, so it always compares.
+ * sleep, so it always compares. A home that needs a newer app closes the connection before the
+ * page sends anything over it, and the page then shows the update prompt.
  */
 export async function liveServerAddress(host: ServerChangeHost): Promise<string | null> {
   serverLost();
-  return await compareServer(host) === 'same' ? serverAddress() : null;
+  const found = await compareServer(host);
+  return found === 'same' || found === 'update_needed' ? serverAddress() : null;
 }
 
 async function compare(address: string, host: ServerChangeHost): Promise<Comparison> {
   const before = losses;
+  const deleted = deletedSessions;
   const identity = await serverIdentity(address);
   // During a change no request goes out, and the change itself decides whose the session is.
   if (identity.kind === 'away' || serverAddress() !== address || changingServer()) return 'away';
+  // An answer from before a loss can be another server's. A session deleted since then stays deleted.
+  if (losses !== before && deleted === deletedSessions) {
+    const again = await compareServer(host);
+    if (deleted === deletedSessions) return again;
+  }
+  if (deleted !== deletedSessions) return 'replaced';
+  if (identity.kind === 'update_needed') return 'update_needed';
   // A server keeps its identity for good. Without it, this can be Tailscale or another program.
   if (identity.kind === 'unknown' || (identity.kind === 'none' && lastSessionIdentity())) return 'unknown';
   const id = identity.kind === 'known' ? identity.id : null;
   if (lastSessionIsFor(address, id)) {
-    await keepLastSessionFor(address, id);
-    if (losses === before) compared = address;
+    noteLastSessionServer(address, id);
+    compared = address;
     return 'same';
   }
   // Without a session that names another server, nothing says that the sharing plan is not this home's.

@@ -63,7 +63,8 @@ export function registerAppScheme(): void {
 /**
  * Whether the last session belongs to the server at the held address. No request goes out before
  * that is known, because the screens can send one server's drafts and waiting messages. A read
- * still goes to a server that does not say who it is: its answer tells the page why.
+ * still goes to a server that does not say who it is: its answer tells the page why. An update
+ * action also goes to a home that needs a newer app, and that home decides which ones it takes.
  */
 export interface ServerComparison {
   compare(): Promise<Comparison>;
@@ -199,7 +200,7 @@ async function packedFile(pathname: string, choose: (decoded: string) => string 
 export async function forward(request: Request, url: URL): Promise<Response> {
   const write = request.method !== 'GET' && request.method !== 'HEAD';
   const compared = await server.compare();
-  if (compared !== 'same' && (write || compared !== 'unknown')) return Response.error();
+  if (compared === 'away' || compared === 'replaced') return Response.error();
   const address = serverAddress();
   if (address === null) return Response.error();
   // An `http:` address reads a path differently from a `panels:` one, for example `\` as `/`.
@@ -207,6 +208,8 @@ export async function forward(request: Request, url: URL): Promise<Response> {
   const target = new URL(`${address}${url.pathname}${url.search}`);
   if (write && isForTheAppAlone(target.pathname))
     return Response.json({ error: { code: 'agent_forbidden', message: 'Only the Mac app itself can set the home address', detail: {} } }, { status: 403 });
+  const updateAction = compared === 'update_needed' && target.pathname.startsWith('/api/updates/');
+  if (write && compared !== 'same' && !updateAction) return Response.error();
   const headers = new Headers(request.headers);
   for (const name of REQUEST_HEADERS_NOT_FORWARDED) headers.delete(name);
   for (const [name, value] of Object.entries(desktopIdentityHeaders())) headers.set(name, value);
