@@ -213,8 +213,8 @@ struct WorkerTypeQuestions: View {
                     if row.isRemoved { removedRow(row) } else { questionRow($row) }
                     Rectangle().fill(PanelsTheme.border).frame(height: 1).padding(.leading, 38).padding(.trailing, PanelsTheme.Space.lg)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.md) {
-                    Image(systemName: "plus").font(.footnote).foregroundStyle(PanelsTheme.faint).frame(width: 12).accessibilityHidden(true)
+                HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
+                    FirstLine { Image(systemName: "plus").font(.footnote).foregroundStyle(PanelsTheme.faint) }.frame(minWidth: 12).accessibilityHidden(true)
                     TextField("Add a question", text: Binding(get: { next }, set: { text in
                         next = text
                         if text.contains(where: \.isNewline) { ask() }
@@ -237,12 +237,12 @@ struct WorkerTypeQuestions: View {
 
     private func questionRow(_ row: Binding<Row>) -> some View {
         let id = row.wrappedValue.id, number = (rows.filter { !$0.isRemoved }.firstIndex { $0.id == id } ?? 0) + 1, isHere = focus == .question(id)
-        return HStack(alignment: .firstTextBaseline, spacing: PanelsTheme.Space.md) {
-            Text("\(number)").font(.footnote.monospacedDigit()).foregroundStyle(PanelsTheme.faint).frame(minWidth: 12).accessibilityHidden(true)
+        return HStack(alignment: .top, spacing: PanelsTheme.Space.md) {
+            FirstLine { Text("\(number)").font(.footnote.monospacedDigit()).foregroundStyle(PanelsTheme.faint).fixedSize() }.frame(minWidth: 12).accessibilityHidden(true)
             TextField("Question", text: Binding(get: { row.wrappedValue.text }, set: { write($0, id) }), axis: .vertical)
                 .focused($focus, equals: .question(id)).submitLabel(.next).accessibilityLabel("Review question \(number)")
-            Button { remove(id) } label: { Image(systemName: "xmark").font(.footnote).foregroundStyle(PanelsTheme.muted).frame(width: 44, height: 44) }
-                .buttonStyle(.plain).padding(.vertical, -14).padding(.trailing, -12)
+            FirstLine { Button { remove(id) } label: { Image(systemName: "xmark").font(.footnote).foregroundStyle(PanelsTheme.muted).frame(width: 44, height: 44) }.buttonStyle(.plain) }
+                .frame(width: 20)
                 .opacity(isHere ? 1 : 0).allowsHitTesting(isHere).accessibilityLabel("Remove question \(number)")
                 .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: isHere)
         }.modifier(QuestionSpace())
@@ -308,6 +308,12 @@ struct WorkerTypeQuestions: View {
         editor.type(part, .array(texts.map(PageJSON.string)))
         editor.commit(part)
     }
+}
+
+/// Something beside the first line of a text field. An empty field of more than one line gives a wrong baseline.
+private struct FirstLine<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View { Text(verbatim: "0").hidden().overlay { content } }
 }
 
 private struct QuestionSpace: ViewModifier {
