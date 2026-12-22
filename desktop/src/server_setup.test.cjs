@@ -54,7 +54,6 @@ async function server(t, { key = firstKey, authenticate, setup, uid = 0, stopped
   const make = (hostKeyNow) =>
     new Server({ hostKeys: [hostKeyNow].flat() }, (client) => {
       sockets.add(client._sock);
-      seen.sockets = sockets;
       client.on('error', () => {});
       client.on('authentication', (attempt) => {
         if (attempt.method === 'none') seen.names.push(attempt.username);
@@ -550,12 +549,22 @@ test('a key file that cannot be read has a result, also when the server refuses 
 });
 
 test('a server that ignores the end of a connection does not keep it open', async (t) => {
-  const { port, seen } = await server(t, {
-    authenticate: takesPassword,
-    setup: (channel, finish, client) => { succeeds(channel, finish); setTimeout(() => client._sock.pause(), 20); },
+  const { port } = await server(t, { authenticate: takesPassword, setup: succeeds });
+  // Between the two, a relay that hears the end of the app's side and never ends its own.
+  let ended;
+  const appEnded = new Promise((done) => (ended = done));
+  const relay = net.createServer({ allowHalfOpen: true }, (socket) => {
+    const onward = net.connect(port, '127.0.0.1');
+    onward.on('error', () => {});
+    onward.on('data', (data) => socket.write(data));
+    socket.on('data', (data) => onward.write(data));
+    socket.on('end', () => ended(socket));
+    t.after(() => { socket.destroy(); onward.destroy(); });
   });
-  await setUp(port);
-  const [socket] = seen.sockets;
+  await new Promise((done) => relay.listen(0, '127.0.0.1', done));
+  t.after(() => relay.close());
+  assert.equal((await setUp(relay.address().port)).result.name, 'done');
+  const socket = await appEnded;
   await new Promise((done) => setTimeout(done, 2_500));
   // Only a closed socket answers a write with a reset.
   const reset = new Promise((done) => { socket.once('error', () => done(true)); setTimeout(done, 1_000, false); });
