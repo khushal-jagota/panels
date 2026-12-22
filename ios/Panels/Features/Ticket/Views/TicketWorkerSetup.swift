@@ -35,8 +35,8 @@ struct TicketWorkerSetup: View {
         return choice.model
     }
 
-    /// Fills in the saved setup. A later list leaves the picks alone, except that it fills in a
-    /// model that the first list, perhaps an old saved one, did not have.
+    /// Fills in the saved setup. Later lists leave the picks alone. After a failed read, the
+    /// first good list fills in a model that the saved list did not have.
     private func seed() {
         guard loaded, catalog.value != nil,
               !seeded || (choice.model.isEmpty && choice.backend == ticket.employeeBackend) else { return }

@@ -1129,7 +1129,7 @@ struct ConversationModelSheet: View {
     private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(owner, machineID: model.presentedMachineId) }
     private var backends: [TicketBackend] { catalog.value?.pickerChoices() ?? [] }
     @State private var loaded = false
-    @State private var seeded = false
+    @State private var seededBackend: String?
     @State private var picks = ModelChoice()
     @State private var openingReadFailed = false
     /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
@@ -1139,14 +1139,14 @@ struct ConversationModelSheet: View {
     private var efforts: [String] { choice?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
     private var locked: Bool { model.conversationID != nil }
 
-    /// Fills in the current model. A later list leaves the picks alone, except that it fills in a
-    /// model that the first list, perhaps an old saved one, did not have.
+    /// Fills in the current model. Later lists leave the picks alone. After a failed read, the
+    /// first good list fills in a model that the saved list did not have.
     private func seed() {
-        guard loaded, catalog.value != nil, !seeded || picks.model.isEmpty else { return }
-        seeded = true
+        guard loaded, catalog.value != nil, seededBackend == nil || (picks.model.isEmpty && picks.backend == seededBackend) else { return }
         let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
         if locked { picks.backend = model.backendKey ?? "" }
         else { picks.backend = backends.first { $0.id == current }?.id ?? backends.first?.id ?? "" }
+        seededBackend = picks.backend
         let sameBackend = picks.backend == model.backendKey
         let requested = sameBackend ? model.selectedModel : nil
         picks.model = selected?.choice(requested ?? selected?.defaultModelId)?.id ?? ""
@@ -1201,7 +1201,7 @@ struct ConversationModelSheet: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .resourceDemand(catalog)
                 .task(id: catalog.entry.server + catalog.key) {
-                    loaded = false; seeded = false
+                    loaded = false; seededBackend = nil
                     let catalog = catalog
                     await catalog.refresh()
                     guard !Task.isCancelled else { return }
