@@ -1,6 +1,4 @@
-import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import { ensure_cli_compatible } from '../../conversation/backends/cli_compatibility.ts';
-import { answer, model } from '../../conversation/snapshot/catalogs/readers.ts';
 import {
   backend_io_is_test,
   executable_override,
@@ -9,6 +7,7 @@ import { expand_path } from '../../environments/paths.ts';
 import { worker_process_root_environment } from '../../worker_supervision/config.ts';
 import { acp_command, create_catalog, type AcpCatalog } from '../acp/catalog.ts';
 import { create_acp_child_factory } from '../acp/child.ts';
+import { is_sign_in_error } from '../acp/sign_in_error.ts';
 import type { DriverCreateInput, DriverInstance } from '../core/driver.ts';
 import type {
   ExecutorDriver,
@@ -21,7 +20,7 @@ import { kimi_code_driver as driver } from './driver.ts';
 type Host = Omit<ExecutorDriverHost, 'home'>;
 
 function sign_in_error(error: unknown) {
-  return error instanceof RequestError && error.code === -32000
+  return is_sign_in_error(error)
     ? 'Kimi Code CLI requires authentication. Run `kimi login` on this machine.'
     : null;
 }
@@ -33,32 +32,18 @@ function configuration(env: DriverHost['environment']): (readonly [string, strin
 // Legacy Kimi also runs kimi acp, and before 2.9.0 a failed turn can look successful.
 function source(host: Host): AcpCatalog {
   return {
-    async environment(env) {
+    async environment(env, _cwd, signal) {
       await ensure_cli_compatible(driver.driver_kind, host.executable, {
         children: host.one_shot_children,
         environment: env,
+        signal,
       });
       return configuration(env);
     },
     driver,
     launch_args: ['acp'],
     sign_in_error,
-    async read_models(session) {
-      const option = session.configOptions?.find((o) => o.category === 'model');
-      const choices =
-        option?.type === 'select'
-          ? option.options.flatMap((o) => ('value' in o ? [o] : o.options))
-          : [];
-      if (!choices.length || option?.type !== 'select')
-        return answer({
-          diagnoses: ['Kimi Code CLI offered no models. Check /model in `kimi` on this machine.'],
-        });
-      return answer({
-        models: choices.map(({ value, name }) => model({ model_id: value, display_name: name })),
-        default_model_id: option.currentValue,
-        complete: true,
-      });
-    },
+    no_models: 'Kimi Code CLI offered no models. Check /model in `kimi` on this machine.',
   };
 }
 

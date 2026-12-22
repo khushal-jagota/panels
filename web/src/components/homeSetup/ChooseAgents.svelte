@@ -94,7 +94,7 @@
     {/if}
     {#each [["Ready", ready], ["More agents", more]] as const as [heading, list] (heading)}
       {#if list.length > 0 && ready.length > 0}<h2>{heading}</h2>{/if}
-      {#each list as { driver, card, label, state, problem: reason } (driver.driver_kind)}
+      {#each list as { driver, card, label, state, problem: reason, warning } (driver.driver_kind)}
         {@const key = driver.driver_kind}
         {@const own = state === "installed_by_person" ? driver.installed_by_person : undefined}
         <div class="agent" data-agent={key} data-agent-state={state}>
@@ -130,6 +130,8 @@
             {#if reason}<p>{reason}</p>{/if}
             {#if state !== "install_failed"}<div class="do">{@render checking(key)}</div>{/if}
           </div></div>
+        {:else if warning}
+          <div class="more"><div><p data-agent-warning>{warning}</p></div></div>
         {/if}
       {/each}
     {/each}

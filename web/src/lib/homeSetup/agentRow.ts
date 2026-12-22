@@ -1,5 +1,6 @@
 import { agent_is_ready, agent_needs_sign_in } from "../../../../server/home_setup/ready_agent";
 import { backendCanBeInstalled, backendCanBeSignedIn } from "../conversation/backendSignIn";
+import { incompleteModelsReason } from "../conversation/modelPicker";
 import type { BackendSnapshot } from "../conversation/wire";
 import type { DriverPresentation } from "../drivers/contracts";
 
@@ -7,10 +8,15 @@ import type { DriverPresentation } from "../drivers/contracts";
 export type AgentRow = {
   state: "ready" | "installing" | "sign_in" | "install_failed" | "installed_by_person" | "cannot_answer";
   problem: string | null;
+  /** What a ready agent lacks. It does not stop Continue. */
+  warning?: string;
 };
 
 export function agentRow(card: BackendSnapshot, driver: DriverPresentation): AgentRow {
-  if (agent_is_ready(card)) return { state: "ready", problem: null };
+  if (agent_is_ready(card)) {
+    const warning = incompleteModelsReason(card, card.machine_agent_name ?? driver.label);
+    return { state: "ready", problem: null, ...(warning ? { warning } : {}) };
+  }
   if (card.pending_update?.outcome === "queued") return { state: "installing", problem: null };
   if (!card.installed) {
     if (backendCanBeInstalled(card))

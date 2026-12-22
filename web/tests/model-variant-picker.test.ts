@@ -50,22 +50,22 @@ describe("current model variants in the shared picker", () => {
     expect(view.models[0].name).toBe("Custom model");
   });
 
-  it.each([
-    { resolved: null, readable: null, expected: "Full medium" },
-    { resolved: "full", readable: null, expected: "Full medium" },
-    { resolved: "unrecognized-model-vNext", readable: null, expected: "Full medium" },
-    { resolved: "provider-compact", readable: "Compact Plus", expected: "Compact Plus medium", efforts: [] }
-  ])("names the resolution from the server, else the provider label: $expected", ({
-    resolved, readable, expected, efforts
-  }) => {
-    const view = picker([{
-      model_id: "full", display_name: "Full", enabled: true,
-      selected_variant: "full", resolved_model_id: resolved, resolved_display_name: readable,
-      ...(efforts ? { option_descriptors: reasoning(efforts) } : {})
-    }], "full");
-    expect(view.face).toBe(expected);
-    expect(view.modelValue).toBe("full");
-    expect(view.models).toEqual([{ value: "full", name: expected.replace(/ medium$/, "") }]);
+  it("names the resolution from the server, else the provider label", () => {
+    for (const { resolved, readable, expected, efforts } of [
+      { resolved: null, readable: null, expected: "Full medium" },
+      { resolved: "full", readable: null, expected: "Full medium" },
+      { resolved: "unrecognized-model-vNext", readable: null, expected: "Full medium" },
+      { resolved: "provider-compact", readable: "Compact Plus", expected: "Compact Plus medium", efforts: [] }
+    ]) {
+      const view = picker([{
+        model_id: "full", display_name: "Full", enabled: true,
+        selected_variant: "full", resolved_model_id: resolved, resolved_display_name: readable,
+        ...(efforts ? { option_descriptors: reasoning(efforts) } : {})
+      }], "full");
+      expect(view.face, expected).toBe(expected);
+      expect(view.modelValue).toBe("full");
+      expect(view.models).toEqual([{ value: "full", name: expected.replace(/ medium$/, "") }]);
+    }
   });
 });
 
