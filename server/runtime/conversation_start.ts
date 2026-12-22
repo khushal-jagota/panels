@@ -655,8 +655,11 @@ export async function start_agent_conversation(
   },
 ): Promise<LinkedConversation> {
   const request = start_request(database, options.conversation_id, values);
-  const recipient = supervisor_of_agent_key(agent_key)!;
-  const moved = await bring_moved_messages(database, recipient, options.conversation_id);
+  const recipient = supervisor_of_agent_key(agent_key);
+  const moved =
+    recipient === null
+      ? []
+      : await bring_moved_messages(database, recipient, options.conversation_id);
   await observe_conversation_operation(() => system.start_conversation(request), options.signal);
   const now_in = database.write((tx) => {
     if (options.required_manager_id == null)
@@ -683,7 +686,8 @@ export async function start_agent_conversation(
         conversation_id: string | null;
       }>('SELECT conversation_id FROM agents WHERE agent_key=?', [agent_key])?.conversation_id ??
       options.conversation_id;
-    if (current === options.conversation_id) place_moved_messages(tx, current, recipient, moved);
+    if (recipient !== null && current === options.conversation_id)
+      place_moved_messages(tx, current, recipient, moved);
     return current;
   });
   if (now_in === null) {
@@ -705,12 +709,11 @@ function unlink_agent(
 ): void {
   revoke_launch_tokens(database, conversation_id);
   database.write((tx) => {
-    if (retirement_generation !== undefined)
-      finish_recipient_lifecycle(tx, supervisor_of_agent_key(agent_key)!, retirement_generation);
-    else
-      take_waiting_messages(tx, conversation_id, supervisor_of_agent_key(agent_key)!, {
-        only_moved: true,
-      });
+    const recipient = supervisor_of_agent_key(agent_key);
+    if (recipient !== null && retirement_generation !== undefined)
+      finish_recipient_lifecycle(tx, recipient, retirement_generation);
+    else if (recipient !== null)
+      take_waiting_messages(tx, conversation_id, recipient, { only_moved: true });
     return tx.run(
       'UPDATE agents SET conversation_id=NULL WHERE agent_key=? AND conversation_id=?',
       [agent_key, conversation_id],
