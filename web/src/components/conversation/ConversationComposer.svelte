@@ -63,7 +63,7 @@
   } from "../../lib/conversation/runControls/contracts";
   import type { ConversationSendOutcome, RunSelection, RunValues } from "../../lib/conversation/composer";
   import { askShape } from "../../lib/conversation/composer";
-  import { filesNotInAnswer, pendingAnswerAttachments, userInputUploadDraftKey } from "../../lib/conversation/userInput";
+  import { filesNotInAnswer, pendingAnswerAttachments, followUpUploadDraftKey, userInputUploadDraftKey } from "../../lib/conversation/userInput";
   import { catalogTokenAtMessageStart } from "../../lib/conversation/composerCatalog";
   import {
     createVoiceCapture,
@@ -366,7 +366,7 @@
     apart: boolean; images: PendingConversationImage[]; files: PendingConversationFile[];
   };
   let followUp: HeldFollowUp | null = null;
-  const followUpKey = (requestId: string) => `${localStorageKey}:follow-up:${requestId}`;
+  const followUpKey = (requestId: string) => followUpUploadDraftKey(localStorageKey, requestId);
   function saveFollowUp(held: HeldFollowUp): void {
     rememberDraftVideo(followUpKey(held.requestId), held.uploads);
     if (held.apart) rememberDraftVideo(localStorageKey, held.uploads);
@@ -1276,6 +1276,7 @@
             canDecline={userInput.canDecline === true}
             onDecline={onDeclineUserInput ? declineQuestion : undefined}
             declineReady={voiceState.phase === "idle"}
+            borrowedFiles={() => followUp?.uploads ?? []}
             busy={inputDisabled || questionUploadBusy}
             uploadDestination={uploadDestination ?? { kind: "conversation", id: conversationId ?? "", expected_conversation_id: conversationId }}
             answerAvailable={userInputAvailable}

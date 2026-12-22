@@ -146,6 +146,31 @@ export function clearUserInputDraft(conversationId: string, requestId: string): 
   writeComposerDraft(userInputStorageKey(conversationId, requestId), "");
 }
 
+/** A file of an answer: as it goes out, or as a draft still holds it. */
+type AnswerFile = UserInputAttachment | PendingAttachment;
+function fileNames(file: AnswerFile): string[] {
+  return ["upload_id" in file ? file.upload_id : undefined, "uploadId" in file ? file.uploadId : undefined,
+    "fileKey" in file ? file.fileKey : undefined].filter((name): name is string => typeof name === "string");
+}
+
+/** Whether a decline throws away something that the person put into this answer: a choice, words or a
+ *  file, on any of its questions. Chat and Review ask first when it does. A message that the question
+ *  only borrowed does not count, because it goes back to the box. */
+export function declineLosesAnswer(
+  questions: readonly UserInputQuestion[],
+  draft: UserInputDraft,
+  files: readonly AnswerFile[],
+  borrowed: { words: string | undefined; files: readonly AnswerFile[] }
+): boolean {
+  const borrowedFiles = new Set(borrowed.files.flatMap(fileNames));
+  return files.some((file) => !fileNames(file).some((name) => borrowedFiles.has(name)))
+    || questions.some((question, position) => {
+      const words = (draft.other[question.question_id] ?? "").trim();
+      return Boolean(draft.selected[question.question_id]?.length)
+        || words !== "" && !(position === 0 && words === borrowed.words?.trim());
+    });
+}
+
 /** A fresh question inherits the current composer draft. A reload restores its exact pager.
  *  A question that takes words only leaves the draft's files alone. */
 export function initialUserInputDraft(
@@ -204,3 +229,6 @@ export function filesNotInAnswer(
 /** Pending file metadata uses the existing upload draft store, under its exact answer. */
 export const userInputUploadDraftKey = (composerKey: string, conversationId: string, requestId: string, questionId: string): string =>
   `${composerKey}:conversation:${conversationId}:answer:${requestId}:${questionId}`;
+
+/** The files of the message that a question borrowed the box from, in the same store. */
+export const followUpUploadDraftKey = (composerKey: string, requestId: string): string => `${composerKey}:follow-up:${requestId}`;

@@ -1,9 +1,18 @@
 /** An answer sent with an operation ID is saved once, and a repeat gets the saved fate back. */
 import { expect, test, vi } from 'vitest';
 import { setup } from './conversation_core_fixture.ts';
-import { BackendPermissionAsk, PermissionAskRaised } from '../conversation/backends/contracts.ts';
-import { PermissionAskOption } from '../conversation/events.ts';
-import { UserInputAnswer } from '../conversation/events.ts';
+import {
+  BackendPermissionAsk,
+  BackendUserInputRequest,
+  PermissionAskRaised,
+  UserInputRequested,
+} from '../conversation/backends/contracts.ts';
+import {
+  PermissionAskOption,
+  UserInputAnswer,
+  UserInputOption,
+  UserInputQuestion,
+} from '../conversation/events.ts';
 import { createApp } from '../app.ts';
 import { loadConfig } from '../core/config.ts';
 import { ConversationHttpWriteScope } from '../conversation/http/writes.ts';
@@ -208,7 +217,15 @@ test('answer uploads retain readable files and their identity across retries and
       },
     });
   };
+  // Review draws the waiting question from this read.
+  const waiting = async () =>
+    (await app.inject('/api/conversation/conversations/core')).json().pending_user_input;
   try {
+    // An ordinary question carries neither mark of a form that takes only words and can be declined.
+    const ordinary = await waiting();
+    expect(ordinary).toMatchObject({ request_id, questions: [{}, {}] });
+    expect(ordinary).not.toHaveProperty('can_decline');
+    for (const question of ordinary.questions) expect(question).not.toHaveProperty('text_only');
     // Missing streamed files keep their client error and do not consume the pending ask.
     const missing = await app.inject({
       method: 'POST',
@@ -266,6 +283,32 @@ test('answer uploads retain readable files and their identity across retries and
     expect(
       (await child.inspect()).calls.filter((call) => call.command === 'answer_user_input'),
     ).toHaveLength(1);
+    await child.emit(
+      new UserInputRequested({
+        request: new BackendUserInputRequest({
+          request_id: 'form-1',
+          can_decline: true,
+          questions: [
+            new UserInputQuestion({
+              question_id: 'place',
+              header: 'Place',
+              question: 'Where?',
+              options: [],
+              multi_select: false,
+              allow_other: true,
+              text_only: true,
+            }),
+          ],
+        }),
+      }),
+    );
+    await child.flush_events();
+    await f.core.wait_until_quiescent();
+    expect(await waiting()).toMatchObject({
+      request_id: expect.stringContaining('form-1'),
+      can_decline: true,
+      questions: [{ question_id: 'place', text_only: true }],
+    });
   } finally {
     await app.close();
     await f.core.shutdown({ deadline: performance.now() / 1000 + 5 });
@@ -275,7 +318,6 @@ test('answer uploads retain readable files and their identity across retries and
 // Gap: attachment-only free text and exact-choice questions need different admission rules.
 test('an attachment-only free-text answer is valid, while a closed-choice answer cannot carry files', async () => {
   const { ordered_user_input_answers } = await import('../conversation/logic/user_input.ts');
-  const { UserInputQuestion, UserInputOption } = await import('../conversation/events.ts');
   const { MessageFile } = await import('../conversation/message_content.ts');
   const question = new UserInputQuestion({
     question_id: 'proof',

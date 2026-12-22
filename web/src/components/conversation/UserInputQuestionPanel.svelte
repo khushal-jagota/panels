@@ -6,6 +6,7 @@
   } from "../../lib/conversation/wire";
   import {
     completeUserInputAnswers,
+    declineLosesAnswer,
     filesRefusedNote,
     pendingAnswerAttachments,
     rememberUserInputDraft, recallUserInputDraft, finishUserInputDraft, initialUserInputDraft,
@@ -25,6 +26,7 @@
   import type { PendingConversationFile } from "../../lib/conversation/pendingFiles";
   import AskShell from "./AskShell.svelte";
   import AskOptionContent from "./AskOptionContent.svelte";
+  import DeclineConfirm from "./DeclineConfirm.svelte";
 
   let {
     request,
@@ -39,6 +41,7 @@
     canDecline = false,
     onDecline,
     declineReady = true,
+    borrowedFiles,
     commitReady = $bindable(false),
     ownAnswer = null,
     ownAttachments = [],
@@ -68,6 +71,8 @@
     onDecline?: () => Promise<boolean> | boolean | void;
     /** False while a voice take is under way. Its words must land before a decline settles. */
     declineReady?: boolean;
+    /** The files of the unsent message that this question borrowed the composer from. */
+    borrowedFiles?: () => readonly PendingAttachment[];
     /** v10 (4): no confirm pill. A row is the action; only a question where several answers
      *  may be chosen waits for the composer's send (commit()), and commitReady says it can. */
     commitReady?: boolean;
@@ -97,6 +102,7 @@
   let standaloneDrafts = $state<Record<string, { images: PendingConversationImage[]; files: PendingConversationFile[]; uploads: PendingAttachment[]; busy: boolean }>>(untrack(() => Object.fromEntries(request.questions.map((each) => [each.question_id, { images: [], files: [], uploads: [], busy: false }]))));
   let submitting = $state(false);
   let declining = $state(false);
+  let declineConfirm = $state<DeclineConfirm | null>(null);
   let completedRequest = $state(false);
   /** An answer or decline is on its way, or went through: nothing here changes the draft until it is
    *  refused or another request comes. */
@@ -150,6 +156,7 @@
   // Once the answer went, the box holds the follow-up again.
   let filesNote = $derived(completedRequest ? null : filesRefusedNote(question ? [question] : [], allAttachments));
   let canContinue = $derived(filesNote === null && (chosenSomething || Boolean(question?.allow_other && currentAttachments.length)));
+  let declineSubject = $derived(`${answerConversationId}:${request.requestId}`);
   let isLast = $derived(step === request.questions.length - 1);
   let optionsElement = $state<HTMLDivElement | null>(null);
   let composerAnswers = $derived(ownAnswer !== null);
@@ -235,9 +242,19 @@
   /** Goes on with the answers chosen so far (a several-answer question): the composer's send. */
   export function commit(): void { if (locked) return; captureCurrent(); void continueOrSubmit(); }
 
+  let canDeclineNow = $derived(!locked && declineReady && answerAvailable);
+  function wouldLoseAnswer(): boolean {
+    const files = [...Object.values(allAttachments).flat(), ...Object.values(standaloneDrafts).flatMap((entry) => entry.uploads)];
+    return declineLosesAnswer(request.questions, effectiveDraft, files, { words: inheritedText, files: borrowedFiles?.() ?? [] });
+  }
+
   /** Declines the whole request. Not a Stop: the turn runs on and the backend hears the decline. */
   async function decline(): Promise<void> {
-    if (!onDecline || locked || !declineReady || !answerAvailable) return;
+    if (!onDecline || !canDeclineNow) return;
+    if (wouldLoseAnswer()) {
+      const asked = declineSubject;
+      if (!await declineConfirm?.ask() || declineSubject !== asked || !canDecline || !canDeclineNow) return;
+    }
     declining = true;
     const letGo = holdRequestDrafts();
     try {
@@ -326,7 +343,7 @@
 
 {#snippet declineAction()}
   <button type="button" class="decline" data-user-input-decline
-    disabled={locked || !declineReady || !answerAvailable}
+    disabled={!canDeclineNow}
     onclick={() => void decline()}>Decline</button>
 {/snippet}
 
@@ -396,6 +413,7 @@
     {#if filesNote}<p class="note" role="alert" data-user-input-files-refused>{filesNote}</p>{/if}
     {#if note}<p class="note" role="alert">{note}</p>{/if}
   </AskShell>
+  {#if canDecline && onDecline}<DeclineConfirm bind:this={declineConfirm} subject={declineSubject} />{/if}
 {:else}
   <AskShell
     kind="question"

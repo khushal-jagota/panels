@@ -25,6 +25,8 @@
   import { clearAttachmentDraft } from "../lib/conversation/videoUploads/uploads";
   import type { PendingConversationFile } from "../lib/conversation/pendingFiles";
   import DraftComposer from "./conversation/DraftComposer.svelte";
+  import DeclineConfirm from "./conversation/DeclineConfirm.svelte";
+  import { recallDraftVideo } from "../lib/conversation/videoUploads/localSends";
   import ConversationCredentialRequestCard from "./conversation/ConversationCredentialRequestCard.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { withinScreenWait } from "../lib/mutate";
@@ -48,7 +50,9 @@
   import { readableConversationDetail } from "../lib/conversation/conversationDetail";
   import {
     completeUserInputAnswers,
+    declineLosesAnswer,
     filesRefusedNote,
+    followUpUploadDraftKey,
     pendingAnswerAttachments,
     clearUserInputDraft,
     emptyUserInputDraft,
@@ -58,6 +62,7 @@
     withOwnAnswer,
     toggleUserInputChoice,
     userInputAnswerFor,
+    userInputUploadDraftKey,
     type SavedUserInputDraft,
     type UserInputDraft
   } from "../lib/conversation/userInput";
@@ -198,10 +203,22 @@
       busy = false;
     }
   }
+  let declineConfirm = $state<DeclineConfirm | null>(null);
+  const canDeclineNow = (requestId: string) => !destroyed && userInput?.request_id === requestId && Boolean(userInput.can_decline)
+    && !busy && !attachmentReadBusy && available && answered !== requestId;
+  /** The answer can hold files from the conversation page too. This card keeps those but does not draw them. */
+  function wouldLoseAnswer({ request_id, questions }: NonNullable<typeof userInput>): boolean {
+    const key = messageDraftKey({ kind: item.owner_kind, id: item.owner_id });
+    const files = questions.flatMap(({ question_id }) => [...answerAttachments[question_id] ?? [], ...savedDraft?.attachmentsByQuestion[question_id] ?? [],
+      ...recallDraftVideo(userInputUploadDraftKey(key, conversationId, request_id, question_id))]);
+    return declineLosesAnswer(questions, draft, files,
+      { words: savedDraft?.inheritedText, files: recallDraftVideo(followUpUploadDraftKey(key, request_id)) });
+  }
   /** Refuses the whole question. The turn runs on: this is not Stop. */
   async function declineQuestion(): Promise<void> {
     const request = userInput;
-    if (!request?.can_decline || busy || attachmentReadBusy || !available || answered === request.request_id) return;
+    if (!request || !canDeclineNow(request.request_id)) return;
+    if (wouldLoseAnswer(request) && (!await declineConfirm?.ask() || !canDeclineNow(request.request_id))) return;
     busy = true;
     error = null;
     note = null;
@@ -327,6 +344,7 @@
               <Button variant="secondary" data-review-ask-decline disabled={busy || attachmentReadBusy || !available} onclick={() => void declineQuestion()}>Decline</Button>
             {/if}
           </div>
+          {#if userInput.can_decline}<DeclineConfirm bind:this={declineConfirm} subject={`${conversationId}:${userInput.request_id}`} />{/if}
         {/if}
         {#if displayedNote}<p class="ask-note" data-review-ask-note>{displayedNote}</p>{/if}
         {#if error}<ErrorLine {error} />{/if}

@@ -222,10 +222,21 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await ready();
   expect(replies).toEqual(['answers']);
 
-  // A slow decline that is refused changes nothing, even when a choice is pressed meanwhile.
+  // The unsent message that a question borrows is not an answer, so one press declines.
   const panel = page.locator('[data-user-input-panel]');
   const option = (label: string) => panel.locator(`[data-user-input-option="${label}"]`);
   const decline = panel.locator('[data-user-input-decline]');
+  const confirm = page.locator('[data-decline-confirm]');
+  await raise('decline-empty', [place]);
+  await expect(input).toHaveValue(followUp);
+  const emptyDeclined = page.waitForResponse((response) => response.url().endsWith('/user-input-declines'));
+  await decline.click();
+  expect(await (await emptyDeclined).json()).toEqual({ fate: 'applied' });
+  await expect(panel).toHaveCount(0, { timeout: WAIT_MS });
+  await expect(input).toHaveValue(followUp);
+  await ready();
+  expect(replies).toEqual(['answers', 'declines']);
+
   await raise('decline-1', [place, {
     ...place, question_id: 'time', header: 'Time', question: 'When does it go?',
     options: [{ label: 'Now', description: 'Today' }, { label: 'Later', description: 'Next week' }],
@@ -233,13 +244,35 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await option('Staging').click();
   await expect(option('Now')).toBeVisible();
   await input.fill('After the review.');
+  // An answer in progress asks first. Escape and Cancel send nothing and keep it, and a number key
+  // chooses nothing behind the dialog.
+  for (const leave of [() => page.keyboard.press('Escape'), () => confirm.locator('[data-decline-cancel]').click()]) {
+    await decline.click();
+    await expect(confirm.getByRole('heading', { name: 'Decline this question?' })).toBeVisible();
+    await expect(confirm.locator('[data-decline-cancel]')).toBeFocused();
+    await page.keyboard.press('1');
+    await captureSuccess(page, 'decline-asks-first.png');
+    await leave();
+    await expect(confirm).toBeHidden();
+    await expect(option('Now')).toBeVisible();
+    await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
+    await expect(input).toHaveValue('After the review.');
+  }
+  expect(replies).toEqual(['answers', 'declines']);
+  const confirmDecline = async () => {
+    await decline.click();
+    await confirm.locator('[data-decline-confirmed]').click();
+    await expect(confirm).toBeHidden();
+  };
+
+  // A slow decline that is refused changes nothing, even when a choice is pressed meanwhile.
   const refuse = Promise.withResolvers<void>();
   await page.route('**/user-input-declines', async (route) => {
     await refuse.promise;
     await route.fulfill({ json: { fate: 'refused' } });
   }, { times: 1 });
   try {
-    await decline.click();
+    await confirmDecline();
     for (const control of [option('Now'), decline, panel.locator('[data-user-input-back]'), input])
       await expect(control).toBeDisabled();
     // Real presses at the controls' places. A locator click waits until the control unlocks.
@@ -257,7 +290,7 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(option('Now')).toHaveAttribute('aria-pressed', 'false');
   await expect(input).toHaveValue('After the review.');
   await expect(file).toHaveCount(0);
-  expect(replies).toEqual(['answers', 'declines']);
+  expect(replies).toEqual(['answers', 'declines', 'declines']);
   // The same controls work again, and the earlier choice is still there.
   await panel.locator('[data-user-input-back]').click();
   await expect(option('Staging')).toHaveAttribute('aria-pressed', 'true');
@@ -265,12 +298,12 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
   await expect(option('Now')).toBeVisible();
   await expect(input).toHaveValue('After the review.');
   const declined = page.waitForResponse((response) => response.url().endsWith('/user-input-declines'));
-  await decline.click();
+  await confirmDecline();
   expect(await (await declined).json()).toEqual({ fate: 'applied' });
   await expect(panel).toHaveCount(0, { timeout: WAIT_MS });
   await expect(input).toHaveValue(followUp);
   await ready();
-  expect(replies).toEqual(['answers', 'declines', 'declines']);
+  expect(replies).toEqual(['answers', 'declines', 'declines', 'declines']);
   await captureSuccess(page, 'decline-keeps-follow-up.png');
 
   // The page can hear about an answer after the next message went out. A question that takes files
@@ -315,7 +348,7 @@ test('test_a_listed_answer_keeps_the_unsent_follow_up_and_its_file_in_the_compos
     await ready();
   }
   await expect(input).toHaveValue('');
-  expect(replies).toEqual(['answers', 'declines', 'declines', 'answers', 'answers']);
+  expect(replies).toEqual(['answers', 'declines', 'declines', 'declines', 'answers', 'answers']);
   await captureSuccess(page, 'late-reply-keeps-unsent-file-only.png');
 });
 

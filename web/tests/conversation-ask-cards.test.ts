@@ -287,7 +287,7 @@ describe("an own answer written in the composer", () => {
   const multi = { ...single, question_id: "tone", multi_select: true };
 
   it("clears an offered message only when the answer actually sent those words", async () => {
-    const { initialUserInputDraft, rememberUserInputDraft, finishUserInputDraft, recallUserInputDraft } = await import("../src/lib/conversation/userInput");
+    const { initialUserInputDraft, rememberUserInputDraft, finishUserInputDraft, recallUserInputDraft, declineLosesAnswer, emptyUserInputDraft, toggleUserInputChoice, withOwnAnswer } = await import("../src/lib/conversation/userInput");
     const { textDraft } = await import("../src/lib/conversation/composerDraft");
     stubDraftStorage();
     const message = textDraft("reply");
@@ -298,6 +298,21 @@ describe("an own answer written in the composer", () => {
     finishUserInputDraft("chat", request, { style: { answers: ["Ink"] } }, "reply");
     expect(message.text).toBe("Check on mobile");
     expect(recallUserInputDraft("chat", request)).toBeNull();
+
+    // Decline asks first only when it throws an answer away. The offered message is not one.
+    const later = { ...single, question_id: "later" };
+    const loses = (draft: typeof offered.draft, files: Parameters<typeof declineLosesAnswer>[2] = [], borrowed: Parameters<typeof declineLosesAnswer>[3]["files"] = []) =>
+      declineLosesAnswer([single, later], draft, files, { words: offered.inheritedText, files: borrowed });
+    expect(loses(emptyUserInputDraft())).toBe(false);
+    expect(loses(offered.draft)).toBe(false);
+    expect(loses(withOwnAnswer(offered.draft, single, "  "))).toBe(false);
+    expect(loses(withOwnAnswer(offered.draft, single, "Check on mobile and desktop"))).toBe(true);
+    expect(loses(withOwnAnswer(offered.draft, later, "Check on mobile"))).toBe(true);
+    expect(loses(toggleUserInputChoice(offered.draft, later, "Soft shapes"))).toBe(true);
+    const followUpFile = { piece: "attachment_upload" as const, upload_id: "follow-up" };
+    expect(loses(offered.draft, [followUpFile], [followUpFile])).toBe(false);
+    expect(loses(offered.draft, [followUpFile, { ...followUpFile, upload_id: "answer" }], [followUpFile])).toBe(true);
+    expect(loses(offered.draft, [{ piece: "file", data: "bm90ZXM=", file_name: "notes.txt", media_type: "text/plain" }], [followUpFile])).toBe(true);
 
     // A decline sends no words, so the offered message stays and the question's draft goes.
     rememberUserInputDraft("chat", offered);
@@ -393,6 +408,11 @@ it("restores later-question file references to their own question and refuses a 
   expect(restored.attachmentsByQuestion.first).toEqual([]);
   expect(restored.attachmentsByQuestion.later).toEqual([{piece:"attachment_upload",upload_id:"later-file"}]);
   expect(restored.draft.other.later).toBe("Use this binary");
+  // The first question on its own is empty, but a decline would still lose the later one's words and file.
+  const { declineLosesAnswer, emptyUserInputDraft } = await import("../src/lib/conversation/userInput");
+  const nothingBorrowed = { words: restored.inheritedText, files: [] };
+  expect(declineLosesAnswer(request.questions, restored.draft, [], nothingBorrowed)).toBe(true);
+  expect(declineLosesAnswer(request.questions, emptyUserInputDraft(), Object.values(restored.attachmentsByQuestion).flat(), nothingBorrowed)).toBe(true);
   expect([...stored.values()].join("")).not.toContain("legacy-bytes");
   expect(recallUserInputDraft("conversation-one", {...request, requestId:"replacement"})).toBeNull();
   expect(recallUserInputDraft("replacement-conversation", request)).toBeNull();

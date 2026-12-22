@@ -489,19 +489,28 @@ test('a Ticket waiting on an ask carries its pending_ask on the server Review qu
       },
     ],
   };
-  const f = await setup(true, [], [[1, 'user_input_requested', ask]]);
-  try {
-    const queue = f.database.read(read_review_queue);
-    expect(queue.available).toBe(true);
-    const entry = queue.entries.find((item) => item.kind === 'ticket' && item.id === f.ticketId);
-    expect(entry).toMatchObject({
-      kind: 'ticket',
-      id: f.ticketId,
-      ask: { pending_ask: { kind: 'user_input', ...ask } },
-    });
-  } finally {
-    await f.app.close();
-    f.navigation.close();
+  // An ordinary question carries neither mark. A form that takes only words and can be declined has both.
+  const form = {
+    ...ask,
+    can_decline: true,
+    questions: ask.questions.map((question) => ({
+      ...question,
+      allow_other: true,
+      text_only: true,
+    })),
+  };
+  for (const raised of [ask, form]) {
+    const f = await setup(true, [], [[1, 'user_input_requested', raised]]);
+    try {
+      const queue = f.database.read(read_review_queue);
+      expect(queue.available).toBe(true);
+      const entry = queue.entries.find((item) => item.kind === 'ticket' && item.id === f.ticketId);
+      expect(entry).toMatchObject({ kind: 'ticket', id: f.ticketId });
+      expect(entry?.ask?.pending_ask).toStrictEqual({ kind: 'user_input', ...raised });
+    } finally {
+      await f.app.close();
+      f.navigation.close();
+    }
   }
 });
 
