@@ -10,7 +10,6 @@ import { claude_readable_tool_call_detail } from './tool_detail.ts';
 export const claude_driver: AgentDriver<null> = {
   driver_kind: parse_driver_kind('claude'),
   client: claude_client,
-  resolves_saved_models: true,
   manifest: claude_manifest,
   home_instructions_file: 'CLAUDE.md',
   capabilities: CLAUDE_CAPABILITIES,

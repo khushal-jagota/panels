@@ -25,11 +25,8 @@ export interface AcpFlavor {
     environment: Readonly<NodeJS.ProcessEnv>,
     start: ResolvedConversationStart,
   ): Promise<void>;
-  /** Older ACP agents expose models separately from config options. */
-  session_models?(
-    response: unknown,
-    session_id: string,
-  ): { current: string; ids: readonly string[] };
+  /** Older ACP agents expose models separately from config options. Fixed: no change in a session. */
+  session_models?(response: unknown, session_id: string): { current: string; fixed?: boolean };
   readonly use_agent_defaults?: boolean;
   /** An ordinary ACP load alone says nothing about work in another process. */
   turn_ends_with_process?(agent: { name: string; version: string }): boolean;

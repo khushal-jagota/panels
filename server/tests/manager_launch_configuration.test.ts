@@ -127,6 +127,9 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       'medium',
     );
 
+    database.write((tx) =>
+      tx.run("INSERT INTO backend_model_enablement VALUES('codex','switched-off',0)"),
+    );
     const before_invalid = database.read(
       (sql) => sql.get<{ count: number }>('SELECT COUNT(*) AS count FROM managers')!.count,
     );
@@ -136,7 +139,7 @@ test('Manager creation stores explicit launch choices and starts on them, or kee
       { employee_launch_reasoning_effort: 'high' },
       {
         employee_backend: 'codex',
-        employee_launch_model: 'unknown-model',
+        employee_launch_model: 'switched-off',
         employee_launch_reasoning_effort: 'high',
       },
     ];
