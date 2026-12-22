@@ -533,14 +533,20 @@ const assertions: Record<string, UpgradeAssertion> = {
   ts_20270110_command_runs(tx) {
     // The new table starts empty, so no finished step gains a run.
     assert.equal(tx.get("SELECT 1 FROM sqlite_schema WHERE name='command_runs'"), undefined);
-    // No attempt from before the step is a rerun that a Worker asked for.
-    const attempts = tx.all<object>('SELECT * FROM ticket_step_attempts ORDER BY attempt_id');
+    // Attempts survive, and none from before the step is a rerun that a Worker asked for. A release
+    // from before Step Attempts has none to compare.
+    const attempts = tx.get("SELECT 1 FROM sqlite_schema WHERE name='ticket_step_attempts'")
+      ? tx.all<object>('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1')
+      : null;
     return {
       read: (sql) => ({
         runs: sql.all('SELECT * FROM command_runs'),
-        attempts: sql.all('SELECT * FROM ticket_step_attempts ORDER BY attempt_id'),
+        marked: sql.all('SELECT * FROM ticket_step_attempts WHERE rerun_by_worker!=0'),
+        attempts:
+          attempts &&
+          sql.all('SELECT attempt_id,ticket_id,stage FROM ticket_step_attempts ORDER BY 1'),
       }),
-      expected: { runs: [], attempts: attempts.map((row) => ({ ...row, rerun_by_worker: 0 })) },
+      expected: { runs: [], marked: [], attempts },
     };
   },
 };
