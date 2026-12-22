@@ -42,7 +42,8 @@ import {
   require_recipient_available,
 } from '../message_delivery/data/lifecycles.ts';
 import { routes } from './routes.ts';
-import type { WorkMoveProof } from './contracts.ts';
+import type { WorkMoveProof, WorkMoveSource } from './contracts.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { OWNER, CHIEF, PlannerError } from '../core/contracts.ts';
 import { loadConfig } from '../core/config.ts';
 import { buildClock } from '../core/clock.ts';
@@ -58,7 +59,7 @@ function setup() {
   const system = new InMemoryConversationSystem();
   const registry = {
     work_move_files_sent: vi.fn(async () => {}),
-    work_move_source: vi.fn(async (): Promise<WorkMoveProof> => ({
+    work_move_source: vi.fn(async (): Promise<WorkMoveSource> => ({
       published_branch: 'ticket/published-work',
       published_revision: 'a'.repeat(40),
     })),
@@ -172,6 +173,23 @@ test('source unavailability, unproven cleanup and unpublished work never change 
       HOME_MACHINE_ID,
     ]),
   );
+  const brings = (value: boolean) =>
+    database.write((tx) =>
+      tx.run(
+        "UPDATE machine_presence SET lease_json=json_set(lease_json,'$.brings_ticket_files',json(?)) WHERE machine_id=?",
+        [String(value), ORIGINAL_MAC_MACHINE_ID],
+      ),
+    );
+  // Older machine code there would start a Worker without the Ticket's files.
+  brings(false);
+  expect(
+    await move_work(services, {
+      owner: { kind: 'ticket', id: ticket.id },
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+    }),
+  ).toMatchObject({ moved: false, error: expect.stringContaining('Update the destination') });
+  expect(kill).not.toHaveBeenCalled();
+  brings(true);
   // Files that do not go refuse the move before the stop. The Worker runs on and takes messages.
   registry.work_move_files_sent.mockRejectedValueOnce(new Error('a.txt waits'));
   expect(
@@ -209,9 +227,27 @@ test('source unavailability, unproven cleanup and unpublished work never change 
     expect.objectContaining({ code: 'validation' }),
   );
   // Failed cleanup remains fenced, but the same explicit move can prove cleanup and recover.
-  expect(
-    await move_work(services, { owner: target, machine_id: ORIGINAL_MAC_MACHINE_ID }),
-  ).toMatchObject({ moved: true, error: null });
+  registry.work_move_source.mockResolvedValueOnce({
+    published_branch: null,
+    published_revision: null,
+    files_refused: ['artifacts/large.bin'],
+  });
+  const move = () => move_work(services, { owner: target, machine_id: ORIGINAL_MAC_MACHINE_ID });
+  // The person and the new Worker hear the name of a file that stays behind.
+  const note = expect.stringContaining('"artifacts/large.bin"');
+  expect(await move()).toMatchObject({ moved: true, error: null, note });
+  const { conversation_id } = read(database, ticket.id);
+  const prompts = () => system.observations(conversation_id!).filter(({ text }) => text);
+  expect(prompts().map(({ text }) => text)).toEqual([note]);
+  // Until the files arrive, a second move to the same machine starts the same conversation again.
+  registry.work_move_source.mockClear();
+  const send = vi.spyOn(system, 'send');
+  expect(await move()).toMatchObject({ moved: true, error: null });
+  expect(send.mock.calls.map(([id]) => id)).toEqual([conversation_id]);
+  expect(read(database, ticket.id).conversation_id).toBe(conversation_id);
+  database.write((tx) => apply(tx, 'files_arrived', ticket.id, { now }));
+  expect(await move()).toMatchObject({ moved: false, error: null });
+  expect(registry.work_move_source).not.toHaveBeenCalled();
   expect(database.read((sql) => recipient_lifecycle(sql, target))).toMatchObject({ retiring: 0 });
   expect(() => database.read((sql) => require_recipient_available(sql, target))).not.toThrow();
 });
@@ -355,6 +391,7 @@ test('move authority follows a handoff, including work queued before it', async 
     principal = next;
     expect((await app.inject('/work-moves/operations')).json().operations).toHaveLength(1);
     expect((await move()).json()).toMatchObject({ moved: true, error: null });
+    database.write((tx) => apply(tx, 'files_arrived', ticket.id, { now }));
     for (principal of [CHIEF, OWNER]) {
       expect((await move()).json()).toMatchObject({ moved: false, error: null });
     }

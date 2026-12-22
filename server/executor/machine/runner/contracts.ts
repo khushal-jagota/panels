@@ -66,6 +66,8 @@ export interface MachineNativeChildrenOptions {
     child: ChildReference,
     step: WorkerSetupReport['step'],
   ) => Promise<void>;
+  /** Ends when a moved Ticket's folder holds the files that the home serves. */
+  readonly bring_ticket_files?: (ticket_id: string, signal: AbortSignal) => Promise<void>;
   readonly factory: (start: ResolvedConversationStart, launch?: LaunchLease) => BackendChildFactory;
   readonly native_skill_home: (backend: ConversationBackendKey) => AccountSkillHome;
   readonly event_sink: (reference: ChildReference) => BackendEventSink;

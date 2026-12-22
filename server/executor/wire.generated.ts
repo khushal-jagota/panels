@@ -311,6 +311,7 @@ export type LeaseReply = {
 export type LeaseRequest = {
   admission_stopped: boolean;
   backend_controls?: boolean;
+  brings_ticket_files?: boolean;
   cleanup_uncertainties?: WorkerCleanupUncertainty[];
   driver_kinds?: ConversationBackendKey[];
   going_to_sleep?: boolean;
@@ -491,6 +492,7 @@ export type ServerLocation = {
 };
 export type ServerMoveNotice = { move_id: string };
 export type StartRun = {
+  bring_ticket_files?: boolean;
   canonical_skill_snapshot: CanonicalSkillSnapshot;
   kind?: 'start';
   previous_manager_id?: string;
@@ -573,7 +575,12 @@ export type WorkMoveSourceRequest = {
   owner_id: string;
   owner_kind: 'ticket' | 'manager' | 'chief';
 };
-export type WorkMoveSourceResult = { error: string | null; proof: WorkMoveProof | null };
+export type WorkMoveSourceResult = {
+  error: string | null;
+  files_refused?: string[];
+  files_sending?: boolean;
+  proof: WorkMoveProof | null;
+};
 export type WorkerCleanupUncertainty = {
   conversation_id: string;
   reason: string;

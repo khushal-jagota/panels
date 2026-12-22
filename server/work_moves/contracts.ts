@@ -9,12 +9,18 @@ export interface WorkMoveProof {
   published_branch: string | null;
   published_revision: string | null;
 }
+export interface WorkMoveSource extends WorkMoveProof {
+  /** The files that the home refused. They stay on the source machine. */
+  files_refused?: readonly string[];
+}
 export interface WorkMoveResult {
   owner: WorkMoveOwner;
   title: string;
   machine_id: string;
   moved: boolean;
   error: string | null;
+  /** What a person must know about a move that worked. */
+  note?: string;
 }
 export interface WorkMoveBatchResult {
   results: WorkMoveResult[];
@@ -46,6 +52,7 @@ export interface WorkMoveItem {
   phase: WorkMovePhase;
   phases: WorkMovePhaseTime[];
   result: WorkMoveResult | null;
+  note?: string;
 }
 export interface WorkMoveOperation {
   operation_id: string;

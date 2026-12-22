@@ -21,7 +21,7 @@ import {
   machine_unavailable_reason,
 } from '../tickets/locale_configuration.ts';
 import * as conversations from '../runtime/conversation_start.ts';
-import { read_ticket } from '../tickets/data/index.ts';
+import { read_ticket, ticket_files_await_machine } from '../tickets/data/index.ts';
 import { read_manager } from '../managers/data.ts';
 import type { HomeExecutorRegistry } from '../executor/registry.ts';
 import type {
@@ -45,6 +45,14 @@ export interface WorkMoveServices {
   now: () => number;
   principal: Principal;
 }
+function refused_files_note(files: readonly string[], machine: string): string {
+  const names = files.map((file) => `"${file}"`).join(', ');
+  return (
+    `${files.length === 1 ? 'This file' : 'These files'} did not reach the home and ` +
+    `${files.length === 1 ? 'stays' : 'stay'} only in the Ticket folder on ${machine}: ${names}. ` +
+    'If the work needs one, add a smaller copy, or a copy with a simple name, to the Ticket.'
+  );
+}
 export async function move_work(
   services: WorkMoveServices,
   request: WorkMoveRequest,
@@ -52,12 +60,14 @@ export async function move_work(
     phase: WorkMovePhase,
     conversation_id?: string,
     delivery_pending?: boolean,
+    note?: string,
   ) => void = () => {},
 ): Promise<WorkMoveResult> {
   const { database, system, registry, now } = services;
   const { owner, machine_id } = request;
   let title = owner.kind === 'chief' ? 'Chief' : owner.id;
   let moved = false;
+  let note: string | undefined;
   const read_movable_work = () =>
     database.read((sql) => {
       requireAbove(sql, services.principal, workTarget(owner));
@@ -76,6 +86,14 @@ export async function move_work(
             'validation',
             'Update source and destination machine code before a move.',
           );
+      if (
+        owner.kind === 'ticket' &&
+        read_presence(sql, machine_id)?.lease?.brings_ticket_files !== true
+      )
+        throw new PlannerError(
+          'validation',
+          "Update the destination machine code before a move. It cannot bring the Ticket's files.",
+        );
       if (!machine_can_run(machine_driver_kinds(sql, machine_id), work.backend))
         throw new PlannerError('validation', 'The selected machine cannot run this backend.');
       if (work.model !== null) require_usable_model(sql, work.backend, work.model, machine_id);
@@ -91,32 +109,45 @@ export async function move_work(
       owner.kind === 'ticket' ? `ticket:${owner.id}` : `agent:${work_agent_key(owner)}`,
       async () => {
         const previous = read_movable_work();
-        if (previous.machine_id === machine_id)
-          return { owner, title, machine_id, moved: false, error: null };
-        const lifecycle_target =
-          owner.kind === 'chief' ? { kind: 'chief' as const, id: 'chief' } : owner;
-        const generation = database.write((tx) => begin_recipient_lifecycle(tx, lifecycle_target));
-        release_admission_leases();
-        // The link remains current until both exact process cleanup and the Git proof succeed.
-        progress('stopping');
-        if (previous.conversation_id !== null)
-          await system.kill(previous.conversation_id, {
-            reason: 'work_moved',
-            principal: services.principal,
+        if (previous.machine_id !== machine_id) {
+          const lifecycle_target =
+            owner.kind === 'chief' ? { kind: 'chief' as const, id: 'chief' } : owner;
+          const generation = database.write((tx) =>
+            begin_recipient_lifecycle(tx, lifecycle_target),
+          );
+          release_admission_leases();
+          // The link remains current until both exact process cleanup and the Git proof succeed.
+          progress('stopping');
+          if (previous.conversation_id !== null)
+            await system.kill(previous.conversation_id, {
+              reason: 'work_moved',
+              principal: services.principal,
+            });
+          progress('verifying');
+          const source = await registry.work_move_source(previous.machine_id, owner);
+          if (source.files_refused?.length)
+            note = refused_files_note(
+              source.files_refused,
+              database.read((sql) => read_machine(sql, previous.machine_id).name),
+            );
+          progress('recording', undefined, undefined, note);
+          database.write((tx) => {
+            requireAbove(tx, services.principal, workTarget(owner));
+            write_work_destination(tx, owner, previous, machine_id, source, now());
+            finish_recipient_lifecycle(tx, lifecycle_target, generation);
           });
-        progress('verifying');
-        const proof = await registry.work_move_source(previous.machine_id, owner);
-        progress('recording');
-        database.write((tx) => {
-          requireAbove(tx, services.principal, workTarget(owner));
-          write_work_destination(tx, owner, previous, machine_id, proof, now());
-          finish_recipient_lifecycle(tx, lifecycle_target, generation);
-        });
+        } else if (
+          // An earlier move recorded this machine, but the files did not arrive. Start again.
+          owner.kind !== 'ticket' ||
+          !database.read((sql) => ticket_files_await_machine(sql, owner.id))
+        )
+          return { owner, title, machine_id, moved: false, error: null };
         moved = true;
         progress('recovering');
         const record = database.read((sql) => read_work(sql, owner).record);
         const prompt =
           'Your work moved to this machine. This is a fresh conversation. ' +
+          (note === undefined ? '' : `${note} `) +
           'Recover your context from the following canonical record and read your Panels skill layers. ' +
           (owner.kind === 'ticket'
             ? 'Read your full Ticket record and workflow, including settled stage text, the pending proposal, recap and relevant history. Preserve every approval gate and backlog pause. This message only restores context. Wait for the next authorized Worker step before substantive work. '
@@ -127,21 +158,24 @@ export async function move_work(
           JSON.stringify(record);
         if (owner.kind === 'ticket') {
           const ticket = database.read((sql) => read_ticket(sql, owner.id));
-          const linked = await conversations.start_ticket_conversation(
-            system,
-            database,
-            ticket,
-            conversations.worker_resolve(database, ticket),
-            { conversation_id: conversations.new_conversation_id(), now: now() },
-          );
-          progress('recovering', linked.conversation_id);
-          const fate = await system.send(linked.conversation_id, text_message_content(prompt), {
+          const conversation_id =
+            ticket.conversation_id ??
+            (
+              await conversations.start_ticket_conversation(
+                system,
+                database,
+                ticket,
+                conversations.worker_resolve(database, ticket),
+                { conversation_id: conversations.new_conversation_id(), now: now() },
+              )
+            ).conversation_id;
+          progress('recovering', conversation_id);
+          const fate = await system.send(conversation_id, text_message_content(prompt), {
             sender_label: 'machine move',
             sender_message_id: `work-move:${conversations.new_conversation_id()}`,
             mode: 'queue',
           });
-          if (fate instanceof PromptDeliveryQueued)
-            progress('queued', linked.conversation_id, true);
+          if (fate instanceof PromptDeliveryQueued) progress('queued', conversation_id, true);
           if (fate instanceof PromptDeliveryRefused)
             throw new PlannerError(
               'validation',
@@ -181,7 +215,14 @@ export async function move_work(
               `The work moved, but its new conversation refused the recovery prompt: ${delivered.fate.refusal_reason}`,
             );
         }
-        return { owner, title, machine_id, moved: true, error: null };
+        return {
+          owner,
+          title,
+          machine_id,
+          moved: true,
+          error: null,
+          ...(note === undefined ? {} : { note }),
+        };
       },
     );
   } catch (error) {

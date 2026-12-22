@@ -162,11 +162,17 @@ export class MachineRunner implements MachineRunnerContract {
     this.assert_admission();
     const unsent =
       request.owner_kind === 'ticket'
-        ? ((await this.options.ticket_files_unsent?.(request.owner_id)) ?? null)
-        : null;
-    if (unsent !== null) return { proof: null, error: unsent };
+        ? await this.options.ticket_files_unsent?.(request.owner_id)
+        : undefined;
+    if (unsent && unsent.problem !== null)
+      return {
+        proof: null,
+        error: unsent.problem,
+        ...(unsent.sending ? { files_sending: true } : {}),
+      };
     if (request.files_only)
       return { proof: { published_branch: null, published_revision: null }, error: null };
+    const files_refused = unsent?.refused?.length ? { files_refused: [...unsent.refused] } : {};
     return this.workspace_lock.run(async () => {
       try {
         if (
@@ -203,7 +209,7 @@ export class MachineRunner implements MachineRunnerContract {
         const proof = await inspect_work_move(root, request.owner_kind === 'ticket', {
           git_execution: this.options.workspace_git,
         });
-        return { proof, error: null };
+        return { proof, error: null, ...files_refused };
       } catch (error) {
         return { proof: null, error: error instanceof Error ? error.message : String(error) };
       }

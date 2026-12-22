@@ -25,6 +25,7 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
     driver_kinds: BUILT_IN_MANIFESTS.map((driver) => driver.driver_kind),
     cleanup_uncertainties: [],
     legacy_cleanup_notice: null,
+    brings_ticket_files: true,
   };
 }
 

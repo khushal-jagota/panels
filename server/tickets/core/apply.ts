@@ -99,6 +99,8 @@ const INTENTS = {
     now,
   })),
   move: intent(data.move_ticket, ticket_and_options),
+  /** The machine that the Ticket moved to has its files. */
+  files_arrived: intent(data.record_files_arrived, ticket_and_options),
   delete: intent(data.delete_ticket, ticket_and_options),
   /** The Manager is archived or deleted, so its Tickets go to another holder. */
   manager_tickets_handed_over: intent(data.hand_over_tickets, ([ticket_ids, o]) => ({

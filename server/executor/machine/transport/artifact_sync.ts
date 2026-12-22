@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { LOGS_DIRECTORY } from '../../../agent_homes/agent_home.ts';
 import { ARTIFACTS_DIRECTORY } from '../../../files/logic/ticket_folder.ts';
 import { observe_promise } from '../../../core/promise_observer.ts';
+import { FifoLock } from '../../../conversation/runtime/state.ts';
 import { observe_shutdown } from '../../../conversation/shutdown.ts';
 import type { StopOptions } from '../../../lifecycle/contracts.ts';
 import {
@@ -16,6 +17,7 @@ import {
   MOVE_FILES_SENT_LIMIT_SECONDS,
   OUTBOX_RETRY_INITIAL_SECONDS,
   OUTBOX_RETRY_MAX_SECONDS,
+  TICKET_FILES_MAX_ATTEMPTS,
 } from '../configuration.ts';
 import { contained_path, error_code } from '../file_metadata.ts';
 import type { FilesService } from '../files.ts';
@@ -23,6 +25,7 @@ import type { OutboxStore, SyncedFileScope } from '../storage/outbox.ts';
 import { ArtifactUploadSlots } from './artifact_upload_slots.ts';
 import { ExecutorHttpError } from './errors.ts';
 import type { MachineFileTransport } from './files.ts';
+import { bring_ticket_files } from './ticket_file_arrival.ts';
 
 /** The one folder of an owner that transfers. A worktree, notes and all other files stay local. */
 const ARTIFACTS = ARTIFACTS_DIRECTORY;
@@ -47,7 +50,14 @@ export interface ArtifactSyncOptions {
     'home_files' | 'record_home_file' | 'forget_home_file' | 'pending_events'
   >;
   readonly files: Pick<FilesService, 'file_digest'>;
-  readonly transfer: Pick<MachineFileTransport, 'upload_ticket_file' | 'remove_ticket_file'>;
+  readonly transfer: Pick<
+    MachineFileTransport,
+    | 'upload_ticket_file'
+    | 'remove_ticket_file'
+    | 'list_ticket_files'
+    | 'download_ticket_file'
+    | 'confirm_ticket_files'
+  >;
   /** The folder that holds one folder per Ticket or per Manager. */
   readonly owners_root: string;
   readonly former_owners_root?: string | null;
@@ -57,6 +67,15 @@ export interface ArtifactSyncOptions {
   readonly inventory_owner?: (owner: string) => string;
   readonly now_ns: () => bigint;
   readonly warn: (message: string) => void;
+}
+/** What a machine tells the home about the files of a Ticket whose move waits for them. */
+export interface MoveFilesAnswer {
+  /** Null when the home answered for each file. Otherwise what is in the way. */
+  readonly problem: string | null;
+  /** The files still arrive at the home, so the same question again can succeed. */
+  readonly sending?: boolean;
+  /** The files that the home refused. They stay only on this machine. */
+  readonly refused?: readonly string[];
 }
 /** `path` is null when a whole pass failed, and not one file. */
 interface SyncProblem {
@@ -95,12 +114,32 @@ const absent = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes(error_code(err
 const unreadable = (error: unknown) =>
   ['EACCES', 'EPERM', 'ELOOP'].includes(error_code(error) ?? '');
 
+/** Ends after the time, on an abort, or when `started` hands its end to another caller. */
+function pause(
+  seconds: number,
+  signal: AbortSignal,
+  started: (end: () => void) => void = () => {},
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(done, seconds * 1000);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done, { once: true });
+    started(done);
+  });
+}
+
 export class MachineArtifactSync {
   private readonly options: ArtifactSyncOptions;
   private readonly cancellation = new AbortController();
   /** Tickets whose move waits for their files. They get the first slots and the short pause. */
   private readonly moving = new Set<string>();
   private readonly upload_slots = new ArtifactUploadSlots(this.moving);
+  /** The home hashes a Ticket's files for a list, so few lists run at once. */
+  private readonly list_slots = new ArtifactUploadSlots(this.moving);
   /** Ends the pause between two tries of an owner. */
   private readonly pauses = new Map<string, () => void>();
   /** What stopped the owner's last pass, for the person whose move waits. */
@@ -110,6 +149,10 @@ export class MachineArtifactSync {
   private readonly passes = new Map<string, Promise<void>>();
   /** File versions that the home refused. They are not hashed or sent again until they change. */
   private readonly refusals = new Map<string, string>();
+  /** The refused files that an owner's last whole pass found. */
+  private readonly refused_files = new Map<string, readonly string[]>();
+  /** A pass and an arrival never work on one owner's folder at the same time. */
+  private readonly folder_locks = new Map<string, FifoLock>();
   private startup: Promise<void> | undefined;
   private closed = false;
   readonly request = (owner_id: string): void => {
@@ -126,10 +169,10 @@ export class MachineArtifactSync {
     this.passes.set(owner_id, pass);
   };
   /**
-   * The one wait before a Ticket moves. Null when the home has answered for each file that the
-   * Ticket's folder holds now. Otherwise it tells the person what is in the way.
+   * The one wait before a Ticket moves. It has no problem when the home has answered for each file
+   * that the Ticket's folder holds now. Otherwise it tells the person what is in the way.
    */
-  async send_before_move(ticket_id: string): Promise<string | null> {
+  async send_before_move(ticket_id: string): Promise<MoveFilesAnswer> {
     this.moving.add(ticket_id);
     try {
       this.request(ticket_id);
@@ -138,16 +181,69 @@ export class MachineArtifactSync {
         this.passes.get(ticket_id) ?? Promise.resolve(),
         MOVE_FILES_SENT_LIMIT_SECONDS * 1000,
       );
-      if (sent.completed && !this.closed) return null;
+      if (sent.completed && !this.closed)
+        return { problem: null, refused: this.refused_files.get(ticket_id) ?? [] };
       const problem = this.problems.get(ticket_id);
       if (problem === undefined)
-        return "The machine still sends this Ticket's files. Try the move again later.";
-      return problem.path === null
-        ? `The machine could not send this Ticket's files. Try the move again later. ${problem.detail}`
-        : `The machine could not send "${problem.path}". Try the move again later. If this file fails again, rename or remove it. ${problem.detail}`;
+        return {
+          problem: "The machine still sends this Ticket's files. Try the move again later.",
+          // An upload that stops moving becomes a problem, so without one the files still move.
+          sending: !this.closed,
+        };
+      return {
+        problem:
+          problem.path === null
+            ? `The machine could not send this Ticket's files. Try the move again later. ${problem.detail}`
+            : `The machine could not send "${problem.path}". Try the move again later. If this file fails again, rename or remove it. ${problem.detail}`,
+      };
     } finally {
       this.moving.delete(ticket_id);
     }
+  }
+  /**
+   * The home's files of a Ticket that moved here. Ends when they are in the Ticket's folder and
+   * the home knows it. Until then the home takes no file of this Ticket from this machine.
+   */
+  async bring_before_start(ticket_id: string, signal: AbortSignal): Promise<void> {
+    const { store, transfer, files, owners_root } = this.options;
+    signal = AbortSignal.any([signal, this.cancellation.signal]);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.with_folder(ticket_id, async () => {
+          signal.throwIfAborted();
+          const held = await bring_ticket_files({
+            ticket_id,
+            folder: join(owners_root, ticket_id),
+            files,
+            transfer,
+            signal,
+          });
+          // The old record describes the files from before the move.
+          for (const row of store.home_files('ticket', ticket_id))
+            store.forget_home_file('ticket', ticket_id, row.relative_path);
+          for (const { relative_path, sha256, byte_count } of held)
+            store.record_home_file('ticket', {
+              owner_id: ticket_id,
+              relative_path,
+              sha256,
+              byte_count,
+              modified_ns: -1n,
+            });
+          await transfer.confirm_ticket_files(ticket_id, signal);
+        });
+        return;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (refused(error) || attempt >= TICKET_FILES_MAX_ATTEMPTS) throw error;
+        this.options.warn(`Ticket files did not arrive ticket=${ticket_id}: ${describe(error)}`);
+        await pause(OUTBOX_RETRY_INITIAL_SECONDS * 2 ** (attempt - 1), signal);
+      }
+    }
+  }
+  private with_folder<T>(owner_id: string, work: () => Promise<T>): Promise<T> {
+    let lock = this.folder_locks.get(owner_id);
+    if (!lock) this.folder_locks.set(owner_id, (lock = new FifoLock()));
+    return lock.run(work);
   }
   constructor(options: ArtifactSyncOptions) {
     this.options = options;
@@ -191,7 +287,7 @@ export class MachineArtifactSync {
         };
         let complete = false;
         try {
-          complete = await this.pass(owner_id, signal, report);
+          complete = await this.with_folder(owner_id, () => this.pass(owner_id, signal, report));
         } catch (error) {
           if (this.closed) return;
           if (problem === undefined) report({ path: null, detail: describe(error) });
@@ -208,16 +304,7 @@ export class MachineArtifactSync {
         }
         if (this.closed) return;
         if (this.moving.has(owner_id)) delay = OUTBOX_RETRY_INITIAL_SECONDS;
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(done, delay * 1000);
-          function done() {
-            clearTimeout(timer);
-            signal.removeEventListener('abort', done);
-            resolve();
-          }
-          this.pauses.set(owner_id, done);
-          signal.addEventListener('abort', done, { once: true });
-        });
+        await pause(delay, signal, (end) => this.pauses.set(owner_id, end));
         this.pauses.delete(owner_id);
         delay = Math.min(delay * 2, OUTBOX_RETRY_MAX_SECONDS);
       }
@@ -325,6 +412,19 @@ export class MachineArtifactSync {
       if (row?.byte_count === file.byte_count && row.modified_ns === file.modified_ns) return false;
       return this.refusals.get(`${owner_id}/${file.relative_path}`) !== file_version(file);
     });
+    // After a server move, this machine can have sent nothing yet while the home has the files.
+    const at_home = new Map<string, string>();
+    if (scope === 'ticket' && held.size === 0 && changed.length)
+      try {
+        const listed = await this.list_slots.run(owner_id, signal, () =>
+          transfer.list_ticket_files(owner_id, signal),
+        );
+        for (const file of listed) at_home.set(file.relative_path, file.sha256);
+      } catch (error) {
+        // An older home has no list. For work on another machine, each upload gets the answer.
+        if (!(error instanceof ExecutorHttpError) || ![403, 404].includes(error.status))
+          throw error;
+      }
     const pending = changed.values();
     const upload = async (file: FoundFile) => {
       signal.throwIfAborted();
@@ -333,7 +433,10 @@ export class MachineArtifactSync {
         signal.throwIfAborted();
         const row = held.get(file.relative_path);
         const relative_path = wire_path(scope, file.relative_path);
-        if (row?.sha256 !== sha256 || row.byte_count !== byte_count)
+        if (
+          at_home.get(relative_path) !== sha256 &&
+          (row?.sha256 !== sha256 || row.byte_count !== byte_count)
+        )
           await transfer.upload_ticket_file(
             { scope, owner_id, relative_path, sha256, byte_count },
             file.source,
@@ -377,6 +480,14 @@ export class MachineArtifactSync {
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
+    this.refused_files.set(
+      owner_id,
+      found
+        .filter(
+          (file) => this.refusals.get(`${owner_id}/${file.relative_path}`) === file_version(file),
+        )
+        .map((file) => file.relative_path),
+    );
     return settled;
   }
   stop(options: StopOptions): Promise<void> {

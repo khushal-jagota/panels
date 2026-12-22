@@ -1,4 +1,4 @@
-import type { WorkMoveOwner, WorkMoveProof } from '../work_moves/contracts.ts';
+import type { WorkMoveOwner, WorkMoveSource } from '../work_moves/contracts.ts';
 import { HttpError } from '../core/http/errors.ts';
 /** One executor owner per destination, shared by startup adoption and new work. */
 import type { FastifyInstance } from 'fastify';
@@ -29,10 +29,18 @@ import type { MachineRemoteChild } from './home_remote_child.ts';
 import { HomeExecutor } from './home_transport.ts';
 import type { MachineBackendControls } from './backend_control_relay.ts';
 import type { HomeExecutorOptions } from './home_transport.ts';
-import type { PreviewRequest, ServerMoveNotice, WorkMoveSourceRequest } from './wire.generated.ts';
+import type {
+  PreviewRequest,
+  ServerMoveNotice,
+  WorkMoveSourceRequest,
+  WorkMoveSourceResult,
+} from './wire.generated.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
-import { PREVIEW_REGISTRATION_LIMIT_SECONDS } from './configuration.ts';
+import {
+  PREVIEW_REGISTRATION_LIMIT_SECONDS,
+  WORK_MOVE_FILES_LIMIT_SECONDS,
+} from './configuration.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -142,7 +150,7 @@ export class HomeExecutorRegistry {
       files_only: true,
     });
   }
-  work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveProof> {
+  work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveSource> {
     return this.ask_work_move_source(machine_id, {
       owner_kind: owner.kind,
       owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
@@ -151,7 +159,21 @@ export class HomeExecutorRegistry {
   private async ask_work_move_source(
     machine_id: string,
     request: WorkMoveSourceRequest,
-  ): Promise<WorkMoveProof> {
+  ): Promise<WorkMoveSource> {
+    const deadline = performance.now() + WORK_MOVE_FILES_LIMIT_SECONDS * 1000;
+    for (;;) {
+      const answer = await this.ask_work_move_source_once(machine_id, request);
+      // Large files take longer than one answer can. A machine says so only while files arrive.
+      if (answer.files_sending === true && performance.now() < deadline) continue;
+      if (answer.error || !answer.proof)
+        throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
+      return { ...answer.proof, files_refused: answer.files_refused };
+    }
+  }
+  private async ask_work_move_source_once(
+    machine_id: string,
+    request: WorkMoveSourceRequest,
+  ): Promise<WorkMoveSourceResult> {
     this.admit();
     const endpoint = this.get(machine_id);
     if (!endpoint?.presence.is_present())
@@ -163,9 +185,7 @@ export class HomeExecutorRegistry {
       const result = await endpoint.mailbox.wait_result(command.command_id, 60);
       const answer = result?.work_move_result;
       if (!answer) throw new HttpError(503, 'The source machine did not answer.');
-      if (answer.error || !answer.proof)
-        throw new HttpError(409, answer.error ?? 'The source machine could not verify its work.');
-      return answer.proof;
+      return answer;
     } finally {
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }

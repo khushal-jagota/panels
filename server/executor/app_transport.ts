@@ -715,6 +715,55 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
         return reply.code(204).send();
       }),
     );
+    // One JSON line for each file, so hashing many large files never looks like a silent connection.
+    app.get(
+      '/api/executor/tickets/:ticket_id/files',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request),
+          { ticket_id } = request.params as { ticket_id: string };
+        const files = endpoint.ticket_files(identity, ticket_id);
+        reply.hijack();
+        try {
+          reply.raw.writeHead(200, { 'content-type': 'application/x-ndjson' });
+          for await (const file of files)
+            await send_chunk(
+              reply.raw,
+              Buffer.concat([encode_bounded(file, 'FileManifest'), Buffer.from('\n')]),
+            );
+          await send_chunk(reply.raw, null);
+        } catch (error) {
+          // A list that breaks off is never complete at the machine.
+          reply.raw.destroy(error instanceof Error ? error : new Error(String(error)));
+        }
+        return reply;
+      }),
+    );
+    app.post(
+      '/api/executor/tickets/:ticket_id/files/arrived',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        await endpoint.ticket_files_arrived(
+          identity,
+          (request.params as { ticket_id: string }).ticket_id,
+        );
+        return reply.code(204).send();
+      }),
+    );
+    app.get(
+      '/api/executor/ticket-files/:sha256',
+      { config: { uncompressed: true } },
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const manifest = decode(
+          description(String(request.headers[DESCRIPTION] ?? '')),
+          'FileManifest',
+          MAX_ENVELOPE_BYTES,
+        );
+        await input_response(reply, await endpoint.ticket_file(identity, manifest));
+        return reply;
+      }),
+    );
     app.get(
       '/api/executor/commands/:command_id/files/:stored_file_id',
       { config: { uncompressed: true } },

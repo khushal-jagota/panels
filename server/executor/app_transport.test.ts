@@ -37,6 +37,7 @@ import { loadConfig } from '../core/config.ts';
 import { createReadAccess } from '../core/database/index.ts';
 import { ChangeSignal } from '../core/changes/index.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
+import { apply } from '../tickets/core/apply.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID, parse_identity } from '../execution_identity.ts';
 import {
   issue_home_machine_credential,
@@ -483,10 +484,82 @@ test('a machine reports work and saves files for its own Tickets only', async ()
     writeFileSync(served(own.id), 'newer file');
     for (const method of ['PUT', 'DELETE'] as const)
       expect((await request(method, own.id, 'artifacts/report.txt')).statusCode).toBe(403);
-    // Back on this machine, a removal names the version that this machine sent. The newer stays.
+    // Risk: the Ticket returns, and this machine's old copy replaces the newer file. The home takes
+    // nothing from a machine that does not have the home's files yet.
     database.write((tx) =>
-      tx.run('UPDATE tickets SET machine_id=? WHERE id=?', [ORIGINAL_MAC_MACHINE_ID, own.id]),
+      apply(tx, 'move', own.id, {
+        machine_id: ORIGINAL_MAC_MACHINE_ID,
+        proof: { published_branch: null, published_revision: null },
+        now: 1,
+      }),
     );
+    for (const method of ['PUT', 'DELETE'] as const)
+      expect((await request(method, own.id, 'artifacts/report.txt')).statusCode).toBe(403);
+    expect(readFileSync(served(own.id), 'utf8')).toBe('newer file');
+    // The machine reads the files of its own Ticket only, and says when it has them.
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const get = (url: string, extra: object = {}) =>
+      fetch(`${address}/api/executor/${url}`, { headers: { ...headers, ...extra } });
+    // One machine's checkout record never goes to another machine.
+    const logs = join(dirname(served(own.id)), '../logs');
+    mkdirSync(logs);
+    writeFileSync(join(logs, '.panels-checkout.json'), 'one machine');
+    const arrived = (ticket_id: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/executor/tickets/${ticket_id}/files/arrived`,
+        remoteAddress: '127.0.0.1',
+        headers,
+      });
+    expect((await get(`tickets/${foreign.id}/files`)).status).toBe(403);
+    expect((await arrived(foreign.id)).statusCode).toBe(403);
+    const list = await get(`tickets/${own.id}/files`);
+    expect(list.status).toBe(200);
+    const listed = (await list.text())
+      .trimEnd()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    const newer = Buffer.from('newer file');
+    expect(listed).toEqual([
+      {
+        scope: 'ticket',
+        owner_id: own.id,
+        relative_path: 'artifacts/report.txt',
+        sha256: createHash('sha256').update(newer).digest('hex'),
+        byte_count: newer.byteLength,
+      },
+    ]);
+    const download = (file: object) =>
+      get(`ticket-files/${listed[0].sha256}`, {
+        'X-Panels-File-Upload': Buffer.from(JSON.stringify(file)).toString('base64url'),
+      });
+    expect(Buffer.from(await (await download(listed[0])).arrayBuffer())).toEqual(newer);
+    expect((await download({ ...listed[0], byte_count: 1 })).status).toBe(503);
+    expect((await download({ ...listed[0], owner_id: foreign.id })).status).toBe(403);
+    expect((await arrived(own.id)).statusCode).toBe(204);
+    // Large files can take longer than one answer of the old machine. The same question goes again.
+    expect((await lease(PROTOCOL_VERSION, { supports_work_moves: true })).statusCode).toBe(200);
+    const { mailbox } = registry.get(ORIGINAL_MAC_MACHINE_ID)!;
+    const proof = { published_branch: null, published_revision: null };
+    const answers = vi
+      .spyOn(mailbox, 'wait_result')
+      .mockResolvedValueOnce({
+        work_move_result: { proof: null, error: 'still sends', files_sending: true },
+      } as never)
+      .mockResolvedValueOnce({
+        work_move_result: { proof, error: null, files_refused: ['artifacts/large.bin'] },
+      } as never)
+      .mockResolvedValueOnce({ work_move_result: { proof: null, error: 'home is away' } } as never);
+    const source = { kind: 'ticket' as const, id: own.id };
+    expect(await registry.work_move_source(ORIGINAL_MAC_MACHINE_ID, source)).toEqual({
+      ...proof,
+      files_refused: ['artifacts/large.bin'],
+    });
+    await expect(registry.work_move_source(ORIGINAL_MAC_MACHINE_ID, source)).rejects.toThrow(
+      'home is away',
+    );
+    answers.mockRestore();
+    // Back on this machine, a removal names the version that this machine sent. The newer stays.
     expect((await request('DELETE', own.id, 'artifacts/report.txt')).statusCode).toBe(204);
     expect(readFileSync(served(own.id), 'utf8')).toBe('newer file');
     // Additive capability leaves compatible historical work admitted without granting moves.

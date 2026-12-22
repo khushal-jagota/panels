@@ -14,10 +14,14 @@ interface CheckoutRecord extends RecoveredMove {
   machine_id: string;
 }
 
+/** It names one machine's checkout, so it never goes to another machine with the Ticket's logs. */
+const CHECKOUT_RECORD_NAME = '.panels-checkout.json';
+export const CHECKOUT_RECORD = `${LOGS_DIRECTORY}/${CHECKOUT_RECORD_NAME}`;
+
 export function checkout_record_path(root: string): string {
   const logs = join(root, LOGS_DIRECTORY);
   if (!stat_sync(logs)?.isDirectory()) throw new Error('Invalid Ticket logs directory');
-  return join(logs, '.panels-checkout.json');
+  return join(logs, CHECKOUT_RECORD_NAME);
 }
 
 export function record_checkout(root: string, checkout: CheckoutHeads): void {

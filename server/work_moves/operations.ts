@@ -184,13 +184,14 @@ export async function run_operation(
     const result = await move_work(
       services,
       { owner: item.owner, machine_id: accepted.machine_id },
-      (phase, conversation_id, delivery_pending) => {
+      (phase, conversation_id, delivery_pending, note) => {
         pending = delivery_pending ?? pending;
         assert_open();
         update((operation) => {
           if (operation.items[index]!.result !== null) return;
           if (conversation_id !== undefined)
             operation.items[index]!.conversation_id = conversation_id;
+          if (note !== undefined) operation.items[index]!.note = note;
           set_phase(operation, index, phase, Date.now());
         });
       },

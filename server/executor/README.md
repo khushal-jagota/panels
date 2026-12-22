@@ -43,6 +43,9 @@ Only the original configured executor can request bootstrap credentials, with no
 | PUT | `/api/executor/uploads/:sha256` | Authorized child's digest-named raw upload into private staging, for an executor from before the file sync |
 | PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that runs on this machine now |
 | DELETE | `/api/executor/ticket-files/:sha256` | File sync: remove one file from that folder |
+| GET | `/api/executor/tickets/:ticket_id/files` | One JSON line for each `artifacts/` and `logs/` file that the home serves, for the machine where the Ticket runs now |
+| GET | `/api/executor/ticket-files/:sha256` | The bytes of one of those files |
+| POST | `/api/executor/tickets/:ticket_id/files/arrived` | The machine has a moved Ticket's files, so the home takes its changes again |
 | GET | `/api/executor/commands/:command_id/files/:stored_file_id` | Authorized input of a waiting or delivered command |
 | POST | `/api/executor/reads` | Allowlisted application read as the assigned principal |
 | POST | `/api/executor/conversations/:conversation_id/live` | Transient events for the exact current child |

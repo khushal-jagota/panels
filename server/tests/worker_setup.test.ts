@@ -154,7 +154,7 @@ test('Another machine declares its setup while its start is open, and a withdraw
     executor_incarnation: '11111111-1111-4111-8111-111111111111',
     connection_generation: 1,
   };
-  await endpoint.presence.accept_lease({
+  const lease = {
     identity,
     process_id: 123,
     mac_wall_clock_ms: Date.now(),
@@ -167,7 +167,8 @@ test('Another machine declares its setup while its start is open, and a withdraw
     cleanup_uncertainties: [],
     driver_kinds: ['codex'],
     manager_workspace_handoff: true,
-  });
+  };
+  await endpoint.presence.accept_lease(lease);
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
   one_minute_into_setup();
   try {
@@ -198,7 +199,28 @@ test('Another machine declares its setup while its start is open, and a withdraw
         event_sink: { async report() {} },
         message_files: null as never,
       });
-      await child.start(start as never, { vendor_session_cursor: null });
+      const begin = () => child.start(start as never, { vendor_session_cursor: null });
+      const moved = index === 1;
+      if (moved) {
+        // The Ticket moved here. Older machine code would start its Worker without the files.
+        database.write((tx) =>
+          tx.run('UPDATE tickets SET files_await_machine=1 WHERE id=?', [ticket.id]),
+        );
+        await expect(begin()).rejects.toThrow('Update this machine, then start the Ticket again');
+        // The record keeps the newest lease, so this one needs the real clock.
+        vi.restoreAllMocks();
+        await endpoint.presence.accept_lease({ ...lease, brings_ticket_files: true });
+        one_minute_into_setup();
+      }
+      await begin();
+      expect(
+        database.read((sql) =>
+          sql.get(
+            "SELECT json_extract(command_json,'$.child_command.arguments.bring_ticket_files') AS bring FROM executor_commands WHERE conversation_id=? AND operation='start'",
+            [conversation_id],
+          ),
+        ),
+      ).toEqual({ bring: moved ? 1 : null });
       const reference = database.read((sql) => {
         const row = sql.get<{ command_json: string }>(
           "SELECT command_json FROM executor_commands WHERE conversation_id=? AND operation='start'",

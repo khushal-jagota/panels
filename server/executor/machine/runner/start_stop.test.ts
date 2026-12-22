@@ -503,8 +503,16 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       expect(await readFile(join(worktree, 'README.md'), 'utf8')).toBe('hello\n');
       events.push('registered');
     });
+    const bring = vi.fn(async (_ticket_id: string) => {});
+    const reported: unknown[] = [];
     const owner = new MachineNativeChildren({
       ...options,
+      bring_ticket_files: bring,
+      event_sink: () => ({
+        async report(_turn, event) {
+          reported.push(event);
+        },
+      }),
       register_workspace: register,
       factory: () =>
         Object.assign(
@@ -555,7 +563,27 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
       await expect(owner.start(reference, retired, invoke)).rejects.toThrow('retiring');
       expect(events.splice(0)).toEqual(['transport', 'retired', 'stop']);
     }
-    const child = await owner.start(reference, managed_start, invoke);
+    // A moved Ticket: a failure names its reason and starts no process, and the next start
+    // tries again. The Worker and the person then hear the words that the arrival left.
+    const moved_start = { ...managed_start, bring_ticket_files: true };
+    const ticket_home = join(paths.ticket_folders, ticket_id);
+    bring.mockRejectedValueOnce(new Error('"artifacts/plan.html": home is away'));
+    await expect(owner.start(reference, moved_start, invoke)).rejects.toThrow(
+      /files did not arrive.*Restart the Ticket to try again.*plan\.html.*home is away/,
+    );
+    expect(events).toEqual([]);
+    expect(existsSync(worktree)).toBe(false);
+    bring.mockImplementationOnce(async () => {
+      mkdirSync(join(ticket_home, 'artifacts'), { recursive: true });
+      writeFileSync(join(ticket_home, 'artifacts/plan.html'), 'plan');
+      writeFileSync(join(ticket_home, '.arrival-notice'), 'Look in earlier-files.');
+    });
+    const child = await owner.start(reference, moved_start, invoke);
+    expect(await readFile(join(ticket_home, 'artifacts/plan.html'), 'utf8')).toBe('plan');
+    expect(child.notice!.text).toBe('Look in earlier-files.');
+    child.notice!.delivered();
+    await vi.waitFor(() => expect(existsSync(join(ticket_home, '.arrival-notice'))).toBe(false));
+    expect(reported).toEqual([{ notice_text: 'Look in earlier-files.' }]);
     const cloned = child.localized_start;
     expect(events).toEqual(
       process.platform === 'linux'
@@ -563,6 +591,7 @@ test('managed remote launch restores its checkout after cleanup and requires Pro
         : ['registered', 'admitted', 'transport', 'thread'],
     );
     await owner.stop_child(reference, () => {});
+    expect(bring.mock.calls.map(([id]) => id)).toEqual([ticket_id, ticket_id]);
     expect(cloned.workspace_folder).toBe(join(paths.ticket_folders, 't_c1aned01'));
     expect(existsSync(join(worktree, 'README.md'))).toBe(true);
     expect(existsSync(join(paths.workspace, 'projects'))).toBe(false);

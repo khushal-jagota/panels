@@ -32,7 +32,7 @@ import { WAITS } from '../stalls/registry.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { cleanup_result } from '../worker_supervision/inspection.ts';
 import { machine_unavailable_reason } from '../tickets/locale_configuration.ts';
-import { read_ticket } from '../tickets/data/index.ts';
+import { read_ticket, ticket_files_await_machine } from '../tickets/data/index.ts';
 import { readProject } from '../projects/data/index.ts';
 import { now_ms } from './clock.ts';
 import { native_message_content } from './backend_events.ts';
@@ -221,6 +221,22 @@ export class MachineRuns {
       };
     });
   };
+  /** After a move, each start brings the files until the machine has them all. */
+  private must_bring_ticket_files = (start: ResolvedConversationStart): boolean => {
+    this.admit();
+    const owner = this.require_current_owner(start);
+    if (
+      owner.kind !== 'ticket' ||
+      !this.database.read((sql) => ticket_files_await_machine(sql, owner.id))
+    )
+      return false;
+    // Older machine code would start the Worker without the files.
+    if (this.presence.record()?.lease?.brings_ticket_files !== true)
+      throw new BackendSpawnFailed(
+        "Update this machine, then start the Ticket again. Its machine code cannot bring the moved Ticket's files.",
+      );
+    return true;
+  };
   private assign_child(owner: ChildOwner, conversation_id: string): ChildReference {
     this.admit();
     const record = this.presence.record(),
@@ -284,6 +300,7 @@ export class MachineRuns {
     return new MachineRemoteChild(reference, this, this.read_skill_snapshot, {
       initial_history_complete: false,
       workspace_repository_supplier: this.read_workspace_repository,
+      ticket_files_supplier: this.must_bring_ticket_files,
       ...options,
     });
   }

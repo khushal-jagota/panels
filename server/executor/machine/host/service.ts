@@ -209,7 +209,9 @@ export class MachineHostService {
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
       // Served folders are the home's own copy, so nothing travels.
       ticket_files_unsent: async (ticket_id) =>
-        this.work_folders_are_served() ? null : this.ticket_file_sync.send_before_move(ticket_id),
+        this.work_folders_are_served()
+          ? { problem: null }
+          : this.ticket_file_sync.send_before_move(ticket_id),
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -237,6 +239,10 @@ export class MachineHostService {
         workspace_home: expand_executor_path('~', adapters.environment),
         factory: (start, launch) => adapters.factory(start, launch),
         native_skill_home: (backend) => adapters.native_skill_home(backend),
+        bring_ticket_files: (ticket_id, signal) =>
+          this.work_folders_are_served()
+            ? this.transfer.confirm_ticket_files(ticket_id, signal)
+            : this.ticket_file_sync.bring_before_start(ticket_id, signal),
         files: this.files,
         skills: this.skills,
         message_files: new ConversationMessageFiles(configuration.paths.message_files_anchor),

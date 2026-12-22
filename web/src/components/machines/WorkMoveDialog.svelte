@@ -215,6 +215,7 @@
               <span class="num">{shown && (item.result || isActive) ? workMoveDuration(workMoveItemMs(item, now)) : ""}</span>
             </span>
             {#if item.result?.error}<span class="why">{item.result.moved ? "Moved, but not started. " : "Not moved. "}{item.result.error}</span>{/if}
+            {#if shown && item.note}<span class="why">{item.note}</span>{/if}
           </li>
         {/each}
       </ol>
@@ -248,6 +249,8 @@
         {#if shownReadError(machines.error, machines.data !== undefined)}<ErrorLine error={machines.error} />{/if}
         {#if shownReadError(moves.error, moves.data !== undefined)}<ErrorLine error={moves.error} /><p class="note">Progress is unavailable. Reopen this dialog to check it again.</p>{/if}
         {#if error}<ErrorLine {error} />{/if}
+      {:else if finished && summary.ok && single?.note}
+        <p class="note">{single.note}</p>
       {:else if finished && !summary.ok}
         <div class="outcome">
           {#if single?.result?.error}

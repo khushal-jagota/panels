@@ -1303,7 +1303,8 @@ export function ticket_record_sha256(sql: ReadSql, id: string): string {
  */
 /**
  * The Ticket moves to another machine. Its conversation link and any open attempt end there. A
- * failed destination setup can leave no checkout, so the last published work is kept then.
+ * failed destination setup can leave no checkout, so the last published work is kept then. The home's
+ * files are the true ones until the new machine has them, so it takes none from there before that.
  */
 export function move_ticket(
   tx: TransactionSql,
@@ -1320,7 +1321,7 @@ export function move_ticket(
       ? ticket_published(tx, id)
       : o.proof;
   tx.run(
-    'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,updated_at=? WHERE id=?',
+    'UPDATE tickets SET machine_id=?,locale=?,conversation_id=NULL,published_branch=?,published_revision=?,files_await_machine=1,updated_at=? WHERE id=?',
     [
       o.machine_id,
       ticket_locale(o.machine_id),
@@ -1332,6 +1333,17 @@ export function move_ticket(
   );
   if (ticket.step_attempt !== null)
     step_attempts.release_for_move(tx, id, ticket.step_attempt.attempt_id, o.now);
+}
+/** The Ticket moved, and its new machine does not have the home's files yet. */
+export function ticket_files_await_machine(sql: ReadSql, id: string): boolean {
+  return (
+    sql.get<{ files_await_machine: number }>('SELECT files_await_machine FROM tickets WHERE id=?', [
+      id,
+    ])?.files_await_machine === 1
+  );
+}
+export function record_files_arrived(tx: TransactionSql, id: string, _: { now: number }): void {
+  tx.run('UPDATE tickets SET files_await_machine=0 WHERE id=?', [id]);
 }
 function ticket_published(
   sql: ReadSql,

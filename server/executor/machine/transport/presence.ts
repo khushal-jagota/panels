@@ -231,6 +231,7 @@ export class MachineLeaseLoop {
       ticket_previews: true,
       prepare_steer_files: true,
       manager_workspace_handoff: true,
+      brings_ticket_files: true,
       ...(this.options.simulators
         ? { simulator_public_key: this.options.simulators.public_key }
         : {}),
