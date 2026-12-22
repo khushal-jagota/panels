@@ -102,7 +102,6 @@ export function set_chief_avatar(
   return read_chief_avatar(tx);
 }
 
-/** The look that one Manager shows now. */
 export function read_manager_avatar(
   sql: ReadSql,
   id: string,

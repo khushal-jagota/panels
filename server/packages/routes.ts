@@ -33,7 +33,7 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
     });
   });
   app.post<OfManager>('/managers/:item_id/package/publish', async (request, reply) => {
-    // A package goes to strangers. The Boss stands above every Manager, but only a person sends it out.
+    // Rank alone would let The Boss publish.
     if (services.identity(request).principal.kind !== 'owner')
       throw new PlannerError('agent_forbidden', 'Only the User can publish a package.');
     if (!dictionaryBody(request.body, reply)) return;

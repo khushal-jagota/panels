@@ -1,4 +1,3 @@
-/** What `panels package guide` prints. The User approves every change to this text. */
 import {
   NAME_MAX_LENGTH,
   PACKAGE_MAX_BYTES,

@@ -81,7 +81,7 @@ export interface Config {
   trusted_ingress_provider: string | null;
   trusted_ingress_allowed_login: string | null;
   trusted_ingress_canonical_origin: string | null;
-  /** Where the packages of other people are listed. Empty means no list. */
+  /** Empty means no list. */
   package_list_url: string;
   /** Without trusted ingress, one more name of the home, for example through the owner's proxy. */
   home_name: string | null;

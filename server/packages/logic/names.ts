@@ -1,14 +1,8 @@
-/**
- * The names that the types of a package get in another home. The person keeps their own types. A
- * type whose name is taken gets a number, also in every mention of it in backticks.
- */
 import { isDeepStrictEqual } from 'node:util';
 import type { Package, PackageWorkerType } from '../contracts.ts';
 
 export interface HomeNames {
-  /** The types of this home. */
   types: ReadonlyMap<string, PackageWorkerType>;
-  /** Names that no new type can have, also those of retired types. */
   taken_types: ReadonlySet<string>;
   taken_skills: ReadonlySet<string>;
 }
@@ -16,19 +10,16 @@ interface NewNames {
   types: Map<string, string>;
   skills: Map<string, string>;
 }
-/** The model is only a suggestion, so it does not make two types different. */
 function without_model({ profile, ...record }: PackageWorkerType) {
   const { specialist_skill, toolset_profile } = profile;
   return { ...record, profile: { specialist_skill, toolset_profile } };
 }
-/** `coding-2` is `coding` with a number. Null if it is another name. */
 function number_of(name: string, base: string): number | null {
   if (name === base) return 1;
   const number = name.startsWith(`${base}-`) ? name.slice(base.length + 1) : '';
   return /^[1-9][0-9]*$/.test(number) ? Number(number) : null;
 }
 const MENTION = /`([a-z0-9_-]+)`/g;
-/** The record without the names that an earlier Add can change. */
 function without_names(record: PackageWorkerType) {
   const { worker_type: _type, label: _label, profile, ...rest } = without_model(record);
   const text = JSON.stringify(rest).replace(/`([a-z0-9_-]+?)(-[0-9]+)?`/g, '`$1`');
@@ -67,10 +58,10 @@ function names_for(source: Package, home: HomeNames, reused: ReadonlyMap<string,
 }
 function with_names(source: Package, names: NewNames): Package {
   const own_types = new Set(source.ticket_types.map((type) => type.definition.worker_type));
-  // A type and a skill can share a name. Then the mention is the type.
+  // A type and a skill can share a name.
   const mentioned = (name: string) =>
     own_types.has(name) ? (names.types.get(name) ?? name) : (names.skills.get(name) ?? name);
-  // Names hold no character that JSON escapes, so the text of the whole package changes at once.
+  // Names hold no character that JSON escapes, so a replace on the text is safe.
   const result = JSON.parse(
     JSON.stringify(source).replace(MENTION, (_mention, name: string) => `\`${mentioned(name)}\``),
   ) as Package;
@@ -85,7 +76,6 @@ function with_names(source: Package, names: NewNames): Package {
   }
   return result;
 }
-/** An earlier Add could have saved this type of the home for this type of the package. */
 function can_be(own: PackageWorkerType, wanted: PackageWorkerType): boolean {
   const number = number_of(own.worker_type, wanted.worker_type);
   return (
@@ -95,11 +85,7 @@ function can_be(own: PackageWorkerType, wanted: PackageWorkerType): boolean {
     isDeepStrictEqual(without_names(own), without_names(wanted))
   );
 }
-/**
- * Which types of the home the package can use again. A type that names another one needs exactly
- * that one, so its own text says which partner belongs to it. Copies then cannot pile up, also if
- * the types name each other and the person edited one of them.
- */
+/** A type that names another one fits only with exactly that partner, or copies pile up. */
 function types_to_reuse(source: Package, home: HomeNames): Map<string, string> {
   const wanted = new Map(
     source.ticket_types.map(({ definition }) => [definition.worker_type, definition]),
@@ -107,7 +93,6 @@ function types_to_reuse(source: Package, home: HomeNames): Map<string, string> {
   const owner_of_skill = new Map(
     [...wanted.values()].map((type) => [type.profile.specialist_skill, type.worker_type]),
   );
-  /** Add this pair and every pair that its text needs. Null if one of them does not fit. */
   const with_partners = (
     chosen: ReadonlyMap<string, string>,
     first: readonly [name: string, own: string],
@@ -144,7 +129,6 @@ function types_to_reuse(source: Package, home: HomeNames): Map<string, string> {
     }
   return chosen;
 }
-/** A type that is already here from an earlier Add is used again, so Add makes no second copy. */
 export function fit_names(
   source: Package,
   home: HomeNames,

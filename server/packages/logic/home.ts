@@ -1,7 +1,6 @@
-/** What a new Manager from a package finds in its home, and what it reads first. */
 import type { Package } from '../contracts.ts';
 
-/** In `rules/`, because every session reads that folder until the User answers. */
+/** Every session reads `rules/`, but not the rest of the home. */
 export const SETUP_FILE = 'rules/setup.md';
 
 export function home_files(source: Package): { path: string; text: string }[] {

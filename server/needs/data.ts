@@ -386,7 +386,6 @@ export function write_schedule_notice(
   );
 }
 
-/** The new Manager exists only together with its first message, so a restart cannot lose it. */
 export function write_first_message(
   tx: TransactionSql,
   manager_id: string,
@@ -695,7 +694,6 @@ export function claim_notice_submission(
     return false;
   });
   if (current.length === 0) return null;
-  // The first message starts the Manager's work, so other notices wait for the next submission.
   const first = current.find((row) => row.kind === 'first_message');
   const taken = first ? [first] : current;
   const submission_id = NOTICE_SUBMISSION_PREFIX + randomUUID().replaceAll('-', '');

@@ -7,7 +7,6 @@ import { is_record } from '../core/records.ts';
 import type { ManagerPackageResponse, PackageListResponse, PackageResponse } from './contracts.ts';
 import { PACKAGE_GUIDE } from './guide.ts';
 
-/** A folder is easier to write than one JSON text, and it can be on any machine. */
 async function read_folder(inv: Invocation, folder: string): Promise<unknown> {
   const read = async (path: string): Promise<string> => {
     try {
@@ -24,7 +23,6 @@ async function read_folder(inv: Invocation, folder: string): Promise<unknown> {
       return fail_validation(inv, `${path} is not JSON (${error_reason(error)})`, { cause: error });
     }
   };
-  /** Each entry names its file in `path`. Entries of another shape go on, and the server refuses them. */
   const with_files = async (value: unknown, fill: (entry: { path: string }) => Promise<unknown>) =>
     Array.isArray(value)
       ? Promise.all(

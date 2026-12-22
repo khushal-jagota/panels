@@ -1,7 +1,3 @@
-/**
- * The list of packages at packages.regularstaff.com. `worker.ts` runs it on Cloudflare.
- * Anyone can read it and publish to it. It checks size, number and shape, never the content.
- */
 import {
   is_nested_too_deep,
   limited_text,
@@ -10,7 +6,6 @@ import {
 import { package_summary } from '../server/packages/logic/summary.ts';
 import { OFFICIAL_PACKAGES } from '../server/packages/official.ts';
 
-/** The part of Cloudflare's D1 binding that this service uses. */
 export interface PackageDatabase {
   prepare(sql: string): PackageStatement;
 }
@@ -23,13 +18,13 @@ interface PackageStatement {
 const PUBLISHES_PER_DAY = 10;
 const LISTED_PACKAGES = 1000;
 const PACKAGE_PATH = /^\/packages\/([a-z0-9-]{1,64})$/;
-// Longer than any official id, so nobody can publish in the place of an official package.
+// Longer than any official id, so nobody can publish over an official package.
 const PUBLISHED_ID = /^[a-f0-9]{24}$/;
 
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   Response.json(body, {
     status,
-    // Any page can read the list. No page can publish, because PUT is never offered to one.
+    // A browser page can read but not publish, because no answer offers PUT.
     headers: { 'access-control-allow-origin': '*', ...headers },
   });
 const refuse = (status: number, error: string) => answer(status, { error });
@@ -66,7 +61,7 @@ async function read(database: PackageDatabase, id: string): Promise<Response> {
     ? answer(200, { id, official: false, package: JSON.parse(row.package) }, CACHED)
     : refuse(404, 'This package is not in the list.');
 }
-/** One home network has many IPv6 addresses, so its first half counts as the sender. */
+/** One network owns a whole IPv6 /64, so only that half counts. */
 function sender_address(address: string): string {
   if (!address.includes(':')) return address;
   const [head = '', tail] = address.toLowerCase().split('::');
@@ -147,7 +142,6 @@ export async function respond(
   if (request.method === 'PUT' && id) return publish(request, database, id, now);
   return refuse(404, 'Not found.');
 }
-/** Addresses of earlier days have no use, so they do not stay. */
 export async function forget_senders(database: PackageDatabase, now = Date.now()): Promise<void> {
   await database.prepare('DELETE FROM senders WHERE day < ?').bind(day_of(now)).run();
 }

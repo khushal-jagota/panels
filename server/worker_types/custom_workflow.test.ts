@@ -59,7 +59,6 @@ test('the documented workflow round trips, and stale values or a Brief out of pl
     'missing or unknown keys',
   );
 
-  // A valid stage order alone cannot detect an omitted or misplaced Brief field.
   const { stages, fields, label, guidance } = custom_workflow_from_dict(workflow);
   const check = (order: typeof stages, results: typeof fields) =>
     custom_workflow_from_dict({ label, guidance, stages: order, fields: results });

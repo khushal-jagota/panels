@@ -415,8 +415,7 @@ const assertions: Record<string, UpgradeAssertion> = {
     };
   },
   ts_20270113_manager_packages(tx) {
-    // Existing Managers stay, and none of them gets a package. An older step can rename their IDs.
-    // A notice that waits keeps its text, its state and the submission that already went out.
+    // An older step can rename Manager IDs, so the titles are compared.
     const before = tx.all('SELECT title FROM managers ORDER BY title');
     const present = !!tx.get("SELECT 1 FROM sqlite_schema WHERE name='needs'");
     if (present)

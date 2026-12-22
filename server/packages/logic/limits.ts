@@ -1,11 +1,8 @@
-/** Shared by Panels and the list service, so it imports no server code. */
+/** The list service bundles this file, so it imports no server code. */
 
-/** Checked before Publish and again by the service. */
 export const PACKAGE_MAX_BYTES = 256 * 1024;
 export const PACKAGE_MAX_TICKET_TYPES = 20;
-/** Of a type, a skill or an instruction file. */
 export const NAME_MAX_LENGTH = 64;
-/** Titles and lines have little room on a card and on the page. */
 export const TEXT_LIMITS = {
   title: 40,
   line: 100,
@@ -15,10 +12,9 @@ export const TEXT_LIMITS = {
   ticket_type_line: 100,
   instruction_title: 40,
 } as const;
-/** No part of a package is nested as deep as this. */
 const MAX_DEPTH = 32;
 
-/** Very deep JSON parses, but it breaks each function that walks it. This one keeps its own list. */
+/** Recursive functions such as JSON.stringify overflow on very deep JSON. */
 export function is_nested_too_deep(value: unknown): boolean {
   let level: unknown[] = [value];
   for (let depth = 0; level.length; depth++) {
@@ -29,14 +25,10 @@ export function is_nested_too_deep(value: unknown): boolean {
   }
   return false;
 }
-/**
- * One line that a card can show. A control character or half a character takes six bytes in JSON,
- * so this also keeps the size of the list within what its limits promise.
- */
+/** A control character or half a character takes six bytes in JSON. */
 export function is_plain_line(value: string): boolean {
   return !/[\p{Cc}\u2028\u2029]/u.test(value) && value.isWellFormed();
 }
-/** The text of a body, or null if it is larger than the limit, whatever its header says. */
 export async function limited_text(
   body: ReadableStream<Uint8Array> | null,
   max_bytes: number,

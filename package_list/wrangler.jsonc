@@ -3,7 +3,6 @@
   "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "routes": [{ "pattern": "packages.regularstaff.com", "custom_domain": true }],
-  // Each day, a few minutes after midnight UTC, forget_senders runs.
   "triggers": { "crons": ["5 0 * * *"] },
   "d1_databases": [
     {

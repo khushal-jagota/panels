@@ -366,7 +366,6 @@ function stored_catalog(
   const snapshot = JSON.parse(row.snapshot_json) as BackendSnapshot;
   return snapshot;
 }
-/** The tool is installed on the machine, and nothing says that its account is signed out. */
 export function backend_is_ready(
   sql: ReadSql,
   machine: string,

@@ -1,4 +1,4 @@
-/** The Cloudflare entry. It exports only its handlers, because Cloudflare refuses other exports. */
+/** Cloudflare refuses an entry file with other exports. */
 import { forget_senders, respond, type PackageDatabase } from './service.ts';
 
 interface Environment {

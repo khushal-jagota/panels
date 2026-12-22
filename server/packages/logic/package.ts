@@ -1,4 +1,3 @@
-/** What a package can hold. Add saves nothing before this accepts all of it. */
 import { PlannerError } from '../../core/contracts.ts';
 import { is_record } from '../../core/records.ts';
 import { parse_avatar_choice, parse_colour } from '../../managers/avatars.ts';
@@ -27,10 +26,7 @@ const TEXT_KEYS = [
   'questions',
   'ticket_types',
 ] as const;
-/**
- * A package carries exactly these parts of a stage. Another part can do something on this machine,
- * as a command does, so it needs its own place in Add before it can join this list.
- */
+/** A new part can run something, as `command` does, so it must not pass here unseen. */
 const STAGE_PARTS: readonly string[] = [
   'id',
   'label',
@@ -40,7 +36,7 @@ const STAGE_PARTS: readonly string[] = [
   'instructions',
   'review_questions',
 ];
-// Lowercase names in two folders cannot replace the files that Panels writes in a home.
+// Other paths could replace the router files of the home.
 const INSTRUCTION_PATH = /^(?:rules|howto)\/([a-z0-9][a-z0-9-]*)\.md$/;
 
 const fail = (message: string, detail: Record<string, unknown> = {}): never => {
@@ -63,7 +59,6 @@ function text(value: unknown, place: string, limit?: number): string {
   const length = [...clean].length;
   if (limit !== undefined && length > limit)
     fail(`${place} has ${length} characters. The limit is ${limit}.`);
-  // A text with a limit stands in one row on a card or in the first lines of a skill.
   if (limit !== undefined && !is_plain_line(clean))
     fail(`${place} must be one line without control characters.`);
   return clean;
@@ -72,7 +67,6 @@ function list(value: unknown, place: string): unknown[] {
   return Array.isArray(value) ? value : fail(`${place} must be a list.`);
 }
 
-/** The whole record goes in. A part that this build does not know stops here, with its name. */
 function worker_type(raw: unknown): PackageWorkerType {
   const label = is_record(raw) && typeof raw.label === 'string' ? raw.label : 'without a label';
   const place = `the type of Ticket "${label}"`;
@@ -82,7 +76,7 @@ function worker_type(raw: unknown): PackageWorkerType {
   let definition: WorkerTypeDefinition;
   try {
     definition = definition_from_json(JSON.stringify(raw) ?? 'null', false);
-    // The save checks the same things. Its skill does not exist yet, so it counts as known here.
+    // The skill does not exist yet, so it counts as known.
     validate_definition(definition, 'new', new Set([definition.worker_profile.specialist_skill]));
   } catch (error) {
     if (!(error instanceof PlannerError)) throw error;
@@ -134,7 +128,6 @@ function text_parts(value: Record<string, unknown>): PackageText {
       `The package has ${types.length} types of Ticket. The limit is ${PACKAGE_MAX_TICKET_TYPES}.`,
     );
   const ticket_types = types.map(ticket_type);
-  // Panels writes the questions in that file.
   if (instructions.some((part) => part.path === SETUP_FILE))
     fail(`The path "${SETUP_FILE}" is for the questions. Use another name.`);
   unique(
@@ -170,7 +163,6 @@ function require_size(value: unknown): void {
       `The package has ${Math.ceil(bytes / 1024)} KB. The limit is ${PACKAGE_MAX_BYTES / 1024} KB.`,
     );
 }
-/** The draft of a Manager. Its look is not in it, because the look is the Manager's own. */
 export function parse_package_text(raw: unknown): PackageText {
   require_size(raw);
   return text_parts(parts(raw, TEXT_KEYS, 'the package'));

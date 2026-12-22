@@ -1,4 +1,3 @@
-/** The one row that ties a Manager to packages. */
 import { randomBytes } from 'node:crypto';
 import { PlannerError } from '../core/contracts.ts';
 import type { ReadSql, TransactionSql } from '../core/database/contracts.ts';
@@ -20,7 +19,6 @@ const package_row = (sql: ReadSql, manager_id: string): PackageRow | undefined =
     [manager_id],
   );
 
-/** Which of these packages this home added or published. */
 export function packages_here(sql: ReadSql): (id: string) => PackageHere {
   const rows = sql.all<{
     manager_id: string;
@@ -49,7 +47,6 @@ export function save_draft(tx: TransactionSql, manager_id: string, draft: Packag
     [manager_id, JSON.stringify(draft)],
   );
 }
-/** The draft wears the look that the Manager has now. */
 export function read_manager_package(sql: ReadSql, manager_id: string): ManagerPackageResponse {
   read_manager(sql, manager_id);
   const row = package_row(sql, manager_id);
@@ -65,10 +62,7 @@ export function read_manager_package(sql: ReadSql, manager_id: string): ManagerP
         : null,
   };
 }
-/**
- * Fix what goes out: the revision that the User saw, and the id and key of the package. Both are
- * saved before the request, so a repeat after a lost answer replaces the same package.
- */
+/** Saved before the request, so a repeat after a lost answer replaces the same package. */
 export function prepare_publish(
   tx: TransactionSql,
   manager_id: string,

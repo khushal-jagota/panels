@@ -1,4 +1,3 @@
-/** The list service: every package that a person published, from any Panels. */
 import { PlannerError } from '../core/contracts.ts';
 import { is_record } from '../core/records.ts';
 import type { ListedPackage, Package } from './contracts.ts';
@@ -6,10 +5,9 @@ import { limited_text, PACKAGE_MAX_BYTES } from './logic/limits.ts';
 import { package_summary } from './logic/summary.ts';
 
 const REQUEST_LIMIT_MS = 10_000;
-/** The service sends at most 1,000 cards. With its text limits, a card has less than 5,000 bytes. */
+/** The service sends at most 1,000 cards, and the largest card has 4,436 bytes. */
 const LIST_MAX_BYTES = 5 * 1024 * 1024;
 const ANSWER_MAX_BYTES = 2 * PACKAGE_MAX_BYTES;
-/** An open page reads often. The service hears of it once in this time. */
 const LIST_KEPT_MS = 60_000;
 
 const unavailable = (message: string, detail = {}, options?: ErrorOptions) =>
@@ -48,7 +46,6 @@ async function request(
   if (response.status >= 500) throw unavailable(reason);
   throw new PlannerError(response.status === 404 ? 'not_found' : 'validation', reason);
 }
-/** An entry that this Panels cannot show is left out. It never hides the others. */
 async function fetch_list(base: string): Promise<ListedPackage[]> {
   const body = await request(base, '/packages', {}, LIST_MAX_BYTES);
   const rows = is_record(body) && Array.isArray(body.packages) ? body.packages : [];
@@ -64,7 +61,6 @@ async function fetch_list(base: string): Promise<ListedPackage[]> {
   });
 }
 let kept: { base: string; until: number; list: Promise<ListedPackage[]> } | null = null;
-/** Pages that ask at the same time share one request. A failure is not kept, so Retry works. */
 export function read_list(base: string): Promise<ListedPackage[]> {
   if (kept?.base === base && performance.now() < kept.until) return kept.list;
   const entry = { base, until: performance.now() + LIST_KEPT_MS, list: fetch_list(base) };

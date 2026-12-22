@@ -30,7 +30,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The real service and its real schema. Only Cloudflare's binding is played here. */
 function list_service() {
   const sqlite = new Sqlite(':memory:');
   sqlite.exec(readFileSync(new URL('../../package_list/schema.sql', import.meta.url), 'utf8'));
@@ -52,9 +51,6 @@ function list_service() {
   return { database, online, sqlite };
 }
 
-// Distinct risks, none covered elsewhere: a person loses their own type to a package, a part or a
-// private draft leaves without a word, another Panels replaces a package, and a flood. The real
-// service answers the real routes, because the format has to hold on both sides.
 test('a Manager becomes a package, and another person gets it beside their own types', async () => {
   const service = list_service();
   const database = fixture();
@@ -134,7 +130,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
       ],
     };
 
-    // A part from a newer Panels stops with its name, and a path cannot reach the router files.
     const newer = {
       ...trip,
       stages: [{ ...trip.stages[0], design: 'x' }, ...trip.stages.slice(1)],
@@ -144,7 +139,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect(await refused({ ticket_types: [{ line: 'A', definition: newer }] })).toContain(
       'cannot use the part "design" of a package, in the type of Ticket "Trip"',
     );
-    // A command is never carried, also when this build itself knows command stages.
     const command = {
       text: 'touch x',
       time_limit_seconds: 5,
@@ -166,7 +160,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
       'must be rules/NAME.md',
     );
 
-    // The save would refuse these too, but only after the first type is saved.
     const second = (change: object, profile = {}) =>
       refused({
         ticket_types: [
@@ -190,7 +183,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
       await refused({ ticket_types: Array.from({ length: 21 }, () => text.ticket_types[1]) }),
     ).toContain('The limit is 20');
 
-    // Only a person publishes, and only the draft that they read.
     expect((await call('PUT', own, text, manager)).body).toMatchObject({
       draft: { ...text, ...look },
       draft_revision: 1,
@@ -210,7 +202,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect(JSON.stringify(first.body)).not.toContain('publish_key');
     const { id } = first.body.published;
 
-    // A repeat replaces the same package. The key is in the database that a backup copies.
     await call('PUT', own, text, manager);
     expect((await publish(3)).body.published).toMatchObject({ id, revision: 3 });
     expect((await call('GET', '/packages')).body).toEqual({
@@ -229,7 +220,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
       list_error: null,
     });
 
-    // Add: the taken name moves for the package alone, and the same Research is not copied.
     expect((await call('POST', `/packages/${id}/add`, {}, manager)).body.error.code).toBe(
       'agent_forbidden',
     );
@@ -241,7 +231,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
       worker_type: 'coding-2',
       label: 'Trip 2',
       guidance: 'Use `coding-2` for a trip and `research` for a question.',
-      // Claude is not on this home, so the default model for Managers takes its place.
       profile: {
         ...trip.profile,
         specialist_skill: 'panels-worker-coding-2',
@@ -256,7 +245,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
       '- Where do you want to go?',
     );
     expect(existsSync(join(home, 'package'))).toBe(false);
-    // The first message waits in the database, word for word and alone.
     const next = database.write((tx) =>
       claim_notice_submission(tx, { kind: 'manager', id: added.manager.id }, { now }),
     )!;
@@ -265,13 +253,13 @@ test('a Manager becomes a package, and another person gets it beside their own t
     expect((await call('GET', `/packages/${id}`)).body.added_manager_id).toBe(added.manager.id);
     expect((await call('POST', `/packages/${id}/add`, {})).status).toBe(400);
 
-    // A file that cannot be written leaves no Manager. The next Add uses the types that are here.
     const remove = (manager_id: string) =>
       database.write((tx) => delete_manager_rows(tx, manager_id, now));
     remove(added.manager.id);
     const managers = () => database.read((sql) => sql.all('SELECT id FROM managers'));
     const before = managers();
     const homes = dirname(home);
+    // The read-only folder makes the write of the files fail.
     chmodSync(homes, 0o555);
     try {
       const failed = { method: 'POST', url: `/api/packages/${id}/add`, payload: {} } as const;
@@ -283,8 +271,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
     const again = (await call('POST', `/packages/${id}/add`, {})).body;
     expect(again.worker_types).toEqual(['coding-2', 'research']);
 
-    // The person edits a type that another one names. One new pair comes, and only once. If the
-    // default model cannot take over, Add saves nothing.
     remove(again.manager.id);
     const type_names = () =>
       database.read((sql) => sql.all('SELECT worker_type FROM worker_types ORDER BY position'));
@@ -308,7 +294,6 @@ test('a Manager becomes a package, and another person gets it beside their own t
       if (round < 2) remove(next_add.manager.id);
     }
 
-    // Pages share one read of the list for a minute. After it, Panels says what is missing.
     const reads = service.online.reads;
     service.online.up = false;
     expect((await call('GET', '/packages')).body.list_error).toBe(null);
@@ -317,20 +302,17 @@ test('a Manager becomes a package, and another person gets it beside their own t
     vi.spyOn(performance, 'now').mockReturnValue(later);
     expect((await call('GET', '/packages')).body.list_error).toContain('did not answer');
     service.online.up = true;
-    // The service saved it and the answer was lost. The same key makes the repeat safe.
     service.online.answers = false;
     expect((await publish(3)).body.error.message).toContain('Publish it again. That is safe');
     service.online.answers = true;
     expect((await publish(3)).status).toBe(200);
     service.sqlite.prepare('UPDATE packages SET removed = 1 WHERE id = ?').run(id);
     expect((await publish(3)).body.error.message).toContain('was removed from the list');
-    // A deleted Manager takes its draft and its key along.
     remove(author);
     expect(
       database.read((sql) => sql.all('SELECT added_package_id FROM manager_packages')),
     ).toEqual([{ added_package_id: id }]);
 
-    // The door of the service: another key, a large body, a claimed mark and a flood.
     const put = (package_id: string, body: string, address: string, key = 'a'.repeat(64)) =>
       respond(
         new Request(`${LIST}/packages/${package_id}`, {

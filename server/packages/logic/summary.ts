@@ -1,4 +1,4 @@
-/** Shared by Panels and the list service, so it imports no server code. */
+/** The list service bundles this file, so it imports no server code. */
 import type { PackageSummary } from '../contracts.ts';
 import { is_plain_line, PACKAGE_MAX_TICKET_TYPES, TEXT_LIMITS } from './limits.ts';
 
@@ -10,7 +10,6 @@ const short = (value: unknown, limit: number): value is string =>
   [...value].length <= limit &&
   is_plain_line(value);
 
-/** The card of a package, or null if the value cannot be shown as one. */
 export function package_summary(value: unknown): PackageSummary | null {
   if (!record(value) || !record(value.avatar) || !Array.isArray(value.ticket_types)) return null;
   const { title, line, avatar, colour } = value;

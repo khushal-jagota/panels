@@ -41,7 +41,6 @@ import type {
 
 const FIRST_PROJECT_NAME = 'My work';
 
-/** The official packages come from this release, so they are here without the list service. */
 export async function list_packages(services: AreaServices): Promise<PackageListResponse> {
   const official: ListedPackage[] = OFFICIAL_PACKAGES.map(({ id, package: value }) => ({
     id,
@@ -91,7 +90,6 @@ function home_names(sql: ReadSql): HomeNames {
     taken_skills: new Set(read_skill_source_rows(sql).map((row) => row.skill_name.toLowerCase())),
   };
 }
-/** Keep the suggested model if this home can run it. */
 async function with_usable_model(
   database: Database,
   definition: WorkerTypeDefinition,
@@ -110,7 +108,7 @@ async function with_usable_model(
   }
   return database.read((sql) => {
     const own = read_launch_defaults(sql);
-    // The save refuses these too. Here nothing is saved yet.
+    // The save refuses these too, but then other types can be saved already.
     require_conversation_backend_key(own.employee_backend);
     require_usable_model(sql, own.employee_backend, own.employee_launch_model, HOME_MACHINE_ID);
     return {
@@ -124,7 +122,6 @@ async function with_usable_model(
     };
   });
 }
-/** Add asks no question, so without a choice the Manager joins the oldest project. */
 function project_for(
   tx: TransactionSql,
   project: { id: string | null; name: string | null },
@@ -137,17 +134,13 @@ function project_for(
     createProject(tx, { name: FIRST_PROJECT_NAME, summary: '' }, now)
   );
 }
-/** One Add at a time, because each one looks for free names and then saves them. */
+/** Each Add picks free names and saves them later, so two at once could pick the same. */
 let last_add: Promise<unknown> = Promise.resolve();
 export function add_package(...input: Parameters<typeof add_one>): ReturnType<typeof add_one> {
   const added = last_add.then(() => add_one(...input));
   last_add = added.catch(() => undefined);
   return added;
 }
-/**
- * Everything that can refuse the package runs before the first save. The Manager, its files and its
- * first message then come together or not at all, so a second Add starts clean.
- */
 async function add_one(
   services: AreaServices,
   id: string,
@@ -171,6 +164,7 @@ async function add_one(
         definition: await with_usable_model(database, as_definition(definition)),
       })),
   );
+  // Nothing above this line saves, so a refusal leaves nothing.
   for (const { line, definition } of definitions)
     save_worker_type_definition(
       database,
@@ -207,7 +201,6 @@ async function add_one(
     worker_types: fitted.ticket_types.map((type) => type.definition.worker_type),
   };
 }
-/** Send out exactly the draft that the User read. */
 export async function publish_package(
   services: AreaServices,
   manager_id: string,
