@@ -125,12 +125,14 @@ final class TextSelectionTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         XCTAssertGreaterThan(message.frame.minY, bar.frame.maxY)
-        copy(message, in: app, capture: "conversation-message-system-menu")
+        // A long press on a chat message copies the whole message, with no menu.
+        let whole = "Plain update 59\n\n- one\n- two"
+        message.press(forDuration: 1.1)
         let composer = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
-        paste(into: composer, expected: "Plain update 59", in: app)
+        paste(into: composer, expected: whole, in: app)
         capture(app, "conversation-message-copied-and-pasted")
-        clear(composer, expected: "Plain update 59", in: app)
+        clear(composer, expected: whole, in: app)
         dismissKeyboard(in: app)
         app.backButton.tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5))
