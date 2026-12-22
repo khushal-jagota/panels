@@ -30,7 +30,7 @@ A few retired types remain readable on old Tickets. They cannot be used for new 
 
 ## Changing a type
 
-The database rows are the registry. When a Panels is created, one step (`seed_shipped_worker_types`) saves the shipped types and their skills. A restart does not bring back types that a person deleted. A Panels can have no types. Then a Ticket needs its own stages, a backend and a model. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
+The database rows are the registry. A new Panels has no types, and a restart does not bring the shipped ones back. A person gets types from a [package](managers.md#packages) or makes them. Homes from before 23 December 2026 have the shipped types and keep them. Test homes add those with `seed_shipped_worker_types`. Then a Ticket needs its own stages, a backend and a model. The server and the browser both read the rows, and the browser renders whatever ladder it is sent, with no special case per type.
 
 Settings and the command both require the original version for edits. Only a new preset can omit it. This is [the rule for every edit in Settings](design.md). The server checks the workflow and launch defaults separately. A model change and a stage edit both survive in either order. If two editors change the workflow, the server refuses the second save, even if they edited different stages. A refusal leaves the entire preset and its generated guidance unchanged.
 
