@@ -1,4 +1,3 @@
-/** Existing createApp/inject, actual sampler/readers, and a synthetic sidecar. No listener. */
 import { createApp } from '../../../app.ts';
 import { loadConfig } from '../../../core/config.ts';
 import { createDatabase, createAuxiliaryDatabase } from '../../../core/database/index.ts';

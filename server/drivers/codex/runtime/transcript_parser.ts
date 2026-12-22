@@ -1,7 +1,6 @@
 /** Adapted from T3 Code 75e4ceb96489a2fe92c710c79dbea59778cccfd1.
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: server/conversation/usage/T3-LICENSE.
  */
-/** Token usage from Codex rollout files, one line at a time, with state carried across scans. */
 import type { LineTranscriptParser } from '../../core/usage.ts';
 import { is_record } from '../../../core/records.ts';
 import { parse_numeric_json, stringify_python_json } from '../../../core/http/numeric_json.ts';
@@ -15,16 +14,8 @@ import {
   type UsageRecord,
 } from '../../../conversation/usage/usageTranscripts.ts';
 
-/** The longest gap between the re-stamped parent-history copies that open a forked rollout. */
 const FORK_COPY_MAX_GAP_MS = 1000;
 
-/**
- * Rolling state for a single Codex rollout file.
- *
- * Codex `token_count` events carry no model, so the model is carried forward
- * from the most recent `turn_context`. Sessions that switch models mid-run
- * attribute correctly from the switch onward.
- */
 type UsageCounters = Record<string, number>;
 interface CompactionSnapshot {
   current: UsageCounters;
@@ -43,7 +34,6 @@ export interface CodexScanState {
   sessionId: string;
   lastUsageSignature: string | null;
   sawSessionMeta: boolean;
-  /** While true, leading usage events are re-stamped copies of parent history. */
   suppressingForkCopies: boolean;
   forkCopyAnchorMs: number;
   serviceTier: string | null;
@@ -70,14 +60,10 @@ export function initialCodexScanState(): CodexScanState {
 }
 
 /**
- * A forked or subagent rollout opens with the parent's full history copied in,
- * every line re-stamped to the fork instant. Those copies are written in one
- * synchronous burst (observed gaps 0-40ms), while the child's first genuine
- * usage event only lands after a real model turn (observed 5s+). One second of
- * separation splits the two cleanly; `ccusage` uses the same threshold.
+ * Forked Codex rollouts copy the parent's history in a burst re-stamped to the fork instant,
+ * within about one second.
  */
 
-/** Whether a `session_meta` payload marks the rollout as a fork or subagent. */
 function isForkedSessionMeta(payload: Record<string, unknown>): boolean {
   if (typeof payload['forked_from_id'] === 'string') return true;
   const source = payload['source'];
@@ -158,12 +144,8 @@ function observeCompactionOverlap(state: CodexScanState, info: Record<string, un
 }
 
 /**
- * Feeds one line of a Codex rollout into `state`, returning a record when the
- * line was a usage event.
- *
- * Deltas come from `last_token_usage`. Summing those across a session
- * reconciles with the session's final `total_token_usage`, provided
- * consecutive duplicate events are dropped, which this does.
+ * Codex's last_token_usage deltas sum to the session total only when consecutive duplicate events
+ * are dropped.
  */
 export function parseCodexLine(line: string, state: CodexScanState): UsageRecord | null {
   let parsed: unknown;
@@ -181,9 +163,8 @@ export function parseCodexLine(line: string, state: CodexScanState): UsageRecord
   const payloadType = payloadRecord['type'];
 
   if (record['type'] === 'session_meta') {
-    // Only the first meta describes this file's own session. A forked rollout
-    // repeats the ancestors' metas right after it; letting those through would
-    // reassign every subsequent record to an ancestor session.
+    // A forked Codex rollout repeats its ancestors' session_meta lines, so only the first names
+    // this file's session.
     if (state.sawSessionMeta) return null;
     state.sawSessionMeta = true;
     const id = payloadRecord['id'] ?? payloadRecord['session_id'];
@@ -280,10 +261,8 @@ export function parseCodexLine(line: string, state: CodexScanState): UsageRecord
   if (!is_record(last)) return null;
   const lastRecord = last as Record<string, unknown>;
 
-  // Only an event that is otherwise eligible may consume the duplicate
-  // signature. A token_count arriving before its turn_context (no model yet)
-  // must not poison it, or the re-emitted copy after the model is known would
-  // be skipped as a duplicate and those tokens never counted.
+  // A token_count before its turn_context must not set the duplicate signature, or the copy sent
+  // after the model is known is skipped.
   const timestampMs = parseTimestampMs(record['timestamp']);
   if (timestampMs === null) return null;
   if (state.model.length === 0) return null;
@@ -294,9 +273,6 @@ export function parseCodexLine(line: string, state: CodexScanState): UsageRecord
   if (signature === state.lastUsageSignature) return null;
   state.lastUsageSignature = signature;
 
-  // In a forked rollout the copied parent history was already counted from the
-  // parent's own file. Drop the leading burst; the first usage event separated
-  // from its predecessor by a real turn's worth of time ends it for good.
   if (state.suppressingForkCopies) {
     if (timestampMs - state.forkCopyAnchorMs < FORK_COPY_MAX_GAP_MS) {
       state.forkCopyAnchorMs = timestampMs;
@@ -316,7 +292,6 @@ export function parseCodexLine(line: string, state: CodexScanState): UsageRecord
     cachedInputTokens,
     cacheCreationTokens,
     outputTokens,
-    // Reported inside output_tokens, surfaced separately for the token mix.
     reasoningTokens: Math.min(outputTokens, tokenCount(lastRecord['reasoning_output_tokens'])),
   };
 
@@ -329,10 +304,7 @@ export function parseCodexLine(line: string, state: CodexScanState): UsageRecord
     model: state.model,
     sessionId: state.sessionId,
     totals,
-    // Codex does not report cost in the rollout.
     reportedCostUsd: null,
-    // Events surviving the fork-copy suppression above are unique to this
-    // rollout, so they need no global dedup.
     dedupeKey: null,
   };
 }

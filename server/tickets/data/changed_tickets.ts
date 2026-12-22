@@ -1,9 +1,6 @@
 /**
- * The Tickets that one `apply()` changed besides the ones its intent names: a write to one Ticket
- * that changes another, such as a blocker that reaches Done. A writer reports such a Ticket
- * before it writes to it, so the door can read the Ticket as it was. A write runs synchronously
- * inside one transaction, so a stack of open lists is enough. Outside `apply()` no list is open,
- * and a test that calls a writer directly records nothing.
+ * A writer reports a Ticket it will change before it writes, so the door can read that Ticket as
+ * it was.
  */
 interface OpenList {
   readonly ticket_ids: Set<string>;

@@ -1,10 +1,3 @@
-/**
- * Prove lifecycle controls across UI, real writers, SSE, and durable history.
- *
- * Mocked frontend responses cannot establish that approval controls, persisted state,
- * and backlog state agree after a durable write and reload. This bounded synthetic
- * proof uses the existing deterministic conversation adapter and no provider calls.
- */
 import { chooseLens } from './support/conversation.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -66,7 +59,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await page.setViewportSize(lifecycleViewport);
   const worker = page.locator('[data-screen="ticket"]');
   await expect(worker.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-  // Closing an approved step must save its editor while the next proposal stays live.
   const brief = worker.locator('[data-stage-state][data-field="brief"]');
   const heading = brief.locator('.step');
   await heading.click();
@@ -124,7 +116,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   const deferredRow = children.locator(`[data-ticket-id="${ticketId}"]`);
   await expect(deferredRow).toBeVisible();
   await expect(deferredRow).toContainText(ticket.title);
-  // Neither Backlogged row is in the sidebar.
   const sidebar = page.locator(`.board-workspace-left .manager-card[data-manager="${item.id}"]`);
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator(`[data-ticket-id="${ticketId}"], [data-ticket-id="${sibling.id}"]`)).toHaveCount(0);
@@ -165,7 +156,6 @@ test('test_ticket_backlog_resume_and_settled_discovery', async ({ railServer, ne
   await expect(settings).toBeInViewport({ ratio: 1 });
   await settings.click();
   await page.setViewportSize(viewport);
-  // Settled opens in the sidebar's bottom card.
   const settled = page.locator('[data-stage-bottom-card] [data-stage-place="settled"]');
   await expect(settled).toBeVisible();
   await settled.click();

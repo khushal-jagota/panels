@@ -1,4 +1,3 @@
-/** Child-scoped, independent catalogue sources and bounded recovery. */
 import { createHash } from 'node:crypto';
 import { ComposerCatalogEntry, ComposerCatalogEntryKind } from '../../../conversation/contracts.ts';
 import * as protocol from './protocol.ts';

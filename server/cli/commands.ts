@@ -196,12 +196,27 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('cursor', '--cursor <TOKEN>', text, { description: 'Continue the same search.' }),
     json_output(),
   ]);
-  group('credential', 'List and request credentials by name, never by secret value.', 'data');
+
+  group(
+    'credential',
+    'List and request credentials by name. Only a running command reads a value.',
+    'data',
+  );
   command('credential list', 'List credential names and metadata without secret values.', [
     limit_input(100, 30),
     option('offset', '--offset <INTEGER>', integer(), { default: 0 }),
     json_output(),
   ]);
+  command(
+    'credential read',
+    'Print one credential value for a running command stage that declares its name. Agents cannot read values.',
+    [
+      argument('name', '<NAME>', text, {}),
+      option('field', '--field <NAME>', text, {
+        description: 'The value to print from a fields or basic credential.',
+      }),
+    ],
+  );
   command('credential rename', 'Rename a credential without exposing its value.', [
     argument('credential_id', '<CREDENTIAL_ID>', text, {}),
     option('name', '--name <TEXT>', text, { required: true }),
@@ -865,6 +880,23 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     json_output(),
   ]);
 
+  group(
+    'ready-command',
+    'Run a command that Panels ships, from a command stage on a Ticket machine.',
+    'host',
+  );
+  command(
+    'ready-command external-review',
+    "Review the Ticket's commits against its starting branch with another agent, read-only. Prints the review.",
+    [
+      option('agent', '--agent <DRIVER>', text, {
+        required: true,
+        description:
+          "The agent that reviews, by driver name. Another agent than the Ticket's Worker gives a more independent read.",
+      }),
+    ],
+  );
+
   group('file', 'Open files that Regular Staff serves.', 'everyone');
   command('file get', 'Copy a file that a Brief or a message names, and print its path.', [
     argument('link', '<LINK>', text),
@@ -988,7 +1020,7 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     }),
     option('holder', '--holder <HOLDER>', text, {
       description:
-        'Choose a Reviewer. Use owner for User, chief for The Boss, or the assigned Manager id. Consequences keeps the current eligible Reviewer. Otherwise the caller is the default if eligible. If neither applies, name a Reviewer.',
+        'Choose a Reviewer. Use owner for User, chief for The Boss, or the assigned Manager id. Default: the Reviewer that the plan names for the --ceiling stage, or else the present one.',
     }),
     option('note', '--note <TEXT>', text, {
       description: 'Include instructions for the Worker in the approval.',
@@ -1032,12 +1064,8 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
       json_output(),
     ],
   );
-  command('ticket delete', 'Delete one Ticket permanently.', [
+  command('ticket delete', 'Delete one Ticket permanently. Its running work is stopped.', [
     TICKET_ID(),
-    option('force', '--force', boolean, {
-      default: false,
-      description: 'Delete a Ticket that still looks running.',
-    }),
     json_output(),
   ]);
   command('ticket edit', 'Change Ticket fields from a JSON object.', [
@@ -1148,6 +1176,13 @@ export function create_commands(environment: NodeJS.ProcessEnv = {}): CliCommand
     option('model', '--model <MODEL>', text, { description: 'Model on that backend.' }),
     option('reasoning_effort', '--reasoning-effort <TEXT>', text, {
       description: 'Reasoning effort, for a model that takes one.',
+    }),
+    json_output(),
+  ]);
+  command('ticket rerun', 'Rerun the command of a Ticket at a command stage.', [
+    argument('ticket_id', '[TICKET_ID]', text, {
+      envNames: ['PLAN_TICKET_ID'],
+      description: 'Default: your own Ticket.',
     }),
     json_output(),
   ]);

@@ -1,4 +1,3 @@
-/** The process boundary must preserve receipt order, typed failures, and process loss. */
 import { parse_backend_instance_id } from '../../drivers/core/identity.ts';
 import { performance } from 'node:perf_hooks';
 import { expect, test } from 'vitest';
@@ -77,7 +76,7 @@ test('early news cannot block receipt parsing and complete inputs cross the shar
     await child.wait_for_barrier('receipt');
     expect(events[0]).toBeInstanceOf(TurnEnded);
     await child.release('receipt');
-    // The report is still held. Waiting for it while parsing would deadlock this receipt.
+    // The report is still held, so waiting for it while parsing would deadlock this receipt.
     expect(await pending).toMatchObject({ composed_content_delivered: true });
     release_report();
     await child.flush_events();

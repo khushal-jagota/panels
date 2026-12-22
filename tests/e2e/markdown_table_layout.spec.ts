@@ -1,12 +1,3 @@
-/**
- * Prove that a Markdown table never breaks a word between its letters.
- *
- * A table in a conversation once broke its short columns letter by letter ("Sta / ge",
- * "Worke / r"), because its cells let the browser break a word anywhere. Only a real browser
- * lays out a table's columns, so only a real browser can show where each word lands. The fix
- * is the one Markdown table rule in assets/app.css, so this test serves that stylesheet and
- * the app's fonts to a page and needs no Panels server.
- */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -14,7 +5,6 @@ import { expect, test, type Page } from '@playwright/test';
 const ASSETS = join(import.meta.dirname, '..', '..', 'assets');
 const ORIGIN = 'http://panels.test';
 
-// The table from the owner's screenshot: short label columns beside long sentences.
 const STAGES_TABLE = `
 <table><thead><tr><th>Stage</th><th>Who does it</th><th>What comes out</th><th>Who decides</th></tr></thead>
 <tbody>
@@ -25,12 +15,10 @@ const STAGES_TABLE = `
 <tr><td>5. Done</td><td>I</td><td>I add the study and your words to the wiki</td><td>—</td></tr>
 </tbody></table>`;
 
-// More columns of long words than any phone or desktop pane holds.
 const WIDE_TABLE = `
 <table><thead><tr>${Array.from({ length: 9 }, (_, i) => `<th>Measurement${i + 1}</th>`).join('')}</tr></thead>
 <tbody><tr>${Array.from({ length: 9 }, (_, i) => `<td>Characteristically <a href="/x">internationalization${i}</a> <code>worker_step_readiness</code></td>`).join('')}</tr></tbody></table>`;
 
-/** The same tables, as a conversation shows them and as a Ticket page shows them. */
 const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/app.css">
 <style>body { height:auto; overflow:visible; padding:16px; } html { overflow:visible; }</style>
@@ -51,7 +39,6 @@ async function openTablePage(page: Page, stylesheet = readFileSync(join(ASSETS, 
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** Every word in every table cell that the layout split across lines. */
 function brokenWords(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const broken: string[] = [];
@@ -96,11 +83,9 @@ test('test_markdown_table_keeps_words_whole phone', async ({ page }) => {
   );
   for (const { surface, surfaceFits, tables } of layout) {
     const [stages, wide] = tables;
-    // The page never grows sideways: a too-wide table scrolls inside its own box.
     expect(surfaceFits, `${surface} surface fits`).toBe(true);
     expect(stages.fits && wide.fits, `${surface} tables fit the surface`).toBe(true);
     expect(wide.scrolls, `${surface} wide table scrolls`).toBe(true);
-    // Long text wraps between words instead of making the table wider.
     expect(stages.longCellLines, `${surface} long cell wraps`).toBeGreaterThan(1);
   }
 });

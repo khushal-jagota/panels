@@ -23,7 +23,6 @@ const entry = (row: Row): ReviewSkipEntry => ({
   whole: row.whole === 1,
 });
 
-/** Every skip the server holds, newest first. */
 export function read_review_skips(sql: ReadSql): ReviewSkipEntry[] {
   return sql
     .all<Row>(
@@ -32,13 +31,8 @@ export function read_review_skips(sql: ReadSql): ReviewSkipEntry[] {
     .map(entry);
 }
 
-/**
- * Merges each sent skip into the held one, so a repeat, a retry or a skip made from an older view
- * cannot make a skip older. Incoming skips for entries that already left Review are ignored, stale
- * skips are removed, and at most `REVIEW_SKIP_LIMIT` newest skips are kept.
- */
 export function write_review_skips(tx: TransactionSql, sent: readonly ReviewSkipEntry[]): void {
-  // The iPhone Live Activity shows skips, so a skip wakes the push loop.
+  // The iPhone Live Activity shows skips, so a skip must wake the push loop.
   notice_after_commit(tx, ATTENTION_CHANGED);
   const held = new Map(read_review_skips(tx).map((item) => [key(item), item]));
   for (const item of sent) {
@@ -67,7 +61,6 @@ function remove(tx: TransactionSql, item: ReviewSkipEntry): void {
   tx.run('DELETE FROM review_skips WHERE entry_kind=? AND entry_id=?', [item.kind, item.id]);
 }
 
-/** A write's body: up to `REVIEW_SKIP_LIMIT` entries, each a Ticket or a conversation with whole marks. */
 export function parse_review_skips_write(body: unknown): ReviewSkipEntry[] {
   const entries = is_record(body) ? body.entries : undefined;
   if (!Array.isArray(entries) || entries.length > REVIEW_SKIP_LIMIT)

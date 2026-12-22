@@ -21,7 +21,6 @@ function production_providers(children: OneShotChildren, database: Database = {}
   });
 }
 
-// Cancellation after rateLimits/read does not prove cancellation of a backpressured handshake write.
 test('usage cancellation covers a blocked handshake and waits for owned cleanup', async () => {
   const entered = new Deferred<void>();
   const notify = new Deferred<void>();
@@ -75,7 +74,6 @@ test('usage cancellation covers a blocked handshake and waits for owned cleanup'
   }
 });
 
-// The existing composition refusal proves construction in test mode. This proves a later context change.
 test('a retained production sign-in refuses test context before its first login read', async () => {
   const children = new OneShotChildren();
   const read = vi.spyOn(login, 'read_stored_codex_login').mockImplementation(() => {
@@ -97,7 +95,6 @@ test('a retained production sign-in refuses test context before its first login 
   }
 });
 
-// A synchronous failure in one owner must not skip another owner's active child cleanup.
 test('runtime shutdown joins the production catalog owner before reporting environment failure', async () => {
   const children = new OneShotChildren();
   const { create_backend_runtime } = await import('../../../conversation/snapshot/composition.ts');

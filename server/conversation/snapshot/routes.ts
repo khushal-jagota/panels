@@ -14,7 +14,7 @@ import { JsonNumber } from '../../core/http/numeric_json.ts';
 import { PlannerError } from '../../core/contracts.ts';
 import { dictionaryBody, scalarQueries } from '../../list_reads/http.ts';
 import { read_ticket } from '../../tickets/data/index.ts';
-import { HOME_MACHINE_ID } from '../../execution_identity.ts';
+import { home_machine_id } from '../../machines/home.ts';
 import { Fields, body_fields, object } from '../http/intake.ts';
 import type { ConversationHttpWriteScope } from '../http/writes.ts';
 import {
@@ -63,7 +63,8 @@ export function selected_machine(
   raw: unknown,
 ): string {
   const query = scalarQueries(object(raw) ? raw : {});
-  const machine_id = query.machine_id ?? HOME_MACHINE_ID;
+  const { machine_id } = query;
+  if (machine_id === undefined) return runtime.database.read(home_machine_id);
   if (typeof machine_id !== 'string' || !machine_id.trim())
     throw new HttpError(422, 'machine_id must be text');
   runtime.database.read((sql) => read_machine(sql, machine_id));
@@ -230,7 +231,7 @@ export async function refresh_backend_usage(
     }
     runtime.backend_state?.keep_usage_result(
       result,
-      HOME_MACHINE_ID,
+      undefined,
       usage_account([snapshot], backend_key),
     );
     return { result, snapshot };
@@ -420,7 +421,7 @@ export function createBackendRoutes(
       const query = scalarQueries(object(request.query) ? request.query : {});
       if (query.versioned === undefined || !boolean(query.versioned, ['query', 'versioned']))
         return { backends };
-      const key = backend_resource_key(selection);
+      const key = backend_resource_key(selection, runtime.database.read(home_machine_id));
       return runtime.database.read((sql) => {
         if (
           'ticket_id' in selection &&
@@ -554,16 +555,18 @@ export function createBackendRoutes(
         const enabled = boolean(fields.body.enabled, ['body', 'enabled']);
         if (!model_id || model_id !== model_id.trim())
           throw new HttpError(422, 'model_id must be trimmed text');
+        const machine_id = selected_machine(runtime, request.query);
         const source =
           runtime.machine_backends === undefined
             ? runtime.backend_snapshots
-            : runtime.machine_catalog(selected_machine(runtime, request.query));
+            : runtime.machine_catalog(machine_id);
         if (!source) throw new HttpError(503, 'The selected machine is unavailable.');
         const snapshot = await source.snapshot(key, { signal: signal_of(request) });
-        const model = snapshot.available_models.find((entry) => entry.model_id === model_id);
-        if (!model) throw new HttpError(404, 'model is not in the backend catalogue');
         if (runtime.backend_state === null)
           throw new HttpError(503, 'backend state is unavailable');
+        const model = runtime.backend_state
+          .models_of_account(snapshot, machine_id)
+          .find((entry) => entry.model_id === model_id) ?? { model_id, resolved_model_id: null };
         runtime.backend_state.write_model_enablement(key, model, enabled);
         return { backend_key: key, model_id, enabled };
       },

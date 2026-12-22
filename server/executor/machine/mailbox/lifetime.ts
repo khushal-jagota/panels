@@ -1,4 +1,3 @@
-/** Shared task custody for these mailbox loops, without a second shutdown clock. */
 import { setTimeout as pause } from 'node:timers/promises';
 import {
   observe_shutdown,

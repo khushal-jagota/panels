@@ -1,5 +1,3 @@
-/** The registry keeps one end reason per Ticket and rejects late channel callbacks.
- * The transport roundtrip covers byte flow. This fixture isolates registry lifetime. */
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
@@ -86,7 +84,6 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
     const latest = prepare();
     expect(old_socket.close).toHaveBeenCalledOnce();
     expired(previews, previous);
-    // Closing the replaced channel cannot delete its Ticket's newer generation.
     old_socket.terminate();
     expect(previews.has(latest.generation)).toBe(true);
     const reason = 'The app stopped listening on port 12345.';
@@ -108,7 +105,6 @@ test('replacement, stop, disconnect and recheck keep at most one generation and 
     expect(stopped_socket.close).toHaveBeenCalledExactlyOnceWith(4000, 'The preview was stopped.');
     expired(previews, stopped, 'The preview was stopped.');
     expect(retained.size).toBe(2);
-    // A dropped channel blames the machine only when the machine is really gone.
     const dropped = prepare();
     register(dropped).terminate();
     expired(previews, dropped, 'The preview channel closed without a reason (code 1006).');
@@ -174,8 +170,6 @@ test('a delayed upgrade callback cannot restore a replaced preview or replace it
   }
 });
 
-// A machine that cannot answer in time can still open its relay later. The Chief was told
-// registration failed, so that generation must end instead of going live afterwards.
 test('a registration the machine cannot answer ends its generation', async () => {
   const database = fixture();
   const ticket = create(database, { machine_id: HOME_MACHINE_ID });
@@ -196,7 +190,6 @@ test('a registration the machine cannot answer ends its generation', async () =>
   });
   try {
     const record = service.prepare(ticket.id) as PreviewRecord;
-    // A refusal from the machine keeps the address, so the Worker can fix its app and retry.
     await expect(service.register(ticket.id, 5173)).rejects.toThrow('missing or shared');
     expect(service.remote.has(record.generation)).toBe(true);
     await expect(service.register(ticket.id, 5173)).rejects.toThrow('did not answer');

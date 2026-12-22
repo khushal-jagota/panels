@@ -6,10 +6,6 @@ import { SignalPublicationCoordinator } from '../conversation/publication/coordi
 import { createSignalNavigationRuntime } from '../navigation/index.ts';
 import type { Database } from '../core/database/contracts.ts';
 
-// Distinct gap: a start keeps the stored rail list instead of building it again. Nothing else
-// proves that the kept list still takes in what changed across the restart, or that a change of
-// navigation code still builds the list again. Reuses the Ticket fixture and the real producer
-// and navigation commit steps. No server or browser.
 test('a restart keeps the rail list, takes in what changed, and rebuilds for new code', () => {
   let producer: SignalPublicationCoordinator | undefined;
   let navigation: ReturnType<typeof createSignalNavigationRuntime> | undefined;
@@ -64,7 +60,6 @@ test('a restart keeps the rail list, takes in what changed, and rebuilds for new
     record(database, 'conversation', 'ticket_conversation').attention.current.signal.working,
   ).toBe(true);
 
-  // The old server stops with the turn running. A write lands while navigation is detached.
   navigation!.close();
   navigation = undefined;
   database.write((tx) =>
@@ -83,7 +78,6 @@ test('a restart keeps the rail list, takes in what changed, and rebuilds for new
     record(database, 'conversation', 'ticket_conversation').attention.current.signal.working,
   ).toBe(false);
 
-  // New navigation code: the stored fingerprint no longer matches, so the list is built again.
   database.write((tx) => tx.run("UPDATE navigation_derivation SET fingerprint='older code'"));
   start();
   expect(epoch()).not.toBe(first);

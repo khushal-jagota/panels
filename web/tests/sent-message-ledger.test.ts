@@ -12,7 +12,7 @@ import {
 } from '../src/lib/conversation/sentMessages/fate';
 import { FILE_GONE_NOTE, SentMessageLedger, UPLOAD_RETRY_WAITS_MILLISECONDS } from '../src/lib/conversation/sentMessages/ledger.svelte';
 import type { PendingAttachment, AttachmentUploadAdapter, AttachmentUploadStatus } from '../src/lib/conversation/attachmentUploads/contracts';
-import { tabStorage } from "./support/tabStorage";
+import { closeDatabases, refuseDatabase, tabStorage } from "./support/tabStorage";
 import { recallSentMessages, saveDraftPieces, saveSentMessages, setSentMessageFileStoreForTest } from '../src/lib/conversation/sentMessages/store';
 import { SEND_DEADLINE_MILLISECONDS } from '../src/lib/conversation/outgoing';
 import type { HeldPrompt, PendingMessage } from '../src/lib/conversation/wire';
@@ -178,7 +178,7 @@ describe('the ledger', () => {
       const posted: string[] = [];
       ledger.useTransport(async body => { posted.push(body.sender_message_id!); return { fate: 'accepted', conversation_id: 'c' }; });
       const withFile = message({ kind: 'waiting' }, { content: [{ piece: 'file', data: 'AAAA', media_type: 'text/plain', file_name: 'a.txt' }] });
-      expect(await ledger.add(withFile)).toBe('The file could not be saved in this browser. It was returned to the composer.');
+      expect(await ledger.add(withFile)).toBe('The file could not be saved in this browser.');
       await ledger.pump();
       expect(posted).toEqual([]);
       expect(ledger.messages).toEqual([]);
@@ -285,6 +285,43 @@ describe('the ledger', () => {
       ['unsent', { kind: 'waiting' }, true],
       ['reply', { kind: 'waiting' }, true]
     ]);
+  });
+
+  // A chat can feed the list it moves to before that list has read its saved copy. The browser
+  // can also refuse one read. This uses the browser's own store, which opens again after that.
+  it('keeps a saved message and its file when a chat feeds the list before it is read, or a read fails', async () => {
+    vi.resetModules();
+    const store = () => import('../src/lib/conversation/sentMessages/store');
+    const file = { piece: 'file' as const, data: 'aGVsbG8=', media_type: 'text/plain', file_name: 'notes.txt' };
+    expect(await (await store()).saveSentMessages('early', [message({ kind: 'waiting' }, { content: [file] })])).toBe(true);
+    // The browser can also close the store while the page has it open. One use fails, not each.
+    closeDatabases();
+    await expect((await store()).recallSentMessages('early')).rejects.toThrow('could not be read');
+    expect(await (await store()).recallSentMessages('early')).toHaveLength(1);
+    vi.resetModules();
+    const { NOT_READ_NOTE, SentMessageLedger } = await import('../src/lib/conversation/sentMessages/ledger.svelte');
+    const allow = refuseDatabase();
+    const ledger = new SentMessageLedger('early', null);
+    // Nothing replaces the saved copy, and no new message is taken over it.
+    expect(await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['drawn']), transcript: true })).toBe(false);
+    expect(ledger.messages).toEqual([]);
+    expect(await ledger.add(message({ kind: 'waiting' }, { messageId: 'new' }))).toBe(NOT_READ_NOTE);
+    allow();
+    // The next use opens the store again and reads it.
+    await ledger.apply({ kind: 'rows', conversationId: 'other', drawn: new Set(['another']), transcript: true });
+    expect(ledger.messages.map(entry => entry.messageId)).toEqual(['m']);
+    expect((await (await store()).recallSentMessages('early')).map(entry => entry.content)).toEqual([[file]]);
+  });
+
+  // A save asked for while a new message is being saved must not write the list from before it.
+  it('keeps a new message when another save is asked for while it is being saved', async () => {
+    const ledger = new SentMessageLedger('overlap', null);
+    await ledger.load();
+    const adding = ledger.add(message({ kind: 'waiting' }));
+    const other = ledger.save();
+    expect(await adding).toBeNull();
+    await other;
+    expect((await recallSentMessages('overlap')).map(entry => entry.messageId)).toEqual(['m']);
   });
 
   // Gap: a step back to the released build read none of the unsent messages, or could not edit them.

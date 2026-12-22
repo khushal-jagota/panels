@@ -12,8 +12,6 @@ import {
 import { text_message_content } from '../conversation/message_content.ts';
 import { ConversationViewLiveOutput } from '../conversation/views/live_output.ts';
 
-// Full shows the durable reply row and the live spool together while a turn runs.
-// A recorded reply must empty the spool, or its text shows twice until the turn ends.
 test('recorded replies replace streamed text across prompted and agent-started turns', () => {
   const live = new ConversationViewLiveOutput(mkdtempSync(join(tmpdir(), 'live-output-')));
   try {
@@ -34,8 +32,6 @@ test('recorded replies replace streamed text across prompted and agent-started t
       new TurnEndedEventPayload({ ending: ConversationTurnEnding.completed }),
     );
     expect(live.output('c')).toBe(null);
-    // Distinct regression: an agent-started turn follows a completed prompt while the same
-    // viewer stays open. It needs a new spool keyed exactly as the durable projection.
     live.publish_event(
       'c',
       4,

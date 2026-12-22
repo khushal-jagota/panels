@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Native anchoring owns ordinary scrollback and history prepends.
+  /** Preserve the visible row when the browser does not anchor a prepend.
    * Entry and accepted sends retain their destination until presentation is ready.
    * Layout preserves the newest line or a held target without travel. Only actual
    * arriving stream text funds line travel, so a relayout cannot replay a backlog.
@@ -18,7 +18,7 @@
   import type {
     BackendModel,
   } from "../../../lib/conversation/wire";
-  import { ENTRY_PRESENTATION_WAIT_MS, REPLY_LINE_MOVE_MS, SENT_MESSAGE_TOP_GAP_PIXELS, TEXT_RESTORATION_WAIT_MS } from "./viewportConfiguration";
+  import { INITIAL_TRANSCRIPT_ROWS, TRANSCRIPT_ROWS_PER_FRAME, ENTRY_PRESENTATION_WAIT_MS, REPLY_LINE_MOVE_MS, SENT_MESSAGE_TOP_GAP_PIXELS, TEXT_RESTORATION_WAIT_MS } from "./viewportConfiguration";
   import { demandVisibleContent } from "../../../lib/visibleContent";
   import { isMessageRow, type Navigation, type ThreadController } from './threadController.svelte';
   import { restorationWait } from './restorationWait';
@@ -72,15 +72,12 @@
     destinationName?: string;
     conversationState: ConversationState | null;
     emptyState?: Snippet;
-    /** The way back to the newest line while the reader is away from it, for the pane to
-     *  draw in the composer stack's status slot (never over the transcript), or null. */
     jump?: ConversationJump | null;
   } = $props();
 
   let threadElement = $state<HTMLDivElement | null>(null);
   let contentElement = $state<HTMLDivElement | null>(null);
   let reservedSpaceElement = $state<HTMLDivElement | null>(null);
-  // This is the entire tail, including the former external flex gap.
   let reservedSpacePixels = $state(0);
   let retainedTopInset = $state<number | null>(null);
   let tailGap = $state(0);
@@ -92,7 +89,10 @@
     return reader === null || reader.pages.some(page => page.scope.kind === 'timeline' && page.newer === null);
   }
 
-  /** One synchronous geometry transaction, before the browser can paint a clamp. */
+  /**
+   * The geometry update must run synchronously, before the browser paints, or the scroll clamp
+   * shows as a flash.
+   */
   function retireReplySpace(thread: HTMLDivElement, normalizeInset = true, latestFrame = false): void {
     if ((!controller.history && !latestFrame) || latestPending && !latestFrame || retirementOwner === null || !canMeasure() || opening()) return;
     if (reservedSpacePixels === 0 && retainedTopInset === null) return;
@@ -122,11 +122,11 @@
         reservedSpaceElement.style.marginTop = `${-geometry.gap()}px`;
       }
       reservedSpacePixels = plan.tail;
-      // Force layout first: native anchoring can already pay all of this correction.
+      // Native scroll anchoring can already apply this correction, so the forced layout read must
+      // come first.
       thread.getBoundingClientRect();
       const after = text && key ? textPresentations.measure(key, text) : null;
       const afterTop = after?.kind === 'ready' ? after.rect.top : row?.getBoundingClientRect().top;
-      // The line the reader was reading stays where it was. Without one, the plan's own place.
       const target: ThreadTarget = anchorTop !== undefined && afterTop !== undefined
         ? { kind: 'kept', nowAt: afterTop, wantedAt: anchorTop } : { kind: 'stood', scrollTop: plan.top };
       const wanted = resolveTarget(thread, target);
@@ -134,12 +134,10 @@
     } finally { correctingRetirement = false; controller.wrote(thread.scrollTop); }
   }
   let newestLineOutOfSight = $state(false);
-  // Latest points down, so a newest line above the view does not call for it.
   let newestLineBelowTheView = $state(false);
   let distanceToEnd = $state(0);
   let viewportHeight = $state(0);
   let lastRowClipped = $state(false);
-  /** Whether the thread is scrolled to its very top, where there is nothing above to fade. */
   let atTheTop = $state(true);
   let belowCount = $state(0);
   const newerHistory = $derived(reader?.pages.some(page => page.scope.kind === "timeline" && page.newer !== null) ?? false);
@@ -153,20 +151,11 @@
   let conversationOnScreen: string | null = null;
   let stateOnScreen: ConversationState | null = null;
   let stateHasBeenDrawn = false;
-  /**
-   * Whether the thread has a place. An unplaced thread is hidden, and nothing reads, holds or
-   * moves its position. The open places it and only then shows it.
-   * - unplaced: hidden. The open places it.
-   * - provisional: shown at the newest line while its tail still presents. The open places it again.
-   * - recovering: hidden. A failed restoration places it at the newest line.
-   * - placed: shown at its place.
-   */
   let threadPlacedState: 'unplaced' | 'provisional' | 'recovering' | 'placed' = 'unplaced';
   function setThreadPlacedState(state: typeof threadPlacedState): void {
     threadPlacedState = state;
     placementReady = state === 'provisional' || state === 'placed';
   }
-  /** The open has not landed yet. */
   function opening(): boolean { return threadPlacedState === 'unplaced' || threadPlacedState === 'provisional'; }
   function placed(): boolean { return threadPlacedState === 'placed'; }
   let readerOnScreen: ConversationViewReader | null = null;
@@ -187,8 +176,8 @@
   function fallBackRestoration(): void {
     const operation = textRestoration;
     if (!operation || operation.reader !== reader) return;
-    // Retire the saved target before any asynchronous newest admission.
-    // Clearing this operation makes each saved attempt terminal exactly once.
+    // The saved target must be retired before the asynchronous newest admission, or each attempt
+    // can fire twice.
     void jumpToTheNewestLine(null, 'restoration-fallback', operation.attempt);
   }
   function syncRestorationWait(): void {
@@ -256,7 +245,7 @@
   }
   let pendingPresentationTarget: Element | null = null;
   let liveArrivalPixels = 0;
-  const streamWrites = new Map<object, { following: boolean; generation: number; messageKey: string | null; streaming: boolean; top: number; motionPixels: number }>();
+  const streamWrites = new Map<object, { following: boolean; generation: number; messageKey: string | null; streaming: boolean; before: number; top: number; motionPixels: number }>();
   const arrivingMessages = new Map<string, boolean>();
   let newestMessageSequence = 0;
   let pendingFullMessageKey: string | null = null;
@@ -267,7 +256,6 @@
     const retained = new Set(messages.map(message => message.key));
     for (const key of arrivingMessages.keys()) if (!retained.has(key)) arrivingMessages.delete(key);
     for (const message of messages) {
-      // A kept conversation catching up draws what happened while it was away as it is.
       if (message.sequence > newestMessageSequence && message.sequence > (reader?.caughtUpThroughSequence ?? 0) && !opening()) {
         if (controller.atEnd || controller.question !== null) arrivingMessages.set(message.key, true);
       }
@@ -278,29 +266,33 @@
   let positionWritesPixels = 0;
 
   function onTextPresentation(event: Event): void {
-    const { token, phase, before, after } = (event as CustomEvent<{token:object;phase:'before'|'after';before:number;after:number}>).detail;
+    const { token, phase } = (event as CustomEvent<{token:object;phase:'before'|'after'}>).detail;
+    const target = event.target as HTMLElement;
+    // Only the live stream moves by its growth. Reading layout between historical
+    // Markdown writes forces the browser to lay out the entire thread per reply.
+    const height = () => target.querySelector('.markdown-block')?.getBoundingClientRect().height ?? 0;
     if (phase === 'before') {
-      const target = event.target as HTMLElement;
       const messageKey = target.closest<HTMLElement>('[data-conversation-view-key]')?.dataset.conversationViewKey ?? target.closest<HTMLElement>('[data-conversation-source-key]')?.dataset.conversationSourceKey ?? null;
       const stream = target.closest<HTMLElement>('.c2-streaming');
       const streaming = stream !== null && stream.dataset.conversationStreamArrival !== 'false';
       const following = streaming ? !opening() && controller.atEnd
         : messageKey !== null && arrivingMessages.has(messageKey);
       if (streaming && following && controller.question === null && liveArrivalPixels === 0 && threadElement !== null && !conversationMotion(threadElement).active(positionMotion)) {
-        // A newly admitted stream row can add a flex gap before its text writes.
-        // Settle that layout now. Only the text surface growth funds the later line moves.
+        // A newly admitted stream row can add a flex gap before its text writes, so settle that
+        // layout now; only text growth funds later line moves.
         if (resolveTarget(threadElement, { kind: 'newest' }) > threadElement.scrollTop) place(threadElement, { kind: 'newest' });
       }
-      streamWrites.set(token, {following, generation, messageKey, streaming, top:threadElement?.scrollTop ?? 0, motionPixels:positionWritesPixels});
+      streamWrites.set(token, {following, generation, messageKey, streaming, before: streaming && following ? height() : 0,
+        top: streaming && following ? threadElement?.scrollTop ?? 0 : 0, motionPixels:positionWritesPixels});
     } else {
       const write = streamWrites.get(token);
       streamWrites.delete(token);
       if (write?.generation === generation) {
         if (write.streaming) {
-          liveArrivalPixels += streamArrivalBudget(true, write.following, before, after);
+          liveArrivalPixels += streamArrivalBudget(true, write.following, write.before, write.following ? height() : 0);
           if (write.following && threadElement !== null && controller.question === null) {
-            // Native anchoring can apply the text growth during the forced layout read.
-            // Undo only that native shift. Preserve position writes that occurred during parsing.
+            // Native anchoring can apply text growth during the forced layout read, so that
+            // native shift must be undone and position writes kept.
             place(threadElement, { kind: 'stood', scrollTop: write.top + positionWritesPixels - write.motionPixels });
           }
         }
@@ -339,7 +331,6 @@
     followed = { width, height, top: thread.scrollTop, distance: newest - thread.scrollTop };
   }
 
-  /** Apply the same target on dock, content and viewport resizes. */
   function place(thread: HTMLDivElement, target?: ThreadTarget): void {
     if (target !== undefined) {
       moveTheThread(thread, resolveTarget(thread, target));
@@ -364,17 +355,6 @@
     if (action === 'newest') place(thread, {kind:'newest'});
   }
 
-  /**
-   * Where the thread belongs, said as what is there rather than as a pixel offset.
-   * - newest: the newest line at the bottom. `clearOfTheRoom` keeps it within the content, below no answer room.
-   *   While the dock opens for a send, the thread never starts below that message's start.
-   * - sent: the sent message at the top, clear of the fade.
-   * - kept: something now at page y `nowAt` stays at page y `wantedAt` (a pin, a saved line, the
-   *   line a reader was reading when the room under them went). Resolved once, never per frame.
-   * - stood: a scroll position already worked out. The stream undo and the retirement fallback
-   *   put back one a browser correction (native anchoring of a stream write, a clamp) moved, and
-   *   the dock's pin works out its own.
-   */
   type ThreadTarget =
     | { kind: 'newest'; clearOfTheRoom?: boolean }
     | { kind: 'sent'; message: Element }
@@ -387,8 +367,6 @@
     if (target.kind === 'stood') return target.scrollTop;
     const end = geometry.newestLineScrollTop(geometry.read(reservedSpacePixels).newestLineBottomPixels);
     if (target.clearOfTheRoom) return Math.max(0, Math.min(end, Math.round(geometry.baseHeight()) - thread.clientHeight));
-    // A dock that has just started to open can leave the thread too short for a sent message
-    // and the space under it. The thread then starts at the message, so its words show.
     const waiting = controller.question?.phase === 'pending' && dockIsOpening(thread) ? questionElement(thread) : null;
     return waiting ? Math.min(end, geometry.messageStartScrollTop(waiting)) : end;
   }
@@ -398,13 +376,14 @@
     return document.visibilityState === "hidden";
   }
 
-  /** The dock is growing the pane. A send placed now would measure a thread that is still
-   *  small, so its placement waits for DOCK_TRANSITION_END, with the thread pinned meanwhile. */
+  /**
+   * A send placed while the dock grows would measure a still-small thread, so placement waits for
+   * DOCK_TRANSITION_END with the thread pinned.
+   */
   function dockIsOpening(thread: HTMLElement): boolean {
     return thread.closest('[data-conversation-dock-state]')?.hasAttribute('data-conversation-dock-transition') === true;
   }
 
-  /** Rest and hidden tabs keep dirty work, but never measure an invisible thread. */
   function canMeasure(): boolean {
     return !disposed && reader?.entryPhase !== "loading" && reader?.entryPhase !== "error" && !reader?.restoring && !nobodyIsLookingAtTheTab() && conversationState !== "rest";
   }
@@ -422,8 +401,8 @@
     cancelTextRestoration();
     viewAnchor = null;
     retirementOwner = null;
-    // In Full, replace the previous reply space and inset when we measure the
-    // new question. A shorter layout here clamps scrollTop before the slide.
+    // In Full, replace the previous reply space and inset when the new question is measured,
+    // because a shorter layout here clamps scrollTop before the slide.
     if (lens === 'focus') {
       reservedSpacePixels = 0;
       retainedTopInset = null;
@@ -456,18 +435,23 @@
     return true;
   }
 
-  function beginNavigation(direction: Navigation): void {
+  function beginNavigation(direction: Navigation, jump = true): void {
+    // Let wheel and touch input continue between batches. A jump needs its full range.
+    if (jump && initialRows !== Infinity) {
+      // Measure the gesture from the end of the filled page, before the
+      // browser applies the key. A prepend otherwise masks an upward step.
+      initialRows = Infinity;
+      flushSync();
+      if (threadElement) place(threadElement);
+    }
     if (threadElement) controller.startGesture(direction, threadElement.scrollTop);
   }
-  // When the previous reply line was due to finish. Each line ends on the first frame
-  // at or after its due time, so a line that started then would lose that wait,
-  // and any late frame, on every line. A following line starts at this time instead.
+  // Each line ends on the first frame at or after its due time. A following line starts at the
+  // due time, or every late frame adds up.
   let replyLineDue = -Infinity;
   /**
-   * The one animation. It goes from where the thread is now to a destination, and reads the
-   * destination again on every frame, so a layout change during the move cannot leave it short.
-   * `startOffset` starts it that far from where the thread is (a pinned send starts where the pin held it).
-   * `current` lets a move that lost its owner stop writing; `afterFrame` runs after each write.
+   * The move reads its destination again on every frame, so a layout change during the move
+   * cannot leave it short.
    */
   async function move(thread: HTMLDivElement, destination: () => number, { followsReplyLine = false, startOffset = 0, current = () => true, afterFrame }: { followsReplyLine?: boolean; startOffset?: number; current?: () => boolean; afterFrame?: () => void } = {}): Promise<boolean> {
     const remaining = thread.scrollTop + startOffset - destination();
@@ -475,7 +459,6 @@
     if (Math.abs(remaining) < .5) { afterFrame?.(); return true; }
     const now = performance.now();
     const duration = followsReplyLine ? REPLY_LINE_MOVE_MS : CONVERSATION_MOVE_MS;
-    // Within one line's duration of the due time, this line continues the last one.
     const start = followsReplyLine && now - replyLineDue < duration ? replyLineDue : now;
     replyLineDue = followsReplyLine ? start + duration : -Infinity;
     const completed = await conversationMotion(thread).move(positionMotion, fraction => {
@@ -488,8 +471,6 @@
     return completed;
   }
 
-  /** A question composed in the closed dock needs a stable starting coordinate
-   * until the expanded height is measurable. Reopened sends never enter here. */
   function keepQuestionVisible(thread: HTMLDivElement): void {
     const question = controller.question;
     const element = questionElement(thread);
@@ -503,7 +484,6 @@
     const wanted = Math.max(held, geometry.messageAtTheEndScrollTop(element));
     question.dockTop -= wanted - held;
     if (Math.abs(wanted - thread.scrollTop) < .5) return;
-    // A thread that ends too soon gets room under the message, so it can stay where it is.
     const shortBy = wanted - (thread.scrollHeight - thread.clientHeight);
     if (shortBy > 0) {
       reservedSpacePixels += Math.ceil(shortBy);
@@ -513,11 +493,8 @@
   }
 
   /**
-   * The sent message rises to the top. Every frame sizes the answer room for the thread's
-   * height now and takes the end from the message's place now, so a thread that grows
-   * during the slide (the composer shrinks, an attachment strip clears) cannot pull the
-   * message down and leaves no correction for the end. A send that the dock pinned starts
-   * where the pin held it, so it never moves down.
+   * Size the answer room and read the message's place on every frame, so a thread that grows
+   * during the slide cannot pull the message down.
    */
   async function slideTheSent(thread: HTMLDivElement, sent: Element): Promise<boolean> {
     const top = controller.question?.dockTop;
@@ -525,7 +502,8 @@
     return move(thread, () => {
       const message = questionElement(thread) ?? sent;
       const { room, top } = threadGeometry(thread, reservedSpaceElement).sentPlacement(message);
-      // The browser clamps the scroll to the space already in the DOM.
+      // The browser clamps scrollTop to the space already in the DOM, so the reserved room must
+      // be set before scrolling.
       if (reservedSpacePixels !== room) {
         reservedSpacePixels = room;
         flushSync();
@@ -547,8 +525,7 @@
       positionWritesPixels += thread.scrollTop - before;
       followed.distance -= thread.scrollTop - before;
       followed.top = thread.scrollTop;
-      // A tab can disappear between motion frames. Remember the line actually
-      // on screen without changing the motion's follow or gesture intent.
+      // A tab can disappear between motion frames, so remember the line that is on screen.
       if (canMeasure()) saveLogicalAnchor(thread);
     }
   }
@@ -622,7 +599,6 @@
     viewAnchor = null;
     resetEntryWait();
     if (cause === 'restoration-fallback') {
-      // A thread still hidden stays hidden until it stands at the newest line.
       entryPresentationPending = !placementReady;
       setThreadPlacedState(placementReady ? 'placed' : 'recovering');
       pendingPresentationTarget = null;
@@ -646,7 +622,6 @@
       if (!admitted) {
         controller.open(cause === 'latest');
         if (cause === 'restoration-fallback' && !placementReady) {
-          // The newest page did not come. A hidden thread opens at the end of what it holds.
           setThreadPlacedState('unplaced');
         } else if (cause === 'restoration-fallback') {
           entryPresentationPending = false;
@@ -681,7 +656,6 @@
     return next?.node ?? candidates.at(-1)?.node ?? null;
   }
 
-  /** Readiness belongs to a projected wrapper or a direct row-backed presentation root. */
   function presentationRoots(thread: HTMLDivElement): HTMLElement[] {
     const roots = reader !== null
       ? [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
@@ -690,7 +664,6 @@
     return roots.filter(node => node.getBoundingClientRect().height > 0);
   }
 
-  /** Released previews keep their height but do not load until they approach the reader. */
   function restorationPresentationReady(thread: HTMLDivElement): boolean {
     if (contentElement === null) return false;
     const viewport = thread.getBoundingClientRect();
@@ -701,7 +674,6 @@
     return presentationReady(contentElement);
   }
 
-  /** An open waits for its visible tail, but never beyond ENTRY_PRESENTATION_WAIT_MS. */
   let entryWaitDeadline: number | null = null;
   let entryWaitTimer: ReturnType<typeof setTimeout> | null = null;
   const entryDemands = new Map<HTMLElement, () => void>();
@@ -721,18 +693,46 @@
     return now >= entryWaitDeadline;
   }
 
-  /** Every row from the top of the view to the end has finished presenting, so nothing in
-   * the tail can grow once the thread is shown. A held body in view is asked for now, so it
-   * parses or loads while the thread is still hidden instead of after its first frame. */
+  // The tail must fill the final viewport before it can appear. Once the dock has
+  // opened, mount the rest of the same page in small batches. Keep native selection,
+  // find and scroll: no estimated heights or recycling of rows during a gesture.
+  let initialRows = $state(Infinity);
+  $effect(() => {
+    const thread = threadElement;
+    if (!thread || reader?.entryPhase !== 'complete' || !placementReady ||
+        conversationState === 'rest' || initialRows === Infinity) return;
+    let yieldedToInput = false;
+    const extend = () => {
+      // Read the native wheel delta before a prepend changes scrollTop. If the
+      // browser has not applied it yet, give it a frame to do so.
+      if (controller.hasGesture) readGesture(thread);
+      if (!controller.history && (dockIsOpening(thread) || (controller.hasGesture && !yieldedToInput))) {
+        yieldedToInput = controller.hasGesture;
+        frame = requestAnimationFrame(extend);
+        return;
+      }
+      initialRows = thread.querySelector('[data-more-initial-rows]')
+        ? initialRows + TRANSCRIPT_ROWS_PER_FRAME : Infinity;
+    };
+    let frame = requestAnimationFrame(extend);
+    return () => cancelAnimationFrame(frame);
+  });
   function visibleTailReady(thread: HTMLDivElement): boolean {
     const box = thread.getBoundingClientRect();
-    // While the dock opens, the thread grows on toward the height it lands at, at most the
-    // screen. The tail is what it will show then, so nothing in it loads after the reveal.
+    // While the dock opens, measure the tail at the thread's landing height, so nothing in it
+    // loads after the reveal.
     const viewport = dockIsOpening(thread) ? { top: Math.min(box.top, box.bottom - window.innerHeight), bottom: box.bottom } : box;
     const roots = reader !== null
       ? [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
       : [...(contentElement?.querySelector<HTMLElement>(':scope > [data-conversation-transcript]')?.children ?? [])]
         .filter((node): node is HTMLElement => node instanceof HTMLElement);
+    // A Full page can end in slots without a visual row, such as token usage.
+    if (initialRows !== Infinity && contentElement?.querySelector('[data-more-initial-rows]') &&
+        (roots.length === 0 || contentElement.getBoundingClientRect().height < window.innerHeight)) {
+      initialRows *= 2;
+      requestReconciliation();
+      return false;
+    }
     // A message row always draws. Held messages with no drawn row are not rendered yet.
     if (reader !== null && roots.length === 0 && reader.pages.some(page => page.items.some(isMessageRow))) return false;
     let ready = true;
@@ -751,8 +751,10 @@
     return ready;
   }
 
-  /** The scroller reaches past the column by its scrollbar's width. Measured before every
-   * placement, so the line wraps an open is placed with are the ones it is shown with. */
+  /**
+   * Measure the scrollbar gutter before every placement, so an open is placed with the same line
+   * wraps it is shown with.
+   */
   function measureScrollbarGutter(thread: HTMLDivElement): void {
     const gutter = `${Math.max(0, thread.offsetWidth - thread.clientWidth)}px`;
     if (thread.style.getPropertyValue("--cv-scrollbar-gutter") !== gutter) thread.style.setProperty("--cv-scrollbar-gutter", gutter);
@@ -767,7 +769,6 @@
     place(thread, { kind: 'newest' });
   }
 
-  /** All causes retain their intent until one pass settles the latest DOM. */
   function requestReconciliation(): void {
     dirty = true;
     if (queued || !canMeasure()) return;
@@ -779,13 +780,10 @@
   async function reconcileTheThread(startedIn: number): Promise<void> {
     try {
       while (dirty && startedIn === generation && canMeasure()) {
-        // Keep this pass associated with the click that requested it, including
-        // both layout waits and the later focus handoff.
         const intent = latestIntent;
         const gesture = gestureGeneration;
         let followingMore = false;
         let provisionalNewest = false;
-        // A tall send let go: its answer starts below the view, so the thread moves there once.
         let answerBelowTheView = false;
         // Svelte and managed Markdown finish their DOM writes before the reading.
         await tick();
@@ -851,8 +849,6 @@
         if (!geometry.hasShape()) return;
         takeTheReading(geometry.read(reservedSpacePixels));
 
-        // Recovery owns an explicit newest destination. It never uses opening's
-        // old row offset, even while newest content is pending.
         if (intent?.cause === 'restoration-fallback' && isCurrentLatest(intent) && !intent.admitted) return;
         if (opening() || !controller.history && reader?.entryPhase === 'placing') {
           if (reader !== null && reader.pages.length === 0 && (reader.status === null || reader.loading)) return;
@@ -874,14 +870,10 @@
           if (target === undefined) return;
           const restoringAnchor = targetKey !== null;
           if (!restoringAnchor && !visibleTailReady(thread)) {
-            // The tail is still presenting. Stay hidden until it is done. Only a body that
-            // outlasts the wait is shown at the provisional newest position, which is
-            // already applied, and placed again once it presents.
             if (!entryWaitExpired()) return;
             provisionalNewest = true;
             pendingPresentationTarget = target;
           } else pendingPresentationTarget = null;
-          // Position while hidden, then let active lazy blocks finish their own presentation.
           await tick();
           if (startedIn !== generation || gesture !== gestureGeneration || !canMeasure() || thread !== threadElement) return;
           if (!provisionalNewest && !restoringAnchor) {
@@ -907,18 +899,14 @@
         } else if (opening()) {
           landTheOpen(thread);
         } else if (waitingForTheDock) {
-          // The send is placed when the dock ends. Until then the pin keeps it where it showed,
-          // and removing the old room must not move it.
+          // A pinned send must not move down when old room drains, so placement waits for the
+          // dock transition end.
           place(thread);
         } else if ((movement === 'recover' || movement === 'jump') && isCurrentLatest(intent) && intent?.admitted) {
           retirementOwner = intent;
-          // The newest line, within the content: the room under an earlier send drains as the
-          // thread arrives. The destination is read every frame, so the top inset that the
-          // drain gives back moves it with the content.
           const latest: ThreadTarget = { kind: 'newest', clearOfTheRoom: true };
           let completed = true;
           if (movement === 'recover') {
-            // A failed restoration is not a journey the reader asked for: it lands at once.
             place(thread, latest);
             retireReplySpace(thread, true, true);
           } else completed = await move(thread, () => resolveTarget(thread, latest), {
@@ -926,8 +914,6 @@
             afterFrame: () => retireReplySpace(thread, true, true),
           });
           if (!completed || !isCurrentLatest(intent) || thread !== threadElement) return;
-          // Each frame drained only range that its intended position no longer needs.
-          // The arrival position fits the real bottom without an intermediate clamp.
           await tick();
           if (!isCurrentLatest(intent) || thread !== threadElement) return;
           geometry = threadGeometry(thread, reservedSpaceElement);
@@ -935,9 +921,8 @@
           if (movement === 'recover') {
             await tick();
             if (!isCurrentLatest(intent) || thread !== threadElement || !canMeasure()) return;
-            // Reveal readable newest content without reviving the saved text
-            // demand. Retain recovery until the final row finishes presentation.
-            // Existing layout notifications resume placement after body release.
+            // Recovery must stay active until the final row presents, or saved text demand
+            // revives and misplaces the view.
             geometry = threadGeometry(thread, reservedSpaceElement);
             takeTheReading(geometry.read(reservedSpacePixels));
             if (!isCurrentLatest(intent)) return;
@@ -971,7 +956,6 @@
           const line = last ? Number.parseFloat(getComputedStyle(last).lineHeight) : 24;
           const step = Math.min(distance, Number.isFinite(line) && line > 0 ? line : 24);
           lineStart = thread.scrollTop;
-          // One line toward the newest line, never past it.
           await move(thread, () => Math.min(resolveTarget(thread, { kind: 'newest' }), lineStart + step), { followsReplyLine: true });
           if (startedIn !== generation || gesture !== gestureGeneration) return;
           const moved = Math.max(0, thread.scrollTop - lineStart);
@@ -984,8 +968,8 @@
         }
         if (startedIn !== generation || gesture !== gestureGeneration || thread !== threadElement) return;
         if (!provisionalNewest && reader?.restorationOutcome === 'pending') {
-          // Settle the attempt before its final exact-address proof. Keep the
-          // transcript hidden until the original address fits final geometry.
+          // The restoration attempt must settle before the exact-address proof, or the wrong
+          // scroll position shows.
           const entryReader = reader;
           const operation = textRestoration;
           reader.settleTextRestoration();
@@ -1013,7 +997,6 @@
           fallBackRestoration();
           return;
         }
-        // A hidden failed restoration is shown at the newest line once its tail has presented.
         if (!placementReady && intent?.cause === 'restoration-fallback' && isCurrentLatest(intent)
           && !visibleTailReady(thread) && !entryWaitExpired()) return;
         setThreadPlacedState(provisionalNewest ? 'provisional' : 'placed');
@@ -1040,7 +1023,7 @@
         }
         saveLogicalAnchor(thread);
         if (latestPlaced && intent !== null) {
-          // Wait for Latest to leave the DOM before returning the keyboard to the thread.
+          // Wait for the Latest control to leave the DOM before returning focus to the thread.
           await tick();
           if (startedIn !== generation || gesture !== gestureGeneration || !controller.atEnd || thread !== threadElement) return;
           const focusButton = intent.focusButton;
@@ -1068,6 +1051,7 @@
       const anchor = wantedReader?.restorationAnchor ?? viewAnchor;
       textRestoration = anchor && !anchor.following ? {reader:wantedReader, anchor:copyViewReaderAnchor(anchor), attempt:wantedReader?.restorationAttempt ?? 0, demand:null, unsubscribe:null} : null;
       controller.changeReader(readerOnScreen, wantedReader, outgoingMessages, !!textRestoration);
+      initialRows = wantedReader?.transcript && !wantedReader.restoring && !textRestoration ? INITIAL_TRANSCRIPT_ROWS : Infinity;
       readerOnScreen = wantedReader;
       setThreadPlacedState('unplaced');
       entryPresentationPending = true;
@@ -1084,10 +1068,36 @@
     });
   });
 
-  /** Read the thread as it is now, before this update is written into it. */
+  // The browser can miss a prepend during a wheel gesture, or anchor a
+  // different row when a split turn gains its ending. Keep the row in view.
+  async function keepTopRow(thread: HTMLDivElement): Promise<void> {
+    const top = thread.getBoundingClientRect().top;
+    const row = [...thread.querySelectorAll<HTMLElement>('[data-conversation-view-key]')]
+      .find(node => {
+        const bounds = node.getBoundingClientRect();
+        return bounds.height > 0 && bounds.bottom > top;
+      });
+    if (!row) return;
+    const start = thread.scrollTop;
+    const before = row.getBoundingClientRect().top - top;
+    const startedIn = generation;
+    await tick();
+    if (startedIn !== generation || !thread.contains(row) ||
+        !controller.history || !placed() || !canMeasure()) return;
+    const now = row.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+    // Keep upward wheel input. Correct only the drift left after native anchoring.
+    const wantedAt = before + Math.max(0, start - thread.scrollTop);
+    if (now > wantedAt) place(thread, { kind: 'kept', nowAt: now, wantedAt });
+  }
+
+  /**
+   * A $effect.pre runs before the DOM update, so it reads the thread as it was before this update
+   * is written.
+   */
   $effect.pre(() => {
     rows;
     reader?.revision;
+    initialRows;
     reader?.entryPhase;
     reader?.restoring;
     reader?.restorationOutcome;
@@ -1110,6 +1120,8 @@
     outgoingMessages;
     threadElement;
     untrack(() => {
+      if (reader && controller.history && placed() && canMeasure() && threadElement)
+        void keepTopRow(threadElement);
       noteMessageArrivals();
       requestReconciliation();
     });
@@ -1124,15 +1136,13 @@
       stateOnScreen = wanted;
       syncRestorationWait();
       if (!moved) return;
-      // Changing height is not a reason to move the thread. Only coming back from
-      // rest is, because the thread was not there to be read a moment ago.
       if (wanted === "rest") {
+        // A restored reader stays idle. Its anchor already has a full page.
+        if (reader?.entryPhase === 'complete') initialRows = INITIAL_TRANSCRIPT_ROWS;
         cancelTravel();
         controller.open(false);
       }
       if (previous === "rest" && wanted !== "rest") {
-        // Opening from the dock is an explicit open, and every explicit open lands at the
-        // newest line. A place the reader scrolled up to before docking is dropped.
         if (textRestoration !== null) cancelTextRestoration();
         if (viewAnchor !== null && !viewAnchor.following) viewAnchor = null;
         cancelTravel();
@@ -1140,7 +1150,6 @@
         retirementOwner = null;
         reservedSpacePixels = 0;
         retainedTopInset = null;
-        // The thread was not drawn at rest, so it is shown only once it is placed.
         setThreadPlacedState('unplaced');
         entryPresentationPending = true;
         resetEntryWait();
@@ -1157,13 +1166,17 @@
     const content = contentElement;
     if (thread === null || content === null) return;
     thread.addEventListener('conversation-text-presentation', onTextPresentation);
-    // The dock marks its host only after its first measure, which can come after this thread
-    // mounts. The event bubbles, so the thread hears the host that holds it, whenever it was marked.
+    // The dock can mark its host after this thread mounts, so listen on window;
+    // DOCK_TRANSITION_END bubbles.
     const onDockTransitionEnd = (event: Event): void => {
       if (!(event.target instanceof Node) || !event.target.contains(thread)) return;
       requestReconciliation();
     };
     window.addEventListener(DOCK_TRANSITION_END, onDockTransitionEnd);
+    const onFind = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') initialRows = Infinity;
+    };
+    window.addEventListener('keydown', onFind);
     const stopFollowing = conversationMotion(thread).following(keys => {
       if (!canMeasure()) return;
       if (keys.includes(positionMotion)) return;
@@ -1183,7 +1196,7 @@
     acceptanceObserver.observe(content, {subtree:true, childList:true, attributes:true, attributeFilter:["data-conversation-accepted", "data-conversation-sending", "aria-busy", "data-markdown-rendering", "data-visible-content-state", "data-visible-content-restoring"]});
     observer.observe(thread);
     observer.observe(content);
-    return () => { thread.removeEventListener('conversation-text-presentation', onTextPresentation); window.removeEventListener(DOCK_TRANSITION_END, onDockTransitionEnd); observer.disconnect(); acceptanceObserver.disconnect(); stopFollowing(); conversationMotion(thread).cancel(positionMotion); };
+    return () => { window.removeEventListener('keydown', onFind); thread.removeEventListener('conversation-text-presentation', onTextPresentation); window.removeEventListener(DOCK_TRANSITION_END, onDockTransitionEnd); observer.disconnect(); acceptanceObserver.disconnect(); stopFollowing(); conversationMotion(thread).cancel(positionMotion); };
   });
 
   onMount(() => {
@@ -1212,11 +1225,8 @@
       (before, after) => controller.allowFocusMotion(before, after, dockIsOpening(thread)));
   });
 
-  // One column. The scroller keeps a stable gutter for its scrollbar, which would pull every
-  // line of the transcript in from the column's right edge by the scrollbar's width while the
-  // header, the asks and the composer reach it. The scroller instead reaches past the column
-  // by exactly that width, measured, so its content box is the column itself and the scrollbar
-  // stands just outside it.
+  // The stable scrollbar gutter pulls the transcript in by its width, so the scroller reaches
+  // past the column by that width.
   $effect(() => {
     const thread = threadElement;
     if (thread === null) return;
@@ -1238,13 +1248,12 @@
 </script>
 
 <div class="chat-thread-shell">
-  <!-- A reachable reading region, so the keyboard can scroll it. -->
-  <!-- The keyboard region keeps native scrolling and only cancels automatic travel. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="chat-thread"
     style:padding-top={retainedTopInset !== null ? `${retainedTopInset}px` : undefined}
     data-conversation-thread
+    data-initial-rows={initialRows !== Infinity || undefined}
     data-focus-thread={lens === "focus" ? "" : undefined}
     data-conversation-placement-ready={placementReady}
     data-conversation-position-owner={latestPending ? "latest" : controller.history ? "manual" : controller.question !== null ? "sent" : "following"}
@@ -1255,8 +1264,12 @@
     onloadcapture={requestReconciliation}
     onscroll={(event) => { atTheTop = event.currentTarget.scrollTop <= 0.5; onThreadScroll(); }}
     onscrollend={() => controller.scrollEnd()}
-    onwheel={(event) => { if (event.deltaY) beginNavigation(event.deltaY < 0 ? 'up' : 'down'); }}
-    ontouchmove={() => beginNavigation('either')}
+    onwheel={(event) => { if (event.deltaY) beginNavigation(event.deltaY < 0 ? 'up' : 'down', false); }}
+    ontouchmove={() => beginNavigation('either', false)}
+    onpointermove={(event) => {
+      const thread = event.currentTarget;
+      if (initialRows !== Infinity && event.target === thread && event.offsetX >= thread.clientWidth) initialRows = Infinity;
+    }}
     onpointerdown={(event) => { if (event.target === event.currentTarget) beginNavigation('either'); }}
     onkeydown={(event) => {
       if (["ArrowUp", "PageUp", "Home"].includes(event.key)) beginNavigation('up');
@@ -1271,7 +1284,7 @@
       {@render emptyState()}
     {/if}
     {#if reader!==null}
-      <ProjectedTranscript {controller} {activityUncertain} {destinationName} {reader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
+      <ProjectedTranscript {initialRows} {controller} {activityUncertain} {destinationName} {reader} {models} {ownSenderLabel} {outgoingMessages} {withdrawnDisplayIds} {onStopDrawingMessage} {onSendAgain}/>
     {:else}
     <ConversationTranscript
       {controller}
@@ -1304,18 +1317,13 @@
 </div>
 
 <style>
-  /* The thread's edges. The header above is a solid canvas: while anything is scrolled up under
-     it, the thread fades in over 40px from the header's bottom edge, so a line or a card edge
-     passing under it is drawn out softly, never sliced and never ruled off. At the top there is
-     nothing beyond the edge and it stands sharp. At the bottom, only while newer content is
-     below the view, the last 16px above the composer dissolve. The thread reaches over its
-     scrollbar's gutter so the column's text stays put (the gutter is measured into
-     --cv-scrollbar-gutter). It also reaches 8px past each side of the column and pads the same
-     back, because a row's hover fill stands that far outside the column and the thread cuts
-     what is outside itself. */
   .chat-thread {
     margin-inline: calc(-1 * var(--cv-s2)) calc(-1 * (var(--cv-s2) + var(--cv-scrollbar-gutter, 0px)));
     padding-inline: var(--cv-s2);
+  }
+  /* The gutter keeps its final width throughout. Reveal a thumb only at its real size. */
+  @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+    .chat-thread[data-initial-rows] { scrollbar-color: transparent transparent; }
   }
   /* Fade just the edges over the canvas. A full-thread mask recomposites the
      whole transcript on every frame of a 12px spinner. */
@@ -1328,7 +1336,6 @@
   .chat-thread-shell:has(> .chat-thread[data-at-top="false"])::before {
     content: "";
     top: 0;
-    /* An opening dock has no fade at 60px and the whole fade at 160px. */
     height: clamp(0px, 40% - 24px, 40px);
     background: linear-gradient(to bottom, var(--cv-canvas), color-mix(in srgb, var(--cv-canvas) 65%, transparent) 40%, transparent);
   }
@@ -1338,9 +1345,8 @@
     height: 16px;
     background: linear-gradient(to top, var(--cv-canvas), transparent);
   }
-  /* An empty conversation takes the whole view, so its one line stands in the middle. */
   .chat-thread-content:has(> :global([data-conversation-empty])) { flex: 1 0 auto; justify-content: center; }
-  /* Answer room is not content and never shrinks to make room for content. The browser keeps
-     the reader's place when history arrives above them; nothing here competes with it. */
+  /* Answer room is not content and never shrinks to make room for content. Keep it out of the
+     browser's choice of scroll anchor. */
   .c2-reserved { flex: none; overflow-anchor: none; }
 </style>

@@ -151,6 +151,7 @@ test('the mover reopens unsent notices and reaches online Managers while offline
   const db = fixture();
   const clock = new TestClock(new Date(now * 1000).toISOString());
   const starts = new AutomaticStartAdmission({ clock: () => clock.nowUnix() });
+  starts.configure_destinations((destination) => destination === HOME_MACHINE_ID);
   for (let i = 0; i <= starts.limit; i++) {
     const id = manager(db, `Manager ${i}`);
     db.write((tx) => {

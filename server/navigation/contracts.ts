@@ -7,7 +7,6 @@ import type {
   CurrentAuthority,
 } from '../../web/src/lib/navigation/contracts.ts';
 export type NavigationKey = readonly [kind: string, id: string];
-/** Runtime knowledge comes from the conversation contract, never from persisted rows. */
 export interface NavigationAuthority {
   capture(): CurrentAuthority;
   validate(authority: CurrentAuthority): void;

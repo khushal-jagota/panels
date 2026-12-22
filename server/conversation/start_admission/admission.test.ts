@@ -1,4 +1,3 @@
-/** No engine existed to prove pending-start fairness or durable admission. */
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
 import { HOME_MACHINE_ID } from '../../execution_identity.ts';
@@ -96,7 +95,6 @@ test('failed preparation retries while attempted delivery stays uncertain until 
   expect(a.snapshots()).toEqual([]);
 });
 
-// Gap: only the home kept its last slot for a supervisor. The Chief and Managers can now run elsewhere.
 test('every machine keeps its last start slot for a supervisor', () => {
   const { admission: a, request: r, tick } = setup(2);
   a.configure_destinations(() => true);

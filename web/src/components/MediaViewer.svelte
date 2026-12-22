@@ -1,6 +1,4 @@
 <script lang="ts">
-  /* The expanded view of one embedded picture or video. There is no counter and no
-   * stepping: the reader opens one thing, looks at it, and comes back to the sentence. */
   import { closeMediaViewer, mediaViewer } from "../lib/mediaViewer.svelte";
   import FileWait from "./FileWait.svelte";
   import { arrive, leave } from "../lib/motion/presence";
@@ -28,7 +26,6 @@
     };
   });
 
-  /** Only a press on the backdrop itself closes; the media and the bar keep theirs. */
   function backdrop(event: MouseEvent) {
     if (event.target === event.currentTarget) closeMediaViewer();
   }
@@ -85,7 +82,7 @@
     padding: 0; border: 0; border-radius: var(--radius-pill);
     background: var(--media-viewer-button-fill); color: var(--media-overlay-text); cursor: pointer;
   }
-  .media-viewer-button:hover { background-image: var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .media-viewer-button:hover { background-image: var(--interaction-hover); } }
   .media-viewer-button:focus { outline: 0; }
   .media-viewer-button:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .media-viewer-button svg { width: calc(var(--space-5) - var(--space-1)); height: calc(var(--space-5) - var(--space-1)); }

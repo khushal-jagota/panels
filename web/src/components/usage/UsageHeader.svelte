@@ -1,5 +1,4 @@
 <script lang="ts">
-  // Usage's tabs, and the period for Tokens and Cost, under the page title.
   import type { UsageDays } from "../../lib/conversation/recordedUsageWire";
   import { settingsHref } from "../../lib/settings/address";
   import type { UsageTab } from "../../lib/usageAddress";

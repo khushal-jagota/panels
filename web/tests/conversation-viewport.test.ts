@@ -71,7 +71,6 @@ describe("where a placed thread belongs", () => {
 describe("the hidden transcript", () => {
   const unplaced = { placementReady: false, entryPhase: "idle", newOutgoing: false, history: true };
   it("hides an unplaced thread, even when a new send is in it", () => {
-    // The send from a dock that was never opened: the thread would show at its top.
     expect(transcriptHidden({ ...unplaced, newOutgoing: true })).toBe(true);
   });
   it("shows the first send of a conversation with no history at once", () => {

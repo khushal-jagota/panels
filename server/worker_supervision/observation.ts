@@ -1,4 +1,3 @@
-/** Paired inventories share discovery work without weakening the freshness boundary. */
 import { setTimeout as pause } from 'node:timers/promises';
 import { observe_promise } from '../core/promise_observer.ts';
 import type { InspectionContext, ProcessObservation, WorkerProcess } from './contracts.ts';

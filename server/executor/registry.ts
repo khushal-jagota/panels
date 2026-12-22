@@ -15,7 +15,7 @@ import { retained_open_runs } from '../conversation/runtime/remote.ts';
 import { observe_shutdown } from '../conversation/shutdown.ts';
 import type { SqliteProcessConversationSystem } from '../conversation/system.ts';
 import type { Clock } from '../core/clock.ts';
-import type { Database, ReadSql } from '../core/database/contracts.ts';
+import type { Database, ReadSql, TransactionSql } from '../core/database/contracts.ts';
 import type { WriteAdmission } from '../environments/write_admission.ts';
 import type { MachineUpdateServiceContract } from '../environments/updates/machine/contracts.ts';
 import { ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
@@ -29,7 +29,16 @@ import type { MachineRemoteChild } from './home_remote_child.ts';
 import { HomeExecutor } from './home_transport.ts';
 import type { MachineBackendControls } from './backend_control_relay.ts';
 import type { HomeExecutorOptions } from './home_transport.ts';
-import type { PreviewRequest, ServerMoveNotice } from './wire.generated.ts';
+import type {
+  CommandRunRequest,
+  CommandRunStopRequest,
+  PreviewRequest,
+  ServerMoveNotice,
+  WorkMoveSourceRequest,
+} from './wire.generated.ts';
+import { CommandRunReceiverSlot } from '../command_runs/home.ts';
+import { CommandRunRefused } from '../command_runs/contracts.ts';
+import type { CommandRunReceiver } from '../command_runs/contracts.ts';
 import type { PreviewMachine } from '../previews/remote.ts';
 import { PreviewError } from '../previews/contracts.ts';
 import { PREVIEW_REGISTRATION_LIMIT_SECONDS } from './configuration.ts';
@@ -49,6 +58,7 @@ export class HomeExecutorRegistry {
   private readonly owners = new Map<string, HomeExecutor>();
   /** Includes an endpoint whose asynchronous start did not finish. */
   private readonly owned = new Set<HomeExecutor>();
+  readonly command_runs = new CommandRunReceiverSlot();
   private readonly pending = new Map<string, Promise<HomeExecutor>>();
   private configuration:
     | {
@@ -84,6 +94,8 @@ export class HomeExecutorRegistry {
 
   private new_owner(machine_id: string): HomeExecutor {
     const owner = new HomeExecutor(this.database, this.clock, { ...this.options, machine_id });
+    owner.inbox.command_runs = this.command_runs;
+    owner.mailbox.command_runs = this.command_runs;
     this.owned.add(owner);
     const configuration = this.configuration;
     if (configuration)
@@ -134,17 +146,31 @@ export class HomeExecutorRegistry {
     return creation;
   }
 
-  async work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveProof> {
+  /** Ends when the machine sent the Ticket's files. Its Worker can still run, so this is no proof. */
+  async work_move_files_sent(machine_id: string, ticket_id: string): Promise<void> {
+    await this.ask_work_move_source(machine_id, {
+      owner_kind: 'ticket',
+      owner_id: ticket_id,
+      files_only: true,
+    });
+  }
+  work_move_source(machine_id: string, owner: WorkMoveOwner): Promise<WorkMoveProof> {
+    return this.ask_work_move_source(machine_id, {
+      owner_kind: owner.kind,
+      owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
+    });
+  }
+  private async ask_work_move_source(
+    machine_id: string,
+    request: WorkMoveSourceRequest,
+  ): Promise<WorkMoveProof> {
     this.admit();
     const endpoint = this.get(machine_id);
     if (!endpoint?.presence.is_present())
       throw new HttpError(503, 'The source machine is unavailable.');
     if (endpoint.presence.current_identity()?.supports_work_moves !== true)
       throw new HttpError(503, 'Update source machine code before a work move.');
-    const command = await endpoint.mailbox.put_work_move_request({
-      owner_kind: owner.kind,
-      owner_id: owner.kind === 'chief' ? 'chief' : owner.id,
-    });
+    const command = await endpoint.mailbox.put_work_move_request(request);
     try {
       const result = await endpoint.mailbox.wait_result(command.command_id, 60);
       const answer = result?.work_move_result;
@@ -189,6 +215,40 @@ export class HomeExecutorRegistry {
     } finally {
       await endpoint.mailbox.withdraw_waiting(command.command_id, 'delivery_withdrawn');
     }
+  }
+
+  /** "Command stages in the core" binds the one receiver of every machine's run results. */
+  bind_command_run_receiver(receiver: CommandRunReceiver): void {
+    this.admit();
+    this.command_runs.receiver = receiver;
+  }
+  /**
+   * Puts a run in its machine's mailbox. A machine that is away gets it when it returns. A
+   * machine whose code predates command runs is refused, and its other work goes on.
+   */
+  async send_command_run(
+    machine_id: string,
+    request: CommandRunRequest,
+    options: { in_transaction?: (tx: TransactionSql) => void } = {},
+  ): Promise<void> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint || endpoint.presence.current_identity() === null)
+      throw new CommandRunRefused('machine_unknown', "The Ticket's machine has not connected.");
+    if (!endpoint.presence.supports_command_runs())
+      throw new CommandRunRefused(
+        'update_machine_code',
+        "Update the Ticket's machine code before a command run.",
+      );
+    await endpoint.mailbox.put_command_run(request, options);
+  }
+  /** Stops a run, as a stop of an agent turn does. A run that already ended needs nothing. */
+  async stop_command_run(machine_id: string, request: CommandRunStopRequest): Promise<void> {
+    this.admit();
+    const endpoint = this.get(machine_id);
+    if (!endpoint)
+      throw new CommandRunRefused('machine_unknown', "The Ticket's machine has not connected.");
+    await endpoint.mailbox.put_command_run_stop(request);
   }
 
   configure(

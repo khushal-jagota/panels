@@ -1,4 +1,4 @@
-/** One install command for Settings and the CLI; the credential stays outside the shell. */
+/** The credential stays outside the shared install command line. */
 import { shell_quote } from '../conversation/worker_unit/logic.ts';
 import { RELEASE_REPOSITORY } from '../environments/release/source.ts';
 

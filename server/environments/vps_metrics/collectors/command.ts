@@ -1,4 +1,3 @@
-/** One bounded read-only command. Every failure reaps its exact child. */
 import {
   ChildProcesses,
   child_lifetime,
@@ -39,8 +38,8 @@ export function bounded_command(
       if (failure !== undefined) return;
       failure = error;
       signal_child(child, 'SIGKILL', false);
-      // A descendant can retain the write end after this child exits.
-      // Closing our bounded pipe keeps that descriptor out of the drain.
+      // A descendant can retain the write end after this child exits, so closing our bounded pipe
+      // keeps that descriptor out of the drain.
       child.stdout.destroy();
     };
     const timer = setTimeout(

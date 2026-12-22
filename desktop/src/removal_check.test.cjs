@@ -1,6 +1,5 @@
-// Distinct risk: a false erase. The Mac app erases itself only when its own saved home refuses it
-// as removed, never on an answer that another address gives, also after a redirect. Real local
-// servers and Node's fetch, which follows redirects as Electron's does. No Electron process starts.
+// Guards against a false erase: only the Mac app's own saved home may refuse it as removed, never
+// another address, even after a redirect.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { createServer } = require('node:http');

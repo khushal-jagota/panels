@@ -1,10 +1,8 @@
-/** Trusted probe source. Candidate package and worker code runs with the build user’s rights. */
 import { GLIBC_LIBRARIES } from '../updates/logic/runtime_contract.ts';
 import { SYSTEM_LIBRARY_DIRECTORIES } from './native/configuration.ts';
 import { BUILT_IN_MANIFESTS } from '../../drivers/built_in_manifests.ts';
 import { NODE_RUNTIME_FILES } from './configuration.ts';
 
-/** The server packages drivers ship: release files at server/node_modules/<package>/package.json. */
 const DRIVER_SERVER_PACKAGES = BUILT_IN_MANIFESTS.flatMap(({ manifest }) =>
   (manifest.install?.release_files ?? []).flatMap(
     (path) => /^server\/node_modules\/((?:@[^/]+\/)?[^/]+)\/package\.json$/.exec(path)?.[1] ?? [],

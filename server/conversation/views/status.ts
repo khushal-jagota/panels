@@ -1,4 +1,3 @@
-/** Compact facts for the resting composer, independent from transcript residency. */
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { message_content_text } from '../message_content.ts';
 import { STATUS_INLINE_BODY_BYTES } from './configuration.ts';
@@ -22,7 +21,6 @@ import { conversation_activity } from '../activity.ts';
 import type { ConversationAttention, OpenQuestion } from '../contracts.ts';
 import { shown_of_each_kind } from '../publication/questions.ts';
 import { _body, _body_reference, _payload, encode_wire, read_turn } from './data/storage.ts';
-/** The status reader consumes runtime output through this narrow synchronous seam. */
 export interface ViewStatusLiveOutput {
   readonly runtime_epoch: string;
   output(conversation_id: string): ViewLiveOutput | null;
@@ -89,9 +87,7 @@ function rest_event(sql: ReadSql, conversation_id: string, row: RowRecord): View
   }
   return null;
 }
-// Follow the task ID back to its own turn. A later prompt can arrive before it ends.
-// A finish can settle the start row without a separate display row. Read the recorded
-// event only in the range after the last turn ended.
+// Follow the task ID to its own turn. A later prompt can arrive before it ends.
 function background_work(
   view: Selection,
   tasks: ViewBackgroundTask[],
@@ -119,7 +115,6 @@ function background_work(
     [conversation_id, JSON.stringify(ids)],
   );
   if (!start) return;
-  // A late parent link belongs to the original task's clock.
   const sequence = view.task_start(start.sequence);
   const segment = view.at(sequence);
   const turn = segment?.turn;
@@ -164,8 +159,6 @@ export function read_status(
         if (shown_in(row.effect, lens)) focus ??= row;
       }
     }
-    // A tool preview can survive because it is the latest event in either
-    // lens. Once we pass its turn, an earlier event cannot be that tool.
     if (head && boundary && (lens === 'full' ? full : focus)) break;
   }
   const happened = lens === 'full' ? full : focus;
@@ -283,7 +276,6 @@ export function read_status(
       plan_progress: progress,
     },
     authority: running === null ? 'unknown' : 'current',
-    // Null when home has no live authority for this conversation.
     activity:
       running === null
         ? null
@@ -307,7 +299,6 @@ export function read_status(
     pending_user_input: user_input,
     plan: plan_reference,
     live_output: output,
-    // Both lenses can hold an opened running tool call, so both hear its progress.
     live_tool_key: live.latest_tool_id(conversation_id),
     live_tool_progress: live.progress(conversation_id),
   };

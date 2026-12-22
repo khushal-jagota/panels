@@ -41,7 +41,7 @@ Only the original configured executor can request bootstrap credentials, with no
 | POST | `/api/executor/commands/outcomes` | Current executor's typed command outcomes; stop success still needs exact proof |
 | POST | `/api/executor/conversations/:conversation_id/items` | Ordered durable intake and item receipts |
 | PUT | `/api/executor/uploads/:sha256` | Authorized child's digest-named raw upload into private staging, for an executor from before the file sync |
-| PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that belongs to this machine |
+| PUT | `/api/executor/ticket-files/:sha256` | File sync: one file version for the `artifacts/` folder of a Ticket that runs on this machine now |
 | DELETE | `/api/executor/ticket-files/:sha256` | File sync: remove one file from that folder |
 | GET | `/api/executor/commands/:command_id/files/:stored_file_id` | Authorized input of a waiting or delivered command |
 | POST | `/api/executor/reads` | Allowlisted application read as the assigned principal |
@@ -58,6 +58,10 @@ Only the original configured executor can request bootstrap credentials, with no
 `ComposedEnvironmentRuntime.machine_updates` supplies `for_machine(machine_id)` for each current or later endpoint's presence checks and update routes. Update reports pass strict generated decoding before the current health snapshot and synchronous service call. The health route selects the requested destination and keeps the original Mac's native-build generation adjustment exclusive to that destination. The default production backend/environment dependency table remains a supplier-owned gate.
 
 ## Stop and recovery ownership
+
+A delete or an archive does not wait for the proof of a stop. Its write sets `executor_child_assignments.revoked_at_ms` on each open assignment of the owner. `acting_child_owner` then grants a marked child nothing, so its items get a `refused` receipt and the queue of its machine goes on. The proof of its stop still counts and closes the assignment. Each lease calls `stop_revoked_agents`, which puts a new stop when the last one failed, at most once a minute. A stop that waits for its machine stays the only one. An archived Manager and a deleted owner start no child.
+
+Before the machine ends a process, it waits 10 seconds for the open calls of that child. An agent that hangs never ends its call, so the machine then ends the process first. The stop succeeds only when the process is gone.
 
 An ordinary owner kill waits without a deadline for exact Mac stop proof; only that conversation waits. A successful stop result alone does not prove termination. The matching accepted `child_stopped` item or proven process replacement closes exact custody. Rebind waits for that retirement outside the conversation lock before a fresh child takes the same reserved prompt. A safe initial-delivery withdrawal can finish the kill before remote retirement completes.
 
@@ -160,6 +164,8 @@ The earlier staging upload and item-bound publication remain only for an executo
 The mailbox uses the core's shared automatic-start admission owner. It restores the exact turn binding before dispatch admission and holds a refused start or prompt. Stop and Cancel can withdraw that waiting turn across poll pages. Unrelated controls can move a waiting conversation suffix behind them, while a delivered row prevents that move. Withdrawn turns release their in-memory reservations after commit. Held polls cap their admission wait at one second, so a released slot needs no new mailbox write.
 
 Replacement withdraws waiting commands in the lease transaction. Delivered commands settle from the successor's journal cursor. A successful stop result stays delivered until `finish_by_proof` supplies actual child-stop evidence. `publish_settlements` wakes one command's waiters before its listener, then advances to the next command without awaiting returned promises. It joins those promises after publication, so an outcome save retains the core's proven prompt acknowledgement through shutdown and the update barrier. A synchronous listener throw stops later notifications and still joins earlier promises. Every listener failure leaves the whole committed batch durable.
+
+A command run's request and its stop are mailbox commands too. `put_command_run` writes the command and the run's `command_runs` row in one transaction, once for each attempt. Replacement does not withdraw a waiting run or stop when the new process's lease says `command_runs`: it moves them to the new incarnation, because no child holds them. Otherwise they are withdrawn. A withdrawn run command ends its run at the home in the same transaction, because no machine will report it. The run ends as not started when no process fetched the command, and as interrupted when the successor's journal does not hold a fetched one. A stop of a run that is still waiting withdraws it and ends the run as stopped in the same transaction. The insert checks the lease flag in its own transaction, so code from before command runs never gets one. The machine answers each with an empty result. The run's own result arrives as a `command_run_ended` inbox item on the stream `command-run-<attempt>`, and `command_runs/home.ts::end_command_run` gives the first one to the receiver that the registry holds.
 
 Sequence, turn, and recovery counters use safe number values. Command and outcome rows use native JSON after schema validation.
 

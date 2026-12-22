@@ -5,7 +5,6 @@ import { expect, test } from 'vitest';
 import { machine_service_environment } from './environment.ts';
 import type { HomeInstallHost, HomeInstallRequest } from './contracts.ts';
 
-/** Only the fields the environment reads. */
 const request = (isolated_providers: boolean) =>
   ({ root: join(tmpdir(), 'panels-root'), port: 1, isolated_providers }) as HomeInstallRequest;
 const host = (system: 'linux' | 'darwin', environment: NodeJS.ProcessEnv = {}) =>

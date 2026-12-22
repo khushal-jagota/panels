@@ -4,18 +4,41 @@ export const USER_REVIEW = 'Needs User review';
 export const MANAGER_REVIEW = 'Needs Manager review';
 export const USER_ANSWER = 'Needs User answer';
 
+/**
+ * An approval moves a Ticket one stage, so it ends the Ticket only when the next stage is
+ * terminal. A later stage with no Reviewer still runs, so the reviews chosen do not matter.
+ */
+export function approvalEndsTicket(
+  stages: readonly { id: string; is_terminal: boolean }[],
+  stage: string,
+): boolean {
+  const at = stages.findIndex((s) => s.id === stage);
+  return at >= 0 && stages[at + 1]?.is_terminal === true;
+}
+
+/** The words for an approval, before and after it. */
+export function approvalWords(ends: boolean) {
+  return ends
+    ? { action: 'Finish', done: 'Finished', noun: 'Finish' }
+    : { action: 'Approve', done: 'Approved', noun: 'Approval' };
+}
+
 /** Old receipts keep the role labels that were current when the decision was made. */
-export function approvalLabel(approval: {
-  principal?: { kind?: string } | null;
-  display_label: string;
-}): string {
+export function approvalLabel(
+  approval: {
+    principal?: { kind?: string } | null;
+    display_label: string;
+  },
+  ends: boolean,
+): string {
+  const { done } = approvalWords(ends);
   switch (approval.principal?.kind) {
     case 'owner':
-      return 'Approved by User';
+      return `${done} by User`;
     case 'chief':
-      return 'Approved by The Boss';
+      return `${done} by The Boss`;
     case 'manager':
-      return 'Approved by Manager';
+      return `${done} by Manager`;
     default:
       return approval.display_label;
   }
@@ -74,7 +97,7 @@ export const TICKET_GROUPS = [
   'done',
 ] as const;
 export type TicketGroup = (typeof TICKET_GROUPS)[number];
-export type AgentState = 'idle' | 'setting_up' | 'working' | 'errored';
+export type AgentState = 'idle' | 'setting_up' | 'working' | 'running_command' | 'errored';
 /** What the server decides about a Ticket. It goes out with every Ticket, and screens show it. */
 export interface TicketPresentation {
   /** Where work lists place the Ticket. An unread message is a row mark there, never a group. */
@@ -136,14 +159,18 @@ function ticket_group(
   if (awaiting_answer) return 'awaiting_answer';
   if (actions.assigned) return 'assigned';
   if (actions.awaiting_agent_approval) return 'status_awaiting_approval';
-  if (state === 'errored') return 'errored';
-  if (state !== 'idle' || value.ticket_status === 'agent_owned') return 'agent';
+  // The stage and the Ticket's status decide the group. What the Worker is doing does not.
+  if (value.ticket_status === 'errored' || state === 'errored') return 'errored';
+  if (value.ticket_status === 'agent_owned') return 'agent';
   if (value.ticket_status === 'empty' && value.gating_field != null) return 'agent';
   return 'empty';
 }
-/** A live turn outranks Worker setup, and setup outranks every resting state. */
+/** A command run and a live turn outrank Worker setup, and setup outranks every resting state. */
 function agentState(value: Facts, attention: Facts | null): AgentState {
   if ('integrity_error' in value) return 'errored';
+  // A command stage's step is its run: its attempt is active from the start to the result.
+  if (value.stage_ownership === 'command' && value.ticket_status === 'agent_owned')
+    return 'running_command';
   if (attention?.signal?.working) return 'working';
   if (value.worker_setup) return 'setting_up';
   if (value.ticket_status === 'errored') return 'errored';
@@ -207,6 +234,7 @@ export function currentStageLabel(
       return 'Paired';
   }
   if (facts.agent_state === 'setting_up') return 'Setting up';
+  if (facts.agent_state === 'running_command') return 'Running command';
   return facts.agent_state === 'working' ? 'Working' : 'Waiting';
 }
 

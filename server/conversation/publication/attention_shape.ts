@@ -1,4 +1,3 @@
-/** The one check that a published attention value is complete. Writers and readers share it. */
 import { CONVERSATION_ACTIVITIES } from '../activity.ts';
 
 export function is_complete_attention(value: unknown): boolean {

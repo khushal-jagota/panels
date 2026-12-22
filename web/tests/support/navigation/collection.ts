@@ -3,7 +3,6 @@ import type { NavigationPublication } from '../../../src/lib/navigation/publicat
 import { recordKey } from '../../../src/lib/navigation/identity';
 import { decide_ticket_presentation } from '../../../../server/tickets/logic/status_presentation';
 
-/** The server sends each Ticket with its decision. This stands in for that read, with the real rule. */
 function withServerDecision(records: NavigationPublication['records']): NavigationPublication['records'] {
   const attention = new Map(records.flatMap(record => record.kind === 'conversation'
     ? [[record.id, (record.value.attention?.current ?? null) as unknown as Record<string, unknown> | null] as const] : []));
@@ -16,7 +15,6 @@ function withServerDecision(records: NavigationPublication['records']): Navigati
     : record);
 }
 
-/** Publish synthetic facts for tests of active consumer projections. */
 export function createNavigationCollection() {
   let publication: NavigationPublication | null = null;
   let publicationId = 0;

@@ -18,7 +18,6 @@ export function part(
     result.approval = options.approval;
   return result;
 }
-/** Part names come as words, each of which may hold a comma-separated list: `a,b c`. */
 export function parse_part_names(words: readonly string[]): string[] | null {
   if (!words.length) return null;
   const names = words.flatMap((word) => word.split(',')).map((name) => name.trim());
@@ -78,7 +77,11 @@ function append(lines: string[], label: string, value: any, indent: string, anno
   if (split.at(-1) === '') split.pop();
   lines.push(...split.map((s) => `${indent}  ${s}`));
 }
-export function render_text(projection: any, part_order: readonly string[]): string {
+export function render_text(
+  projection: any,
+  part_order: readonly string[],
+  last_field?: string,
+): string {
   const lines = ['header:'];
   for (const [key, value] of Object.entries(projection.header)) append(lines, key, value, '  ');
   if (projection.manifest !== undefined) {
@@ -86,7 +89,7 @@ export function render_text(projection: any, part_order: readonly string[]): str
     for (const name of part_order) {
       const entry = projection.manifest[name];
       lines.push(
-        `  ${name}:${entry.approval ? ' # ' + approvalLabel(entry.approval) : ''}`,
+        `  ${name}:${entry.approval ? ' # ' + approvalLabel(entry.approval, name === last_field) : ''}`,
         `    character_count: ${String(entry.character_count)}`,
       );
     }
@@ -95,7 +98,13 @@ export function render_text(projection: any, part_order: readonly string[]): str
     for (const name of part_order) {
       const p: RecordPart = projection.parts[name];
       lines.push(`  ${name}:`);
-      append(lines, 'value', p.value, '    ', p.approval ? ' # ' + approvalLabel(p.approval) : '');
+      append(
+        lines,
+        'value',
+        p.value,
+        '    ',
+        p.approval ? ' # ' + approvalLabel(p.approval, name === last_field) : '',
+      );
       append(lines, 'proposal', p.proposal, '    ');
     }
   }

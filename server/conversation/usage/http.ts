@@ -1,4 +1,3 @@
-/** The sole production rates door. Tests supply a recording fetcher. */
 import { backend_io_is_test } from '../snapshot/environment.ts';
 import { LITELLM_RATES_URL, RATES_TIMEOUT_MS } from './configuration.ts';
 import { request as http_request } from 'node:http';

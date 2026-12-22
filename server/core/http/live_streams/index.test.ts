@@ -9,13 +9,11 @@ import { ClientLiveStreams, count_live_stream } from './index.ts';
 
 afterEach(() => vi.restoreAllMocks());
 
-// No existing coverage counts simultaneous responses, threshold excursions, or client isolation.
 test('warns at 101 per identity, rearms at 100, and releases each response only once', () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const streams = new ClientLiveStreams();
   const client = { device_id: 'desktop-one', kind: 'desktop' as const, version: '1' };
   const close = Array.from({ length: 100 }, () => streams.open(client, '/api/live'));
-  // Each key component separates clients. Additional version facts do not split one client.
   for (const other of [
     { ...client, device_id: 'desktop-two' },
     { ...client, kind: 'browser' as const },
@@ -33,7 +31,7 @@ test('warns at 101 per identity, rearms at 100, and releases each response only 
   });
   const extra = streams.open(client, '/api/live');
   tail();
-  tail(); // finish followed by close must not decrement twice.
+  tail();
   expect(warn).toHaveBeenCalledTimes(1);
   extra();
   const again = streams.open(client, '/api/live');
@@ -47,8 +45,6 @@ test('warns at 101 per identity, rearms at 100, and releases each response only 
   expect(warn).toHaveBeenCalledTimes(3);
 });
 
-// Reuse the small Fastify/middleware host used by authority.test.ts; no socket or browser.
-// This boundary proves that flushHeaders and hijack do not bypass response ownership.
 test('counts normal, preflushed, and hijacked responses and releases on finish or disconnect', async () => {
   const app = Fastify();
   installMiddleware(

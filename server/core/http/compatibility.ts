@@ -135,7 +135,6 @@ export function installCompatibility(app: FastifyInstance): void {
       .header('content-type', 'text/plain; charset=utf-8')
       .send('Internal Server Error');
   });
-  // FastAPI accepts absent Content-Type and application/*+json as JSON.
   app.removeContentTypeParser('application/json');
   const jsonParser = (
     _request: FastifyRequest,

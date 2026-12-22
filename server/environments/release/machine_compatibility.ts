@@ -1,4 +1,3 @@
-/** Receipt admission for native cross-version evidence from this exact publication attempt. */
 import { isDeepStrictEqual } from 'node:util';
 import { is_record } from '../../core/records.ts';
 import type { PublicationSourceRun } from './publication_contracts.ts';

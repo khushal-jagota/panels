@@ -19,10 +19,8 @@
  const holder:ManagerPrincipal=untrack(()=>headline.holder_kind==='chief'?{kind:'chief',id:'chief'}:{kind:'manager',id:headline.holder_id??''});
  const pageId=`holder:${holder.kind}:${holder.id}`;
  const chart=$derived(headline.block.type==='chart'?headline.block:null);
- // A chart reads its projection from the holder page's whole readings.
  const readings=createQuery(()=>({...versionedJsonQuery<PageReadingsResponse>(['holder-readings',holder.kind,holder.id,'all'],`${holderPagePath(holder)}/readings`),enabled:chart!==null}));
  $effect(()=>{if(readings.data)return refreshAtBoundary(readings.data.next_refresh_at,()=>void readings.refetch());});
- // A checklist edits through the holder page, so it shows the page's own accepted block.
  const page=createQuery(()=>({...holderPageQuery(holder),enabled:chart===null}));
  let checklist=$derived.by(()=>{
   if(headline.block.type!=='checklist')return null;

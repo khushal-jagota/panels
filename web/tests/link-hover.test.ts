@@ -1,7 +1,3 @@
-/** The link pop-up's words: what a link is and where a press takes it.
- *
- * The pop-up names a link and only says where it opens when it leaves Panels.
- * The pointer wiring needs a real browser; these are the words. */
 import { describe, expect, it } from "vitest";
 import { describeLink, getsLinkHover, titleInHtmlHead } from "../src/lib/linkHover.svelte";
 
@@ -21,7 +17,6 @@ describe("describeLink", () => {
     expect(say("/files/tickets/t_abc12345/artifacts/findings.html")).toEqual(expected);
     expect(say("/#/preview?source=ticket&ticket=t_abc12345&path=artifacts%2Ffindings.html")).toEqual(expected);
     expect(say("/files/managers/si_one/plan.md")?.detail).toBe("Markdown document in Manager “Artifact viewer”");
-    // A file the viewer cannot show leaves it.
     expect(say("/files/tickets/t_abc12345/artifacts/data.zip")?.where).toBe("Opens the file in the browser");
   });
 
@@ -56,7 +51,6 @@ describe("titleInHtmlHead", () => {
 });
 
 describe("getsLinkHover", () => {
-  // A link as the rule sees it: inside rendered Markdown or not, and opted in or not.
   const link = (inMarkdown: boolean, optedIn = false) => ({
     closest: (selector: string) => (selector === ".markdown" && inMarkdown ? ({} as Element) : null),
     hasAttribute: (name: string) => name === "data-link-hover-on" && optedIn

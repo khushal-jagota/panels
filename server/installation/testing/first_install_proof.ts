@@ -1,4 +1,3 @@
-/** Hosted proof of the real bootstrap, native services, and a second isolated machine. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import {
@@ -78,7 +77,6 @@ const build = JSON.parse(
     'utf8',
   ),
 );
-// Local archive mode consumes the exact candidate bytes, not an eligible production publication.
 await writeFile(
   receipt_path,
   JSON.stringify(
@@ -101,7 +99,6 @@ if (qualifying) {
   await mkdir(temporary, { recursive: true, mode: 0o700 });
   environment.TMPDIR = await realpath(temporary);
 }
-// Only historical bootstraps can need gh to read a credential. Fresh installs have neither gh nor Node.
 const no_node_bin = join(base, 'host-without-node');
 await mkdir(no_node_bin);
 const linked = new Set<string>();
@@ -279,8 +276,8 @@ try {
     ],
     qualifying ? { ...no_node_environment, GH_TOKEN: 'local-qualification' } : no_node_environment,
   );
-  // A replay can start on either side of the rename. Its bootstrap comes from
-  // the same revision as the installed home, independently of the success log.
+  // A replay can start on either side of the rename, so its bootstrap comes from the revision of
+  // the installed home.
   const product = qualifying
     ? /"(Panels|Regular Staff) setup refused:/.exec(await readFile(bootstrap, 'utf8'))?.[1]
     : 'Regular Staff';
@@ -305,8 +302,8 @@ try {
     report.install_defaults =
       'The selected reporting time zone was saved and no update token was written.';
   }
-  // The native package can boot while its shared styles are absent. Check the
-  // actual HTTP output on both existing hosts; a SPA HTML fallback is not CSS.
+  // The package can boot without its shared styles, and a fallback page is HTML, so check the
+  // actual CSS output.
   const styles_started = performance.now();
   const stylesheet_checks = [];
   for (const path of ['/assets/tokens.css', '/assets/app.css']) {
@@ -400,7 +397,6 @@ try {
           ' < "$FIRST_INSTALL_CREDENTIAL"',
       ],
       {
-        // A separate Linux machine joins with its own compatible host Node.
         ...environment,
         ...(historical_api ? { GH_TOKEN: process.env.GH_TOKEN } : {}),
         FIRST_INSTALL_CREDENTIAL: private_input,
@@ -486,8 +482,6 @@ try {
     report.joined_file_turn = { machine_id: named[0].machine_id, conversation_id, stored_file_id };
   }
   if (system === 'darwin') {
-    // The requested screenshot uses the real installed package on this existing
-    // native host. It adds no preview server, browser host, or permanent test case.
     const visual_started = performance.now();
     const { chromium } = await import('playwright');
     const browser = await chromium.launch();
@@ -558,7 +552,6 @@ try {
           report.journal_error = String(error);
         });
     }
-    // Stop only the exact jobs whose installers this proof attempted. Absence is valid after rollback.
     const jobs =
       system === 'linux'
         ? [...(join_attempted ? [joined_job] : []), ...(install_attempted ? linux_jobs : [])]
@@ -592,8 +585,7 @@ try {
           }
         }
       }
-      // The upgrade may have retired the original healthy processes. Capture this
-      // generation under the native job manager and keep earlier birth identities.
+      // The upgrade may have retired the original healthy processes, so capture this generation.
       await capture_processes(pids, required_pids);
     } catch (error) {
       report.process_capture_error = String(error);

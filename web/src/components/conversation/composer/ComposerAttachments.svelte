@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { attachmentByteLabel, attachmentKindLabel, attachmentDisplayName, type ComposerAttachment } from "./attachments";
+  import { attachmentKindLabel, attachmentDisplayName, type ComposerAttachment } from "./attachments";
+  import { byteSizeText } from "../../../lib/byteSize";
   import type { PendingAttachment } from "../../../lib/conversation/attachmentUploads/contracts";
   let { attachments, inputDisabled, onChooseAgain, onRetry, onRemove, uploadProgress }: {
     attachments: readonly ComposerAttachment[];
@@ -32,7 +33,7 @@
         data-chat-image-name={attachment.kind === "image" ? item.fileName : undefined}
         data-chat-file-preview={attachment.kind === "file" ? "" : undefined}
         data-chat-file-name={attachment.kind === "file" ? item.fileName : undefined}
-        title={`${item.fileName || "pasted image"} · ${attachmentKindLabel(item.fileName, item.mediaType)} · ${attachmentByteLabel(item.byteCount)}`}
+        title={uploadFailed ? `${item.fileName} · ${uploadProgress(attachment.value)}` : `${item.fileName || "pasted image"} · ${attachmentKindLabel(item.fileName, item.mediaType)} · ${byteSizeText(item.byteCount)}`}
       >
         {#if attachment.kind === "image"}
           <img src={attachment.value.previewUrl} alt="" />
@@ -71,7 +72,7 @@
           </span>
           <span class="chat-att-words">
             <span class="chat-att-name">{attachmentDisplayName(item.fileName)}</span>
-            <span class="chat-att-meta"><span class="chat-att-type">{attachmentKindLabel(item.fileName, item.mediaType)}</span><span class="chat-att-size">&nbsp;· {attachmentByteLabel(item.byteCount)}</span></span>
+            <span class="chat-att-meta"><span class="chat-att-type">{attachmentKindLabel(item.fileName, item.mediaType)}</span><span class="chat-att-size">&nbsp;· {byteSizeText(item.byteCount)}</span></span>
           </span>
         {/if}
         <button
@@ -120,6 +121,9 @@
   .chat-att-name { color: var(--cv-ink); font-family: var(--cv-font); font-size: var(--cv-type-control); line-height: var(--cv-leading-control); font-weight: var(--cv-weight-label); }
   .chat-att-meta { color: var(--cv-t3); font-family: var(--cv-font); font-size: var(--cv-type-control); line-height: var(--cv-leading-control); font-variant-numeric: tabular-nums; }
   .chat-att.failed .chat-att-meta { color: var(--cv-danger); }
+  /* The reason is the server's sentence: it takes two lines, and the title holds all of it. */
+  .chat-att.file.failed { max-width: 360px; }
+  .chat-att.file.failed .chat-att-type { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
   .chat-att-again { flex: none; margin-inline-start: auto; }
   .chat-att-progress { position: absolute; inset: auto var(--cv-s2) 4px var(--cv-s2); height: 2px; border-radius: 1px; background: rgb(var(--lift-rgb) / 10%); overflow: hidden; }
   .chat-att-progress::after { content: ""; display: block; width: var(--chat-att-progress, 0%); height: 100%; background: var(--cv-t2); transition: width var(--cv-dur-base) linear; }
@@ -137,7 +141,7 @@
     z-index: 1;
     transition: color var(--cv-dur-fast) var(--cv-ease-out), background-color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .chat-att-x:hover:not(:disabled) { background: rgb(36 36 36 / 92%); color: #ffffff; }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-att-x:hover:not(:disabled) { background: rgb(36 36 36 / 92%); color: #ffffff; } }
   .chat-att-x svg { display: block; width: 20px; height: 20px; padding: 5px; box-sizing: border-box; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
   .chat-att-x:disabled { color: var(--cv-t3); cursor: default; }
   .chat-att.file > .chat-att-x { top: 5px; right: 5px; }

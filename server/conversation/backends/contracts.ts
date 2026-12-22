@@ -308,17 +308,21 @@ export class TurnEnded {
   readonly standard_error_tail: string | null;
   /** Whether this child can take another prompt. Absent (an older Mac) means 'reusable'. */
   readonly child_disposition: ChildDisposition;
+  /** The tool itself said that it cannot use the model. No model ran. */
+  readonly model_not_found: boolean;
   constructor(values: {
     ending: ConversationTurnEnding;
     error_summary?: string | null;
     standard_error_tail?: string | null;
     child_disposition?: ChildDisposition;
+    model_not_found?: boolean;
   }) {
     this.ending = values.ending;
     this.error_summary = values.error_summary === undefined ? null : values.error_summary;
     this.standard_error_tail =
       values.standard_error_tail === undefined ? null : values.standard_error_tail;
     this.child_disposition = values.child_disposition === 'broken' ? 'broken' : 'reusable';
+    this.model_not_found = values.model_not_found === true;
   }
 }
 export class VendorSessionCursorRebound {

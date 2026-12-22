@@ -20,6 +20,7 @@ import type {
   WorkspaceState,
 } from '../../../ticket_workspaces/contracts.ts';
 import type { MailboxRunner } from '../mailbox/contracts.ts';
+import type { OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type { OutboxStore } from '../storage/outbox.ts';
 import type {
   MachineChildStateContract,
@@ -83,12 +84,16 @@ export interface MachineRunnerOptions {
     child: ChildReference,
     step: WorkerSetupReport['step'],
   ) => Promise<void>;
+  /** Null when the home has the Ticket's files. After a move, it takes none from this machine. */
+  readonly ticket_files_unsent?: (ticket_id: string) => Promise<string | null>;
   readonly check_workspace: (state: WorkspaceState) => Promise<boolean>;
   readonly retire_workspace: (
     state: WorkspaceState,
     workspace: WorkspaceIdentity,
   ) => Promise<boolean>;
   readonly cleanup: CleanupReconciliationDependencies;
+  /** Command runs own their processes through the invocation's child owner. */
+  readonly child_processes: OwnedChildProcesses;
   readonly journal: MachineCommandDependencies['journal'];
   readonly outbox: OutboxStore;
   readonly supports_agent_turns?: MachineEventsDependencies['supports_agent_turns'];

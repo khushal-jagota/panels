@@ -1,4 +1,3 @@
-/** Existing comparison host: retained metrics, local update files, no external effects. */
 import { dirname } from 'node:path';
 import type { TestCompositionContext } from '../../core/start.ts';
 import { createEnvironmentRuntime } from '../runtime.ts';
@@ -28,7 +27,6 @@ export function create_test_environment_operations(
       launch: async () => unavailable(),
     },
     create_machine: (mac_context) => ({
-      // Late setup still returns an inert test runtime after its invocation stops.
       service: mac_context.signal.aborted
         ? {
             machine_states: () => [],

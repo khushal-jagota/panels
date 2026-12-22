@@ -1,4 +1,3 @@
-/** A PR event can precede its merge commit, but the selected parents must match it. */
 import { expect, test, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

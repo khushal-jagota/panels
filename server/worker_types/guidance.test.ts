@@ -95,7 +95,6 @@ test('conversion accounts for exact prose and stage instructions', () => {
       render_workflow_guide(converted),
     ),
   ).toContain(render_workflow_guide(converted));
-  // The display name for user must not select the instructions for saved paired stages.
   const guide = render_workflow_guide(converted);
   expect(guide).toContain('Stage: `needs_beta`. Owner: user (display name Paired).');
   expect(guide).toContain('Stage: `needs_alpha`. Owner: paired (saved mode).');
@@ -106,12 +105,19 @@ test('conversion accounts for exact prose and stage instructions', () => {
     ),
   };
   expect(render_workflow_guide(changed)).not.toContain('Do exactly this.');
-  // The specialist can change independently. Prove that the kickoff retains every
-  // specialist rule and the saved instructions, even for one changed stage.
   const same = render_worker_guide(converted, source);
   expect(same).toContain(source);
   expect(same.split('Do exactly this.')).toHaveLength(2);
   expect(same).toContain('Stage: `needs_brief`');
+  // Older skills have one more blank line and no display name for the owner. A changed owner still counts.
+  const older = render_new_skill('probe-worker', 'Probe', '\n' + guide).replaceAll(
+    / \((?:display name [^)]*|saved mode)\)/g,
+    '',
+  );
+  expect(older).toContain('Owner: user. Result: `beta`.');
+  expect(render_worker_guide(converted, older).split('Do exactly this.')).toHaveLength(2);
+  const other_owner = older.replace('Owner: user.', 'Owner: worker.');
+  expect(render_worker_guide(converted, other_owner)).toContain(guide);
   const different = render_worker_guide(changed, source);
   expect(different).toContain(source);
   expect(different).toContain(render_workflow_guide(changed));

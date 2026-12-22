@@ -114,6 +114,7 @@ export interface UpdateAttempt {
   extra: Record<string, unknown>;
 }
 export interface MachineUpdateMachine {
+  readonly is_home: boolean;
   machine_id: string;
   name: string;
   platform: string;
