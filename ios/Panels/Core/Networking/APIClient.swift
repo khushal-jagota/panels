@@ -96,6 +96,10 @@ struct UnconfirmedAction: Error {}
 
 /// Reports the first bytes of a download. The async download call itself returns only at the end.
 final class DownloadArrival: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
     typealias Report = @MainActor @Sendable () -> Void
     private let report: Report
     private var received: NSKeyValueObservation?
@@ -119,6 +123,7 @@ struct APIClient: MessageTransport {
     private func admit(_ request: URLRequest) async throws {
         let path = request.url?.path
         let write = request.httpMethod != "GET" && request.httpMethod != "HEAD"
+        if write, SettingsServerAddress.latest(baseURL) != baseURL { throw CancellationError() }
         if write, let saved = SettingsServerAddress.selection(), saved.address == baseURL, let known = saved.location {
             guard !known.needsUpdate else { throw APIError(status: 426, message: NativeBuildGate.message) }
             guard case .active(let proof) = try await HomeLocation.ask(baseURL, session: HomeLocation.probeSession(session)),

@@ -121,6 +121,17 @@ private struct OpenedAppView: View {
             // An erase that a kill interrupted runs again before anything else.
             .task { if entry.removal == .erasing { await entry.erase() } }
             .task { await app.openSavedHome() }
+            .task(id: store?.baseURL) {
+                // An upgrade has no saved identity. Keep its offline display and never follow a hint alone.
+                guard let saved = SettingsServerAddress.selection(), saved.location == nil,
+                      saved.address == store?.baseURL, saved.address.scheme == "https",
+                      let answer = try? await HomeLocation.ask(saved.address),
+                      !Task.isCancelled, saved == SettingsServerAddress.selection() else { return }
+                switch answer {
+                case .active(let proof): try? SettingsServerAddress.confirm(proof, replacing: saved)
+                case .moved(_, let next): opened(next)
+                }
+            }
             .onOpenURL { url in
                 if app.opening { app.heldLink = url } else { followLink(url) }
             }

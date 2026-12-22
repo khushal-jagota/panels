@@ -31,7 +31,13 @@ enum ConnectionWindowLevel {
         let host = HomeCheck.name(home)
         var message = current.map { "This iPhone will use the Regular Staff at \(host) instead of \(HomeCheck.name($0))." }
             ?? "This iPhone will use the Regular Staff at \(host)."
-        if let current, let waiting = waiting(for: current) { message += "\n\n" + waiting }
+        if let current, let waiting = waiting(for: current) {
+            // A scanned link has no proof of its own. Only a previously verified address can match here.
+            let known = SettingsServerAddress.selection()
+            if known?.location == nil || known?.address != current || SettingsServerAddress.latest(home) != current {
+                message += "\n\n" + waiting
+            }
+        }
         let alert = QuestionAlert(title: "Connect to \(host)?", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Connect", style: .default) { _ in connect() })
