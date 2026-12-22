@@ -24,6 +24,9 @@ import {
 } from './support/fixtures.ts';
 import { post } from './support/conversation.ts';
 
+/** A leaving page goes left by this part of its width, under the next one (DEPTH_SHIFT). */
+const UNDER = 0.3;
+
 const LONG_PROPOSAL = Array.from(
   { length: 40 },
   (_, index) => `Paragraph ${index + 1} of a long proposal that makes the card taller than the page.`,
@@ -181,7 +184,8 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
   const frames = recorded.slice(Math.max(0, recorded.findIndex((frame) => frame.leaving)));
 
   const leaving = frames.filter((frame) => frame.leaving).map((frame) => frame.leaving!);
-  expect(leaving.some((frame) => frame.left < before.left - 2 && frame.left > before.left - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), 'the card is seen on its way').toBe(true);
+  const away = before.left - UNDER * before.width;
+  expect(leaving.some((frame) => frame.left < before.left - 2 && frame.left > away + 2), 'the card is seen on its way').toBe(true);
   for (const frame of leaving) {
     // Same size and same height from the screen's top: nothing moves vertically.
     expect(frame.width).toBeCloseTo(before.width, 1);
@@ -190,22 +194,22 @@ test('test_deck_move_keeps_the_leaving_card_where_it_was', async ({ railServer, 
     // The title inside it stands at the same height, and moves with the card across.
     expect(frame.titleTop).toBeCloseTo(before.titleTop, 1);
     expect(frame.titleLeft - frame.left).toBeCloseTo(before.titleLeft - before.left, 1);
-    // It only slides left, by at most the item travel (32px).
+    // It only slides left, at full strength, and slower than the page that covers it.
     expect(frame.left).toBeLessThanOrEqual(before.left + 0.01);
-    expect(frame.left).toBeGreaterThanOrEqual(before.left - 32.01);
+    expect(frame.left).toBeGreaterThanOrEqual(away - 0.01);
+    expect(frame.opacity).toBe(1);
   }
   // Its first drawn frame is where it stood, before any slide has taken it away.
   expect(Math.abs(leaving[0].left - before.left)).toBeLessThan(4);
-  expect(leaving.at(-1)!.left).toBeLessThan(before.left - 24);
-  expect(leaving.at(-1)!.opacity).toBeLessThan(0.05);
+  expect(leaving.at(-1)!.left).toBeCloseTo(away, 0);
 
   const arriving = frames.filter((frame) => frame.arriving).map((frame) => frame.arriving!);
   for (const frame of arriving) {
     // The next card starts at the top of the scroll area and never moves vertically.
     expect(frame.top).toBeCloseTo(resting.top, 1);
-    // It comes from the right, by at most 32px.
+    // It comes from the right edge of the page.
     expect(frame.left).toBeGreaterThanOrEqual(resting.left - 0.01);
-    expect(frame.left).toBeLessThanOrEqual(resting.left + 32.01);
+    expect(frame.left).toBeLessThanOrEqual(resting.left + before.width + 0.01);
   }
   expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
   // The screen is never blank: something is drawn in every frame of the move.
@@ -354,14 +358,13 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   for (const title of ['Harbour', 'Orchard']) {
     await addMessage(await reviewTicket(server, String(project.id), title), title.toLowerCase());
   }
-  await expect(page.locator('[data-review-count]')).toHaveText('3');
   const front = reviewFront(page);
+  await expect(front.locator('[data-review-count]')).toHaveText('3');
   const moves = await page.evaluateHandle(() => {
-    type Sample = { left: number; opacity: number; leaving: boolean };
+    type Sample = { left: number; leaving: boolean };
     const cards = new Map<Element, Sample[]>();
     const read = (node: Element): Sample => ({
       left: node.getBoundingClientRect().left,
-      opacity: Number(getComputedStyle(node).opacity),
       leaving: node.hasAttribute('data-deck-leaving'),
     });
     let asked = false;
@@ -386,7 +389,7 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
         cards.set(node, samples);
         const frame = read(node);
         samples.push(frame);
-        if (cards.size === 3 && !asked && !frame.leaving && frame.opacity > 0.2) {
+        if (cards.size === 3 && !asked && !frame.leaving && frame.left < window.innerWidth * 0.8) {
           asked = true;
           setTimeout(skip, 0, node, samples);
         }
@@ -407,19 +410,18 @@ test('test_resolved_part_keeps_its_place_while_it_leaves_and_the_gap_closes', as
   const tracks = await moves.evaluate(cards => [...cards.values()]);
   expect(tracks).toHaveLength(3);
   const rest = tracks[0][0].left;
+  const away = rest - UNDER * (await front.evaluate((node) => node.clientWidth));
   for (const [index, samples] of tracks.entries()) {
     const action = ['Approve', 'Reply', 'Rapid Skip'][index];
     const exit = samples.filter(sample => sample.leaving);
     if (index > 0) expect(samples[0].left, action).toBeGreaterThan(rest + 16);
     if (index === 2) {
       const start = samples.findLast(frame => !frame.leaving)!;
-      expect(start.opacity).toBeLessThan(0.95);
+      expect(start.left, 'Skip is pressed while the card still arrives').toBeGreaterThan(rest + 2);
       expect(exit[0].left, 'the card keeps its position at Skip').toBeCloseTo(start.left, 0);
-      expect(exit[0].opacity).toBeCloseTo(start.opacity, 2);
     }
-    expect(exit.some(frame => frame.left < rest - 2 && frame.left > rest - 31.9 && frame.opacity > 0 && frame.opacity < 0.95), action).toBe(true);
-    expect(exit.at(-1)!.left, action).toBeLessThan(rest - 24);
-    expect(exit.at(-1)!.opacity, action).toBeLessThan(0.05);
+    expect(exit.some(frame => frame.left < rest - 2 && frame.left > away + 2), action).toBe(true);
+    expect(exit.at(-1)!.left, action).toBeCloseTo(away, 0);
   }
 });
 
