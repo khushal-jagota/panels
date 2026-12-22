@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Owns a temporary file for the lifetime of its preview and share sheet.
 final class ArtifactDocument: Sendable {
@@ -204,7 +205,19 @@ extension APIClient {
     }
 
     func downloadConversationFile(_ conversationID: String, storedFileID: String, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {
-        try await chatFilePreview(conversationFileURL(conversationID, storedFileID: storedFileID), fileName: fileName, arriving: arriving)
+        let url = try conversationFileURL(conversationID, storedFileID: storedFileID)
+        var name = fileName ?? ""
+        // A Markdown link can have a caption instead of a filename. The URL only carries an ID.
+        if FileOpening(path: name) == .file {
+            var head = try request(url)
+            head.httpMethod = "HEAD"
+            if let (_, response) = try? await data(for: head), let mime = response.mimeType {
+                if mime == "text/markdown" { name += ".md" }
+                else if let ext = UTType(mimeType: mime)?.preferredFilenameExtension { name += "." + ext }
+                else if mime.hasPrefix("text/") { name += ".txt" }
+            }
+        }
+        return try await chatFilePreview(url, fileName: name, arriving: arriving)
     }
 
     func chatFilePreview(_ url: URL, fileName: String?, arriving: @escaping DownloadArrival.Report = {}) async throws -> ConversationMediaFile {

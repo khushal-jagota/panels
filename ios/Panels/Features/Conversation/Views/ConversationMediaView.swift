@@ -376,7 +376,7 @@ struct ConversationMediaViewer: View {
                 else if let document {
                     if let text = document.text {
                         VStack {
-                            if opening == .markdown { ArtifactMarkdownView(source: text, baseURL: store.baseURL) }
+                            if FileOpening(path: document.url.lastPathComponent) == .markdown { ArtifactMarkdownView(source: text, baseURL: store.baseURL) }
                             else { FileSourceView(text: text) }
                             if document.fullDownload != nil { Text("Preview limited to 256 KB. Share exports the whole file.").font(.footnote) }
                         }
@@ -440,7 +440,7 @@ struct ConversationMediaViewer: View {
         defer { preparingShare = false }
         do {
             if let url = file.fullDownload {
-                sharing = try await store.client.downloadChatOriginal(url, fileName: name)
+                sharing = try await store.client.downloadChatOriginal(url, fileName: file.url.lastPathComponent)
             } else { sharing = file }
         } catch { shareError = ServerActionFailure.readMessage(error) }
     }

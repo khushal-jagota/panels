@@ -711,8 +711,9 @@ new window. Outside web pages open in Safari. Email, phone and app links open di
 A Markdown link to a Ticket, Manager or the Chief opens that screen on top of the
 artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
-PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
-supported files use Quick Look. Text wraps and previews at most 256 KB.
+PDF uses continuous PDFKit scrolling. AVKit plays supported media. Other files offer Share.
+Ticket HTML and SVG open as pages. Chat shows their source and offers audio for download.
+Text previews stop at 256 KB. In chat this includes Markdown and CSV. Share gets the whole file.
 `FileWait` says what stands in the place of a file that is not there yet, in the words of the
 web: nothing for a second, then the ring, and a message with Try again if the read fails.
 After 30 seconds with no answer the message comes too, while the read goes on, so a late file

@@ -162,7 +162,8 @@ until the outgoing work and the composer clear have committed together.
 
 An artifact that the phone opened keeps a saved copy. The copies are files in the
 `Artifacts` folder beside the store, because the response budget is shared by every
-screen. A copy holds Markdown, text, HTML, an image or a PDF of up to 10 MiB. An HTML
+screen. A copy holds Markdown, text, HTML, an image or a PDF of up to 10 MiB.
+A saved text preview can hold only the first 256 KB. Share then needs a connection to get the whole file. An HTML
 page's copy also holds the files that the page loaded from its own Ticket or Manager,
 such as screenshots and style files. Video, audio, other files and larger files keep no
 copy and are read each time.
