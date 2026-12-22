@@ -13,7 +13,8 @@ async function disk(t) {
   t.after(() => rm(dir, { force: true, recursive: true }));
   const path = join(dir, 'failures.json');
   const read = async (predicate, discover = false) => {
-    for (let i = 0; i < 200; i++) {
+    // Real time, not a count of turns: a loaded machine can take longer to write the file.
+    for (const end = performance.now() + 5_000; performance.now() < end; ) {
       const name = discover ? (await readdir(dir)).find(name => /^failures-.*[.]json$/.test(name)) : null;
       const value = await readFile(name ? join(dir, name) : path, 'utf8').then(JSON.parse, () => null);
       if (value && predicate(value)) return value;

@@ -27,11 +27,9 @@ import { DatabaseCredentialResolver, FileCredentialCipher } from '../../credenti
 import { SIGNED_TOKEN_EXAMPLE } from '../guidance.ts';
 
 const cleanup: Array<() => void | Promise<void>> = [];
-test('source JSON preserves exact integers and approximate numeric types', () => {
+test('source JSON preserves exact integers and approximate numeric types, and refuses a nonfinite value', () => {
   const value = { integer: 900719925474099312345n, reading: 9.007199254740993e20 };
   expect(parse_runtime_json(stringify_runtime_json(value))).toEqual(value);
-});
-test('source JSON refuses a nonfinite value instead of coercing it to null', () => {
   expect(() => stringify_runtime_json({ value: NaN })).toThrow(RangeError);
 });
 
