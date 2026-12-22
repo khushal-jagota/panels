@@ -878,14 +878,14 @@ function owner_sender(
         reconciles_sequence: null,
         provided_fields: new Set(),
       },
-      async (body, remember_destination, recording_receipt) => {
+      async (body, recording_receipt) => {
         const delivered = await send_message(
           f.core,
           f.database,
           clock,
           { principal: OWNER, conversationId: null },
           target,
-          remember_destination(text_message_content(id)),
+          text_message_content(id),
           body.mode,
           {
             conversation_id: body.conversation_id,

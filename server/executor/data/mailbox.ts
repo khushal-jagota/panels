@@ -1,7 +1,7 @@
 import {
-  link_recipient_command,
-  recipient_command_is_current,
-} from '../../message_delivery/data/recipient_deliveries.ts';
+  link_message_command,
+  message_command_is_current,
+} from '../../message_delivery/data/messages.ts';
 /**
  * Scoped mailbox SQL assumes an authorized caller and a caller-owned SQL capability.
  * Poll/result callers require transport ingress, protocol and current-identity admission.
@@ -163,7 +163,7 @@ function insert(
     Buffer.from(body).toString('utf8'),
     counter(sequence),
   ]);
-  link_recipient_command(tx, command.command_id, operation(command));
+  link_message_command(tx, command.command_id, operation(command));
   return decode_json(body, 'MailboxCommand');
 }
 export function insert_child_command(
@@ -1004,7 +1004,7 @@ export function fetch(
     }
     if (row.state === 'waiting') {
       if (
-        !recipient_command_is_current(
+        !message_command_is_current(
           tx,
           command.command_id,
           command.child_command?.operation === 'prepare_steer_files',
@@ -1313,7 +1313,7 @@ export function command_for_input(
   const command = row.command.child_command ?? null;
   if (
     command?.operation === 'prepare_steer_files' &&
-    !recipient_command_is_current(sql, command_id, true)
+    !message_command_is_current(sql, command_id, true)
   )
     return null;
   return command;
@@ -1405,7 +1405,7 @@ export function late_steers_left_by_a_restart(
     "SELECT e.conversation_id,CAST(e.sequence AS TEXT) AS sequence,e.payload FROM conversation_events AS e WHERE e.kind='prompt_delivery_uncertain' " +
       // LIMIT keeps SQLite from moving the machine check after both receipt lookups.
       'AND EXISTS(SELECT 1 FROM executor_commands own INDEXED BY executor_commands_conversation WHERE own.conversation_id=e.conversation_id AND own.machine_id=? LIMIT 1) ' +
-      "AND NOT EXISTS (SELECT 1 FROM recipient_deliveries r WHERE r.submission_id=e.conversation_id||':'||json_extract(e.payload,'$.sender_message_id')) AND json_extract(e.payload,'$.mode')='steer' AND NOT EXISTS (SELECT 1 FROM conversation_events AS later WHERE later.conversation_id=e.conversation_id " +
+      "AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.conversation_id=e.conversation_id AND r.message_id=json_extract(e.payload,'$.sender_message_id')) AND json_extract(e.payload,'$.mode')='steer' AND NOT EXISTS (SELECT 1 FROM conversation_events AS later WHERE later.conversation_id=e.conversation_id " +
       "AND later.sequence>e.sequence AND later.kind IN ('prompt','prompt_delivery_refused','prompt_delivery_uncertain','prompt_discarded') " +
       "AND json_extract(later.payload,'$.sender_message_id')=json_extract(e.payload,'$.sender_message_id')) ORDER BY e.conversation_id,e.sequence",
     [machine_id],

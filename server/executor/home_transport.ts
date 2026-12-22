@@ -1,3 +1,4 @@
+import { conversations_with_queues } from '../message_delivery/data/messages.ts';
 import type { WorkspaceStates } from './contracts.ts';
 import type { WorkspaceState } from '../ticket_workspaces/contracts.ts';
 import { report_move_setup } from '../work_moves/operations.ts';
@@ -171,12 +172,7 @@ export class HomeExecutor {
   /** Messages accepted while this machine was away wait in order. Its return delivers them. */
   private deliver_held_messages(conversations: SqliteProcessConversationSystem): void {
     const conversation_ids = this.database.read((sql) =>
-      sql
-        .all<{ conversation_id: string }>(
-          'SELECT DISTINCT conversation_id FROM conversation_held_prompts',
-        )
-        .map((row) => row.conversation_id)
-        .filter((id) => conversation_machine_id(sql, id) === this.machine_id),
+      conversations_with_queues(sql).filter((id) => conversation_machine_id(sql, id) === this.machine_id),
     );
     for (const conversation_id of conversation_ids) {
       const state = conversations.conversation_state(conversation_id);

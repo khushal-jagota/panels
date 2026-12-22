@@ -10,14 +10,12 @@ import {
 } from './cancellations.ts';
 import { reconcile_recipient_message } from '../../message_delivery/recovery.ts';
 import {
-  mark_recipient_attempt,
-  finish_recipient_delivery,
-  recipient_attempts_for,
+  begin_message_attempt,
+  message_attempts,
   read_steer_file_preparation,
-  require_recipient_target,
-  with_recipient_attempts,
-} from '../../message_delivery/data/recipient_deliveries.ts';
-import { note_pending_owner_sends } from '../record/owner_send_receipts.ts';
+  require_message_target_of,
+  with_message_attempts,
+} from '../../message_delivery/data/messages.ts';
 /** Turn and queue controls retain provider receipts before a successor takes ownership. */
 import {
   BackendSteerAccepted,
@@ -33,7 +31,7 @@ import type {
   TurnToken,
 } from '../backends/contracts.ts';
 import { recorded_failure_detail } from '../logic/backend_events.ts';
-import { record_send_refusal } from './send.ts';
+import { finish_sends, record_send_refusal, start_sends } from './send.ts';
 import { log_backend_failure } from '../backends/failure_summary.ts';
 import {
   backend_supports_active_steering,
@@ -90,40 +88,15 @@ function release_steer(state: ConversationState, barrier: Deferred<void>): void 
   state.steer_settlements.delete(barrier);
   barrier.resolve();
 }
-function begin_held(state: ConversationState, message: Message): void {
-  if (message.sender_message_id !== null)
-    state.sender_messages_being_delivered.set(message.sender_message_id, {
-      message,
-      settled: new Deferred<void>(),
-    });
-}
-function finish_held(state: ConversationState, message: Message): void {
-  if (message.sender_message_id === null) return;
-  const admission = state.sender_messages_being_delivered.get(message.sender_message_id);
-  state.sender_messages_being_delivered.delete(message.sender_message_id);
-  admission?.settled.resolve();
-}
-function position_after(state: ConversationState, held_before: readonly string[]): number {
-  let position = 0;
-  state.held_prompts.forEach((held, index) => {
-    if (held_before.includes(held.held_prompt_id)) position = index + 1;
-  });
-  return position;
-}
 // A refused promotion was not delivered. Hold it again where it was, as direct steer does.
 function keep_refused_promotion(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   message: Message,
-  held_before: readonly string[],
   refusal_reason: R,
 ): PromptDeliveryQueued {
-  finish_held(state, message);
-  return host.hold_prompt(
-    state,
-    { ...message, queue_reason: queue_reason(refusal_reason) },
-    position_after(state, held_before),
-  );
+  finish_sends(state, [message]);
+  return host.hold_prompt(state, { ...message, queue_reason: queue_reason(refusal_reason) });
 }
 export async function cancel_and_end_running_turn(
   host: SqliteProcessConversationSystem,
@@ -263,7 +236,7 @@ export async function discard_held_prompt(
   operation_id?: string,
 ): Promise<boolean> {
   return state.lock.run(async () => {
-    const index = state.held_prompts.findIndex((message) => message.held_prompt_id === identity);
+    const index = state.held_prompts.findIndex((message) => message.sender_message_id === identity);
     // Only the same request for this exact queue entry can recover a lost success.
     const request =
       withdrawn_for_edit && operation_id ? JSON.stringify([identity, operation_id]) : null;
@@ -273,7 +246,7 @@ export async function discard_held_prompt(
         host.options.store.withdrew_for_edit(state.record.conversation_id, request)
       );
     const message = state.held_prompts[index];
-    if (is_task_notice(message) || message.delivery_uncertain) return false;
+    if (is_task_notice(message)) return false;
     const rows = await host.persist(state, () =>
       host.options.store.append_events(
         state.record.conversation_id,
@@ -281,7 +254,6 @@ export async function discard_held_prompt(
         { recording_receipt: message.recording_receipt },
       ),
     );
-    state.held_prompts.splice(index, 1);
     host.publish_held_prompts_changed(state);
     host.note_written(state, rows);
     await host.settle_automatic_ids(state, [message.sender_message_id]);
@@ -295,10 +267,7 @@ export async function discard_all(
   state.late_steer_generation += 1;
   state.late_steers.clear();
   for (const cancelled of state.cancelled_steers.values()) cancelled.discard = true;
-  for (const message of [...state.held_prompts]) {
-    if (message.delivery_uncertain) continue;
-    state.held_prompts.splice(state.held_prompts.indexOf(message), 1);
-    host.publish_held_prompts_changed(state);
+  for (const message of state.held_prompts) {
     host.note_written(
       state,
       await host.persist(state, () =>
@@ -307,6 +276,7 @@ export async function discard_all(
         ]),
       ),
     );
+    host.publish_held_prompts_changed(state);
     await host.settle_automatic_ids(state, [message.sender_message_id]);
   }
 }
@@ -472,7 +442,6 @@ export async function send_now(
         state.being_killed ||
         state.dispatch_blocked ||
         (state.interrupted_session !== null && state.held_prompts.length > 0) ||
-        state.held_prompts.some((entry) => entry.delivery_uncertain) ||
         state.running_turn?.automatic_compaction ||
         (state.running_turn !== null && message.recovery_references.length > 0)
       )
@@ -560,23 +529,13 @@ async function attempt_steer(
     host.start_admission.persist_bindings(host.options.store.start_admission_database, token),
   );
   try {
-    await host.persist(state, () =>
-      note_pending_owner_sends(
-        host.options.store.start_admission_database,
-        state.record.conversation_id,
-        [message],
-        PromptDeliveryMode.steer,
-        true,
-      ),
-    );
     host.start_admission.bind_source(token, child);
-    const recipient_attempts = mark_recipient_attempt(
+    const attempts = begin_message_attempt(
       host.options.store.start_admission_database,
       state.record.conversation_id,
       [message],
-      token.turn_number,
     );
-    outcome = await with_recipient_attempts(recipient_attempts, () =>
+    outcome = await with_message_attempts(attempts, () =>
       host.native_operation(() =>
         child.steer(token, message.content, {
           sender_content: message.content,
@@ -622,26 +581,18 @@ export function hold_unread_steer(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   message: Message,
-  position?: number,
 ): void {
-  const fate = host.hold_prompt(
-    state,
-    { ...message, recording_receipt: null, queue_reason: PromptQueueReason.steer_refused },
-    position,
-  );
-  for (const attempt of recipient_attempts_for(
-    host.options.store.start_admission_database,
-    state.record.conversation_id,
-    [message],
-  ))
-    finish_recipient_delivery(host.options.store.start_admission_database, attempt, fate);
+  host.hold_prompt(state, {
+    ...message,
+    recording_receipt: null,
+    queue_reason: PromptQueueReason.steer_refused,
+  });
 }
 export function watch_late_steer(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
   not_delivered: Promise<boolean>,
   message: Message,
-  held_before: readonly string[],
 ): void {
   const generation = state.late_steer_generation;
   let task!: Promise<void>;
@@ -665,7 +616,7 @@ export function watch_late_steer(
           message.sender_message_id === null ||
           !state.held_prompts.some((held) => held.sender_message_id === message.sender_message_id)
         ) {
-          hold_unread_steer(host, state, message, position_after(state, held_before));
+          hold_unread_steer(host, state, message);
         }
       });
     }
@@ -692,7 +643,6 @@ async function record_steer_outcome(
   attempt: LifecycleFact,
   automatic_notice: boolean,
   memory_notice_only: boolean,
-  held_before: readonly string[],
 ): Promise<PromptDeliveryFate> {
   const accepted = outcome instanceof BackendSteerAccepted;
   const fate = accepted ? new PromptDeliveryInjected() : new PromptDeliveryUncertain();
@@ -738,7 +688,7 @@ async function record_steer_outcome(
     console.error(`conversation ${state.record.conversation_id} could not settle a steer`, error);
   }
   if (outcome instanceof BackendSteerUncertain && outcome.not_delivered !== null)
-    watch_late_steer(host, state, outcome.not_delivered, message, held_before);
+    watch_late_steer(host, state, outcome.not_delivered, message);
   if (
     outcome.composed_content_delivered &&
     state.running_turn &&
@@ -763,7 +713,7 @@ function prepare_steer_files(
   resume: boolean,
 ): Promise<SteerFilePreparation> {
   const database = host.options.store.start_admission_database;
-  const attempts = recipient_attempts_for(database, state.record.conversation_id, [message]);
+  const attempts = message_attempts(database, state.record.conversation_id, [message]);
   const prepare = child.prepare_steer_files?.bind(child);
   if (attempts.length === 0 || prepare === undefined)
     return Promise.resolve({ kind: 'unavailable' });
@@ -781,7 +731,7 @@ function prepare_steer_files(
       command_id = command.command_id;
     }
   }
-  return with_recipient_attempts(attempts, () => prepare(turn, message.content, command_id));
+  return with_message_attempts(attempts, () => prepare(turn, message.content, command_id));
 }
 
 async function prepare_active_steer(
@@ -798,7 +748,7 @@ async function prepare_active_steer(
     if (state.restart_retired)
       throw new PlannerError('retry_later', 'This Worker conversation was restarted');
     host.options.store.start_admission_database.read((sql) =>
-      require_recipient_target(sql, `${state.record.conversation_id}:${message.sender_message_id}`),
+      require_message_target_of(sql, state.record.conversation_id, message.sender_message_id),
     );
     if (state.child === child && state.record.backend_key === backend && !state.being_killed) {
       if (prepared.kind === 'refused') return { lease, files: prepared };
@@ -844,7 +794,6 @@ export function active_steer_hold_reason(
   if (message.selection_change !== null) return PromptQueueReason.run_change;
   if (
     state.dispatch_blocked ||
-    state.held_prompts.some((entry) => entry.delivery_uncertain) ||
     state.running_turn === null ||
     state.child === null ||
     !backend_supports_active_steering(host.options.backend_registry, state.record.backend_key)
@@ -865,7 +814,6 @@ export async function steer(
   let child: BackendChild | null = null;
   let token: TurnToken | null = null;
   let barrier: Deferred<void> | null = null;
-  let held_before: readonly string[] = [];
   try {
     if (state.restart_retired)
       throw new PlannerError('retry_later', 'This Worker conversation was restarted');
@@ -902,7 +850,6 @@ export async function steer(
             queue_reason: PromptQueueReason.steer_refused,
           });
       }
-      held_before = state.held_prompts.map((held) => held.held_prompt_id);
       await host.persist(state, () =>
         host.options.store.all_sender_messages_are_manager_notices(state.record.conversation_id, [
           message.sender_message_id,
@@ -943,7 +890,6 @@ export async function steer(
         result.lifecycle,
         result.automatic_notice,
         result.memory_notice_only,
-        held_before,
       ),
     );
     if (result.adapter_error !== null) throw result.adapter_error;
@@ -967,17 +913,14 @@ export async function promote_held_prompt(
   let token: TurnToken | null = null;
   let barrier: Deferred<void> | null = null;
   let immediate: PromptDeliveryFate | null = null;
-  let held_before: readonly string[] = [];
   let owns_delivery = true;
   try {
-    const index = state.held_prompts.findIndex((entry) => entry.held_prompt_id === identity);
+    const index = state.held_prompts.findIndex((entry) => entry.sender_message_id === identity);
     if (index < 0) return null;
     message = state.held_prompts[index];
     if (is_task_notice(message)) return null;
     const queue_position = user_queue_position(state.held_prompts, index);
-    if (message.delivery_uncertain) return new PromptDeliveryUncertain();
-    if (state.dispatch_blocked || state.held_prompts.some((entry) => entry.delivery_uncertain))
-      return new PromptDeliveryQueued({ queue_position });
+    if (state.dispatch_blocked) return new PromptDeliveryQueued({ queue_position });
     if (mode === 'send_now') {
       if (!host.start_admission.begin_queued([message.sender_message_id])) {
         host.defer_start_drain(state);
@@ -997,16 +940,13 @@ export async function promote_held_prompt(
         settle_phase(state);
         return new PromptDeliveryQueued({ queue_position });
       }
-      begin_held(state, message);
-      state.held_prompts.splice(index, 1);
-      host.publish_held_prompts_changed(state);
+      start_sends(host, state, [message]);
       try {
         reservation = await host.reserve_turn(state, false, [message.sender_message_id]);
       } catch (error) {
         // The message was not sent. Hold it again, so it is neither lost nor left in delivery.
-        finish_held(state, message);
-        state.held_prompts.splice(index, 0, message);
-        host.publish_held_prompts_changed(state);
+        finish_sends(state, [message]);
+        host.hold_prompt(state, message);
         throw error;
       }
       reservation.mode = PromptDeliveryMode.send_now;
@@ -1018,10 +958,7 @@ export async function promote_held_prompt(
         !state.child.supports_steer_file_preparation?.()
       )
         return new PromptDeliveryQueued({ queue_position });
-      begin_held(state, message);
-      held_before = state.held_prompts.slice(0, index).map((held) => held.held_prompt_id);
-      state.held_prompts.splice(index, 1);
-      host.publish_held_prompts_changed(state);
+      start_sends(host, state, [message]);
       const reason = !backend_supports_active_steering(
         host.options.backend_registry,
         state.record.backend_key,
@@ -1030,7 +967,7 @@ export async function promote_held_prompt(
         : state.running_turn === null || state.child === null
           ? R.no_running_turn_to_steer_into
           : null;
-      if (reason) immediate = keep_refused_promotion(host, state, message, held_before, reason);
+      if (reason) immediate = keep_refused_promotion(host, state, message, reason);
       else {
         child = state.child!;
         token = state.running_turn!.token;
@@ -1042,13 +979,12 @@ export async function promote_held_prompt(
             ({ lease, files } = await prepare_active_steer(host, state, message, target, false));
           } catch (error) {
             await state.lock.run(() => {
-              if (state.restart_retired || state.closing) finish_held(state, message!);
+              if (state.restart_retired || state.closing) finish_sends(state, [message!]);
               else
                 keep_refused_promotion(
                   host,
                   state,
                   message!,
-                  held_before,
                   R.remote_steer_not_delivered,
                 );
             });
@@ -1061,7 +997,7 @@ export async function promote_held_prompt(
             try {
               return await refuse_steer_files(host, state, message, files.reason);
             } finally {
-              await state.lock.run(() => finish_held(state, message!));
+              await state.lock.run(() => finish_sends(state, [message!]));
             }
           }
           if (files.kind === 'unavailable')
@@ -1069,7 +1005,6 @@ export async function promote_held_prompt(
               host,
               state,
               message,
-              held_before,
               R.remote_steer_not_delivered,
             );
         }
@@ -1092,7 +1027,7 @@ export async function promote_held_prompt(
     try {
       return await host.deliver_and_finalize(state, reservation, [message!], true);
     } finally {
-      await state.lock.run(() => finish_held(state, message!));
+      await state.lock.run(() => finish_sends(state, [message!]));
     }
   }
   if (immediate) {
@@ -1114,7 +1049,7 @@ export async function promote_held_prompt(
       barrier = null;
       const queued = await state.lock.run(() => {
         owns_delivery = false;
-        return keep_refused_promotion(host, state, message!, held_before, refusal_reason);
+        return keep_refused_promotion(host, state, message!, refusal_reason);
       });
       host.schedule_drain(state);
       return queued;
@@ -1130,14 +1065,13 @@ export async function promote_held_prompt(
         result.lifecycle,
         result.automatic_notice,
         result.memory_notice_only,
-        held_before,
       ),
     );
     if (result.adapter_error !== null) throw result.adapter_error;
     return fate;
   } finally {
     // A message held again belongs to the queue. A later promotion can own its delivery now.
-    if (owns_delivery) await state.lock.run(() => finish_held(state, message!));
+    if (owns_delivery) await state.lock.run(() => finish_sends(state, [message!]));
     if (barrier) release_steer(state, barrier);
   }
 }
@@ -1180,13 +1114,12 @@ export async function await_late_steer(
     not_delivered,
     {
       requested_mode: payload.mode,
-      held_prompt_id: '',
       content: payload.content,
       sender_label: payload.sender_label,
       selection_change: null,
       sender_message_id: payload.sender_message_id,
       sent_at_unix_milliseconds: payload.sent_at_unix_milliseconds,
-      snapshot_sent_at_unix_milliseconds: 0,
+      accepted_at_unix_milliseconds: 0,
       sender: payload.sender,
       recipient: payload.recipient,
       queue_reason: PromptQueueReason.steer_refused,
@@ -1194,10 +1127,8 @@ export async function await_late_steer(
       acknowledge_owner_on_failure: false,
       recovery_references: payload.recovery_references,
       recording_receipt: null,
-      delivery_uncertain: false,
       system_generated: payload.sender === null,
       step_decisions: payload.step_decisions,
     },
-    [],
   );
 }

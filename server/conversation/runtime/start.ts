@@ -50,7 +50,7 @@ export async function start_conversation(
     // The record is the first effect, before an in-memory identity can exist.
     const record = host.options.store.create_conversation(resolved, request.machine_id);
     if (!host.conversations.has(record.conversation_id)) {
-      host.conversations.set(record.conversation_id, new ConversationState(record));
+      host.conversations.set(record.conversation_id, host.new_state(record));
     }
   });
 }

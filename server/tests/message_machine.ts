@@ -284,14 +284,14 @@ export async function open_home(database: Database, machine: HandMachine, joined
           reconciles_sequence: null,
           provided_fields: new Set(),
         },
-        async (body, remember_destination, recording_receipt) => {
+        async (body, recording_receipt) => {
           const delivered = await send_message(
             core,
             database,
             new RealClock(),
             { principal: OWNER, conversationId: null },
             CHIEF,
-            remember_destination(text_message_content(text)),
+            text_message_content(text),
             body.mode,
             { conversation_id: body.conversation_id, sender_message_id: id, recording_receipt },
           );

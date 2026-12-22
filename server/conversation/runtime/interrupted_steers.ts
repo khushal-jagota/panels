@@ -5,10 +5,10 @@ import { observe_promise } from '../../core/promise_observer.ts';
 import { RecipientDeliveryStale } from '../../message_delivery/contracts.ts';
 import {
   delivered_steer,
-  require_recipient_target,
+  require_message_target_of,
   steers_without_proof_of_reading,
   turn_has_steers,
-} from '../../message_delivery/data/recipient_deliveries.ts';
+} from '../../message_delivery/data/messages.ts';
 import type { SqliteProcessConversationSystem } from '../system.ts';
 import type { TurnToken } from '../backends/contracts.ts';
 import { CANCELLED_TURN_ENDING_TIMEOUT_SECONDS } from './configuration.ts';
@@ -98,10 +98,7 @@ async function return_steer(
   if (!discard)
     try {
       database.read((sql) =>
-        require_recipient_target(
-          sql,
-          `${state.record.conversation_id}:${message.sender_message_id}`,
-        ),
+        require_message_target_of(sql, state.record.conversation_id, message.sender_message_id),
       );
     } catch (error) {
       if (!(error instanceof RecipientDeliveryStale)) throw error;

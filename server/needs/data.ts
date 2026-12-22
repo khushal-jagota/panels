@@ -711,7 +711,7 @@ export function claim_notice_submission(
 
 /** The submission reached the recipient ledger, which records every message before it is sent. */
 const IN_LEDGER =
-  "EXISTS (SELECT 1 FROM recipient_deliveries r WHERE substr(r.submission_id,instr(r.submission_id,':')+1)=needs.submission_id)";
+  'EXISTS (SELECT 1 FROM messages m WHERE m.message_id=needs.submission_id)';
 
 /** A derived need is kept as done; a written one has nothing left to do and goes. */
 function finish(tx: TransactionSql, submission_id: string, now: number): void {
@@ -786,7 +786,7 @@ export function waiting_recipients(
       "FROM chief_settings c WHERE n.recipient_kind='chief')," +
       '(SELECT json_array(a.machine_id,a.conversation_id) FROM agents a ' +
       "WHERE a.agent_key=CASE n.recipient_kind WHEN 'manager' THEN 'manager_'||n.recipient_id WHEN 'chief' THEN ? END)," +
-      '(SELECT COUNT(*) FROM recipient_deliveries r ' +
+      '(SELECT COUNT(*) FROM messages r ' +
       "WHERE r.recipient_kind=n.recipient_kind AND r.recipient_id=n.recipient_id AND r.state='delivered')," +
       "(SELECT json_group_array(e.backend_key||' '||e.model_id) FROM backend_model_enablement e WHERE e.enabled=0)" +
       ") AS depends_on FROM needs n WHERE n.state='open' AND n.not_before>?",

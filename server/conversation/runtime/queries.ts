@@ -1,4 +1,5 @@
 /** Questions about live conversation state, and workspace activity. */
+import { open_message_ids } from '../../message_delivery/data/messages.ts';
 import { is_task_notice } from '../logic/held_line.ts';
 import { state_holds_work_in_flight } from './state.ts';
 import type { RunningTurn } from '../record/contracts.ts';
@@ -44,7 +45,9 @@ export async function held_prompts(
         (message) =>
           new HeldPrompt({
             ...message,
-            sent_at_unix_milliseconds: message.snapshot_sent_at_unix_milliseconds,
+            held_prompt_id: message.sender_message_id!,
+            sent_at_unix_milliseconds:
+              message.sent_at_unix_milliseconds ?? message.accepted_at_unix_milliseconds,
           }),
       ),
   );
@@ -54,16 +57,12 @@ export async function sender_message_ids_awaiting_outcome(
   host: SqliteProcessConversationSystem,
   conversation_id: string,
 ): Promise<ReadonlySet<string>> {
-  const state = host.conversation_state(conversation_id);
-  if (!state) return new Set();
-  // Queue removal and delivery registration share one synchronous step.
-  return new Set([
-    ...state.held_prompts.flatMap((message) =>
-      message.sender_message_id ? [message.sender_message_id] : [],
+  host.require_runtime_ownership();
+  return new Set(
+    host.options.store.start_admission_database.read((sql) =>
+      open_message_ids(sql, conversation_id),
     ),
-    ...state.admitted_sender_messages.keys(),
-    ...state.sender_messages_being_delivered.keys(),
-  ]);
+  );
 }
 
 export async function is_running(

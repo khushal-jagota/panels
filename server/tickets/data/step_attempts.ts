@@ -179,8 +179,7 @@ function opener_delivery(sql: ReadSql, row: AttemptRow): string {
     return 'waiting';
   return (
     sql.get<{ state: string }>(
-      "SELECT state FROM recipient_deliveries WHERE recipient_kind='ticket' AND recipient_id=? " +
-        "AND submission_id=conversation_id||':'||?",
+      "SELECT state FROM messages WHERE recipient_kind='ticket' AND recipient_id=? AND message_id=?",
       [row.ticket_id, row.opener_message_id],
     )?.state ??
     (sql.get(
