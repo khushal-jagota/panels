@@ -305,6 +305,32 @@ enum UsagePresentation {
     }
 }
 
+/// Only a selection or refresh advances the clock. A redraw reuses the same request.
+@MainActor struct UsageWindow {
+    private(set) var days: Int
+    private(set) var request: ResourceRegistration<RecordedUsageSummary>
+    private var previous: (server: String, summary: UsageSummary)?
+
+    init(days: Int = 1, now: Date = .now, timeZone: TimeZone = .current) {
+        self.days = days
+        request = UsageResources.summary(days: days, now: now, timeZone: timeZone)
+    }
+
+    func summary(_ value: RecordedUsageSummary?, server: String) -> UsageSummary? {
+        if let value { return UsageSummary(value, days: days) }
+        return previous?.server == server ? previous?.summary : nil
+    }
+
+    mutating func select(_ days: Int, current: RecordedUsageSummary?, server: String,
+                         now: Date = .now, timeZone: TimeZone = .current) {
+        let next = UsageResources.summary(days: days, now: now, timeZone: timeZone)
+        guard next.key != request.key else { return }
+        if let current { previous = (server, UsageSummary(current, days: self.days)) }
+        self.days = days
+        request = next
+    }
+}
+
 enum UsageResources {
     /// Its revision covers the running refresh, so each account settles as its machines answer.
     static let accounts = ResourceRegistration<UsageAccounts>(key: "/api/conversation/usage/accounts")

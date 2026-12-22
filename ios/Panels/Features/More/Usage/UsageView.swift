@@ -5,11 +5,11 @@ struct UsageView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppStore.self) private var store
     @State private var metric = "Limits"
-    @State private var days = 1
+    @State private var window = UsageWindow()
     @State private var provider = "All"
     private var accountsResource: ResourceHandle<UsageAccounts> { store.resources.handle(UsageResources.accounts) }
-    private var summaryResource: ResourceHandle<RecordedUsageSummary> { store.resources.handle(UsageResources.summary(days: days)) }
-    private var summary: UsageSummary? { summaryResource.value.map { UsageSummary($0, days: days) } }
+    private var summaryResource: ResourceHandle<RecordedUsageSummary> { store.resources.handle(window.request) }
+    private var summary: UsageSummary? { window.summary(summaryResource.value, server: store.resources.server) }
     private var accounts: UsageAccounts? { accountsResource.value }
     /// Providers with recorded use. Limits shows every account, with no filter.
     private var providers: [String] {
@@ -73,7 +73,16 @@ struct UsageView: View {
             }
         }
         .onChange(of: metric) { _, _ in Haptics.play(.selection) }
-        .onChange(of: days) { _, _ in Haptics.play(.selection) }
+        .onAppear { selectWindow(window.days) }
+        .task(id: store.connectionSession) {
+            // Share the existing socket. ResourceOwner handles reads within the same window.
+            do {
+                for try await _ in store.client.changes() {
+                    guard !Task.isCancelled else { return }
+                    if !refreshing { selectWindow(window.days) }
+                }
+            } catch { /* A reconnect starts a new task. */ }
+        }
         .onChange(of: provider) { _, _ in Haptics.play(.selection) }
         .onChange(of: checkingNow) { _, now in noteAnswers(now) }
     }
@@ -113,7 +122,10 @@ struct UsageView: View {
     private var recorded: some View {
         Group {
             Section {
-                Picker("Period", selection: $days) {
+                Picker("Period", selection: Binding(get: { window.days }, set: { days in
+                    Haptics.play(.selection)
+                    selectWindow(days)
+                })) {
                     Text("24 hours").tag(1); Text("7 days").tag(7); Text("30 days").tag(30); Text("90 days").tag(90)
                 }.accessibleSegmentedPicker().disabled(refreshing)
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
@@ -175,6 +187,11 @@ struct UsageView: View {
         let value = period.providers.first { $0.provider == provider }
         return metric == "Cost" ? value?.costUsd : value?.totalTokens
     }
+    private func selectWindow(_ days: Int) {
+        let current = summaryResource.value
+        window.select(days, current: current, server: store.resources.server)
+    }
+
     /// Pull to refresh keeps the system's own feedback; the toolbar button plays its outcome.
     @MainActor private func refresh(announcesResult: Bool = false) async {
         guard !busy else { return }
@@ -198,6 +215,7 @@ struct UsageView: View {
             await accountsResource.refresh()
             if let failure = accountsResource.error { failures.append(failure) }
         } else {
+            selectWindow(window.days)
             store.resources.invalidate([summaryResource.key])
             await summaryResource.refresh()
             if let failure = summaryResource.error { failures.append(failure) }
