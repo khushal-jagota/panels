@@ -555,7 +555,9 @@ test('test_a_running_turn_with_an_open_ask_reads_as_waiting_everywhere', async (
     { timeout: WAIT_MS },
   );
   const group = page.locator('[data-manager-children="chief:chief"] [data-workspace-group="awaiting_answer"]');
-  await group.getByRole('button', { name: /Needs User answer/ }).click();
+  const heading = group.getByRole('button', { name: /Needs User answer/ });
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+  await heading.hover();
   await expect(preview).toBeHidden();
   const pageRow = group.locator(`[data-ticket-id="${ticket.id}"]`);
   await expectSameTicketMark(worker, pageRow);

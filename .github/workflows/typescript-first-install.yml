@@ -13,6 +13,10 @@ on:
         type: choice
         options: [both, linux, darwin]
         default: both
+      prove_server_setup:
+        description: Run only the setup of a server over SSH
+        type: boolean
+        default: false
 
 concurrency:
   group: first-install-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
@@ -23,6 +27,30 @@ permissions:
   actions: read
 
 jobs:
+  # The real scripts/panels_server_setup.sh and the public release, over a real SSH server.
+  # Tailscale's sign-in is a private Headscale server with fictional accounts.
+  server-setup:
+    if: github.event_name == 'workflow_dispatch' && inputs.prove_server_setup
+    name: Set up a server over SSH (ubuntu-24.04)
+    permissions: {contents: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - run: npm ci --prefix desktop --ignore-scripts
+      - run: node desktop/scripts/prove_server_setup.mjs "$RUNNER_TEMP/server-setup"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: server-setup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/server-setup/evidence/
+          retention-days: 14
+
   replay:
     if: github.event_name == 'workflow_dispatch' && (inputs.replay_from != '' || inputs.replay_to != '')
     permissions: {contents: read, actions: read}
@@ -37,7 +65,7 @@ jobs:
       replay_to: ${{ inputs.replay_to }}
 
   install:
-    if: github.event_name != 'workflow_dispatch' || (inputs.replay_from == '' && inputs.replay_to == '')
+    if: github.event_name != 'workflow_dispatch' || (!inputs.prove_server_setup && inputs.replay_from == '' && inputs.replay_to == '')
     name: Full bootstrap and second machine (${{ matrix.runner }})
     strategy:
       fail-fast: false

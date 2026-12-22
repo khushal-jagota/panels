@@ -8,6 +8,7 @@ export interface Fact {
   created_at: number;
   payload: string;
   skipped_calls?: number;
+  skipped_work?: { messages: number; calls: number };
   result_sequence?: number | null;
   outcome?: 'completed' | 'failed' | null;
 }
@@ -26,6 +27,43 @@ const columns = `i.ordinal,i.sequence,i.kind,i.result_sequence,i.outcome,e.creat
 const join = `conversation_fact_items i CROSS JOIN conversation_events e
   ON e.conversation_id=i.conversation_id AND e.sequence=i.sequence`;
 
+type Border = Pick<Fact, 'kind' | 'sequence'> & { ordinal: number };
+
+// Ordinary narration separates runs of ordinary calls. Full shows every such message,
+// so a page plus its lookahead on either side of the cursor is sufficient. Focus
+// and Team hide the whole stretch. Keep the edges: neither run can join its neighbor.
+// Keep the last call too: even an empty message can leave it as the status preview.
+function narrationGaps(borders: Border[], cursor: number) {
+  const gaps = new Map<number, { messages: number; calls: number }>();
+  const margin = HISTORY_PAGE_ITEMS + 1;
+  for (let i = 0; i < borders.length;) {
+    if (borders[i].kind !== 'agent_message') {
+      i++;
+      continue;
+    }
+    const start = i;
+    let lastCall = start;
+    let split = start;
+    while (i < borders.length && borders[i].kind === 'agent_message') {
+      if (i > start && borders[i].ordinal > borders[i - 1].ordinal + 1) lastCall = i;
+      if (borders[i].sequence <= cursor) split = i + 1;
+      i++;
+    }
+    // A later ordinary tool always has rest text. Without one, hidden narration
+    // can still contain the last nonempty line and must be inspected.
+    const end = lastCall - 1;
+    const skip = (left: number, right: number) => {
+      if (right <= left + 1) return;
+      const messages = right - left - 1;
+      const calls = borders[right].ordinal - borders[left].ordinal - 1 - messages;
+      gaps.set(right, { messages, calls });
+    };
+    skip(start, Math.min(end, split - margin));
+    skip(split + margin, end);
+  }
+  return gaps;
+}
+
 // Preserve both edges of every consecutive stretch of ordinary calls. The gap
 // between ordinals counts the interior. Layout still decides which stretches
 // belong together, including across withdrawals, usage events and paired sends.
@@ -37,6 +75,7 @@ export function read_items(
   titles: readonly string[],
   target?: number,
   after?: number,
+  timelineCursor?: number,
 ): Fact[] {
   const range = [id, first, last];
   const count =
@@ -62,12 +101,12 @@ export function read_items(
     end = bound('DESC');
   // Potential send commands and subagents need the same read-time recognition as
   // raw events. A title match alone never decides whether to hide a command.
-  const borders = sql.all<{ ordinal: number }>(
-    `SELECT ordinal FROM conversation_fact_items
+  const borders = sql.all<Border>(
+    `SELECT ordinal,sequence,kind FROM conversation_fact_items
     WHERE conversation_id=? AND sequence BETWEEN ? AND ? AND
     (kind!='tool_call_started' OR title IN (SELECT value FROM json_each(?))
       OR (tool_kind='execute' AND instr(coalesce(command,title),'panels')>0)
-      OR sequence=? OR sequence>? OR result_sequence>?)`,
+      OR sequence=? OR sequence>? OR result_sequence>?) ORDER BY sequence`,
     [
       ...range,
       JSON.stringify(titles),
@@ -77,10 +116,20 @@ export function read_items(
     ],
   );
   const ordinals = new Set([start, end]);
-  for (const { ordinal } of borders) {
-    if (ordinal > start) ordinals.add(ordinal - 1);
+  const gaps = timelineCursor === undefined ? null : narrationGaps(borders, timelineCursor);
+  const skipped = new Map<number, NonNullable<Fact['skipped_work']>>();
+  for (let i = borders.length - 1; i >= 0; i--) {
+    const { ordinal } = borders[i];
     ordinals.add(ordinal);
     if (ordinal < end) ordinals.add(ordinal + 1);
+    const gap = gaps?.get(i);
+    if (gap) {
+      skipped.set(ordinal, gap);
+      i -= gap.messages + 1;
+      const left = borders[i].ordinal;
+      ordinals.add(left);
+      if (left > start) ordinals.add(left - 1);
+    } else if (ordinal > start) ordinals.add(ordinal - 1);
   }
   const selected = sql.all<Fact & { ordinal: number }>(
     `SELECT ${columns} FROM json_each(?) j CROSS JOIN ${join}
@@ -89,8 +138,11 @@ export function read_items(
   );
   // Calculate gaps before removing metadata. Otherwise an omitted metadata
   // item between calls would count as another tool call.
-  for (let i = 1; i < selected.length; i++)
-    selected[i].skipped_calls = selected[i].ordinal - selected[i - 1].ordinal - 1;
+  for (let i = 1; i < selected.length; i++) {
+    const gap = skipped.get(selected[i].ordinal);
+    if (gap) selected[i].skipped_work = gap;
+    else selected[i].skipped_calls = selected[i].ordinal - selected[i - 1].ordinal - 1;
+  }
   return selected.filter((item) => !metadata.has(item.kind));
 }
 

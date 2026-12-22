@@ -29,6 +29,7 @@ import {
   launch_configuration_json,
   validate_launch_configuration,
 } from './launch_settings.ts';
+import { manager_conversation_history } from '../conversation/history/read.ts';
 import { archive_manager, manager_lifecycle_lock, delete_manager } from './service.ts';
 import {
   CHIEF_HOLDER,
@@ -325,15 +326,12 @@ export const routes: FastifyPluginAsync<AreaServices> = async (app, services) =>
   );
   app.get<{ Params: { item_id: string } }>('/managers/:item_id/workspace', async (request) => {
     const id = request.params.item_id;
-    const workspace = database.read((sql) => ({
+    const result = database.read((sql) => ({
       ...views.manager_detail(sql, id),
       ...views.manager_workspace_document(sql, id),
       tickets: views.manager_tickets(sql, id),
+      conversation_history: manager_conversation_history(sql, id),
     }));
-    const result = {
-      ...workspace,
-      conversation_history: conversation_start.read_manager_conversation_history(database, id),
-    };
     await add_work_attention(database, result.tickets, [result]);
     return {
       ...result,
