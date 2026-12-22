@@ -125,16 +125,11 @@ Make the first project with the Chief, because a terminal on the server is not t
 
 The installer prints the local address. Do these steps in this order. Each step names how to check it.
 
-### 1. Sign in to a provider
+### 1. Install an agent and sign in
 
-Provider logins belong to this machine. The server never holds them. Sign in as the account that runs the home:
+A release holds no agent. Open Settings → Backends, choose an agent and press Install. Then press Sign in. Both work on this machine, in the account that runs the home. The server never holds a provider login.
 
-```sh
-codex login          # Codex
-claude auth login    # Claude
-```
-
-Antigravity uses the sign-in of the `agy` command. Check a login with `codex login status` or `claude auth status`.
+A copy that you installed yourself, and its sign-in, are used as they are. The page shows the version and the sign-in of each agent.
 
 ### 2. Choose the model of the Chief and the Managers
 
