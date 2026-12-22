@@ -32,7 +32,7 @@ Every chat uses one column for its transcript. Spinners, status dots, tool glyph
 ```
 The backend's own session id is internal and can be rebound without anything outside the system noticing.
 
-The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. The web and desktop pickers show all eligible agents even after a conversation starts. A different agent needs a new conversation. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates.
+The model picker lists installed agents on the selected machine with at least one enabled model. It excludes agents that report a required sign-in. The web and desktop pickers show all eligible agents even after a conversation starts. A different agent needs a new conversation. In Settings and in a Ticket Brief, the choice of a model saves, and so does a new reasoning level for the saved model. A click on another agent only lists its models, and the row keeps the saved model. To add an agent, install it on the machine and sign in if necessary. In Settings → Backends, select the machine and choose Check for updates.
 
 OpenCode manages its own connections and sign-in. The web picker shows the provider icon beside its name on the left. The compact pill pairs that icon with the selected model name.
 
@@ -82,7 +82,9 @@ Plugins and MCP connections come from the backend's native account and workspace
 
 Each machine’s executor asks its installed tools for model choices in the same session that starts staff. Claude reports models at startup. Codex returns pages of models. Antigravity reports models and effort levels through ACP. Only an ACP authentication request tells the executor that Antigravity needs a login.
 
-The picker uses the tool’s names. A new choice outside the last list triggers a fresh check on that machine. Staff start with the selected model or the machine’s last reported default. If neither exists, the tool chooses its default at session start. Regular Staff checks the reported model before the first prompt and records it with that prompt. A start never requests a model list. If the list lacks the model, the tool decides whether it works. Claude can resolve a saved choice outside its menu. Disabled choices stay unavailable.
+The picker uses the tool’s names. A tool’s list can be short: Claude can show 4 models on one machine and 14 on another, with the same account and version. So the picker also shows the models that other machines list for the same signed-in account. The list only fills the picker. It never refuses a model that an agent has saved or that someone names. Only a model switched off in Settings stays off, also if the list omits it. Staff start with the selected model or the machine’s last reported default. If neither exists, the tool chooses its default at session start. Regular Staff checks the reported model before the first prompt and records it with that prompt. A start never requests a model list.
+
+If Claude or Codex itself answers that it cannot use the model, the agent continues in the same session with the newest model of the same line in the picker’s list. It never goes to an older version. Two models are of one line if their IDs differ only in the version, a release date or a variant in brackets. The chat shows the change, and the new model becomes the saved choice. A Worker’s step stays open and follows the next turn. If the list has no newer model of that line, the failed turn says so and the agent waits for a choice. Other tools show their own error.
 
 ### Update a backend
 
@@ -157,7 +159,7 @@ Claude and Codex free-text question answers can carry attachments. The files rea
 
 A send that names its message answers at acceptance: once home saves the complete input and its delivery obligation. Agent messages, the owner's composers, and a terminal send that names its message all work this way. The recipient owns delivery after that commit, so a slow launch or a stalled file download holds no sender, and the next send to the same recipient does not wait behind it. Acceptance does not claim that the backend received the prompt. A message to the owner needs only its local event and receipt.
 
-If the conversation machine's catalog shows that the model is unavailable, Regular Staff refuses the send before it accepts the message. The refusal shows the available models. The owner can choose one and send the draft in the same conversation.
+If the model is switched off in Settings, Regular Staff refuses the send before it accepts the message. The owner can choose another model and send the draft in the same conversation.
 
 An absent machine does not refuse a send. A message to a conversation whose machine never joined, is away, is restarting, or runs code this home refuses is accepted the same way. It waits in the queue in order, whatever its mode. A recipient without a conversation gets one at once, and its agent starts when the machine returns. The conversation read names the wait, for example "Waiting for Build host", and the composer's queue and the CLI answer show it. When the machine leases again, its waiting messages drain in order. A machine that can never join again refuses instead: one with no machine credential, other than the home machine and the original Mac before its legacy access closed. A replaced credential still waits, because its join is pending.
 
@@ -202,7 +204,7 @@ The ledger lives as long as the tab, so it owns the uploads of the messages it h
 
 On web and desktop, one controller per open conversation orders the rows and chooses the scroll target, motion and Latest together. A local send stays after history until its saved row supplies the order. The queue and the thread each show only their own messages. A saved reply replaces its live text in one frame.
 
-An explicit open shows the end. In Full, a new question slides to the top once, with space for its reply. A steer does not move a thread that follows a reply which already fills the view. The chat keeps the previous question’s reply space until it measures the new question, so history does not jump down. The chat still follows replies until the User moves into history. A view switch keeps that deliberate position. Latest returns to the end in one action. A layout change or the end of an animation cannot change the User’s choice. See `web/src/components/conversation/viewport/threadController.svelte.ts`.
+An explicit open shows the end. On web and desktop, the newest screenful appears first. The rest of the same page fills in above it. Scroll up for earlier pages. In Full, a new question slides to the top once, with space for its reply. A steer does not move a thread that follows a reply which already fills the view. The chat keeps the previous question’s reply space until it measures the new question, so history does not jump down. The chat still follows replies until the User moves into history. A view switch keeps that deliberate position. Latest returns to the end in one action. A layout change or the end of an animation cannot change the User’s choice. See `web/src/components/conversation/viewport/threadController.svelte.ts`.
 
 What happens to a Worker step after each fate belongs to [Worker steps](worker-steps.md).
 

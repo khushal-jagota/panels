@@ -165,7 +165,7 @@
   }
   .chat-qrow-x { display: inline-grid; place-items: center; width: 28px; padding: 0; }
   .chat-qrow-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-  .chat-qrow-act:hover:not(:disabled), .chat-qrow-x:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .chat-qrow-act:hover:not(:disabled), .chat-qrow-x:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-ink); } }
   .chat-qrow-act:focus-visible, .chat-qrow-x:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: -2px; }
   .chat-qrow-act:disabled, .chat-qrow-x:disabled { color: var(--cv-t3); opacity: .55; cursor: default; }
 </style>

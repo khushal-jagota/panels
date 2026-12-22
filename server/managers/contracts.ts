@@ -41,10 +41,21 @@ export interface TicketHolder {
 }
 export const CHIEF_HOLDER: TicketHolder = { kind: 'chief', id: 'chief' };
 /** What happens to a Manager's Tickets when it goes: they move to one holder, or go with it. */
-export type ManagerTicketFate = { kind: 'move'; to: TicketHolder } | { kind: 'delete' };
-/** What a delete of the Manager with its Tickets does to work outside it. */
+export type ManagerTicketFate =
+  | { kind: 'move'; to: TicketHolder }
+  | {
+      kind: 'delete';
+      /** The preview that the caller agreed to. Without one, the Tickets of this moment go. */
+      confirmation?: string | null;
+    };
+/** What a delete of the Manager with its Tickets removes, and what it does to work outside it. */
 export interface ManagerDeletionPreview {
+  title: string;
+  open: number;
+  done: number;
   blocks: { id: string; title: string }[];
+  /** Names these Tickets and blocks. The delete refuses it when they changed. */
+  confirmation: string;
 }
 export interface ManagerRead {
   item: Manager;

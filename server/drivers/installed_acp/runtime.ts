@@ -87,7 +87,7 @@ export function configured_agent(machine_id: string, value: unknown): ExecutorDr
         {
           label: name,
           use_agent_defaults: true,
-          session_models: () => ({ current: id, ids: [id] }),
+          session_models: () => ({ current: id, fixed: true }),
           launch(start) {
             if (
               (start.model && start.model !== id) ||
