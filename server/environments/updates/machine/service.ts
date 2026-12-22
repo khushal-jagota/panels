@@ -746,12 +746,7 @@ export class MachineUpdateService implements MachineUpdateServiceContract {
       try {
         this.signal.throwIfAborted();
         const downloaded = join(temporary, 'artifact.zip');
-        await this.provider.download_artifact(
-          mac.artifact_id,
-          downloaded,
-          this.signal,
-          mac.artifact_source,
-        );
+        await this.provider.download_artifact(mac.artifact_id, downloaded, this.signal);
         this.signal.throwIfAborted();
         try {
           const contents = await zip_runtime_size(
