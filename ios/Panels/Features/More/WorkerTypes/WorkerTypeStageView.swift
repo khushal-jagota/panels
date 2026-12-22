@@ -72,6 +72,7 @@ struct WorkerTypeStageForm: View {
         }
         .onAppear { if isUnnamed { isNaming = true } }
         .onDisappear {
+            editor.leave(stage: stage?.id)
             guard let stage else { return }
             editor.commit(.name(stage.id))
             editor.dropUnnamed(stage.id)

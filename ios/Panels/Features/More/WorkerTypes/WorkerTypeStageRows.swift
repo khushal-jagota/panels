@@ -178,7 +178,7 @@ struct WorkerTypeTextProblem: View {
         let showSaved = WorkerTypeProblemLine.Choice(title: "Show saved") { editor.showSaved(part) }
         return switch problem {
         case .failed: [.init(title: "Try again") { editor.tryAgain(part) }]
-        case .changed: [showSaved, .init(title: "Save mine") { editor.saveMine(part) }]
+        case .changed: (editor.showsSaved(part) ? [] : [showSaved]) + [.init(title: "Save mine") { editor.saveMine(part) }]
         case .removed: [showSaved]
         }
     }

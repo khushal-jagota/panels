@@ -96,6 +96,10 @@ import XCTest
         // More words and a new read are not a yes.
         editor.type(part, .string("Mine 3")); editor.commit(part); editor.received(home.record); await editor.finish()
         XCTAssertEqual(text(home.record), "Theirs"); XCTAssertEqual(editor.problem(part), .changed)
+        editor.showSaved(part)
+        XCTAssertEqual(text(editor.shown), "Theirs", "A look at the saved text keeps the typed one")
+        editor.type(part, .string("Theirs")); editor.commit(part); await editor.finish()
+        XCTAssertEqual(text(home.record), "Theirs")
         editor.saveMine(part); await editor.finish()
         XCTAssertEqual(text(home.record), "Mine 3"); XCTAssertFalse(editor.hasProblem)
 

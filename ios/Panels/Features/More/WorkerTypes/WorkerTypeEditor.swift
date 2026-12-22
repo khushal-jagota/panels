@@ -36,6 +36,8 @@ import Observation
         var after: String?
         var isTyping = false
         var problem: Problem?
+        /// The person looks at the text of the home, and can still save this one.
+        var isAside = false
         /// What a removed stage held, so that its text comes back if the home refuses.
         var before: PageJSON?
 
@@ -72,7 +74,7 @@ import Observation
     /// The record of the home with each edit on it.
     var shown: WorkerTypeRecord? {
         guard var record = stored else { return nil }
-        for edit in lost + edits { record.set(edit.part, to: edit.value, after: edit.after) }
+        for edit in lost + edits where !edit.isAside { record.set(edit.part, to: edit.value, after: edit.after) }
         return record
     }
     func problem(_ part: WorkerTypePart) -> Problem? { edits.first { $0.part == part }?.problem }
@@ -144,10 +146,8 @@ import Observation
     /// A new stage goes in last, above Done. It saves when it has a name.
     func add() -> String? {
         guard let record = shown else { return nil }
-        let fields = record.raw["fields"].array.map(\.id)
-        var number = record.stages.count
-        while record.stage("needs_step_\(number)") != nil || fields.contains("step_\(number)") { number += 1 }
-        let id = "needs_step_\(number)", field = "step_\(number)"
+        // With the next free number, two people who add a stage at once give both the same ID.
+        let field = "step_" + String((0..<5).map { _ in "abcdefghijklmnopqrstuvwxyz0123456789".randomElement()! }), id = "needs_" + field
         let stage: PageJSON = .object(["id": .string(id), "label": .string(""), "gating_field": .string(field), "is_terminal": .bool(false),
                                        "ownership_mode": .string("worker"), "instructions": .string("")])
         let value: PageJSON = .object(["stage": stage, "field": .object(["id": .string(field), "label": .string("")])])
@@ -199,13 +199,21 @@ import Observation
         edits[at].problem = nil
         save()
     }
-    /// The typed text goes away, and the text of the home shows.
-    func showSaved(_ part: WorkerTypePart) { edits.removeAll { $0.part == part }; save() }
+    /// The text of the home shows. The typed one stays for "Save mine" until the person writes
+    /// here or leaves the stage. A stage that is gone has no other text, so its text goes away.
+    func showSaved(_ part: WorkerTypePart) {
+        guard let at = index(part) else { return }
+        if edits[at].problem == .changed { edits[at].isAside = true } else { edits.remove(at: at); save() }
+    }
+    func showsSaved(_ part: WorkerTypePart) -> Bool { index(part).map { edits[$0].isAside } ?? false }
+    /// The person left the page of a stage.
+    func leave(stage: String?) { edits.removeAll { $0.isAside && $0.part.stageID == stage } }
     /// The typed text replaces the one that the home holds now.
     func saveMine(_ part: WorkerTypePart) {
         guard let at = index(part), let now = stored?[part] else { return }
         edits[at].bases.append(now)
         edits[at].problem = nil
+        edits[at].isAside = false
         save()
     }
 
@@ -232,6 +240,10 @@ import Observation
 
     private func change(_ part: WorkerTypePart, to value: PageJSON, typing: Bool) {
         guard !isClosed, let record = shown else { return }
+        if let at = index(part), edits[at].isAside {
+            guard record[part] != value else { return }
+            edits.remove(at: at)
+        }
         if let at = foldingStage(part) {
             var next = record
             next.set(part, to: value)
@@ -264,7 +276,7 @@ import Observation
         var left: [Edit] = [], addsFirst = false
         for var edit in edits {
             defer { if case .stage = edit.part, edit.problem == nil, !edit.isTyping { addsFirst = true } }
-            if edit.isTyping || edit.part == .order && addsFirst { left.append(edit); continue }
+            if edit.isTyping || edit.isAside || edit.part == .order && addsFirst { left.append(edit); continue }
             guard let now = stored[edit.part] else {
                 let isNew = edit.part.stageID.flatMap { index(.stage($0)) } != nil
                 if !isNew, edit.isKept { edit.problem = .removed }
