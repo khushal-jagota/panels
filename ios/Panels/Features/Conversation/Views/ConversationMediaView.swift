@@ -291,6 +291,7 @@ struct ConversationMediaViewer: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .fileWait($wait, place: shown ? nil : wait.place, name: name) { retry += 1 }
+            .modifier(ServerConnectionBannerInset())
             .background(PanelsTheme.surface)
             .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("conversation-media-close") } }

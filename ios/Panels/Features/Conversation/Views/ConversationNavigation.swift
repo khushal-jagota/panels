@@ -295,7 +295,7 @@ private struct ConversationSurface: View {
     private var dockActivity: TicketMachine.DockActivity {
         TicketMachine.dockActivity(owner: owner, statusCurrent: model.status?.authority == "current",
             readFailed: model.error != nil || store.serverUnreachable, locale: model.machineLocale,
-            health: store.executorHealth, waitEnded: activityWaitEnded)
+            health: store.executorHealth(model.presentedMachineId), waitEnded: activityWaitEnded)
     }
 
     var body: some View {
@@ -422,9 +422,9 @@ private struct ConversationSurface: View {
             if isPage, TicketMachine.isExternal(model.machineLocale) {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
-                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
+                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth(model.presentedMachineId)) {
                         PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                        PanelsSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                        PanelsSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }
                 }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
@@ -650,7 +650,7 @@ struct ConversationThread: View {
     }
 
     private var activityUnknown: Bool {
-        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
+        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
     }
     private var reading: Bool { active && appeared && !store.contentCovered }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
@@ -1191,7 +1191,7 @@ struct ConversationModelSheet: View {
                     Haptics.play(.success); dismiss()
                 } label: { Text("Use \(choice?.name ?? "model")\(picks.effort.isEmpty ? "" : ", " + picks.effort)").frame(maxWidth: .infinity, minHeight: 44) }
                     .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(choice == nil || (locked && picks.backend != model.backendKey))
-            }.panelsScreen().navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
+            }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .resourceDemand(catalog)
                 .task(id: catalog.entry.server + catalog.key) {
@@ -1260,7 +1260,7 @@ struct ConversationSmokeView: View {
                     ForEach(0..<12) { Text("Worker \($0 + 1)").frame(maxWidth: .infinity, minHeight: 50, alignment: .leading); Divider() }
                     NavigationLink("Worker details") {
                         Text("Worker details").frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .panelsScreen().navigationTitle("Worker details")
+                            .panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Worker details")
                     }
                 }.padding(.horizontal, 20)
             }.accessibilityIdentifier("conversation-page").panelsScreen().conversationNavigation(owner: .chief, conversationID: "stub", refreshError: refreshError, retry: refresh)

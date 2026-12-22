@@ -1,0 +1,3 @@
+# Apple reads this file only as JSON. It has no file extension, so Cloudflare Pages needs the type.
+/.well-known/apple-app-site-association
+  Content-Type: application/json

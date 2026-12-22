@@ -163,10 +163,12 @@ struct SidebarView: View {
     /// review", or "All clear". When the words no longer fit, the count and the icon stay.
     private var reviewCard: some View {
         let onReview = current == .review
+        let reviewColor = reviewBadge > 0 ? PanelsTheme.Web.accent
+            : (onReview ? PanelsTheme.Web.secondary : PanelsTheme.Web.tertiary)
         let icon = Image(systemName: "tray").font(.system(size: 17))
-            .foregroundStyle(onReview ? PanelsTheme.Web.secondary : PanelsTheme.Web.tertiary)
+            .foregroundStyle(reviewColor)
         let count = Text(String(reviewBadge)).panelsScaledFont(size: 17, weight: .semibold).monospacedDigit()
-            .foregroundStyle(PanelsTheme.Web.accent)
+            .foregroundStyle(reviewColor)
         let words = Text(reviewBadge > 0 ? "to review" : "All clear")
             .foregroundStyle(onReview ? PanelsTheme.Web.strong : PanelsTheme.Web.secondary)
         return Button { select(.review) } label: {
@@ -332,7 +334,6 @@ private struct SidebarUsageCard: View {
     private var busy: Bool { refreshing || resource.value?.refresh.running == true }
 
     var body: some View {
-        let now = Date.now
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Usage")
@@ -350,29 +351,31 @@ private struct SidebarUsageCard: View {
             .panelsScaledFont(size: PanelsTheme.Web.smallSize, weight: .medium).foregroundStyle(PanelsTheme.Web.tertiary)
             .padding(.leading, PanelsTheme.Web.Rail.textInset).frame(height: 36)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let refreshError { note(refreshError) }
-                    if let accounts = resource.value {
-                        ForEach(Array(accounts.accounts.enumerated()), id: \.element.id) { index, account in
-                            // The desktop's hairline between accounts runs the card's inner width.
-                            if index > 0 {
-                                Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale)
-                                    .padding(.horizontal, -PanelsTheme.Web.Rail.textInset).padding(.vertical, PanelsTheme.Space.sm)
+                TimelineView(.periodic(from: .now, by: 30)) { clock in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let refreshError { note(refreshError) }
+                        if let accounts = resource.value {
+                            ForEach(Array(accounts.accounts.enumerated()), id: \.element.id) { index, account in
+                                // The desktop's hairline between accounts runs the card's inner width.
+                                if index > 0 {
+                                    Rectangle().fill(PanelsTheme.Web.border).frame(height: 1 / displayScale)
+                                        .padding(.horizontal, -PanelsTheme.Web.Rail.textInset).padding(.vertical, PanelsTheme.Space.sm)
+                                }
+                                // The driver's colour, as the desktop's card takes it; a source no driver
+                                // names takes the desktop's neutral grey.
+                                SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
+                                                    color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
+                                                    now: clock.date)
                             }
-                            // The driver's colour, as the desktop's card takes it; a source no driver
-                            // names takes the desktop's neutral grey.
-                            SidebarUsageAccount(account: account, backend: store.backendLabel(account.backendKey),
-                                                color: PanelsTheme.providerColor(UsagePresentation.hexColor(store.drivers?.driver(account.backendKey)?.accentColor) ?? 0xa1a1aa),
-                                                now: now)
+                            if accounts.accounts.isEmpty { note("No account reports limits yet.") }
+                        } else if resource.error != nil {
+                            note("Could not read limits.")
+                        } else {
+                            note("Reading limits…")
                         }
-                        if accounts.accounts.isEmpty { note("No account reports limits yet.") }
-                    } else if resource.error != nil {
-                        note("Could not read limits.")
-                    } else {
-                        note("Reading limits…")
                     }
+                    .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.sm)
                 }
-                .padding(.horizontal, PanelsTheme.Web.Rail.textInset).padding(.bottom, PanelsTheme.Space.sm)
             }
             .frame(maxHeight: contentLimit).fixedSize(horizontal: false, vertical: true)
             .scrollBounceBehavior(.basedOnSize)
@@ -449,20 +452,20 @@ private struct SidebarUsageAccount: View {
     }
 
     private func limit(_ window: UsageAccounts.Window, label: String) -> some View {
-        let left = window.displayedPercentLeft
-        let reset = UsagePresentation.resetsIn(window.resetsAt, now: now)
-        let spent = !account.checking && UsagePresentation.nearlySpent(window.usedPercent)
+        let reading = UsagePresentation.limit(window, now: now)
+        let reset = reading.time
+        let spent = !account.checking && reading.nearlySpent
         let name = Text(label).foregroundStyle(PanelsTheme.Web.secondary).lineLimit(1).fixedSize()
             .frame(minWidth: 58, alignment: .leading)
         let bar = Capsule().fill(PanelsTheme.Web.recessed).frame(height: 4)
             .overlay(alignment: .leading) {
                 GeometryReader { track in
                     Capsule().fill(spent ? PanelsTheme.Web.error : color)
-                        .frame(width: track.size.width * Double(left) / 100)
+                        .frame(width: track.size.width * Double(reading.percentLeft ?? 0) / 100)
                         .opacity(account.checking ? 0 : 1)
                 }
             }
-            .overlay { if account.checking { UsageBarSweep() } }
+            .overlay { if account.checking && reading.percentLeft != nil { UsageBarSweep() } }
             .clipShape(Capsule())
             .frame(minWidth: 24)
         let time = Text(reset ?? "—")
@@ -485,7 +488,7 @@ private struct SidebarUsageAccount: View {
         .frame(minHeight: 24)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.label)
-        .accessibilityValue(reset.map { "\(left)% left, resets in \($0)" } ?? "\(left)% left")
+        .accessibilityValue(reading.voiceOver)
     }
 }
 

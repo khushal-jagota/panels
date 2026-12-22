@@ -1,9 +1,24 @@
 # Regular Staff for iOS
 
 Regular Staff for iPhone requires iOS 18 or later. Connect your device to Tailscale.
-On first launch, enter your home's HTTPS address from Tailscale Serve.
-The app keeps that address for later launches.
-To change the address, open Settings from the Sidebar.
+On first launch, the app opens on its own scanner. On the Mac, Settings → Add iPhone
+shows one code: a link to `https://regularstaff.com/connect` with the home's Tailscale
+Serve address after `#`. The iPhone's Camera opens that link in the app through the
+associated domain `regularstaff.com`. Without the app, the page sends the person to
+TestFlight, and the new app scans the same code. "Type an address instead", under the
+scanner, takes a typed HTTPS address. Both doors read the link with `ConnectLink`.
+Every scanned code or opened link for a new home asks "Connect to <host>?" first, in its
+own window above the "can't reach" cover, because anyone's link can reach the app.
+The app saves the address only after the home answers `/api/meta` (`HomeCheck`). Until then
+it waits and says why: Tailscale is off, the iPhone is offline, the home refused the Tailscale
+account, or the home does not answer. "Edit the address" corrects a typing mistake. It checks again every three seconds and carries on by itself. The
+home being tried stays on disk apart from the saved address, so the step resumes after
+iOS ends the app. The app keeps the saved address for later launches.
+To change the address, open Settings from the Sidebar. A scanned code, a link and a typed
+address all change the home through `AppStore.changeHome`: the new home answers first, and the
+old one stays if it does not. The address becomes the new home at one point in `configure`.
+Unsent messages and drafts stay on the iPhone for each home. If the new home removed this
+iPhone before, the app takes a new device ID there and erases nothing.
 If your earlier app used a built-in address, enter that same address to reconnect.
 
 `scripts/app-icons/make_app_icons.py` makes the app icon, with dark and tinted
@@ -289,7 +304,7 @@ Use one-off Simulator reviews for appearance and visual polish.
 | `ReviewMessagesTests/testUnreadReplyRefusalQueueAndHistoricalNavigation` | Reach Chief and Review through the Sidebar, reply, and follow the conversation route. |
 | `ReviewMessagesTests/testSplitCardsSkipAndReturn` | Act on a Review item and return to skipped work. |
 | `OfflineOperationTests/testEveryActionLandsOnceAcrossDroppedConnectionsAndLostResponses` | Send, approve, send back and mark read through dropped connections and lost replies; each lands once while transient failures stay quiet. Try again resends a refused message once. |
-| `ServerReachabilityTests/testUnreachableServerShowsCoverAndRecovers` | A short loss stays quiet; sustained loss covers an open sheet. Continue offline retains saved work, and recovery clears the cover and sends queued work once. |
+| `ServerReachabilityTests/testConnectionReasonsCoverBannerAndRecover` | A short loss stays quiet. With Tailscale faked off, the cover rises above an open sheet; Continue offline restores it, leaves a banner and survives a background return. The can’t-reach and offline banners leave screens usable, "is back" follows Tell me, and saved work lands once. |
 
 Discover the native tests before a release run. Discovery must find all five
 methods. A selection that executes zero tests fails, even if Xcode returns success.
@@ -370,11 +385,11 @@ pages after live updates. The native bar carries no title.
 
 The actions button in the bar opens a grouped Form sheet with Ask for a recap and
 Copy link. Orchestrators also offer Settle or Reopen. Recaps show up to eight lines.
+Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
-Ask for a recap uses the existing recap-request endpoint through the API adapter.
-It sends only after an explicit tap and waits inside the sheet, as the Ticket
-actions do. A refused delivery shows inline in the sheet. An uncertain delivery shows
+Tickets, Managers and The Boss show “Writing a new recap” until the requested recap arrives or ten minutes pass.
+The app sends a request only after a tap. A refused delivery shows inline in the sheet. An uncertain delivery shows
 no connection note. Simulator verification
 uses read-only navigation; recap requests are verified with an in-process mocked
 URL session and never sent to the live server during tests. Settling also has
@@ -430,12 +445,12 @@ VPS reads machine measurements, CPU history, services and paged processes. Its
 The app never renews the server's activity lease. Stale readings keep their sample
 time and show “No feed”. Pull-to-refresh also reloads history.
 
-Settings reads agent launch defaults, role skills, schedules and notification
+Settings reads agent launch defaults, role skills, machine status and notification
 preferences. Notification switches change the same server preferences as the web.
 A failed save retains the confirmed value and offers Retry. Other configuration
 remains read-only; management stays on the web.
-The Server sheet changes only this app's stored HTTPS address. Its save closure
-can be replaced by a stub. Native notification permission, APNs token handling and tap routing are implemented.
+The Server sheet changes only this app's stored HTTPS address, after the new home answers.
+Its save closure returns why it did not, and a stub can replace it. Native notification permission, APNs token handling and tap routing are implemented.
 Server delivery remains disabled until the APNs endpoint and Apple signing are
 configured; see [the notification handoff](NOTIFICATIONS.md).
 
@@ -1026,13 +1041,11 @@ the same Ticket and conversation identities on either machine. Permission and in
 requests still direct the reader to the web to answer. The transcript distinguishes
 an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
-Settings › Updates offers server updates and a single retry for failed machines. Existing scheduled-task detail
-shows the schedule's machine when one is saved.
+Settings › Updates offers server updates and a single retry for failed machines.
 
-Usage reads the current date-range summary and refreshes pricing through the rates
-endpoint before rescanning. Source failures, unpriced records and cached/unavailable
-pricing stay visible. These figures describe the server's recorded CLI sources;
-they do not establish a combined Mac/VPS usage total.
+At the reset time, the sidebar and Limits show “reset” with an empty bar until the provider supplies a new percentage.
+Tokens and Cost show one bar per hour for the last 24 hours. Longer periods use calendar days.
+Source failures, unpriced records and stale prices stay visible.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
 

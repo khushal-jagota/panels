@@ -6,6 +6,7 @@
  * all address those nodes. Colour is laid over them with the CSS Custom Highlight API,
  * and a browser without it shows the same code uncoloured. */
 import "./codeBlocks.css";
+import { COPIED_MARK_MS } from "../copiedMark";
 
 export type CodeTokenKind = "comment" | "string" | "number" | "keyword" | "literal" | "function" | "type" | "inserted" | "deleted";
 export type CodeToken = { kind: CodeTokenKind; start: number; end: number };
@@ -204,7 +205,6 @@ export function codeCopyText(raw: string): string {
   return raw.endsWith("\n") ? raw.slice(0, -1) : raw;
 }
 
-const COPIED_MS = 1500;
 const SVG = "http://www.w3.org/2000/svg";
 type CopyWords = "Copy" | "Copied" | "Selected";
 const COPY_GLYPHS = {
@@ -253,7 +253,7 @@ export function presentCodeBlock(pre: HTMLElement): { frame: HTMLElement; stop: 
   const settle = (words: CopyWords) => {
     show(words);
     if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; show("Copy"); }, COPIED_MS);
+    timer = setTimeout(() => { timer = null; show("Copy"); }, COPIED_MARK_MS);
   };
   const onCopy = (): void => {
     const text = codeCopyText((code ?? pre).textContent ?? "");

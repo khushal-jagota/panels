@@ -45,6 +45,6 @@ Usage is a section of Settings, at `#/settings/usage`, with its Tokens, Cost and
 
 ## Code
 
-`server/conversation/usage/`, `server/conversation/backend_usage/accounts.ts` (the account reading) and `refresh_run.ts` (the one refresh), and `web/src/components/settings/UsageSettings.svelte` with `web/src/components/usage/UsageLedger.svelte`; the sidebar's card is `web/src/components/usage/UsageCard.svelte`. The iPhone screen is `ios/Panels/Features/More/Usage/`. Settings and sign-in are `web/src/components/settings/BackendSettings.svelte` and `web/src/components/conversation/BackendSignInBlock.svelte`, with the session in `web/src/lib/conversation/backendSignInSession.ts`.
+`server/conversation/usage/`, `server/conversation/backend_usage/accounts.ts` (the account reading) and `refresh_run.ts` (the one refresh), and `web/src/components/settings/UsageSettings.svelte` with `web/src/components/usage/UsageLedger.svelte`; the sidebar's card is `web/src/components/usage/UsageCard.svelte`. The iPhone screen is `ios/Panels/Features/More/Usage/`. Settings and sign-in are `web/src/components/settings/BackendSettings.svelte` and `web/src/components/settings/BackendSignInSheet.svelte`, with the run across machines in `web/src/lib/conversation/backendSignInSheet.ts`.
 
 _Last verified: 2026-12-22._
