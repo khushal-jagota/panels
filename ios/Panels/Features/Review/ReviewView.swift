@@ -99,7 +99,7 @@ struct ReviewView: View {
         }
         .screenLoadState("Ticket", hasContent: detail != nil, error: resource.error) { await resource.refresh() }
         .resourceDemand(resource)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 
     /// The bar's actions: on a card, the other pass and the card's Ticket or conversation;
