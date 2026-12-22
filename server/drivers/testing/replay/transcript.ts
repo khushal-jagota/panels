@@ -1,12 +1,6 @@
 /** Adapted from T3 Code b79d277cddaf65858418f29d73b87fcc3d1a19c5 (its replay transcript entries).
  * Copyright (c) 2026 T3 Tools Inc. MIT permission notice: server/conversation/usage/T3-LICENSE.
  */
-/**
- * One replay transcript: what a vendor process must receive and what it sends back.
- *
- * The file is NDJSON. Its first line holds the transcript's own fields and every later line
- * is one entry. There is no `transcript_start` entry: those fields sit on `Transcript`.
- */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +22,6 @@ export type ReplayEntry =
   | {
       readonly type: 'expect_outbound';
       readonly label?: string;
-      /** This entry was written by hand inside a file of another provenance. */
       readonly authored?: true;
       readonly frame: unknown;
     }
@@ -39,25 +32,18 @@ export type ReplayEntry =
       readonly frame: unknown;
       readonly after_ms?: number;
     }
-  /** Ends the peer process with this code. It is always the last entry. */
   | { readonly type: 'runtime_exit'; readonly label?: string; readonly exit_code: number };
 
-/** What a peer and the capture tee need to know about one wire. */
 export interface ReplayWireRules {
-  /** Fixed placeholders that the launch arguments decide, such as Claude's `<session>`. */
   launch_placeholders(argv: readonly string[]): Readonly<Record<string, string>>;
-  /** The method of a request the driver sent, which a background row may answer. */
   request_method(frame: unknown): string | null;
-  /** The reply to one background request, carrying that request's own id. */
   background_reply(request: unknown, reply: unknown): unknown;
-  /** The values the driver generated in one outbound frame, which capture numbers. */
   generated_values(frame: unknown): readonly (string | number)[];
 }
 export function wire_rules(wire: ReplayWire): ReplayWireRules {
   return wire === 'claude_stream_json' ? CLAUDE_STREAM_JSON_WIRE : JSON_RPC_WIRE;
 }
 
-/** A request the driver may send at any point and any number of times. */
 export interface BackgroundRequest {
   readonly method: string;
   readonly authored?: true;
@@ -67,9 +53,7 @@ export interface BackgroundRequest {
 export interface Transcript {
   readonly driver_kind: string;
   readonly wire: ReplayWire;
-  /** The executable's `--version` output, without its newline. */
   readonly version_line: string;
-  /** The model the conversation starts on. Outbound frames carry it. */
   readonly model: string;
   readonly scenario: string;
   readonly provenance: TranscriptProvenance;
@@ -142,7 +126,6 @@ function background(value: unknown, where: string): readonly BackgroundRequest[]
   });
 }
 
-/** Decode one NDJSON transcript. `where` names it in errors. */
 export function decode_transcript(source: string, where: string): Transcript {
   const lines = source.split('\n').filter((line) => line.trim() !== '');
   if (lines.length < 2) fail(where, 'a transcript needs its fields line and at least one entry');
@@ -177,7 +160,6 @@ export function decode_transcript(source: string, where: string): Transcript {
     entries,
   };
 }
-/** Encode a transcript as the NDJSON `decode_transcript` reads. */
 export function encode_transcript(transcript: Transcript): string {
   const { entries, ...fields } = transcript;
   return [fields, ...entries].map((line) => JSON.stringify(line)).join('\n') + '\n';
@@ -187,7 +169,6 @@ export function read_transcript(path: string): Transcript {
 }
 
 export const TRANSCRIPTS_DIRECTORY = fileURLToPath(new URL('./transcripts/', import.meta.url));
-/** Every `transcripts/<scenario>/<driver_kind>*.ndjson`, so a later recording needs no code. */
 export function transcript_paths(scenario: string, driver_kind: string): readonly string[] {
   const directory = join(TRANSCRIPTS_DIRECTORY, scenario);
   let names: string[];

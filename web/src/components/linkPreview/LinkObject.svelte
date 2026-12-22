@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** The small object that says what kind of thing is behind a link. A place has its tile. */
   import { OBJECTS } from "../../lib/linkPreview/objects";
   import type { LinkObject } from "../../lib/linkPreview/describe";
   import DestinationIcon from "../DestinationIcon.svelte";

@@ -5,7 +5,6 @@ import type { ConnectionStatus } from "../../liveSocket";
 import type { MachineUpdateState, UpdateStatus } from "../contracts";
 import { update_copy } from "../../../../../server/environments/updates/logic/card";
 
-/** What the one update card shows. `null` is no card. */
 export type UpdateCardState =
   | "check_unavailable" | "mac_available" | "available" | "refresh_needed"
   | "failed" | "unreachable" | "offline" | "machine_failed" | "done";
@@ -14,7 +13,6 @@ export type UpdatePresentation = { state: UpdateCardState | null };
 export type UpdatePresentationInput = {
   status: UpdateStatus | undefined;
   connection: ConnectionStatus;
-  /** The running SHA differs from the SHA this page booted with. */
   pageIsBehind: boolean;
   covered: boolean;
   macAvailable?: boolean;
@@ -31,7 +29,6 @@ function machineReady(machine: MachineUpdateState): boolean {
     (machine.target_build_id === null || machine.build_id === machine.target_build_id);
 }
 
-/** Retained targets from other attempts have their own progress and retry. */
 export function updateReady(status: UpdateStatus, attemptId: string | null): boolean {
   const attempt = status.attempt;
   return attempt?.state === "done" && attempt.attempt_id === attemptId &&
@@ -40,7 +37,6 @@ export function updateReady(status: UpdateStatus, attemptId: string | null): boo
     status.machines.every(machine => machine.attempt_id !== attemptId || machineReady(machine));
 }
 
-/** A native run finishes after its server receipt. Other clients follow machine progress. */
 export function updateSuccess(
   status: UpdateStatus | undefined, previous: UpdateSuccess, observedAttempt: string | null, now: number, covered = false,
   desktop: DesktopUpdateResult | null = null,
@@ -53,7 +49,6 @@ export function updateSuccess(
   if (native?.completedAt === null) return null;
   if ((covered && (native || observedAttempt === attemptId)) || !updateReady(status, attemptId))
     return { attemptId, currentAt: null };
-  // Once the cover clears, keep that later start across reads and reloads.
   if (previous?.attemptId === attemptId)
     return { attemptId, currentAt: Math.max(previous.currentAt ?? now, native?.completedAt ?? 0) };
   if (native) return { attemptId, currentAt: native.completedAt };
@@ -66,7 +61,6 @@ export function updateConfirmationUntil(success: UpdateSuccess): number | null {
   return success?.currentAt != null ? success.currentAt + UPDATE_CONFIRMATION_MS : null;
 }
 
-/** The server owns update facts. Only the connection and this page's version overlay them. */
 export function updatePresentation({ status, connection, pageIsBehind, covered, macAvailable, success, now }: UpdatePresentationInput): UpdatePresentation {
   if (covered) return { state: null };
   if (connection === "offline") return { state: "offline" };
@@ -84,7 +78,6 @@ export function updatePresentation({ status, connection, pageIsBehind, covered, 
 function machineFailureCard(status: UpdateStatus | undefined) {
   const experience = status?.card?.experience;
   if (experience) return experience.machine_failure;
-  // Older cards have machine rows with their own retry permission.
   const rows = status?.card?.machines.filter(machine => machine.state === "failed" || machine.state === "unavailable") ?? [];
   if (!rows.length) return null;
   return {
@@ -93,7 +86,6 @@ function machineFailureCard(status: UpdateStatus | undefined) {
   };
 }
 
-/** The offer contains a SHA. Only the Mac supplies a version to name after installation. */
 export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined,
   version?: string | null, busy = false): SidebarCard {
   if ((id === "available" || id === "failed" || id === "check_unavailable") && !status?.card)
@@ -131,9 +123,8 @@ export function updateCard(id: UpdateCardState, status: UpdateStatus | undefined
 }
 
 /**
- * Whether the update status must poll. Its revision carries every move the server announces.
- * An update in progress can pause the change signal with the server, and an unread status or a
- * paused page has nothing else to bring it back, so those poll.
+ * An update in progress can pause the change signal, so an unread status or a paused page must
+ * poll.
  */
 export function updateNeedsPolling(status: UpdateStatus | undefined, pressed: boolean, paused: boolean): boolean {
   if (!status || pressed || paused || status.state === "updating") return true;

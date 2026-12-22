@@ -1,4 +1,3 @@
-/** Reuse the Ticket host; its baseline predates the presence migration. */
 import { readFileSync } from 'node:fs';
 import type { Database } from '../../core/database/contracts.ts';
 const schema = JSON.parse(

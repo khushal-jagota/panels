@@ -1,4 +1,3 @@
-/** Test-only direct comparison driver. Every external effect is a recording callback. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDatabase } from '../core/database/index.ts';

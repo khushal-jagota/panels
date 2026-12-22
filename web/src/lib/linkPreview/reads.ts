@@ -1,6 +1,3 @@
-/** The one read that a link preview can need. It starts when the preview opens, so a link that the
- *  pointer only crosses costs nothing. An outside page is never read, and an HTML page is never
- *  loaded. */
 import { PlannerFetchError } from "../api";
 import { chatMediaPreviewHref } from "../chatMediaPreview";
 import type { MarkdownTreeNode } from "../markdown/contracts";
@@ -12,12 +9,9 @@ import { BUSY_RETRY_MS, HTML_HEAD_CHARACTERS, MARKDOWN_HEAD_CHARACTERS, ORIGINAL
 import { sentFileRow, type LinkPreview, type LinkRead } from "./describe";
 import { showsWhole } from "./place";
 
-/** A picture that is loaded, and whether it shows whole. */
 export type LinkPicture = { src: string; whole: boolean };
 
-/** What the read found. A part that it did not find is absent. */
 export type LinkFacts = {
-  /** The target does not exist. */
   gone?: boolean;
   title?: string;
   picture?: LinkPicture;
@@ -25,13 +19,11 @@ export type LinkFacts = {
 
 const GONE: LinkFacts = { gone: true };
 
-/** The `<title>` at the top of an HTML file, or null. */
 export function titleInHtmlHead(text: string): string | null {
   const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text);
   return match ? oneLine(decodeHtmlText(match[1])) : null;
 }
 
-/** The first heading of a Markdown file, or null. */
 export function headingInMarkdown(text: string): string | null {
   const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
   const heading = parseMarkdown(body).children.find((node) => /^h[1-6]$/.test(node.tagName ?? ""));
@@ -48,7 +40,6 @@ function oneLine(text: string): string | null {
 
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
 
-/** The text of a title, with its character references read. */
 function decodeHtmlText(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, name: string) => {
     if (name[0] !== "#") return NAMED_ENTITIES[name.toLowerCase()] ?? whole;
@@ -57,7 +48,6 @@ function decodeHtmlText(text: string): string {
   });
 }
 
-/** The titles found so far. The next visit shows one at once, and reads it again. */
 const titles = new Map<string, string>();
 export function knownTitle(read: LinkRead | null): string | undefined {
   return read && "href" in read ? titles.get(read.href) : undefined;
@@ -84,7 +74,6 @@ async function presence(href: string, signal: AbortSignal): Promise<LinkFacts> {
   return (await fetch(href, { method: "HEAD", signal })).status === 404 ? GONE : {};
 }
 
-/** Read the start of a file, and stop as soon as `enough` is in it. */
 async function fileTitle(href: string, signal: AbortSignal, characters: number, find: (head: string) => string | null, enough?: RegExp): Promise<LinkFacts> {
   const response = await fetch(href, { signal });
   if (response.status === 404) return GONE;
@@ -104,7 +93,6 @@ async function fileTitle(href: string, signal: AbortSignal, characters: number, 
   return { title };
 }
 
-/** The small picture that Panels makes for a conversation. */
 async function smallPicture(href: string, signal: AbortSignal): Promise<LinkFacts> {
   const address = chatMediaPreviewHref(href);
   if (!address) return {};
@@ -121,7 +109,6 @@ async function smallPicture(href: string, signal: AbortSignal): Promise<LinkFact
   return { picture: await loadedPicture(src) };
 }
 
-/** The picture once the browser has it, or nothing if it cannot show it. */
 async function loadedPicture(src: string): Promise<LinkPicture | undefined> {
   const image = new Image();
   const loaded = new Promise<boolean>((done) => { image.onload = () => done(true); image.onerror = () => done(false); });
@@ -136,7 +123,6 @@ async function originalPicture(href: string, signal: AbortSignal): Promise<LinkF
   return response.ok && bytes <= ORIGINAL_PICTURE_BYTES ? { picture: await loadedPicture(href) } : {};
 }
 
-/** The preview of a file that was sent in a conversation, or null when it does not exist. */
 export async function readSentFile(href: string, signal: AbortSignal): Promise<LinkPreview | null> {
   try {
     const response = await fetch(href, { method: "HEAD", signal });

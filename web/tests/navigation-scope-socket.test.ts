@@ -5,8 +5,6 @@ import {FakeWebSocket,stubPage,stubPageDocument} from './support/fakeLiveSocket'
 import {authority,continuity} from './support/navigation/fixtures';
 import type {ViewRequest} from '../src/lib/navigation/contracts';
 
-// The real socket and transport prove that a healthy heartbeat does not mask a silent
-// navigation request, and that recovery does not close an unrelated feed.
 it('recovers a silent navigation scope without dropping another socket feed',async()=>{
   vi.useFakeTimers();vi.stubGlobal('window',globalThis);vi.stubGlobal('navigator',{onLine:true,language:'en-US'});
   vi.stubGlobal('addEventListener',vi.fn());vi.stubGlobal('removeEventListener',vi.fn());stubPage();vi.stubGlobal('document',stubPageDocument());

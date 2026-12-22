@@ -1,4 +1,3 @@
-/** Read Python-produced retained evidence through the actual TypeScript measure action. */
 import { createReadAccess } from '../../core/database/index.ts';
 import { read_values } from '../actions.ts';
 interface Spec {

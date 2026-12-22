@@ -1,9 +1,7 @@
-/** A real MP4 for upload placement, playback, and deferred Worker delivery proofs. */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The size of the fixture picture, which a browser reads from the file. */
 export const VIDEO_FIXTURE_SIZE = { width: 160, height: 96 } as const;
 
 export function create_video_fixture(folder: string): string {

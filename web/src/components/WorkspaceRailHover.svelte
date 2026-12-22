@@ -27,9 +27,7 @@
   import { placeAtLine, roomAtLine, type Box } from "../lib/linkPreview/place";
   /* ``recapTarget`` is the agent that can be asked for a fresh recap.
    * ``onKeepOpen`` and ``onLeave`` hand the panel the same hover intent the rows use, so
-   * the pointer can cross the gap and press what is inside without the panel closing.
-   * ``line`` is the line of a written link that this previews. The panel then stands at that
-   * line, and opens as every link preview does. */
+   * the pointer can cross the gap and press what is inside without the panel closing. */
   let { headline = null, visible, instant, target = null, line = null, title, recap = "", recapUpdatedAt = null, worker = null, rail = null, pageTicketRow = false, signal = undefined, conversationId = null, recapTarget = null, onKeepOpen, onLeave, onHeadlineOpen, element = $bindable<HTMLDivElement | null>(null) }: {
     headline?: HolderHeadline | null; visible: boolean; instant: boolean; target?: HTMLElement | null; line?: Box | null; title: string;
     recap?: string; recapUpdatedAt?: number | null; worker?: WorkItemTicketFacts | null;
@@ -59,13 +57,14 @@
     conversationId: currentWorker?.conversation_id ?? conversationId,
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
-  // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
-  let workerSetup = $derived(preview.currentActivity && activity_holds_work(preview.currentActivity) ? null : currentWorker?.worker_setup ?? null);
+  // A Worker being prepared and a command that runs are Ticket facts, often without any conversation; the conversation's own work outranks them.
+  const holdsWork = $derived(Boolean(preview.currentActivity && activity_holds_work(preview.currentActivity)));
+  let workerSetup = $derived(holdsWork ? null : currentWorker?.worker_setup ?? null);
   const previewSignal = $derived(currentWorker?.conversation_signal ?? signal);
+  const runningCommand = $derived(!holdsWork && previewSignal?.running_command === true);
   const showWorkClock = $derived(preview.activity === "Working");
-  // Without a target the facts are still on their way, so nothing is said about the work.
   let activity = $derived(!recapTarget ? null : showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
-    : workerSetup ? "Setting up" : preview.activity);
+    : runningCommand ? "Running command" : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));
@@ -85,7 +84,7 @@
   // It stays there while hidden, so that it can fade in.
   $effect(() => {
     if (!element) return;
-    // The preview of a link comes over what opened since, such as a dialog.
+    // Shown again, it stands in front of a dialog that opened after it.
     if (visible && line && element.matches(":popover-open")) element.hidePopover();
     if (!element.matches(":popover-open")) element.showPopover();
   });
@@ -263,9 +262,7 @@
     .rail-hover-panel.visible:not(.instant) { transition:opacity var(--timing-state-duration) var(--timing-ease),transform var(--timing-state-duration) var(--timing-ease); }
   }
   .instant { transition:none; }
-  /* At a link, lib/motion/popover.ts opens it, because only then is its side known. */
   .rail-hover-panel.at-line { transform:none; }
-  /* In the desktop app it takes its own presses over the strip that drags the window (app.css). */
   .rail-hover-panel.at-line.visible { transition:none; -webkit-app-region:no-drag; }
   .kicker { min-height:1lh; display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
   .activity { display:inline-flex; align-items:center; gap:var(--space-2); margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }

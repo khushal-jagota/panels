@@ -1,4 +1,3 @@
-/** Execute the stored JavaScript peer through the real child and completion door. */
 import { createDatabase } from '../../core/database/index.ts';
 import type { ReadSql } from '../../core/database/contracts.ts';
 import { Runtime } from '../runtime/supervisor.ts';

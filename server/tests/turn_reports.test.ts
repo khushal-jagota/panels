@@ -1,7 +1,5 @@
-// Risk: a turn that starts ahead of the step opener, such as a person's message, takes the
-// attempt. Its failure then errors a step that never ran, and its end parks the attempt as
-// waiting while the opener is still held. The behavior suite cannot hold the opener behind a
-// running turn, so this drives the report directly against real SQLite.
+// A turn starting ahead of the step opener can take the attempt, erroring a step that never ran
+// or parking it as waiting.
 import { expect, test } from 'vitest';
 import { report_ticket_turns } from '../tickets/turn_reports.ts';
 import { LIFECYCLE_CONTRACT_VERSION } from '../conversation/record/lifecycle.ts';
@@ -38,11 +36,9 @@ test('a turn follows the attempt only once the opener reached the conversation, 
     );
     tx.run("UPDATE tickets SET conversation_id='conv' WHERE id=?", [ticket.id]);
   });
-  // A person's turn runs and fails before the opener arrives: the attempt does not move.
   db.write((tx) => report(tx, 1, 'running'));
   db.write((tx) => report(tx, 1, 'failed'));
   expect(attempt()).toMatchObject({ state: 'active', turn_number: null });
-  // An uncertain outcome shares the opener's sender index but is not a receipt.
   db.write((tx) =>
     tx.run(
       "INSERT INTO conversation_events VALUES('conv',1,'prompt_delivery_uncertain',json_object('sender_message_id',?),0)",
@@ -51,7 +47,6 @@ test('a turn follows the attempt only once the opener reached the conversation, 
   );
   db.write((tx) => report(tx, 2, 'running'));
   expect(attempt().turn_number).toBeNull();
-  // The opener's own turn takes the attempt, and its end makes the attempt wait.
   db.write((tx) =>
     tx.run(
       "INSERT INTO conversation_events(conversation_id,sequence,kind,payload,created_at) VALUES('conv',2,'prompt',json_object('sender_message_id',?),0)",

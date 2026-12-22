@@ -39,7 +39,6 @@
     draft?: InlineEditDraft;
     onStart?: () => void;
     onCancel?: () => unknown;
-    /** `replaced` is the settled text the editor showed when this edit began. */
     onSave: (raw: string, replaced: string) => Promise<unknown>;
   } = $props();
 
@@ -50,7 +49,6 @@
   let reverting = false;
   let disposed = false;
   let editSnapshot = "";
-  // The settled text shown when this edit began. A draft keeps it across a remount.
   let editBase = untrack(() => draft?.replaced ?? rawValue());
   let markdownSurface: EditableManagedMarkdownSurface | null = null;
   let markdownSurfaceHost: HTMLDivElement | null = null;
@@ -118,8 +116,8 @@
         return;
       }
     } else {
-      // A remounted failed empty draft has the same markup as the initial
-      // snapshot. It still needs an explicit focus/blur retry of its writer.
+      // A remounted failed empty draft has the same markup as its initial snapshot, so it still
+      // needs an explicit focus/blur retry of its writer.
       if (!editableMarkupChanged(node, editSnapshot) && draft?.value == null) {
         editing = false;
         paint(rawValue());
@@ -145,8 +143,8 @@
       editing = false;
       paint(raw);
     } catch (err) {
-      // The visible error is the retry boundary. Clear the save guard first so an
-      // immediate focus and blur can resubmit the preserved Markdown source.
+      // Clear the save guard first, so an immediate focus and blur can resubmit the preserved
+      // Markdown source.
       inFlight = false;
       if (draft) { draft.value = raw; draft.error = err; }
       error = err;
@@ -159,8 +157,8 @@
     }
   }
 
-  // Chromium leaves links inside contenteditable inert on a plain click.
-  // Only outside web links belong here. Panels links still reach the pane viewer.
+  // Chromium leaves links inside contenteditable inert on a plain click; only outside web links
+  // need this handler.
   function openOutsideLink(event: MouseEvent): void {
     if (event.defaultPrevented) return;
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>("a[href]");
@@ -201,8 +199,8 @@
     if (modeChanged || (!editing && !inFlight)) paint(draft?.value ?? current);
   });
 
-  // A disclosure can remount this editor while its previous instance saves.
-  // Adopt that completion without reviving the already-saved local draft.
+  // A disclosure can remount this editor while its previous instance saves; adopt that completion
+  // without reviving the saved draft.
   $effect(() => {
     const saving = draft?.saving ?? false;
     if (observedSaving && !saving) {
@@ -218,7 +216,7 @@
     observedSaving = saving;
   });
 
-  // Teardown must not re-read the draft prop: its source can already be gone.
+  // Teardown must not re-read the draft prop, because its source can already be gone.
   let mountedDraft: InlineEditDraft | undefined;
   $effect.pre(() => { mountedDraft = draft; });
   onDestroy(() => {

@@ -1,4 +1,3 @@
-/** One push to the owner's devices when an update fails. It has no preference switch. */
 import { NOTIFICATION_DESTINATIONS } from '../../notifications/logic/destinations.ts';
 import type { ReadAccess } from '../../core/database/contracts.ts';
 import type { Config } from '../../core/config.ts';

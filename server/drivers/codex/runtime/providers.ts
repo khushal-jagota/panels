@@ -1,4 +1,3 @@
-/** The real Codex catalog, saved login, sign-in and allowance usage, and their one shutdown. */
 import type { Database } from '../../../core/database/contracts.ts';
 import type { OwnedOneShotChildren, OwnedChildProcesses } from '../../../lifecycle/contracts.ts';
 import type {
@@ -60,7 +59,6 @@ export interface CodexProviders {
   readonly read_login_standing: () => CodexLoginStanding;
   readonly sign_in: DriverSignInController;
   readonly allowance_usage: BackendUsageAdapter;
-  /** Stops reads, the sign-in and the own environment. May be called again. */
   dispose(): Promise<void>;
 }
 export function create_codex_providers(context: CodexProviderContext): CodexProviders {
@@ -83,7 +81,6 @@ export function create_codex_providers(context: CodexProviderContext): CodexProv
     resolve_argv: async () => {
       if (backend_io_is_test())
         throw new SignInUnavailable('Production sign-in is unavailable in tests.');
-      // The card's own executable rule.
       const executable = environment.executable_path(codex_manifest.executable.name);
       return executable === null ? null : [executable, 'app-server'];
     },

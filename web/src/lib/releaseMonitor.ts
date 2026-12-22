@@ -3,7 +3,6 @@ import { writable } from "svelte/store";
 import { prepareUpdateScreenReplacement } from "./updates/handoff";
 
 export type ReleaseSnapshot = {
-  /** The server runs a newer version than the one this page booted with. */
   pageBehindServer: boolean;
   reloadRequested: boolean;
 };
@@ -63,7 +62,6 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
     }
   }
 
-  /** The one comparison of the running version with this page's own. Both feeds use it. */
   function observeRunningSha(appSha: string): boolean {
     const pageBehindServer = appSha !== options.bootSha;
     if (!pageBehindServer) reloadStarted = false;
@@ -87,7 +85,6 @@ export function createReleaseMonitor(options: ReleaseMonitorOptions) {
         if (options.bootSha && typeof meta.app_sha === "string") return !observeRunningSha(meta.app_sha);
         return options.bootSha === null;
       } catch {
-        // A failed update check leaves the current app unchanged.
         return false;
       } finally {
         checkInFlight = null;
@@ -173,14 +170,12 @@ export function requestReleaseReload(): void {
   sharedMonitor?.requestReload();
 }
 
-/** Attach the page version. The server rejects an outdated browser. */
 export async function mutationHeaders(headers?: HeadersInit): Promise<Record<string, string>> {
   const result = clientIdentityHeaders(new Headers(headers));
   if (sharedBootSha) result["X-Panels-App-SHA"] = sharedBootSha;
   return result;
 }
 
-/** Reconciled update status supplies the running version without a second status read. */
 export function observeRunningAppSha(appSha: string | null): void {
   sharedMonitor?.observeAppSha(appSha);
 }

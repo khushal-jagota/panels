@@ -1,4 +1,3 @@
-/** Withhold the disposable Mac home's enrolled machine while its candidate is on trial. */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFile, realpath } from 'node:fs/promises';

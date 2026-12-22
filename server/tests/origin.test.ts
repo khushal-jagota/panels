@@ -1,8 +1,7 @@
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
 import { requestOrigin } from '../core/http/origin.ts';
-// A blanket trustProxy switch also trusts X-Forwarded-Host, unlike Python.
-// Injection proves peer and header selection without another network host.
+// A blanket trustProxy switch also trusts X-Forwarded-Host.
 test('public origins trust only the default proxy peer and keep the actual Host', async () => {
   const app = Fastify();
   app.get('/', (request) => requestOrigin(request));

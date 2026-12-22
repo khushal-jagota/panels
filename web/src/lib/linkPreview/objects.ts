@@ -1,6 +1,3 @@
-/** The drawings of the small objects, on a grid of 48. Each has one colored part. Their colors are
- *  the `--link-object-*` tokens, the chart colors and the accents (LinkObject.svelte). A place, such
- *  as Review, has the icon of the bottom card in its tile. */
 import type { LinkObject } from "./describe";
 
 const sheet = (inner: string) => `<path class="ob-face" d="M12 6.5A3.5 3.5 0 0 1 15.5 3H28l9 9v29.5a3.5 3.5 0 0 1-3.5 3.5h-18a3.5 3.5 0 0 1-3.5-3.5Z"/><path class="ob-fold" d="M28 3v6.5a2.5 2.5 0 0 0 2.5 2.5H37Z"/>${inner}`;

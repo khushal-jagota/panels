@@ -1,4 +1,3 @@
-/** One Measure record order for route, resource-body, and domain-produced records. */
 import type { Measure } from './contracts.ts';
 import { ordered_record } from '../core/http/ordered_record.ts';
 const fields = [

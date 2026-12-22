@@ -71,11 +71,8 @@ const SINGLETON = new Set([
   PROTOCOL,
   CREDENTIAL,
 ]);
-import {
-  HOME_MACHINE_ID,
-  ORIGINAL_MAC_MACHINE_ID,
-  validate_identity,
-} from '../execution_identity.ts';
+import { ORIGINAL_MAC_MACHINE_ID, validate_identity } from '../execution_identity.ts';
+import { home_machine_id } from '../machines/home.ts';
 import type { HomeUpdateTrial } from '../environments/updates/home_trial.ts';
 
 export interface ExecutorHttpServices {
@@ -470,7 +467,10 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
             claimed === services.config.executor_id ? ORIGINAL_MAC_MACHINE_ID : claimed;
           const credential = header_map(request.raw).get(CREDENTIAL)?.[0];
           if (!credential) throw new PlannerError('agent_forbidden', 'Machine credential required');
-          services.database.read((sql) => verify_enrolled_executor(sql, machine, credential));
+          const home = services.database.read((sql) => {
+            verify_enrolled_executor(sql, machine, credential);
+            return home_machine_id(sql);
+          });
           const lease = decode(
             await body(request, MAX_ENVELOPE_BYTES),
             'LeaseRequest',
@@ -478,7 +478,7 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           );
           validate_identity(lease.identity);
           const incarnation = lease.identity.executor_incarnation;
-          if (machine === HOME_MACHINE_ID && is_executor_link_connection(request.raw.socket)) {
+          if (machine === home && is_executor_link_connection(request.raw.socket)) {
             trial.observed(incarnation);
             reply.raw.once('finish', () => trial.replied(incarnation));
           }
@@ -726,6 +726,22 @@ export function create_executor_routes(services: ExecutorHttpServices): FastifyP
           await endpoint.input_file(identity, params.command_id, params.stored_file_id),
         );
         return reply;
+      }),
+    );
+    app.post(
+      '/api/executor/command-runs/credential',
+      work(async (request, reply) => {
+        const { endpoint, identity } = await current_for(request);
+        const value = await endpoint.command_run_credential(
+          identity,
+          decode(
+            await body(request, MAX_ENVELOPE_BYTES),
+            'CommandRunCredentialRead',
+            MAX_ENVELOPE_BYTES,
+          ),
+          services.config.credential_key_path,
+        );
+        return typed_reply(reply, value, 'CommandRunCredentialValue');
       }),
     );
     app.post(

@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** Plays the sound behind a link, in its preview. A ring shows how far it is. The sound stops
-   *  when the preview goes. */
   import { onDestroy } from "svelte";
   import LinkObject from "./LinkObject.svelte";
 

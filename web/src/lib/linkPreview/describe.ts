@@ -1,38 +1,25 @@
-/** What a link opens, as its preview shows it: a small object, a name and what it is.
- *
- * These are plain functions, so every kind is testable without a browser. A name that the app
- * does not hold is late (`title: null`), and `reads.ts` finds it. Nothing here comes from inside
- * the target, and an outside page is never read (docs/desktop.md). */
 import { appPreview, panelsOrigin } from "../appPreview";
 import { isManagedFile, resolvePreview, targetFromHref, targetFromPreviewHref, type ManagedFileTarget } from "../filePreview";
 import { linkLabels } from "../markdownLinks";
 import { settingsSectionLabel, type SettingsSection } from "../settings/address";
 import { parseShellDestination } from "../shellDestination";
 
-/** The small object that says what kind of thing is behind the link (objects.ts). */
 export type LinkObject =
   | "html" | "doc" | "table" | "pdf" | "sound" | "image" | "zip" | "app"
   | "review" | "usage" | "settings" | "screen" | "site" | "pr" | "mail" | "link" | "gone";
 
 export type LinkRow = {
   object: LinkObject;
-  /** The name of the thing, or null while it is late. */
   title: string | null;
-  /** What it is, in one or two words. */
   line: string;
-  /** The path of an outside page, in place of the line. The start gives way before the end. */
   path?: { start: string; end: string };
-  /** An image or a video shows its picture in place of the object. */
   picture?: "image" | "video";
-  /** Where a press goes when it leaves Panels. */
   out?: string;
   gone?: boolean;
 };
 
-/** A thing that has the sidebar's own preview. */
 export type PreviewHolder = { kind: "ticket" | "manager" | "chief"; id: string };
 
-/** What must still be read about a link. */
 export type LinkRead =
   | { kind: "html-title" | "markdown-heading" | "picture" | "original-picture" | "presence"; href: string }
   | { kind: "sent-file"; href: string }
@@ -40,19 +27,14 @@ export type LinkRead =
 
 export type LinkPreview =
   | { kind: "holder"; holder: PreviewHolder }
-  /** `name` stands in for a title that the read does not find. */
   | { kind: "row"; row: LinkRow; name: string; read: LinkRead | null };
 
 export type LinkContext = {
   page: { origin: string };
-  /** The desktop app, where an outside page opens in the default browser. */
   desktop: boolean;
-  /** The words of the link. They stand in for the name of a Ticket that the app cannot find. */
   words: string;
-  /** The page that the link stands on, whose title needs no read. */
   openPage: { path: string; title: string };
   ticketTitle: (id: string) => string | null;
-  /** How many wait in Review, or null before the app knows. */
   reviewCount: number | null;
 };
 
@@ -66,12 +48,11 @@ function screen(title: string): LinkPreview {
   return row({ object: "screen", title, line: "Screen" });
 }
 
-/** Whether an ID is a Manager's. The app holds only some Managers, so its lists cannot say. */
+// The app holds only some Managers, so its lists cannot say.
 function isManagerId(id: string): boolean {
   return /^(?:si|m)_/.test(id);
 }
 
-/** A file or a Ticket that does not exist. */
 export function goneRow(name: string, what: "file" | "Ticket" | "Manager"): LinkRow {
   return { object: "gone", title: name, line: `This ${what} is not available`, gone: true };
 }
@@ -84,7 +65,6 @@ function fileRow(file: ManagedFileTarget, { openPage }: LinkContext): LinkPrevie
   if (kind === "html") return row({ object: "html", title: null, line: "HTML page" }, { kind: "html-title", href }, name);
   if (kind === "markdown") return row({ object: "doc", title: null, line: "Document" }, { kind: "markdown-heading", href }, name);
   if (kind === "image" || kind === "video") {
-    // Panels makes no small picture of these two, so they show themselves.
     const read = extension === "gif" || extension === "svg" ? "original-picture" : "picture";
     return row({ object: "image", title: name, line: kind === "image" ? "Image" : "Video", picture: kind }, { kind: read, href });
   }
@@ -112,7 +92,7 @@ function screenPreview(hash: string, context: LinkContext): LinkPreview {
   const selection = workspace?.selection;
   if (selection?.kind === "chief") return { kind: "holder", holder: { kind: "chief", id: "chief" } };
   if (selection?.kind === "ticket" || selection?.kind === "manager") {
-    // An address of the shape #/workspace/<id> is read as a Ticket, and it can hold a Manager.
+    // #/workspace/<id> reads as a Ticket, and can hold a Manager.
     const kind = isManagerId(selection.id) ? "manager" : selection.kind;
     return { kind: "holder", holder: { kind, id: selection.id } };
   }
@@ -128,8 +108,7 @@ function screenPreview(hash: string, context: LinkContext): LinkPreview {
   return screen(name === "workspace" ? "Workspace" : "Regular Staff");
 }
 
-/** A file that was sent in a conversation. Its address carries no name, and only the server knows
- *  its kind. The preview opens once that is known, so that it opens in its own size. */
+// Only the server knows the kind, so the preview waits for it and opens in its own size.
 export function sentFileRow(href: string, contentType: string | null): LinkPreview {
   const title = "Sent in a conversation";
   const picture = /^(image|video)\//.exec(contentType ?? "")?.[1] as "image" | "video" | undefined;
@@ -137,7 +116,6 @@ export function sentFileRow(href: string, contentType: string | null): LinkPrevi
   return row({ object: "doc", title, line: "File" }, contentType === null ? { kind: "sent-file", href } : null);
 }
 
-/** Text of an address as a person reads it. */
 function decoded(text: string): string {
   try { return decodeURIComponent(text); } catch { return text; }
 }
@@ -154,7 +132,6 @@ function siteRow(url: URL, title: string, desktop: boolean): LinkPreview {
   });
 }
 
-/** What a link opens, or null for a link with no preview, such as a script. */
 export function describeLink(url: URL, context: LinkContext): LinkPreview | null {
   if (url.protocol === "javascript:") return null;
   if (url.protocol === "mailto:") {

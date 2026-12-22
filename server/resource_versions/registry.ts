@@ -11,7 +11,6 @@ import { ReviewSkipResources } from '../review_skips/resource_versions.ts';
 import { TitleResources } from './titles.ts';
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ResourceProvider, ResourceSnapshot } from './contracts.ts';
-/** Later domains add providers at the composition point, without changes to these routes. */
 export const providers: readonly ResourceProvider[] = [
   new MeasureResources(),
   new HeadlineResources(),

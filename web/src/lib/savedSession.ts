@@ -1,13 +1,5 @@
-// The desktop app opens with the last session's screens, then refreshes them.
-//
-// In the app, the screens keep their server reads and the last navigation view in their
-// own IndexedDB. The next launch puts them back before the screens mount, so the window
-// shows content at once. Every restored read refetches as soon as a screen shows it, and
-// until fresh data replaces the saved copy on screen, the shell status says so.
-//
-// Only the app does this. The browser version opens as it always has. The native side
-// deletes this database when the person changes the server, so one server's data never
-// shows under another.
+// The native side must delete this saved database when the person changes server, or one server's
+// data would show under another.
 import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/svelte-query";
 import { derived, writable, type Readable } from "svelte/store";
 import type { NavigationPublication } from "./navigation/publication";
@@ -16,11 +8,9 @@ const DATABASE = "panels-saved-session";
 const STORE = "saved";
 const RECORD = "last";
 const SAVE_DELAY_MS = 1_000;
-// The window waits for the saved copy before it mounts the screens. It never waits long.
 const READ_LIMIT_MS = 1_000;
 
-// The main chunk's URL carries the build's content hash. Response shapes can change with
-// the screens, so a copy saved by another build is not used.
+// The main chunk's URL carries the build hash, so a copy saved by another build is not used.
 const SCREENS_BUILD = import.meta.url;
 
 type SavedSession = {
@@ -34,9 +24,8 @@ export function inDesktopApp(): boolean {
 }
 
 /**
- * Server reads go through `resourceQuery`. A read can opt out, as the shell's update status does.
- * A read whose refetch failed keeps its data, and so does the saved copy: an offline session
- * must not erase the last good one.
+ * A read whose refetch failed keeps its data, and so does the saved copy: an offline session must
+ * not erase the last good one.
  */
 function savedForNextLaunch(query: Query): boolean {
   return query.state.data !== undefined && query.meta?.resourceBody === true && query.meta?.savedForNextLaunch !== false;
@@ -78,14 +67,11 @@ async function writeSaved(session: SavedSession): Promise<void> {
   }
 }
 
-// Restored reads that a screen has not yet refreshed, by query hash, with the time their
-// saved data was fetched. A read leaves when its data changes or the cache drops it.
 const unrefreshed = new Map<string, number>();
 const restoredReadOnScreen = writable(false);
 let savedNavigation: NavigationPublication | undefined;
 const savedNavigationOnScreen = writable(false);
 
-/** True while any screen shows data from the last session that the server has not yet replaced. */
 export const savedSessionOnScreen: Readable<boolean> = derived(
   [restoredReadOnScreen, savedNavigationOnScreen],
   ([reads, navigation]) => reads || navigation
@@ -126,10 +112,7 @@ function followRestoredReads(queryClient: QueryClient): void {
   update();
 }
 
-/**
- * In the app, put the last session back into the query cache, then keep saving it.
- * Call before the screens mount. Outside the app this does nothing.
- */
+/** Call before the screens mount. */
 export async function restoreSavedSession(queryClient: QueryClient): Promise<void> {
   if (!inDesktopApp()) return;
   client = queryClient;
@@ -142,7 +125,6 @@ export async function restoreSavedSession(queryClient: QueryClient): Promise<voi
         const query = queryClient.getQueryCache().get(queryHash);
         if (!query) continue;
         unrefreshed.set(queryHash, query.state.dataUpdatedAt);
-        // A read that never goes stale on its own still refetches once, when a screen shows it.
         query.invalidate();
       }
       followRestoredReads(queryClient);
@@ -152,21 +134,18 @@ export async function restoreSavedSession(queryClient: QueryClient): Promise<voi
         savedNavigationOnScreen.set(true);
       }
     } catch {
-      // A copy that does not restore is replaced by the next save.
     }
   }
-  // Save after fresh data arrives. A session that only fails keeps the saved copy as it was.
+  // A session that only fails keeps the saved copy as it was.
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type === "updated" && event.action.type === "success" && event.query.meta?.resourceBody === true) scheduleSave();
   });
 }
 
-/** The last session's navigation view, for the navigation owner to show until the server answers. */
 export function savedNavigationView(): NavigationPublication | undefined {
   return savedNavigation;
 }
 
-/** The navigation owner reports each view it shows. A view from the server replaces the saved one. */
 export function noteNavigationView(publication: NavigationPublication | undefined, current: boolean): void {
   if (!client || !publication || publication === savedNavigation) return;
   savedNavigationOnScreen.set(false);

@@ -1,6 +1,6 @@
 # Apple review demo
 
-The iPhone app uses a public HTTPS origin to show a fictional library project, its Manager, sample Tickets, two saved conversations, and a proposal that reviewers can approve. Reviewers share one sample database.
+The Apple review demo is a public HTTPS server that shows fictional work to iPhone app reviewers. Reviewers share one sample database. The demo code is in [`server/demo/`](../../server/demo/).
 
 ## Rootless install on VPS 1
 
@@ -28,17 +28,9 @@ systemctl --user enable --now panels-demo.socket panels-demo-reset.timer
 bash "$DEMO_BUILD/ops/panels-demo/user/check-rootless.sh"
 ```
 
-`panels-demo.socket` opens `127.0.0.1:18867` on the host and starts the service at the first request. It hands the open port to the server, so the service itself can run with no network. The service has these limits:
+The demo listens on `127.0.0.1:18867`. The limits on the service are in [`user/panels-demo.service`](user/panels-demo.service). `check-rootless.sh` checks them on the running service without sudo. It also approves the sample proposal and then resets the demo. To check another instance, pass its unit name and port, for example `check-rootless.sh panels-demo-trial 18871`.
 
-- It sees nothing under `/home` except a read-only `~/panels-demo/app`. The live home, its data, `~/.claude`, `~/.codex`, `~/.ssh` and every repository are absent.
-- Its only writable storage is a private 64 MiB tmpfs at `~/panels-demo/state`. A stop discards it.
-- It has its own network with only loopback and no route out. It cannot create sockets or call `connect`, so it also cannot reach Unix sockets on the host.
-- Its environment holds only `HOME`, `TMPDIR` and `PATH`. The demo database has no credentials, and the demo refuses machine enrollment. So nothing in it can run an agent or reach a model provider.
-- Memory is capped at 512 MiB, CPU at half a core, and tasks at 64.
-
-`check-rootless.sh` proves each limit on the running service without sudo. It enters the service's namespaces and reads the caps that the kernel enforces. It starts a probe copy of the service that tries a host Unix socket, outbound TCP and outbound UDP, and it requires all three to fail. Last, it approves the sample proposal, resets the demo, and checks that the proposal returns. To check another instance, pass its unit name and port, for example `check-rootless.sh panels-demo-trial 18871`.
-
-The timer restarts the service at 04:00 UTC. Each restart clears reviewer changes and rotates the server and navigation identities. Run `systemctl --user start panels-demo-reset.service` to reset it on demand.
+A timer resets the demo at 04:00 UTC and clears reviewer changes. Run `systemctl --user start panels-demo-reset.service` to reset it on demand.
 
 To install a new revision, run `systemctl --user stop panels-demo.service` and `chmod -R u+w ~/panels-demo/app && rm -rf ~/panels-demo/app`. Then run the commands above again.
 
@@ -67,7 +59,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now panels-demo.service panels-demo-reset.timer
 ```
 
-The account has no login or supplementary groups. The unit hides home directories, makes the filesystem read-only, and gives the demo a private 64 MiB filesystem. It limits the service to 512 MiB of memory, half a CPU, and 64 tasks. The server binds to `127.0.0.1:18867`. The unit allows loopback traffic, but the service process cannot initiate connections. [systemd execution settings](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+The server binds to `127.0.0.1:18867`.
 
 Use `bash ops/panels-demo/check-sandbox.sh` with Bubblewrap to check the file boundary and storage cap without root.
 
@@ -86,11 +78,11 @@ curl --fail "http://127.0.0.1:18867/api/health?expected_sha=$DEMO_REVISION"
 systemctl list-timers panels-demo-reset.timer
 ```
 
-The timer restarts the server at 04:00 UTC. Each restart clears reviewer changes and rotates the server and navigation identities. Run `sudo systemctl restart panels-demo.service` to reset it on demand.
+A timer resets the demo at 04:00 UTC and clears reviewer changes. Run `sudo systemctl restart panels-demo.service` to reset it on demand.
 
 ## Choose the public route
 
-The owner chose Tailscale Funnel on VPS 1, with the rootless install. A small separate VM with Caddy moves public traffic and the demo process off the machine with the real home. It adds VM cost, DNS, and a host to maintain.
+VPS 1 uses Tailscale Funnel with the rootless install. A small separate VM with Caddy moves public traffic and the demo process off the machine with the real home.
 
 ### Separate VM with Caddy
 
@@ -123,7 +115,7 @@ tailscale funnel --https=8443 off
 
 ### Cloudflare Tunnel on VPS 1
 
-This route needs root on VPS 1. A dedicated hostname uses standard HTTPS without a new inbound port. It needs a Cloudflare-managed domain, a connector, and a tunnel token. It leaves the demo on the same host as the real home. Create a remotely managed tunnel and map its approved public hostname to `http://127.0.0.1:18867`. Install Cloudflare's `cloudflared` 2025.4.0 or later at `/usr/bin/cloudflared`. Keep the token in the connector service. [Cloudflare setup](https://developers.cloudflare.com/tunnel/get-started/) · [Connector token file](https://developers.cloudflare.com/tunnel/reference/run-parameters/#token-file)
+This route needs root on VPS 1, a Cloudflare-managed domain, and a tunnel token. It leaves the demo on the same host as the real home. Create a remotely managed tunnel and map its approved public hostname to `http://127.0.0.1:18867`. Install Cloudflare's `cloudflared` 2025.4.0 or later at `/usr/bin/cloudflared`. Keep the token in the connector service. [Cloudflare setup](https://developers.cloudflare.com/tunnel/get-started/) · [Connector token file](https://developers.cloudflare.com/tunnel/reference/run-parameters/#token-file)
 
 ```bash
 sudo install -d -m 0700 /etc/cloudflared-panels-demo

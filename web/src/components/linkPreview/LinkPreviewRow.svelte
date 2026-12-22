@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** A link's preview as a row: a small object, its name and what it is. An image or a video shows
-   *  its picture over one line of words. A part that is late has its place from the start. */
   import type { LinkRow } from "../../lib/linkPreview/describe";
   import type { LinkPicture } from "../../lib/linkPreview/reads";
   import LinkObject from "./LinkObject.svelte";
@@ -8,9 +6,7 @@
 
   let { row, href, reading, picture = undefined }: {
     row: LinkRow;
-    /** The file itself, for a sound or a video. */
     href: string;
-    /** The read still runs. */
     reading: boolean;
     picture?: LinkPicture;
   } = $props();
@@ -50,14 +46,12 @@
   .words { flex: 1; min-width: 0; }
   b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--tone-strong); font-size: var(--type-body); font-weight: 500; line-height: 20px; }
   small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
-  /* The end of a path says the most, so the start gives way first. */
   .path { display: flex; }
   .path span { overflow: hidden; text-overflow: ellipsis; }
   .start { flex: 0 1000 auto; min-width: 28px; }
   .end { flex: none; max-width: 100%; }
   .start + .end { max-width: calc(100% - 28px); }
   .out { flex: none; width: 16px; height: 16px; stroke: var(--tone-tertiary); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
-  /* The arrow says to the eye where a press goes. */
   .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   .has-picture { padding: var(--space-1); }

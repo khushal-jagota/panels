@@ -1,10 +1,8 @@
 <script lang="ts" module>
-  /** The conversation items' icon set (the design's 16 px symbols). */
   export type ItemIconName =
     | "read" | "search" | "exec" | "edit" | "agent" | "ticket" | "background" | "shield"
     | "shield-x" | "question" | "key" | "command" | "info" | "panels" | "message" | "model"
     | "compact" | "check" | "send-back" | "clock" | "stop" | "copy" | "dots" | "eye" | "chevron";
-  /** A tool's own glyph, drawn on the 24 px grid the tool presentation uses. */
   export interface ToolGlyph { paths: readonly string[] }
 </script>
 

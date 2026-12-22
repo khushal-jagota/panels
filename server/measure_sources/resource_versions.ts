@@ -4,7 +4,6 @@ import { list_metadata } from '../credentials/data.ts';
 import * as data from './data.ts';
 import * as views from './views.ts';
 
-/** Complete the automatic-measures provider with source and credential reads. */
 export function capture_source_resource(
   sql: ReadSql,
   url: URL,

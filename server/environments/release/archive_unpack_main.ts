@@ -1,4 +1,3 @@
-/** Fixed private entry. It never imports candidate code or discovers another owner. */
 import {
   mac_inspection_failure,
   unpack_archive_child,
@@ -52,9 +51,7 @@ try {
             message: error instanceof Error ? error.message : String(error),
           },
     );
-  } catch {
-    /* Parent-channel loss already makes this invocation unsuccessful. */
-  }
+  } catch {}
 } finally {
   process.stdin.destroy();
 }

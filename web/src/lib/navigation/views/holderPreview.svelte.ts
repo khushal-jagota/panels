@@ -7,10 +7,7 @@ import { workspaceListRecap } from "../../workspaceRail";
 import type { NavigationPresentation } from "../presentation";
 import { selectedRecap } from "./recap.svelte";
 
-/** What the preview of a Ticket, a Manager or The Boss shows (WorkspaceRailHover.svelte). The
- *  sidebar's rows and written links both read it here, so the two previews cannot differ. */
 export function holderPreview(source: () => { holder: PreviewHolder | null; visible: boolean; workspace: NavigationPresentation | null }) {
-  // The Boss's recap is dedicated content outside navigation records.
   const chiefSettings = createQuery(() => queries.chiefSettings());
   const headlines = createQuery(() => headlinesQuery());
   $effect(() => { if (headlines.data) return refreshAtBoundary(headlines.data.next_refresh_at, () => void headlines.refetch()); });
@@ -32,7 +29,6 @@ export function holderPreview(source: () => { holder: PreviewHolder | null; visi
     get signal() { return (chief ?? manager)?.conversation_signal; },
     get conversationId() { return (chief ?? manager)?.conversation_id; },
     get headline() { return headline; },
-    // Every agent the preview can show keeps a recap, so every one of them can be asked.
     get recapTarget() { return ticket || manager || chief ? holder : null; },
   };
 }

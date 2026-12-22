@@ -1,7 +1,3 @@
-/** The words of a link preview, and where it stands.
- *
- * The preview says what comes next: a name and what it is, and an arrow when a press leaves Panels.
- * The pointer wiring needs a real browser; these are the rules. */
 import { describe, expect, it } from "vitest";
 import { enterLinkPreview, getsLinkHover, leaveLinkPreview, linkHover, watchLinkHover } from "../src/lib/linkHover.svelte";
 import { describeLink, sentFileRow } from "../src/lib/linkPreview/describe";
@@ -55,8 +51,7 @@ describe("describeLink", () => {
   it("gives a Ticket, a Manager and The Boss the sidebar's own preview", () => {
     expect(describeAt("/#/workspace/t_abc12345")).toEqual({ kind: "holder", holder: { kind: "ticket", id: "t_abc12345" } });
     expect(describeAt("/#/workspace/manager/si_one")).toEqual({ kind: "holder", holder: { kind: "manager", id: "si_one" } });
-    // An address of this shape is read as a Ticket, also when it holds a Manager. The app does not
-    // hold every Manager, such as a settled one.
+    // The app does not hold every Manager, such as a settled one.
     expect(describeAt("/#/workspace/m_settled1")).toEqual({ kind: "holder", holder: { kind: "manager", id: "m_settled1" } });
     expect(describeAt("/#/workspace/si_one")).toEqual({ kind: "holder", holder: { kind: "manager", id: "si_one" } });
     expect(describeAt("/#/chief")).toMatchObject({ kind: "holder", holder: { kind: "chief" } });
@@ -127,7 +122,6 @@ describe("the place of a preview", () => {
 });
 
 describe("getsLinkHover", () => {
-  // A link as the rule sees it: where it stands, and opted in or not.
   const link = (inside: string | null, optedIn = false) => ({
     closest: (selector: string) => (selector === inside ? ({} as Element) : null),
     hasAttribute: (name: string) => name === "data-link-hover-on" && optedIn
@@ -145,8 +139,6 @@ describe("getsLinkHover", () => {
   });
 });
 
-/** The pointer's way from a link into its preview. A fake window hands over the events, so the
- *  order of a real walk is the whole test. */
 describe("the link that the pointer is on", () => {
   const listeners = new Map<string, (event: unknown) => void>();
   const window = {

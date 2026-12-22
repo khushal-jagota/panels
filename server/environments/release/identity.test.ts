@@ -7,6 +7,7 @@ import { digest_app_artifact, validate_app_manifest } from './identity.ts';
 import { create_app_archive } from './archive.ts';
 import { ArchiveMembers } from './logic/archive_members.ts';
 import { gunzipSync } from 'node:zlib';
+import { Header } from 'tar';
 
 async function release_fixture(root: string) {
   const file = async (name: string, text: string, mode = 0o644) => {
@@ -44,7 +45,6 @@ async function release_fixture(root: string) {
 }
 
 // On 18 Nov 2026 an old server refused a release that deleted a file the old code listed.
-// An update checks a release against what the release says, not against this version's lists.
 test('a release that lacks this version’s files and constants still validates', async () => {
   const root = await mkdtemp(join(tmpdir(), 'panels-identity-'));
   try {
@@ -62,7 +62,8 @@ test('a release that lacks this version’s files and constants still validates'
   }
 });
 
-// Pinned provider installs can share an inode. Historical machine readers reject TAR Link entries.
+// Historical machine readers reject TAR Link entries, and pinned provider installs can share an
+// inode.
 test('app archives write both shared-inode paths as regular files with complete bytes', async () => {
   const parent = await mkdtemp(join(tmpdir(), 'panels-archive-links-'));
   const root = join(parent, 'app'),
@@ -94,6 +95,17 @@ test('app archives write both shared-inode paths as regular files with complete 
       bytes,
       bytes,
     ]);
+    // A refused machine package names its own system.
+    for (const [platform, system] of [
+      ['darwin', 'Mac'],
+      ['linux', 'Linux'],
+    ] as const) {
+      const unsafe = Buffer.alloc(1536);
+      new Header({ path: '../outside', mode: 0o644, size: 0, type: 'File' }).encode(unsafe);
+      expect(() => new ArchiveMembers('mac-inspection', undefined, platform).feed(unsafe)).toThrow(
+        `The ${system} runtime contains an invalid path.`,
+      );
+    }
   } finally {
     await rm(parent, { recursive: true, force: true });
   }

@@ -1,8 +1,6 @@
-/** How a backend key is named and drawn from the server's driver list.
- *
- * The risk is an unknown backend, such as a saved Hermes key now that Hermes is not built in.
- * It must get its own capitalised name and its initials, never a blank or another driver's
- * mark, and a list still loading must hold the place without a guess.
+/**
+ * Risk: an unknown backend shows a blank or another driver's mark instead of its own name and
+ * initials.
  */
 import { describe, expect, it } from "vitest";
 

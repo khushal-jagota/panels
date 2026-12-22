@@ -39,7 +39,6 @@
 
   const needsPresentation = $derived(registerPresentation !== undefined);
 
-  // This facade exists before observer admission can create the managed surface.
   // Callback replacements change registry ownership, not the piece presentation.
   $effect(() => {
     if (!host || !needsPresentation) return;
@@ -99,9 +98,8 @@
     untrack(() => surface?.update(input));
   });
 
-  // Only in a browser. Nothing is mounted when this is rendered on a server, so there is
-  // nothing to tear down — and asking to be told about a teardown that cannot happen is
-  // what stopped this component being server-rendered at all.
+  // Keep onDestroy behind the window check, because registering it stopped this component being
+  // server-rendered.
   if (typeof window !== "undefined") {
     onDestroy(() => {
       surface?.destroy();

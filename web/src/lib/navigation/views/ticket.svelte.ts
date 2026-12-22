@@ -2,10 +2,6 @@ import type { PreviewHolder } from "../../linkPreview/describe";
 import { navigationWorkspacePresentation, type NavigationPresentation, type NavigationTicket } from "../presentation";
 import { createScopedNavigationOwner, defaultViewRequest } from "./owner";
 
-/** The workspace facts around one Ticket or Manager, for a surface whose page may not hold it. It
- *  reads through its own view, so the page's view keeps its own selection. The view is open while
- *  `holder` answers; the last facts stay after that, with the holder they are for, so a preview can
- *  fade out with its content. */
 export function selectedWorkspace(holder: () => PreviewHolder | null) {
   let facts = $state.raw<{ holder: PreviewHolder; workspace: NavigationPresentation } | null>(null);
   $effect(() => {
@@ -21,7 +17,6 @@ export function selectedWorkspace(holder: () => PreviewHolder | null) {
   return { get current() { return facts; } };
 }
 
-/** One Ticket's row facts, as the workspace rail has them. */
 export function selectedTicket(ticketId: () => string | null) {
   const workspace = selectedWorkspace(() => {
     const id = ticketId();

@@ -5,9 +5,6 @@ import { LIVE_CLOSE_CODES } from "../../server/live_updates/contracts";
 import { connectionStatus, onConnected, retryLiveSocket, startLiveSocket, stopLiveSocket, subscribeLive } from "../src/lib/liveSocket";
 import { FakeWebSocket, stubPage, stubPageDocument } from "./support/fakeLiveSocket";
 
-// Distinct risks that no other test reaches: the socket owner's frame routing, its sequence
-// check, what a subscriber is told on a drop or a refusal, and the desktop connection. The
-// consumers are tested against a fake of this module, and the change stream against its states.
 const handlers = () => ({ ready: vi.fn(), change: vi.fn(), updateNeeded: vi.fn() });
 const subscriber = () => ({ frame: vi.fn(), lost: vi.fn() });
 const desktopConnection = {
@@ -82,7 +79,6 @@ describe("live socket", () => {
     expect(early.frame).toHaveBeenCalledWith("conversation-event", { sequence: 8 });
     expect(other.frame).not.toHaveBeenCalled();
     expect(handler.change).toHaveBeenCalledTimes(1);
-    // Two tickets share one summary slot. B can finish before A's 304.
     const read = (ticket: string) => clientFetch(`/api/artifact-catalog/ticket/${ticket}?limit=1`).then(response => response.text());
     const lastId = () => (socket.sent.at(-1) as { id: number }).id;
     const first = read("a");
@@ -116,8 +112,8 @@ describe("live socket", () => {
     expect(socket.closed).toBe(false);
   });
 
-  // Distinct risk: a subscriber subscribes again inside its own `lost`. That must wait for the
-  // one reopen timer and go out on the next socket, and must not open a socket of its own.
+  // Risk: A subscriber that subscribes again inside its own lost callback must not open a socket
+  // of its own.
   it("tells every subscriber of a drop, and sends a subscription made at once on the next socket", async () => {
     const { handler, socket } = await open();
     socket.open();
@@ -146,8 +142,7 @@ describe("live socket", () => {
     expect(handler.ready).toHaveBeenCalledTimes(2);
   });
 
-  // Distinct risk: feeds that wait for the next socket hang if the signal misses a ready socket.
-  // A Try now while connected never moves the status, and update needed leaves no socket.
+  // Risk: Feeds that wait for the next socket hang if the signal misses a ready socket.
   it("tells its listeners of every ready socket, after a Try now too, and not after update needed", async () => {
     const connected = vi.fn();
     const stop = onConnected(connected);
@@ -301,7 +296,6 @@ describe("desktop wake recovery", () => {
     expect(liveConnection).toHaveBeenCalledTimes(2);
     expect(FakeWebSocket.all).toHaveLength(2);
     expect(socket.closed).toBe(true);
-    // Both orders inherit the wake deadline.
     await vi.advanceTimersByTimeAsync(2000);
     expect(FakeWebSocket.current.closed).toBe(true);
   });

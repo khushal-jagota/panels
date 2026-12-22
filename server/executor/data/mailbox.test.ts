@@ -1,7 +1,8 @@
 import { read_cancellations, record_cancellation } from '../../conversation/cancellations.ts';
 import { CHIEF, OWNER } from '../../core/contracts.ts';
-/** Risk: the home refuses an executor's empty model list answer as malformed. That happened
- * on 17 November 2026, and no test read this rule. The Ticket database and the real mailbox rows.
+/**
+ * Risk: The home refused an executor's empty model list answer as malformed, which happened on 17
+ * November 2026.
  */
 import { expect, test } from 'vitest';
 import { fixture } from '../../tests/ticket_fixture.ts';
@@ -31,7 +32,6 @@ test('an empty model list answer is recorded', () => {
     ]);
     return insert_model_list_request(tx, { backend_key: 'claude', refresh: false }, 1);
   });
-  // The executor could not read its list, or its admission was stopped.
   const result = database.write((tx) =>
     record(
       tx,
@@ -48,7 +48,6 @@ test('an empty model list answer is recorded', () => {
   ).toEqual({ state: 'finished' });
 });
 
-// Gap: a source inspection has no child. Existing model-list records did not exercise its poll path.
 test('a childless move inspection crosses the real mailbox poll and retains its source proof', async () => {
   const database = fixture();
   const incarnation = '11111111-1111-4111-8111-111111111111';
@@ -82,8 +81,6 @@ test('a childless move inspection crosses the real mailbox poll and retains its 
   ).toEqual({ proof, error: null });
 });
 
-// A target can change after insertion and before the next machine poll.
-// The real fetch transaction must withhold that exact stale native attempt.
 test('the mailbox withdraws obsolete delivery and retains the exact cancellation results', async () => {
   const database = fixture();
   const incarnation = '11111111-1111-4111-8111-111111111111';
@@ -141,7 +138,6 @@ test('the mailbox withdraws obsolete delivery and retains the exact cancellation
     database.read((sql) => settled_row(sql, 'stale-command'))?.result?.child_outcome,
   ).toMatchObject({ disposition: 'refused', result: { reason: 'delivery_withdrawn' } });
 
-  // Use the same mailbox and child to check which later cancellation results it accepts.
   const turn = command.child_command.turn;
   database.write((tx) =>
     tx.run(

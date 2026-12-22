@@ -2,8 +2,6 @@
   import type { ShellUtility } from "../lib/shellDestinations";
   let { name }: { name: ShellUtility | "settled" } = $props();
 </script>
-<!-- One icon family: a 24-unit grid, 1.6 strokes, round caps and joins, and the same optical
-     weight for every glyph (two strokes of detail at most, no nested rings). -->
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   {#if name === "review"}<path d="M3.75 13h4.5l1.5 2.5h4.5l1.5-2.5h4.5" /><path d="M6.4 5.25h11.2a1 1 0 0 1 .96.72L20.25 12.5v5a1.75 1.75 0 0 1-1.75 1.75h-13a1.75 1.75 0 0 1-1.75-1.75v-5L5.44 5.97a1 1 0 0 1 .96-.72Z" />
   {:else if name === "usage"}<path d="M4.5 19.25h15" /><path d="M7.5 15.5v-3.5M12 15.5V6.5M16.5 15.5V9.75" />

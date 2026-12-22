@@ -1,4 +1,3 @@
-/** One server's move services, both roles, composed with its environment services. */
 import { existsSync } from 'node:fs';
 import type { FastifyPluginAsync } from 'fastify';
 import type { AreaServices } from '../core/authority/register.ts';
@@ -21,7 +20,6 @@ export interface ServerMoveComposition {
   readonly executor_routes: FastifyPluginAsync;
 }
 
-/** The commit check and the committing probe: one HTTPS JSON read of the new address. */
 export async function probe_new_address(origin: string, path: string): Promise<unknown> {
   const response = await fetch(new URL(path, origin), {
     redirect: 'error',
@@ -62,7 +60,6 @@ export function create_server_move(input: {
       database_path: input.database_path,
       credential_key_path: config.credential_key_path,
       apns_key_path: config.apns?.key_path ?? null,
-      // An update token that is configured but absent is not state.
       update_token_path: update_token && existsSync(update_token) ? update_token : null,
     }),
     revision: config.app_sha,
@@ -84,6 +81,7 @@ export function create_server_move(input: {
   const held = new HeldServerMove({
     database: input.database,
     data_directory,
+    port: config.port,
     write_admission: input.write_admission,
   });
   held.recover();

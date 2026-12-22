@@ -1,7 +1,6 @@
 /**
- * Release runtime contract shape. The values are the release's own requirements: admission
- * checks this host against them, and never against this version's own constants. The
- * constants below are what this version writes into the releases it builds.
+ * Admission checks a host against the release's own contract values, not this version's
+ * constants.
  */
 import { is_record as object } from '../../../core/records.ts';
 import type { DarwinNodeRuntimeContract, RuntimeContract, RuntimePlatform } from '../contracts.ts';
@@ -48,7 +47,6 @@ function fullmatch(pattern: RegExp, value: string): boolean {
 function strings(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
-/** Host checks compare these with this machine, so they must be readable numbers. */
 function versions(value: Record<string, unknown>): void {
   if (!fullmatch(/^\d+\.\d+\.\d+$/, value.minimum_node_version as string))
     fail('invalid runtime minimum Node version');

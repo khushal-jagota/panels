@@ -1,6 +1,4 @@
 :root {
-  /* Syntax colour: one family of muted hues, each at least 5.2:1 on the conversation's well
-   * and above 4.5:1 on --surface-recessed. A light theme overrides these. */
   --code-syntax-comment: var(--cv-syntax-comment);
   --code-syntax-keyword: var(--cv-syntax-keyword);
   --code-syntax-string: var(--cv-syntax-string);
@@ -12,9 +10,6 @@
   --code-syntax-deleted: var(--cv-danger);
 }
 
-/* A code block sits on the well: the language on a quiet 32 px row over the code, an
- * icon-only Copy at the top right, and the code, which scrolls sideways inside the frame
- * instead of widening anything around it. Its gaps are the prose's block gaps (app.css). */
 .chat-thread .markdown .markdown-code {
   position: relative;
   min-width: 0;
@@ -42,7 +37,6 @@
   color: inherit;
 }
 
-/* The language row: 32 tall, the language in the detail tone; it leaves Copy its corner. */
 .chat-thread .markdown .markdown-code-head {
   display: flex;
   align-items: center;
@@ -64,7 +58,6 @@
   white-space: nowrap;
 }
 
-/* Copy: an icon button, 24 px, 4 px from the top and 6 px from the right. */
 .chat-thread .markdown .markdown-code-copy {
   position: absolute;
   top: var(--cv-s1);
@@ -99,7 +92,6 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* On a touch screen Copy is a 32 px target, centred on the language row. */
 @media (pointer: coarse) {
   .chat-thread .markdown .markdown-code-copy { top: 0; right: 2px; width: 32px; height: 32px; }
   .chat-thread .markdown .markdown-code-copy-glyph { width: 16px; height: 16px; }

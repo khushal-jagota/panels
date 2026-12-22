@@ -12,9 +12,8 @@ import { routes } from '../files/routes.ts';
 import { ChatPreviews } from '../files/chat_previews.ts';
 import type { OwnedOneShotChildren } from '../lifecycle/contracts.ts';
 import { OneShotChildren } from '../lifecycle/owned_processes.ts';
-// Direct agent filesystem writes bypass database revisions. HTTP injection proves
-// validators describe delivered bytes and HTML reads respect real symlink targets.
-// The existing video browser test separately proves the browser's media stack.
+// Agents write files directly, bypassing database revisions, so validators must come from the
+// delivered bytes.
 test('inline managed files retain byte validators and their owner boundary', async () => {
   const database = fixture(),
     ticket = create(database),
@@ -157,8 +156,6 @@ test('managed and static files revalidate the negotiated representation', async 
   }
 });
 
-// A picture job can take seconds, and the server runs few of them. The case below proves that a
-// closed connection stops its running or waiting job, and that the next request starts a new one.
 test('a chat preview stops its job when nobody waits for it', async () => {
   const database = fixture();
   const db = fixture_path(database);
@@ -200,14 +197,12 @@ test('a chat preview stops its job when nobody waits for it', async () => {
     await new Promise((done) => setTimeout(done, 50));
     waiting.leave();
     await new Promise((done) => setTimeout(done, 50));
-    // Someone else still waits for the first picture, so its job goes on.
     first.leave();
     second.leave();
     await vi.waitFor(() => expect(started[1]!.signalCode).toBe('SIGKILL'));
     expect(started[0]!.signalCode).toBeNull();
     shared.leave();
     await vi.waitFor(() => expect(started[0]!.signalCode).toBe('SIGKILL'));
-    // The waiting job never ran, and its picture can be asked for again.
     expect(started).toHaveLength(2);
     const again = ask('c');
     await vi.waitFor(() => expect(started).toHaveLength(3));
@@ -219,8 +214,6 @@ test('a chat preview stops its job when nobody waits for it', async () => {
   }
 });
 
-// The original delivery cases above do not prove that cached derivatives follow file versions
-// or repeat the original authorization check. Exercise both through the existing HTTP fixture.
 test('a chat preview follows the published file version and remains private', async () => {
   const database = fixture();
   const db = fixture_path(database);

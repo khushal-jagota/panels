@@ -1,5 +1,4 @@
 import { counter } from '../logic/counters.ts';
-/** Bounded transfer bytes, hashes and full flush stay in the existing owned file worker. */
 import { constants, fstatSync, readSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname } from 'node:path';

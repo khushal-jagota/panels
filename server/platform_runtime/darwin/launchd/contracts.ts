@@ -1,4 +1,3 @@
-/** Transient observations for one best-effort sweep, never durable custody. */
 export interface MarkedWorkerProcess {
   readonly pid: number;
   readonly birth: string;
@@ -12,7 +11,6 @@ export interface MarkedWorkerProcessKernel {
   signal(process: MarkedWorkerProcess, label: string, signum: number, deadline: number): boolean;
 }
 
-/** An attempt returns only after transport is ready, before provider admission. */
 export interface WorkerJobStart<T> {
   readonly app: string | null;
   readonly command: readonly string[];
