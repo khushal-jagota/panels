@@ -83,7 +83,7 @@ final class UpdateFlowTests: XCTestCase {
         XCTAssertTrue(app.readableText("Updating Regular Staff.").waitForExistence(timeout: 40))
         _ = try await get(control + "/offline")
         XCTAssertTrue(app.readableText("Taking longer than usual.").waitForExistence(timeout: 25))
-        XCTAssertFalse(app.buttons["server-unreachable.retry"].exists)
+        XCTAssertFalse(app.otherElements["connection-banner.unreachable"].exists)
         capture("updates-native-late-from-another-device")
         _ = try await get(control + "/online")
         try await phase("machines")
