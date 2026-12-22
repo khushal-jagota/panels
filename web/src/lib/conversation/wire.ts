@@ -38,7 +38,8 @@ export type PromptQueueReason =
   | "attachment"
   | "run_change"
   | "steer_refused"
-  | "command_needs_its_own_turn";
+  | "command_needs_its_own_turn"
+  | "stop_unconfirmed";
 
 export type ConversationTurnEnding = "completed" | "failed" | "interrupted";
 export type AutomaticCompactionResult = "not_compacted";

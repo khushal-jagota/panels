@@ -1,3 +1,4 @@
+import { FIRST_MESSAGE_PREFIX } from '../../message_delivery/data/moved_messages.ts';
 import { ownerReceipt } from '../../core/authority/logic.ts';
 import { is_shutdown_business_cancellation } from '../shutdown.ts';
 import {
@@ -11,6 +12,8 @@ import {
   settle_message_without_row,
   start_sending,
   type MessageRow,
+  recipient_is_closed,
+  message_left,
 } from '../../message_delivery/data/messages.ts';
 import { conversation_waits_for_deletion } from '../../message_delivery/data/lifecycles.ts';
 import { release_admission_leases } from '../../runtime/admission_locks.ts';
@@ -374,7 +377,10 @@ async function deliver_accepted(
     if (
       message.record_refusal &&
       fate instanceof PromptDeliveryRefused &&
-      database.read((sql) => message_row(sql, conversation_id, message_id))?.state !== 'refused'
+      database.read((sql) => {
+        const row = message_row(sql, conversation_id, message_id);
+        return row?.state !== 'refused' && !message_left(row, message);
+      })
     )
       await record_send_refusal(host, state, message, fate.refusal_reason);
     const boundary = message.owner_read_through_sequence;
@@ -444,6 +450,26 @@ async function deliver_accepted(
   }
 }
 
+/**
+ * Until a new agent took its first prompt, moved messages wait and one other message goes out
+ * alone. A held one waits for a person.
+ */
+export function queue_that_goes_out(
+  host: SqliteProcessConversationSystem,
+  state: ConversationState,
+): readonly Message[] {
+  const queue = state.held_prompts;
+  if (queue.every((message) => message.moved_from === undefined)) return queue;
+  const agent_started =
+    state.has_delivered_prompt ||
+    host.options.store.has_delivered_prompt(state.record.conversation_id);
+  if (agent_started) return queue.filter((message) => !message.stop_unconfirmed);
+  const others = queue.filter((message) => message.moved_from === undefined);
+  const first =
+    others.find((message) => message.sender_message_id?.startsWith(FIRST_MESSAGE_PREFIX)) ??
+    others[0];
+  return first === undefined ? [] : [first];
+}
 export async function queue(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -456,7 +482,7 @@ export async function queue(
       state.being_killed ||
       state.dispatch_blocked ||
       state.phase !== 'idle' ||
-      state.held_prompts.length > 0 ||
+      queue_that_goes_out(host, state).length > 0 ||
       state.waits_for_steer
     )
       return host.hold_prompt(state, message);
@@ -568,10 +594,10 @@ export function mark_eligible_held(
     deprioritize_held(host, state);
     return;
   }
-  const queue = state.held_prompts;
-  const head = leading_run_that_can_share_a_turn(queue);
-  for (const message of queue.slice(head.length))
-    host.start_admission.wait_if_unadmitted(message.sender_message_id);
+  const head = leading_run_that_can_share_a_turn(queue_that_goes_out(host, state));
+  for (const message of state.held_prompts)
+    if (!head.some((next) => next.sender_message_id === message.sender_message_id))
+      host.start_admission.wait_if_unadmitted(message.sender_message_id);
   host.start_admission.mark_eligible(head.map((message) => message.sender_message_id));
 }
 
@@ -653,13 +679,22 @@ export async function drain_held_prompts(
     if (state.held_prompts.length) host.defer_start_drain(state);
     return;
   }
+  if (
+    state.held_prompts.length &&
+    host.options.store.start_admission_database.read((sql) =>
+      recipient_is_closed(sql, state.record.conversation_id),
+    )
+  ) {
+    deprioritize_held(host, state);
+    return;
+  }
   const taken = await state.lock.run(() => {
     if (state.restart_retired) return false;
     if (
       state.being_killed ||
       state.dispatch_blocked ||
       state.phase !== 'idle' ||
-      state.held_prompts.length === 0 ||
+      queue_that_goes_out(host, state).length === 0 ||
       state.waits_for_steer
     )
       return false;
@@ -685,12 +720,13 @@ export async function drain_held_prompts(
         host.defer_start_drain(state);
         return null;
       }
-      if (state.being_killed || state.dispatch_blocked || state.held_prompts.length === 0) {
+      const queue = queue_that_goes_out(host, state);
+      if (state.being_killed || state.dispatch_blocked || queue.length === 0) {
         set_phase(state, 'idle');
         host.mark_eligible_held(state);
         return null;
       }
-      const batch = leading_run_that_can_share_a_turn(state.held_prompts);
+      const batch = leading_run_that_can_share_a_turn(queue);
       // Task notices enter the held line at event commit, also after a restart.
       register_held_automatic(host, state, batch);
       host.mark_eligible_held(state);
