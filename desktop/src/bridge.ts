@@ -109,6 +109,10 @@ export interface PanelsBridge {
    * The page opens its own WebSocket with them: a socket cannot pass through the `panels://` relay.
    */
   liveConnection(): Promise<LiveConnection | null>;
+  /** Whether macOS lets two fingers swipe between pages (System Settings, Trackpad). */
+  swipeBetweenPages?(): Promise<boolean>;
+  /** Subscribe to the end of each scroll, which tells the page that resting fingers lifted. */
+  onScrollEnd?(listener: () => void): () => void;
   /** Subscribe to native resume events and return a function that removes the listener. */
   onResume?(listener: (resumedAt: number) => void): () => void;
   /**
@@ -182,6 +186,9 @@ export const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
 
 /** The channel that carries the native resume time to the workspace. */
 export const RESUME_CHANNEL = 'panels:resume';
+
+/** The channel that tells the page that a scroll ended. */
+export const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 /** Each call travels on the channel `panels:<method name>`. */
 export function bridgeChannel(method: keyof PanelsBridge): string {

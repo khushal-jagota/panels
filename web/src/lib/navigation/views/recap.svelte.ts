@@ -1,6 +1,5 @@
 import { clientFetch } from "../../clientIdentity";
 import type {ViewContentReference} from '../contracts';
-/** One selected body, aborted and released with its owning surface; never an archive cache. */
 export function selectedRecap(reference:()=>ViewContentReference|null|undefined,enabled:()=>boolean) {
   let body=$state<string|undefined>();
   let version=$state<string|undefined>();

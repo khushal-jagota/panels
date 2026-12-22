@@ -66,9 +66,14 @@ export function validate_workflow(definition: WorkflowDefinition, source: 'new' 
       fail('terminal stage may not declare ownership', { worker_type, stage: stage.id });
     if (
       stage.ownership_mode !== null &&
-      !['worker', 'user', 'paired'].includes(stage.ownership_mode)
+      !['worker', 'user', 'paired', 'command'].includes(stage.ownership_mode)
     )
       fail('stage ownership must be a known mode', { worker_type, stage: stage.id });
+    if ((stage.ownership_mode === 'command') !== (stage.command !== undefined))
+      fail('a command stage, and only a command stage, declares its command', {
+        worker_type,
+        stage: stage.id,
+      });
   }
   for (const stage of definition.stages)
     if (!stage.is_terminal && !seenFields.has(stage.gating_field!))
@@ -87,14 +92,4 @@ export function validate_workflow(definition: WorkflowDefinition, source: 'new' 
   for (const field of definition.fields)
     if (!counts.get(field.id))
       fail('declared field is never gated', { worker_type, field: field.id });
-  if (source === 'saved') return;
-  const completion = definition.stages.find((stage) => stage.gating_field === 'consequences');
-  if (
-    completion &&
-    (completion !== definition.stages.at(-2) || completion.ownership_mode !== 'worker')
-  )
-    throw new PlannerError(
-      'validation',
-      'Consequences must be the final stage before Done and must use Staff owned',
-    );
 }

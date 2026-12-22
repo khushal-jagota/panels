@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { shell_quote } from '../../conversation/worker_unit/logic.ts';
 import { is_record } from '../../core/records.ts';
 import { timezone } from '../../measures/logic/dates.ts';
 import type { HomeInstallHost, HomeInstallRequest, HomeInstallSubmission } from '../contracts.ts';
@@ -81,4 +83,9 @@ export function validate_home_host(
     throw new Error('Use an Apple Silicon Mac or a Linux x86_64 machine');
   if (host.system === 'darwin' && !/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(request.service))
     throw new Error('Use a valid launchd label');
+}
+/** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
+export function home_command_wrapper(root_path: string): string {
+  // It names the app folder, so it follows each update that swaps that folder.
+  return `#!/bin/sh\nexec ${shell_quote(join(root_path, 'app/bin/panels'))} "$@"\n`;
 }

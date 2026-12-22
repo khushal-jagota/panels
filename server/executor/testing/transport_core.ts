@@ -1,4 +1,3 @@
-/** Joined executor consumers on the existing fixture-owned listener. */
 import {
   for_every_built_in_backend,
   registry_of_factories,
@@ -269,7 +268,6 @@ export async function continue_core(database: Database, endpoint: HomeExecutor) 
     const accepted = await submit([completed]);
     assert.deepEqual(await submit([completed]), accepted);
     assert.equal(accepted.receipts[0]!.result.applied, true);
-    // A finished remote reply is recorded once, even when its envelope arrives twice.
     assert.equal(
       rows(
         "SELECT count(*) FROM conversation_events WHERE conversation_id='ordinary' AND kind='agent_message'",

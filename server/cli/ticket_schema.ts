@@ -5,13 +5,13 @@ import {
   type TicketCreateKey,
   type TicketEditKey,
 } from '../tickets/logic/body_keys.ts';
+import { MAX_COMMAND_TIME_LIMIT_SECONDS } from '../worker_types/contracts.ts';
 
 const CREATE: Record<TicketCreateKey, string> = {
   worker_type: 'Worker type id from panels worker-type list. Required unless workflow is given.',
   stage_review_questions:
     'Map stage IDs to lists of extra review questions for this Ticket. Each stage must exist and accept proposals. Questions follow those of the Worker type. The Ticket keeps its skill and launch defaults.',
-  workflow:
-    'For presets and custom workflows, needs_brief must come first and gate the first field, brief. Consequences is optional. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match.',
+  workflow: `For presets and custom workflows, needs_brief must come first and gate the first field, brief. Supply label, guidance, stages and fields for custom workflows. Copied derived values must match. A stage owner is worker, user or command. A command stage adds command: {text, time_limit_seconds (1 to ${MAX_COMMAND_TIME_LIMIT_SECONDS}), secret_names, safe_to_rerun}; Panels runs the text in the worktree, and its output is the proposal.`,
   employee_backend: 'Backend that runs the Worker. Default: the Worker type setting.',
   employee_launch_model: 'Model on that backend.',
   employee_launch_reasoning_effort: 'Reasoning effort, for a model that takes one, or null.',
@@ -90,6 +90,20 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
           instructions: 'Do the work.',
         },
         {
+          id: 'needs_checks',
+          label: 'Checks',
+          gating_field: 'checks',
+          is_terminal: false,
+          ownership_mode: 'command',
+          instructions: 'Panels runs the tests. Their output is the proposal.',
+          command: {
+            text: 'npm test',
+            time_limit_seconds: 1800,
+            secret_names: [],
+            safe_to_rerun: true,
+          },
+        },
+        {
           id: 'done',
           label: 'Done',
           gating_field: null,
@@ -101,6 +115,7 @@ const EXAMPLES: Record<'create' | 'edit', Record<string, unknown>> = {
       fields: [
         { id: 'brief', label: 'Brief' },
         { id: 'work', label: 'Work' },
+        { id: 'checks', label: 'Checks' },
       ],
     },
   },

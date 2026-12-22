@@ -9,7 +9,7 @@
   import { leave } from "../lib/motion/presence";
   import { token } from "../lib/pageBody.svelte";
 
-  let { name, load, waiting, failed = false, reason, onAgain, cover = true, around = false, inButton = false, row = false, children }: {
+  let { name, load, waiting, failed = false, reason, onAgain, cover = true, fades = true, around = false, inButton = false, row = false, children }: {
     name: string;
     /** Which load this is: the file's address and the attempt. A new one starts the wait again. */
     load: string;
@@ -20,6 +20,8 @@
     onAgain: () => void;
     /** Hide what is under it until the file is ready. */
     cover?: boolean;
+    /** Fade out over the file once it is there. Without it, the file shows at once. */
+    fades?: boolean;
     /** Turn the ring around a play button in the middle. */
     around?: boolean;
     /** It stands inside a button, which cannot hold another one. */
@@ -53,7 +55,7 @@
   }
   /** A file that comes on screen as a whole brings its own fade (ArtifactPreview). */
   function leaveWait(node: Element): TransitionConfig | (() => TransitionConfig) {
-    return node.closest("[data-artifact-file-coming]") ? { duration: 0 } : leave(node, { to: { opacity: 0 }, timing: "move" });
+    return !fades || node.closest("[data-artifact-file-coming]") ? { duration: 0 } : leave(node, { to: { opacity: 0 }, timing: "move" });
   }
 </script>
 
@@ -68,8 +70,8 @@
         {#if inButton}
           <!-- The button around it opens the file large, where Try again is a button of its own. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <span class="again" onclick={again}>Try again</span>
-        {:else}<button type="button" class="again" onclick={again}>Try again</button>{/if}
+          <span class="again file-wait-again" onclick={again}>Try again</span>
+        {:else}<button type="button" class="again file-wait-again" onclick={again}>Try again</button>{/if}
         {#if failed}{@render children?.()}{/if}
       </span>
     {:else if ring}<span class="ring" class:around data-file-ring aria-hidden="true"></span>{/if}
@@ -93,7 +95,7 @@
     display:inline-flex; align-items:center; height:var(--button-height); margin-top:var(--space-2); padding:0 var(--button-pad-x); border:0; border-radius:var(--button-radius);
     background:var(--button-ghost-fill-hover); color:var(--file-wait-ink, var(--text-strong)); font-size:var(--type-button); font-weight:var(--weight-button); cursor:pointer; pointer-events:auto;
   }
-  .again:hover { background-image:var(--interaction-hover); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .again:hover { background-image:var(--interaction-hover); } }
   .again:focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:var(--focus-offset); }
   .row { place-items:center start; }
   .row .ring { margin-inline-start:calc(var(--space-5) - var(--space-1)); }

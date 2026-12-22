@@ -7,7 +7,6 @@ import { markdown_hrefs } from '../../files/catalog/links.ts';
 import type { ConversationViewItem, ViewRowBody, LinkedMedia } from './contracts.ts';
 import type { ConversationViewRuntime } from './routes.ts';
 
-/** Keep the type beside the row. Its recorded text and deferred body bytes stay identical. */
 export function linked_files(body: ViewRowBody): LinkedMedia | undefined {
   if (!('content' in body)) return;
   let links: LinkedMedia | undefined;
@@ -27,8 +26,6 @@ function media(type: string, size?: MediaSize | null): LinkedMedia[string] {
   return kind === 'image' || kind === 'video' ? { kind, ...media_size_entries(size) } : null;
 }
 
-// A link can point to an attachment from a different conversation or an older page.
-// The event log is append-only. Retain only file hints, never messages or file bytes.
 type Index = { through: number; files: Map<string, LinkedMedia[string]> };
 const MAX_CACHED_CONVERSATIONS = 16;
 const MAX_CACHED_FILES = 65536;
@@ -91,7 +88,6 @@ function attachments(database: Database, ids: Set<string>) {
   return result;
 }
 
-/** Streamed text has no row yet. Its existing HEAD request needs the same frame. */
 export function attachment_size(database: Database, conversation: string, file: string) {
   const hint = attachments(database, new Set([conversation]))
     .get(conversation)
@@ -99,7 +95,6 @@ export function attachment_size(database: Database, conversation: string, file: 
   return hint?.width && hint.height ? { width: hint.width, height: hint.height } : null;
 }
 
-/** One batch per page or change. Only files without an attachment need the type sidecar. */
 export async function resolve_linked_media(
   runtime: ConversationViewRuntime,
   items: ConversationViewItem[],

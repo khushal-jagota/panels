@@ -1,21 +1,13 @@
-/** Chart, measure and dataset services for Manager and Chief pages. */
 import type { ReadSql } from '../core/database/contracts.ts';
 import type { ManagerPageDocument as PageDocument } from './contracts.ts';
-/** The raw `part` and `ranges` queries of a page charts read. */
 export interface PageReadingsPart {
   part?: string;
   ranges?: string;
   chart_ranges?: string;
 }
 export interface ManagerDocumentDependencies {
-  /** Prepare charts, including category and formula validation. */
   prepare_rich_document(document: unknown): PageDocument;
-  /** Validate measure, formula graph, dataset, and manual-origin bindings. */
   validate_page_bindings(sql: ReadSql, document: PageDocument): void;
-  /**
-   * Project readings for the page's identity and revision. `part` holds the raw `part`
-   * and `ranges` or `chart_ranges` queries of a read in parts. Without it, every chart in every range.
-   */
   document_readings(
     sql: ReadSql,
     subject: { id: string; page: PageDocument; revision: number },
@@ -23,7 +15,6 @@ export interface ManagerDocumentDependencies {
     calendar_iso?: string,
     part?: PageReadingsPart,
   ): Record<string, unknown>;
-  /** The revision of those readings, apart from the page revision. */
   document_readings_revision(
     sql: ReadSql,
     subject: { id: string; page: PageDocument; revision: number },

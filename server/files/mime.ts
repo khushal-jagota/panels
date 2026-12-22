@@ -1,4 +1,3 @@
-// Strict MIME defaults, followed by the host mime.types files.
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 const types: Record<string, string> = {

@@ -1,4 +1,3 @@
-/** Manager and Chief document commands use the existing holder-page routes. */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { emit, fail_validation, json, send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';

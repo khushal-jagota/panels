@@ -16,7 +16,6 @@ const DIR = process.env.MEASURE_DIR || path.join(process.env.TMPDIR || os.tmpdir
 fs.mkdirSync(DIR, { recursive: true });
 const file = (name) => path.join(DIR, name);
 const agent = (maxSockets) => new mod.Agent({ keepAlive: true, maxSockets });
-// Plain GET request options for http(s).get, aimed at the target server.
 const req = (p, extra = {}) => ({ host: HOST, port: PORT, path: p, ...extra });
 const load = () => { try { return require('child_process').execSync('uptime').toString().match(/load averages?: ([\d.]+)/)[1]; } catch { return '?'; } };
 const allowWrites = process.env.PANELS_ALLOW_WRITES === '1';

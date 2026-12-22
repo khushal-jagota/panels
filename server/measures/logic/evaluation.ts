@@ -112,7 +112,6 @@ export class Evaluation {
   }
   measure(pair: MeasureDate): MeasureValue {
     try {
-      // Chart actuals use their explicit entry weight; batch reads start at zero.
       return this._measure(pair, CHART_ACTUAL_ENTRY_WEIGHT);
     } catch (e) {
       if (e instanceof ArithmeticDepthLimit) return this._unavailable(pair, 'arithmetic_limit');

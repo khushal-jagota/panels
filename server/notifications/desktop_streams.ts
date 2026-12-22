@@ -1,14 +1,6 @@
-/**
- * The desktop apps that hold a live notification stream to this server.
- *
- * The delivery pass decides each notification once, through the same policy as Web Push
- * and APNs. After that decision commits, it hands the notification to every open desktop
- * stream. Nothing is stored for the desktop: an app that is not connected misses it.
- */
 import type { Database } from '../core/database/contracts.ts';
 import type { NotificationIntent } from './contracts.ts';
 
-/** What a desktop app shows. A newer notification with the same tag replaces the older one. */
 export type DesktopNotification = Pick<NotificationIntent, 'title' | 'body' | 'route' | 'tag'>;
 
 export class DesktopNotificationStreams {
@@ -36,8 +28,6 @@ export class DesktopNotificationStreams {
   }
 }
 
-// One set of streams for each server, found through the database both sides already hold:
-// the delivery pass in the background and the stream route in HTTP.
 const STREAMS = new WeakMap<Database, DesktopNotificationStreams>();
 
 export function desktop_notification_streams(database: Database): DesktopNotificationStreams {

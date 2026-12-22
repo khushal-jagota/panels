@@ -1,4 +1,3 @@
-/** Native JSON diagnostics with the position used by the HTTP error envelope. */
 export interface JsonFailure {
   position: number;
   message: string;

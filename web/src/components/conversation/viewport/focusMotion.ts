@@ -1,5 +1,7 @@
-/** The viewport places the final layout. Only the ink inside its measured rows
- * moves, so an animation never changes the scroll target it is moving toward. */
+/**
+ * Only the ink inside measured rows moves, so an animation never changes the scroll target it is
+ * moving toward.
+ */
 type Row = {
   node: HTMLElement;
   top: number;
@@ -48,30 +50,23 @@ export function watchFocusMotion(content: HTMLElement, allowed: (before: Row[], 
     }
     const old = new Map(before.map(row => [row.node, row]));
     const working = before.find(row => row.working);
-    // Prepending history and older background clocks are unrelated to the
-    // live reply. Only the first new answer after the retained tail can grow.
     const lastKept = previous.findLastIndex(row => !row.working && old.has(row.node));
     const reply = working && previous.slice(lastKept + 1).find(row => row.node.matches('.chat-a'));
     const tail = previous[lastKept];
-    // A second insert can arrive during the slide. Give every new row the
-    // distance the preceding row still has to go, including its current move.
+    // A second insert can arrive during the slide, so give every new row the preceding row's
+    // remaining distance, including its current move.
     const offset = (node: HTMLElement) => moves.get(node)?.playState === 'running'
       ? new DOMMatrix(getComputedStyle(node).transform).m42 : 0;
     const travel = tail ? old.get(tail.node)!.top - tail.top + offset(tail.node) : content.offsetHeight;
     if (before.length && !tail && !working) return;
-    // The reply and the turn end arrive independently. Give the reply the
-    // spinner's spot. If work continues, reveal the same spinner below it.
     if (reply && working?.node.isConnected) {
       working.node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade, delay: duration, fill: 'backwards' });
     }
     for (const row of previous) {
       const { node, height } = row;
       const from = old.get(node);
-      // A shared translation keeps the spacing between all retained rows intact.
       const dy = travel + oldEdge - edge;
       if (working && row === reply) {
-        // Reveal the gray surface from the old bubble's bottom left. The text
-        // fades independently at its final size and line breaks.
         node.animate([
           { transform: `scale(${working.width / row.width}, ${working.height / height})` },
           { transform: 'none' }

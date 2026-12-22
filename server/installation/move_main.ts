@@ -1,7 +1,3 @@
-/**
- * Sealed move-mode entry: one JSON object on stdin, `command: 'install' | 'remove'`. `install`
- * prints `ServerMoveInstallResult` as JSON on stdout. Refusals go to stderr with exit code 1.
- */
 import { pathToFileURL } from 'node:url';
 import { is_record } from '../core/records.ts';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';

@@ -1,14 +1,11 @@
 <script lang="ts">
-  /** The count of cards left moves with the deck, behind the page content. */
   import { untrack } from "svelte";
   import { ARRIVAL_DELAY_MS, readDeckTokens } from "../lib/review/deckMotion";
   import { move } from "../lib/motion/engine";
   import { colourStep, pulseKeyframes, pulseTiming, reducedMotion, reviewCardLanded, seamTarget, SEAM_PULSE_STEP, type ReviewSeamView } from "../lib/stage/seams";
 
   let { left, view }: {
-    /** Cards left in this pass, the shown one included; null on the final page. */
     left: number | null;
-    /** The deck's view: a new view is a move. */
     view: ReviewSeamView;
   } = $props();
 
@@ -65,7 +62,6 @@
 
 <style>
   .review-count { position:absolute; z-index:-1; right:22px; top:58px; width:72px; height:104px; pointer-events:none; }
-  /* Heavy condensed digits with a fine hatch cut into their ink. */
   .review-count :global(.review-count-digit) { position:absolute; right:0; top:-20px; line-height:1;
     font-family:"Archivo Folio", var(--font-ui); font-weight:900; font-size:132px; letter-spacing:-.02em; font-variant-numeric:tabular-nums;
     background-color:var(--review-count-ink, var(--stage-ground)); background-image:repeating-linear-gradient(-58deg, rgb(0 0 0 / 0) 0 3px, rgb(0 0 0 / .5) 3px 4.5px);

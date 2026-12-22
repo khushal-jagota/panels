@@ -7,12 +7,20 @@ principles those tokens serve. Warm near-black surfaces, one accent — the soft
 `--accent-bright` — that means "needs the human", a shared sans type scale. Restraint
 over decoration. How those choices show up in the product is `docs/design.md`.
 
-**Two themes.** Dark is the default look; the one light theme is warm paper in the spirit of Claude's
-light mode (owner, 19 Dec), with no variants. `tokens.css` gives every colour token its dark value in
+**Two themes.** Dark is the default look; the one light theme is near-white paper, close to
+Claude's light mode with a little of its warmth (owner, 22 Dec), with no variants. `tokens.css` gives every colour token its dark value in
 `:root` and its light value under `:root[data-theme="light"]`; a token that reads the same on both
 grounds (the bright set, chart series, media overlays) is written once. Lifts, tracks and hairlines
-over a surface use `rgb(var(--lift-rgb) / n%)`: white on dark, warm ink on paper. On paper the colour
-steps turn round: deep is a pale wash of the fill, light is darker than the fill, and the fill is shared.
+over a surface use `rgb(var(--lift-rgb) / n%)`: white on dark, warm ink on paper.
+
+On paper, **nearer is lighter**. The ground (the gutter) is the darkest, the page stands on it, and a card
+stands on the page. A well goes back down. Each lower level is also a little warmer. The levels are the
+`--paper-*` tokens at the top of the light block, each written once, and every light surface takes one of
+them. Every card wears one thin edge, `--page-card-lift`, which is `none` in dark. A card inside a card has
+no edge of its own.
+
+On paper the colour steps turn round: deep is the palest, and light is darker than the fill. Each step has
+one lightness for every colour, so no Manager is louder than another. The fill is shared by both themes.
 Pages take a step through `colourStep`, which reads the light step first. The Felt 2 avatars always use
 the dark steps and fixed ink, so a character looks the same on either ground.
 
@@ -22,26 +30,43 @@ recessed composer).
 ## Surface roles
 
 - `--surface-1` is the main neutral plane; `--surface-2` is the contained neutral
-  plane for cards, controls, and the human message bubble. A page card has no edge: its
-  fill alone separates it. The workspace rail's column takes the page's colour with no line
+  plane for cards, controls, and the human message bubble. In dark a page card has no edge: its
+  fill alone separates it. In light it is lighter than the page and wears `--page-card-lift`. The workspace rail's column takes the page's colour with no line
   between them, and `--surface-rail` fills its bubbles, one close step from the page.
-  `--surface-raised` is the one floating plane, for popovers, menus, tooltips and hover previews (`#2a2a2a`), with a 1px
-  `--border-raised` ring and `--shadow-float`; nothing nests a darker well inside it. The
-  composer field is `--surface-input` with a 1px `--border-input` edge one step lighter.
+  `--surface-raised` is the plane of the command menu, the shortcut sheet and the phone layout's
+  menus, with a 1px `--border-raised` ring. The composer field is `--surface-input` with a 1px
+  `--border-input` edge one step lighter.
 - `--surface-recessed` is for wells, editors, code, and persistent selections.
+- **The popover** is one container on desktop, for every menu, picker, preview and pop-up: the
+  sidebar's own fill, a 12px corner and one shadow, whose first layer is the edge. What stands
+  lower inside it, such as the recap in a preview or a field, takes `--popover-well`. It fades in
+  as it moves 4px away from its button, and it fades out faster in its place. Its rows are 32px keys:
+  one row is raised at a time, by the pointer or by the arrow keys, and the chosen row is held
+  down. A popover carries `popover-panel`, and the "Popovers" section of `assets/app.css` does the
+  rest from the `--popover-*` tokens. The phone layout keeps its own menus.
+- **The tooltip** is the same thing in small, with the shortcut in a recessed box. One tooltip
+  serves every control that has a `title`, so the browser's own box never shows.
+- `--surface-chip` is a small quiet fill that stands on a card: a pill, a chip, an attachment.
 - `--surface-ink` is the cool near-black conversation band and human-input panel;
   it also supplies dark foreground ink on bright fills.
-- `--interaction-hover` is a translucent image over the element's own surface.
-  It highlights the local foreground without assuming what lies beneath it.
-- A row that opens and closes content below it carries `disclosure-row`. One rule in
-  `assets/app.css` lights it only under the pointer. Keyboard focus keeps its outline.
-  At rest it looks the same open or closed: nothing lights a row because it is open.
+- **The key** is the one desktop hover. A thing that gets a fill under the pointer rises 1px like a
+  key, on its own box and with its own corner, with a soft shadow. A press pushes it in. A selected
+  thing, or one with its menu open, is held down: flat, quieter, and still. The gray is one small
+  step on the surface below, so it looks the same on a page, in a card and in the sidebar. The last
+  section of `assets/app.css` lists what rises, and the `--key-*` tokens hold the values. A component
+  does not paint its own desktop hover. Toggles, switches, tables, links in text and images keep
+  their own. If only the words of a thing change, it does not rise.
+- `--interaction-hover` is a translucent image over the element's own surface. The phone layout
+  and the keyboard's mark in a list use it.
+- A row that opens and closes content below it carries `disclosure-row`, and it is a key, open or
+  closed. Keyboard focus keeps its outline. At rest it looks the same open or closed: nothing
+  lights a row because it is open.
   The stage that holds a proposal splits its header into two keys, the stage and
   "Approver User", 8px apart like the Manager cards. The stage key is a disclosure row. The
   approver key lights cobalt, from the bright set, and stays cobalt while its list is open.
 - `--scrim` dims the background behind an open layer. It is not the inverse of
   hover and does not share hover's strength.
-- `--shadow-float` is the common shadow for menus, popovers, and floating notices.
+- `--shadow-float` is the common shadow for floating notices and the phone layout's menus.
 
 ## Principles
 
@@ -84,7 +109,8 @@ recessed composer).
    rail title 16/600, row 13.5/400 (500 when it needs the person), and Small 12.5/450 for
    eyebrows, group headings, meta, dates, counts, axes and table heads. Tones are strong
    (92%), primary (84%, body and recaps), secondary (62%, dimmed rows, secondary button
-   labels), tertiary (45%, Small text) and faint (32%, placeholders and disabled). The older
+   labels), tertiary (45%, Small text) and faint (32%, disabled). Faint words
+   that must still be read, such as a placeholder, use `--tone-faint-words`, which is darker on paper. The older
    `--text-*` and `--type-*` names land on these, so no screen can reach a seventh size.
    Hierarchy comes from tone, not from more sizes and weights. Nothing marks a
    selected or current state with a left-edge line: selection is a fill. Every page has one
@@ -147,6 +173,11 @@ character lives in the frame (the seams, the dark ground between the panels) and
   Unread messages take priority. The dots stay still with reduced motion. Idle cards have no bubble.
   The iPhone keeps the rich scene colors at all times.
   In Focus and All the avatar box starts 12 px inside the card. The artwork starts 16 px in at rest. The name wraps at a 72 px inset. A single line gives a 60 px header with 4 px above and below the avatar. A Ticket list adds a 4 px gap and 4 px on each side and below.
+- **The User is the plainest member of the staff family.** One still drawing (`lib/avatars/user.ts`): Pale oat
+  in dark mode, warm gray in light mode. It has no colour family, and the Manager editor does not offer it. It shows only
+  where someone can change or choose a Reviewer: 20 px on the Reviewer key of an unfinished stage, in its list and in the
+  choices of Approve, and 24 px in Move review. The role always stands beside the face, for the User as for a Manager and
+  The Boss. Everywhere else the User is text, also as the Reviewer of a completed stage.
 - **The seams have one owner.** `StageSeams.svelte` alone decides how they move. Callers give
   intents only: the place's colour, and what Review shows (a card, the final page, or nothing).
   No caller passes a timing, a fade or a pulse.
@@ -168,9 +199,9 @@ character lives in the frame (the seams, the dark ground between the panels) and
 - **Small touches.** The bottom card's places show a deep tile on hover, one colour each; the
   Focus switch rests gray, takes color on hover and pulses on each change. The conversation switch does the same. Links in text are rose at rest and show a cobalt block with
   white words on hover.
-- **Controls under the pointer.** A few controls keep their look at rest and take a deep fill with
-  white ink on hover: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
-  button violet, and Approve and Send it back cobalt. A dim Send stays grey.
+- **Controls under the pointer.** A few controls keep their look at rest. On hover they rise like
+  the other keys and take a deep fill with white ink: a ready Send cobalt, Stop pink, the dock's Open and Close pink, the sidebar
+  button violet, and Approve, Send it back and the Reviewer key cobalt. With its panel open, Approve or the Reviewer key is held down like any other menu key. A dim Send stays grey.
 - **Reduced motion** keeps the colours and drops every animation.
 
 ## Motion
@@ -195,6 +226,9 @@ starts at speed and slows to a stop on its target.
   past the new target.
 - **Nothing just appears.** Sheets, menus and dialogs arrive and leave on a timing. Moves use
   transform and opacity where they can, so they run on the compositor at the display's rate.
+- **A swiped page follows the fingers.** In the Mac app, two fingers move the page itself, and the page
+  beneath moves by 30% of the width under a shade (`--page-swipe-*`). After the lift it ends on the move
+  timing, from where it is. With no copy of the other page, it moves 56 px and fades.
 - **Loading never moves what is shown.** A placeholder takes the size of what is coming when that
   size is known, such as one row for each row on its way. Inside a fold it takes no size, so the
   fold only grows. What stands under a card that cannot know its size yet waits unseen.

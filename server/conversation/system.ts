@@ -1,7 +1,10 @@
 import { restore_cancellation } from './runtime/cancellations.ts';
 import type { CancellationAttempt, CancellationOrigin } from './cancellations.ts';
 import { read_held_prompts } from './record/held_prompts.ts';
+import { conversation_owner_is_gone } from '../agent_identity/data.ts';
 import { PlannerError } from '../core/contracts.ts';
+import { conversation_has_no_owner } from '../message_delivery/data/lifecycles.ts';
+import type { TransactionSql } from '../core/database/contracts.ts';
 import type { CleanupResult } from '../worker_supervision/contracts.ts';
 import { AutomaticStartAdmission } from './start_admission/index.ts';
 import type { StartRequest } from './start_admission/contracts.ts';
@@ -264,7 +267,19 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   /** Why this conversation cannot run now: a save refusal, then the machine policy. */
   execution_refusal(conversation_id: string): PlannerError | null {
-    return this.save_refusal(conversation_id) ?? this.options.execution_refusal(conversation_id);
+    return (
+      this.save_refusal(conversation_id) ??
+      this.owner_refusal(conversation_id) ??
+      this.options.execution_refusal(conversation_id)
+    );
+  }
+  /** Read from the saved rows, so no turn starts for a deleted owner after a restart either. */
+  private owner_refusal(conversation_id: string): PlannerError | null {
+    return this.options.store.start_admission_database.read((sql) =>
+      conversation_owner_is_gone(sql, conversation_id),
+    )
+      ? conversation_has_no_owner()
+      : null;
   }
   /**
    * Why this conversation cannot take a message at all. An absent machine is not one: a
@@ -272,8 +287,8 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
    * join again is one.
    */
   admission_refusal(conversation_id: string): PlannerError | null {
-    const saving = this.save_refusal(conversation_id);
-    if (saving !== null) return saving;
+    const refusal = this.save_refusal(conversation_id) ?? this.owner_refusal(conversation_id);
+    if (refusal !== null) return refusal;
     const machine = this.options.execution_refusal(conversation_id);
     return machine?.code === MACHINE_UNAVAILABLE ? machine : null;
   }
@@ -572,9 +587,10 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   async interrupt(
     conversation_id: string,
     origin: CancellationOrigin = { reason: 'explicit_interrupt' },
+    turn_number?: number,
   ): Promise<void> {
     const state = this.conversation_state(conversation_id);
-    if (state) await own_settlement(state, controls.interrupt(this, state, origin));
+    if (state) await own_settlement(state, controls.interrupt(this, state, origin, turn_number));
   }
   async kill(
     conversation_id: string,
@@ -620,6 +636,23 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
     this.deferred_start_conversations.delete(conversation_id);
     await own_settlement(state, controls.kill(this, state, origin, { ticket_id, finish }));
   }
+  async force_stop(conversation_id: string, origin: CancellationOrigin): Promise<boolean> {
+    const state = this.conversation_state(conversation_id);
+    return state === null || own_settlement(state, controls.force_stop(this, state, origin));
+  }
+  close_after_stop(conversation_id: string, { for_good }: { for_good: boolean }): void {
+    const state = this.conversation_state(conversation_id);
+    if (state === null) return;
+    if (for_good) state.restart_retired = true;
+    this.deferred_start_conversations.delete(conversation_id);
+    void own_settlement(
+      state,
+      state.lock.run(() => controls.discard_all(this, state)),
+    ).catch((error) => {
+      if (!this.shutting_down)
+        console.error('Could not discard the waiting messages', conversation_id, error);
+    });
+  }
   configure_worker_cleanup_recheck(
     callback: (source: ChildReference, ticket_id: string) => Promise<CleanupResult>,
   ): void {
@@ -630,7 +663,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   confirm_killed_source(
     state: ConversationState,
-    restart?: { ticket_id: string; finish: Parameters<ConversationSystem['kill_for_restart']>[2] },
+    restart?: child_lifecycle.ProvenStop,
     origin?: CancellationOrigin,
   ): Promise<void> {
     return child_lifecycle.confirm_killed_source(this, state, restart, origin);
@@ -733,9 +766,7 @@ export class SqliteProcessConversationSystem implements DeliveryServices, Conver
   }
   record_events_transaction<T>(
     conversation_id: string,
-    operation: (
-      tx: import('../core/database/contracts.ts').TransactionSql,
-    ) => import('./record/contracts.ts').EventMutation<T>,
+    operation: (tx: TransactionSql) => import('./record/contracts.ts').EventMutation<T>,
   ): Promise<T> {
     return send.record_events_transaction(this, conversation_id, operation);
   }

@@ -1,4 +1,3 @@
-/** A committed review must bind the accepted native-facing inventory and build floor. */
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -26,7 +25,6 @@ const fixed_paths = [
   'server/environments/release/migration_graph.json',
   'server/managers/page_cli/guidance.json',
   'server/executor/wire.schema.json',
-  // Any driver's Python scripts, which every release ships.
   ...BUILT_IN_MANIFESTS.flatMap(({ manifest }) => manifest.install?.release_files ?? []).filter(
     (path) => path.startsWith('src/planner/'),
   ),
@@ -39,7 +37,6 @@ function compare_components(left: string, right: string): number {
     if (a[index] !== b[index]) return a[index]! - b[index]!;
   return a.length - b.length;
 }
-/** Python Path order compares components, then Unicode code points within each one. */
 function compare_paths(left: string, right: string): number {
   const a = left.split('/'),
     b = right.split('/');
@@ -50,7 +47,6 @@ function compare_paths(left: string, right: string): number {
   return a.length - b.length;
 }
 
-/** Relative POSIX names. Mandatory fixed inputs never disappear when files are absent. */
 export async function contract_paths(root: string): Promise<readonly string[]> {
   const paths = [...fixed_paths];
   async function visit(directory: string): Promise<void> {
@@ -66,7 +62,6 @@ export async function contract_paths(root: string): Promise<readonly string[]> {
   return paths.sort(compare_paths);
 }
 
-/** Every comment, newline and other source byte contributes without normalization. */
 export async function contract_digest(root: string): Promise<string> {
   const digest = createHash('sha256');
   for (const path of await contract_paths(root)) {
@@ -91,7 +86,7 @@ interface IosReview {
   readonly external_testflight?: ExternalTestFlight;
 }
 
-// This floor predates the external group. It allows the first public beta to qualify.
+// The floor of 21 predates the external TestFlight group and lets the first public beta qualify.
 const PRE_EXTERNAL_TESTFLIGHT_BUILD = 21;
 
 export function check_external_testflight(
@@ -148,7 +143,6 @@ async function validate_review(root: string, value: unknown): Promise<IosReview>
   };
 }
 
-/** Read only. Missing inputs or a missing review record cannot authorize publication. */
 export async function check(root: string, review_path = join(root, REVIEW_PATH)): Promise<void> {
   await validate_review(
     root,
@@ -165,7 +159,9 @@ export interface CommittedIosReview extends IosReview {
   readonly reviewer: { readonly name: string; readonly email: string };
 }
 
-/** Publication reads only the committed review, never a verdict that the publication job writes. */
+/**
+ * Publication reads only the committed review, never a verdict that the publication job writes.
+ */
 export async function check_head_review(
   root: string,
   expected_sha: string,

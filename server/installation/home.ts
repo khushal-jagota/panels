@@ -13,9 +13,9 @@ import {
 import type { Stats } from 'node:fs';
 import { lstat, mkdtemp, realpath } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { createServer } from 'node:net';
 import { ChildProcesses } from '../lifecycle/owned_processes.ts';
 import { observe_promise } from '../core/promise_observer.ts';
+import { probe_loopback_port } from '../core/http/loopback_port.ts';
 import { path_is_within } from '../core/path_containment.ts';
 import { expand_path } from '../environments/paths.ts';
 import { assert_installer_path } from '../environments/updates/installer/configuration.ts';
@@ -37,8 +37,7 @@ import {
   unlink_relative,
 } from '../executor/machine/platform.ts';
 import { BUILT_IN_MANIFESTS } from '../drivers/built_in_manifests.ts';
-import { shell_quote } from '../conversation/worker_unit/logic.ts';
-import { home_install_request, validate_home_host } from './logic/home.ts';
+import { home_command_wrapper, home_install_request, validate_home_host } from './logic/home.ts';
 import {
   NEW_DATABASE,
   UNFINISHED_FILE,
@@ -139,21 +138,12 @@ async function require_absent_command(path: string): Promise<void> {
 }
 /** A private bind is only a refusal check; activation still owns its later bind. */
 export async function check_home_port(port: number): Promise<void> {
-  const server = createServer();
   try {
-    await new Promise<void>((done, fail) => {
-      server.once('error', fail);
-      server.listen({ host: '127.0.0.1', port, exclusive: true }, done);
-    });
+    await probe_loopback_port(port);
   } catch (error) {
     throw new Error(`Port ${port} is busy or unavailable. Select an unused port.`, {
       cause: error,
     });
-  } finally {
-    if (server.listening)
-      await new Promise<void>((done, fail) =>
-        server.close((error) => (error ? fail(error) : done())),
-      );
   }
 }
 /** Directory-relative mutation never traverses a replacement installation tree. */
@@ -540,11 +530,6 @@ export async function write_start_links(
   // The first link can also have made its folder, so force the volume, not only the folder.
   const last = service.links.at(-1);
   if (last) sync_volume((await files.ensure_directory(dirname(last.path))).fd);
-}
-/** A wrapper, not a link: the app's own bin/panels finds its app from its own path. */
-export function home_command_wrapper(root_path: string): string {
-  // It names the app folder, so it follows each update that swaps that folder.
-  return `#!/bin/sh\nexec ${shell_quote(join(root_path, 'app/bin/panels'))} "$@"\n`;
 }
 export async function install_home(
   input: HomeInstallSubmission,

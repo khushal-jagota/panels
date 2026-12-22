@@ -70,6 +70,7 @@ const FAKE_TERMINAL_AGENT = `#!/usr/bin/env node
 const { writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createInterface } = require('node:readline');
+if (process.argv[2] === 'newer-login') process.exit(4);
 if (!process.stdin.isTTY) { console.error('An interactive terminal is required.'); process.exit(2); }
 process.stdout.write('Login method:\\r\\n  1. Browser login\\r\\n  2. Something else\\r\\n  3. Device code login (headless)\\r\\nSelect [1-3]: ');
 createInterface({ input: process.stdin }).once('line', (line) => {
@@ -204,7 +205,9 @@ test('a device-code agent in a hidden terminal gets its menu answer and finishes
       home: undefined,
       sign_in: {
         kind: 'command',
-        arguments: [],
+        // This agent is older than the first login, and ends before it offers a link.
+        arguments: ['newer-login'],
+        older_arguments: [],
         terminal: true,
         environment: { FAKE_HOME: home },
         answers: [{ prompt: /(\d+)\. Device code login[\s\S]*?Select \[/, send: '$1' }],

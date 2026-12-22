@@ -1,13 +1,9 @@
 <script lang="ts">
-  /** The thread's one line for a message that did not arrive: the red dot, "Not delivered ·
-   *  <reason>", its one primary action, and the rest in "…". The person's own message draws it
-   *  under the bubble, and a Worker step under its decisions. */
   import MessageMenu, { type MessageMenuAction } from './items/MessageMenu.svelte';
 
   let { outcome = "Not delivered", reason, detail = null, primary = null, menuActions, busy = false, align = "end" }: {
     outcome?: string;
     reason: string;
-    /** The full words of the failure, on hover. */
     detail?: string | null;
     primary?: { label: string; busyLabel: string; title: string; run: () => void; attributes?: Record<`data-${string}`, string | undefined> } | null;
     menuActions: readonly MessageMenuAction[];
@@ -26,7 +22,6 @@
 </div>
 
 <style>
-  /* Not delivered: one status line under the message, the primary action, the rest in "…". */
   .c2-undelivered {
     display: flex;
     align-items: center;
@@ -55,7 +50,7 @@
     cursor: pointer;
     transition: background-color var(--cv-dur-fast) var(--cv-ease-out), color var(--cv-dur-fast) var(--cv-ease-out);
   }
-  .c2-undelivered-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-hover-ink); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .c2-undelivered-act:hover:not(:disabled) { background: var(--cv-control); color: var(--cv-hover-ink); } }
   .c2-undelivered-act:focus-visible { outline: var(--cv-focus-width) solid var(--cv-accent); outline-offset: calc(var(--cv-focus-width) * -1); }
   .c2-undelivered-act:disabled { color: var(--cv-system-ink); cursor: default; }
   @media (prefers-reduced-motion: reduce) {

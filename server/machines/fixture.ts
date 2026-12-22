@@ -22,6 +22,7 @@ export function machine_lease_request(): WireValue<'LeaseRequest'> {
     working_turns: [],
     admission_stopped: false,
     going_to_sleep: false,
+    command_runs: true,
     driver_kinds: BUILT_IN_MANIFESTS.map((driver) => driver.driver_kind),
     cleanup_uncertainties: [],
     legacy_cleanup_notice: null,

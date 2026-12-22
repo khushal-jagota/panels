@@ -1,11 +1,7 @@
-/** A Worker setup on another machine, as the rail shows it.
- *
- * Distinct risk: the rail shows "Setting up" from the stored navigation record of the Ticket, and
- * only `apply()` marks that record now. The setup ends when its start command settles, a write
- * of the executor mailbox, so a missed mark leaves "Setting up" on the rail after the Worker
- * runs. This case runs the server's real executor endpoint, machine code's own reports and the
- * real navigation commit step. The world of `driver.ts` runs Workers on local scripted children
- * and has no other machine, so this case builds its own. */
+/**
+ * Only `apply()` marks the navigation record, but setup ends on an executor mailbox write; a
+ * missed mark leaves "Setting up" on the rail.
+ */
 import { dirname } from 'node:path';
 import { expect, test } from 'vitest';
 import type { Database } from '../../core/database/contracts.ts';
@@ -21,7 +17,6 @@ import { link_ticket_conversation } from '../../tickets/testing/conversation_lin
 import { add_work_attention } from '../../work_attention.ts';
 import { create, fixture, fixture_path, now } from '../ticket_fixture.ts';
 
-/** The Ticket fixture with the real Signal producer and navigation commit steps. */
 function home(): Database {
   let producer: SignalPublicationCoordinator | undefined;
   let navigation: ReturnType<typeof createSignalNavigationRuntime> | undefined;
@@ -43,7 +38,6 @@ function home(): Database {
   return database;
 }
 
-/** What the rail shows about the Ticket's setup, from its stored navigation record. */
 function rail_setup(database: Database, ticket_id: string): unknown {
   return database.read(
     (sql) =>
@@ -99,7 +93,6 @@ test('a finished remote start leaves no "Setting up" on the rail', async () => {
   });
   const ticket = create(database, { machine_id: ORIGINAL_MAC_MACHINE_ID });
 
-  // The home starts the Worker on the other machine.
   const values = worker_resolve(database, ticket);
   const start = { ...values, conversation_id: 'conv_remote' };
   database.write((tx) => {
@@ -126,14 +119,12 @@ test('a finished remote start leaves no "Setting up" on the rail', async () => {
     };
   });
 
-  // Machine code prepares the workspace and launches the agent: the rail shows the setup.
   await machine.report_worker_setup(identity, { child: reference, step: 'preparing_workspace' });
   expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'preparing_workspace' });
   await machine.report_worker_setup(identity, { child: reference, step: 'starting_worker' });
   expect(rail_setup(database, ticket.id)).toMatchObject({ step: 'starting_worker' });
   expect(await agent_state(database, ticket.id)).toBe('setting_up');
 
-  // Machine code reports the start's outcome: the setup is over, on the rail too.
   await machine.record_outcomes(identity, {
     outcomes: [
       {

@@ -54,7 +54,6 @@ export class ThreadController {
     return { queue, hidden, transcript: ordered.filter((message) => !belongsInQueueTray(message)) };
   }
 
-  /** A conversation can display the first send before it has a reader. */
   firstPage(
     id: string,
     shown: readonly ThreadItem[],
@@ -96,8 +95,6 @@ export class ThreadController {
     }
     const everyItem = new Map<string, ConversationViewItem>();
     for (const page of reader.pages) for (const item of page.items) everyItem.set(item.key, item);
-    // Keep a task on the timeline until its parent's page arrives. Collect the
-    // card contents in transcript order, even when a later page supplies the link.
     const runSteps = new Map<string, ConversationViewRow[]>();
     const items = [...everyItem.values()]
       .sort(compareItems)
@@ -237,8 +234,6 @@ export class ThreadController {
     return this.atEnd && !arrival ? 'newest' : 'stay';
   }
 
-  /** Permit travel only for its cause. Losing the budget for a line changes
-   * the move to an instant placement, never the reader's target. */
   movement(input: {
     focus: boolean;
     reply: boolean;
@@ -254,8 +249,6 @@ export class ThreadController {
     return streamTravelFits(input.distance, input.arrival) ? 'line' : 'newest';
   }
 
-  /** Only a tail addition can slide the existing bubbles together. No
-   * restoration, reordering, or change to a retained row's dimensions. */
   allowFocusMotion(before: readonly FocusRow[], after: readonly FocusRow[], docking: boolean) {
     if (!this.atEnd || docking || !before.length) return false;
     const kept = before.at(-1)?.working ? before.length - 1 : before.length;
@@ -309,8 +302,6 @@ export class ThreadController {
   }
 }
 
-/** What the slot ledger needs from a record item: its key, its place, and which sent message
- *  it answers for, if any. */
 export type SlotItem = { key: string; order: ViewOrder; messageId: string | null };
 
 export type MessageDisplaySlot<T = ConversationViewItem> = {
@@ -329,8 +320,10 @@ export function viewSlotItem(item: ConversationViewItem): SlotItem {
     messageId: item.kind === 'row' && isMessageRow(item) ? item.sender_message_id : null,
   };
 }
-/** Local keys survive delivery. Recompute the pending tail on every snapshot:
- * the first page can arrive after the ledger, and server order always wins. */
+/**
+ * The first page can arrive after the ledger, so the pending tail is recomputed on every
+ * snapshot.
+ */
 export function reconcileDisplaySlots<T>(
   previous: readonly MessageDisplaySlot<T>[],
   items: readonly T[],
@@ -369,7 +362,6 @@ export function reconcileDisplaySlots<T>(
   return slots.sort((a, b) => a.order.sequence - b.order.sequence || a.order.slot - b.order.slot);
 }
 
-/** Place a turn line after its last row, including a steer. */
 function orderTurns(displaySlots: MessageDisplaySlot[]) {
   const turnOf = (item: ConversationViewItem | null): string | null =>
     item === null ? null : item.kind === 'turn' ? item.key : item.turn_key;

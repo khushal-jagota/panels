@@ -1,4 +1,3 @@
-/** One manual synthetic 2GiB check. Export only; the caller owns execution and evidence. */
 import { closeSync, mkdtempSync, openSync, realpathSync, rmSync, ftruncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,7 +58,6 @@ export async function large_file_probe(parent = tmpdir()): Promise<unknown> {
     try {
       await service.stop({ deadline: performance.now() / 1000 + 30 });
     } finally {
-      // A deadline refusal is not proof that the worker stopped touching its files.
       await service.settled();
       rmSync(root, { recursive: true, force: true });
     }

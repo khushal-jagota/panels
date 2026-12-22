@@ -1,5 +1,4 @@
 import type { Principal } from '../core/contracts.ts';
-/** An accepted decision owns its uploads across Worker claims and conversation creation. */
 import type { SentPiece } from '../conversation/http.ts';
 import { adopt_upload_piece } from '../conversation/attachment_send_admission.ts';
 import type { AttachmentUploadService } from '../conversation/attachment_uploads/service.ts';

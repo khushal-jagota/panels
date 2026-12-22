@@ -1,19 +1,14 @@
-/** Mechanical type projection of T3 75e4ceb9. See T3-LICENSE and frontend-translation.md. */
+/** Mechanical type projection of T3 75e4ceb9. See T3-LICENSE. */
 import type { NonNegativeInt, TrimmedNonEmptyString } from "./index";
 
-// usage.ts:35. A driver kind or a non-driver usage source; the server names them.
 export type UsageProviderKind = string;
 
-// usage.ts:46
 export type UsageDay = string & { readonly __brand: "UsageDay" };
 
-// usage.ts:51
 export type UsageResolution = "day" | "hour";
 
-// usage.ts:62
 export type UsageCostSource = "providerReported" | "modelPriced" | "unpriced";
 
-// usage.ts:73
 export type UsageTokenTotals = {
   readonly uncachedInputTokens: NonNegativeInt;
   readonly cachedInputTokens: NonNegativeInt;
@@ -22,7 +17,6 @@ export type UsageTokenTotals = {
   readonly reasoningTokens: NonNegativeInt;
 };
 
-// usage.ts:91
 export type UsageBucket = {
   readonly day: UsageDay;
   readonly hourStart?: TrimmedNonEmptyString;
@@ -37,7 +31,6 @@ export type UsageBucket = {
   readonly sessions: NonNegativeInt;
 };
 
-// usage.ts:120
 export type UsageSourceFingerprint = {
   readonly hostId: TrimmedNonEmptyString;
   readonly provider: UsageProviderKind;
@@ -45,10 +38,8 @@ export type UsageSourceFingerprint = {
   readonly volumeId: string;
 };
 
-// usage.ts:137
 export type UsageSourceStatus = "ok" | "missing" | "partial" | "failed";
 
-// usage.ts:140
 export type UsageSource = {
   readonly fingerprint: UsageSourceFingerprint;
   readonly status: UsageSourceStatus;
@@ -59,10 +50,8 @@ export type UsageSource = {
   readonly message: (TrimmedNonEmptyString) | null;
 };
 
-// usage.ts:157
 export type UsagePricingStatus = "fresh" | "cached" | "unavailable";
 
-// usage.ts:164
 export type UsagePricing = {
   readonly status: UsagePricingStatus;
   readonly source: TrimmedNonEmptyString;
@@ -70,7 +59,6 @@ export type UsagePricing = {
   readonly knownModels: NonNegativeInt;
 };
 
-// usage.ts:172
 export type UsageSummaryInput = {
   readonly sinceDay: UsageDay;
   readonly untilDay: UsageDay;
@@ -80,7 +68,6 @@ export type UsageSummaryInput = {
   readonly untilTime?: TrimmedNonEmptyString;
 };
 
-// usage.ts:191
 export type UsageSummary = {
   readonly contractVersion: number;
   readonly readAt: string;

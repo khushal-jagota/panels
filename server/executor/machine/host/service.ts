@@ -207,6 +207,9 @@ export class MachineHostService {
       workspace_git,
       register_workspace: (child, workspace) => this.client.register_workspace(child, workspace),
       report_worker_setup: (child, step) => this.client.report_worker_setup(child, step),
+      // Served folders are the home's own copy, so nothing travels.
+      ticket_files_unsent: async (ticket_id) =>
+        this.work_folders_are_served() ? null : this.ticket_file_sync.send_before_move(ticket_id),
       check_workspace: async (state) => {
         const { states } = await this.client.workspace_states(
           [state.ticket_id],
@@ -220,6 +223,7 @@ export class MachineHostService {
         );
       },
       retire_workspace: (state, workspace) => this.client.retire_workspace(state, workspace),
+      child_processes: this.child_processes,
       cleanup: {
         runtime: this.worker_supervision,
         read_commands: read_cleanup_commands(journal),
@@ -340,6 +344,7 @@ export class MachineHostService {
       http: configuration.http,
       client: this.client,
       files: this.files,
+      saved_folders: configuration.paths.server_folders,
       child_processes: this.child_processes,
     });
     this.lease = new MachineLeaseLoop({

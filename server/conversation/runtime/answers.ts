@@ -45,7 +45,6 @@ interface PendingAnswer {
   ): PermissionAnsweredEventPayload | UserInputAnsweredEventPayload;
 }
 type AnswerRow = PermissionAnsweredEventPayload | UserInputAnsweredEventPayload;
-/** What an answer says, so a repeat with the same operation ID can be told from a different answer. */
 const permission_content = (ask_id: string, option_id: string): string =>
   JSON.stringify(['permission', ask_id, option_id]);
 const user_input_content = (request_id: string, answers: readonly UserInputAnswer[]): string =>
@@ -64,11 +63,6 @@ const row_content = (row: AnswerRow): string =>
   row.kind === 'permission_answered'
     ? permission_content(row.ask_id, row.option_id)
     : user_input_content(row.request_id, row.answers);
-/**
- * With an operation ID, an answer happens once. A repeat returns the saved row's fate, and a repeat
- * that arrives while the first is still being written waits for it. A refusal saves no row, so a
- * repeat of a refused answer is judged again.
- */
 async function answer_once(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -100,7 +94,6 @@ async function answer_once(
     state.answers_in_flight.delete(operation_id);
   }
 }
-/** The saved fate of an answer by its operation ID, or null when none was saved. */
 export function answer_receipt(
   host: SqliteProcessConversationSystem,
   conversation_id: string,
@@ -150,7 +143,6 @@ async function answer_request(
     fate = await host.native_operation(() => pending.write(attempt.identity, token));
   } catch (error) {
     if (!pending.write_failed(error)) throw error;
-    // The request returns to pending, and its answer row has no text, so the log keeps it.
     log_backend_failure(state.record.conversation_id, state.record.backend_key, error);
     fate = AnswerFate.refused;
   }
@@ -225,7 +217,6 @@ export function answer_permission_ask(
   operation_id: string | null = null,
   answered_by_dangerous_mode = false,
 ): Promise<AnswerFate> {
-  // A withheld allow choice stays out of reach of every answer that Dangerous mode did not give.
   if (!answered_by_dangerous_mode && is_withheld_option(host, state, ask_id, option_id))
     return Promise.resolve(AnswerFate.refused);
   const select = permission_selector(ask_id, option_id, operation_id, answered_by_dangerous_mode);
@@ -239,10 +230,6 @@ export function answer_permission_ask(
     ),
   );
 }
-/**
- * Answer one ask for Dangerous mode. If the answer does not happen, because the switch went off
- * or the answer failed, give the ask back to people.
- */
 export async function answer_by_dangerous_mode(
   host: SqliteProcessConversationSystem,
   conversation_id: string,
@@ -270,10 +257,6 @@ export async function answer_by_dangerous_mode(
     host.dangerous_mode_answers.delete(answering);
   }
 }
-/**
- * An ask that Dangerous mode claimed and did not answer becomes an ordinary ask. Only an ask that
- * still waits, was claimed, and was not given back already gets the event.
- */
 export async function release_dangerous_mode_ask(
   host: SqliteProcessConversationSystem,
   state: ConversationState,
@@ -295,9 +278,7 @@ export async function release_dangerous_mode_ask(
     );
   });
 }
-/** How long a switch change waits for each answer or release. One that misses it goes on. */
 export const DANGEROUS_MODE_SETTLE_SECONDS = 5;
-/** Wait for every piece of work, but never longer than the bound. A failure is logged. */
 async function settle_within(work: readonly Promise<void>[], seconds: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const bound = new Promise<void>((resolve) => {
@@ -314,10 +295,8 @@ async function settle_within(work: readonly Promise<void>[], seconds: number): P
   }
 }
 /**
- * The switch changed. Answers already on their way finish first: each read the switch before it
- * went out. Then, with the switch on, answer every ask that waits; off, give back every ask that
- * Dangerous mode claimed. Each wait is bounded and runs beside the others, so one hung agent
- * delays no other. An answer that misses the bound counts as sent: it is never given back here.
+ * Let answers already on their way finish first; an answer that misses the time bound counts as
+ * sent and is never given back.
  */
 export async function settle_permission_asks_for_dangerous_mode(
   host: SqliteProcessConversationSystem,

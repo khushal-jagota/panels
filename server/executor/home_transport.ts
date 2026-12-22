@@ -27,6 +27,8 @@ import { SqliteCommandMailbox } from './home_mailbox.ts';
 import { MachinePresenceService } from './home_presence.ts';
 import { MachineRuns } from './home_runs.ts';
 import { MachineInbox } from './home_inbox.ts';
+import { read_command_run_credential } from '../command_runs/home.ts';
+import { DatabaseCredentialResolver, FileCredentialCipher } from '../credentials/store.ts';
 import {
   agent_request_context,
   agent_response_json,
@@ -34,7 +36,8 @@ import {
 } from './home_agent_writes.ts';
 import { InboxStore, require_manager_files_machine } from './data/inbox.ts';
 import { current_manager_id } from '../managers/id_replacements.ts';
-import { current_agent_owner } from './data/child_custody.ts';
+import { remove_folders_of_deleted_managers } from '../files/lifecycle.ts';
+import { acting_child_owner, current_agent_owner } from './data/child_custody.ts';
 import { FileStaging, HomeFiles } from './home_files.ts';
 import { HomeCatalogRelay } from './catalog_relay.ts';
 import { HomeBackendControlRelay } from './backend_control_relay.ts';
@@ -124,6 +127,9 @@ export class HomeExecutor {
     this.presence.incarnation_replaced = (replaced, current) =>
       this.runs.incarnation_replaced(replaced, current);
     this.presence.returned = async () => this.catalog.connected();
+    this.presence.leased = () => this.runs.stop_revoked_agents();
+    this.runs.revoked_agent_gone = () =>
+      database.read((sql) => remove_folders_of_deleted_managers(sql, options.db_path));
     void this.actual_settlement.catch(() => {});
   }
   private admit(): void {
@@ -302,6 +308,31 @@ export class HomeExecutor {
       LIVE_READ_SERVER_LIMIT_SECONDS,
     );
   }
+  /** One credential value for a command that runs on this machine. See `command_runs/home.ts`. */
+  command_run_credential(
+    identity: ExecutorIdentity,
+    read: WireValue<'CommandRunCredentialRead'>,
+    key_path: string,
+  ): Promise<WireValue<'CommandRunCredentialValue'>> {
+    return this.owned_work(
+      async () =>
+        this.database.read((sql) => {
+          require_current_incarnation_in_transaction(
+            sql,
+            identity.executor_incarnation,
+            this.machine_id,
+          );
+          return read_command_run_credential(
+            sql,
+            this.machine_id,
+            read,
+            (scope) =>
+              new DatabaseCredentialResolver(scope, new FileCredentialCipher(key_path, true)),
+          );
+        }),
+      LIVE_READ_SERVER_LIMIT_SECONDS,
+    );
+  }
   register_workspace(
     identity: ExecutorIdentity,
     registration: WireValue<'WorkspaceRegistrationRequest'>,
@@ -319,7 +350,7 @@ export class HomeExecutor {
               'agent_forbidden',
               'workspace child belongs to another executor',
             );
-          const assignment = this.runs.store.open_child_assignment(tx, registration.child);
+          const assignment = acting_child_owner(tx, registration.child);
           if (assignment === null || assignment[0] !== 'ticket')
             throw new PlannerError('agent_forbidden', 'workspace child has no Ticket assignment');
           register_ticket_workspace(
@@ -349,7 +380,7 @@ export class HomeExecutor {
           );
           if (report.child.executor_incarnation !== identity.executor_incarnation)
             throw new PlannerError('agent_forbidden', 'setup child belongs to another executor');
-          const assignment = this.runs.store.open_child_assignment(tx, report.child);
+          const assignment = acting_child_owner(tx, report.child);
           if (assignment === null)
             throw new PlannerError('agent_forbidden', 'setup child has no open assignment');
           // A report that arrives after its start settled, or from a start the Ticket has
@@ -520,7 +551,15 @@ export class HomeExecutor {
         );
         if (manifest.scope === 'manager')
           require_manager_files_machine(sql, manifest.owner_id, this.machine_id);
-        else this.require_ticket_owner(sql, manifest.owner_id);
+        // Only the machine where the Ticket runs now. `owns_ticket` also accepts earlier machines,
+        // so that they can clean up their own folders.
+        else if (
+          sql.get('SELECT 1 FROM tickets WHERE id=? AND machine_id=?', [
+            manifest.owner_id,
+            this.machine_id,
+          ]) === undefined
+        )
+          throw new PlannerError('agent_forbidden', 'Ticket runs on another machine');
       });
   }
   private current_file_manifest(manifest: WireValue<'FileManifest'>): WireValue<'FileManifest'> {

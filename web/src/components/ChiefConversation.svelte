@@ -1,17 +1,6 @@
 <script lang="ts">
   import { messageDraftKey } from "../lib/conversation/composerDraft";
   import { postOwnerSend } from "../lib/conversation/ownerSend";
-  /** The Chief of Staff's conversation, wherever the Chief is shown.
-   *
-   * There is nothing here a Ticket does not also have: the same pane, the same two doors,
-   * and a conversation the server records against the Chief the way it records a Ticket's
-   * against its row. What it starts as comes from the Chief's own managed settings, and
-   * this asks the server what that is rather than guessing, so the backend and the models
-   * shown before anybody types are the ones a first message would actually run on.
-   *
-   * It stays separate from the Agents layout because this component owns the canonical
-   * Chief conversation while the route owns roster selection and responsive navigation.
-   */
   import { onDestroy, untrack } from "svelte";
   import { navigationApplication } from "../lib/navigation/application.svelte";
 
@@ -21,6 +10,7 @@
   import HolderPageHeader from "./pageHeader/HolderPageHeader.svelte";
   import ManagerFrame from "./ManagerFrame.svelte";
   import type { ConversationState } from "../lib/conversation/conversationState";
+  import { returningConversationState } from "../lib/pageSwipe/pagePlace.svelte";
   import PageTickets from "./pageKit/PageTickets.svelte";
   import LiveConversation from "./conversation/LiveConversation.svelte";
   import { mutateJson } from "../lib/mutate";
@@ -45,7 +35,7 @@
   let chief = $derived(displayed ? navigation.presentationFor(displayed).chief : null);
   $effect(()=>navigation.owner.setDemand('chief',{selected:{kind:'chief',id:'chief'},selected_conversation_id:selectedPastConversationId,windows:[]}));
   onDestroy(()=>navigation.owner.setDemand('chief',undefined));
-  let conversationState = $state<ConversationState>("rest");
+  let conversationState = $state<ConversationState>(returningConversationState() ?? "rest");
   let conversationId = $state<string | null>(null);
   let selectedPastConversationId = $state<string | null>(null);
   let shownConversationId = $derived(selectedPastConversationId ?? conversationId);
@@ -58,11 +48,7 @@
   });
   let observedPointer: string | undefined = $state();
   const backendCards = createQuery(() => queries.backends());
-  // Starts from the cache, so a composer whose backends are known names its model in its first frame.
   let backends = $state<readonly BackendSnapshot[]>(untrack(() => backendCards.data ?? []));
-  // What a conversation for the Chief would start on. It is a query rather than a read on
-  // arrival because the owner changes it on the Config screen, and this must not go on
-  // showing what the Chief was configured on before they did.
   const startValues = createQuery(() => queries.chiefConversationStartValues());
   const chiefPage=createQuery(()=>holderPageQuery({kind:'chief',id:'chief'}));
   const chiefSettings = createQuery(() => queries.chiefSettings());
@@ -84,7 +70,6 @@
     conversationId=null;
   }
 
-  // The cards follow the change signal, so a usage refresh in progress ends on screen too.
   $effect(() => { if (backendCards.data) backends = backendCards.data; });
 </script>
 

@@ -5,7 +5,7 @@
    *  Download. It never unrolls the file's contents into the thread. */
   import FilePreview from "../FilePreview.svelte";
   import { conversationFileTarget, resolvePreview } from "../../lib/filePreview";
-  import { attachmentByteLabel } from "./composer/attachments";
+  import { byteSizeText } from "../../lib/byteSize";
   import { fileOpensAsText, friendlyFileType } from "../../lib/conversation/fileTypes";
   import type { MediaSize } from "../../lib/mediaFrame";
 
@@ -29,7 +29,7 @@
 
   let target = $derived(conversationFileTarget(href, fileName));
   let media = $derived(target !== null && ["image", "video"].includes(resolvePreview(target).kind));
-  let meta = $derived(`${friendlyFileType(fileName, mediaType)} · ${attachmentByteLabel(byteCount)}`);
+  let meta = $derived(`${friendlyFileType(fileName, mediaType)} · ${byteSizeText(byteCount)}`);
   // A stored file opens in place, as the browser shows it. A file not yet stored (its bytes
   // are still in the page) has no address to open, so it offers only Download.
   let previewable = $derived(!href.startsWith("data:") && fileOpensAsText(fileName, mediaType));
@@ -37,7 +37,7 @@
 
 {#if target && media}
   <article class="conversation-file-card conversation-file-card--media" data-conversation-piece="file" data-conversation-file-name={fileName}>
-    <FilePreview {target} mode="embedded" knownSizeLabel={attachmentByteLabel(byteCount)} download={{href, fileName}} {mediaSize} {backdrop} chatMedia />
+    <FilePreview {target} mode="embedded" knownSizeLabel={byteSizeText(byteCount)} download={{href, fileName}} {mediaSize} {backdrop} chatMedia />
   </article>
 {:else if target}
   <article class="conversation-file-card cv-file" data-conversation-piece="file" data-conversation-file-name={fileName}>
@@ -130,7 +130,7 @@
     line-height: 20px;
   }
   .cv-file-download { inline-size: 32px; }
-  .cv-file-preview:hover, .cv-file-download:hover { background: var(--cv-control); color: var(--cv-ink, #ececec); }
+  @media not all and (hover:hover) and (pointer:fine) and (min-width:721px) { .cv-file-preview:hover, .cv-file-download:hover { background: var(--cv-control); color: var(--cv-ink, #ececec); } }
   .cv-file-preview:focus-visible, .cv-file-download:focus-visible {
     outline: var(--cv-focus-width) solid var(--cv-accent);
     outline-offset: var(--cv-focus-offset);

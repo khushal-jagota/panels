@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { reconcileDisplaySlots, viewSlotItem, type MessageDisplaySlot } from '../src/components/conversation/viewport/threadController.svelte';
 import type { SentMessage } from '../src/lib/conversation/sentMessages/fate';
 import type { ConversationViewItem, ConversationViewRow } from '../src/lib/conversation/view/contracts';
-// A delivered send stays in the ledger until its row is drawn, so it is passed until then.
+// A delivered send stays in the ledger until its row is drawn.
 const local: SentMessage = {messageId:'send',restored:false,conversationId:'c',content:[{piece:'text',text:'words'}],senderLabel:'owner',mode:'steer',sentAtUnixMilliseconds:1,fate:{kind:'delivered'}};
 const row = (key: string, sequence: number, sender: string|null = null): ConversationViewRow => ({kind:'row',key,row_kind:sender?'prompt':'agent_message',sender_message_id:sender,source_sequence:sequence,order:{sequence,slot:0},changed_through_sequence:sequence,created_at:1,turn_key:null,work_group_key:null,fold_rule:'never',body:{kind:'inline',value:{kind:'agent_message',content:[{piece:'text',text:key}],to_owner:true}}});
 const slotsOf = (previous: readonly MessageDisplaySlot[], items: readonly ConversationViewItem[], outgoing: readonly SentMessage[], end: number | null = null) =>
@@ -13,7 +13,6 @@ describe('mounted message presentation',()=>{
    expect(slots[1]?.order).toEqual({sequence:1.5,slot:0});
    slots=slotsOf(slots,[row('before',1),row('later',3)],[local]);
    expect(slots.map(s=>s.key)).toEqual(['record:before','record:later','send']);
-   // The row is drawn and the ledger lets the send go: the slot keeps it, at the row's place.
    slots=slotsOf(slots,[row('before',1),row('later',3),row('received',4,'send')],[]);
    expect(slots.map(s=>s.key)).toEqual(['record:before','record:later','send']);
    expect(slots[2]?.order).toEqual({sequence:4,slot:0});
@@ -21,12 +20,10 @@ describe('mounted message presentation',()=>{
    expect(slots.filter(s=>s.local!==null)).toHaveLength(1);
    slots=slotsOf(slots,[row('new-window',20)],[]);
    expect(slots.map(s=>s.key)).toEqual(['record:new-window']);
-   // A window ending at 31 of a record at 163 placed the owner's send at 31.5, inside
-   // history. It now sorts after every retained row.
+   // A window ending at 31 of a record at 163 once placed the send at 31.5, inside history.
    const behind=slotsOf([],[row('retained',31)],[local],163);
    expect(behind.map(s=>s.key)).toEqual(['record:retained','send']);
    expect(behind[1]?.order).toEqual({sequence:163.5,slot:0});
-   // A window that already holds the newest row keeps placing the send at its end.
    expect(slotsOf([],[row('retained',31)],[local],20)[1]?.order).toEqual({sequence:31.5,slot:0});
  });
  it('keeps two sends in the order the owner sent them while the first takes its record row place',()=>{
@@ -35,7 +32,6 @@ describe('mounted message presentation',()=>{
    slots=slotsOf(slots,[row('retained',31)],[local,second],163);
    expect(slots.map(s=>s.key)).toEqual(['record:retained','send','second']);
    expect(slots.map(s=>s.order)).toEqual([{sequence:31,slot:0},{sequence:163.5,slot:0},{sequence:163.5,slot:1}]);
-   // The first receipt advances the tail for the remaining send.
    slots=slotsOf(slots,[row('retained',31),row('first',164,'send')],[local,second],164);
    expect(slots.map(s=>s.key)).toEqual(['record:retained','send','second']);
    expect(slots[1]?.order).toEqual({sequence:164,slot:0});

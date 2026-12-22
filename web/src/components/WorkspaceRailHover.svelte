@@ -55,12 +55,14 @@
     conversationId: currentWorker?.conversation_id ?? conversationId,
     locale: currentWorker?.locale, machineId: currentWorker?.machine_id }));
   const elapsed = elapsedTurnTime(() => preview.startedAtUnixMilliseconds);
-  // A Worker being prepared is a Ticket fact, often before any conversation; the conversation's own work outranks it.
-  let workerSetup = $derived(preview.currentActivity && activity_holds_work(preview.currentActivity) ? null : currentWorker?.worker_setup ?? null);
+  // A Worker being prepared and a command that runs are Ticket facts, often without any conversation; the conversation's own work outranks them.
+  const holdsWork = $derived(Boolean(preview.currentActivity && activity_holds_work(preview.currentActivity)));
+  let workerSetup = $derived(holdsWork ? null : currentWorker?.worker_setup ?? null);
   const previewSignal = $derived(currentWorker?.conversation_signal ?? signal);
+  const runningCommand = $derived(!holdsWork && previewSignal?.running_command === true);
   const showWorkClock = $derived(preview.activity === "Working");
   let activity = $derived(showWorkClock ? previewWorkLabel(preview.startedAtUnixMilliseconds === null ? null : elapsed.seconds)
-    : workerSetup ? "Setting up" : preview.activity);
+    : runningCommand ? "Running command" : workerSetup ? "Setting up" : preview.activity);
   const health=createQuery(() => ({...queries.executorHealth(worker?.machine_id),enabled:worker?.locale === EXTERNAL_LOCALE}));
   const machines = createQuery(() => queries.machines());
   const machineName = $derived(resolveMachineName(worker?.locale, worker?.machine_id, machines.data?.machines));
@@ -179,7 +181,7 @@
     return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   });
 </script>
-<div bind:this={element} use:skipPreviewTabStops popover="manual" class="rail-hover-panel" class:visible class:instant class:interactive={visible && clearOfRail} style:left={`${left}px`} style:top={`${top}px`} data-rail-hover-panel aria-hidden={!visible}
+<div bind:this={element} use:skipPreviewTabStops popover="manual" class="rail-hover-panel popover-panel" class:visible class:instant class:interactive={visible && clearOfRail} style:left={`${left}px`} style:top={`${top}px`} data-rail-hover-panel aria-hidden={!visible}
   onpointerenter={(event) => {
     if (visible && event.pointerType !== "touch" && window.matchMedia("(hover: hover) and (pointer: fine)").matches)
       pointerVisit = { target, recapIdentity };
@@ -232,6 +234,11 @@
   .rail-hover-panel { box-sizing:border-box; font-size:var(--type-sm); line-height:normal; position:fixed; inset:auto; margin:0; color:inherit; width:min(var(--rail-preview-width),calc(100vw - 24px)); max-height:74vh; overflow:hidden; padding:var(--rail-preview-pad); border:0; border-radius:var(--radius-lg); background:var(--rail-preview-surface); box-shadow:var(--rail-preview-shadow); pointer-events:none; opacity:0; transform:translateX(-4px); transition:opacity var(--motion-base) var(--motion-ease),transform var(--motion-base) var(--motion-ease); }
   .visible { opacity:1; transform:none; }
   .interactive { pointer-events:auto; }
+  /* On desktop it opens and goes like every popover (app.css): it fades out in its place. */
+  @media (hover:hover) and (pointer:fine) and (min-width:721px) {
+    .rail-hover-panel:not(.instant) { transition:opacity var(--motion-fast) var(--timing-ease),transform 0s var(--motion-fast); }
+    .rail-hover-panel.visible:not(.instant) { transition:opacity var(--timing-state-duration) var(--timing-ease),transform var(--timing-state-duration) var(--timing-ease); }
+  }
   .instant { transition:none; }
   .kicker { display:flex; align-items:center; gap:var(--space-2); font-size:var(--type-small); font-weight:var(--weight-small); color:var(--tone-tertiary); margin-bottom:5px; }
   .activity { display:inline-flex; align-items:center; gap:var(--space-2); margin-left:auto; flex:none; font-variant-numeric:tabular-nums; }
@@ -249,5 +256,8 @@
   .doing .current { color:var(--tone-primary); font-weight:var(--weight-title); }
   .doing[data-machine-stage-unknown] .current { color:var(--tone-secondary); font-weight:normal; }
   .doing .approval { color:var(--tone-secondary); margin-top:4px; }
-  @media (prefers-reduced-motion:reduce) { .rail-hover-panel { transition:none; transform:none; } }
+  @media (prefers-reduced-motion:reduce) {
+    .rail-hover-panel { transition:none; transform:none; }
+    @media (hover:hover) and (pointer:fine) and (min-width:721px) { .rail-hover-panel:not(.instant), .rail-hover-panel.visible:not(.instant) { transition:opacity var(--timing-state-duration) var(--timing-ease); } }
+  }
 </style>

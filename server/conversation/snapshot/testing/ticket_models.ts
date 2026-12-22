@@ -1,4 +1,3 @@
-/** Mirror the existing Python browser host's explicit synthetic catalog control. */
 import type { BackendInstanceId } from '../../../drivers/core/identity.ts';
 import { KNOWN_BACKEND_INSTANCE_IDS } from '../../../drivers/built_in_manifests.ts';
 import type {
@@ -8,7 +7,6 @@ import type {
 } from '../contracts.ts';
 import type { BackendHttpRuntime } from '../contracts.ts';
 import type { Area } from '../../../core/authority/register.ts';
-/** The existing browser control and the direct proof share this single binding. */
 export function ticketModelCatalogControl(runtime: BackendHttpRuntime): Area {
   let snapshots: TicketModelSnapshots | null = null;
   return {
@@ -35,7 +33,6 @@ export class TicketModelSnapshots implements BackendSnapshotServiceContract {
   calls = 0;
   model = 'gpt-scripted';
   models: readonly string[] = [];
-  /** Optional per-backend model lists (first entry is the default); other backends use `models`. */
   backend_models: Readonly<Record<string, readonly string[]>> = {};
   efforts: readonly string[] = ['medium'];
   retained(): BackendSnapshot | null {

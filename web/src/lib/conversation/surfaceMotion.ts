@@ -1,9 +1,6 @@
 import { move as moveOnTiming, release } from '../motion/engine';
 import { timingProgress } from '../motion/timings';
 
-/** The conversation's moves (its height, the reader's place, the dock) run on the move timing.
- *  They write layout and scroll each frame, so they run here, on one frame loop per pane, and
- *  hand `apply` the curve's progress rather than the time. */
 const MOVE = timingProgress('move');
 export const CONVERSATION_MOVE_MS = MOVE.duration;
 type Move = { position: boolean; start: number; duration: number; progress: (fraction: number) => number; apply: (fraction: number) => void; done?: () => void; finish: (completed: boolean) => void };
@@ -29,9 +26,6 @@ function createSurfaceMotion(pane: HTMLElement) {
     if (moves.size) frame = requestAnimationFrame(step);
   }
   return {
-    /** `start` may lie in the past: a move that continues another keeps its clock. A `steady`
-     *  duration is not a move but a follow (the reader's place keeping up with a reply, line by
-     *  line): it runs at one speed, so lines that follow each other join without a pause. */
     move(key: object, apply: (fraction: number) => void, steady?: number, done?: () => void, position = false, start = performance.now()) {
       const duration = steady ?? MOVE.duration;
       const progress = steady === undefined ? MOVE.easing : (fraction: number) => fraction;
@@ -58,19 +52,22 @@ export function conversationMotion(element: HTMLElement) {
   return motion;
 }
 
-/** A plain outer window can reach zero; its child owns all padding and borders. It clips
- *  only while its height moves: at rest it holds its content exactly, and a menu inside it
- *  (a queued message's, which opens upward over the thread) must reach out of it. */
+/**
+ * The window clips only while its height moves, because a menu inside it, such as a queued
+ * message's, must reach outside it at rest.
+ */
 export function conversationHeight(windowElement: HTMLElement) {
   const content = windowElement.firstElementChild as HTMLElement | null;
   if (!content) return {};
   const motion = conversationMotion(windowElement);
-  let height = content.getBoundingClientRect().height;
+  // Empty status and queue wrappers have no padding or border. Avoid a forced
+  // layout between each historical message and the next one.
+  let height = content.childElementCount ? content.getBoundingClientRect().height : 0;
   windowElement.style.height = `${height}px`;
   const observer = new ResizeObserver(() => {
     const wanted = content.getBoundingClientRect().height;
-    const from = windowElement.getBoundingClientRect().height;
     if (Math.abs(wanted - height) < .1) return;
+    const from = windowElement.getBoundingClientRect().height;
     height = wanted;
     windowElement.style.overflow = 'clip';
     void motion.move(windowElement, fraction => {
@@ -128,7 +125,6 @@ export async function collapseConversationRow(element: HTMLElement, signal?: Abo
     row.style.cssText = original;
     restoreExitOpacity(element);
   };
-  // The collapse now owns restoration, including the fade's original opacity.
   exitOpacity.get(element)?.release();
   signal?.addEventListener('abort', restore, { once: true });
   row.style.overflow = 'clip';

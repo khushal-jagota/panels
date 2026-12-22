@@ -17,8 +17,6 @@ export type ConversationPreviewSource = {
   machineId?: string;
 };
 
-/** A visible preview reads the same compact live view as the conversation dock.
- * It never fetches transcript pages or marks a conversation as read. */
 export function conversationPreview(source: () => ConversationPreviewSource) {
   const navigation = navigationApplication();
   let connected = $state.raw<ConversationViewReader | null>(null);
@@ -78,8 +76,6 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   const reader = $derived(connected?.id === activeConversationId ? connected : null);
   const turnKey = $derived(reader?.status?.turn_key);
   $effect(() => {
-    // Model changes apply when a new turn starts. Refresh once at that boundary,
-    // rather than reading the record again for every tool update in its live tail.
     const turn = turnKey;
     if (turn !== undefined && turn !== null) untrack(() => { void record.refetch(); });
   });
@@ -89,7 +85,6 @@ export function conversationPreview(source: () => ConversationPreviewSource) {
   const currentActivity = $derived.by(() => {
     if (status) return status.activity;
     if (reader?.trouble) return null;
-    // The sidebar's busy flag also covers setup and requests for input.
     const view = navigation?.selectors.effective;
     if (!activeConversationId || !view?.runtimeCurrent) return undefined;
     const fact = view.conversations.get(activeConversationId)?.activity;

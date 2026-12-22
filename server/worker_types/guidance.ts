@@ -22,8 +22,13 @@ export function worker_stage({
   is_terminal,
   ownership_mode,
   instructions,
-}: StageDefinition) {
-  return { id, label, gating_field, is_terminal, ownership_mode, instructions };
+  command,
+}: StageDefinition): Pick<
+  StageDefinition,
+  'id' | 'label' | 'gating_field' | 'is_terminal' | 'ownership_mode' | 'instructions' | 'command'
+> {
+  const stage = { id, label, gating_field, is_terminal, ownership_mode, instructions };
+  return command === undefined ? stage : { ...stage, command };
 }
 
 export function render_workflow_guide(definition: WorkflowDefinition): string {
@@ -33,6 +38,10 @@ export function render_workflow_guide(definition: WorkflowDefinition): string {
     sections.push(
       `## ${stage.label}\n\nStage: \`${stage.id}\`. Owner: ${stage_owner_label(stage.ownership_mode)}. Result: \`${stage.gating_field || 'none'}\`.`,
     );
+    if (stage.command)
+      sections.push(
+        `Panels runs this command in the worktree, and its output is the proposal. Do not change the checkout while it runs.\n\n\`\`\`sh\n${stage.command.text}\n\`\`\``,
+      );
     if (stage.instructions) sections.push(stage.instructions);
   }
   return sections.join('\n\n') + '\n';
@@ -141,8 +150,16 @@ export function convert_existing_skill<T extends WorkflowDefinition>(
   };
 }
 
+// Blank lines and the display name of a Stage owner carry no instruction, and older skills differ in both.
+function guide_meaning(guide: string): string {
+  return guide
+    .replace(/^(Stage: `[^`]+`\. Owner: \w+) \([^)]*\)(?=\. Result: `[^`]+`\.$)/gm, '$1')
+    .split(/\r?\n/)
+    .filter((line) => line.trim())
+    .join('\n');
+}
 // A specialist can be the source of the saved instructions or a later, different version.
-// Keep its complete text. Only omit a second copy if every saved stage matches exactly.
+// Keep its complete text. Only omit a second copy if every saved stage matches.
 export function render_worker_guide(workflow: WorkflowDefinition, specialist: string): string {
   const guide = render_workflow_guide(workflow);
   let saved = guide;
@@ -155,7 +172,7 @@ export function render_worker_guide(workflow: WorkflowDefinition, specialist: st
     };
     const converted = convert_existing_skill(structure, specialist);
     if (
-      body === guide ||
+      guide_meaning(body) === guide_meaning(guide) ||
       (converted.guidance === workflow.guidance &&
         converted.stages.every(
           (stage, i) => stage.instructions === workflow.stages[i].instructions,

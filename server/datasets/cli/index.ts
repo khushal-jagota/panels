@@ -1,4 +1,3 @@
-/** Dataset commands use the same bounded input and output contract as measures. */
 import type { CommandResult, Invocation } from '../../cli/contracts.ts';
 import { send } from '../../cli/http.ts';
 import { read_json_input } from '../../cli/input.ts';

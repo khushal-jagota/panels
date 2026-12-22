@@ -1,6 +1,7 @@
 /** Deterministic reference system. Its observations are not durable event records. */
 import { isDeepStrictEqual } from 'node:util';
 import type { Principal } from '../core/contracts.ts';
+import type { CancellationOrigin } from './cancellations.ts';
 import {
   ConversationAlreadyStarted,
   HeldPrompt,
@@ -399,9 +400,14 @@ export class InMemoryConversationSystem implements ConversationSystem {
       }),
     );
   }
-  async interrupt(conversation_id: string): Promise<void> {
+  async interrupt(
+    conversation_id: string,
+    _origin?: CancellationOrigin,
+    turn_number?: number,
+  ): Promise<void> {
     const state = this._conversations.get(conversation_id);
     if (!state || state.running_turn === null) return;
+    if (turn_number !== undefined && state.running_turn.turn_number !== turn_number) return;
     this._end_running_turn(state, 'interrupted');
     this._drain(state);
   }
@@ -511,6 +517,16 @@ export class InMemoryConversationSystem implements ConversationSystem {
   ): Promise<void> {
     await this.kill(conversation_id);
     await finish(null);
+  }
+  async force_stop(conversation_id: string): Promise<boolean> {
+    const state = this._conversations.get(conversation_id);
+    if (state && state.running_turn !== null) this._end_running_turn(state, 'interrupted');
+    return true;
+  }
+  close_after_stop(conversation_id: string): void {
+    const state = this._conversations.get(conversation_id);
+    for (const held of state?.held_prompts.splice(0) ?? [])
+      this._observe_message(state!, 'prompt_discarded', held);
   }
   /** The in-memory system keeps no recipient delivery journal. */
   async is_running(conversation_id: string): Promise<boolean> {

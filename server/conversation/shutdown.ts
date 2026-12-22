@@ -1,10 +1,8 @@
-/** A deadline observes owned cleanup. It never replaces the actual settlement promise. */
 import { ShutdownDeadlineExceeded } from '../lifecycle/contracts.ts';
 import type { StopOptions } from '../lifecycle/contracts.ts';
 import { ConversationStartAborted } from '../runtime/abort.ts';
 import { DeliveryCancelled } from './backends/contracts.ts';
 
-/** Expected caller cancellation during stop is not an excuse for cleanup failure. */
 export function is_shutdown_business_cancellation(error: unknown): boolean {
   return (
     error instanceof ConversationStartAborted ||

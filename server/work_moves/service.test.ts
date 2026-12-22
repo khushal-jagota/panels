@@ -29,6 +29,9 @@ import {
 import { seed_machine_lease } from '../machines/fixture.ts';
 import { HOME_MACHINE_ID, ORIGINAL_MAC_MACHINE_ID } from '../execution_identity.ts';
 import { read_manager } from '../managers/data.ts';
+import { record_command_run, unowned_command_runs } from '../command_runs/home.ts';
+import { open_step_tickets } from '../needs/data.ts';
+import { start_ready_command_step } from '../runtime/command_step_start.ts';
 import {
   issue_launch_token,
   authenticate_launch_token,
@@ -57,6 +60,7 @@ function setup() {
   database.write((tx) => seed_machine_lease(tx, ORIGINAL_MAC_MACHINE_ID));
   const system = new InMemoryConversationSystem();
   const registry = {
+    work_move_files_sent: vi.fn(async () => {}),
     work_move_source: vi.fn(async (): Promise<WorkMoveProof> => ({
       published_branch: 'ticket/published-work',
       published_revision: 'a'.repeat(40),
@@ -171,6 +175,18 @@ test('source unavailability, unproven cleanup and unpublished work never change 
       HOME_MACHINE_ID,
     ]),
   );
+  // Files that do not go refuse the move before the stop. The Worker runs on and takes messages.
+  registry.work_move_files_sent.mockRejectedValueOnce(new Error('a.txt waits'));
+  expect(
+    await move_work(services, {
+      owner: { kind: 'ticket', id: ticket.id },
+      machine_id: ORIGINAL_MAC_MACHINE_ID,
+    }),
+  ).toMatchObject({ moved: false, error: 'a.txt waits' });
+  expect(registry.work_move_files_sent).toHaveBeenCalledExactlyOnceWith(HOME_MACHINE_ID, ticket.id);
+  expect(kill).not.toHaveBeenCalled();
+  expect(read(database, ticket.id).conversation_id).toBe('conv_source');
+  database.read((sql) => require_recipient_available(sql, { kind: 'ticket', id: ticket.id }));
   kill.mockRejectedValueOnce(new Error('cleanup remains unknown'));
   expect(
     await move_work(services, {
@@ -201,6 +217,82 @@ test('source unavailability, unproven cleanup and unpublished work never change 
   ).toMatchObject({ moved: true, error: null });
   expect(database.read((sql) => recipient_lifecycle(sql, target))).toMatchObject({ retiring: 0 });
   expect(() => database.read((sql) => require_recipient_available(sql, target))).not.toThrow();
+});
+
+// Risk: a command changes the checkout while the move proves what the checkout holds, because the
+// run did not stop or because the step that is due again starts on the old machine.
+test('a move during a command run stops the run before the proof, and no run starts until it ends', async () => {
+  const services = setup();
+  const { database, system, registry } = services;
+  const { id } = create(database);
+  database.write((tx) =>
+    tx.run(
+      "UPDATE tickets SET workflow_json=(SELECT json_set(workflow_json,'$.stages['||key||'].ownership_mode','command'," +
+        "'$.stages['||key||'].command',json(?)) FROM json_each(workflow_json,'$.stages') WHERE json_extract(value,'$.id')=tickets.stage) WHERE id=?",
+      [
+        JSON.stringify({
+          text: 'npm test',
+          time_limit_seconds: 60,
+          safe_to_rerun: false,
+          secret_names: [],
+        }),
+        id,
+      ],
+    ),
+  );
+  const ticket = read(database, id);
+  const send_command_run = vi.fn(async () => {});
+  const start = () =>
+    start_ready_command_step(id, {
+      connect_database: () => database,
+      conversation_system: system,
+      now: () => now,
+      command_runs: { send_command_run, stop_command_run: async () => {} },
+    });
+  registry.work_move_source.mockImplementation(async () => {
+    expect(await start()).toBe(false);
+    return { published_branch: 'ticket/published-work', published_revision: 'a'.repeat(40) };
+  });
+  const attempt_id = String(ticket.step_attempt!.attempt_id);
+  database.write((tx) =>
+    record_command_run(
+      tx,
+      {
+        attempt_id,
+        ticket_id: ticket.id,
+        command_text: 'npm test',
+        time_limit_seconds: 60,
+        context: {},
+        workspace_repository: null,
+      },
+      HOME_MACHINE_ID,
+      'run-command',
+      1,
+    ),
+  );
+  const move = move_work(services, {
+    owner: { kind: 'ticket', id: ticket.id },
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+  });
+  // The run lost its attempt, which is what the mover stops it for.
+  await vi.waitFor(() =>
+    expect(database.read(unowned_command_runs).map((run) => run.attempt_id)).toEqual([attempt_id]),
+  );
+  expect(registry.work_move_source).not.toHaveBeenCalled();
+  database.write((tx) => tx.run('UPDATE command_runs SET ended_at_ms=2'));
+  expect(await move).toMatchObject({ moved: true, error: null });
+  expect(read(database, ticket.id)).toMatchObject({
+    machine_id: ORIGINAL_MAC_MACHINE_ID,
+    step_attempt: { state: 'queued' },
+  });
+  expect(send_command_run).not.toHaveBeenCalled();
+  // Risk: a machine that takes no run is asked again without a pause.
+  send_command_run.mockRejectedValueOnce(new Error('No machine took the run.'));
+  expect(await start()).toBe(false);
+  const due = (seconds: number) => database.read((sql) => open_step_tickets(sql, now + seconds));
+  expect(due(4), 'before the wait ends').not.toContain(id);
+  expect(due(5), 'after the wait').toContain(id);
+  expect(await start()).toBe(true);
 });
 
 test('Chief and Manager moves retain their own destination after reset and receive their own record', async () => {
@@ -250,6 +342,14 @@ test('bulk moves require a completed server move and preserve individual refusal
   );
   const settled = manager(database, 'Settled Manager');
   database.write((tx) => tx.run('UPDATE managers SET settled=1 WHERE id=?', [settled]));
+  // A Chief that never started would begin on the new home. This one worked on the old one.
+  expect(database.read((sql) => agent_machine_id(sql, { kind: 'chief' }))).toBe(HOME_MACHINE_ID);
+  database.write((tx) =>
+    tx.run(
+      "INSERT INTO agents(agent_key,machine_id) VALUES('chief_of_staff',?) ON CONFLICT(agent_key) DO UPDATE SET machine_id=excluded.machine_id",
+      [HOME_MACHINE_ID],
+    ),
+  );
   expect(database.read(work_move_status)).toEqual({ move_everything_machine_id: null });
   await expect(move_everything(services, ORIGINAL_MAC_MACHINE_ID)).rejects.toThrow(
     'after a successful server move',

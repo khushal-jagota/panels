@@ -14,30 +14,24 @@
   import { returnPlace } from "../../lib/settings/returnPlace";
   import { stageSidebar, toggleStageSidebar, type StageDrawer } from "../../lib/stage/frame.svelte";
   import { registerEscapeCloser, registerShortcut } from "../../lib/keyboard/layer.svelte";
-  import { shortcutAttributes } from "../../lib/keyboard/shortcuts";
+  import { isMacPlatform, shortcutAttributes } from "../../lib/keyboard/shortcuts";
 
   let { place, reviewCount, onReview, selectReview, settingsSection, settledCount, settled, drawer = $bindable(null) }: {
-    /** The address on screen. A new one closes Settled and Usage. */
     place: string;
     reviewCount: number;
-    /** Whether Review is the page on screen. */
     onReview: boolean;
     selectReview: (event: MouseEvent) => void;
-    /** The Settings section on screen, or null away from Settings. */
     settingsSection: SettingsSection | null;
-    /** Null until the workspace has loaded. */
     settledCount: number | null;
     settled: Snippet;
     drawer?: StageDrawer | null;
   } = $props();
 
-  // Settings opens with its list; any other move closes what was open.
   $effect(() => {
     void place;
     drawer = settingsSection !== null ? "settings" : null;
   });
 
-  // What the drawer shows: the open one, or the one closing, so it closes with its content.
   let shown = $state<StageDrawer | null>(null);
   $effect(() => { if (drawer) shown = drawer; });
   let content = $state<HTMLElement | null>(null);
@@ -52,7 +46,6 @@
     return () => sizes.disconnect();
   });
 
-  // Closing one on a Settings page brings the Settings list back.
   function toggle(kind: "settled" | "usage"): void {
     drawer = drawer === kind ? (settingsSection !== null ? "settings" : null) : kind;
   }
@@ -64,8 +57,6 @@
     if (settingsSection === "usage") drawer = "settings";
   }
 
-  // ⌘U opens and closes Usage, and shows the sidebar if it is hidden. Esc closes Settled or
-  // Usage; the Settings list stays while its page is on screen.
   $effect(() => {
     const stops = [
       registerShortcut({ id: "usage", run: () => {
@@ -81,9 +72,6 @@
     return () => { for (const stop of stops) stop(); };
   });
 
-  // The words ("to review", or "All clear") stay while the card has room for them beside the
-  // count and the icon. When they go, the count and the icon come together in the middle of the
-  // card. The count's width varies, so the card measures rather than keeping a breakpoint.
   let review = $state<HTMLElement | null>(null);
   let reviewNumber = $state<HTMLElement | null>(null);
   let reviewWords = $state<HTMLElement | null>(null);
@@ -143,7 +131,8 @@
         <span class="stage-review-words stage-review-clear" class:stage-review-words--gone={!wordsFit} style:--words-width={`${wordsWidth}px`} bind:this={reviewWords}>All clear</span>
       {/if}
       <span class="stage-review-space stage-review-space--mid"></span>
-      <span class="stage-review-icon"><DestinationIcon name="review" /></span>
+      <!-- A new element when the count comes or goes, so its colour changes at once, as the number does. -->
+      {#key reviewCount > 0}<span class="stage-review-icon"><DestinationIcon name="review" /></span>{/key}
       <span class="stage-review-space stage-review-space--tail"></span>
     </a>
     <div class="stage-places stage-card">
@@ -151,16 +140,13 @@
         onclick={() => toggle("settled")}><DestinationIcon name="settled" /></button>
       <button type="button" class="stage-place" aria-label="Usage" {...shortcutAttributes("usage")} aria-expanded={drawer === "usage"} data-stage-place="usage"
         onclick={() => toggle("usage")}><DestinationIcon name="usage" /></button>
-      <button type="button" class="stage-place" aria-label="Settings" title="Settings" aria-expanded={drawer === "settings"} data-stage-place="settings"
+      <button type="button" class="stage-place" aria-label="Settings" {...(isMacPlatform() ? shortcutAttributes("settings") : { title: "Settings" })} aria-expanded={drawer === "settings"} data-stage-place="settings"
         onclick={settingsPressed}><DestinationIcon name="settings" /></button>
     </div>
   </div>
 </div>
 
 <style>
-  /* The bar: two cards side by side, each a bubble like a Manager's, the gap from the column's
-     sides and foot and from each other. An open drawer is one card above both. With the sidebar
-     hidden (BoardRoute) the cards stay as they are, and the page slides over them. */
   .stage-bottom-card { --stage-row-height:44px; position:relative; z-index:4; flex:none; margin:0 var(--stage-gap) var(--stage-gap);
     /* What the sidebar (BoardRoute, a size container) leaves an open drawer: its height, less this
        row and the gaps at each end, and less the update card. In a short window the drawer keeps
@@ -184,51 +170,47 @@
   .stage-drawer :global(.stage-drawer-head) { display:flex; align-items:center; justify-content:space-between; flex:none; height:30px; padding:0 9px; font-size:var(--type-small); font-weight:500; color:var(--tone-tertiary); }
   .stage-drawer :global(.stage-drawer-head small) { font-size:inherit; font-weight:var(--weight-small); font-variant-numeric:tabular-nums; }
   .stage-bottom-row { display:flex; gap:var(--stage-gap); height:var(--stage-row-height); }
-  /* Review: the whole card is the link. It reads "128 to review" with its icon at the right
-     edge. When the words no longer fit they go, and the count and the icon come together in the
-     middle of the card. Three spacers carry the move: lead, mid and tail. Their grow moves
-     between 0.0001 and 1, never 0, so the change eases rather than jumps. */
+  /* The spacers' flex-grow moves between 0.0001 and 1, never 0, so the change eases rather than
+   * jumps. */
   .stage-review { flex:1; min-width:0; display:flex; align-items:center; padding:0 13px 0 14px; color:var(--tone-secondary); font-size:var(--type-row); font-weight:500; text-decoration:none; white-space:nowrap; overflow:hidden;
     transition:color var(--motion-fast) var(--motion-ease); }
   .stage-review-space { flex:0.0001 1 0px; min-width:0; transition:flex-grow var(--timing-move-duration) var(--timing-ease); }
   .stage-review-space--mid { flex-grow:1; }
   .stage-review--together .stage-review-space--lead, .stage-review--together .stage-review-space--tail { flex-grow:1; }
   .stage-review--together .stage-review-space--mid { flex-grow:0.0001; }
-  .stage-review-count { flex:none; font-size:var(--type-page-section); font-weight:var(--weight-title); letter-spacing:-0.01em; font-variant-numeric:tabular-nums; color:var(--accent-bright); }
+  .stage-review-count { flex:none; font-size:var(--type-page-section); font-weight:var(--weight-title); letter-spacing:-0.01em; font-variant-numeric:tabular-nums; }
   .stage-review-words { flex:none; display:inline-block; overflow:hidden; max-width:var(--words-width); margin-left:6px; color:var(--tone-secondary); font-weight:var(--weight-small); opacity:1;
     transition:max-width var(--timing-move-duration) var(--timing-ease), margin var(--timing-move-duration) var(--timing-ease), opacity var(--motion-base) var(--motion-ease), color var(--motion-fast) var(--motion-ease); }
   .stage-review-words--gone { max-width:0; margin-left:0; opacity:0; }
   .stage-review-clear { margin-left:0; }
-  /* The icon sits in this card's own element, so the card's fade reaches it. */
   .stage-review-icon { flex:none; display:block; width:18px; height:18px; margin-left:8px; color:var(--tone-tertiary);
     transition:opacity var(--motion-base) var(--motion-ease) var(--motion-fast), color var(--motion-fast) var(--motion-ease), margin var(--timing-move-duration) var(--timing-ease); }
   .stage-review-icon :global(svg) { display:block; width:18px; height:18px; }
-  /* Nothing waiting and no room for "All clear": the icon alone, in the middle. */
+  /* Something waits: the number and the icon take one colour, here and on the Review page. */
+  .stage-review-count, .stage-review-count ~ .stage-review-icon { color:var(--accent-bright); }
   .stage-review--together .stage-review-clear + .stage-review-space--mid + .stage-review-icon { margin-left:0; }
-  /* The words come back after the count and the icon when they find room again. */
   .stage-card > .stage-review-words { transition:max-width var(--timing-move-duration) var(--timing-ease), margin var(--timing-move-duration) var(--timing-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-base), color var(--motion-fast) var(--motion-ease); }
-  /* The Review page: the card keeps its own fill. Its words, count and icon step up. */
   .stage-review[aria-current="page"], .stage-review[aria-current="page"] .stage-review-words { color:var(--tone-strong); }
-  .stage-review[aria-current="page"] .stage-review-count { color:var(--accent-text); }
   .stage-review[aria-current="page"] .stage-review-icon { color:var(--tone-secondary); }
-  /* Settled, Usage and Settings: the card hugs its icons. */
+  /* :where keeps this rule as weak as the hover glyph below, so the icon still turns yellow on hover. */
+  .stage-review[aria-current="page"] .stage-review-count,
+  .stage-review[aria-current="page"] :where(.stage-review-count) ~ .stage-review-icon { color:var(--accent-text); }
   .stage-places { flex:none; display:flex; align-items:center; gap:2px; padding:6px; }
   .stage-place { position:relative; flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:var(--radius-md); background:transparent; color:var(--tone-secondary); cursor:pointer; transition:background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-base) var(--motion-ease) var(--motion-fast); }
   .stage-place :global(svg) { width:18px; height:18px; }
   .stage-place:hover { background:var(--wash-hover); color:var(--tone-strong); }
   .stage-place:is([aria-expanded="true"]) { background:var(--wash-selected); color:var(--tone-strong); }
   /* A deep tile on hover, one colour per place, the glyph in its partner colour (DESIGN.md,
-     "Character in the frame"). After the rules above, so it shows on the page you are on too. */
-  .stage-review:hover { color:var(--place-tile-review-ink); }
-  .stage-review:hover::before { background-color:var(--place-tile-review); }
-  .stage-review:hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
-  .stage-review:hover .stage-review-icon { color:var(--place-tile-review-glyph); }
+     "Character in the frame"). On the Review page the card is held down instead, so it stays as it is. */
+  .stage-review:not([aria-current]):hover { color:var(--place-tile-review-ink); }
+  .stage-review:not([aria-current]):hover::before { background-color:var(--place-tile-review); }
+  .stage-review:not([aria-current]):hover :is(.stage-review-count, .stage-review-words) { color:var(--place-tile-review-ink); }
+  .stage-review:not([aria-current]):hover .stage-review-icon { color:var(--place-tile-review-glyph); }
   .stage-place[data-stage-place="settled"]:hover { background:var(--place-tile-settled); color:var(--place-tile-settled-glyph); }
   .stage-place[data-stage-place="usage"]:hover { background:var(--place-tile-usage); color:var(--place-tile-usage-glyph); }
   .stage-place[data-stage-place="settings"]:hover { background:var(--place-tile-settings); color:var(--place-tile-settings-glyph); }
   :is(.stage-review, .stage-place):focus-visible { outline:var(--focus-width) solid var(--focus-ring); outline-offset:0; }
   @media (prefers-reduced-motion: reduce) { .stage-drawer, .stage-review, .stage-review-words, .stage-review-space, .stage-review-icon, .stage-place, .stage-card::before, .stage-card > *, .stage-card > .stage-review-words { transition:none; } }
-  /* A phone reaches Review, Usage and Settings from its bottom bar: the bar keeps Settled. */
   @media (max-width: 720px) {
     .stage-review, .stage-place:not([data-stage-place="settled"]) { display:none; }
   }

@@ -117,9 +117,21 @@ The app has the standard Mac menus. The window opens where it was last left, at 
 
 The window is never narrower than 900px, so the phone layout never appears in it. It shows the same [Stage](design.md#the-stage) as a browser. On macOS, the window uses a custom top row. macOS draws the traffic lights in the sidebar's top card (`trafficLightPosition` in `src/main.ts`). The sidebar button moves right to make room for them. A single strip across the top of the workspace is the window's only drag area. It covers the page's top line, and controls opt out with `no-drag`. The sidebar button also answers ⌃⌘S; its choice is not kept across a restart. The preload marks the page `data-desktop-window`, and marks whether the window is inactive or in full screen; in full screen macOS hides the lights, and the sidebar button returns to the card's left edge. Other systems keep their own title bar, and the preload does not mark the page there.
 
+## The page swipe
+
+Two fingers on the trackpad go back and forward through the visited pages, as in Safari. The swipe works anywhere in the window. Only the page moves: the sidebar stays, and its selection follows the page as it does after a click. The window's own history is the list of visited pages, so it starts empty when the app opens.
+
+The page slides off under the fingers, and the other page moves beneath it more slowly. The page beneath is a still copy. The app copies each page as the reader leaves it, only the part on screen, and keeps the last ten. After the lift, the live page loads behind the copy and then takes its place. It opens where the reader left it, and an open conversation opens at the same line. A slow page goes to its place when it has drawn. If the reader scrolls first, it stays where they are. Nothing counts as read, and no press works, while a copy covers the page. A page past half of the way changes at the lift, and so does a quick flick. Any other lift brings the page back. With no page to go to, the page gives a little and returns.
+
+Some pages have no copy: Review, a page with a file open, a page that shows or takes a secret, and every page after a reload. `web/src/lib/privatePlaces.ts` lists where secrets are. There the page moves a little and fades into the next one.
+
+A swipe is only a swipe when nothing else wants it. A wide table, code or chart scrolls first, and a new swipe from its end changes the page. An open file uses the viewer's Back and Forward, and the swipe closes the file from its first page. A file that handles the swipe itself keeps it. An app preview or a page of another site does not pass swipes to the app. Nothing happens while any menu, sheet or dialog is open, or with a mouse wheel that moves in steps. A mouse that scrolls smoothly sideways looks like a trackpad to the page, so it can swipe.
+
+The native side does two small jobs over the bridge. It reads the macOS setting "Swipe between pages", and with that setting off there is no swipe. It also tells the page when a scroll ends, because a page cannot see resting fingers lift. A browser has no bridge, so the website has no part of this. `web/src/lib/pageSwipe/` holds the code.
+
 ## Links and the artifact viewer
 
-On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath.
+On wide screens, files and [published app previews](previews.md) open in the right pane on the web and desktop. The sidebar stays as the reader left it. The viewer takes the top row. Back and Forward move through the viewer. Refresh reloads the original page. Close or Escape returns to the page underneath. An HTML page shows from its first words or picture on, and the rest fills in below. The viewer fades in while the page loads.
 
 The conversation, reply or proposal controls stay below the viewer. Hide the sidebar to fill the window below the toolbar. Show it again to return to the same page and draft. The desktop app keeps previews at the connected server's address, separate from the desktop bridge. The viewer uses that server's page to follow the preview's history and keys.
 

@@ -15,6 +15,7 @@ import {
   session,
   shell,
   ShareMenu,
+  systemPreferences,
   type IpcMainInvokeEvent,
   type WebContents,
   type MenuItemConstructorOptions,
@@ -33,7 +34,7 @@ import {
   selectScreenPresentation,
   registerAppScheme,
 } from './app_scheme';
-import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type HomeSharingPurpose, type HomeSharingResult, type ServerAddressResult, type ThisMacSetupView } from './bridge';
+import { bridgeChannel, IPHONE_CONNECT_PAGE, RESUME_CHANNEL, SCROLL_END_CHANNEL, THIS_MAC_SETUP_CHANNEL, WINDOW_STATE_CHANNEL, type DesktopWindowState, type HomeSharingPurpose, type HomeSharingResult, type ServerAddressResult, type ThisMacSetupView } from './bridge';
 import { ThisMacSetup } from './this_mac/setup';
 import { lastScreenUrl, rememberLastScreen } from './last_session';
 import { ownerAnswer, sharedAddress } from './home_api';
@@ -161,7 +162,7 @@ function createWindow(resume?: () => void): BrowserWindow {
     title: 'Regular Staff',
     // The page colour (`--surface-1`) of the system's theme, so the window does not flash
     // another colour on load. A choice of Light or Dark in Settings takes over at first paint.
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#faefe3',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#fbf8f3',
     // On macOS, no system title bar: the traffic lights sit centred on the app's own 52px top
     // row. Other systems keep their own frame, and the page draws no top row there.
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION } : {}),
@@ -182,6 +183,7 @@ function createWindow(resume?: () => void): BrowserWindow {
   sendLinksToTheBrowser(window);
   observeScreenStart(window, screens, app.getPath('logs'));
   sendWindowState(window);
+  sendScrollEnds(window.webContents);
   window.on('closed', () => {
     if (mainWindow === window) {
       mainWindow = null;
@@ -205,6 +207,13 @@ function sendWindowState(window: BrowserWindow): void {
   window.on('enter-full-screen', send);
   window.on('leave-full-screen', send);
   window.webContents.on('dom-ready', send);
+}
+
+/** The page sees a scroll's movement, but not fingers that rest and then lift. */
+function sendScrollEnds(contents: WebContents): void {
+  contents.on('input-event', (_event, input) => {
+    if (input.type === 'gestureScrollEnd') contents.send(SCROLL_END_CHANNEL);
+  });
 }
 
 function openWindow(url: string, resume?: () => void): BrowserWindow {
@@ -662,6 +671,8 @@ function answerBridgeCalls(): void {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can read the server address.');
     return serverAddress();
   });
+  ipcMain.handle(bridgeChannel('swipeBetweenPages'), (event) =>
+    fromAppOrAddressPage(event) && process.platform === 'darwin' && systemPreferences.isSwipeTrackingFromScrollEventsEnabled());
   ipcMain.handle(bridgeChannel('liveConnection'), async (event) => {
     if (!fromAppOrAddressPage(event)) throw new Error('Only the app can open a live connection.');
     const address = await liveServerAddress(serverChangeHost);

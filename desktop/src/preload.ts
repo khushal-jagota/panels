@@ -7,9 +7,10 @@ import type { DesktopWindowState, PanelsBridge, ThisMacSetupView } from './bridg
 const WINDOW_STATE_CHANNEL = 'panels:window-state';
 const RESUME_CHANNEL = 'panels:resume';
 const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
+const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
-function call<Method extends Exclude<keyof PanelsBridge, 'onResume' | 'onThisMacSetup'>>(
+function call<Method extends Exclude<keyof PanelsBridge, 'onResume' | 'onThisMacSetup' | 'onScrollEnd'>>(
   method: Method,
   ...args: Parameters<NonNullable<PanelsBridge[Method]>>
 ): ReturnType<NonNullable<PanelsBridge[Method]>> {
@@ -38,6 +39,12 @@ const bridge: PanelsBridge = {
   openHomeSharing: (purpose) => call('openHomeSharing', purpose),
   homeSharingStart: () => call('homeSharingStart'),
   shareThisHome: (asked) => call('shareThisHome', asked),
+  swipeBetweenPages: () => call('swipeBetweenPages'),
+  onScrollEnd: (listener) => {
+    const receive = () => listener();
+    ipcRenderer.on(SCROLL_END_CHANNEL, receive);
+    return () => { ipcRenderer.removeListener(SCROLL_END_CHANNEL, receive); };
+  },
   checkDeviceRemoved: () => call('checkDeviceRemoved'),
   useServerAddress: (address, continueSharing) => call('useServerAddress', address, continueSharing),
   shareLink: () => call('shareLink'),
