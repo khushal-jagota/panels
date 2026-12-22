@@ -14,12 +14,8 @@ struct TicketWorkerSetup: View {
     /// Why this sheet's own read failed. A later failure leaves a filled sheet alone.
     private var shownError: String? { loaded && (openingReadFailed || catalog.value == nil) ? catalog.failure?.message : nil }
     private var selected: TicketBackend? { backends.first { $0.id == choice.backend } }
-    private var efforts: [String] { selected?.efforts(for: choice.model) ?? [] }
-
-    private var canSave: Bool {
-        guard let selected else { return false }
-        return selected.choice(choice.model) != nil
-    }
+    private var efforts: [String] { choice.efforts(in: selected) }
+    private var canSave: Bool { choice.picked(in: selected) != nil }
 
     init(ticket: TicketDetail, refresh: @escaping () async -> Void) {
         self.ticket = ticket; self.refresh = refresh
@@ -64,7 +60,7 @@ struct TicketWorkerSetup: View {
             if selected != nil {
                 Picker("Model", selection: $choice.model) {
                     if choice.model.isEmpty { Text("Choose a model").tag("") }
-                    ForEach(selected?.choices ?? []) { item in Text(item.name).tag(item.id) }
+                    ForEach(choice.rows(in: selected)) { item in Text(item.name).tag(item.id) }
                 }
             }
             if !efforts.isEmpty {

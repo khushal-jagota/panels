@@ -136,7 +136,7 @@ final class SystemScreenTests: XCTestCase {
         }
         var late = saved
         late.fill(from: saved, in: try cards(#"{"model_id":"opus","enabled":true}"#, efforts: "[]"))
-        XCTAssertEqual([late.model, late.effort], ["", ""], "The list has the card but not the saved model")
+        XCTAssertEqual([late.model, late.effort], ["sonnet", "high"], "The list has the card but not the saved model")
         late.fill(from: saved, in: try cards(sonnet))
         XCTAssertEqual([late.model, late.effort], ["sonnet", "high"])
         // The User taps away while the card is missing, comes back to it and picks another model.
@@ -148,6 +148,37 @@ final class SystemScreenTests: XCTestCase {
         tapped.model = "opus"
         tapped.fill(from: saved, in: both)
         XCTAssertEqual([tapped.backend, tapped.model], ["claude", "opus"], "A later list leaves the pick alone")
+    }
+
+    // Risk: a list that omits the saved model empties it, so the sheet cannot save, or saves without the level.
+    func testASavedModelOutsideTheListSavesUnchanged() throws {
+        let saved = ModelChoice(backend: "claude", model: "claude-opus-5-5", effort: "xhigh")
+        let opus = #"{"model_id":"opus","enabled":true}"#
+        for efforts in ["[]", #"["low","high"]"#] {
+            let list = try cards(opus, efforts: efforts), card = list.first
+            var picks = ModelChoice()
+            picks.fill(from: saved, in: list)
+            picks.dropMissingEffort(in: list)
+            XCTAssertEqual([picks.model, picks.effort], ["claude-opus-5-5", "xhigh"])
+            XCTAssertEqual(picks.picked(in: card)?.name, "Claude Opus 5.5", "The button works")
+            XCTAssertEqual(picks.rows(in: card).map(\.id), ["opus", "claude-opus-5-5"])
+            XCTAssertEqual(picks.efforts(in: card).last, "xhigh")
+            picks.model = "opus"
+            picks.dropMissingEffort(in: list)
+            XCTAssertEqual(picks.effort, "", "A listed model still loses a level that it does not have")
+        }
+        // The next list has the same model under its short name.
+        let alias = try cards(#"{"model_id":"opus-old","resolved_model_id":"claude-opus-5-5","enabled":true}"#)
+        var renamed = ModelChoice()
+        renamed.fill(from: saved, in: try cards(opus))
+        renamed.fill(from: saved, in: alias)
+        XCTAssertEqual(renamed.model, "opus-old")
+        XCTAssertEqual(renamed.rows(in: alias.first).map(\.id), ["opus-old"], "One row for one model")
+        renamed.fill(from: saved, in: try cards(opus))
+        XCTAssertEqual(renamed.model, "claude-opus-5-5", "A later list that drops the row does not turn the button off")
+        var unset = ModelChoice()
+        unset.fill(from: ModelChoice(backend: "claude"), in: try cards(#"{"model_id":"sonnet","enabled":true}"#))
+        XCTAssertNil(unset.picked(in: try cards(#"{"model_id":"sonnet","enabled":true}"#).first), "Nothing saved and nothing picked")
     }
 
     // New boundary: model catalogues must follow the Ticket, never the phone or VPS.

@@ -688,6 +688,7 @@ Each machine's catalog is one shared resource in `ResourceOwner`, active while a
 it. It is read again when the server's catalog changes, after a reconnect and for a new home,
 and each picker refreshes it. A failed refresh keeps the last good result, also after a restart.
 In a picker, a tap on a backend saves nothing: only Use or Save writes.
+A list never refuses the saved model. If the list omits it, the picker shows it as one more row and keeps its level.
 The model sheet applies the selected model
 and reasoning to the next message. A message names a model or reasoning only when
 the pick differs from what the conversation runs on. The server holds a message
