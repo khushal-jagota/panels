@@ -1,4 +1,5 @@
 /** What home does with a message that it accepted before a restart, or whose answer came late. */
+import { supervisor_agent_key, supervisor_with_id } from '../managers/supervisors.ts';
 import { steer_never_arrived } from '../executor/data/mailbox.ts';
 import { decode_json } from '../executor/protocol.ts';
 import type { WireValue } from '../executor/contracts.ts';
@@ -212,11 +213,9 @@ function recipient_lock(row: OpenMessage) {
   return conversation_link_lock(
     row.recipient_kind === 'ticket'
       ? `ticket:${row.recipient_id}`
-      : row.recipient_kind === 'chief'
-        ? 'agent:chief_of_staff'
-        : row.recipient_kind === 'manager'
-          ? `agent:manager_${row.recipient_id}`
-          : `conversation:${row.conversation_id}`,
+      : row.recipient_kind === 'chief' || row.recipient_kind === 'manager'
+        ? `agent:${supervisor_agent_key(supervisor_with_id(row.recipient_id))}`
+        : `conversation:${row.conversation_id}`,
   );
 }
 /**

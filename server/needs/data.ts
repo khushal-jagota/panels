@@ -24,7 +24,7 @@ import { same_principal, type ReviewHandoff } from '../tickets/logic/review_tran
 import { apply } from '../tickets/core/apply.ts';
 import { read_safe_backend_failure } from '../conversation/backends/safe_failures.ts';
 import { opener_outcome_from_ledger } from '../tickets/data/step_attempts.ts';
-import { CHIEF_SETTINGS_KEY } from '../worker_settings/service.ts';
+import { CHIEF_AGENT_KEY } from '../managers/supervisors.ts';
 import { MEMORY_NOTICE_MESSAGE_PREFIX } from '../runtime/worker_memory.ts';
 
 /** What did not arrive waits this long first, then twice as long each time, up to the limit. */
@@ -815,7 +815,7 @@ export function waiting_recipients(
       "WHERE r.recipient_kind=n.recipient_kind AND r.recipient_id=n.recipient_id AND r.state='delivered')," +
       "(SELECT json_group_array(e.backend_key||' '||e.model_id) FROM backend_model_enablement e WHERE e.enabled=0)" +
       ") AS depends_on FROM needs n WHERE n.state='open' AND n.not_before>?",
-    [CHIEF_SETTINGS_KEY, now],
+    [CHIEF_AGENT_KEY, now],
   );
 }
 

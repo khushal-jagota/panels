@@ -2,11 +2,13 @@
   /** The agent and the model of The Boss, from the agents that are ready. */
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount } from "svelte";
-  import { agent_is_ready } from "../../../../server/home_setup/ready_agent";
   import { modelDisplayName } from "../../lib/conversation/composer";
   import { modelIsEnabled } from "../../lib/conversation/modelPicker";
-  import { readBackends, type BackendModel, type BackendSnapshot } from "../../lib/conversation/wire";
+  import type { BackendModel, BackendSnapshot } from "../../lib/conversation/wire";
+  import { homeAgents } from "../../lib/homeSetup/agentWatch.svelte";
+  import { onTheirWay } from "../../lib/homeSetup/startedAgent";
   import { queries } from "../../lib/queryCatalogue";
+  import { errorMessage } from "../../lib/ui";
   import Button from "../Button.svelte";
   import OfficeStep from "../office/OfficeStep.svelte";
   import AgentMark from "./AgentMark.svelte";
@@ -22,38 +24,31 @@
   // The page can open again after the choice was saved.
   const boss = createQuery(() => queries.chiefSettings());
   const saved = $derived(boss.data?.launch_defaults);
-  let cards = $state.raw<BackendSnapshot[] | null>(null);
   let problem = $state<string | null>(null);
-  const sentence = (cause: unknown) => cause instanceof Error ? cause.message : "The request did not succeed.";
-  async function read(ask = false): Promise<void> {
-    problem = null;
-    try { cards = await readBackends(ask); } catch (cause) { problem = sentence(cause); }
-  }
-  onMount(() => { void read(); });
+  onMount(() => { if (homeAgents.cards === null) void homeAgents.read(false); });
 
-  const loaded = $derived(cards !== null && !!drivers.data && !boss.isPending);
-  const agents = $derived((drivers.data?.drivers ?? []).flatMap(driver => {
-    const card = cards?.find(item => item.backend_key === driver.driver_kind);
-    return card && agent_is_ready(card) ? [{ driver, card, label: card.machine_agent_name ?? driver.label }] : [];
-  }));
-  const agent = $derived(agents.find(item => item.driver.driver_kind === (agentPick ?? saved?.employee_backend)) ?? agents[0]);
+  const loaded = $derived(homeAgents.cards !== null && !!drivers.data && !boss.isPending);
+  /** One that installs or waits for its sign-in can be chosen too. It has no list yet. */
+  const known = $derived(homeAgents.agents(drivers.data?.drivers ?? []));
+  const agents = $derived([...known.filter(item => item.state === "ready"), ...onTheirWay(known, homeAgents.started)]);
+  const agent = $derived(agents.find(item => item.key === (agentPick ?? saved?.employee_backend)) ?? agents[0]);
 
   const isDefault = (card: BackendSnapshot, model: BackendModel) =>
     !!card.default_model_id && [model.model_id, model.resolved_model_id].includes(card.default_model_id);
   /** The agent's own default stands first. */
   const models = $derived(agent ? agent.card.available_models.filter(modelIsEnabled)
     .toSorted((a, b) => Number(isDefault(agent.card, b)) - Number(isDefault(agent.card, a))) : []);
-  const wanted = $derived(modelPick ?? (agent?.driver.driver_kind === saved?.employee_backend ? saved?.employee_launch_model : null));
+  const wanted = $derived(modelPick ?? (agent?.key === saved?.employee_backend ? saved?.employee_launch_model : null));
   const model = $derived(models.find(item => item.model_id === wanted) ?? models[0]);
 
   let continuing = $state(false);
   async function next(): Promise<void> {
-    if (!agent || !model) return;
+    if (!agent) return;
     continuing = true;
     problem = null;
     // The default stays the agent's own choice, so a newer default needs no change here.
-    try { await onchosen(agent.driver.driver_kind, isDefault(agent.card, model) ? "" : model.model_id); }
-    catch (cause) { problem = sentence(cause); continuing = false; }
+    try { await onchosen(agent.key, !model || isDefault(agent.card, model) ? "" : model.model_id); }
+    catch (cause) { problem = errorMessage(cause); continuing = false; }
   }
 </script>
 
@@ -63,27 +58,29 @@
   {:else if loaded && agent}
     <div class="choice">
       <div class="agents" role="group" aria-label="Agent">
-        {#each agents as item (item.driver.driver_kind)}
-          <button type="button" aria-pressed={item === agent} onclick={() => { agentPick = item.driver.driver_kind; modelPick = null; }}>
+        {#each agents as item (item.key)}
+          <button type="button" aria-pressed={item === agent} onclick={() => { agentPick = item.key; modelPick = null; }}>
             <AgentMark icon={item.driver.icon} /><span>{item.label}</span>
           </button>
         {/each}
       </div>
       <div class="models" role="group" aria-label="Model">
         {#each models as item (item.model_id)}
-          <button type="button" aria-pressed={item === model} onclick={() => { agentPick = agent.driver.driver_kind; modelPick = item.model_id; }}>
+          <button type="button" aria-pressed={item === model} onclick={() => { agentPick = agent.key; modelPick = item.model_id; }}>
             <b>{modelDisplayName(agent.card.available_models, item.model_id)}</b>
             {#if isDefault(agent.card, item) && models.length > 1}<small>Default</small>{/if}
             {#if item === model}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.8" /></svg>{/if}
           </button>
+        {:else}
+          <button type="button" aria-pressed="true"><b>Default</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 3 3 6-6.8" /></svg></button>
         {/each}
       </div>
     </div>
   {/if}
   {#snippet buttons()}
-    {#if !agent && (loaded || problem)}<Button variant="primary" onclick={() => void read(true)}>Try again</Button>
-    {:else}<Button variant="primary" disabled={!loaded || !model || continuing} onclick={() => void next()}>Continue</Button>{/if}
-    {#if problem}<p class="office-problem" role="alert">{problem}</p>{/if}
+    {#if !agent && (loaded || homeAgents.problem)}<Button variant="primary" onclick={() => void homeAgents.read(true)}>Try again</Button>
+    {:else}<Button variant="primary" disabled={!loaded || !agent || continuing} onclick={() => void next()}>Continue</Button>{/if}
+    {#if problem ?? homeAgents.problem}<p class="office-problem" role="alert">{problem ?? homeAgents.problem}</p>{/if}
   {/snippet}
 </OfficeStep>
 
