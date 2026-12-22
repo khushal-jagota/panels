@@ -64,6 +64,13 @@ struct ConversationItemRow<Details: View>: View {
                 .fill(focusBubble ? PanelsTheme.Focus.bubble : isOpen ? fill : .clear)
                 // Shrink only the surface. The output keeps its line breaks until it disappears.
                 .frame(width: compact ? bubbleWidth : nil)
+                .overlay {
+                    if focusBubble {
+                        RoundedRectangle(cornerRadius: compact ? PanelsTheme.Focus.radius : radius,
+                                         style: compact ? .circular : .continuous).strokeBorder(PanelsTheme.cardEdge)
+                            .frame(width: compact ? bubbleWidth : nil)
+                    }
+                }
                 .padding(.horizontal, compact ? 8 : 0)
         }
         .overlay(alignment: .topTrailing) {

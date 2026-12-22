@@ -17,7 +17,7 @@ struct ReviewAskCard: View {
     @Environment(\.openRoute) private var openRoute
 
     var body: some View {
-        ReviewCardFrame(title: item.title, recap: item.recap, motion: motion, locked: finished || decision.preparing, onSkip: onSkip,
+        ReviewCardFrame(title: item.title, recap: item.recap, recapTarget: item.recapTarget, motion: motion, locked: finished || decision.preparing, onSkip: onSkip,
                         refresh: { await load() }) {
             if let request = item.keyRequest {
                 ConversationCredentialCard(request: request, drafts: decision.credentialDrafts, readOnly: false,
@@ -145,7 +145,11 @@ struct AgentAskForm: View {
                     }
                 }
             } else if decision.error == nil {
-                ProgressView("Loading request")
+                // While the connection is down the banner gives the reason, and the request reads again on return.
+                if decision.readLost, store.followsChanges {
+                    Text("This request did not load.").foregroundStyle(PanelsTheme.Web.secondary)
+                    Button("Try again") { Task { await reload() } }.frame(minHeight: 44)
+                } else { ProgressView("Loading request") }
             }
             if let note = decision.feedback ?? (decision.deliveryUncertain ? nil : refusal) {
                 InlineProse(note).textSelection(.enabled).panelsScaledFont(size: 13)
@@ -159,7 +163,7 @@ struct AgentAskForm: View {
         .padding(.horizontal, 16)
         .padding(.vertical, review ? 16 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
         .padding(.horizontal, review ? 0 : ConversationLayout.cardInset)
         .padding(.bottom, review ? 0 : 6)
         .onChange(of: LocalStore.shared.outgoingRevision(LocalStore.server(store.baseURL))) { _, _ in
@@ -258,8 +262,8 @@ struct AgentAskForm: View {
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, 13).padding(.vertical, 11)
                         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        .background(chosen ? PanelsTheme.accentSurface : PanelsTheme.Web.surface2, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? PanelsTheme.accent.opacity(0.48) : Color.clear, lineWidth: 1))
+                        .background(chosen ? PanelsTheme.chosenAnswer : PanelsTheme.Web.answer, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(chosen ? PanelsTheme.chosenAnswerEdge : Color.clear, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

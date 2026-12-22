@@ -13,6 +13,7 @@ import XCTest
         var gap: CGFloat = 0
         var own = false
         var control = false
+        var field = false
     }
 
     @MainActor @Observable fileprivate final class Rows {
@@ -38,9 +39,20 @@ import XCTest
         let row: Row
         let rows: Rows
         var body: some View {
+            if row.field { return AnyView(card) }
             let height = (row.height + (rows.opened.contains(row.id) ? 100 : 0)) * rows.scale
-            if rows.wraps { Color.gray.aspectRatio(height / 393, contentMode: .fit) }
-            else { Color.gray.frame(height: height) }
+            return AnyView(Group {
+                if rows.wraps { Color.gray.aspectRatio(height / 393, contentMode: .fit) }
+                else { Color.gray.frame(height: height) }
+            })
+        }
+        /// A key card: its field, then the space where its buttons are. Opened, it has one more line.
+        private var card: some View {
+            VStack(spacing: 0) {
+                Color.gray.frame(height: 40)
+                TextField("Key", text: .constant("")).frame(height: 40)
+                Color.gray.frame(height: rows.opened.contains(row.id) ? 100 : 80)
+            }
         }
     }
 
@@ -104,6 +116,10 @@ import XCTest
         let view = try XCTUnwrap(found)
         try await settle(view)
         return Thread(window: window, rows: model, scroll: scroll, view: view)
+    }
+
+    private static func fields(_ view: UIView) -> [UITextField] {
+        (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(fields)
     }
 
     private static func texts(_ view: UIView) -> [UITextView] {
@@ -306,6 +322,54 @@ import XCTest
         thread.rows.composer = 300
         try await settle(thread.view)
         XCTAssertEqual(thread.top("r20"), 100, accuracy: 0.5, "A reader in history stays on their row")
+    }
+
+    // Risk: the keyboard of a key card's field covers the card's buttons, because the thread keeps the
+    // reader's place for the message box, or the thread stays moved after the keyboard closes.
+    func testKeyboardOfAFieldInTheThreadCoversNoneOfItsCard() async throws {
+        for follows in [true, false] {
+            // At the estimated height, so no row above the card moves it when it is measured.
+            var given = rows("r", 60, height: ConversationThreadListLayout.estimate)
+            let card = follows ? 58 : 30
+            given[card] = Row(id: "card", height: 160, field: true)
+            let thread = try await thread(given)
+            if !follows {
+                try await read(thread, at: "card", top: 500)
+                thread.scroll.update { $0.endGesture(distance: 2000) }
+            }
+            let before = thread.top("card")
+            let cell = try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: card, section: 0)))
+            let field = try XCTUnwrap(Self.fields(cell).first)
+            XCTAssertTrue(field.becomeFirstResponder())
+            try await settle(thread.view)
+            thread.rows.composer = 300                    // the keyboard opens
+            try await settle(thread.view)
+            XCTAssertEqual(thread.top("card") + 160, thread.visibleBottom, accuracy: 0.5, "The card's end stands on the keyboard")
+            XCTAssertTrue(thread.scroll.editsField, "and Latest does not lie over the card's buttons")
+            thread.rows.opened.insert("card")             // typing adds a line
+            try await settle(thread.view)
+            XCTAssertEqual(thread.top("card") + 180, thread.visibleBottom, accuracy: 0.5, "and stays there when the card grows")
+            thread.rows.opened.remove("card")
+            field.resignFirstResponder()
+            thread.rows.composer = 0                      // and closes
+            try await settle(thread.view)
+            XCTAssertEqual(thread.top("card"), before, accuracy: 0.5, "The place comes back")
+            XCTAssertFalse(thread.scroll.editsField, "and Latest can show again")
+            XCTAssertEqual(thread.scroll.policy.shouldFollowContent, follows)
+
+            // A drag that leaves the keyboard open ends the way back, but Latest still stays away.
+            let again = try XCTUnwrap(thread.view.cellForItem(at: IndexPath(item: card, section: 0)))
+            XCTAssertTrue(try XCTUnwrap(Self.fields(again).first).becomeFirstResponder())
+            thread.rows.composer = 300
+            try await settle(thread.view)
+            for (distance, edits) in [(CGFloat(20), true), (2000, false)] {
+                thread.view.delegate?.scrollViewWillBeginDragging?(thread.view)
+                thread.view.contentOffset.y -= distance
+                thread.view.delegate?.scrollViewDidEndDragging?(thread.view, willDecelerate: false)
+                try await settle(thread.view)
+                XCTAssertEqual(thread.scroll.editsField, edits, "\(distance) points: Latest shows only with the field off screen")
+            }
+        }
     }
 
     // Manager review of #2062, item 2. Risk: a status bar tap moves the thread without a drag, so

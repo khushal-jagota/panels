@@ -206,7 +206,7 @@ struct AvatarEditorSheet: View {
         action.start({
             try await client.saveAvatar(owner, draft, entry: entry)
             // The draft stays on screen until the read shows the saved avatar, so nothing flashes back.
-            await resource.refresh()
+            await resource.refreshNow()
         }, onSuccess: { dismiss() })
     }
 }

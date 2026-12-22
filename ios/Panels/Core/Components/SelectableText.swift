@@ -3,6 +3,7 @@ import UIKit
 import ObjectiveC
 
 extension EnvironmentValues {
+    @Entry var selectionMenuAction: UIAction?
     @Entry var wholeMessageCopy: (() -> Void)? = nil
     @Entry var markdownLinkInk: Color = PanelsTheme.accent
 }
@@ -49,6 +50,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     @Environment(\.openURL) private var openURL
     @Environment(\.multilineTextAlignment) private var multilineTextAlignment
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.selectionMenuAction) private var menuAction
     @Environment(\.panelsTextSelectionChanged) private var selectionChanged
 
     init(_ text: String, font: UIFont = .preferredFont(forTextStyle: .body), color: UIColor = .label,
@@ -101,6 +103,7 @@ struct PanelsSelectableText: UIViewRepresentable {
             onSelectionChanged(active)
             selectionChanged(active)
         }
+        context.coordinator.menuAction = menuAction
         context.coordinator.openURL = { [openURL] url in openURL(url) }
         // UIKit adds its own attributes during selection. Reapplying the
         // same prepared text would clear the native range and menu.
@@ -256,6 +259,7 @@ struct PanelsSelectableText: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var onSelectionChanged: (Bool) -> Void = { _ in }
         var openURL: (URL) -> Void = { _ in }
+        var menuAction: UIAction?
         var applied: NSAttributedString?
         var updating = false
         private var selected = false
@@ -265,6 +269,12 @@ struct PanelsSelectableText: UIViewRepresentable {
             selected = value
             onSelectionChanged(value)
         }
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard let menuAction else { return nil }
+            return UIMenu(children: [menuAction] + suggestedActions)
+        }
+
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard !updating else { return }
             setSelection(textView.selectedRange.length > 0)
@@ -515,29 +525,10 @@ struct CardHold: UIGestureRecognizerRepresentable {
 
 private struct SystemCopyText: ViewModifier {
     let text: String
-    var tookPress: Binding<Bool>? = nil
-    var usesNativeHold = false
     @State private var anchor = CopyMenuAnchorView()
-    @ViewBuilder func body(content: Content) -> some View {
-        let anchored = content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
-        if usesNativeHold, let tookPress {
-            anchored.gesture(CardHold {
-                tookPress.wrappedValue = true
-                anchor.present()
-            })
-        } else if let tookPress {
-            anchored.simultaneousGesture(LongPressGesture()
-                // Keep the touch-down report: a walk without it showed the control's pressed
-                // look about 140 ms into the press, not at its start.
-                .onChanged { _ in tookPress.wrappedValue = false }
-                .onEnded { _ in
-                    // A long press never opens the control's page, even if the menu cannot show.
-                    tookPress.wrappedValue = true
-                    anchor.present()
-                })
-        } else {
-            anchored.highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
-        }
+    func body(content: Content) -> some View {
+        content.background(CopyMenuAnchor(text: text, view: anchor).allowsHitTesting(false))
+            .highPriorityGesture(LongPressGesture().onEnded { _ in anchor.present() })
     }
 }
 
@@ -550,10 +541,4 @@ private struct CopyMenuAnchor: UIViewRepresentable {
 
 extension View {
     func systemCopyText(_ text: String) -> some View { modifier(SystemCopyText(text: text)) }
-    /// The long press runs beside the control's own press, so the control shows its pressed look at once.
-    /// A recognized hold marks the press even if the menu cannot show. The control skips its action
-    /// for that press and clears the mark when the press ends or a drag cancels it.
-    func systemCopyText(_ text: String, tookPress: Binding<Bool>, usesNativeHold: Bool = false) -> some View {
-        modifier(SystemCopyText(text: text, tookPress: tookPress, usesNativeHold: usesNativeHold))
-    }
 }

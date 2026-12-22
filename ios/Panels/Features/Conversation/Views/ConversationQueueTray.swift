@@ -9,7 +9,6 @@ struct ConversationQueueTray: View {
     let change: (Prompt, Bool) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
     @State private var openID: String?
     @State private var openHeight: CGFloat = 44
     /// One line of the queue's text at the current text size.
@@ -28,7 +27,7 @@ struct ConversationQueueTray: View {
     }
 
     private var divider: Color {
-        scheme == .dark ? .white.opacity(0.07) : Color(red: 40/255, green: 32/255, blue: 20/255).opacity(0.09)
+        Color(dark: .white.opacity(0.07), light: PanelsTheme.lift.opacity(0.09)) // --cv-line
     }
 
     var body: some View {
@@ -42,7 +41,7 @@ struct ConversationQueueTray: View {
             }
             rows(prompts)
         }
-        .background(PanelsTheme.Web.surface2)
+        .background(PanelsTheme.Web.answer)
         .clipShape(shape)
         .overlay(shape.strokeBorder(PanelsTheme.border).padding(.bottom, -1).clipped())
         .padding(.horizontal, (card ? ConversationLayout.cardInset : ConversationLayout.restingInset) + 12)

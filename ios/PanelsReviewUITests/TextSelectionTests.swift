@@ -10,7 +10,7 @@ final class TextSelectionTests: XCTestCase {
         continueAfterFailure = false
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["PANELS_OFFLINE_STUB_URL"])
         XCTAssertEqual(URL(string: base)?.host, "127.0.0.1")
-        let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/review-owner/ticket-split")!)
+        let (_, response) = try await URLSession.shared.data(from: URL(string: base + "/proof/copy-walk")!)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         let app = XCUIApplication()
         app.launchArguments = ["--conversation-stub", base]
@@ -78,6 +78,43 @@ final class TextSelectionTests: XCTestCase {
         clear(note, expected: "Offline recovery proof", in: app)
         dismissKeyboard(in: app)
 
+        let setup = app.buttons["ticket-worker-setup"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 5))
+        let setupText = setup.label
+        XCTAssertTrue(setupText.hasPrefix("Claude"))
+        copy(setup, in: app, capture: "ticket-worker-setup-copy")
+        paste(into: note, expected: setupText, in: app)
+        clear(note, expected: setupText, in: app)
+        dismissKeyboard(in: app)
+        setup.tap()
+        let sheet = app.navigationBars["Worker setup"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        sheet.buttons["Cancel"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+
+        // A rejected save must leave the only copy of the draft under the User's control.
+        app.buttons["ticket-step-research"].tap()
+        let edit = app.buttons["Edit Research"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        // The sheet's title is a text view too, with the same words as its value.
+        let editor = app.textViews.matching(NSPredicate(format: "label == %@", "Research")).firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText(" revised")
+        let draft = editor.value as? String
+        XCTAssertTrue(draft?.contains("revised") == true)
+        app.buttons["sheet-confirm"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["sheet-error"].waitForExistence(timeout: 5))
+        app.navigationBars["Research"].swipeDown()
+        XCTAssertEqual(editor.value as? String, draft)
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Keep editing"].tap()
+        XCTAssertEqual(editor.value as? String, draft)
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Discard edit"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+
         app.backButton.tap()
         XCTAssertTrue(app.buttons["review.openTicket"].waitForExistence(timeout: 5))
 
@@ -102,6 +139,18 @@ final class TextSelectionTests: XCTestCase {
         capture(app, "review-message-copied-and-pasted")
         clear(reply, expected: "First unread message", in: app)
         dismissKeyboard(in: app)
+
+        // A missing image settles. The file and photograph open inside the app.
+        XCTAssertTrue(app.buttons["Image unavailable"].firstMatch.waitForExistence(timeout: 8))
+        for label in ["Open notes.json", "Open photo.png full screen"] {
+            let attachment = app.buttons[label].firstMatch
+            XCTAssertTrue(attachment.waitForExistence(timeout: 8))
+            attachment.tap()
+            let close = app.buttons["conversation-media-close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 8))
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        }
 
         // Open this same Ticket from the message card before the conversation visit.
         // That visit earns read credit, so it follows the Review message copy proof.
@@ -139,13 +188,15 @@ final class TextSelectionTests: XCTestCase {
 
         // Static text in a native Settings List must also offer the system menu.
         app.openDestination("sidebar-settings")
-        let server = readable("Regular Staff server", in: app)
-        XCTAssertTrue(server.waitForExistence(timeout: 8))
-        copy(server, in: app, capture: "settings-list-text-system-menu")
+        app.buttons["Notifications"].tap()
+        let heading = readable("This device", in: app)
+        XCTAssertTrue(heading.waitForExistence(timeout: 8))
+        copy(heading, in: app, capture: "settings-list-text-system-menu")
+        app.backButton.tap()
         app.openDestination("sidebar-chief")
         let chiefInput = app.textViews["conversation-input"].firstMatch
         XCTAssertTrue(chiefInput.waitForExistence(timeout: 8))
-        paste(into: chiefInput, expected: "Regular Staff server", in: app)
+        paste(into: chiefInput, expected: "This device", in: app)
         capture(app, "settings-list-text-copied-and-pasted")
     }
 
@@ -180,13 +231,25 @@ final class TextSelectionTests: XCTestCase {
 
     @MainActor private func paste(into field: XCUIElement, expected text: String, in app: XCUIApplication) {
         field.tap()
+        // The keyboard lifts the docked chat over a Ticket's note, and then the page scrolls
+        // the note clear. A press between the two lands on the chat's line and opens the chat.
+        let line = app.buttons["conversation-line"].firstMatch
+        if field.identifier == "review.revision", line.exists {
+            expectation(for: NSPredicate { _, _ in
+                MainActor.assumeIsolated {
+                    let keyboard = app.keyboards.firstMatch
+                    return keyboard.exists && line.frame.maxY < keyboard.frame.minY && field.frame.midY < line.frame.minY
+                }
+            }, evaluatedWith: nil)
+            waitForExpectations(timeout: 5)
+        }
         field.press(forDuration: 1.1)
         let paste = systemAction("Paste", in: app)
         XCTAssertTrue(paste.waitForExistence(timeout: 3), "Paste must consume the app's own system Copy result")
         paste.tap()
-        let exact = NSPredicate(format: "value == %@", text)
-        expectation(for: exact, evaluatedWith: field)
-        waitForExpectations(timeout: 3)
+        // The text is in the field when the menu closes, so read it once.
+        XCTAssertTrue(paste.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, text)
     }
 
     @MainActor private func clear(_ field: XCUIElement, expected text: String, in app: XCUIApplication) {
@@ -195,8 +258,17 @@ final class TextSelectionTests: XCTestCase {
     }
 
     @MainActor private func dismissKeyboard(in app: XCUIApplication) {
-        // A normal drag dismisses the keyboard without an app-specific action.
-        if app.keyboards.firstMatch.exists { app.swipeDown(velocity: .slow) }
+        // The screen keyboard hides during typed deletes and then comes back. The field keeps
+        // its focus all the time. Wait until the keyboard is up again.
+        let keyboard = app.keyboards.firstMatch
+        expectation(for: NSPredicate { _, _ in
+            MainActor.assumeIsolated { keyboard.exists && keyboard.frame.maxY <= app.frame.maxY }
+        }, evaluatedWith: nil)
+        waitForExpectations(timeout: 5)
+        // The keyboard follows a finger that goes down into it. A shorter swipe leaves it up.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "A drag into the keyboard must dismiss it")
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {

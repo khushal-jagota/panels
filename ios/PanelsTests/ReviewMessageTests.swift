@@ -16,7 +16,7 @@ import XCTest
         let session = ReviewSession()
         var shown = item()
         shown.latestOwnerMessageSequence = 66
-        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, freshSession: nil)
+        session.update(review: .init(items: [shown]), store: store, savedWork: savedWork, session: 0, connected: false)
         session.startPass(.new)
         let decision = session.messageDecisions.decision(for: shown, savedWork: savedWork)
         await decision.load(item: shown, api: api)
@@ -53,7 +53,7 @@ import XCTest
         newer.latestOwnerMessageSequence = 67
         XCTAssertEqual(newer.id, shown.id)
         stub.newMessage = true
-        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, freshSession: nil)
+        session.update(review: .init(items: [newer]), store: store, savedWork: savedWork, session: 0, connected: false)
         XCTAssertEqual(session.cards, [newer])
         heldRead.release.signal()
         await refresh.value
@@ -314,6 +314,33 @@ import XCTest
         XCTAssertEqual((posts.last?["content"] as? [[String: Any]])?.first?["text"] as? String, "Maybe it landed")
         XCTAssertEqual(Outbox.shared.entries(LocalStore.server(api.baseURL), conversationID: "c").count, 1)
     }
+    /// Risk: a reply whose video upload failed for good never left the phone, but Retry sends
+    /// its first words in place of the words now in the reply.
+    func testReplyWithAFailedUploadSendsItsEditedWords() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        defer { clean(api) }
+        let server = LocalStore.server(api.baseURL)
+        let work = PendingWork(id: "upload", created: .now, kind: .message, owner: .chief,
+            message: ConversationSend(conversationId: "c", content: [.init(text: "First words")], senderMessageId: "upload",
+                                      sentAtUnixMilliseconds: 1, ownerReadThroughSequence: 66))
+        try LocalStore.shared.outgoing.enqueue(work, server: server)
+        // The upload runs before the send begins, so its failure has no attempt.
+        _ = try LocalStore.shared.outgoing.countUnsettledAttempt(server: server, id: work.id, bound: 1, note: Outbox.droppedUploadNote)
+        let decision = ReviewMessageDecision()
+        await decision.load(item: item(), api: api)
+        decision.present(through: decision.through)
+        XCTAssertEqual(decision.attempt?.id, work.id)
+        XCTAssertEqual(decision.composer.draft, "First words")
+        decision.composer.draft = "Edited words"
+        let sent = await decision.send()?.value ?? false
+        XCTAssertTrue(sent)
+        try await waitForReply(decision, state: .sent, api: api)
+        let posts = ReviewMessageProtocol.state.bodies.filter { $0["sender_message_id"] != nil }
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual((posts.first?["content"] as? [[String: Any]])?.first?["text"] as? String, "Edited words")
+        XCTAssertEqual(Outbox.shared.entries(server, conversationID: "c").count, 1)
+    }
     func testUncertainPermissionRetryKeepsItsOriginalScopeAndOperation() async throws {
         let api = makeAPI()
         let server = LocalStore.server(api.baseURL)
@@ -409,7 +436,8 @@ import XCTest
         let request = try XCTUnwrap(chat.pendingRequests.first)
         let decision = try XCTUnwrap(chat.askDecision)
         await decision.loadChat(request, id: "spoken", owner: .chief, api: api)
-        XCTAssertNotNil(decision.error)
+        XCTAssertNil(decision.error, "The banner gives the reason")
+        XCTAssertTrue(decision.readLost)
         let failedRead = chat.askReadRevision
         ReviewMessageProtocol.state.offline = false
         _ = await chat.applyTail(.snapshot(snapshot), using: api)
@@ -589,6 +617,24 @@ import XCTest
         let sent = try XCTUnwrap(bodies.first { $0["request_id"] != nil })
         XCTAssertEqual(sent["request_id"] as? String, "request-1")
         XCTAssertEqual(sent["answers"] as? [String: [String: [String]]], ["colour": ["answers": ["Blue"]]])
+    }
+    /// Risk: a bad certificate looks like no network, so the card shows saved messages and never
+    /// says why no new one comes.
+    func testABadCertificateSaysWhyAndKeepsTheSavedMessages() async throws {
+        let api = makeAPI()
+        ReviewMessageProtocol.state.reset()
+        defer { clean(api) }
+        await ReviewMessageDecision().load(item: item(), api: api)
+        await LocalStore.shared.flushCache()
+        ReviewMessageProtocol.state.readFailure = .serverCertificateUntrusted
+        let message = ReviewMessageDecision()
+        await message.load(item: item(), api: api, shownAt: .now)
+        XCTAssertEqual(message.error, URLError(.serverCertificateUntrusted).localizedDescription)
+        XCTAssertTrue(message.loaded)
+        XCTAssertEqual(message.through, 66)
+        ReviewMessageProtocol.state.readFailure = nil
+        await message.load(item: item(), api: api, shownAt: .now)
+        XCTAssertNil(message.error)
     }
     /// Risk: offline, a card this phone never read has no saved copy, so it waits and
     /// cannot act. The saved view's bound and ask stand in: Mark read reaches only the
@@ -820,7 +866,7 @@ private final class ReviewMessageState: @unchecked Sendable {
     private var _eventReads = 0
     private var _postStatus = 200
     private var _garble = false
-    private var _offline = false
+    private var _readFailure: URLError.Code?
     private var _ask = false
     private var heldRead: ReviewRequestGate?
     private var heldSend: ReviewRequestGate?
@@ -843,7 +889,8 @@ private final class ReviewMessageState: @unchecked Sendable {
     /// The next message gets an unreadable reply, which gives up at once.
     var garble: Bool { get { lock.withLock { _garble } } set { lock.withLock { _garble = newValue } } }
     /// Reads fail as they do without a network; writes still land when it returns.
-    var offline: Bool { get { lock.withLock { _offline } } set { lock.withLock { _offline = newValue } } }
+    var offline: Bool { get { readFailure != nil } set { readFailure = newValue ? .notConnectedToInternet : nil } }
+    var readFailure: URLError.Code? { get { lock.withLock { _readFailure } } set { lock.withLock { _readFailure = newValue } } }
     var ask: Bool { get { lock.withLock { _ask } } set { lock.withLock { _ask = newValue } } }
     var postStatus: Int { get { lock.withLock { _postStatus } } set { lock.withLock { _postStatus = newValue } } }
     func status(_ request: URLRequest) -> Int { lock.withLock { request.url?.path.hasSuffix("/send") == true ? _postStatus : 200 } }
@@ -853,11 +900,11 @@ private final class ReviewMessageState: @unchecked Sendable {
     var eventReads: Int { lock.withLock { _eventReads } }
     var refuse: Bool { get { lock.withLock { _refuse } } set { lock.withLock { _refuse = newValue } } }
     var newMessage: Bool { get { lock.withLock { _newMessage } } set { lock.withLock { _newMessage = newValue } } }
-    func reset() { lock.withLock { _bodies = []; _refuse = false; _newMessage = false; _loseResponse = false; _eventReads = 0; _postStatus = 200; held = []; _garble = false; _offline = false; _ask = false; heldRead = nil; heldSend = nil } }
+    func reset() { lock.withLock { _bodies = []; _refuse = false; _newMessage = false; _loseResponse = false; _eventReads = 0; _postStatus = 200; held = []; _garble = false; _readFailure = nil; _ask = false; heldRead = nil; heldSend = nil } }
     func response(_ request: URLRequest) throws -> Data {
         try lock.withLock {
             let path = request.url!.path
-            if _offline, request.httpMethod != "POST" { throw URLError(.notConnectedToInternet) }
+            if let _readFailure, request.httpMethod != "POST" { throw URLError(_readFailure) }
             if request.httpMethod == "POST" {
                 var data = request.httpBody ?? Data()
                 if let stream = request.httpBodyStream {

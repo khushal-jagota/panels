@@ -7,6 +7,8 @@ struct ReviewSummaryView: View {
     /// Staff at work; the line is left out at zero, with no layout shift.
     let workingCount: Int
     let isActive: Bool
+    /// What goes when the connection is back; the line shows and leaves with the banner.
+    var waitingLine: String? = nil
     /// True when the server reported the Review queue unavailable (fail closed).
     var unavailable = false
     let onPass: (ReviewPass) -> Void
@@ -47,12 +49,18 @@ struct ReviewSummaryView: View {
             .scrollDismissesKeyboard(.interactively)
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })
             .overlay(alignment: .bottomLeading) {
-                if workingCount > 0 {
-                    Text("\(workingCount) staff working").textSelection(.enabled)
-                        .panelsScaledFont(size: 13.5).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
-                        .padding(.leading, 20).padding(.bottom, 12)
-                        .accessibilityIdentifier("review.summary.working")
+                VStack(alignment: .leading, spacing: 4) {
+                    if let waitingLine {
+                        Text(waitingLine).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("review.summary.waiting")
+                    }
+                    if workingCount > 0 {
+                        Text("\(workingCount) staff working").textSelection(.enabled)
+                            .accessibilityIdentifier("review.summary.working")
+                    }
                 }
+                .panelsScaledFont(size: 13.5).monospacedDigit().foregroundStyle(PanelsTheme.Web.tertiary)
+                .padding(.horizontal, 20).padding(.bottom, 12)
             }
             .panelsRefreshable { await store.pull() }
         }
@@ -79,7 +87,7 @@ struct ReviewQuietButtonStyle: ButtonStyle {
             .foregroundStyle(PanelsTheme.strong)
             .padding(.horizontal, 22)
             .frame(minHeight: ReviewStyle.actionHeight)
-            .background(configuration.isPressed ? PanelsTheme.Web.inputHover : PanelsTheme.Web.hover, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
+            .background(configuration.isPressed ? PanelsTheme.Web.inputHover : PanelsTheme.Web.quietButton, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.lg))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }

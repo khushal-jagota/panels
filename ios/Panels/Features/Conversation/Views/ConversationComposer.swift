@@ -46,7 +46,7 @@ struct ConversationComposer: View {
     @State private var commandRequest = 0
     // Unknown Mac activity changes the indicator; Stop still targets the saved turn, as on the web.
     private var waiting: Bool { turn?.pendingRequests.isEmpty == false }
-    private var canStop: Bool { (waiting || turn?.status?.turnRunning == true) && !capturingSpeech }
+    private var canStop: Bool { (waiting || turn?.lastKnownStatus?.turnRunning == true) && !capturingSpeech }
     private var stopsTurn: Bool { canStop && !card }
     private var card: Bool { waiting || ConversationLayout.usesCard(model, speech) }
     private var capturingSpeech: Bool { speech.recording || speech.transcribing || speech.starting }
@@ -80,7 +80,7 @@ struct ConversationComposer: View {
         if let sendError = replySendError ?? model.sendFailure {
             Text(sendError)
                 .font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
         }
         if answeringQuestion, let chatTurn {
             if let error = chatTurn.error {
@@ -191,7 +191,7 @@ struct ConversationComposer: View {
                         textEntry?.requestFocus(inputID)
                     }) {
                         Image(systemName: "plus").font(.system(size: min(iconSize, 28)))
-                            .frame(width: 36, height: 36).background(PanelsTheme.raised, in: Circle())
+                            .frame(width: 36, height: 36).background(PanelsTheme.chip, in: Circle())
                             .frame(width: 44, height: 44)
                     }
                     .disabled(model.importsInFlight > 0)
@@ -231,13 +231,17 @@ struct ConversationComposer: View {
     }
 
     @ViewBuilder private var configurationControls: some View {
+        let catalog = store.modelCatalog(owner, machineID: model.presentedMachineId)
+        let backend = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
+        let card = catalog.value?.backends.first { $0.id == backend }
         Button { textEntry?.endEditing(); modelSheet = model } label: {
             HStack(spacing: 4) {
-                ConversationBackendMark(backend: DriverCatalog.composerBackend(model.backendKey, in: store.drivers))
-                Text(model.selectedModel?.components(separatedBy: "/").last ?? "Model").lineLimit(1)
+                ConversationBackendMark(backend: backend)
+                Text(ModelName.display(model.selectedModel, in: card) ?? "Model").lineLimit(1)
             }.font(reviewReply ? PanelsTheme.TypeScale.small : ConversationTypography.body).padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(minHeight: 30).overlay(Capsule().stroke(PanelsTheme.border))
         }.accessibilityLabel("Choose model")
+        .resourceDemand(catalog)
     }
 
     private var field: some View {
@@ -246,7 +250,7 @@ struct ConversationComposer: View {
             .overlay(alignment: .leading) {
                 if model.draft.isEmpty {
                     Text(prompt).font(reviewReply ? PanelsTheme.TypeScale.body : ConversationTypography.body)
-                        .foregroundStyle(Color(uiColor: .placeholderText)).lineLimit(1)
+                        .foregroundStyle(PanelsTheme.placeholder).lineLimit(1)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
@@ -306,7 +310,7 @@ struct ConversationComposer: View {
             do {
                 try await store.client.interruptConversation(id)
                 await turn.refresh(using: store.client, transcript: true)
-            } catch { turn.error = error.localizedDescription; Haptics.play(.error) }
+            } catch { turn.error = ServerActionFailure.message(error); Haptics.play(.error) }
         }
     }
     /// Loads one dropped image in its own format, then attaches it.
@@ -337,6 +341,12 @@ struct ConversationComposer: View {
     }
 }
 
+private final class ComposerTextView: UITextView {
+    override func becomeFirstResponder() -> Bool {
+        ConversationKeyboard.shared.take { super.becomeFirstResponder() }
+    }
+}
+
 /// The focused view owns selection and marked text. A saved send changes its
 /// contents in place, before another keyboard event can read the sent draft.
 private struct ComposerEditor: UIViewRepresentable {
@@ -351,7 +361,7 @@ private struct ComposerEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = ComposerTextView()
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
@@ -420,7 +430,9 @@ private struct ComposerEditor: UIViewRepresentable {
 
         func textViewDidEndEditing(_ view: UITextView) {
             if editor.model.focusedEditor === self { editor.model.focusedEditor = nil; editor.model.commandQuery = nil }
-            if editor.entry?.focus.wrappedValue == editor.inputID { editor.entry?.focus.wrappedValue = nil }
+            // On Back this box ends while the page's box takes the keyboard. Clearing the focus here would
+            // close the keyboard of the box that takes it.
+            if !ConversationKeyboard.shared.taking, editor.entry?.focus.wrappedValue == editor.inputID { editor.entry?.focus.wrappedValue = nil }
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -475,7 +487,7 @@ struct ConversationAttachmentTray: View {
                         ProgressView(value: video.progress).frame(width: 150)
                         PanelsSelectableText(video.progress > 0 ? "Compressing video… \(Int(video.progress * 100))%" : "Preparing video…", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }.font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).padding(10)
-                        .background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                        .background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityIdentifier("conversation-video-preparing")
                 }
                 ForEach(Array(preparingPhotoNames.enumerated()), id: \.offset) { _, name in
@@ -486,11 +498,12 @@ struct ConversationAttachmentTray: View {
                             Text("Preparing photo…").textSelection(.enabled).foregroundStyle(PanelsTheme.muted)
                         }.font(PanelsTheme.TypeScale.small)
                     }
-                    .padding(10).background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                    .padding(10).background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityIdentifier("conversation-photo-preparing")
                 }
             }.padding(.vertical, 2)
         }
+        .modifier(ReviewStrip())
         .scrollClipDisabled()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("conversation-attachments")
@@ -518,7 +531,7 @@ struct ConversationAttachmentTile: View {
         Group {
             if piece.piece == "image" {
                 ZStack {
-                    PanelsTheme.raised
+                    PanelsTheme.chip
                     if let thumbnail { Image(uiImage: thumbnail).resizable().scaledToFill() } else { RingSpinner(size: .compact) }
                 }
                 .frame(width: focusPicture ? PanelsTheme.Focus.pictureWidth : side, height: pictureHeight)
@@ -527,7 +540,7 @@ struct ConversationAttachmentTile: View {
                 HStack(spacing: 8) {
                     Text(kind).textSelection(.enabled)
                         .font(PanelsTheme.TypeScale.caption.weight(.semibold)).foregroundStyle(PanelsTheme.muted)
-                        .frame(width: 40, height: 40).background(PanelsTheme.recessed, in: RoundedRectangle(cornerRadius: 8))
+                        .frame(width: 40, height: 40).background(PanelsTheme.track, in: RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).textSelection(.enabled).font(conversationText ? ConversationTypography.body : PanelsTheme.TypeScale.small).lineLimit(1).truncationMode(.middle)
                         Text(ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)).textSelection(.enabled)
@@ -540,7 +553,7 @@ struct ConversationAttachmentTile: View {
                     }.frame(maxWidth: 160, alignment: .leading)
                 }
                 .padding(.leading, 8).padding(.trailing, remove == nil ? 10 : 30)
-                .frame(minHeight: side).background(PanelsTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                .frame(minHeight: side).background(PanelsTheme.chip, in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .overlay { if !focusPicture { RoundedRectangle(cornerRadius: 10).stroke(PanelsTheme.border) } }
@@ -654,9 +667,9 @@ struct ConversationCommands: View {
             let safeTop = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
             room = top - safeTop - 52
         }
-        .task(id: id) {
-            do { commands = try await store.client.commands(id) }
-            catch { if !Task.isCancelled { failure = error.localizedDescription } }
+        .task(id: "\(id)|\(store.connectionSession)") {
+            do { commands = try await store.client.commands(id); failure = nil }
+            catch { if !Task.isCancelled { failure = ServerReadFailure.note(error) ?? "This list did not load." } }
         }
     }
 }

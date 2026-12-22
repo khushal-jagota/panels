@@ -73,7 +73,8 @@ stream is left to follow, as in the background. Every frame, a heartbeat too, is
 with the server. A socket with no frame for 35 seconds is replaced; the server's heartbeat
 every 15 seconds keeps a good one open. A skipped sequence number or any close except
 "update needed" is a drop: every open stream ends with an error and its owner reopens it
-with its own cursor and backoff, and the server replays nothing. "Update needed" sets the
+from its own cursor, and the server replays nothing. The change signal reopens with the
+navigation subscription and has no retry clock of its own. "Update needed" sets the
 same update latch as a refused request. A subscription that was current
 reconnects after one second, as the web does; failures retry after 1, 2, 4 and
 then 8 seconds. Short interruptions stay quiet. A sustained loss of server contact shows the native full-screen cover described in [Saved data and interrupted connections](Offline.md). Then saved work drains, as before.
@@ -82,7 +83,14 @@ Ordinary responses have one shared owner per server and exact resource key. Moun
 screens acquire handles for their documents. A payload-free change signal probes
 active keys and reads changed bodies. Each body carries its own epoch and revision.
 Generation checks reject late responses after a newer probe or server change.
-Explicit refresh and confirmed writes reconcile affected reads immediately.
+A change can arrive while a read of the same key runs, and that read can be older than
+the change. Who caused the change decides what happens. A person's action (a pull, a
+save, a menu action) stops the running read and reads again at once, so nobody waits for
+a read that hangs. A server signal (a Manager's record moved) lets the running read end
+and then reads once more, because many signals can otherwise stop every read. Many
+signals during one read give one more read. A caller waits for the running read and for at
+most one read after it, so more signals never extend the wait.
+Page opens and views that ask together know of no change, so they share one read.
 Typed decoding and response-cache reads run off the main actor. Handles reuse
 accepted decoded values, and identical response bytes do not republish content.
 Foreground return and reconnect reconcile active demand. Headlines and page readings
@@ -173,8 +181,13 @@ Settings → Appearance offers System, Light and Dark. System follows iOS, even 
 The phone keeps this choice across launches and shares it with the share sheet.
 The Lock Screen card follows iOS. The Dynamic Island keeps light text on black.
 
-The app and share sheet use the same warm paper and ink as the web.
-The sidebar scene uses the Manager’s color steps for the current appearance.
+The app and share sheet use the same light and dark palettes as the web. In light mode, nearer is
+lighter: the ground is the darkest, the page stands on it, and a card is the lightest and wears one
+thin edge. `Paper` in `Core/Theme/Appearance.swift` holds each light level once, and the other names
+point to it. Rows in Apple's grouped lists have no edge.
+The sidebar scene uses the Manager’s color steps in dark mode. In light mode it uses the pale shades of
+an open card on the web, and the speech bubble takes the Manager’s own color. `SceneByDay` holds these shades.
+The launch screen follows the phone's setting, not the choice in the app.
 Felt 2 portraits keep their original colors and eyes in both modes.
 
 ## Typography
@@ -204,6 +217,7 @@ Each unfinished Ticket row has its own Reviewer. The Reviewer control changes on
 Approve keeps the saved plan on both screens. The shortcut changes the next review and preserves later choices.
 A final approval takes one tap.
 Reviewer edits require a connection. Decisions use the [Outbox](Offline.md#decisions).
+Approve also takes one tap when the current plan has no later Reviewer.
 
 ## Build and run headless
 
@@ -391,6 +405,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Core/State` | Shared observable `AppStore` and foreground refresh lifecycle |
 | `Panels/Core/Theme` | Shared web-derived tokens, Dynamic Type, `Haptics` |
 | `Panels/Core/Components` | Shared deployment strip, retry state, `ConversationPlaceholder` slot |
+| `Panels/Core/FormattedText` | The one editor for formatted text; see [Formatted text](#formatted-text) |
 | `Panels/Models` | Server DTOs split by domain; extend the relevant domain file |
 | `Panels/Features/Review` | Review worker |
 | `Panels/Features/Sidebar` | Sidebar |
@@ -398,7 +413,7 @@ rate, delivery through APNs, or every navigation route.
 | `Panels/Features/Orchestrator` | Orchestrator worker (server calls it manager) |
 | `Panels/Features/Chief` | Chief of Staff worker |
 | `Panels/Features/Artifacts` | Artifact list and viewer worker |
-| `Panels/Features/More` | Settings, Usage, VPS and the Settings places section |
+| `Panels/Features/More` | Settings and its pages: Appearance, Notifications, Staff, Worker types, Archived, Schedules, Usage, Devices, Machines, Backends, Diagnostics and Updates |
 | `PanelsTests` | Focused contract verification; coordinate shared fixture changes |
 | `project.yml`, `Panels.xcodeproj` | Integration owner; regenerate once after combining added files |
 
@@ -428,13 +443,23 @@ VoiceOver reads the visible mark by its web name. Active groups start open; Back
 and Done start folded. Chief loads its own paginated workers and retains loaded
 pages after live updates. The native bar carries no title.
 
-The actions button in the bar opens a grouped Form sheet with Ask for a recap and
-Copy link. Orchestrators also offer Settle or Reopen. Recaps show up to eight lines.
+The actions button in the bar opens a grouped Form sheet with Ask for a recap, Move
+machine and Copy link. Managers also offer Settle or Reopen, Archive and Delete, and a settled
+Manager has no Move machine. An archived Manager offers Restore, Copy link and Delete. Archive and Delete push their
+question inside the same sheet. `PageAction` holds the actions, and the long-press menus take theirs from the same list.
+
+A long press on a Ticket row, a Manager card, The Boss card or a Settled row opens the iOS
+context menu with the actions that a right-click has on the web. Copy is first. Delete ticket is
+last, in red, in its own group. The shell owns `RowActions`, which runs the actions, and shows their sheets. So an answer still comes after the User leaves the page or closes the Sidebar.
+A row is dim while its write runs, but not for a cleanup check. A choice that cannot run now is gray,
+as on the web. Failures, the cleanup answer and the Delete question name their row and show one
+after the other, over any page or sheet. A Ticket under Blocked by offers Copy and Remove blocker.
+A Manager's Goal is a closed row above Artifacts that opens in place. Recaps show up to eight lines.
+Each active group uses its own server total and page of Tickets. Load more extends only that group.
 Folded groups show their loaded unread count. Group folds are silent; confirmed writes give success haptics.
 
-Ask for a recap uses the existing recap-request endpoint through the API adapter.
-It sends only after an explicit tap and waits inside the sheet, as the Ticket
-actions do. A refused delivery shows inline in the sheet. An uncertain delivery shows
+Tickets, Managers and The Boss show “Writing a new recap” until the requested recap arrives or ten minutes pass.
+The app sends a request only after a tap. A refused delivery shows inline in the sheet. An uncertain delivery shows
 no connection note. Simulator verification
 uses read-only navigation; recap requests are verified with an in-process mocked
 URL session and never sent to the live server during tests. Settling also has
@@ -476,24 +501,75 @@ unavailable machine is named and keeps its last figures. Existing readings stay
 visible during refresh; a failed read keeps the previous allowance and says so.
 The toolbar refresh plays its outcome as a haptic. Pull to refresh keeps the system feedback.
 Opening the screen only reads stored values. Cost estimates are not bills.
-The Regular Staff server row at the top of Settings displays deployment status without
-opening a page. The Updates row opens the software update page. Its detail names
-an offer or a failure. An update starts after the native confirmation alert.
+Settings is one list. The Regular Staff server row at its top shows what the home runs and
+its address. A tap opens the address form, and a long press copies the address. The Updates
+row opens the software update page. It says "Up to date", or names an offer or a failure.
+Below are three groups: Appearance and Notifications, then Staff, Worker types,
+Archived and Schedules, then Usage, Devices, Machines, Backends and Diagnostics. Each row opens its page through
+`AppRoute.settingsPage`, or through the route that the page already had.
+
+An update starts after the native confirmation alert.
 A full-screen view follows the restart and shows a late or failed update if needed.
 Machine failures have one retry action that uses each machine’s own target.
+Archived lists the archived Managers, the last archived first. A name opens the page to read. Each
+row has Restore, and its menu has Delete.
 Update actions run once and never enter the message outbox.
-VPS has its own navigation row.
 
-VPS reads machine measurements, CPU history, services and paged processes. Its
-15-second foreground poll preserves the loaded process window. CPU history offers
-5 minutes, 24 hours and 30 days; points do not connect across missing samples.
-The app never renews the server's activity lease. Stale readings keep their sample
-time and show “No feed”. Pull-to-refresh also reloads history.
+Schedules reads `/api/schedules`: each Manager's saved schedules, with the next run and the
+last one in the time zone of the schedule. It changes nothing.
 
-Settings reads agent launch defaults, role skills, schedules and notification
-preferences. Notification switches change the same server preferences as the web.
-A failed save retains the confirmed value and offers Retry. Other configuration
-remains read-only; management stays on the web.
+Machines shows each machine of the home with its work, its update and a refused connection.
+The "…" of a machine offers Edit, Move the server here, Move everything and Move the Boss
+here, each under the conditions of its button on the web (`MachineAction.offered`). While the
+home moves or a machine updates, the open page asks every three seconds, because no change
+signal comes. A new machine joins from the web or the Mac app.
+
+Backends shows the versions and the updates of the machine chosen at its top, and the logins
+on every machine. The machine owns the queue of updates, so the page only reads it.
+`BackendSignInRun` signs in, out, or in with another account on one machine after the other.
+Where a machine has no such agent, it installs the agent first. The machine owns the install,
+so it goes on when the sheet closes, and the phone only asks again with the same number.
+When its sheet closes, it cancels the sign-in in progress, also one whose start answers late.
+A code and a return address stay in the sheet and go into no log and no error.
+
+Diagnostics, the VPS page, shows six readings of the home machine with their trends, then the
+services and the processes. One control sets the period of every trend: 5 minutes, 24 hours
+or 30 days. A line breaks at a missing sample and at a restart. Processes of one name are one
+row, summed over every process of one sample. The page reads every 15 seconds while it is in
+the foreground, and never renews the server's activity lease. Old readings stay, with their
+age and "No feed". The limits and words match `web/src/lib/vpsMetrics/presentation.ts`.
+
+`SettingsRows.swift` holds the parts that every settings page uses: the row, its icon, the
+link that copies its words, the switch that saves on the server, and a model in words. A
+failed save keeps the confirmed value. The reason takes the place of the description, with
+Try again beside it, so the row keeps its height. Staff shows The Boss, the Managers and the
+Worker skill, with the model that each one starts with, and holds the Dangerous mode switch.
+Worker types shows each type with its number of stages and its model, and a search. A model
+or a reasoning level that is not set has no word. The page of a Worker type changes its
+model. The pages of Staff change the model of The Boss and of new Managers, and the
+description and the instructions of a skill. `SkillEdit` sends the text that the edit
+started from. After a refusal it keeps the typed text and that start.
+Notification switches change the same server preferences as the web. Every age in these pages
+comes from `AgeText.ago`, the web's rule: "just now", "12 min ago", "3 h ago", "1 d ago",
+rounded down.
+
+`LaunchModelSheet` changes the model of The Boss, new Managers or a Worker type. It shares its
+inside, `ModelChoiceSections`, with the model sheet of a conversation. Only its button saves.
+`LaunchModelSave` sends the setup from when the sheet opened. If the home refuses, the record
+of the home decides: the same choice counts as saved, and another choice shows in the sheet.
+
+`Panels/Features/More/WorkerTypes` holds the page of a Worker type and the page of one stage.
+There is no Save button. A text saves when the person leaves it, and a choice saves at once.
+`WorkerTypeRecord` keeps the raw record, because the home wants every part back, also the ones
+that the app does not know. `WorkerTypeEditor` holds the edits that the home does not have yet
+and sends one save at a time. After a refusal it reads the record of the home. If the edited
+part is the same there as when the person opened it, the edit goes out again on the new record
+and nobody sees it. If it is not, a text stays with "Show saved" and "Save mine", and a choice
+goes back. After a save with no clear answer it reads the record before it sends again, and an
+edit counts as stored only if no such save can still replace it. `AppStore` owns the editors, so a text that did not save is still there after its
+page closes. It closes them at a change of home and at Remove, so no text goes to another home.
+`WorkerTypeTests` covers these rules.
+
 The Server sheet changes only this app's stored HTTPS address, after the new home answers.
 Its save closure returns why it did not, and a stub can replace it. Native notification permission, APNs token handling and tap routing are implemented.
 Server delivery remains disabled until the APNs endpoint and Apple signing are
@@ -562,12 +638,20 @@ screen, and every choice with Reduce Motion, closes with the offset engine.
 
 The Chief comes first, then active Managers in their saved order. Each card shows
 the holder’s Felt 2 portrait and full name. The portrait character selects the same scene as on desktop.
-Each theme keeps the rich palette through a press or selection.
+Each theme keeps the scene colors at rest and through a press or selection.
 The app bundles the scene generator and grain tile from `web/src/lib/storybook`.
 `SidebarScene` runs the generator off the main thread and caches the print by character, size, appearance and title bounds. At large text sizes the name
 can move below the portrait. A fixed column on the right holds the unread dot
 or, if there is no unread message, the activity ring. Tickets stay on the
 Chief and Manager pages and in Review.
+
+One [felt card](../docs/sidebar-cards.md) can sit above Review. The app keeps
+the queue across page changes and sidebar closes. Update uses the same offer,
+confirmation and retries as Settings. The top banner alone reports connection
+loss. Connection and update covers take precedence over the entire sidebar.
+With larger text the card grows and its words keep their size, up to the second
+accessibility size. An open Settled or Usage card then gets shorter, also in landscape,
+so the bottom row stays in view.
 
 The bottom matches the desktop's. There is no line: the list fades into the bottom row while
 more of it is below. The row has two cards. The Review card reads "341 to review", or "All
@@ -591,7 +675,7 @@ The Manager list is always in the navigation view scope through a permanent dema
 so opening the Sidebar does not change the stream. Opening the Settled card adds its window
 while it is open. The whole card opens the holder's page.
 A card or a Settled row shows its pressed look while the finger is down, as a normal
-button does. A long press on it opens Copy for its title and does not open the page.
+button does. A long press on it opens its menu and does not open the page.
 
 A Ticket link, from a notification, from `/#/review?ticket=…` or from
 Review's Open ticket, opens on top of Review, and Back returns to Review. A Chief or
@@ -621,6 +705,16 @@ artifact; a link to Review opens Review.
 Markdown uses the shared renderer below, and images support pinch, pan and double-tap zoom.
 PDF uses continuous PDFKit scrolling, supported media uses AVKit, and other
 supported files use Quick Look. Text wraps and previews at most 256 KB.
+`FileWait` says what stands in the place of a file that is not there yet, in the words of the
+web: nothing for a second, then the ring, and a message with Try again if the read fails.
+After 30 seconds with no answer the message comes too, while the read goes on, so a late file
+still appears. Once bytes arrive the ring stays. A file that the server does not serve has no
+Try again. While the connection banner explains a loss, the place says only that the file did
+not load, and a picture or video in Markdown shows nothing. When the connection or the app
+returns, a file with a message loads again, and a download that runs goes on. The viewer,
+pictures and videos in Markdown, and the full-screen attachment viewer use it. An HTML page
+is there once its text is in. The small chat previews, Review message pictures and list
+thumbnails keep their own fixed forms.
 Sharing sends the downloaded file through the system share sheet. Temporary files
 are removed when their preview and share sheet release them. Files too large for the Markdown or original sandboxed HTML preview remain available to Quick Look or sharing. Copy link
 copies the web preview address. Artifact pushes and zooms are silent; Copy link
@@ -713,7 +807,17 @@ their tap targets. Labels can grow with the text size. The bottom uses the
 system safe area plus one point, matching the 35-point reference on the target
 phone. Backend names and marks come from the server's driver list. The three built-in
 backends keep their bundled marks; another backend shows its PNG icon, or its initials.
-The model sheet reads the backend catalog and applies the selected model
+The composer and Worker setup use the machine's catalog. Both show only installed
+backends with access and enabled models. An active chat shows all eligible backends
+with the backend control disabled. The server supplies model names, including
+the resolved name when available. The app also looks up disabled rows for display.
+Without a label, it formats the model ID like the web. Requests keep the model ID.
+Each machine's catalog is one shared resource in `ResourceOwner`, active while a screen shows
+it. It is read again when the server's catalog changes, after a reconnect and for a new home,
+and each picker refreshes it. A failed refresh keeps the last good result, also after a restart.
+In a picker, a tap on a backend saves nothing: only Use or Save writes.
+A list never refuses the saved model. If the list omits it, the picker shows it as one more row and keeps its level.
+The model sheet applies the selected model
 and reasoning to the next message. A message names a model or reasoning only when
 the pick differs from what the conversation runs on. The server holds a message
 that names a model until a new turn, so an unchanged pick would turn every steer
@@ -1081,7 +1185,7 @@ Tailscale identity, microphone permissions, and actual APNs delivery.
 Ticket detail and Review identify the Ticket's machine. Navigation preserves that identity through generated Ticket wire fields and the native presentation adapter. Ticket and conversation labels use the stored machine name from the shared machines read. A rename reaches open screens through the ordinary resource refresh. Missing names retain the legacy locale label. Historical conversations use their own machine identity before the Ticket's current destination. An unknown or missing machine identity cannot authorize a working mark. Worker rows on Manager pages
 use the machine catalogue for identity and scoped health for current activity. A disconnected or
 reconciling Mac retains unread messages but shows activity as unknown. The full
-conversation and Settings show the last measured contact, rather than treating a
+conversation shows the last measured contact, rather than treating a
 saved running state as proof the Mac is still working. Ticket setup and conversation
 model pickers read the Ticket-scoped catalogue, including the server's last offline
 copy; Chief and Manager model pickers continue to read the VPS catalogue.
@@ -1091,13 +1195,11 @@ the same Ticket and conversation identities on either machine. Permission and in
 requests still direct the reader to the web to answer. The transcript distinguishes
 an answer saved on VPS, applied on Mac, and application left unconfirmed. Creating
 Tickets or selecting/moving their machine has no native flow yet. Machine installation and executor administration remain on the web.
-Settings › Updates offers server updates and a single retry for failed machines. Existing scheduled-task detail
-shows the schedule's machine when one is saved.
+Settings › Updates offers server updates and a single retry for failed machines.
 
-Usage reads the current date-range summary and refreshes pricing through the rates
-endpoint before rescanning. Source failures, unpriced records and cached/unavailable
-pricing stay visible. These figures describe the server's recorded CLI sources;
-they do not establish a combined Mac/VPS usage total.
+At the reset time, the sidebar and Limits show “reset” with an empty bar until the provider supplies a new percentage.
+Tokens and Cost show one bar per hour for the last 24 hours. Longer periods use calendar days.
+Source failures, unpriced records and stale prices stay visible.
 Broken Ticket records stay diagnostic rather than preventing the whole list from
 loading. A diagnostic detail never offers lifecycle writes.
 
@@ -1132,6 +1234,15 @@ Back returns to the source, and the viewer retains
 the source conversation or Review controls. Global Settings uses the Chief conversation.
 Titles, controls and compact previews show only the link label. The app keeps the original
 text for edits, answers and Share delivery. Commands and code stay literal.
+
+An archived Manager's page stays readable. A line with the archive date and Restore takes the place of its
+composer. A message that waited offline is refused, and its words stay in the composer for a new Send after Restore.
+
+`ManagerRetirementModel` runs an archive or a delete, with the words and the rules of the web dialog
+(`docs/managers.md`). A delete that takes the Tickets sends the `confirmation` of the numbers on screen. If the
+Tickets changed, the sheet shows the server's reason and the new numbers. After an answer that did not arrive,
+the app only reads the Manager. If it is still there, the sheet shows “Deletion status unknown” with Check again,
+and never that the delete failed. Only a new press sends a second delete.
 
 Ordinary Ticket and Manager files still use the native reader.
 Checklist item deadlines can be edited in place. Markdown keeps its links.
@@ -1313,6 +1424,8 @@ group needs entitlements.
 ## Text entry and navigation
 
 Read-only titles, recaps, messages and Markdown use native text selection and Copy.
+A long press on a recap for a Ticket, a Manager, or The Boss puts Ask for a recap
+first in the menu on pages and in Review. The action sends the same request as the page menu.
 Text stays separate from disclosure buttons. Useful row names and configuration
 values offer the system edit menu on a long press, while a tap retains the row's
 action. Navigation titles keep their native layout and also support text selection.
@@ -1334,6 +1447,11 @@ In chat and Review, inert background taps clear that screen's focus.
 The normal-priority tap gesture lets child text selection, controls, links, and inputs keep their interactions.
 Those scroll areas also support interactive keyboard dismissal.
 
+The message box's keyboard keeps the reader's place in the chat. A field inside the chat, such as a
+key card's, is different: the chat moves only as far as the field and its card's buttons need to
+stand above the keyboard, and Latest hides, because it would lie over those buttons. The place comes
+back when the keyboard closes.
+
 Chat and artifact navigation clear the outgoing screen's focus before the route changes.
 A conversation's own push and pop are the exception: its dock to its full page, Back and
 the edge swipe. While one of its composers holds the keyboard, the composer that arrives
@@ -1342,3 +1460,27 @@ The dock under an artifact and a linked conversation page keep the rule above.
 When the keyboard closed during these transitions, the composer dropped with it, and the
 dock arrived with its placeholder still at the keyboard's height.
 Drafts, attachments, and expanded composers, including the page composer, retain their existing content and shape.
+
+## Formatted text
+
+`FormattedTextEditor` edits Markdown as formatted text: the guidance of a stage and the
+text of a skill. A person sees bold words and lists, not Markdown. The page draws the
+field around it and saves when `onEditing` says that the keyboard left.
+
+`FormattedTextSource` cuts the Markdown into blocks, and each block keeps its exact source.
+Only a block that a person changed is written again, so an untouched text returns the same
+bytes. The header at the start of a skill's text stays hidden and comes back as it was.
+A form that a new writing would lose, such as a table or a link with a title, shows its
+source and cannot change on the phone.
+
+`FormattedTextDocument` holds the rules of typing. UIKit delivers new letters without the
+app's marks, so it gives them the marks and the block around them.
+
+The text view does not use `NSTextList`. With it, UIKit adds a space to the text at each
+Return in a row and leaves that space after a delete. The view draws its own markers.
+
+Undo has its own steps in `FormattedTextSteps`, and each step holds the whole text with its
+forms. The system's steps hold places in the text, and a wrong place stops the app.
+
+`PanelsTests/FormattedTextTests` checks the bytes, the typing rules and the hidden header.
+It also runs on macOS in `ios/scripts/test-system-models.sh`.

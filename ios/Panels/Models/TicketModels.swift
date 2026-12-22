@@ -1,8 +1,11 @@
 import Foundation
+import Observation
 
 struct TicketDetail: Codable, Identifiable, Sendable {
     var locale: String? = nil
     var machineId: String? = nil
+    /// Nil means the Project default.
+    var startingBranch: String? = nil
     let id: String
     let title: String
     let workerType: String?
@@ -25,7 +28,10 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let isBacklogged: Bool
     let blocked: Bool
     let blockerSummary: BlockerSummary?
+    /// Nil only from a home that is older than review plans.
     var stageReviewers: [String: Principal?]? = nil
+    /// Why the Reviewer cannot change on this home.
+    var reviewerOff: String? { HomeNeed.reviewerChoice(reviewPlanSent: stageReviewers != nil).reason(homeLevel: nil) }
     let ceiling: String
     let ceilingHolder: Principal
     let manager: Principal
@@ -36,6 +42,7 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     let managerTitle: String?
     let conversationId: String?
     let recap: String
+    var recapRequestedAt: Double? = nil
     let recordSha256: String
     let fieldValues: [String: String]
     let fieldSummaries: [String: FieldSummary]?
@@ -44,12 +51,41 @@ struct TicketDetail: Codable, Identifiable, Sendable {
     var reviewChoices: [ReviewChoice]? = nil
     var approvalLabels: [String: String]? = nil
     let pendingProposal: TicketProposal?
+    var reviewNote = TicketReviewNote.unsupported
     let agentState: String?
     let conversationSignal: ConversationSignal?
     let assigned: Bool?
     let awaitingApproval: Bool?
     /// Where the server placed the Ticket.
     let group: String?
+}
+/// What the User asked the Reviewer of the waiting proposal to check.
+enum TicketReviewNote: Codable, Sendable, Equatable {
+    /// An older home sends no such field, and refuses an edit that has it.
+    case unsupported
+    case empty
+    case text(String)
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        self = value.decodeNil() ? .empty : .text(try value.decode(String.self))
+    }
+    func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        if case .text(let text) = self { try value.encode(text) } else { try value.encodeNil() }
+    }
+}
+/// `TicketDetail` reads and writes the note with these, because a missing field is not the same as null.
+extension KeyedDecodingContainer {
+    func decode(_ type: TicketReviewNote.Type, forKey key: Key) throws -> TicketReviewNote {
+        guard contains(key) else { return .unsupported }
+        return try decodeIfPresent(type, forKey: key) ?? .empty
+    }
+}
+extension KeyedEncodingContainer {
+    mutating func encode(_ value: TicketReviewNote, forKey key: Key) throws {
+        if value != .unsupported { try encodeIfPresent(value, forKey: key) }
+    }
 }
 struct BlockerSummary: Codable, Sendable { let blockedBy: [TicketBlocker] }
 struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: String; let stage: String; let href: String }
@@ -96,28 +132,174 @@ struct TicketProposal: Codable, Sendable, Hashable {
 }
 struct TicketFieldBody: Codable, Sendable { let ticketId: String; let field: String; let value: String; let revision: String }
 
+/// Each machine's model list is one shared resource, whose key names the machine.
+enum ModelResources {
+    /// The same ID in every home: `HOME_MACHINE_ID` in server/execution_identity.ts.
+    static let homeMachineID = "75a49e78-97de-4e28-8dc5-79646761c46f"
+    private static let path = "/api/conversation/backends"
+
+    static func catalog(_ owner: ConversationOwner, machineID: String?) -> ResourceRegistration<TicketBackendCatalog> {
+        var key = path
+        if let machineID {
+            if machineID != homeMachineID { key += "?machine_id=" + encoded(machineID) }
+        } else if case .ticket(let id) = owner {
+            key += "?ticket_id=" + encoded(id)
+        }
+        return ResourceRegistration(key: key, read: read)
+    }
+
+    /// `encodeURIComponent`, because the server compares the whole key.
+    private static func encoded(_ id: String) -> String {
+        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+        return id.addingPercentEncoding(withAllowedCharacters: plain) ?? id
+    }
+
+    /// The backend route also finds models that the home has not saved yet; `/api/resource-body`
+    /// gives saved facts only.
+    @Sendable private static func read(_ api: APIClient, key: String) async throws -> ResourceRead {
+        let items = URLComponents(string: key)?.queryItems ?? []
+        let ticketID = items.first { $0.name == "ticket_id" }?.value
+        let data = try await api.modelCatalogData(ticketID: ticketID, query: (ticketID == nil ? items : []) + [.init(name: "versioned", value: "true")])
+        let answer = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        // An older home answers with the list alone. The oldest gives its own list for any
+        // machine, so a list for another machine must say whose it is.
+        if answer?["backends"] != nil {
+            guard !items.contains(where: { $0.name == "machine_id" }) else {
+                throw APIError(status: 0, message: "Update the home to list this machine's models.")
+            }
+            return ResourceRead(data: data)
+        }
+        guard answer?["key"] as? String == key, let body = answer?["body"],
+              let epoch = answer?["epoch"] as? String, let revision = answer?["revision"] as? String else { throw URLError(.badServerResponse) }
+        return ResourceRead(data: try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed, .sortedKeys]), epoch: epoch, revision: revision)
+    }
+}
+
+/// Match server/conversation/logic/model_name.ts even before the catalog arrives.
+enum ModelName {
+    static func display(_ id: String?, in backend: TicketBackend?) -> String? {
+        guard let id = id ?? backend?.defaultModelId else { return nil }
+        let row = backend?.availableModels.first { $0.id == id }
+            ?? backend?.availableModels.first { $0.resolvedModelId == id }
+        return row?.name ?? format(id)
+    }
+
+    static func format(_ id: String, label: String? = nil) -> String {
+        if let name = label?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, name != id { return name }
+        if id.isEmpty { return "Tool default" }
+        var text = id
+        if let suffix = text.range(of: #"\[([^\]]+)\]$"#, options: .regularExpression) {
+            let size = text[suffix].dropFirst().dropLast().uppercased()
+            text.replaceSubrange(suffix, with: " (\(size))")
+        }
+        return text.replacingOccurrences(of: #"(\d)-(?=\d(?:\D|$))"#, with: "$1.", options: .regularExpression)
+            .split { $0.isWhitespace || "-_:/".contains($0) }
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
+    }
+}
+
 struct TicketBackendCatalog: Decodable, Sendable {
     let backends: [TicketBackend]
 
-    func pickerChoices(lockedTo key: String? = nil) -> [TicketBackend] {
+    func pickerChoices() -> [TicketBackend] {
         backends.filter { card in
-            (key == nil || card.id == key) && card.installed
+            card.installed
                 && card.identity?.status != "unauthenticated"
                 && card.availableModels.contains(where: \.enabled)
         }
     }
 }
+/// What a model sheet says in place of its choices. After a failed read the error stands alone.
+enum ModelListNote: Equatable {
+    case loading, unavailable
+
+    static func of(loaded: Bool, failed: Bool, selected: TicketBackend?) -> Self? {
+        guard selected == nil, !failed else { return nil }
+        return loaded ? .unavailable : .loading
+    }
+}
+
+/// The picks in an open model sheet. They stay in the sheet until its own button writes them.
+struct ModelChoice: Equatable, Sendable {
+    var backend = ""
+    var model = ""
+    var effort = ""
+    private var filled = false
+    /// What the sheet started from: a list decides only what else the picker shows.
+    private var savedBackend = "", savedModel = "", savedEffort = ""
+    /// The row that stands for the saved model. Lists can name one model by different IDs.
+    private var savedRow = ""
+
+    init(backend: String = "", model: String = "", effort: String = "") {
+        self.backend = backend; self.model = model; self.effort = effort
+    }
+
+    /// Fills in the setup that the sheet starts from, as soon as the list has its card. Later
+    /// lists leave the picks alone, but fill in a default model that no earlier list had.
+    mutating func fill(from start: ModelChoice, in cards: [TicketBackend]) {
+        savedBackend = start.backend; savedModel = start.model; savedEffort = start.effort
+        guard let card = cards.first(where: { $0.id == start.backend }) else {
+            if backend.isEmpty { backend = start.backend; model = start.model; effort = start.effort }
+            return
+        }
+        let offered = card.choice(start.model.isEmpty ? card.defaultModelId : start.model)?.id ?? start.model
+        if backend == start.backend, !start.model.isEmpty, !savedRow.isEmpty, model == savedRow { model = offered }
+        savedRow = offered
+        let first = !filled && (backend.isEmpty || backend == start.backend)
+        guard first || (filled && model.isEmpty && backend == start.backend && !offered.isEmpty) else { return }
+        backend = start.backend
+        model = offered
+        if first || effort.isEmpty { effort = start.effort }
+        filled = true
+        dropMissingEffort(in: cards)
+    }
+
+    /// The list's models, and the saved model as one more row if the list does not offer it.
+    func rows(in card: TicketBackend?) -> [TicketBackend.Model] {
+        guard let card else { return [] }
+        guard card.id == savedBackend, !savedModel.isEmpty, card.choice(savedModel) == nil else { return card.choices }
+        return card.choices + [.init(modelId: savedModel, displayName: ModelName.display(savedModel, in: card),
+                                     enabled: true, reasoningEffortOptions: nil)]
+    }
+    /// The picked row. Nil keeps the sheet's button off.
+    func picked(in card: TicketBackend?) -> TicketBackend.Model? { rows(in: card).first { $0.id == model } ?? card?.choice(model) }
+
+    /// The levels to pick from. The list knows no levels of an unlisted model, so its saved level stays.
+    func efforts(in card: TicketBackend?) -> [String] {
+        guard let card else { return [] }
+        let offered = card.efforts(for: model)
+        let unlisted = card.id == savedBackend && model == savedModel && card.choice(model) == nil
+        return unlisted && !savedEffort.isEmpty && !offered.contains(savedEffort) ? offered + [savedEffort] : offered
+    }
+
+    /// A level that the sheet does not offer is not sent. Without a card, nothing is known.
+    mutating func dropMissingEffort(in cards: [TicketBackend]) {
+        guard let card = cards.first(where: { $0.id == backend }), !efforts(in: card).contains(effort) else { return }
+        effort = ""
+    }
+
+    mutating func selectBackend(_ key: String, in cards: [TicketBackend]) {
+        guard key != backend else { return }
+        filled = true
+        let card = cards.first { $0.id == key }
+        backend = key
+        model = card?.choice(card?.defaultModelId)?.id ?? ""
+        effort = card?.defaultReasoningEffort ?? ""
+    }
+}
+
 struct TicketBackend: Decodable, Identifiable, Sendable {
     struct Model: Decodable, Identifiable, Sendable {
         let modelId: String
         let displayName: String?
         var resolvedModelId: String? = nil
-        var selectedVariant: String? = nil
         let enabled: Bool
         let reasoningEffortOptions: [String]?
         /// The server's readable name for the model this one resolves to. Older servers omit it.
         var resolvedDisplayName: String? = nil
         var id: String { modelId }
+        var name: String { ModelName.format(id, label: resolvedDisplayName ?? displayName) }
     }
     let backendKey: String
     struct Identity: Decodable, Sendable { let status: String }
@@ -134,17 +316,22 @@ struct TicketBackend: Decodable, Identifiable, Sendable {
     var offersReasoning: Bool {
         !reasoningEffortOptions.isEmpty || availableModels.contains { !($0.reasoningEffortOptions ?? []).isEmpty }
     }
-    /// What to call a chosen model: the server's name for what it resolves to, then the
-    /// concrete entry's own label, then the resolved id.
-    func modelName(_ modelID: String) -> String {
-        let selected = availableModels.first { $0.modelId == modelID }
-        guard let selected, let resolved = selected.resolvedModelId, resolved != selected.selectedVariant else {
-            return selected?.displayName ?? selected?.resolvedModelId ?? modelID
-        }
-        if let name = selected.resolvedDisplayName { return name }
-        let concrete = availableModels.first { $0.modelId == resolved }?.displayName
-        if let concrete, concrete != resolved, concrete.lowercased() != selected.selectedVariant?.lowercased() { return concrete }
-        return resolved
+    var choices: [Model] { availableModels.filter(\.enabled) }
+
+    func choice(_ value: String?) -> Model? {
+        guard let value else { return nil }
+        return choices.first { $0.id == value } ?? choices.first { $0.resolvedModelId == value }
+    }
+
+    func efforts(for model: String) -> [String] { choice(model)?.reasoningEffortOptions ?? reasoningEffortOptions }
+
+    /// The picked row is what already runs. With no saved model, that is the backend's default,
+    /// and it stays unnamed.
+    func keeps(_ saved: String?, picked: String) -> Bool { choice(saved ?? defaultModelId)?.id == picked }
+
+    func label(in drivers: DriverCatalog?) -> String {
+        if drivers?.driver(id)?.machineNamed == true, let name = availableModels.first?.name { return name }
+        return DriverCatalog.label(id, in: drivers)
     }
 }
 
@@ -173,12 +360,15 @@ struct DriverPresentation: Decodable, Sendable, Equatable {
         /// A single-colour glyph the app may tint.
         let monochrome: Bool
     }
+    var machineNamed: Bool? = nil
     let driverKind: String
     let label: String
     /// Optional, so one driver without an icon does not cost the whole list.
     var icon: Icon? = nil
     /// "#d97757": the driver's colour for usage bars. Optional for older servers.
     var accentColor: String? = nil
+    var checksForUpdates: Bool? = nil
+    var signsOut: Bool? = nil
 }
 enum DriverResources {
     static let catalog = ResourceRegistration<DriverCatalog>(key: "/api/drivers", versioned: false)

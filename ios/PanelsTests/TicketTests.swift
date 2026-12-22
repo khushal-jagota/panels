@@ -94,7 +94,7 @@ final class TicketTests: XCTestCase {
         try await client.editResult(ticket.id, field: "brief", value: "New brief", replacing: "First brief\n")
     }
 
-    @MainActor func testTicketNoteRestoresForExactProposalAndFreezesVisibleSnapshot() throws {
+    @MainActor func testTicketNoteRestoresForExactProposalAndFreezesVisibleSnapshot() async throws {
         let ticket = try ticket()
         let proposal = try XCTUnwrap(ticket.pendingProposal)
         let manifest = TicketWorkerType(workerType: "product_design", label: "Product design", stages: [], fields: [])
@@ -102,7 +102,7 @@ final class TicketTests: XCTestCase {
         let api = APIClient(baseURL: URL(string: "https://ticket-note-\(UUID().uuidString).invalid")!)
         let server = LocalStore.server(api.baseURL)
         let draftID = DecisionGuidance.draftIdentity(ticketID: ticket.id, proposal: proposal) + ":guidance"
-        defer { try? LocalStore.shared.remove(server: server, kind: "draft", id: draftID) }
+        defer { for kind in ["draft", "attachments"] { try? LocalStore.shared.remove(server: server, kind: kind, id: draftID) } }
         let state = TicketDecisionState()
         state.load(presentation: presentation, proposal: proposal, api: api)
         state.guidance = "  Keep this note.\n\nWith context.  "
@@ -113,20 +113,24 @@ final class TicketTests: XCTestCase {
         let restored = TicketDecisionState()
         restored.load(presentation: presentation, proposal: proposal, api: api)
         XCTAssertEqual(restored.guidance, "A newer note")
+        let attached = await restored.noteAttachments.attach(Data("Map".utf8), type: .plainText, fileName: "map.txt")
+        XCTAssertTrue(attached)
         let handoff = TicketProposal(field: proposal.field, body: proposal.body, proposedBy: proposal.proposedBy,
                                      createdAt: proposal.createdAt, proposalID: proposal.proposalID + 1)
         // A different device changed the reviewer while both screens were closed.
         let reopened = TicketDecisionState()
         reopened.load(presentation: presentation, proposal: handoff, api: api)
         let transferredKey = try XCTUnwrap(reopened.noteDraftID)
-        defer { try? LocalStore.shared.remove(server: server, kind: "draft", id: transferredKey) }
+        defer { for kind in ["draft", "attachments"] { try? LocalStore.shared.remove(server: server, kind: kind, id: transferredKey) } }
         XCTAssertEqual(reopened.guidance, "A newer note")
+        XCTAssertEqual(reopened.noteAttachments.attachments.map(\.fileName), ["map.txt"], "The note's files follow its words")
         XCTAssertEqual(reopened.capture(presentation: presentation, proposal: handoff, api: api).guidance?.proposalID, handoff.proposalID)
         XCTAssertFalse(reopened.matches(presentation: presentation, proposal: proposal, api: api))
         let replacement = TicketProposal(field: proposal.field, body: "Different", proposedBy: proposal.proposedBy,
                                          createdAt: proposal.createdAt, proposalID: handoff.proposalID + 1)
         reopened.load(presentation: presentation, proposal: replacement, api: api)
         XCTAssertEqual(reopened.guidance, "")
+        XCTAssertTrue(reopened.noteAttachments.attachments.isEmpty)
         let other = APIClient(baseURL: URL(string: "https://other-note-stub.invalid")!)
         XCTAssertFalse(state.matches(presentation: presentation, proposal: proposal, api: other))
         XCTAssertNil(state.capture(presentation: presentation, proposal: proposal, api: other).guidance)

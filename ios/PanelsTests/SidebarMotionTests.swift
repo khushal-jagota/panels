@@ -11,7 +11,7 @@ final class SidebarMotionTests: XCTestCase {
     // needs it even when narrow. A stacked name sits below the illustration.
     func testSidebarFadeFollowsTheLocalLabelAtBothThresholds() {
         func fade(width: CGFloat, height: CGFloat, stacked: Bool = false) -> CGRect? {
-            StoryPrint(character: "wizard", colours: [], light: true, scale: 3,
+            StoryPrint(character: "wizard", colours: [], day: nil, scale: 3,
                        card: CGSize(width: 320, height: 96), stacked: stacked,
                        label: CGSize(width: width, height: height), leading: 116,
                        lineHeight: 24, direction: .leftToRight)?.title
@@ -165,21 +165,5 @@ final class SidebarMotionTests: XCTestCase {
         XCTAssertEqual(log.events, [], "A dropped switch ran")
         close.slideEnded()
         XCTAssertEqual(log.events, ["end"])
-    }
-
-    /// A long press marks its own press only. A release after it does not open the page, and a
-    /// press that ends without an action (a cancel) leaves no mark for the next activation.
-    func testALongPressTakesOnlyItsOwnPress() {
-        var gate = SidebarChoiceGate()
-        XCTAssertTrue(gate.opens(), "A tap did not open the page")
-
-        gate.pressBegan(); gate.longPressed = true
-        XCTAssertFalse(gate.opens(), "The release after Copy opened the page")
-        gate.pressSettled()
-        XCTAssertTrue(gate.opens())
-
-        gate.pressBegan(); gate.longPressed = true
-        gate.pressSettled()
-        XCTAssertTrue(gate.opens(), "A cancelled long press swallowed the next VoiceOver activation")
     }
 }

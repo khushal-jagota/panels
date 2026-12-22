@@ -28,6 +28,8 @@ enum ConversationLayout {
     private(set) var up = false
     /// The conversation composer that holds the keyboard.
     private var holder: (owner: ConversationOwner, input: UUID)?
+    /// A message box is taking the keyboard now, so the box that ends editing gives it away.
+    private(set) var taking = false
     private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -44,6 +46,13 @@ enum ConversationLayout {
 
     func focusChanged(_ focused: Bool, owner: ConversationOwner, input: UUID, passes: Bool) {
         if focused { holder = passes ? (owner, input) : nil } else if holder?.input == input { holder = nil }
+    }
+
+    func take(_ becomeFirstResponder: () -> Bool) -> Bool {
+        let outer = taking
+        taking = true
+        defer { taking = outer }
+        return becomeFirstResponder()
     }
 
     /// The keyboard is up on one of this conversation's composers, so a transition between them keeps it.
@@ -146,6 +155,7 @@ struct ConversationScreen: View {
     @State private var resetting = false
     @State private var startedNew = false
     @State private var resetNote: String?
+    @State private var resetAction = ConfirmedAction()
     @State private var ownModel = ConversationModel()
     /// The docked model this page first shared, kept for the page's life. An artifact opened
     /// from the page docks its own composer, which registers a second model for the owner and
@@ -158,6 +168,7 @@ struct ConversationScreen: View {
     @Environment(AppStore.self) private var store
     @Environment(\.conversationModels) private var conversationModels
     private var model: ConversationModel { linked ? ownModel : sharedModel ?? conversationModels?.model(for: owner) ?? ownModel }
+    private var archived: Bool { if case .manager(let id) = owner { store.archivedAt(id) != nil } else { false } }
     private var speech: ConversationSpeech { linked ? ownSpeech : sharedSpeech ?? conversationModels?.speech(for: owner) ?? ownSpeech }
 
     var body: some View {
@@ -177,7 +188,7 @@ struct ConversationScreen: View {
                                 }
                             }
                             .onChange(of: model.lens) { _, _ in Haptics.play(.selection) }
-                            if let id = model.conversationID, !linked || store.currentConversationID(owner) == .some(id) {
+                            if let id = model.conversationID, !archived, !linked || store.currentConversationID(owner) == .some(id) {
                                 Button("New conversation") { resetID = id }.disabled(resetting)
                             }
                         } label: {
@@ -214,15 +225,18 @@ struct ConversationScreen: View {
         Task {
             defer { resetting = false }
             do {
-                let retained = try await store.client.resetConversation(owner)
-                if retained != nil {
+                // A repeat ends whichever conversation is current, also the new one.
+                let retained = try await resetAction.run(
+                    recorded: { try await store.client.currentConversation(owner) != id },
+                    send: { try await store.client.resetConversation(owner) })
+                if case .some(.some) = retained {
                     resetNote = "The Manager recovered its existing conversation. Its history remains available."
                 } else {
                     startedNew = true
                     model.didResetConversation(id)
                     if linked { conversationModels?.model(for: owner)?.didResetConversation(id) }
                 }
-            } catch { resetNote = error.localizedDescription }
+            } catch { resetNote = ServerActionFailure.message(error) }
         }
     }
 }
@@ -308,6 +322,11 @@ private struct ConversationSurface: View {
         guard let current = currentReference else { return "unknown" }
         return current.map { "conversation:" + $0 } ?? "none"
     }
+    /// When this Manager was archived. It takes no message until a restore.
+    private var archivedAt: Double? {
+        guard case .manager(let id) = owner else { return nil }
+        return store.archivedAt(id)
+    }
     private var readOnly: Bool {
         guard checksCurrentConversation else { return false }
         if let current = store.currentConversationID(owner) { return current != conversationID }
@@ -328,9 +347,9 @@ private struct ConversationSurface: View {
     @Environment(\.screenTextEntry) private var textEntry
 
     private var dockActivity: TicketMachine.DockActivity {
-        TicketMachine.dockActivity(owner: owner, statusCurrent: model.status?.authority == "current",
-            readFailed: model.error != nil || store.serverUnreachable, locale: model.machineLocale,
-            health: store.executorHealth, waitEnded: activityWaitEnded)
+        TicketMachine.dockActivity(owner: owner, statusKnown: model.lastKnownStatus != nil,
+            readFailed: model.error != nil, connectionLost: !store.followsChanges, locale: model.machineLocale,
+            health: store.executorHealth(model.presentedMachineId), waitEnded: activityWaitEnded)
     }
 
     var body: some View {
@@ -410,6 +429,7 @@ private struct ConversationSurface: View {
                         // new owner message, a turn edge or a held prompt's arrival, and are
                         // read once per connection.
                         if !applied || configurationFacts != before { await readConfiguration() }
+                        if !applied, isPage { Task { await model.readLostParts(using: store.client) } }
                         applied = true
                     }
                 } catch {
@@ -424,6 +444,7 @@ private struct ConversationSurface: View {
                 // first frame waits 2, 4, 8 then 30 s, so a conversation the server cannot read does
                 // not cost it a request every 2 s.
                 misses = applied || failed ? 0 : misses + 1
+                if misses > 1 { model.forgetLastKnownStatus() }
                 let wait: Duration = failed ? .seconds(2) : applied ? .milliseconds(250) : .seconds(misses > 3 ? 30 : 1 << misses)
                 do { try await Task.sleep(for: wait) } catch { return }
             }
@@ -468,9 +489,9 @@ private struct ConversationSurface: View {
             if showsMachineLines {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.xs) {
                     TicketMachineLabel(locale: model.machineLocale, machineId: model.presentedMachineId, selectable: true)
-                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth) {
+                    if TicketMachine.activityUnknown(model.machineLocale, health: store.executorHealth(model.presentedMachineId)) {
                         PanelsSelectableText(TicketMachine.unknownActivityText(model.machineLocale, machineId: model.presentedMachineId, machines: store.machines), font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
-                        PanelsSelectableText(store.executorHealth?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
+                        PanelsSelectableText(store.executorHealth(model.presentedMachineId)?.contactSentence ?? "Last contact: unknown.", font: .preferredFont(forTextStyle: .footnote), color: UIColor(PanelsTheme.muted))
                     }
                 }.font(ConversationTypography.metadata).foregroundStyle(PanelsTheme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, AgentPageLayout.gutter)
@@ -479,7 +500,7 @@ private struct ConversationSurface: View {
             if isPage {
                 // Messages fade into the page at the thread's top: under the bar, or under the
                 // machine label when a Ticket runs on another machine.
-                ConversationThread(model: model, owner: owner, readOnly: readOnly, active: active && scenePhase == .active && !store.contentCovered,
+                ConversationThread(model: model, owner: owner, readOnly: readOnly || archivedAt != nil, active: active && scenePhase == .active && !store.contentCovered,
                                    scrolledFromTop: $threadScrolledFromTop)
                     .overlay(alignment: .top) {
                         ConversationTopFade(underBar: !TicketMachine.isExternal(model.machineLocale), scrolledFromTop: threadScrolledFromTop)
@@ -488,19 +509,29 @@ private struct ConversationSurface: View {
             if readOnly {
                 Text("Historical conversation · read only").textSelection(.enabled).font(ConversationTypography.body)
                     .foregroundStyle(PanelsTheme.faint).padding()
+            } else if case .manager(let id) = owner, let archivedAt {
+                ArchivedManagerLine(managerID: id, archivedAt: archivedAt).transition(.opacity)
             } else {
                 ConversationControls(model: model, owner: owner, isPage: isPage, open: open,
                                      speech: speech, refreshError: refreshError, retry: retry, passesKeyboard: passesKeyboard,
                                      keyboardUp: keyboardUp, viewportHeight: height - (showsMachineLines ? machineLinesHeight : 0))
                     .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
+        }
+        .animation((reduceMotion ? PanelsTiming.state : .move).animation, value: archivedAt != nil)
+        .onChange(of: archivedAt != nil) { _, archived in
+            guard archived else { return }
+            // The words so far go into the draft, which comes back after Restore.
+            speech.finish()
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         // Both composers sit a fixed distance from the bottom of the screen, inside the home
         // bar's inset, or a fixed distance above the keyboard, so neither steps on open or Back.
         .padding(.bottom, keyboardUp ? ConversationLayout.dockAboveKeyboard : ConversationLayout.dockBottom - homeBarInset)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
-        .background((isPage ? PanelsTheme.surface : PanelsTheme.raised).ignoresSafeArea(edges: isPage ? .all : .bottom))
+        .background((isPage ? PanelsTheme.surface : PanelsTheme.dock).ignoresSafeArea(edges: isPage ? .all : .bottom))
         .foregroundStyle(PanelsTheme.text)
         .tint(PanelsTheme.accent)
     }
@@ -509,7 +540,7 @@ private struct ConversationSurface: View {
     /// One status line, then "New ›" while a message waits, or only the chevron.
     @ViewBuilder private var header: some View {
         if !isPage {
-            let working = dockActivity == .known && (model.status?.activity == .working || model.status?.activity == .background)
+            let working = dockActivity == .known && (model.lastKnownStatus?.activity == .working || model.lastKnownStatus?.activity == .background)
             // The elapsed time ticks only while the agent works.
             TimelineView(.periodic(from: .now, by: working ? 1 : 3600)) { context in
                 let words = dockStatusWords(now: context.date)
@@ -517,7 +548,7 @@ private struct ConversationSurface: View {
                 let notDelivered = latest?.own == true && latest?.drawnNote != nil && latest?.note != ConversationItemPresentation.discardedNote
                 Button(action: open) {
                     HStack(spacing: 8) {
-                        if dockActivity == .known && model.status?.activity?.holdsWork == true { RingSpinner(size: .compact) }
+                        if dockActivity == .known && model.lastKnownStatus?.activity?.holdsWork == true { RingSpinner(size: .compact) }
                         Text(words).monospacedDigit().lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if notDelivered { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red) }
@@ -548,16 +579,17 @@ private struct ConversationSurface: View {
 
     /// The dock's status words. A status not read yet leaves the line blank at its height.
     private func dockStatusWords(now: Date) -> String {
-        let activity = model.status?.activity
+        let status = model.lastKnownStatus
+        let activity = status?.activity
         switch dockActivity {
         case .notReadYet: return " "
         case .unknown: return "Current activity is unknown"
         case .known:
             if activity == .working || activity == .background {
-                guard let started = model.status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? model.status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
+                guard let started = status?.rest.backgroundWork?.startedAtUnixMilliseconds ?? status?.rest.latestTurn?.startedAtUnixMilliseconds else { return "Working…" }
                 return "Working for " + ConversationItemPresentation.duration(max(0, Int(now.timeIntervalSince1970 - Double(started) / 1000)))
             }
-            if let status = model.status, activity == .waitingForYou { return status.waitingWords }
+            if let status, activity == .waitingForYou { return status.waitingWords }
             if let activity, activity.holdsWork { return activity.busyWords }
             return "Idle"
         }
@@ -728,7 +760,7 @@ private struct ConversationControls: View {
                 guard generation == model.readerGeneration, id == model.conversationID else { return }
                 model.applyConfiguration(configuration)
             } catch {
-                if generation == model.readerGeneration, id == model.conversationID { model.error = error.localizedDescription; Haptics.play(.error) }
+                if generation == model.readerGeneration, id == model.conversationID { model.error = ServerActionFailure.message(error); Haptics.play(.error) }
             }
         }
     }
@@ -767,7 +799,7 @@ private struct ConversationLatestButton: View {
 
     var body: some View {
         ZStack {
-            if scroll.showLatest || model.hasNewerHistory || model.showDeferredLatest {
+            if !scroll.editsField && (scroll.showLatest || model.hasNewerHistory || model.showDeferredLatest) {
                 Button {
                     ConversationLatestButton.returnToLatest(scroll: scroll, model: model, client: store.client, animated: !reduceMotion)
                 } label: {
@@ -792,7 +824,7 @@ private struct ConversationLatestButton: View {
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scroll.showLatest)
+        .animation(reduceMotion ? nil : PanelsTiming.state.animation, value: scroll.showLatest && !scroll.editsField)
     }
 }
 
@@ -839,8 +871,9 @@ struct ConversationThread: View {
         readOnly ? [] : model.pendingRequests
     }
 
+    /// A lost connection keeps the last status, as the dock does; the banner says what is wrong.
     private var activityUnknown: Bool {
-        model.status?.authority != "current" || model.error != nil || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth)
+        model.lastKnownStatus == nil || (model.error != nil && store.followsChanges) || TicketMachine.conversationActivityUnknown(model.machineLocale, owner: owner, health: store.executorHealth(model.presentedMachineId))
     }
     private var reading: Bool { active && appeared && !store.contentCovered }
     private var readBoundary: ConversationReadBoundary? { model.openReadBoundary(active: reading) }
@@ -891,7 +924,7 @@ struct ConversationThread: View {
         let requests = self.requests
         let unknown = activityUnknown
         var entries: [ThreadEntry] = []
-        if model.status?.diagnosticsExpired == true { entries.append(.init(id: "~diagnostics", content: .diagnosticsExpired)) }
+        if (model.lastKnownStatus ?? model.status)?.diagnosticsExpired == true { entries.append(.init(id: "~diagnostics", content: .diagnosticsExpired)) }
         if model.older != nil { entries.append(.init(id: "~earlier", content: .earlier(loading: model.loadingOlder))) }
         // Until the server's rows arrive, the chat says so. It never passes off the
         // phone's own unsent messages as the whole conversation.
@@ -1111,66 +1144,30 @@ struct ConversationModelSheet: View {
     let owner: ConversationOwner
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var backends: [TicketBackend] = []
-    @State private var loaded = false
-    @State private var backend = ""
-    @State private var selection = ""
-    @State private var effort = ""
-    @State private var error: String?
-    private var selected: TicketBackend? { backends.first { $0.id == backend } }
-    private var efforts: [String] { selected?.availableModels.first { $0.id == selection }?.reasoningEffortOptions ?? selected?.reasoningEffortOptions ?? [] }
+    private var catalog: ResourceHandle<TicketBackendCatalog> { store.modelCatalog(owner, machineID: model.presentedMachineId) }
+    @State private var read = ModelListRead()
+    @State private var picks = ModelChoice()
+    private var locked: Bool { model.conversationID != nil }
+
+    private func start(_ backends: [TicketBackend]) -> ModelChoice {
+        let current = DriverCatalog.composerBackend(model.backendKey, in: store.drivers)
+        let card = locked ? nil : backends.first { $0.id == current } ?? backends.first
+        let backend = locked ? model.backendKey ?? "" : card?.id ?? ""
+        let sameBackend = backend == model.backendKey
+        return ModelChoice(backend: backend, model: (sameBackend ? model.selectedModel : nil) ?? "",
+                           effort: (sameBackend ? model.reasoningEffort : nil) ?? card?.defaultReasoningEffort ?? "")
+    }
     var body: some View {
         NavigationStack {
             Form {
-                Section("Backend") {
-                    if selected == nil && error == nil {
-                        if !loaded { RingSpinner("Loading models…") }
-                        else if backend.isEmpty { Text("No backends available on this machine.") }
-                        else { Text("\(store.backendLabel(backend)) is unavailable on this machine.") }
-                    }
-                    if model.conversationID != nil {
-                        if let selected { Text(store.backendLabel(selected.id)) }
-                    } else if !backends.isEmpty {
-                        Picker("Backend", selection: $backend) {
-                            if selected == nil { Text("Choose a backend").tag(backend) }
-                            ForEach(backends) { entry in
-                                HStack {
-                                    ConversationBackendMark(backend: entry.id)
-                                    if backends.count <= 3 { Text(store.backendLabel(entry.id)) }
-                                }.tag(entry.id)
-                            }
-                        }.pickerStyle(.segmented)
-                    }
-                }
-                Section("Model") {
-                    Picker("Model", selection: Binding(get: { selection }, set: { selection = $0; Haptics.play(.selection) })) {
-                        ForEach(selected?.availableModels.filter(\.enabled) ?? []) { item in Text(item.displayName ?? item.id).tag(item.id) }
-                    }.pickerStyle(.inline).labelsHidden()
-                }
-                if !efforts.isEmpty {
-                    Section("Reasoning") { Picker("Reasoning", selection: Binding(get: { effort }, set: { effort = $0; Haptics.play(.selection) })) { ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) } }.pickerStyle(.segmented) }
-                }
-                if let error { Text(error).textSelection(.enabled).foregroundStyle(PanelsTheme.error) }
-                Button {
-                    model.backendKey = backend; model.selectedModel = selection; model.reasoningEffort = effort.isEmpty ? nil : effort
+                ModelChoiceSections(catalog: catalog, read: read, picks: $picks, locked: locked,
+                                    canUse: !locked || picks.backend == model.backendKey) { card in
+                    model.choose(picks, on: card)
                     Haptics.play(.success); dismiss()
-                } label: { Text("Use \(selection)\(effort.isEmpty ? "" : ", " + effort)").frame(maxWidth: .infinity, minHeight: 44) }
-                    .listRowBackground(PanelsTheme.accent).foregroundStyle(PanelsTheme.ink).disabled(selected?.availableModels.contains { $0.enabled && $0.id == selection } != true)
+                }
             }.panelsScreen().modifier(ServerConnectionBannerInset()).navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .task {
-                    backend = model.backendKey ?? ""; selection = model.selectedModel ?? ""; effort = model.reasoningEffort ?? ""
-                    do {
-                        let catalog = try await store.client.conversationBackends(owner: owner)
-                        backends = catalog.pickerChoices(lockedTo: model.conversationID == nil ? nil : backend)
-                        loaded = true
-                        if backend.isEmpty { backend = backends.first?.id ?? "" }
-                        if selection.isEmpty { selection = selected?.defaultModelId ?? "" }
-                    }
-                    catch { self.error = error.localizedDescription }
-                }
-                .onChange(of: backend) { old, _ in if !old.isEmpty { Haptics.play(.selection); selection = selected?.defaultModelId ?? ""; effort = selected?.defaultReasoningEffort ?? "" } }
-                .onChange(of: selection) { _, _ in if !efforts.contains(effort) { effort = efforts.first ?? "" } }
+                .modifier(ModelListLoading(catalog: catalog, read: $read, picks: $picks, start: start))
         }.presentationDragIndicator(.visible)
     }
 }

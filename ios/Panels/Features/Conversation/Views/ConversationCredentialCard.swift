@@ -77,7 +77,7 @@ struct ConversationCredentialCard: View {
                     Text(current.name ?? "").font(.system(.body, design: .monospaced)).foregroundStyle(PanelsTheme.text)
                         .textSelection(.enabled)
                 } else {
-                    TextField("KEY_NAME", text: $draft.name)
+                    TextField("KEY_NAME", text: $draft.name, prompt: .panelsPrompt("KEY_NAME"))
                         .font(.system(.body, design: .monospaced))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(nil)
                         .disabled(draft.busy)
@@ -286,7 +286,7 @@ extension ConversationCredentialCard {
                 if replacement {
                     Text(current.name ?? "").font(.system(.footnote, design: .monospaced)).foregroundStyle(PanelsTheme.text).textSelection(.enabled)
                 } else {
-                    TextField("KEY_NAME", text: $draft.name)
+                    TextField("KEY_NAME", text: $draft.name, prompt: .panelsPrompt("KEY_NAME"))
                         .font(.system(.footnote, design: .monospaced))
                         .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(nil)
                         .disabled(draft.busy)
@@ -394,7 +394,7 @@ extension ConversationCredentialCard {
         HStack(spacing: 4) {
             Group {
                 // A one-time-code type keeps iOS from offering to save the key to Passwords.
-                if showsKey { TextField(prompt, text: text) } else { SecureField(prompt, text: text) }
+                if showsKey { TextField(prompt, text: text, prompt: .panelsPrompt(prompt)) } else { SecureField(prompt, text: text, prompt: .panelsPrompt(prompt)) }
             }
             .font(.system(.footnote, design: .monospaced))
             .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.oneTimeCode)

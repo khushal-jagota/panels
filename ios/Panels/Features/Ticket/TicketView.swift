@@ -19,6 +19,9 @@ struct TicketView: View {
     @State private var artifactError: String?
     @State private var actionsOpen = false
     @State private var deleted = false
+    @State private var moveOpen = false
+    @State private var blockerRemoval = SheetAction()
+    private var mover: WorkMoveOwner { WorkMoveOwner(Principal(kind: "ticket", id: ticketID)) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var decision = TicketDecisionState()
     private var owner: ArtifactOwner { ArtifactOwner(kind: .ticket, id: ticketID) }
@@ -70,6 +73,7 @@ struct TicketView: View {
         .panelsRefreshable { await load(); await loadArtifacts() }
         .screenLoadState("ticket", hasContent: detail != nil, error: error) { await load() }
         .resourceDemand(resource)
+        .modifier(WorkMoveHost(owner: mover, currentMachineID: detail?.machineId, isPresented: $moveOpen))
         .task(id: store.baseURL.absoluteString + "|" + (detail?.workerType ?? "") + "|" + String(detail?.workflow == nil)) {
             guard detail?.workflow == nil, let handle = manifestResource else { return }
             handle.acquire(); defer { handle.release() }
@@ -101,7 +105,13 @@ struct TicketView: View {
     private func masthead(_ detail: TicketDetail) -> some View {
         VStack(alignment: .leading, spacing: PanelsTheme.Space.md) {
             mastheadHead(managerId: detail.managerId, managerTitle: detail.managerTitle, title: detail.title, locale: detail.locale, machineId: detail.machineId)
-            if !detail.recap.isEmpty { TicketRecapText(text: detail.recap) }
+            WorkMoveLine(owner: mover) { moveOpen = true }
+            if detail.recap.isEmpty {
+                PendingRecap(requestedAt: detail.recapRequestedAt)
+            } else {
+                TicketRecapText(text: detail.recap)
+                    .modifier(RecapMenu(target: Principal(kind: "ticket", id: detail.id), refresh: load))
+            }
             if let reason = detail.workerErrorReason {
                 WorkerErrorCard(ticket: detail, reason: reason).id(reason)
             }
@@ -109,9 +119,25 @@ struct TicketView: View {
                 VStack(alignment: .leading, spacing: PanelsTheme.Space.sm) {
                     Text("Blocked by").textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.faint)
                     ForEach(blockers, id: \.ticketId) { blocker in
-                        NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(InlineMarkdown.label(blocker.title)).multilineTextAlignment(.leading) }
-                            .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
-                            .systemCopyText(InlineMarkdown.label(blocker.title))
+                        let title = InlineMarkdown.label(blocker.title)
+                        HStack(spacing: 0) {
+                            NavigationLink(value: AppRoute.ticket(blocker.ticketId)) { Text(title).multilineTextAlignment(.leading) }
+                                .font(PanelsTheme.TypeScale.small).padding(.vertical, PanelsTheme.Space.xs)
+                                .pageActionMenu([[.copy], [.removeBlocker]], can: { $0 == .copy || !blockerRemoval.busy }) { action in
+                                    if action == .removeBlocker { remove(blocker) }
+                                    else { UIPasteboard.general.string = title; Haptics.play(.success) }
+                                }
+                            Button { remove(blocker) } label: {
+                                Image(systemName: "xmark").font(.caption).foregroundStyle(PanelsTheme.faint)
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).disabled(blockerRemoval.busy)
+                            .accessibilityLabel("Remove blocker \(title)").accessibilityIdentifier("remove-blocker-\(blocker.ticketId)")
+                        }
+                    }
+                    if let error = blockerRemoval.error {
+                        Text(error).textSelection(.enabled).font(PanelsTheme.TypeScale.small).foregroundStyle(PanelsTheme.Web.error)
+                            .accessibilityIdentifier("remove-blocker-error")
                     }
                 }
             }
@@ -156,6 +182,13 @@ struct TicketView: View {
             ArtifactsRow(owner: owner, count: shown.total)
                 .accessibilityIdentifier("ticket-artifacts")
         }
+    }
+
+    private func remove(_ blocker: TicketBlocker) {
+        blockerRemoval.start({
+            try await store.client.removeBlocker(blocker.ticketId, from: ticketID)
+            await load()
+        }, onSuccess: {})
     }
 
     private func load() async {
@@ -205,7 +238,7 @@ private struct WorkerErrorCard: View {
             }
         }
         .padding(expanded ? 16 : 0)
-        .background(PanelsTheme.lift.opacity(expanded ? 0.045 : 0), in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+        .panelsCard(expanded ? PanelsTheme.Web.cardFill : .clear, radius: PanelsTheme.Web.cardRadius, edge: expanded ? PanelsTheme.cardEdge : .clear)
     }
 }
 
@@ -214,6 +247,7 @@ struct WorkerRestartButton: View {
     let label: String
     @Environment(AppStore.self) private var store
     @State private var failure: String?
+    @State private var action = ConfirmedAction()
     private var resource: ResourceHandle<TicketRead> { store.resources.handle(TicketResources.detail(ticketID)) }
 
     var body: some View {
@@ -222,7 +256,7 @@ struct WorkerRestartButton: View {
             Button(busy ? "Restarting…" : label) { Task { await restart() } }
                 .disabled(busy)
                 .accessibilityIdentifier("worker-restart")
-                .alert("Could not restart the Worker", isPresented: Binding(
+                .alert(action.unconfirmed ? "Restart the Worker" : "Could not restart the Worker", isPresented: Binding(
                     get: { failure != nil }, set: { if !$0 { failure = nil } }
                 )) { Button("OK") {} } message: { Text(failure ?? "") }
         }
@@ -231,10 +265,15 @@ struct WorkerRestartButton: View {
     private func restart() async {
         guard store.restartingWorkers.insert(ticketID).inserted else { return }
         defer { store.restartingWorkers.remove(ticketID) }
+        let conversation = resource.value?.detail.conversationId
         do {
-            try await store.client.restartWorker(ticketID)
-            await resource.refresh()
+            // A restart ends the errored conversation. A repeat would end the new Worker's.
+            _ = try await action.run(recorded: {
+                let ticket = try await store.client.ticket(ticketID)
+                return ticket.workerErrorReason == nil || ticket.conversationId != conversation
+            }, send: { try await store.client.restartWorker(ticketID) })
+            await resource.refreshNow()
             await store.refresh()
-        } catch { failure = error.localizedDescription }
+        } catch { failure = ServerActionFailure.message(error) }
     }
 }

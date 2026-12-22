@@ -49,6 +49,12 @@ persist tokens as permanent identifiers. An enabled server integration upserts a
 fresh token on launch, handles rotation and server changes, and exposes failure
 and an explicit retry. A token is never printed in logs.
 
+Turn off on that page stops the notifications of this iPhone and ends its Lock Screen card.
+It is a choice of the phone, not of one home, so it holds after a new start, an app update and
+a change of home. The app asks the home in use to revoke the registration. A home that does not
+answer gets the request again at each start and each return to the app, and the page says that
+a notification can still arrive. Turn on registers the phone again. Remove clears the choice.
+
 The notification delegate is installed at launch. Alerts appear as banners, in
 Notification Center, and with sound while the app is foreground. Tapping opens a
 known native route. A pending tap survives the shell's initial creation. Opening
@@ -126,6 +132,8 @@ app saves each registration, with the device ID that the home knows, before the 
 the phone. A home that is off during the change stays on that list. The app tells the person
 once, and asks the home again at each start and each return to the app. Until that home
 answers, or removes this iPhone from its Devices list, its notifications can still arrive.
+Remove keeps nothing on the phone. The app asks each other home on that list once, from memory,
+and the erase does not wait. A home that does not answer then can still send its notifications.
 The old address and the new one can be the same home, which keeps one token for both. So the
 app registers again after each stop that succeeded. In that case, Remove erases this iPhone.
 Remove on the Devices list also deletes every iPhone token that has no device ID, from builds
@@ -182,6 +190,7 @@ Keep the whole APNs payload under 4 KB. No badge is sent until the server owns a
 correct authoritative count. `server_url` must be the canonical HTTPS origin the
 app uses, without credentials, query or fragment. Supported routes:
 
+- `/#/` opens the Review summary for update failures, backup failures and stall alerts for several Tickets.
 - `/#/review` opens Review at its root; `/#/review?ticket=t_42` opens that ticket on top of Review,
   matching Review’s Open ticket; its current proposal is shown there. There is one pending proposal per ticket.
 - `/#/workspace/t_42` opens a ticket on top of Review.

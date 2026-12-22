@@ -69,6 +69,7 @@ struct ReviewView: View {
                 .id("\(item.id)#\(session.exits)").transition(.identity)
         } else if session.unavailable || session.loaded {
             ReviewSummaryView(summary: session.summary, workingCount: store.runningWorkerCount ?? 0, isActive: active,
+                              waitingLine: ConnectionWait(store.serverConnection.banner).flatMap(savedWork.waiting.goes),
                               unavailable: session.unavailable) { pass in
                 Haptics.play(.selection)
                 session.startPass(pass)
@@ -90,16 +91,16 @@ struct ReviewView: View {
                 TicketActionsSheet(ticket: detail, canChange: !terminal, client: store.client,
                     onDeleted: {
                         actionItem = nil
-                        Task { await store.reviewQueueResource.refresh() }
+                        Task { await store.reviewQueueResource.refreshNow() }
                     },
-                    refresh: { await store.reviewQueueResource.refresh() })
+                    refresh: { await store.reviewQueueResource.refreshNow() })
             } else {
                 Color.clear
             }
         }
         .screenLoadState("Ticket", hasContent: detail != nil, error: resource.error) { await resource.refresh() }
         .resourceDemand(resource)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 
     /// The bar's actions: on a card, the other pass and the card's Ticket or conversation;
@@ -219,10 +220,13 @@ struct ReviewView: View {
                 let decision = session.askDecisions.decision(for: item)
                 let viewFreshAt = store.viewFreshAt
                 if !decision.loaded { loads.append { await decision.load(item: item, api: api, viewFreshAt: viewFreshAt) } }
+            case ReviewItem.returnedType: break
             default:
                 let decision = session.decisions.decision(for: item)
-                let stamp = store.ticketStamp(item.ticketId)
-                if decision.proposal == nil { loads.append { await decision.load(item: item, api: api); decision.loadedStamp = stamp } }
+                // The shown card reads itself again on each connection.
+                if decision.proposal == nil || (!decision.isReadAhead && item.id != session.shown?.id) {
+                    loads.append { await decision.load(item: item, api: api, stamp: { store.ticketStamp(item.ticketId) }) }
+                }
             }
         }
         await withTaskGroup(of: Void.self) { group in
@@ -260,10 +264,14 @@ private struct ReviewCardScreen<Bar: View>: View {
         case "ask":
             ReviewAskCard(item: item, isActive: isActive, decision: session.askDecisions.decision(for: item),
                           refusal: session.refusalNotes[item.id], motion: motion, onSkip: skip, onResolve: { resolve($0) })
+        case ReviewItem.returnedType:
+            ReviewReturnedCard(item: item, isActive: isActive, returned: session.returnedDecision(item.id), motion: motion, onSkip: skip,
+                               onResolve: { resolve($0) })
         default:
             ReviewProposalCard(item: item, isActive: isActive, savedWork: savedWork, decision: session.decisions.decision(for: item),
-                               refusal: session.refusalNotes[item.id], notice: session.notice?.item.id == item.id ? session.notice : nil,
+                               refusal: session.returnedDecision(item.id), notice: session.notice?.item.id == item.id ? session.notice : nil,
                                cardHeight: $cardHeight, motion: motion, onSkip: skip, onHold: { if session.presents(item, at: presentation) { session.resolve(item) } },
+                               onReviewerClosed: { session.reviewerSheetClosed() },
                                onResolve: { resolve($0) }, busyAction: $busyAction)
         }
     }
@@ -313,11 +321,50 @@ private struct ReviewCardScreen<Bar: View>: View {
     }
 }
 
+struct ReviewSwipeRegions: PreferenceKey {
+    static let defaultValue: [ReviewSwipe.Region] = []
+    static func reduce(value: inout [ReviewSwipe.Region], nextValue: () -> [ReviewSwipe.Region]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var inReviewCard = false
+    /// A future web strip reports its answer through ReviewSwipeRegions for this ID only.
+    @Entry var reviewWebTouch: UUID? = nil
+}
+
+/// A player always owns its scrubber. A horizontal scroll view needs room to scroll.
+struct ReviewStrip: ViewModifier {
+    var always = false
+    @Environment(\.inReviewCard) private var inCard
+    @State private var overflows = false
+
+    func body(content: Content) -> some View {
+        if !inCard { content }
+        else if always { content.background { region } }
+        else {
+            content
+                .onScrollGeometryChange(for: Bool.self) { $0.contentSize.width > $0.containerSize.width + 1 }
+                    action: { _, wide in overflows = wide }
+                .background { if overflows { region } }
+        }
+    }
+
+    private var region: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: ReviewSwipeRegions.self,
+                value: [.strip(proxy.frame(in: .named("review-card")))])
+        }
+    }
+}
+
 /// The frame every card shares: the scrolling title, recap and content; the controls
 /// docked below; Skip by a leftward swipe past 30% of the width.
 struct ReviewCardFrame<Content: View, Dock: View>: View {
     let title: String
     let recap: String?
+    let recapTarget: Principal?
     var inline = false
     let motion: ReviewCardMotion
     /// True while an action is under way, so the swipe waits.
@@ -334,6 +381,13 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
     // A long proposal at accessibility sizes can leave the decision several screens away.
     private var pinned: Bool { inline && typeSize.isAccessibilitySize }
     @State private var selectingText = false
+    @State private var regions: [ReviewSwipe.Region] = []
+    @State private var swipe: ReviewSwipe?
+    @GestureState private var dragging = false
+    private var webTouch: UUID? {
+        if case .web(let id) = swipe { return id }
+        return nil
+    }
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 23
     @ScaledMetric private var recapSize: CGFloat = 14
 
@@ -347,12 +401,13 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                         .accessibilityAddTraits(.isHeader)
                         .modifier(DecisionForegroundFade())
                     if inline, let recap, !recap.isEmpty {
-                        TicketRecapText(text: recap).padding(.top, 8)
+                        TicketRecapText(text: recap).modifier(RecapMenu(target: recapTarget)).padding(.top, 8)
                     } else if let recap, !recap.isEmpty {
                         PanelsSelectableText(InlineMarkdown.render(recap, baseURL: store.baseURL),
                             font: .systemFont(ofSize: recapSize), color: UIColor(PanelsTheme.Web.secondary), lineSpacing: 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
+                            .modifier(RecapMenu(target: recapTarget))
                             .accessibilityLabel("Recap").accessibilityValue(InlineMarkdown.label(recap))
                             .modifier(DecisionForegroundFade())
                     }
@@ -362,10 +417,13 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                             if !pinned { dock }
                         }
                             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(PanelsTheme.Web.cardFill, in: RoundedRectangle(cornerRadius: PanelsTheme.Web.cardRadius))
+                            .panelsCard(PanelsTheme.Web.cardFill, radius: PanelsTheme.Web.cardRadius)
                             .padding(.top, 18)
                     } else { content.padding(.top, 18) }
                 }
+                .environment(\.inReviewCard, true)
+                .environment(\.reviewWebTouch, webTouch)
+                .onPreferenceChange(ReviewSwipeRegions.self) { regions = $0 }
                 .environment(\.panelsTextSelectionChanged, { selected in
                     selectingText = selected
                     if selected { motion.drag = 0; motion.crossedThreshold = false }
@@ -374,8 +432,11 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                 .offset(x: motion.drag)
                 .opacity(motion.visible && !motion.leaving ? 1 : 0)
                 .allowsHitTesting(!motion.leaving)
-                .simultaneousGesture(DragGesture(minimumDistance: 24)
+                .simultaneousGesture(DragGesture(minimumDistance: 24, coordinateSpace: .named("review-card"))
+                    .updating($dragging) { _, active, _ in active = true }
                     .onChanged { value in
+                        if swipe == nil { swipe = ReviewSwipe(start: value.startLocation, regions: regions) }
+                        guard swipe?.movesCard(in: regions) == true else { return }
                         guard !locked, !selectingText, !motion.leaving, abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
                         if motion.drag == 0 { Haptics.prepare(.snap) }
                         motion.drag = min(0, value.translation.width)
@@ -384,6 +445,8 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                         motion.crossedThreshold = crossed
                     }
                     .onEnded { value in
+                        defer { swipe = nil }
+                        guard swipe?.movesCard(in: regions) == true else { return }
                         guard !locked, !selectingText, !motion.leaving else { return }
                         if -motion.drag > geometry.size.width * ReviewStyle.swipeFraction, abs(value.translation.width) > abs(value.translation.height) * 1.5 {
                             textEntry?.endEditing()
@@ -391,6 +454,17 @@ struct ReviewCardFrame<Content: View, Dock: View>: View {
                         } else { withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { motion.drag = 0 } }
                         motion.crossedThreshold = false
                     })
+                .coordinateSpace(name: "review-card")
+            }
+            .onChange(of: dragging) { _, active in
+                // A cancelled gesture never calls onEnded.
+                if !active, swipe != nil {
+                    swipe = nil
+                    if !motion.leaving {
+                        withAnimation(reduceMotion ? nil : PanelsTiming.move.animation) { motion.drag = 0 }
+                        motion.crossedThreshold = false
+                    }
+                }
             }
             .accessibilityIdentifier("review-content")
             .gesture(TapGesture().onEnded { textEntry?.endEditing() })

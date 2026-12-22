@@ -118,8 +118,30 @@ struct ExecutorHealth: Codable, Sendable {
     let identity: Identity?
     let connectionState: String
     let lastContactAtMs: Double?
+    var presence: String? = nil
+    var sinceMs: Double? = nil
+    var refusal: Refusal? = nil
+    var update: Update? = nil
+    var cleanupUncertainties: [Cleanup]? = nil
+    var legacyCleanupNotice: String? = nil
+    struct Refusal: Codable, Sendable {
+        struct Version: Codable, Sendable {
+            let applicationRevision: String
+            let protocolVersion: Int
+            let spoolFormatVersion: Int
+            var text: String { "\(applicationRevision.prefix(12)) · protocol \(protocolVersion) · outbox \(spoolFormatVersion)" }
+        }
+        /// Completes a sentence that starts with the machine's name, such as "needs an update".
+        let reason: String
+        let peerIdentity: Version?
+        let serverIdentity: Version
+        let refusedAtMs: Double
+    }
+    struct Update: Codable, Sendable { let targetRevision: String; let phase: String; let detail: String? }
+    struct Cleanup: Codable, Sendable { let ticketId: String; let reason: String }
     var activityKnown: Bool {
-        mode == "remote" && connectionState == "ready" && (identity?.connectionGeneration ?? 0) > 0
+        if let presence { return mode == "remote" && presence == "present" }
+        return mode == "remote" && connectionState == "ready" && (identity?.connectionGeneration ?? 0) > 0
     }
     var contactSentence: String {
         guard let lastContactAtMs else { return "Last contact: unknown." }
@@ -133,6 +155,11 @@ struct MachineCatalog: Decodable, Sendable {
         var icon: String? = nil
         /// Whether the machine is connected now. An older server does not say.
         var available: Bool? = nil
+        var isHome: Bool? = nil
+        var color: String? = nil
+        /// Nil: the home cannot tell.
+        var runningWorkers: Int? = nil
+        var waitingTickets: Int? = nil
     }
     let machines: [Machine]
 }
@@ -146,7 +173,10 @@ enum TicketMachine {
     }
     /** The SF Symbol for the machine's own icon. A machine not yet read shows the neutral server. */
     static func symbol(machineId: String?, machines: [MachineCatalog.Machine] = []) -> String {
-        switch machines.first(where: { $0.machineId == machineId })?.icon {
+        symbol(icon: machines.first(where: { $0.machineId == machineId })?.icon)
+    }
+    static func symbol(icon: String?) -> String {
+        switch icon {
         case "laptop": "laptopcomputer"
         case "desktop": "desktopcomputer"
         case "cloud": "cloud"
@@ -167,16 +197,18 @@ enum TicketMachine {
     enum DockActivity: Equatable { case known, unknown, notReadYet }
     /// What the conversation dock may say about activity. "Unknown" is only for a failed
     /// read, a machine out of contact, or a status still missing when the wait has ended.
-    /// A status or machine the phone has not read yet leaves the line blank.
-    static func dockActivity(owner: ConversationOwner, statusCurrent: Bool, readFailed: Bool,
+    /// A status or machine the phone has not read yet leaves the line blank, also for as long
+    /// as the connection is lost. `statusKnown` stays true through a drop: the last words stay.
+    static func dockActivity(owner: ConversationOwner, statusKnown: Bool, readFailed: Bool, connectionLost: Bool,
                              locale: String?, health: ExecutorHealth?, waitEnded: Bool) -> DockActivity {
-        if readFailed { return .unknown }
-        var waiting = !statusCurrent
+        // During a loss the error belongs to an action, such as Stop.
+        if readFailed && !connectionLost { return .unknown }
+        var waiting = !statusKnown
         if case .ticket = owner {
             if locale == nil || (isExternal(locale) && health == nil) { waiting = true }
             else if activityUnknown(locale, health: health) { return .unknown }
         }
-        if waiting { return waitEnded ? .unknown : .notReadYet }
+        if waiting { return waitEnded && !connectionLost ? .unknown : .notReadYet }
         return .known
     }
     static func unknownActivityText(_ locale: String?, machineId: String? = nil, machines: [MachineCatalog.Machine] = []) -> String {

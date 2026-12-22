@@ -109,8 +109,8 @@ struct PanelsMarkdown: View {
         }
         .fullScreenCover(item: $selectedFile) { file in
             let kind = media(for: file)?.kind
-            ConversationMediaViewer(name: file.label, isImage: kind == "image", isVideo: kind == "video") {
-                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label)
+            ConversationMediaViewer(name: file.label, isImage: kind == "image", isVideo: kind == "video") { arriving in
+                try await store.client.downloadConversationFile(file.conversation, storedFileID: file.file, fileName: file.label, arriving: arriving)
             }
         }
     }
@@ -182,7 +182,7 @@ struct PanelsMarkdown: View {
             } else {
                 ScrollView(.horizontal) {
                     PanelsSelectableText(block.text, font: .monospacedSystemFont(ofSize: codeSize, weight: .regular), color: UIColor(PanelsTheme.Web.text)).padding(PanelsTheme.Space.md).fixedSize(horizontal: true, vertical: false)
-                }.background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
+                }.modifier(ReviewStrip()).background(PanelsTheme.Web.code, in: RoundedRectangle(cornerRadius: PanelsTheme.Radius.md))
             }
         case .heading(let level):
             text(document.inline[block.id], pointSize: (size + 1) * scale,
@@ -257,6 +257,7 @@ private struct PanelsMarkdownTable: View {
                 }
             }
         }
+        .modifier(ReviewStrip())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
     }
 
@@ -535,13 +536,14 @@ private struct ArtifactInlineMediaPreview: View {
     @Environment(\.openURL) private var openURL
     @State private var document: ArtifactDocument?
     @State private var image: UIImage?
-    @State private var error: String?
-    /// Set once this preview read the server's file. Until then the next connection reads again.
+    @State private var wait = FileWait()
+    /// Set once this preview read the server's file. Until then a failed read runs again after the next connection.
     @State private var isFresh = false
     @State private var playing = false
     private var video: Bool { ArtifactInlineMedia.isVideo(target) }
 
     private var limit: CGFloat { PanelsTheme.inlineArtifactMediaHeight }
+    private var hasPicture: Bool { image != nil || (video && document != nil) }
 
     var body: some View {
         ConversationMediaBox(limit: limit) {
@@ -563,18 +565,18 @@ private struct ArtifactInlineMediaPreview: View {
             } else if let document, video {
                 ArtifactMediaView(url: document.localURL)
                     .frame(height: limit)
+                    .modifier(ReviewStrip(always: true))
                     .accessibilityLabel(target.title)
                     .accessibilityIdentifier("inline-artifact-video")
-            } else if let error {
-                LoadErrorView(message: error) { await load() }
-            } else { RingSpinner() }
+            } else { Color.clear }
         }
+        .fileWait($wait, place: hasPicture ? nil : wait.place, name: target.title, quietInLoss: true) { wait.readAgain() }
         .clipped()
-        .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : store.connectionSession)") { await load() }
+        .task(id: "\(store.baseURL)|\(target.id)|\(isFresh ? 0 : wait.read)") { await load() }
         .fullScreenCover(isPresented: $playing) {
-            ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) {
+            ConversationMediaViewer(name: target.title, isImage: false, isVideo: true) { arriving in
                 let client = store.client
-                return try await client.downloadChatOriginal(client.artifactURL(target), fileName: target.path)
+                return try await client.downloadChatOriginal(client.artifactURL(target), fileName: target.path, arriving: arriving)
             }
         }
     }
@@ -584,21 +586,22 @@ private struct ArtifactInlineMediaPreview: View {
     }
     /// Keep the saved copy visible while the server checks its version.
     private func load() async {
+        wait.start()
         do {
-            try await loadArtifact(target, client: store.client, shown: document) { result in
+            try await loadArtifact(target, client: store.client, shown: document, arriving: { [number = wait.load] in wait.answer(load: number) }) { result in
                 try Task.checkCancellation()
                 let photo = ArtifactInlineMedia.isPhoto(target)
                 let loaded = photo ? UIImage(contentsOfFile: result.localURL.path) : nil
                 if photo, loaded == nil {
                     throw APIError(status: 0, message: "This image could not be opened.")
                 }
-                image = loaded; document = result; error = nil
+                image = loaded; document = result
             }
             isFresh = true
         } catch {
             // The server no longer has this file: its answer replaces the copy.
-            if (error as? APIError)?.status == 404 { image = nil; document = nil }
-            if !Task.isCancelled, document == nil { self.error = ServerReadFailure.note(error) }
+            if (error as? APIError)?.status == 404 { image = nil; document = nil; isFresh = false }
+            if !Task.isCancelled { wait.fail(error) }
         }
     }
 }
