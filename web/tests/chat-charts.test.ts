@@ -63,3 +63,11 @@ it('gives a second compared series its own hue, not a dimmer step of the first',
   expect(comparisonColor({ name: 'Third', points: [] }, 2, 'composition')).toBe('var(--chart-series-teal)');
   expect(comparisonColor({ name: 'Named', points: [], color: 'blue' }, 1, 'composition')).toBe('var(--chart-series-blue)');
 });
+
+it('shows each reading as the message wrote it unless the chart names its decimals', async () => {
+  const { formatWrittenReading } = await import('../src/lib/charts/presentation');
+  const block = parseChatChart(JSON.stringify({ ...spec, unit: '%' }))!;
+  expect([0.4, 2, 1234.5, 0.1 + 0.2, Number.MAX_SAFE_INTEGER].map(value => formatWrittenReading(block, value)))
+    .toEqual(['0.4%', '2%', '1,234.5%', '0.3%', '9,007,199,254,740,991%']);
+  expect(formatWrittenReading({ ...block, format: { decimals: 1 } }, 2)).toBe('2.0%');
+});

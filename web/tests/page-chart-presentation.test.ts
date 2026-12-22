@@ -100,10 +100,10 @@ it('uses measure-local today for formula windows and keeps future targets out of
  expect(all.at(-1)?.key).toBe('2026-11-01');
  expect(all.find(item=>item.key==='2026-10-28')?.breakBefore).toEqual({target:true});
  const current=chartHeadline(formula,all,null,projection);
- expect(current).toMatchObject({value:undefined,target:5,label:'2026-10-29'});
+ expect(current).toMatchObject({value:undefined,target:5,label:'Oct 29'});
  expect(chartTone(formula,current.value,current.target,current.point)).toBe('neutral');
  const inspected=chartHeadline(formula,all,'2026-10-28',projection);
- expect(inspected).toMatchObject({value:4,target:5,label:'2026-10-28',point:{difference:-1,meets_expectation:false}});
+ expect(inspected).toMatchObject({value:4,target:5,label:'Oct 28',point:{difference:-1,meets_expectation:false}});
  expect(comparisonText(formula,inspected.value,inspected.target,inspected.point)).toBe('€1.00 below target');
  expect(chartTone(formula,100,0,inspected.point)).toBe('bad');
  const precise=point('2026-10-28',4.99999,5);
@@ -125,7 +125,7 @@ it('never substitutes legacy targets for pending, invalid, or future-only formul
  expect(chartTone(formula,10,0,failed.points[0])).toBe('neutral');
  const future=projected([point('2026-10-30',null,20)],null);
  expect(chartHeadline(formula,chartData(formula,[],'all',future),null,future)).toMatchObject({value:undefined,target:undefined,label:undefined});
- expect(chartHeadline(formula,chartData(formula,[],'all',future),'2026-10-30',future)).toMatchObject({value:undefined,target:20,label:'2026-10-30'});
+ expect(chartHeadline(formula,chartData(formula,[],'all',future),'2026-10-30',future)).toMatchObject({value:undefined,target:20,label:'Oct 30'});
 });
 
 import {createElement} from 'react';
@@ -303,9 +303,35 @@ it('keeps the whole card for a chart with no readings or only zeros, and names t
  expect(waiting).toMatch(/First opens[\s\S]*class="headline"[\s\S]*<svg/);
  expect(waiting).toContain('data-current="loading"');
  expect(waiting).not.toMatch(/No data yet|missing-value/);
+ const small=(loading:boolean)=>renderToStaticMarkup(createElement(ChartView,{block:{...chart,placement:'supporting'},values:[],narrow:true,preferenceKey:'small',loading}));
+ expect(small(false)).toContain('Current reading unavailable');
+ expect(small(true)).not.toMatch(/Current reading unavailable|missing-value/);
  const filled=draw(authored([[3,0],[1,2]]));
  expect(filled).not.toMatch(/No data yet/);
  expect(filled).toMatch(/aria-label="Chart legend"[\s\S]*Project 0[\s\S]*Project 1/);
+});
+
+it('spaces points by date only for full dates and keeps every series in one label order',()=>{
+ const places=(...series:string[][])=>{
+  const block:ChartBlock={type:'chart',id:'authored',kind:'line',placement:'primary',series:series.map((labels,at)=>({name:`S${at}`,points:labels.map(label=>({label,value:1}))}))};
+  return chartData(block,[],'all').map(item=>[item.key,item.position]);
+ };
+ expect(places(['8','16','32'])).toEqual([['8',undefined],['16',undefined],['32',undefined]]);
+ expect(places(['Week 1','Week 2'])).toEqual([['Week 1',undefined],['Week 2',undefined]]);
+ expect(places(['2026-10-01','2026-10-05'],['2026-10-02'])).toEqual([['2026-10-01',0],['2026-10-02',.25],['2026-10-05',1]]);
+ expect(places(['A','C'],['A','B','C','D']).map(([key])=>key)).toEqual(['A','B','C','D']);
+ expect(places(['A','B'],['B','A','X']).map(([key])=>key)).toEqual(['A','B','X']);
+});
+
+it('fits the scale to small readings, and keeps whole-number and zero scales at one or more',()=>{
+ const top=(readings:number[],extra:Partial<ChartBlock>={})=>{
+  const block:ChartBlock={type:'chart',id:'rates',kind:'line',placement:'primary',series:[{name:'Rate',points:readings.map((reading,at)=>({label:`R${at}`,value:reading}))}],...extra};
+  const markup=renderToStaticMarkup(createElement(ChartView,{block,values:[],narrow:false,preferenceKey:'rates'}));
+  return [...markup.matchAll(/<b>(.*?)<\/b>/g)].at(-1)?.[1];
+ };
+ expect(top([.02,.04])).toBe('0.04');
+ expect(top([0,0])).toBe('1');
+ expect(top([0,0],{target:.5})).toBe('1');
 });
 
 it('gives whole-number axes to whole readings and says what a measure headline is',()=>{
@@ -313,11 +339,11 @@ it('gives whole-number axes to whole readings and says what a measure headline i
  expect(hasWholeAxis(chart,days(0,1,2,undefined))).toBe(true);
  expect(hasWholeAxis(chart,days(0,1.5))).toBe(false);
  expect(hasWholeAxis(chart,days(undefined))).toBe(false);
- expect(measureHeadlineLabel(chart,{value:0,label:'2026-12-11'},'2026-12-11')).toBe('Today so far');
- expect(measureHeadlineLabel(chart,{value:3,label:'2026-12-10'},'2026-12-11')).toBe('Dec 10');
+ expect(measureHeadlineLabel(chart,{value:0,label:'Dec 11',day:'2026-12-11'},'2026-12-11')).toBe('Today so far');
+ expect(measureHeadlineLabel(chart,{value:3,label:'Dec 10',day:'2026-12-10'},'2026-12-11')).toBe('Dec 10');
  expect(measureHeadlineLabel({...chart,aggregate:'sum'},{value:9,label:undefined},'2026-12-11')).toBe('Total');
- expect(measureHeadlineLabel(chart,{value:undefined,label:'2026-12-10'},'2026-12-11')).toBeUndefined();
- expect(measureHeadlineLabel({...chart,measure_id:undefined},{value:3,label:'R2'},'2026-12-11')).toBeUndefined();
+ expect(measureHeadlineLabel(chart,{value:undefined,label:'Dec 10',day:'2026-12-10'},'2026-12-11')).toBeUndefined();
+ expect(measureHeadlineLabel({...chart,measure_id:undefined},{value:3,label:'R2',day:'R2'},'2026-12-11')).toBeUndefined();
  const markup=renderToStaticMarkup(createElement(ChartView,{block:{...chart,target:undefined,format:undefined},values:[value('2026-12-10',2),value('2026-12-11',0)],narrow:false,preferenceKey:'today',today:'2026-12-11'}));
  expect(markup).toMatch(/class="comparison"[^>]*><span>Today so far<\/span>/);
 });
