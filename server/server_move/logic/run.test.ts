@@ -10,6 +10,7 @@ import {
   new_attempt,
   new_server_took_over,
   parse_move_request,
+  pause_begun,
   report_decision,
   start_refusal,
   startup_recovery,
@@ -82,7 +83,7 @@ test('the old server commits only on the same identity at N within the pause lim
     'copying',
     1,
   );
-  const paused = transition(copying, 'paused', 2, { paused_at_ms: 1000 });
+  const paused = transition(pause_begun(copying, 1000), 'paused', 1002);
   const answer = { ...location, server_url: 'https://new.example' };
   const held = { move_id: 'move' };
   expect(report_decision(paused, answer, held, 2000)).toEqual({ commit: true });

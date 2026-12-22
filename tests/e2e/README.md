@@ -15,7 +15,7 @@ For an approved raise, a repository maintainer sets the Actions variable
 typecheck and clear the variable after the merge. A new commit needs a new approval.
 
 After the server and Playwright dependencies are installed, check discovery
-from the repository root with `node scripts/check-test-inventory.mjs --base <base-sha>`.
+from the repository root with `node scripts/check-test-inventory.mjs`.
 Discovery does not launch a server or browser. Use one-off visual walks for
 appearance reviews and retain their evidence.
 

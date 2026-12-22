@@ -11,7 +11,7 @@ test('named durable facts match the complete read and omit other conversations',
       ['read', 1],
       ['unread', 1],
       ['failed', 0],
-      ['acknowledged', 0],
+      ['resumed', 0],
       ['quiet', 0],
     ] as const)
       tx.run(
@@ -31,11 +31,12 @@ test('named durable facts match the complete read and omit other conversations',
     event('quiet', 2, 'prompt');
     event('quiet', 3, 'tool_call_finished');
     tx.run("INSERT INTO conversation_background_tasks VALUES('failed','task','Task')");
-    event('acknowledged', 1, 'turn_ended', '{"ending":"failed"}');
-    tx.run("INSERT INTO conversation_error_acknowledgements VALUES('acknowledged',1)");
+    // Work that the agent starts alone also clears it.
+    event('resumed', 1, 'turn_ended', '{"ending":"failed"}');
+    event('resumed', 2, 'agent_turn_started');
   });
   const named = database.read((sql) =>
-    readDurableFactsFor(sql, ['unread', 'read', 'failed', 'acknowledged', 'missing']),
+    readDurableFactsFor(sql, ['unread', 'read', 'failed', 'resumed', 'missing']),
   );
   const facts = (message_for_owner: boolean, last_turn_failed: boolean, task: boolean) => ({
     message_for_owner,
@@ -44,9 +45,9 @@ test('named durable facts match the complete read and omit other conversations',
     turn_starting: false,
   });
   expect(named).toEqual([
-    { conversation_id: 'acknowledged', durable: facts(false, false, false) },
     { conversation_id: 'failed', durable: facts(false, true, true) },
     { conversation_id: 'read', durable: facts(false, false, false) },
+    { conversation_id: 'resumed', durable: facts(false, false, false) },
     { conversation_id: 'unread', durable: facts(true, false, false) },
   ]);
   expect(database.read(readAllDurableFacts)).toEqual(

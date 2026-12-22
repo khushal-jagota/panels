@@ -456,23 +456,24 @@ test('the desktop app origin may write and stream; other origins stay refused', 
       });
       expect(foreign_preflight.statusCode).toBe(404);
       expect(allowed(foreign_preflight)).toBeUndefined();
+      // A home without Tailscale knows its own address only from the Host of the request.
+      for (const [origin, status] of [
+        ['https://other.example', 403],
+        ['null', 403],
+        ['https://panels.example', 200],
+        ['http://panels.example', hosted ? 403 : 200],
+        [undefined, 200],
+      ] as const) {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/write',
+          headers: { host: 'panels.example', ...(origin ? { origin } : {}) },
+          payload: {},
+        });
+        expect(response.statusCode, `${origin} hosted=${hosted}`).toBe(status);
+        expect(allowed(response)).toBeUndefined();
+      }
     }
-    const foreign = await app.inject({
-      method: 'POST',
-      url: '/api/write',
-      headers: { origin: 'https://other.example' },
-      payload: {},
-    });
-    expect(foreign.statusCode).toBe(403);
-    expect(allowed(foreign)).toBeUndefined();
-    const browser = await app.inject({
-      method: 'POST',
-      url: '/api/write',
-      headers: { origin: 'https://panels.example' },
-      payload: {},
-    });
-    expect(browser.statusCode).toBe(200);
-    expect(allowed(browser)).toBeUndefined();
   } finally {
     await app.close();
   }

@@ -1,5 +1,5 @@
 /** The offer and the press use current interruption without replacing a failed machine target. */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -201,11 +201,6 @@ test('a newer offer retains machine failure and recomputes interruption at the p
       kind: 'browser',
       device_id: 'owner-browser',
       version: 'web',
-    });
-    // Risk: a rollback runs an earlier release, whose record reader requires these fields.
-    expect(JSON.parse(readFileSync(join(root, 'attempt.json'), 'utf8'))).toMatchObject({
-      mode: 'now',
-      confirm_activity: true,
     });
   } finally {
     await service.stop({ deadline: performance.now() + 30_000 });

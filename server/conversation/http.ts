@@ -2,7 +2,7 @@
 import { is_record as object } from '../core/records.ts';
 import type { FastifyReply } from 'fastify';
 import { HttpError } from '../core/http/errors.ts';
-import type { VideoSendAdmission } from './video_send_admission.ts';
+import type { AttachmentSendAdmission } from './attachment_send_admission.ts';
 import type { ConversationMessageFiles } from './message_files.ts';
 import {
   MessageText,
@@ -393,14 +393,14 @@ export async function conversation_message_content(
   sent: SentPiece[],
   options: {
     sender_message_id?: string | null;
-    video_admission?: Pick<VideoSendAdmission, 'adopt'>;
+    attachment_admission?: Pick<AttachmentSendAdmission, 'adopt'>;
   } = {},
 ): Promise<MessageContent> {
-  const video_count = sent.filter(
+  const upload_count = sent.filter(
     (p) => p.piece === 'video_upload' || p.piece === 'attachment_upload',
   ).length;
-  if (video_count && !options.video_admission)
-    throw new HttpError(422, 'video upload requires send admission');
+  if (upload_count && !options.attachment_admission)
+    throw new HttpError(422, 'an upload requires send admission');
   const validated = validated_sent_files(sent);
   const pieces = [];
   for (const [index, piece] of sent.entries()) {
@@ -410,7 +410,11 @@ export async function conversation_message_content(
     }
     if (piece.piece === 'video_upload' || piece.piece === 'attachment_upload') {
       pieces.push(
-        options.video_admission!.adopt(piece.upload_id, conversation_id, sent_upload_size(piece)),
+        options.attachment_admission!.adopt(
+          piece.upload_id,
+          conversation_id,
+          sent_upload_size(piece),
+        ),
       );
       continue;
     }

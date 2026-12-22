@@ -1,16 +1,11 @@
 /** The one store of sent messages. A ledger is kept for the tab in sessionStorage, and a
  *  ledger that carries files keeps its bytes in IndexedDB, with a short pointer in
  *  sessionStorage. A person's words must survive a reload, so a message is saved before it
- *  goes. The byte limits for images and files in flight are counted here too. */
+ *  goes. */
 import { mediaSizeOf } from "../../mediaFrame";
-import { MAX_CONVERSATION_MESSAGE_IMAGE_BYTES } from "../pendingImages";
-import {
-  MAX_CONVERSATION_MESSAGE_FILE_BYTES,
-  base64DecodedByteCount as decodedFileByteCount,
-  conversationFileMediaType
-} from "../pendingFiles";
-import { hydrateAttachmentFile } from "../videoUploads/updateHandoff";
-import type { PendingAttachment } from "../videoUploads/contracts";
+import { conversationFileMediaType } from "../pendingFiles";
+import { hydrateAttachmentFile } from "../attachmentUploads/updateHandoff";
+import type { PendingAttachment } from "../attachmentUploads/contracts";
 import type { MessagePiece, PromptDeliveryMode, SentMessagePiece } from "../wire";
 import { randomClientId } from "../../clientIdentity";
 import { completeMessage, messageUploads, type MessagePart } from "./parts";
@@ -73,8 +68,8 @@ export function setSentMessageFileStoreForTest(store: DurableStore): void {
   tails.clear();
 }
 
-type Pointer = { storage: "indexed_db"; store_key: string; reservations: Reservation[] };
-type Reservation = { message_id: string; image_bytes: number; file_bytes: number };
+/** The released build reads a pointer only when it lists `reservations`, so the empty list stays. */
+type Pointer = { storage: "indexed_db"; store_key: string; reservations: [] };
 
 function readSession(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
@@ -83,7 +78,7 @@ function pointerFrom(stored: string | null): Pointer | null {
   if (stored === null) return null;
   try {
     const value = JSON.parse(stored) as Partial<Pointer>;
-    if (value?.storage !== "indexed_db" || typeof value.store_key !== "string" || !Array.isArray(value.reservations)) return null;
+    if (value?.storage !== "indexed_db" || typeof value.store_key !== "string") return null;
     return value as Pointer;
   } catch { return null; }
 }
@@ -92,18 +87,20 @@ function serializable(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value, (name, entry) => LOCAL_ONLY.has(name) ? undefined : entry));
 }
 
-/** One message as it is saved: live upload handles become their saved fields. */
+/** One message as it is saved: live upload handles become their saved fields. An upload keeps
+ *  its saved name "video" in the attachment order, the only one the released build knows. */
 function saved(message: SentMessage): unknown {
   const { composerAttempt, ...rest } = completeMessage(message);
+  const order = composerAttempt?.draftBeforeSend.attachmentOrder?.map(item => item.kind === "upload" ? { ...item, kind: "video" } : item);
   return serializable({
     ...rest,
     ...(composerAttempt ? { composerAttempt: { ...composerAttempt,
-      draftBeforeSend: { ...composerAttempt.draftBeforeSend, pendingVideos: undefined } } } : {})
+      draftBeforeSend: { ...composerAttempt.draftBeforeSend, pendingUploads: undefined, attachmentOrder: order } } } : {})
   });
 }
 
 function carriesFiles(messages: readonly SentMessage[]): boolean {
-  return messages.some(message => fileBytes(message) > 0
+  return messages.some(message => message.content.some(part => part.piece === "file" && "data" in part)
     || (message.composerAttempt?.draftBeforeSend.pendingFiles.length ?? 0) > 0);
 }
 
@@ -120,7 +117,7 @@ async function write(key: string, messages: readonly SentMessage[]): Promise<boo
     const storeKey = key + ":" + randomClientId();
     try {
       await fileStore.write(storeKey, value);
-      const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: messages.map(reservationOf) };
+      const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: [] };
       window.sessionStorage.setItem(sessionKey, JSON.stringify(pointer));
     } catch {
       await fileStore.remove(storeKey).catch(() => undefined);
@@ -186,7 +183,7 @@ export function recalled(message: SentMessage): SentMessage {
   const result = { ...complete, content, restored: true, fate };
   const attempt = message.composerAttempt;
   if (attempt) result.composerAttempt = { ...attempt, draftBeforeSend: { ...attempt.draftBeforeSend,
-    pendingVideos: messageUploads(result) } };
+    pendingUploads: messageUploads(result) } };
   return result;
 }
 
@@ -299,7 +296,8 @@ export function saveDraftPieces(key: string, pieces: readonly SentMessagePiece[]
       const storeKey = previous?.store_key ?? `${key}:draft`;
       try {
         await fileStore.write(storeKey, value);
-        window.sessionStorage.setItem(sessionKey, JSON.stringify({ storage: "indexed_db", store_key: storeKey, reservations: [] }));
+        const pointer: Pointer = { storage: "indexed_db", store_key: storeKey, reservations: [] };
+        window.sessionStorage.setItem(sessionKey, JSON.stringify(pointer));
         return true;
       } catch { return false; }
     }
@@ -316,74 +314,4 @@ export async function readDraftPieces(key: string): Promise<SentMessagePiece[]> 
   const [first] = await readStored(DRAFT_PREFIX + key);
   const content = (first as { content?: unknown } | undefined)?.content;
   return Array.isArray(content) ? content.flatMap(piece => { const read = sentMessagePieceFrom(piece); return read ? [read] : []; }) : [];
-}
-
-// --- the byte limits for messages in flight --------------------------------------------------
-
-const imageReservations = new Map<string, number>();
-const fileReservations = new Map<string, number>();
-let scanned = false;
-
-function bytesOf(data: string): number {
-  if (data === "") return 0;
-  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  return Math.floor(data.length / 4) * 3 - padding;
-}
-function piecesOf(message: Pick<SentMessage, "content">): readonly (MessagePiece | SentMessagePiece)[] { return message.content; }
-export function imageBytes(message: Pick<SentMessage, "content">): number {
-  return piecesOf(message).reduce((total, piece) => total + (piece.piece === "image" && "data" in piece ? bytesOf(piece.data) : 0), 0);
-}
-export function fileBytes(message: Pick<SentMessage, "content">): number {
-  return piecesOf(message).reduce((total, piece) => total + (piece.piece === "file" && "data" in piece ? decodedFileByteCount(piece.data) : 0), 0);
-}
-function reservationOf(message: SentMessage): Reservation {
-  return { message_id: message.messageId, image_bytes: imageBytes(message), file_bytes: fileBytes(message) };
-}
-
-/** A tab that reloaded still holds the bytes it saved, so they count from the start. */
-function scanSavedLedgers(): void {
-  if (scanned) return;
-  scanned = true;
-  try {
-    for (let index = 0; index < window.sessionStorage.length; index += 1) {
-      const key = window.sessionStorage.key(index);
-      if (!key?.startsWith(LEDGER_PREFIX)) continue;
-      const stored = readSession(key);
-      const pointer = pointerFrom(stored);
-      const reservations = pointer ? pointer.reservations : (() => {
-        try { const value = JSON.parse(stored ?? "[]"); return Array.isArray(value) ? value.flatMap(entry => {
-          const message = sentMessageFrom(entry); return message ? [reservationOf(message)] : []; }) : []; } catch { return []; }
-      })();
-      for (const reservation of reservations) {
-        imageReservations.set(reservation.message_id, reservation.image_bytes);
-        fileReservations.set(reservation.message_id, reservation.file_bytes);
-      }
-    }
-  } catch { /* Storage is an aid to recall. The live tab still counts its own sends. */ }
-}
-
-/** Count a message's images and files against the limits, or say which limit it passes. */
-export function reserveBytes(message: Pick<SentMessage, "messageId" | "content">): "images" | "files" | null {
-  scanSavedLedgers();
-  if (imageReservations.has(message.messageId)) return null;
-  const sum = (map: Map<string, number>) => [...map.values()].reduce((total, value) => total + value, 0);
-  const images = imageBytes(message);
-  const files = fileBytes(message);
-  if (sum(imageReservations) + images > MAX_CONVERSATION_MESSAGE_IMAGE_BYTES) return "images";
-  if (sum(fileReservations) + files > MAX_CONVERSATION_MESSAGE_FILE_BYTES) return "files";
-  imageReservations.set(message.messageId, images);
-  fileReservations.set(message.messageId, files);
-  return null;
-}
-
-export function releaseBytes(messageId: string): void {
-  imageReservations.delete(messageId);
-  fileReservations.delete(messageId);
-}
-
-/** Test isolation for the tab-local counts. A real tab resets them by ending. */
-export function resetSentMessageBytesForTest(): void {
-  imageReservations.clear();
-  fileReservations.clear();
-  scanned = false;
 }

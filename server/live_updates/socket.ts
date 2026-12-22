@@ -351,9 +351,10 @@ class LiveSession {
 const FORBIDDEN = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n';
 
 /**
- * Accepts upgrades at `LIVE_SOCKET_PATH`. The Tailscale login at the upgrade is the gate, and a
- * present Origin must be the web origin or `panels://app`. A socket with no Origin is a native
- * client. Raw upgrades skip the request hooks, so this runs the same login check itself.
+ * Accepts upgrades at `LIVE_SOCKET_PATH`. A present Origin must be the server's own address or
+ * `panels://app`. A socket with no Origin is a native client. With trusted ingress, the upgrade
+ * also needs the Tailscale login. Raw upgrades skip the request hooks, so this runs the same
+ * check itself.
  */
 export function install_live_socket(app: FastifyInstance, services: LiveSocketServices): void {
   // Each direction can reuse its own compression history on this connection. The
@@ -399,13 +400,7 @@ export function install_live_socket(app: FastifyInstance, services: LiveSocketSe
       return;
     }
     server.handleUpgrade(request, socket, head, (ws) => {
-      new LiveSession(
-        ws,
-        services,
-        counter,
-        sessions,
-        live_requests(app, request, !!services.config.trusted_ingress_provider),
-      );
+      new LiveSession(ws, services, counter, sessions, live_requests(app, request));
     });
   };
   app.server.on('upgrade', upgrade);
