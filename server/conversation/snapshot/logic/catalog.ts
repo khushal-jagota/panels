@@ -103,7 +103,9 @@ export function with_finished_models(
   models: CardModels,
   diagnoses: readonly string[],
 ): BackendSnapshot {
-  const { model_read: _, [model_read_facts]: __, ...rest } = card;
-  const finished = { ...rest, ...models, diagnoses: diagnoses.reduce(with_text, card.diagnoses) };
+  const { model_read: _, [model_read_facts]: before, ...rest } = card;
+  // The names can carry the refusal of an earlier read. This read decides if it still holds.
+  const others = card.diagnoses.filter((text) => text !== before?.refusal);
+  const finished = { ...rest, ...models, diagnoses: diagnoses.reduce(with_text, others) };
   return with_known_models(finished, card);
 }

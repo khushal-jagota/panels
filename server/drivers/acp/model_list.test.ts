@@ -11,6 +11,8 @@ import {
   with_previous_catalog,
 } from '../../conversation/snapshot/logic/catalog.ts';
 import { catalog_models } from '../../conversation/snapshot/probe.ts';
+import { models_of_account } from '../../conversation/backend_state.ts';
+import type { ReadSql } from '../../core/database/contracts.ts';
 import { catalog as copilot } from '../copilot/runtime.ts';
 import { catalog as opencode } from '../opencode/catalog.ts';
 import { read_model_list, type ModelListRecipe } from './model_list.ts';
@@ -34,7 +36,7 @@ const options = (model: string, models: string[], levels: string[]): SessionConf
     options: levels.map((value) => ({ value, name: value })),
   },
 ];
-type Reply = string[] | RequestError | 'hangs' | { about: string };
+type Reply = string[] | Error | 'hangs' | { about: string };
 async function read(recipe: Partial<ModelListRecipe>, replies: Record<string, Reply>) {
   const models = ['now', ...Object.keys(replies)];
   const stop = new AbortController();
@@ -47,7 +49,7 @@ async function read(recipe: Partial<ModelListRecipe>, replies: Record<string, Re
       report: () => {},
       choose: async (_id, value, signal): Promise<SetSessionConfigOptionResponse> => {
         const reply = replies[value]!;
-        if (reply instanceof RequestError) throw reply;
+        if (reply instanceof Error) throw reply;
         if (Array.isArray(reply)) return { configOptions: options(value, models, reply) };
         if (typeof reply === 'object')
           return { configOptions: options(reply.about, models, ['other']) };
@@ -67,7 +69,7 @@ const SECRET = 'CODE-1234 /private/path';
 
 // Risk: one refused or silent model empties the list, a wrong reply gives a model the levels of
 // another, or a missing level and a refusal look the same to the login check.
-test('a model that fails leaves the others, and a refusal differs from missing levels', async () => {
+async function failures_keep_the_other_models() {
   const silent = await read(opencode, { good: ['high'], wrong: { about: 'good' }, stuck: 'hangs' });
   expect(silent.levels).toEqual({ now: ['low'], good: ['high'], wrong: null, stuck: null });
   expect(silent.result).toMatchObject({
@@ -76,6 +78,11 @@ test('a model that fails leaves the others, and a refusal differs from missing l
     model_read: 'levels_missing',
     diagnoses: [],
   });
+
+  // An agent that ends, or sends an unreadable reply, does not confirm a login.
+  const ended = await read(opencode, { broken: new Error(SECRET), good: ['high'] });
+  expect(ended.levels).toEqual({ now: ['low'], broken: null, good: ['high'] });
+  expect(ended.result.model_read).toBe('model_refused');
 
   const refused = await read(opencode, {
     invalid: new RequestError(-32602, SECRET),
@@ -103,11 +110,13 @@ test('a model that fails leaves the others, and a refusal differs from missing l
   expect((await read({}, { other: 'hangs' })).levels).toEqual({ now: ['low'], other: null });
   expect(is_sign_in_error(new RequestError(-32000, 'Authentication required'))).toBe(true);
   expect(is_sign_in_error(new RequestError(-32000, 'Session abc not found'))).toBe(false);
-});
+  const token = 'Authentication required: session token not found';
+  expect(is_sign_in_error(new RequestError(-32000, token))).toBe(true);
+}
 
 // Risk: a later read brings back a choice that the agent called invalid, or gives a model levels
 // from another model, program or login.
-test('a silent model keeps only what the same agent and login proved about it', async () => {
+async function facts_stay_with_their_agent_and_login() {
   const card = async (replies: Record<string, Reply>, more: Partial<BackendSnapshot> = {}) =>
     ({
       backend_key: 'opencode',
@@ -162,10 +171,32 @@ test('a silent model keeps only what the same agent and login proved about it', 
   expect(ids(finished)).toEqual(['now', 'a']);
   expect(JSON.stringify(finished)).not.toMatch(/bad|CODE|private/);
 
+  // Another machine of the same account does not bring it back, also while the levels load.
+  const others = {
+    all: () => [
+      {
+        snapshot_json: JSON.stringify({
+          ...before,
+          ...account('a'),
+          available_models: accepted.available_models,
+        }),
+      },
+    ],
+  } as unknown as ReadSql;
+  for (const model_read of ['pending', 'model_refused'] as const)
+    expect(models_of_account(others, 'm', { ...finished, ...account('a'), model_read })).toBe(
+      finished.available_models,
+    );
+
   // An empty read falls back to that list, and a sign-out does not.
   const empty = { ...before, available_models: [], models_complete: false, model_read: undefined };
   expect(ids(with_previous_catalog(empty, finished))).toEqual(['now', 'a']);
   const signed_out = { ...account('new').identity, status: 'unauthenticated' as const };
   expect(ids(with_previous_catalog({ ...empty, identity: signed_out }, finished))).toEqual([]);
   expect(with_previous_catalog(empty, names).model_read).toBe('levels_missing');
+}
+
+test('a model list keeps what each model proved, and nothing else', async () => {
+  await failures_keep_the_other_models();
+  await facts_stay_with_their_agent_and_login();
 });

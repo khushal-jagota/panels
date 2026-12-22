@@ -23,7 +23,8 @@
   }), (refresh = false) => {
     const { id, machine_id, locale } = detail;
     const following = queries.ticketBackends(id, machine_id, locale, workspace.data, refresh);
-    if (workspace.data?.workspace_folder !== undefined || !workspace.isError)
+    // A new attempt clears isError, so the count keeps the failure on screen until the workspace is here.
+    if (workspace.data !== undefined || workspace.errorUpdateCount === 0)
       return {...following, enabled: workspace.data?.workspace_folder !== undefined};
     // The models need the workspace first, so Retry reads both in that order.
     return {...following, queryKey: [...following.queryKey, "without-workspace"] as unknown as typeof following.queryKey, meta: {}, enabled: true,

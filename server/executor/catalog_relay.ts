@@ -128,11 +128,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         this.start_read(backend_key, false);
       return kept;
     }
-    let active = this.tasks.get(backend_key);
-    if (active?.follow_up && refresh) {
-      active.controller.abort(cancelled());
-      active = undefined;
-    }
+    let active = this.shared_read(backend_key, refresh);
     if (active && refresh && (!active.refresh || options.after_change)) {
       try {
         await observe_executor_wait(active.promise, signal);
@@ -141,7 +137,7 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
         if (signal?.aborted) throw signal.reason ?? cancelled();
       }
       this.admit();
-      active = this.tasks.get(backend_key);
+      active = this.shared_read(backend_key, refresh);
     }
     const pending = active ?? this.start_read(backend_key, refresh);
     try {
@@ -156,6 +152,14 @@ export class HomeCatalogRelay implements RemoteCatalogSource {
       }
       throw error;
     }
+  }
+  /** The rest of an older read cannot answer a refresh, so a refresh ends it. */
+  private shared_read(backend_key: BackendInstanceId, refresh: boolean): CatalogRead | undefined {
+    const active = this.tasks.get(backend_key);
+    if (!active?.follow_up || !refresh) return active;
+    active.controller.abort(cancelled());
+    this.tasks.delete(backend_key);
+    return undefined;
   }
   private card_is_old(backend_key: BackendInstanceId): boolean {
     const { read_at, refresh_failure } = this.database.read((sql) =>

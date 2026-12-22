@@ -13,6 +13,7 @@ import type {
   BackendSnapshotServiceOptions,
   BackendUpdateResult,
   CatalogAnswer,
+  ModelReadFacts,
   SnapshotOptions,
 } from './contracts.ts';
 import { cancellable, cancellable_environment } from './cancellation.ts';
@@ -60,6 +61,8 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
   private readonly probed_against = new Map<BackendInstanceId, string>();
   /** The executable identity (real_path and mtimeMs) each kept card was probed against on home reads. */
   private readonly probed_executable = new Map<BackendInstanceId, string>();
+  /** How many reads replaced the kept card. The rest of a model read is not a new read. */
+  private readonly reads = new Map<BackendInstanceId, number>();
   /** The rest of a model read whose names are already in the kept card. */
   private readonly model_reads = new Map<
     BackendInstanceId,
@@ -137,7 +140,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       return this.kept.get(backend_key)!;
     }
     const lock = this.snapshot_locks.get(backend_key)!;
-    const kept_before = this.kept.get(backend_key);
+    const reads_before = this.reads.get(backend_key);
     return lock.run(async () => {
       options.signal?.throwIfAborted();
       const freshness_moved_now = this.freshness_has_moved(source);
@@ -145,20 +148,26 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       if (!options.after_change && !freshness_moved_now && !executable_moved_now) {
         // Share only a card that was read during the wait. A read that failed leaves the old one.
         const shared = this.kept.get(backend_key);
-        if (shared && shared !== kept_before) return shared;
+        if (shared && this.reads.get(backend_key) !== reads_before) return shared;
       }
       const stale_now = stale || freshness_moved_now || executable_moved_now;
       const kept = refresh || stale_now ? undefined : this.kept.get(backend_key);
       if (kept) return kept;
-      const running = this.model_reads.get(backend_key);
-      running?.stop();
-      await running?.finished;
-      options.signal?.throwIfAborted();
       const reading_at = this.now();
       const probed_against = source.status.freshness_key?.(reading_at) ?? null;
       const probed_executable = this.executable_stamp(source, environment);
       let probed: BackendSnapshot;
+      let later: ModelReadFacts['later'];
+      // The next read gets the lock only after this agent stopped, so two never run together.
+      const stop_later = async () => {
+        later?.stop();
+        await later?.finished.catch(() => {});
+      };
       try {
+        const running = this.model_reads.get(backend_key);
+        running?.stop();
+        await running?.finished;
+        options.signal?.throwIfAborted();
         const draft = await source.status.probe({
           environment,
           refresh,
@@ -168,12 +177,13 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
           now: reading_at,
         });
         probed = { backend_key, ...draft };
-        const later = probed[model_read_facts]?.later;
+        later = probed[model_read_facts]?.later;
         // An update or a sign-in needs the whole answer, and no agent may run beside it.
         if (later && options.after_change)
           probed = finished_card(probed, await cancellable(later.finished, options.signal));
         options.signal?.throwIfAborted();
       } catch (error) {
+        await stop_later();
         // The kept card stands, but this read did not check it. The next read asks again.
         if (this.kept.has(backend_key)) this.probed_at.set(backend_key, new Date(0));
         throw error;
@@ -183,8 +193,8 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         (source.status.freshness_key?.(this.now()) ?? null) !== probed_against
       ) {
         // What the card read moved during the probe. Never keep that card.
-        const { model_read: _, [model_read_facts]: facts, ...moved } = probed;
-        facts?.later?.stop();
+        const { model_read: _, [model_read_facts]: __, ...moved } = probed;
+        await stop_later();
         return {
           ...moved,
           identity: null,
@@ -207,11 +217,12 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
         if (advisory != null) probed = { ...probed, update_advisory: advisory };
       }
       // After a sign-in, the old facts can belong to another account.
-      if (!freshness_moved_now && !options.after_change)
+      if (!freshness_moved_now && (!options.after_change || options.same_login))
         probed = with_known_models(probed, previous);
       const fresh = probed;
       if (!freshness_moved_now) probed = with_previous_catalog(probed, previous);
       this.kept.set(backend_key, probed);
+      this.reads.set(backend_key, (this.reads.get(backend_key) ?? 0) + 1);
       this.follow_model_read(source, probed);
       this.options.observed?.(source, probed);
       this.probed_at.set(backend_key, reading_at);
@@ -290,7 +301,12 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       options.signal?.throwIfAborted();
       const { environment } = this.options;
       const read = () =>
-        this.snapshot(backend_key, { refresh: true, after_change: true, ...options });
+        this.snapshot(backend_key, {
+          refresh: true,
+          after_change: true,
+          same_login: true,
+          ...options,
+        });
       const before = await read();
       // Whoever put it there, an agent on the machine stays as it is.
       if (before.installed)
@@ -339,6 +355,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       const before = await this.snapshot(backend_key, {
         refresh: true,
         after_change: true,
+        same_login: true,
         ...options,
       });
       const advisory = before.update_advisory;
@@ -395,6 +412,7 @@ export class BackendSnapshotService implements BackendSnapshotServiceContract, B
       const after = await this.snapshot(backend_key, {
         refresh: true,
         after_change: true,
+        same_login: true,
         ...options,
       });
       if (result.exit_code !== 0)

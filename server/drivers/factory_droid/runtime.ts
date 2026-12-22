@@ -1,5 +1,5 @@
 import { create_acp_child_factory } from '../acp/child.ts';
-import { is_sign_in_error } from '../acp/sign_in_error.ts';
+import { has_sign_in_code } from '../acp/sign_in_error.ts';
 import { acp_command, create_catalog, type AcpCatalog } from '../acp/catalog.ts';
 import type { BackendChildFactory } from '../../conversation/backends/contracts.ts';
 import {
@@ -26,7 +26,7 @@ function configuration(env: Readonly<NodeJS.ProcessEnv>): (readonly [string, str
 const sign_in_help = 'Run `droid` on this machine and sign in to Factory.';
 
 function sign_in_error(error: unknown) {
-  if (!is_sign_in_error(error) || !error.message.startsWith('Authentication required:'))
+  if (!has_sign_in_code(error) || !error.message.startsWith('Authentication required:'))
     return null;
   error.message = 'Authentication required: ' + sign_in_help;
   return sign_in_help;

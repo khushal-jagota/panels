@@ -1,5 +1,6 @@
 /** The shared ACP child against a scripted ACP peer: each flavor hook and each base rule at its point. */
 import { afterEach, expect, test, vi } from 'vitest';
+import { is_sign_in_error } from './sign_in_error.ts';
 import { RequestError } from '@agentclientprotocol/sdk/unstable';
 import type { AnyMessage, ContentBlock } from '@agentclientprotocol/sdk/unstable';
 import { parse_backend_instance_id } from '../core/identity.ts';
@@ -13,6 +14,7 @@ import {
   ComposerCatalogReported,
   PermissionAskRaised,
   BackendSpawnFailed,
+  SessionLoadFailed,
   NativeTimersReported,
   NeedsRebind,
   PermissionAnswerWriteFailed,
@@ -477,7 +479,7 @@ test('Hermes requires exact session provenance before it can select a model', as
 // as an unexplained failure.
 test('a signed-out agent fails its start and its prompt with the flavor sign-in text', async () => {
   const requires_sign_in = (error: unknown) =>
-    error instanceof RequestError && error.code === -32000 ? 'Scripted is not signed in.' : null;
+    is_sign_in_error(error) ? 'Scripted is not signed in.' : null;
   const signed_out = { error: { code: -32000, message: 'Authentication required' } };
   const at_start = scripted({ requires_sign_in }, (method) =>
     method === 'session/new' ? signed_out : ordinary(method),
@@ -489,6 +491,15 @@ test('a signed-out agent fails its start and its prompt with the flavor sign-in 
   const signed_out_text =
     'Scripted is not signed in. Or sign in from Settings → Backends in Regular Staff.';
   expect((failure as Error).message).toBe(signed_out_text);
+  // The same code for a session that is gone is no sign-in failure.
+  const gone = scripted({ requires_sign_in }, (method) =>
+    method === 'session/load'
+      ? { error: { code: -32000, message: 'Session saved not found' } }
+      : ordinary(method),
+  );
+  await expect(
+    gone.child.start(gone.resolved, { vendor_session_cursor: 'saved' }),
+  ).rejects.toBeInstanceOf(SessionLoadFailed);
   vi.restoreAllMocks();
   const mid_session = scripted({ requires_sign_in }, ordinary);
   await mid_session.child.start(mid_session.resolved, { vendor_session_cursor: null });

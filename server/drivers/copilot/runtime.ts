@@ -37,8 +37,8 @@ const check_auto: CheckModels = async (names, choose, checks, stop) => {
   try {
     await choose(names.option_id, 'auto', limit);
   } catch (error) {
-    if (limit.aborted || !(error instanceof RequestError)) return;
-    if (!error.message.includes('Auto is unavailable')) {
+    if (limit.aborted) return;
+    if (!(error instanceof RequestError) || !error.message.includes('Auto is unavailable')) {
       checks.refused = true;
       return;
     }

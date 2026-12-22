@@ -131,6 +131,8 @@ export interface BackendProbeEnvironment {
 export interface SnapshotOptions {
   /** An earlier read can predate the change, even if it was a forced read. */
   readonly after_change?: boolean;
+  /** The change is not a sign-in, so what earlier reads proved about each model still holds. */
+  readonly same_login?: boolean;
   readonly signal?: AbortSignal;
   /** When a limited read must be over, on the `performance.now()` clock. */
   readonly deadline_ms?: number;

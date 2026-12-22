@@ -46,7 +46,8 @@ update and a sign-in check wait for the whole answer.
 `levels_missing` means that a model gave no levels in time. `model_refused` means that the agent
 refused to open a model. A refusal also adds a fixed diagnosis, and missing levels do not, because
 the sign-in check reads the diagnoses. An ID that the agent called invalid stays on the machine. Later
-reads of the same agent, version and account leave it out until the agent accepts it.
+reads of the same agent, version and account leave it out until the agent accepts it. A finished list
+with missing levels stays the kept card, so Refresh is the way to ask for them again.
 
 Production uses the machine catalog on the home and each joined machine.
 The machine watches the executable and package manifest directly for writes.

@@ -16,6 +16,7 @@ import { BUILT_IN_DRIVERS } from '../drivers/built_in.ts';
 import { parse_backend_instance_id } from '../drivers/core/identity.ts';
 import { cancellable } from '../conversation/snapshot/cancellation.ts';
 import { RecordingBackendProbeEnvironment } from '../conversation/snapshot/recording_environment.ts';
+import { BackendSnapshotService } from '../conversation/snapshot/service.ts';
 import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { HomeCatalogRelay } from '../executor/catalog_relay.ts';
 import {
@@ -45,7 +46,10 @@ if (process.argv.includes('login')) {
   setTimeout(() => process.exit(0), 50);
 } else {
   log('start');
-  process.on('SIGTERM', () => { log('stopped'); process.exit(0); });
+  // Its input can close first, so it stays until the signal.
+  setInterval(() => {}, 1000);
+  process.on('exit', () => log('stopped'));
+  process.on('SIGTERM', () => setTimeout(() => process.exit(0), plan().stop_ms ?? 0));
   const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
   const select = (id, category, currentValue, values) =>
     ({ id, name: id, category, type: 'select', currentValue, options: values.map((value) => ({ value, name: value })) });
@@ -78,6 +82,7 @@ interface Plan {
   /** The agent answers about another model. */
   silent?: string[];
   no_session?: boolean;
+  stop_ms?: number;
   signed_out?: boolean;
 }
 const closing: (() => Promise<void>)[] = [];
@@ -109,6 +114,15 @@ async function home_with(kind: 'opencode' | 'factory_droid', command: string, fi
     BUILT_IN_DRIVERS.filter((driver) => driver.driver_kind === kind),
   );
   const failure = vi.fn();
+  let service: BackendSnapshotService | undefined;
+  const snapshot = BackendSnapshotService.prototype.snapshot;
+  const seen = vi.spyOn(BackendSnapshotService.prototype, 'snapshot').mockImplementation(function (
+    this: BackendSnapshotService,
+    ...input
+  ) {
+    service = this;
+    return snapshot.apply(this, input);
+  });
   const machine = create_machine_catalog({
     host: create_machine_adapter_host({
       drivers,
@@ -178,12 +192,16 @@ async function home_with(kind: 'opencode' | 'factory_droid', command: string, fi
     const options = { deadline: performance.now() / 1000 + 5 };
     await relay.stop(options);
     await machine.stop(options);
+    seen.mockRestore();
     rmSync(folder, { recursive: true, force: true });
     expect(failure).not.toHaveBeenCalled();
   });
   return {
     plan,
     log,
+    clear_log: () => rmSync(join(folder, 'log'), { force: true }),
+    /** The machine's own service, after a first read. */
+    snapshots: () => service!,
     relay,
     machine,
     key,
@@ -199,7 +217,7 @@ const both = ['low', 'high'];
 
 // Risk: a slow model hides the names of all the others, or its late answer starts a second agent,
 // an endless read, or shows a choice that the agent refused.
-test('the saved card gets the names, and then the levels from the same agent', async () => {
+async function names_then_levels() {
   const models = ['now', 'slow', 'bad'];
   const home = await home_with('opencode', 'opencode', { models, held: ['slow'] });
   await home.relay.snapshot(home.key, { refresh: true });
@@ -220,11 +238,28 @@ test('the saved card gets the names, and then the levels from the same agent', a
   await home.relay.snapshot(home.key, { refresh: true });
   expect(home.levels()).toEqual({ now: both, slow: both });
   expect(home.saved()).not.toContain('bad');
-});
+
+  // The check before an update gets no answer about either, and forgets nothing.
+  home.plan({ models, silent: ['slow', 'bad'] });
+  const update = { refresh: true, after_change: true, same_login: true };
+  const { available_models } = await home.snapshots().snapshot(home.key, update);
+  expect(available_models).toMatchObject([
+    { model_id: 'now' },
+    { model_id: 'slow', reasoning_effort_options: both },
+  ]);
+  home.plan({ models, held: ['slow', 'bad'] });
+  await home.relay.snapshot(home.key, { refresh: true });
+  expect(home.saved()).not.toContain('bad');
+
+  // The agent accepts it now, so neither the gap nor its warning stays.
+  home.plan({ models });
+  await vi.waitFor(() => expect(home.levels()).toEqual({ now: both, slow: both, bad: both }));
+  expect(JSON.parse(home.saved())).toMatchObject({ models_complete: true, diagnoses: [] });
+}
 
 // Risk: a replaced read overwrites the newer card, two agents run together, or a home that went
 // away leaves an agent behind.
-test('a newer read or a home that is gone stops the agent of the older read', async () => {
+async function newer_read_stops_the_older() {
   const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
   await home.relay.snapshot(home.key, { refresh: true });
   await vi.waitFor(() => expect(home.log()).toEqual(['start', 'ask slow']));
@@ -235,10 +270,55 @@ test('a newer read or a home that is gone stops the agent of the older read', as
   await home.machine.settle();
   await vi.waitFor(() => expect(home.log().filter((line) => line === 'stopped')).toHaveLength(2));
   expect(home.levels()).toEqual({ new: both, slow: null });
-});
+}
+
+// Risk: a refresh that waits for a read in progress gets the rest of that read. After a sign-out,
+// the old models then stay.
+async function a_waiting_refresh_asks_again() {
+  const home = await home_with('opencode', 'opencode', { models: ['old', 'slow'], held: ['slow'] });
+  const background = home.relay.snapshot(home.key);
+  const refresh = home.relay.snapshot(home.key, { refresh: true, after_change: true });
+  await background;
+  home.plan({ models: ['new'] });
+  expect((await refresh).available_models.map(({ model_id }) => model_id)).toEqual(['new']);
+  expect(home.requests.at(-1)!.refresh).toBe(true);
+}
+
+// Risk: a cancelled check lets the next read start a second agent beside its own, or a read that
+// failed passes the old list on as a new one.
+async function a_cancelled_check_stops_its_agent_first() {
+  const models = ['old', 'slow'];
+  const home = await home_with('opencode', 'opencode', { models, held: ['slow'], stop_ms: 200 });
+  const { snapshots } = home;
+  home.plan({ models });
+  await home.relay.snapshot(home.key, { refresh: true });
+  home.plan({ models, held: ['slow'], stop_ms: 200 });
+  home.clear_log();
+  const check = new AbortController();
+  const checked = snapshots().snapshot(home.key, {
+    refresh: true,
+    after_change: true,
+    signal: check.signal,
+  });
+  await vi.waitFor(() => expect(home.log()).toContain('ask slow'));
+  check.abort(new DOMException('over', 'TimeoutError'));
+  const next = snapshots().snapshot(home.key, { refresh: true });
+  await expect(checked).rejects.toThrow('over');
+  await next;
+  expect(home.log().slice(0, 4)).toEqual(['start', 'ask slow', 'stopped', 'start']);
+
+  // This read stops the level read and then fails. The one behind it still asks the agent.
+  const failed = new AbortController();
+  const first = snapshots().snapshot(home.key, { refresh: true, signal: failed.signal });
+  const second = snapshots().snapshot(home.key, { refresh: true });
+  failed.abort(new DOMException('over', 'TimeoutError'));
+  home.plan({ models: ['new'] });
+  await expect(first).rejects.toThrow('over');
+  expect((await second).available_models.map(({ model_id }) => model_id)).toEqual(['new']);
+}
 
 // Risk: a card that stays incomplete makes the home ask for ever.
-test('only names from this read cause one more read', async () => {
+async function one_follow_up() {
   const home = await home_with('opencode', 'opencode', { models: ['now'] });
   await home.relay.snapshot(home.key, { refresh: true });
   const card = JSON.parse(home.saved());
@@ -258,11 +338,11 @@ test('only names from this read cause one more read', async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(home.requests, String(model_read)).toHaveLength(reads);
   }
-});
+}
 
 // Risk: OpenCode signs in to OpenAI. Models of another provider must not confirm that login when
 // the agent refuses the OpenAI ones, and a slow level must not undo a login that works.
-test('a refused model leaves an OpenCode sign-in unconfirmed, and missing levels do not', async () => {
+async function sign_in_needs_the_real_models() {
   const models = ['free/one', 'openai/a', 'openai/b'];
   const home = await home_with('opencode', 'opencode', { models });
   const sign_in = async (plan: Plan) => {
@@ -291,15 +371,30 @@ test('a refused model leaves an OpenCode sign-in unconfirmed, and missing levels
   await vi.waitFor(() => expect(home.log()).toContain('no session'), 10_000);
   await home.machine.settle();
   expect(await checked).toBe('unconfirmed');
-}, 30_000);
+}
 
 // Risk: Factory Droid polls while the person still approves. A list that is not finished must not
 // end that wait.
-test('a Factory Droid read asks for no levels and is never pending', async () => {
+async function factory_droid_asks_no_levels() {
   const home = await home_with('factory_droid', 'droid', { models: ['a', 'b'], held: ['b'] });
   await home.relay.snapshot(home.key, { refresh: true });
   expect(home.log().filter((line) => line.startsWith('ask'))).toEqual([]);
   expect(JSON.parse(home.saved())).toMatchObject({ models_complete: true });
   expect(home.saved()).not.toContain('model_read');
   expect(home.levels()).toEqual({ a: both, b: null });
-});
+}
+
+test('the names come first, and one agent and one more read bring the levels', async () => {
+  for (const scenario of [
+    names_then_levels,
+    newer_read_stops_the_older,
+    a_waiting_refresh_asks_again,
+    a_cancelled_check_stops_its_agent_first,
+    one_follow_up,
+    sign_in_needs_the_real_models,
+    factory_droid_asks_no_levels,
+  ]) {
+    await scenario();
+    for (const close of closing.splice(0)) await close();
+  }
+}, 60_000);

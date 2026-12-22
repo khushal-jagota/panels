@@ -84,6 +84,7 @@ it("gives a reason and a Retry when the workspace read fails, and then reads bot
 
   calls = [];
   retry()!.click();
+  await settles(() => expect(find("[data-employee-configuration-loading]")?.dataset.employeeConfigurationLoading).toBe("true"));
   await settles(() => { expect(calls).toEqual(["workspace t_1"]); expect(retry()!.disabled).toBe(false); });
   expect(problem()).toContain("Could not read the model.");
 
@@ -104,7 +105,7 @@ it("gives a reason and a Retry when the workspace read fails, and then reads bot
 });
 
 // Risk: a Retry that ends after a switch puts the models of one Ticket or machine on another.
-it("keeps a late Retry with its own Ticket and machine", async () => {
+async function lateRetryStaysWithItsTicket() {
   answerWorkspace = refused;
   open(ticket("t_1", "m_1"));
   await settles(() => expect(retry()).not.toBeNull());
@@ -120,10 +121,10 @@ it("keeps a late Retry with its own Ticket and machine", async () => {
   await settles(() => expect(choices()).toEqual(["of-t_2"]));
   expect(calls).not.toContain("models t_1");
   expect(problem()).toBe("");
-});
+}
 
 // Risk: a slow or an older workspace, or an empty list, passes for a failed read.
-it("waits for a slow workspace, uses a saved one, and says when a list is empty", async () => {
+async function slowOldAndEmptyReads() {
   const slow = deferred<Response>();
   answerWorkspace = () => slow.promise;
   answerModels = (id) => models(id, card({ available_models: [], diagnoses: ["OpenCode offered no models."] }));
@@ -142,7 +143,7 @@ it("waits for a slow workspace, uses a saved one, and says when a list is empty"
   await settles(() => expect(calls).toContain("models t_2"));
   await settles(() => expect(calls.filter((call) => call === "workspace t_2")).toHaveLength(2));
   expect(problem()).toBe("");
-});
+}
 
 // Risk: the levels that arrive in an open picker change or save the choice, or a list that is
 // still being read warns as if it had failed.
@@ -162,3 +163,12 @@ it("shows the names and then their levels in an open picker, with one warning af
   arrives(card());
   await settles(() => expect(foot()).toBe(""));
 });
+
+it("keeps each read with its own Ticket, and tells a slow, old or empty one from a failure", async () => {
+  await lateRetryStaysWithItsTicket();
+  await unmount(app!);
+  app = undefined;
+  queryClient.removeQueries({ queryKey: ["ticket"] });
+  calls = [];
+  await slowOldAndEmptyReads();
+}, 10_000);

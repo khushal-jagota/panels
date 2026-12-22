@@ -36,7 +36,7 @@ export interface ModelChecks {
   readonly unread: Set<string>;
   /** Choices that the agent called invalid. The menu leaves them out. */
   readonly hidden: Set<string>;
-  /** The agent answered with an error, so the model did not open. */
+  /** A model did not open, and not only because its time was over. */
   refused: boolean;
 }
 /** Checks the named models one by one and records each result, so a stop keeps the earlier ones. */
@@ -90,9 +90,9 @@ export const check_each_model: CheckModels = async (names, choose, checks, stop)
       checks.unread.delete(value);
     } catch (error) {
       if (limit.aborted) continue;
-      if (!(error instanceof RequestError)) return;
+      // An agent that ended or sent an unreadable reply did not open the model either.
       checks.refused = true;
-      if (!REJECTION_CODES.has(error.code)) continue;
+      if (!(error instanceof RequestError) || !REJECTION_CODES.has(error.code)) continue;
       checks.hidden.add(value);
       checks.unread.delete(value);
     }
