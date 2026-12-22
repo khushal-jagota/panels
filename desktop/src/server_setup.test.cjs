@@ -14,6 +14,8 @@ const { Server, utils } = require('ssh2');
 const build = process.env.PANELS_DESKTOP_TEST_BUILD;
 const { readSetupLine, safeTailscalePage } = require(join(build, 'server_setup_lines.js'));
 const { SERVER_SETUP_SENTENCES } = require(join(build, 'server_setup_results.js'));
+const { ServerSetupRun } = require(join(build, 'server_setup_run.js'));
+const { NewServerWatch, terminalCommand } = require(join(build, 'server_setup_terminal.js'));
 const { setUpServer } = require(join(build, 'server_setup.js'));
 const script = readFileSync(join(__dirname, '../../scripts/panels_server_setup.sh'), 'utf8');
 
@@ -701,4 +703,94 @@ test('a server that stops counting keys at one name still lets the next name try
   t.after(() => early.close());
   assert.equal((await setUp(early.address().port, { password: undefined })).result.name, 'unreachable');
   assert.equal(connections, 1);
+});
+
+test('the setup page sees each step and the end, opens each Tailscale page, and never gets the password back', async (t) => {
+  const views = [];
+  const opened = [];
+  let next;
+  const { port } = await server(t, { authenticate: takesPassword, setup: (...given) => next(...given) });
+  const request = { port, script: 'echo never run', tailscaleCommand: [tailscale], serversFile: freshFile(), knownHostsFile: join(folder, 'absent') };
+  let problem = null;
+  const run = new ServerSetupRun({
+    request: async () => request,
+    openPage: (address) => opened.push(address),
+    openHome: async (origin) => { opened.push(origin); return problem; },
+    changed: (view) => views.push(view),
+  });
+  const start = () => run.start({ address: '127.0.0.1', password: PASSWORD });
+  const page = 'https://login.tailscale.com/a/1';
+
+  next = (channel, finish) => {
+    channel.write(`regular-staff-setup step installing\nregular-staff-setup open sign-in ${page}\n`);
+    setTimeout(() => {
+      run.openPage();
+      channel.write(`regular-staff-setup step serve\nregular-staff-setup done ${ORIGIN}\n`);
+      finish(0);
+    }, 200);
+  };
+  const [done, joined] = await Promise.all([start(), start()]);
+  assert.equal(done, joined);
+  assert.deepEqual([done.phase, done.result.name], ['ended', 'done']);
+  assert.deepEqual(opened, [page, page, ORIGIN]);
+  assert.deepEqual(views.filter((view) => view.page).map((view) => view.page), ['sign-in']);
+  assert.ok(views.at(-1).joinsTailscale);
+
+  // The home is ready, and the app could not open it.
+  problem = 'It does not answer.';
+  next = succeeds;
+  const closed = (await start()).result;
+  assert.deepEqual([closed.name, closed.detail], ['not-visible-yet', problem]);
+  problem = null;
+
+  // A cancel says what is left, and the next try starts again.
+  next = (channel) => {
+    channel.write('regular-staff-setup step installing\n');
+    setTimeout(() => run.cancel(), 100);
+  };
+  const canceled = await start();
+  assert.equal(canceled.result.name, 'canceled');
+  assert.match(canceled.result.sentence, /stays on your server/);
+  assert.ok(views.some((view) => view.phase === 'canceling'));
+  assert.equal(run.busy, false);
+  next = succeeds;
+  assert.equal((await start()).result.name, 'done');
+  assert.ok(!JSON.stringify(views).includes(PASSWORD));
+});
+
+test('the terminal way names this account, and connects by itself only to a home that is certainly new', async () => {
+  const account = { login: "o'neil@example.com", tailnet: 'fictional.ts.net', devices: ['old', 'asleep', 'empty'].map((name) => `${name}.fictional.ts.net`) };
+  const command = terminalCommand(account, 'Europe/Berlin');
+  // The shell must give the script exactly these words.
+  const words = spawnSync('sh', ['-c', command.replace(/^.*sh -s -- /, 'printf "%s\\n" ')], { encoding: 'utf8' }).stdout;
+  assert.equal(words, `--owner-login\n${account.login}\n--tailnet\nfictional.ts.net\n--time-zone\nEurope/Berlin\n`);
+
+  let online = ['old', 'empty'];
+  let homes = ['old'];
+  const named = (address) => new URL(address).hostname.split('.')[0];
+  const watch = new NewServerWatch({
+    status: async () => ({
+      BackendState: 'Running', Self: { UserID: 1 }, User: { 1: { LoginName: account.login } },
+      Peer: Object.fromEntries(online.map((name) => [name, { DNSName: `${name}.fictional.ts.net.`, UserID: 1, Online: true }])),
+    }),
+    answers: async (address) => homes.includes(named(address)),
+    owns: async (address) => named(address) !== 'foreign',
+  });
+  const sees = async () => {
+    const { homes: found, certain } = await watch.look();
+    return [found.map((home) => home.name), certain];
+  };
+  await watch.begin(account.devices);
+  assert.deepEqual(await sees(), [[], false]);
+  online = [...online, 'foreign'];
+  homes = [...homes, 'foreign'];
+  assert.deepEqual(await sees(), [[], false]);
+  homes = [...homes, 'empty'];
+  assert.deepEqual(await sees(), [['empty'], true]);
+  online = ['old', 'asleep'];
+  homes = ['old', 'asleep'];
+  assert.deepEqual(await sees(), [['asleep'], false]);
+  online = ['asleep', 'new'];
+  homes = ['asleep', 'new'];
+  assert.deepEqual(await sees(), [['asleep', 'new'], false]);
 });

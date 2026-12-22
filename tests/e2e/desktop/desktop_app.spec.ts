@@ -369,6 +369,12 @@ test('the screens reach the server through the app, and links leave it', async (
       (parent as unknown as { panels: { useServerAddress(address: string): Promise<unknown> } }).panels
         .useServerAddress(address).then(() => 'answered', (error: Error) => error.message), server.base);
     expect(bridgeAnswer).toContain('Only the address page can change the server address.');
+    // A server setup takes a password and reports its progress, so only the setup page can reach it.
+    const reachSetup = () => Promise.all((['setUpServer', 'serverSetup', 'cancelServerSetup', 'openServerSetupPage', 'serverSetupCommand', 'findNewServer'])
+      .map((method) => (parent as unknown as { panels: Record<string, (value: unknown) => Promise<unknown>> }).panels[method]!({ address: '127.0.0.1', password: '' })
+        .then(() => 'answered', (error: Error) => error.message)));
+    for (const answers of [await page.frame({ name: 'artifact' })!.evaluate(reachSetup), await page.evaluate(reachSetup)])
+      for (const answer of answers) expect(answer).toContain('Only setup can');
     // The explicit authorization error proves refusal before validation, storage and navigation.
     expect(await page.evaluate(() => (window as unknown as { panels: { storedServerAddress(): Promise<string> } }).panels.storedServerAddress())).toBe(server.base);
     expect(await pageUrl(page)).toMatch(/^panels:\/\/app\//);

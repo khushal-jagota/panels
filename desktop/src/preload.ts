@@ -1,16 +1,17 @@
 // The preload script. It runs in the sandbox, where `require` reaches only Electron's
 // own modules, so it imports nothing from this package but types.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopWindowState, PanelsBridge, ThisMacSetupView } from './bridge';
+import type { DesktopWindowState, PanelsBridge, ServerSetupView, ThisMacSetupView } from './bridge';
 
 // The same name as `WINDOW_STATE_CHANNEL` in bridge.ts, which the sandbox cannot load.
 const WINDOW_STATE_CHANNEL = 'panels:window-state';
 const RESUME_CHANNEL = 'panels:resume';
 const THIS_MAC_SETUP_CHANNEL = 'panels:this-mac-setup';
+const SERVER_SETUP_CHANNEL = 'panels:server-setup';
 const SCROLL_END_CHANNEL = 'panels:scroll-end';
 
 // The same channel rule as `bridgeChannel` in bridge.ts, which the sandbox cannot load.
-function call<Method extends Exclude<keyof PanelsBridge, 'onResume' | 'onThisMacSetup' | 'onScrollEnd'>>(
+function call<Method extends Exclude<keyof PanelsBridge, 'onResume' | 'onThisMacSetup' | 'onServerSetup' | 'onScrollEnd'>>(
   method: Method,
   ...args: Parameters<NonNullable<PanelsBridge[Method]>>
 ): ReturnType<NonNullable<PanelsBridge[Method]>> {
@@ -55,6 +56,17 @@ const bridge: PanelsBridge = {
     ipcRenderer.on(THIS_MAC_SETUP_CHANNEL, receive);
     return () => { ipcRenderer.removeListener(THIS_MAC_SETUP_CHANNEL, receive); };
   },
+  setUpServer: (start) => call('setUpServer', start),
+  serverSetup: () => call('serverSetup'),
+  cancelServerSetup: () => call('cancelServerSetup'),
+  openServerSetupPage: () => call('openServerSetupPage'),
+  onServerSetup: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, view: ServerSetupView) => listener(view);
+    ipcRenderer.on(SERVER_SETUP_CHANNEL, receive);
+    return () => { ipcRenderer.removeListener(SERVER_SETUP_CHANNEL, receive); };
+  },
+  serverSetupCommand: () => call('serverSetupCommand'),
+  findNewServer: () => call('findNewServer'),
 };
 
 contextBridge.exposeInMainWorld('panels', bridge);

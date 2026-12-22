@@ -1,8 +1,8 @@
 // This Mac's own Tailscale: who is signed in, and which devices they have.
 // The answer comes from the Mac, so a server cannot influence it.
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
+import { readTailscaleStatus } from './tailscale';
 
 export interface MacTailscale {
   readonly login: string;
@@ -12,40 +12,26 @@ export interface MacTailscale {
   readonly devices: readonly string[];
 }
 
-const PROGRAMS = [
-  '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
-  '/usr/local/bin/tailscale',
-  '/opt/homebrew/bin/tailscale',
-];
-
 interface Device {
   readonly DNSName: string;
   readonly UserID: number;
 }
 
-/** Undefined if Tailscale is absent, stopped or signed out on this Mac. */
+interface Status {
+  readonly BackendState: string;
+  readonly Self: Device;
+  readonly Peer?: Record<string, Device> | null;
+  readonly User: Record<string, { readonly LoginName: string }>;
+  readonly CurrentTailnet: { readonly MagicDNSSuffix: string };
+}
+
+/** Undefined if Tailscale is absent, stopped or signed out on this Mac. `command` is for tests. */
 export async function readMacTailscale(
   command: readonly string[] | undefined,
   signal?: AbortSignal,
 ): Promise<MacTailscale | undefined> {
-  const [program, ...options] = command ?? PROGRAMS.filter((path) => existsSync(path)).slice(0, 1);
-  if (!program) return undefined;
   try {
-    const { stdout } = await promisify(execFile)(program, [...options, 'status', '--json'], {
-      // The app's program opens a window instead, unless it knows that it runs as a command.
-      env: { ...process.env, TAILSCALE_BE_CLI: '1' },
-      timeout: 10_000,
-      killSignal: 'SIGKILL',
-      maxBuffer: 32 * 1024 * 1024,
-      signal,
-    });
-    const status = JSON.parse(stdout) as {
-      readonly BackendState: string;
-      readonly Self: Device;
-      readonly Peer?: Record<string, Device> | null;
-      readonly User: Record<string, { readonly LoginName: string }>;
-      readonly CurrentTailnet: { readonly MagicDNSSuffix: string };
-    };
+    const status = (command ? await ask(command, signal) : await readTailscaleStatus()) as Status;
     const login = status.User[String(status.Self.UserID)]?.LoginName;
     const tailnet = trimDot(status.CurrentTailnet.MagicDNSSuffix);
     if (status.BackendState !== 'Running' || !login || !tailnet) return undefined;
@@ -59,6 +45,16 @@ export async function readMacTailscale(
   } catch {
     return undefined;
   }
+}
+
+async function ask([program, ...options]: readonly string[], signal?: AbortSignal): Promise<unknown> {
+  const { stdout } = await promisify(execFile)(program!, [...options, 'status', '--json'], {
+    timeout: 10_000,
+    killSignal: 'SIGKILL',
+    maxBuffer: 32 * 1024 * 1024,
+    signal,
+  });
+  return JSON.parse(stdout);
 }
 
 function trimDot(name: string): string {

@@ -32,7 +32,6 @@ On Linux, use the machine account's `~/.local/bin` or the system bin directories
 
 Setup uses the host's time zone for attention and daily measures. To choose a different IANA time zone, add an option like `--time-zone Asia/Tokyo` after `home` in the command.
 
-<!-- panels-desktop-install-command -->
 ```sh
 (panels_setup=$(mktemp) && trap 'rm -f -- "$panels_setup"' EXIT && curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$panels_setup" 'https://raw.githubusercontent.com/khushal-jagota/panels/main/scripts/panels_install.py' && python3 "$panels_setup" home)
 ```
