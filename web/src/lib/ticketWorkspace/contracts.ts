@@ -3,7 +3,7 @@ import type { ReviewChoices } from "../../../../server/tickets/logic/review_choi
 import type { LaunchConfiguration } from "../../../../server/drivers/core/launch_configuration.ts";
 import type { TicketLocale } from "../../../../server/tickets/contracts.ts";
 import type { TicketPresentation } from "../../../../server/tickets/logic/status_presentation.ts";
-import type { WorkerSetup } from "../../../../server/ticket_workspaces/worker_setup.ts";
+import type { WorkerSetup } from "../navigation/contracts.ts";
 import type { ProposalCard } from "../../../../server/tickets/logic/proposal_parts/contracts.ts";
 
 export interface WorkspaceProposal {

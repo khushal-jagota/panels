@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PlannerError } from '../core/contracts.ts';
 import { revisionFor } from '../resource_versions/logic/index.ts';
 import { capture, providers } from '../resource_versions/registry.ts';
+import { link_ticket_conversation } from '../tickets/testing/conversation_link.ts';
 import { create, fixture, manager } from './ticket_fixture.ts';
 
 describe('resource revision probe', () => {
@@ -32,7 +33,12 @@ describe('resource revision probe', () => {
     const manager_id = manager(db, 'Orchard');
     const read = (key: string, held?: string) =>
       db.read((sql) => {
-        const snapshot = capture(providers, sql, {} as FastifyRequest, key);
+        const snapshot = capture(
+          providers,
+          sql,
+          { raw: { rawHeaders: [] }, headers: {} } as unknown as FastifyRequest,
+          key,
+        );
         return snapshot && { revision: snapshot.revision, body: snapshot.read(held) };
       });
     for (const [table, id, key] of [
@@ -65,6 +71,34 @@ describe('resource revision probe', () => {
     expect(started.body).not.toHaveProperty('field_values');
     expect(started.body).not.toHaveProperty('pending_proposal');
     expect(read(page, 'old')!.body).toHaveProperty('pending_proposal');
+    // Risk: each message of a running Worker makes every open Ticket read again.
+    db.write((tx) => link_ticket_conversation(tx, ticket_id, 'worker', 1));
+    const publish = (activity: string, working: boolean) =>
+      db.write((tx) => {
+        tx.run('DELETE FROM signal_publication_values');
+        tx.run(
+          'INSERT INTO signal_publication_values(conversation_id,revision,value) VALUES(?,1,?)',
+          [
+            'worker',
+            JSON.stringify({
+              attention: {
+                activity,
+                signal: { working, message_for_owner: false },
+                awaiting_answer: false,
+                open_questions: [],
+                last_turn_failed: false,
+              },
+            }),
+          ],
+        );
+      });
+    publish('starting', true);
+    const running = read(page)!;
+    expect(running.body).toMatchObject({ agent_state: 'working' });
+    publish('working', true);
+    expect(read(page)!.revision).toBe(running.revision);
+    publish('idle', false);
+    expect(read(page)!.revision).not.toBe(running.revision);
     expect(() => read('/api/tickets/absent/title')).toThrow(PlannerError);
     expect(read(`/api/managers/${manager_id}/workspace`)).toBeNull();
   });
