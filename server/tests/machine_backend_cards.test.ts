@@ -1163,8 +1163,10 @@ test('a joined machine answers its recorded usage through the backend relay into
       ],
     },
   );
-  const window = '?untilDay=2026-11-26&sinceDay=2026-11-20';
-  const key = `/api/conversation/usage/recorded${window}`;
+  // Two apps can spell one window in two ways. The server holds it once, so nobody scans twice.
+  const window = '?untilDay=2026-11-26&sinceDay=2026-11-20&timeZone=Europe/Amsterdam';
+  const key =
+    '/api/conversation/usage/recorded?sinceDay=2026-11-20&untilDay=2026-11-26&timeZone=Europe%2FAmsterdam';
   const body_url = `/api/resource-body?key=${encodeURIComponent(key)}`;
   const versions_url = `/api/resource-versions?keys=${encodeURIComponent(JSON.stringify([key]))}`;
   const mac = (response: { json(): any }) =>
@@ -1178,14 +1180,18 @@ test('a joined machine answers its recorded usage through the backend relay into
     return answer;
   };
   try {
-    // A window that no page opened is unknown, and a read of it starts no scan.
-    expect((await app.inject({ url: key })).statusCode).toBe(404);
-    expect((await app.inject({ url: versions_url })).json().resources[0].revision).toBeNull();
+    // A window that no page opened, as after a restart, is a normal answer that says so. The
+    // iPhone reads a 404 or a missing revision as an old server. The read starts no scan.
+    const unheld = (await app.inject({ url: body_url })).json();
+    expect(unheld).toMatchObject({ key, body: { held: false, summary: null, machines: [] } });
+    expect((await app.inject({ url: versions_url })).json().resources).toEqual([
+      { key, revision: unheld.revision },
+    ]);
     expect(home_scan).not.toHaveBeenCalled();
 
     const opened = await ask('open');
     expect(opened.statusCode).toBe(200);
-    expect(opened.json().summary).toBeNull();
+    expect(opened.json()).toMatchObject({ held: true, summary: null });
     expect(opened.json().machines.map((item: any) => item.state)).toEqual(['reading', 'reading']);
     const old_code = await app.inject({ url: body_url });
     expect(mac(old_code)).toMatchObject({ state: 'missing', checking: false });
@@ -1210,7 +1216,7 @@ test('a joined machine answers its recorded usage through the backend relay into
     expect(machine_scan).toHaveBeenCalledWith({
       sinceDay: '2026-11-20',
       untilDay: '2026-11-26',
-      timeZone: 'UTC',
+      timeZone: 'Europe/Amsterdam',
       resolution: 'day',
     });
     // Reads after a signal scan nothing.

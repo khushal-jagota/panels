@@ -109,16 +109,16 @@ test('shows each machine as it lands, and names every machine that the totals le
       },
     );
   const states = () =>
-    windows.view('w', machines)!.machines.map(({ state, checking }) => [state, checking]);
-  const notices = () => windows.view('w', machines)!.machines.map(({ notice }) => notice);
+    windows.view('w', machines).machines.map(({ state, checking }) => [state, checking]);
+  const notices = () => windows.view('w', machines).machines.map(({ notice }) => notice);
   const landed = () => new Promise(setImmediate);
 
-  expect(windows.view('w', machines)).toBeNull();
+  expect(windows.view('w', machines).held).toBe(false);
   const first = ask(false);
-  expect(windows.view('w', machines)!.summary).toBeNull();
+  expect(windows.view('w', machines).summary).toBeNull();
   answers.get('z-home')!.resolve(machine('z-home', 'vps', 5, 4, true).summary);
   await landed();
-  expect(cost(windows.view('w', machines)!.summary!.buckets)).toBe(5);
+  expect(cost(windows.view('w', machines).summary!.buckets)).toBe(5);
   expect(states()).toEqual([
     ['included', false],
     ['reading', true],
@@ -135,7 +135,7 @@ test('shows each machine as it lands, and names every machine that the totals le
   await Promise.all([first, second]);
   expect(announced).toBeGreaterThan(before[0]!);
   expect(windows.revision('w')).toBeGreaterThan(before[1]!);
-  expect(cost(windows.view('w', machines)!.summary!.buckets)).toBe(8);
+  expect(cost(windows.view('w', machines).summary!.buckets)).toBe(8);
   expect(notices()).toEqual([
     'Home could not refresh. The scan failed. Showing its saved totals.',
     null,
@@ -159,7 +159,7 @@ test('shows each machine as it lands, and names every machine that the totals le
     announce: () => {},
   });
   await failed;
-  const view = windows.view('other', machines)!;
+  const view = windows.view('other', machines);
   expect(cost(view.summary!.buckets)).toBe(3);
   expect(view.machines[0]).toMatchObject({
     state: 'missing',

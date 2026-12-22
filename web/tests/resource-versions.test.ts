@@ -77,12 +77,12 @@ describe('resource version reconciliation', () => {
 
   // Risk: a change signal starts a transcript scan. Only the opening call can, so no round sends it.
   it('opens a recorded usage window once, and reads its body again only when a machine answers', async () => {
-    const qc = client(); let revision = 'home'; const calls: string[] = [];
+    const qc = client(); let revision = 'home'; let held = true; const calls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, 'http://panels'); calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
       if (url.pathname === '/api/resource-versions') return response({ epoch: 'one', resources:
         JSON.parse(url.searchParams.get('keys')!).map((key: string) => ({ key, revision })) });
-      return response({ epoch: 'one', key: url.searchParams.get('key'), revision, body: { summary: null, machines: [] } });
+      return response({ epoch: 'one', key: url.searchParams.get('key'), revision, body: { held, summary: held ? { scanDurationMs: 7 } : null, machines: [] } });
     }));
     const input = { sinceDay: UsageDay.make('2026-11-07'), untilDay: UsageDay.make('2026-11-13'), timeZone: 'UTC', resolution: 'day' as const };
     const opened = new QueryObserver(qc, queries.openedRecordedUsage(input));
@@ -97,6 +97,11 @@ describe('resource version reconciliation', () => {
     await coordinator.refresh();
     expect(calls).toEqual(['POST /api/conversation/usage/recorded/open', 'GET /api/resource-body',
       'GET /api/resource-versions', 'GET /api/resource-versions', 'GET /api/resource-body']);
+    // A restarted server holds nothing. The totals on screen stay, and nothing opens the window again.
+    calls.length = 0; revision = 'not held'; held = false;
+    await coordinator.refresh(); await coordinator.refresh();
+    expect(usage.getCurrentResult().data).toEqual({ held: false, summary: { scanDurationMs: 7 }, machines: [] });
+    expect(calls).toEqual(['GET /api/resource-versions', 'GET /api/resource-body', 'GET /api/resource-versions']);
     stopOpened(); stopUsage(); coordinator.stop();
   });
 

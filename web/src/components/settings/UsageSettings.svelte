@@ -31,6 +31,7 @@
   const summary = $derived(recorded.data?.summary ?? null);
   const machines = $derived(recorded.data?.machines ?? []);
   const recordedError = $derived(shownReadError(opened.error ?? recorded.error, recorded.data !== undefined));
+  const unheld = $derived(recorded.data?.held === false);
   // A machine that still reads is named only beside totals that leave it out.
   const machineNotices = $derived(machines.filter(machine => machine.notice !== null && (summary !== null || machine.state !== "reading")));
   // Refresh on "24 hours" makes a new window. The old totals stay until the home answers in it.
@@ -39,7 +40,7 @@
   $effect(() => {
     if (incoming === null) return;
     const home = incomingRead.data?.machines.find(machine => machine.is_home);
-    if (shownReadError(incomingRead.error, true)) refreshError = "Usage could not refresh.";
+    if (shownReadError(incomingRead.error, true) || incomingRead.data?.held === false) refreshError = "Usage could not refresh.";
     else if (home === undefined || home.checking) return;
     else if (home.state === "included") windowSelection = incoming;
     else refreshError = "Usage could not refresh.";
@@ -94,7 +95,7 @@
         {#if drivers !== undefined && limits.data}<UsageLedger accounts={limits.data.accounts} {drivers} {now} />{/if}
       </SkeletonRegion>
     {:else}
-      {#if recordedError}<p class="error" role="alert">Usage unavailable{summary ? " · showing saved totals" : ""}</p>{/if}
+      {#if recordedError || unheld}<p class="error" role="alert">Usage unavailable{summary ? " · showing saved totals" : ""}</p>{/if}
       {#each machineNotices as machine (machine.machine_id)}
         {#if machine.state === "reading"}<p class="observed" aria-live="polite">{machine.notice}</p>
         {:else}<p class="error" role="alert">{machine.notice}</p>{/if}

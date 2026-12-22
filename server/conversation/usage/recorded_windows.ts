@@ -22,7 +22,7 @@ interface HeldWindow {
   revision: number;
 }
 
-/** One name for a window, whatever the order of its query fields. */
+/** One name for a window, whatever the order and the encoding of its query fields. */
 export function recorded_window_id(query: string | Readonly<Record<string, string>>): string {
   const fields = new URLSearchParams(query);
   fields.sort();
@@ -93,19 +93,20 @@ export class RecordedUsageWindows {
     );
   }
 
-  /** Null: no page opened this window since the server started, or it was dropped. */
+  /** Null: the window is not held. No page opened it since the server started, or it was dropped. */
   revision(window_id: string): number | null {
     return this.#touch(window_id)?.revision ?? null;
   }
 
-  view(window_id: string, machines: readonly Machine[]): RecordedUsage | null {
+  view(window_id: string, machines: readonly Machine[]): RecordedUsage {
     const held = this.#touch(window_id);
-    if (held === undefined) return null;
+    if (held === undefined) return { held: false, summary: null, machines: [] };
     const answered = machines.flatMap(({ machine_id, name, is_home }): MachineUsage[] => {
       const summary = held.machines.get(machine_id)?.summary;
       return summary ? [{ machineId: machine_id, name, isHome: is_home, summary }] : [];
     });
     return {
+      held: true,
       summary: mergeUsageSummaries(answered),
       machines: machines.map((machine) =>
         machine_view(machine, held.machines.get(machine.machine_id)),

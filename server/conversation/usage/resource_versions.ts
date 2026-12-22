@@ -19,7 +19,6 @@ export class RecordedUsageResources implements ResourceProvider {
     if (!key.startsWith(RECORDED_USAGE_PATH)) return null;
     const window_id = recorded_window_id(key.slice(RECORDED_USAGE_PATH.length));
     const held = this.windows.revision(window_id);
-    if (held === null) return null;
     const machines = list_machines(sql);
     const revision = createHash('sha256')
       .update(JSON.stringify([held, machines.map(({ machine_id, name }) => [machine_id, name])]))

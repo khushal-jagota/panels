@@ -141,14 +141,11 @@ export function createUsageRoutes(runtime: UsageHttpRuntime): FastifyPluginAsync
       async (request) => await read_home(summary_input(request.query as Record<string, unknown>)),
     );
     // Recorded usage from every machine: the Usage page reads this. Only `open` and `refresh` ask.
-    const recorded = (window_id: string): RecordedUsage => {
-      const value = runtime.recorded_windows.view(
+    const recorded = (window_id: string): RecordedUsage =>
+      runtime.recorded_windows.view(
         window_id,
         services.database.read((sql) => list_machines(sql)),
       );
-      if (value === null) throw new HttpError(404, 'No page has opened this usage window.');
-      return value;
-    };
     const window_id_of = (raw: unknown) =>
       recorded_window_id(scalarQueries(raw as Record<string, string>));
     /** It answers at once, with each machine that it asks marked as checking. */

@@ -6,6 +6,8 @@ export type UsageDays = 1 | 7 | 30 | 90;
 
 /** Every machine's recorded usage for one window. The server asks the machines and merges them. */
 export type RecordedUsage = {
+  /** False: the server holds nothing for this window, as after a restart. */
+  readonly held: boolean;
   /** Null until the first machine answers. */
   readonly summary: MergedUsageSummary | null;
   /** Every machine, the home first. */
@@ -25,6 +27,11 @@ export type RecordedUsageMachine = {
   /** Why the totals leave this machine out, or hold its earlier totals. */
   readonly notice: string | null;
 };
+
+/** The answer to show. When the server no longer holds a window, the totals on screen stay. */
+export function keepShownTotals(shown: RecordedUsage | undefined, next: RecordedUsage): RecordedUsage {
+  return next.held || !shown ? next : { ...next, summary: shown.summary };
+}
 
 function usageWindowQuery(input: UsageSummaryInput): string {
   const query = new URLSearchParams({ sinceDay: input.sinceDay, untilDay: input.untilDay, timeZone: input.timeZone });

@@ -3,12 +3,12 @@ import { ORIGINAL_MAC_MACHINE_ID } from "./machines/contracts";
 import { MACHINE_HEALTH_POLL_MS, SERVER_MOVE_POLL_MS, WORK_MOVE_POLL_MS } from "./machines/config";
 import { serverMoveActive } from "./machines/logic/serverMove";
 import { machineUpdateInProgress } from "./machines/machineUpdateStatus";
-import { queryOptions } from "@tanstack/svelte-query";
+import { queryOptions, type QueryFunction } from "@tanstack/svelte-query";
 import { fetchJson, PlannerFetchError } from "./api";
-import { resourceQuery } from "./resourceVersions/query";
+import { resourceQuery, type ResourceQueryData } from "./resourceVersions/query";
 import type { ConversationStartValues } from "./conversation/wire";
 import { backendQuery } from "./conversation/backendQuery";
-import { openRecordedUsage, recordedUsagePath, type RecordedUsage, type UsageSummaryInput } from "./conversation/recordedUsageWire";
+import { keepShownTotals, openRecordedUsage, recordedUsagePath, type RecordedUsage, type UsageSummaryInput } from "./conversation/recordedUsageWire";
 import { readDrivers } from "./drivers/read";
 import type { DriversResponse } from "./drivers/contracts";
 import type { WorkerTypesResponse } from "./lifecycle";
@@ -108,10 +108,18 @@ export const queries = {
   }),
   // Recorded usage of one window. Its revision moves as each machine answers. A page opens the
   // window first: only that and Refresh start transcript scans, never this read.
-  recordedUsage: (input: UsageSummaryInput) => ({
-    ...versionedJsonQuery<RecordedUsage>(["recorded-usage", input], recordedUsagePath(input)),
-    retry: false
-  }),
+  recordedUsage: (input: UsageSummaryInput) => {
+    const query = versionedJsonQuery<RecordedUsage>(["recorded-usage", input], recordedUsagePath(input));
+    return queryOptions({
+      ...query,
+      queryFn: async (context) => {
+        const shown = context.client.getQueryData<ResourceQueryData<RecordedUsage>>(context.queryKey);
+        const read = await (query.queryFn as QueryFunction<ResourceQueryData<RecordedUsage>>)(context);
+        return { ...read, body: keepShownTotals(shown?.body, read.body) };
+      },
+      retry: false
+    });
+  },
   openedRecordedUsage: (input: UsageSummaryInput) => queryOptions({
     queryKey: ["recorded-usage-open", input], queryFn: () => openRecordedUsage(input),
     staleTime: Infinity, gcTime: 0, retry: false,

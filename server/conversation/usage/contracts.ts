@@ -105,6 +105,11 @@ export interface RecordedUsageMachine {
 }
 /** `GET /api/conversation/usage/recorded`: every machine's recorded usage for one window. */
 export interface RecordedUsage {
+  /**
+   * False: this server holds nothing for the window, as after a restart. An app then keeps the
+   * totals that it shows. The window is held again when a page opens or refreshes it.
+   */
+  readonly held: boolean;
   /** Null until the first machine answers. */
   readonly summary: MergedUsageSummary | null;
   /** Every machine, the home first. */
