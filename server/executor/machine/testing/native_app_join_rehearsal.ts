@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createWriteStream } from 'node:fs';
 import { cp, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { request as http_request } from 'node:http';
 import { createServer } from 'node:https';
@@ -24,6 +25,7 @@ assert.equal(process.platform, 'darwin');
 assert.equal(process.arch, 'arm64');
 const root = resolve(process.env.MAC_REHEARSAL_ROOT!);
 const evidence = resolve(process.env.MAC_REHEARSAL_EVIDENCE!);
+await mkdir(evidence, { recursive: true });
 const source = fileURLToPath(new URL('../../../../', import.meta.url));
 const revision = process.env.MAC_REHEARSAL_REVISION!;
 assert.match(revision, /^[0-9a-f]{40}$/);
@@ -62,6 +64,10 @@ const job_is_loaded = async () =>
 let server:
   Awaited<ReturnType<typeof import('./native_server.ts').start_native_server>> | undefined;
 let home_hears = true;
+let refused = 0;
+let views: readonly unknown[] = [];
+const requests = createWriteStream(join(evidence, 'machine-requests.jsonl'));
+requests.on('error', () => {});
 /** Stands in for Tailscale Serve: HTTPS, and the owner's login on each request. */
 const proxy = createServer(
   {
@@ -69,7 +75,18 @@ const proxy = createServer(
     cert: await readFile(join(root, 'tls/cert.pem')),
   },
   (incoming, outgoing) => {
+    outgoing.on('close', () =>
+      requests.write(
+        JSON.stringify({
+          at: new Date().toISOString(),
+          method: incoming.method,
+          path: incoming.url?.split('?')[0],
+          status: outgoing.statusCode,
+        }) + '\n',
+      ),
+    );
     if (!server || !home_hears) {
+      refused += 1;
       outgoing.writeHead(503).end();
       return;
     }
@@ -88,8 +105,12 @@ const proxy = createServer(
   },
 );
 
+/** A join that fails deletes its own logs, so keep them while it runs. */
+const keep_logs = () =>
+  cp(join(paths.state, 'logs'), join(evidence, 'launch-logs'), { recursive: true }).catch(() => {});
+const keeping_logs = setInterval(() => void keep_logs(), 1_000);
+
 try {
-  await mkdir(evidence, { recursive: true });
   for (const path of [paths.install, paths.app, paths.plist, paths.state])
     await assert.rejects(lstat(path), { code: 'ENOENT' });
   await run(['launchctl', 'print', domain]);
@@ -177,7 +198,11 @@ try {
       }),
     machines: (name) => home.machines_named(name),
     is_present: (machine_id) => home.registry.is_present(machine_id),
-    home_hears: (hears) => (home_hears = hears),
+    home_hears(hears) {
+      home_hears = hears;
+      refused = 0;
+    },
+    machine_was_refused: () => refused > 0,
     job_is_loaded,
     async agent_works(machine_id) {
       const turn = await home.create_turn('codex', undefined, machine_id);
@@ -185,8 +210,11 @@ try {
       await home.stop_turn(turn.conversation_id);
     },
   });
+  views = cases.views;
   steps.result = await cases[chosen]();
   await run(['codesign', '--verify', '--strict', paths.app]);
+  const quiesce = await run([paths.console, 'executor', 'quiesce', '--exit-when-ready']);
+  assert.equal(JSON.parse(quiesce.stdout).exit_committed, true);
   steps.passed = true;
 } catch (error) {
   await writeFile(join(evidence, 'failure.txt'), String((error as Error).stack ?? error));
@@ -207,13 +235,9 @@ try {
   };
   await attempt(() => run(['launchctl', 'bootout', `${domain}/${paths.job}`], true));
   await attempt(() => run(['launchctl', 'unsetenv', 'NODE_EXTRA_CA_CERTS'], true));
-  await attempt(() =>
-    cp(join(paths.state, 'logs'), join(evidence, 'launch-logs'), { recursive: true }).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
-      },
-    ),
-  );
+  clearInterval(keeping_logs);
+  await keep_logs();
+  await writeFile(join(evidence, 'app-views.json'), JSON.stringify(views, null, 2) + '\n');
   owner.seal();
   await attempt(async () => {
     owner.force_kill(performance.now() / 1000 + 30);
@@ -225,6 +249,7 @@ try {
     await attempt(
       () => new Promise<void>((yes, no) => proxy.close((error) => (error ? no(error) : yes()))),
     );
+  requests.end();
   steps.seconds = (performance.now() - started) / 1000;
   if (cleanup_errors.length) {
     steps.passed = false;

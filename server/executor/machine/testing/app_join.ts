@@ -89,6 +89,8 @@ export interface AppJoinOptions {
   readonly is_present: (machine_id: string) => boolean;
   /** Whether the home can hear the machine. A home that hears nothing accepts no join. */
   readonly home_hears: (hears: boolean) => void;
+  /** Whether the machine asked the home since it hears nothing. */
+  readonly machine_was_refused: () => boolean;
   readonly job_is_loaded: () => Promise<boolean>;
   /** One scripted agent turn on this machine. */
   readonly agent_works: (machine_id: string) => Promise<void>;
@@ -164,6 +166,9 @@ export function app_join(options: AppJoinOptions) {
   }
 
   return {
+    /** Each view that the app gave its page. */
+    views,
+
     /** The join works, its credential stays private, and an agent works on this Mac. */
     async join() {
       assert.equal(await question().ask(options.origin, true), true);
@@ -185,7 +190,7 @@ export function app_join(options: AppJoinOptions) {
       // The first stop meets the unpacking, and the second one a job that waits for the home.
       for (const [moment, reached] of [
         ['files', async () => existsSync(options.paths.supervisor)],
-        ['job', options.job_is_loaded],
+        ['job', async () => options.machine_was_refused() && (await options.job_is_loaded())],
       ] as const) {
         options.home_hears(false);
         const ends = join_now();
