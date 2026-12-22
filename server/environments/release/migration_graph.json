@@ -300,8 +300,11 @@
     "ts_20270109_ticket_list_index": [
       "ts_20270108_manager_schedules"
     ],
-    "ts_20270110_ticket_text_search": [
+    "ts_20270110_agent_revocation": [
       "ts_20270109_ticket_list_index"
+    ],
+    "ts_20270111_ticket_text_search": [
+      "ts_20270110_agent_revocation"
     ],
     "worker_cleanup_recheck": [
       "worker_supervision"

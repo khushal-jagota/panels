@@ -5,7 +5,9 @@ export type SwipeDirection = -1 | 1;
 
 export type WheelReading = { deltaX: number; deltaY: number; time: number;
   /** The fingers have lifted and the scroll runs on. Chromium marks these events on a Mac. */
-  momentum: boolean };
+  momentum: boolean;
+  /** The step is a whole number of mouse wheel steps. A trackpad can land on one too. */
+  wheelSteps: boolean };
 
 export type SwipeHandlers = {
   /** Asked as the fingers land: may this scroll turn the page that way? Null while the page of the
@@ -49,6 +51,8 @@ export function createSwipeGesture(handlers: SwipeHandlers) {
       if (reading.momentum) { lifted(swipe?.samples.at(-1)?.[0] ?? time); return; }
       if (swipe) { follow(deltaX, time); return; }
       if (gesture && time - gesture.last > QUIET_MS) gesture = null;
+      // A mouse sends nothing but whole steps. After any other movement, the fingers are on a trackpad.
+      if (!gesture && reading.wheelSteps) return;
       gesture ??= { x: 0, y: 0, last: time, allowed: handlers.allows(), refused: false };
       gesture.last = time;
       if (gesture.refused) return;
