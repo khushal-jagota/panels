@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import { RealClock } from '../core/clock.ts';
@@ -18,6 +19,8 @@ import { HOME_MACHINE_ID } from '../execution_identity.ts';
 import { credential_path, write_credential } from '../executor/credential_file.ts';
 import type { WireValue } from '../executor/contracts.ts';
 import { ExecutorPaths } from '../executor/machine/configuration.ts';
+import { KeptWorkSearch } from '../executor/machine/removal/kept_work.ts';
+import { server_install_root } from '../executor/machine/server_move/logic.ts';
 import { order_removal, removal_ordered } from '../executor/machine/removal/order.ts';
 import { remove_once, server_confirms_removal } from '../executor/machine/removal/run.ts';
 import { MachineHttpClient } from '../executor/machine/transport/http.ts';
@@ -65,6 +68,7 @@ const identity = (executor_incarnation: string) => ({
   executor_incarnation,
   connection_generation: 0,
 });
+const PLATFORM = process.platform === 'darwin' ? 'darwin' : 'linux';
 const LOST = '22222222-2222-4222-8222-222222222222';
 
 /** A server with its home machine and a second one, "Studio Mac". */
@@ -337,6 +341,7 @@ test('a lost machine that comes back starts nothing, changes nothing and keeps w
 
 // Risk: a wrong address erased an app before. A machine erases itself only for its own server.
 test('a machine erases itself only for its own server, not for a redirect, another server or an old one', async () => {
+  await check_old_server_folders();
   const root = folder();
   const servers: Server[] = [];
   cleanups.push(() => servers.forEach((server) => server.close()));
@@ -373,6 +378,45 @@ test('a machine erases itself only for its own server, not for a redirect, anoth
     await client.stop({ deadline: performance.now() / 1000 + 5 });
   }
 });
+
+// Risk: Remove deletes a server that did not move to the present home, or the only copy of a home.
+async function check_old_server_folders() {
+  const own = { server_id: 'own', highest_move_number: 2, server_url: '/s' };
+  for (const [name, values, content, expected] of [
+    ['moved to this home', ['own', 1, 'moved'], 'artifacts', []],
+    ['still active', ['own', 1, 'active'], 'artifacts', ['']],
+    ['another server', ['other', 1, 'moved'], 'artifacts', ['']],
+    ['moved, not to a newer one', ['own', 2, 'moved'], 'artifacts', ['']],
+    ['moved, with a whole home', ['own', 1, 'moved'], 'rules', ['m_fern']],
+  ] as const) {
+    const home = folder();
+    const data = join(server_install_root(PLATFORM, home), 'data');
+    mkdirSync(join(data, 'files/managers/m_fern', content), { recursive: true });
+    const database = new DatabaseSync(join(data, 'planner.db'));
+    database.exec(
+      'CREATE TABLE server_link(singleton INTEGER,server_id TEXT,move_number INTEGER,server_url TEXT,state TEXT)',
+    );
+    const [server_id, number, state] = values;
+    database
+      .prepare('INSERT INTO server_link VALUES(1,?,?,?,?)')
+      .run(server_id, number, state === 'moved' ? 'https://new.example' : null, state);
+    database.close();
+    const none = { only_here: async () => [] };
+    const { items } = await new KeptWorkSearch({
+      paths: new ExecutorPaths(join(home, 'machine')),
+      home,
+      tickets: none,
+      managers: none,
+      departures: { has_departed: async () => false },
+      git: undefined,
+      server: () => own,
+    }).find(new AbortController().signal);
+    expect(
+      items.map(({ owner_id }) => owner_id),
+      name,
+    ).toEqual(expected);
+  }
+}
 
 // Risk: Remove deletes the only copy of some work, or takes the home or a machine with open work.
 test('Remove names open work and work that only the machine has, and then takes the machine off the list', async () => {

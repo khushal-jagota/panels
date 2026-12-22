@@ -2,6 +2,8 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ARTIFACTS_DIRECTORY } from '../../../files/logic/ticket_folder.ts';
+import { executor_link_socket_path } from '../../../core/http/executor_link.ts';
+import { executor_link_server_folders } from '../transport/executor_link.ts';
 import type { MachineServerRecord } from '../../../server_link/contracts.ts';
 import { OWNERSHIP_FILE, TICKET_ID_PATTERN } from '../../../ticket_workspaces/contracts.ts';
 import type { WorkspaceOptions } from '../../../ticket_workspaces/contracts.ts';
@@ -22,6 +24,7 @@ import { EARLIER_FILES } from '../../logic/arrival_names.ts';
 const SHOWN_ITEMS = 200;
 /** Each folder can ask origin, so a few go at one time. */
 const SEARCHES = 4;
+const MANAGER_FOLDER = /^(?:si|m)_[0-9a-z]+$/;
 const OLDER_FILES = 'older files that a move set aside';
 
 export interface KeptWorkOptions {
@@ -63,20 +66,28 @@ export class KeptWorkSearch {
       }
     };
     await add_tickets(paths.ticket_folders, true);
-    for (const { root } of servers) {
-      this.old_server(root);
-      const tickets = join(root, 'data/files/tickets');
-      if (tickets !== paths.ticket_folders) await add_tickets(tickets, false);
-    }
     const homes = new Map<string, string>();
     for (const root of [paths.managers, paths.former_manager_root])
       for (const name of root === null ? [] : await names_in(root)) {
-        if (!/^(?:si|m)_[0-9a-z]+$/.test(name)) continue;
+        if (!MANAGER_FOLDER.test(name)) continue;
         const owner = paths.manager_workspaces.owner_for_folder(name);
         homes.set(owner, paths.manager_home(owner));
       }
     homes.set(CHIEF_OWNER, paths.chief_home);
-    for (const [owner, folder] of homes) searches.push(() => this.home(owner, folder, signal));
+    for (const [owner, folder] of homes)
+      searches.push(() => this.home(owner, folder, paths.server_folders === null, signal));
+    for (const { root } of servers) {
+      this.old_server(root);
+      const folders = executor_link_server_folders(
+        executor_link_socket_path(join(root, 'data/planner.db')),
+      );
+      if (folders.tickets === paths.ticket_folders) continue;
+      await add_tickets(folders.tickets, false);
+      for (const name of await names_in(folders.managers))
+        if (MANAGER_FOLDER.test(name))
+          searches.push(() => this.home(name, join(folders.managers, name), false, signal));
+      searches.push(() => this.home(CHIEF_OWNER, folders.chief, false, signal));
+    }
     const queue = searches.values();
     await Promise.all(
       Array.from({ length: SEARCHES }, async () => {
@@ -134,16 +145,22 @@ export class KeptWorkSearch {
     const git_execution = this.options.git;
     return typeof (await published_checkout(folder, { git_execution, signal })) !== 'string';
   }
-  private async home(owner_id: string, folder: string, signal: AbortSignal): Promise<void> {
+  /** `own` is false when the server served the artifacts of this home itself. */
+  private async home(
+    owner_id: string,
+    folder: string,
+    own: boolean,
+    signal: AbortSignal,
+  ): Promise<void> {
     const names = await names_in(folder);
     if ((await names_in(join(folder, EARLIER_FILES))).length)
       this.keep(owner_id, join(folder, EARLIER_FILES), OLDER_FILES);
-    const own = names.filter((name) => name !== EARLIER_FILES);
-    if (!own.length || (await this.options.departures.has_departed(owner_id, folder, signal)))
+    const content = names.filter((name) => name !== EARLIER_FILES);
+    if (!content.length || (await this.options.departures.has_departed(owner_id, folder, signal)))
       return;
-    if (own.some((name) => name !== ARTIFACTS_DIRECTORY))
+    if (content.some((name) => name !== ARTIFACTS_DIRECTORY))
       this.keep(owner_id, folder, 'its home, with its notes, rules and logs');
-    else if (this.options.paths.server_folders === null && owner_id !== CHIEF_OWNER)
+    else if (own && owner_id !== CHIEF_OWNER)
       for (const path of await this.options.managers.only_here(owner_id))
         this.keep(owner_id, join(folder, path), 'a file that Regular Staff did not take');
   }

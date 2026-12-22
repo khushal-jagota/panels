@@ -105,7 +105,8 @@
               {/if}
             {/snippet}
             {#snippet after()}
-              {#if checking}
+              {#if confirming}<!-- The confirm stands alone. -->
+              {:else if checking}
                 <p class="settings-note" role="status">{machine.name} looks for work that only it has. This can take some minutes.</p>
               {:else if machine.check?.state === "stopped"}
                 <p class="machine-stopped" role="alert">Nothing was removed. {machine.check.error}</p>

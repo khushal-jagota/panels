@@ -64,7 +64,7 @@ async function machine_views(
       ).length;
       return {
         ...machine,
-        joined: joined.has(machine.machine_id),
+        joined: machine.is_home || joined.has(machine.machine_id),
         available,
         running_workers: available ? running : null,
         waiting_tickets: available ? 0 : rows.filter((row) => row.group === 'agent').length,

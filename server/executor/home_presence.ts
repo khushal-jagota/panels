@@ -30,6 +30,8 @@ import type {
   UpdateCheck,
   WireValue,
 } from './contracts.ts';
+import { MACHINE_REMOVED_CODE } from '../machines/contracts.ts';
+import { machine_is_removed } from '../machines/data.ts';
 import { now_ms } from './clock.ts';
 import {
   CONTACT_FLUSH_INTERVAL_SECONDS,
@@ -283,6 +285,9 @@ export class MachinePresenceService {
     return this.database.write(
       (tx) => {
         const now = this.clock();
+        // The removal can commit after this request passed the check of its credential.
+        if (machine_is_removed(tx, this.machine_id))
+          throw new PlannerError(MACHINE_REMOVED_CODE, 'This machine was removed.');
         request = this.validated_lease(tx, request);
         const accepted = accept_lease_in_transaction(tx, request, now, this.machine_id);
         const settled =

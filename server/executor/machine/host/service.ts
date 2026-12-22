@@ -4,6 +4,9 @@ import { MachineFailures } from '../transport/failures.ts';
 import { SimulatorClones } from '../simulators/clones.ts';
 import { mac_simctl } from '../simulators/simctl.ts';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { server_install_root } from '../server_move/logic.ts';
 import { ChildProcesses } from '../../../lifecycle/owned_processes.ts';
 import { OneShotChildren } from '../../../lifecycle/one_shot_children.ts';
 import { create_worker_supervision_runtime } from '../../../worker_supervision/composition.ts';
@@ -404,7 +407,11 @@ export class MachineHostService {
       after_lease: () => this.follow_file_sync(),
       driver_kinds: adapters.drivers.map((driver) => driver.driver_kind),
       replaced: () => this.request_exit(1),
-      holds_old_server: configuration.paths.server_folders !== null,
+      holds_old_server:
+        configuration.paths.server_folders !== null ||
+        existsSync(
+          server_install_root(process.platform === 'darwin' ? 'darwin' : 'linux', homedir()),
+        ),
       known_server: () => this.server_link.current().server_id,
       removed: async (server_id) => {
         // The same process goes on with the removal after everything here stopped. A restart does too.
