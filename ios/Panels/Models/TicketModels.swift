@@ -92,6 +92,7 @@ struct TicketBlocker: Codable, Sendable { let ticketId: String; let title: Strin
 struct FieldSummary: Codable, Sendable { let byteCount: Int; let revision: String }
 struct FieldApproval: Codable, Sendable { let method: String; let principal: Principal?; let displayLabel: String }
 struct TicketProposal: Codable, Sendable, Hashable {
+    var allowsSendBack: Bool { field != "brief" }
     /// A reviewer handoff changes only the decision number, never the text under review.
     func sameContent(as other: Self) -> Bool {
         field == other.field && createdAt == other.createdAt && proposedBy == other.proposedBy && body == other.body

@@ -150,7 +150,7 @@ struct ReviewProposalDock: View {
                           savedKey: savedWork.key, savedVoice: savedVoice,
                           refreshSaved: { savedWork.refresh(LocalStore.server(api.baseURL)) },
                           reloadDraft: { decision.refreshVoiceDraft() }) { voice in
-            DecisionNoteActions(note: $decision.revisionDraft, showsSendBack: decision.proposal?.field != "brief",
+            DecisionNoteActions(note: $decision.revisionDraft, showsSendBack: decision.proposal?.allowsSendBack == true,
                                 canReturn: decision.canReturn || decision.proposal == nil, ready: ready, approvalOff: decision.approvalOff != nil, ends: decision.finalApproval,
                                 busyAction: busyAction, error: error ?? voice.error,
                                 noteEnabled: voice.noteEnabled, accessory: voice.accessory,
